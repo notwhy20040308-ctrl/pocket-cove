@@ -773,18 +773,27 @@ public final class PocketHttp {
     private static ConditionalResult requestOnceWithEtag(
             Context context, PocketStore store, Endpoint ep, String path, String ifNoneMatch
     ) throws Exception {
+        return requestOnceWithEtag(context, store, ep, path, ifNoneMatch, null, null);
+    }
+
+    static ConditionalResult requestOnceWithEtag(
+            Context context, PocketStore store, Endpoint ep, String path, String ifNoneMatch, String expectedGatewayId, String expectedMode
+    ) throws Exception {
         long started = android.os.SystemClock.elapsedRealtime();
         String action = diagnosticAction(path);
         HttpURLConnection conn = null;
         try {
             conn = open(context, store, ep, path, "GET", connectTimeoutFor(ep), 14000, null, null);
             conn.setRequestProperty("Accept", "application/json");
+            if (expectedGatewayId != null) conn.setRequestProperty("X-Pocket-Expected-Gateway-Id", expectedGatewayId);
+            if (expectedMode != null) conn.setRequestProperty("X-Pocket-Expected-Hub-Mode", expectedMode);
             if (ifNoneMatch != null && !ifNoneMatch.isEmpty()) {
                 String tag = (ifNoneMatch.startsWith("\"") || ifNoneMatch.startsWith("W/\""))
                         ? ifNoneMatch : "\"" + ifNoneMatch + "\"";
                 conn.setRequestProperty("If-None-Match", tag);
             }
             int code = conn.getResponseCode();
+            if (code < 400) verifyExpectedGateway(conn, expectedGatewayId);
             String respEtag = conn.getHeaderField("ETag");
             if (respEtag == null) respEtag = "";
             if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && code == 304) {
@@ -1062,6 +1071,25 @@ public final class PocketHttp {
     private static JSONObject requestOnce(Context context, PocketStore store, Endpoint ep, String path, String method,
                                           JSONObject body, String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
                                           byte[] bytes) throws Exception {
+        return requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, bytes, null, null);
+    }
+
+    static JSONObject workbenchRequest(Context context, PocketStore store, Endpoint ep, String path, String method,
+                                       JSONObject body, String gatewayId, String expectedMode) throws Exception {
+        if (cleanGatewayId(gatewayId).isEmpty()) throw new IOException("Missing gateway identity");
+        byte[] bytes = body == null ? null : body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return requestOnce(context, store, ep, path, method, body, null, null, bytes, gatewayId, expectedMode);
+    }
+
+    static void verifyExpectedGateway(HttpURLConnection conn, String expected) throws IOException {
+        if (expected != null && !expected.equals(cleanGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id")))) {
+            throw new IOException("Gateway identity changed");
+        }
+    }
+
+    private static JSONObject requestOnce(Context context, PocketStore store, Endpoint ep, String path, String method,
+                                          JSONObject body, String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
+                                          byte[] bytes, String expectedGatewayId, String expectedMode) throws Exception {
         long started = android.os.SystemClock.elapsedRealtime();
         String action = diagnosticAction(path);
         if ("upload".equals(action) && body != null) {
@@ -1078,6 +1106,8 @@ public final class PocketHttp {
             int readTimeoutMs = ("POST".equals(method) && "/api/agents/sessions".equals(path)) ? 25000 : 14000;
             conn = open(context, store, ep, path, method, connectTimeoutFor(ep), readTimeoutMs, body, bytes);
             conn.setRequestProperty("Accept", "application/json");
+            if (expectedGatewayId != null) conn.setRequestProperty("X-Pocket-Expected-Gateway-Id", expectedGatewayId);
+            if (expectedMode != null) conn.setRequestProperty("X-Pocket-Expected-Hub-Mode", expectedMode);
             if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && "GET".equals(method)) {
                 String tag = ifNoneMatch.startsWith("\"") ? ifNoneMatch : "\"" + ifNoneMatch + "\"";
                 conn.setRequestProperty("If-None-Match", tag);
@@ -1104,6 +1134,7 @@ public final class PocketHttp {
                 probeStatus = conn.getResponseCode();
             }
             JSONObject response = readJsonResponse(conn, ep.channel);
+            verifyExpectedGateway(conn, expectedGatewayId);
             if (attempts != null) {
                 if (!"agent-pocket-gateway".equals(response.optString("app"))) throw new IOException("Unexpected health response");
                 attempts.add(new ConnectionProbe.Attempt(ep, "HTTP 回包", "HTTP " + probeStatus,

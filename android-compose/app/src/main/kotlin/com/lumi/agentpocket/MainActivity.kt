@@ -58,7 +58,6 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppLanguage
 import com.lumi.agentpocket.core.theme.AppLanguageStore
 import com.lumi.agentpocket.core.theme.EngineeringHubController
-import com.lumi.agentpocket.core.theme.EngineeringHubStore
 import com.lumi.agentpocket.core.theme.FullscreenModeController
 import com.lumi.agentpocket.core.theme.FullscreenModeStore
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
@@ -202,7 +201,16 @@ class MainActivity : ComponentActivity() {
             var projectHubTab by rememberSaveable { mutableStateOf<Int?>(null) }
             var lastHubTab by rememberSaveable { mutableIntStateOf(0) }
             var hubOpenNonce by remember { mutableIntStateOf(0) }
-            var engineeringHubEnabled by remember { mutableStateOf(EngineeringHubStore.load(this@MainActivity)) }
+            val availability by vm.engineeringHub.collectAsStateWithLifecycle()
+            val engineeringHubEnabled = availability.visible
+            LaunchedEffect(lifecycleOwner, showSettings, state.offlineDemoMode) {
+                if (!state.offlineDemoMode) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        vm.checkEngineeringHub()
+                        delay(if (showSettings) 12_000L else 45_000L)
+                    }
+                }
+            }
             // Unified idle background data pre-warm for Engineering Hub (coordinator cache, projections & ART classes).
             LaunchedEffect(engineeringHubEnabled) {
                 if (engineeringHubEnabled) {
@@ -225,16 +233,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val toggleEngineeringHub: (Boolean) -> Unit = { enabled ->
-                if (enabled != engineeringHubEnabled) {
-                    EngineeringHubStore.save(this@MainActivity, enabled)
-                    engineeringHubEnabled = enabled
-                    if (!enabled && !state.offlineDemoMode) projectHubTab = null
-                }
-            }
             val effectiveHubEnabled = engineeringHubEnabled || state.offlineDemoMode
-            val engineeringHubController = remember(effectiveHubEnabled) {
-                EngineeringHubController(enabled = effectiveHubEnabled, onToggle = toggleEngineeringHub)
+            val engineeringHubController = EngineeringHubController(
+                enabled = effectiveHubEnabled,
+                checked = state.offlineDemoMode || availability.checked,
+                localLedger = !state.offlineDemoMode && availability.mode == "local",
+                interactive = !state.offlineDemoMode && !availability.busy,
+                subtitle = if (state.offlineDemoMode) R.string.hub_demo_status else availability.description,
+                onToggle = vm::toggleEngineeringHub
+            )
+            LaunchedEffect(effectiveHubEnabled, availability.gatewayId) {
+                if (!effectiveHubEnabled) projectHubTab = null
             }
             var hubKey by rememberSaveable { mutableStateOf("") }
             var hubProjects by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
@@ -437,7 +446,7 @@ class MainActivity : ComponentActivity() {
                     vm.checkUiConfigForHome(source = "chat_enter")
                 }
             }
-            val homeBacklogPollActive = homeDirectoryPollActive
+            val homeBacklogPollActive = homeDirectoryPollActive && availability.checked
             LaunchedEffect(lifecycle, homeBacklogPollActive) {
                 if (homeBacklogPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
@@ -701,7 +710,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             continuity = continuity,
                             refresh = { vm.refreshProjectHubIfStale(minIntervalMs = 3_000L, silent = true) },
-                            createIdea = vm::createIdea,
+                            createIdea = if (engineeringHubController.checked) vm::createIdea else null,
                             openFullHub = { project, tab -> openProjectHub(tab, project) },
                             onOpenHub = { projectKey -> openProjectHub(HubPage.Overview.tabIndex, projectKey) },
                             onSelectEdgeHandleSide = vm::setEdgeHandleLeft,
@@ -992,7 +1001,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        if (effectiveHubEnabled) {
+                        if (effectiveHubEnabled) androidx.compose.runtime.key(availability.gatewayId, availability.mode, state.offlineDemoMode) {
                             val activeHubTab = projectHubTab ?: lastHubTab
                             val project = if (projectHubTab != null) hubProjects[hubKey] else null
                             ProjectHubKeepAliveOverlay(

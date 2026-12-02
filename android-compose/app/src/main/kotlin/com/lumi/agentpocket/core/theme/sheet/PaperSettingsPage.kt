@@ -84,7 +84,7 @@ internal fun PaperSettingsPage(
     @Suppress("UNUSED_PARAMETER") onDismiss: () -> Unit,
     appLanguage: AppLanguage = LocalAppLanguageController.current.current,
     onSelectAppLanguage: (AppLanguage) -> Unit = LocalAppLanguageController.current.onSelect,
-    engineeringHubEnabled: Boolean = LocalEngineeringHubController.current.enabled,
+    engineeringHubEnabled: Boolean = LocalEngineeringHubController.current.checked,
     onToggleEngineeringHub: (Boolean) -> Unit = LocalEngineeringHubController.current.onToggle,
     fullscreenModeEnabled: Boolean = LocalFullscreenModeController.current.enabled,
     onToggleFullscreenMode: (Boolean) -> Unit = LocalFullscreenModeController.current.onToggle,
@@ -246,7 +246,8 @@ internal fun PaperSettingsPage(
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
             PaperSettingsToggleRow(
                 title = stringResource(R.string.hub_settings_toggle_title),
-                subtitle = stringResource(R.string.hub_settings_toggle_subtitle),
+                subtitle = stringResource(LocalEngineeringHubController.current.subtitle),
+                enabled = LocalEngineeringHubController.current.interactive,
                 checked = engineeringHubEnabled,
                 ink = ink,
                 inkMuted = inkMuted,
@@ -761,12 +762,13 @@ private fun PaperSettingsToggleRow(
     ink: Color,
     inkMuted: Color,
     stamp: Color,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -779,6 +781,7 @@ private fun PaperSettingsToggleRow(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,

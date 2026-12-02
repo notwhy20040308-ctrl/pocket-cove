@@ -431,6 +431,17 @@ private fun ProjectHubHost(
     onDismiss: () -> Unit
 ) {
     val hub = state.projectHub
+    val hubSettings = com.lumi.agentpocket.core.theme.LocalEngineeringHubController.current
+    val canWrite = state.offlineDemoMode || hubSettings.checked
+    val localLabel = stringResource(R.string.hub_local_project)
+    val localProjects = remember(hubSettings.localLedger, state.projects, hub.issues, hub.ideas, initialProject, localLabel) {
+        if (hubSettings.localLedger) buildList {
+            add("local" to localLabel)
+            initialProject?.takeIf { it.isNotBlank() }?.let { add(it to it) }
+            state.projects.forEach { if (!it.id.isNullOrBlank()) add(it.id to it.name.orEmpty().ifBlank { it.id }) }
+            (hub.issues.map { it.project } + hub.ideas.map { it.project }).filter(String::isNotBlank).forEach { add(it to it) }
+        }.distinctBy { it.first } else null
+    }
     val summary = remember(hub) { hub.summary() }
     val effectiveMissions = remember(hub) { hub.effectiveMissions() }
     val hubOverview = remember(hub.issues, hub.ideas, hub.batches) {
@@ -724,7 +735,7 @@ private fun ProjectHubHost(
                 // Right-side primary capture CTA + Close (decluttered: no permanent refresh circle button)
                 val ctaColor = if (paper) JournalPaper.margin(night) else accent
                 val ctaShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-                when (currentPage) {
+                if (canWrite) when (currentPage) {
                     HubPage.Overview -> {
                         val hasIssueDraft = hub.issueDraft.hasContent()
                         val hasIdeaDraft = hub.ideaDraft.hasContent()
@@ -815,6 +826,7 @@ private fun ProjectHubHost(
                 JournalEditorialRule(night = night)
             }
 
+            if (!canWrite) Text(stringResource(R.string.hub_cached_status), color = inkSub, modifier = Modifier.padding(12.dp))
             SectionSyncErrorBanner(
                 selectedTab = currentPage.tabIndex,
                 sectionErrors = hub.sectionErrors,
@@ -838,6 +850,7 @@ private fun ProjectHubHost(
                     onEdit = { editingIssue = it },
                     onDiscuss = requestIssueHandoff,
                     workingRow = working,
+                    writable = canWrite,
                     position = pos
                 )
             }
@@ -845,7 +858,7 @@ private fun ProjectHubHost(
                 IdeaCard(
                     idea, store, idea.id in hub.pendingIdeaStatusUpdates, night, theme,
                     { previewAttachment = it }, onUpdateIdeaStatus, { editingIdea = it }, requestIdeaHandoff, onPromoteIdeaToIssue,
-                    position = pos, detail = detail,
+                    position = pos, detail = detail, writable = canWrite,
                     expanded = (idea.hubKey in openedIdeas).takeIf { currentPage == HubPage.Ideas },
                     onExpandedChange = { open ->
                         if (currentPage == HubPage.Ideas) {
@@ -1019,9 +1032,11 @@ private fun ProjectHubHost(
         )
     }
 
-    if (showCreateIssue) {
+    if (canWrite && showCreateIssue) {
         QuickCaptureIssueSheet(
             draft = hub.issueDraft,
+            localProjects = localProjects,
+            initialProject = initialProject,
             store = store,
             night = night,
             palette = palette,
@@ -1038,9 +1053,11 @@ private fun ProjectHubHost(
         )
     }
 
-    if (showCreateIdea) {
+    if (canWrite && showCreateIdea) {
         QuickCaptureIdeaSheet(
             draft = hub.ideaDraft,
+            localProjects = localProjects,
+            initialProject = initialProject,
             store = store,
             night = night,
             palette = palette,
@@ -1057,7 +1074,7 @@ private fun ProjectHubHost(
         )
     }
 
-    editingIssue?.let { targetIssue ->
+    editingIssue?.takeIf { canWrite }?.let { targetIssue ->
         EditIssueSheet(
             issue = targetIssue,
             store = store,
@@ -1073,7 +1090,7 @@ private fun ProjectHubHost(
         )
     }
 
-    editingIdea?.let { targetIdea ->
+    editingIdea?.takeIf { canWrite }?.let { targetIdea ->
         EditIdeaSheet(
             idea = targetIdea,
             store = store,
