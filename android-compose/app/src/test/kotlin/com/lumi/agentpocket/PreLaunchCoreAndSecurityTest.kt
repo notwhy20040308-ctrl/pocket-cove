@@ -417,7 +417,6 @@ class PreLaunchCoreAndSecurityTest {
             ),
             usageHeatmap = null,
             usageRecap = null,
-            projectHub = BacklogModels.ProjectHubState(),
             architecture = ArchitectureModels.UiState(),
             xmlTagRules = RichTagParser.DEFAULT_RULES,
             richMediaCacheQuotaMb = 192,

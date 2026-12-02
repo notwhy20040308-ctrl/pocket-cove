@@ -77,7 +77,7 @@ internal class BacklogEntryActions(
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
-        val cleanProject = project.ifBlank { "agent-pocket" }
+        val cleanProject = project.ifBlank { cache.defaultProject }
         val cleanDesc = description.trim()
         val cleanSeverity = severity.ifBlank { "p1" }
         val cleanModule = module.trim()
@@ -106,7 +106,7 @@ internal class BacklogEntryActions(
         cache.updateHub(persist = false) { prev ->
             prev.copy(
                 issues = listOf(pendingItem) + prev.issues.filterNot { it.id == localId || it.operationId == opId },
-                issueDraft = BacklogModels.IssueDraft()
+                issueDraft = BacklogModels.IssueDraft(project = cache.defaultProject)
             )
         }
         cache.persistIssueDraftAsync()
@@ -363,7 +363,7 @@ internal class BacklogEntryActions(
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
-        val cleanProject = project.ifBlank { "agent-pocket" }
+        val cleanProject = project.ifBlank { cache.defaultProject }
         val cleanNotes = notes.trim()
         val tags = tagsRaw.split(',', '，', ' ')
             .map { it.trim() }
@@ -390,7 +390,7 @@ internal class BacklogEntryActions(
         cache.updateHub(persist = false) { prev ->
             prev.copy(
                 ideas = listOf(pendingItem) + prev.ideas.filterNot { it.id == localId || it.operationId == opId },
-                ideaDraft = BacklogModels.IdeaDraft()
+                ideaDraft = BacklogModels.IdeaDraft(project = cache.defaultProject)
             )
         }
         cache.persistIdeaDraftAsync()

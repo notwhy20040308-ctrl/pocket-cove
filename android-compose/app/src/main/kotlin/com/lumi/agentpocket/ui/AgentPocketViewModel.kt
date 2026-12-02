@@ -49,7 +49,6 @@ internal data class ColdStartHydrationData(
     val initUpdate: AppUpdateController.InitialUpdateState,
     val usageHeatmap: UsageHeatmapSnapshot?,
     val usageRecap: UsageRecapSnapshot?,
-    val projectHub: BacklogModels.ProjectHubState,
     val architecture: ArchitectureModels.UiState,
     val xmlTagRules: List<XmlTagRule>,
     val richMediaCacheQuotaMb: Int,
@@ -105,7 +104,6 @@ internal fun mergeColdStartHydration(
         uiRelease = hydrated.initUpdate.uiRelease,
         usageHeatmap = hydrated.usageHeatmap,
         usageRecap = hydrated.usageRecap,
-        projectHub = hydrated.projectHub,
         architecture = hydrated.architecture,
         xmlTagRules = if (keepXml) current.xmlTagRules else hydrated.xmlTagRules,
         richMediaCacheQuotaMb = if (keepQuota) current.richMediaCacheQuotaMb else hydrated.richMediaCacheQuotaMb,
@@ -219,7 +217,11 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
 
     private val updates = AppUpdateController(appContext, store, viewModelScope, _state, ::showToast)
     private val attachments = AttachmentController(appContext, store, viewModelScope, _state, ::showToast)
-    private val backlog = BacklogController(appContext, store, viewModelScope, _state, ::showToast)
+    private val pairedHub = PairedWorkbenchHub(appContext, store, viewModelScope, _state, ::showToast)
+    internal val engineeringHub = pairedHub.status
+    private val backlog get() = pairedHub.activeBacklog
+    fun toggleEngineeringHub(enabled: Boolean) = pairedHub.toggle(enabled)
+    fun checkEngineeringHub() = pairedHub.refresh()
     private val architecture = ArchitectureController(appContext, store, viewModelScope, _state, ::showToast)
     private val aiStudio = AiStudioController(appContext, store, viewModelScope, ::showToast)
 
@@ -229,7 +231,6 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     private var richMediaClientRef: RichMediaClient? = null
     @Volatile
     private var appInForeground: Boolean = true
-    private var preDemoProjectHub: BacklogModels.ProjectHubState? = null
     private val autoEnabledDemoHandleKeys = Collections.synchronizedSet(HashSet<String>())
     private val offlineDemoEntitySeq = AtomicInteger(300)
 
@@ -244,12 +245,15 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
         onCheckAutoUpdate = { updates.checkIfDue(60_000L) },
         onFetchUiConfig = { updates.fetchUiConfig() },
         onConnectionReset = {
+            pairedHub.reset()
+            pairedHub.refresh()
             pendingInteractions.connectionChanged()
             slashCommandsRef?.onConnectionChanged()
             historyRef?.onConnectionChanged()
             auxRef?.roundUsage?.connectionChanged()
         },
         onCacheGatewayChanged = {
+            pairedHub.refresh()
             pendingInteractions.connectionChanged()
             withContext(Dispatchers.Main.immediate) {
                 auxRef?.clearTelemetryCache()
@@ -369,7 +373,6 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
                 cachedSessions = cachedDir.sessions
                 val cachedHeatmap = aux.loadCachedUsageHeatmap()
                 val cachedRecap = aux.loadCachedUsageRecap("day")
-                val cachedHub = backlog.loadInitialCache()
                 val initArchitecture = architecture.loadInitialState()
                 val savedXmlTagRules = RichTagParser.loadRules(store)
                 val savedRichMediaQuota = RichMediaCacheQuota.parse(store.get(RichMediaCacheQuota.STORE_KEY, "192"))
@@ -416,7 +419,6 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
                     initUpdate = initUpdate,
                     usageHeatmap = cachedHeatmap,
                     usageRecap = cachedRecap,
-                    projectHub = cachedHub,
                     architecture = initArchitecture,
                     xmlTagRules = savedXmlTagRules,
                     richMediaCacheQuotaMb = savedRichMediaQuota.mb,
@@ -450,6 +452,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        pairedHub.reset()
         pendingInteractions.close()
         stopStream()
         store.close()
@@ -599,7 +602,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     fun setPerspective(p: String) {
         _state.update { it.copy(perspective = p, lastHomePerspective = p) }
         if (p == "platform" && !_state.value.offlineDemoMode) {
-            backlog.refreshIfStale(minIntervalMs = 3_000L, silent = true)
+            backlog?.refreshIfStale(minIntervalMs = 3_000L, silent = true)
         }
     }
 
@@ -793,7 +796,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     fun enterOfflineDemo() {
         val wasInDemo = _state.value.offlineDemoMode
         if (!wasInDemo) {
-            preDemoProjectHub = _state.value.projectHub
+            pairedHub.reset()
         }
         history.clearOfflineDemoConversations()
         sender.clearOfflineDemoDrafts()
@@ -847,8 +850,6 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun exitOfflineDemo() {
-        val restoredHub = preDemoProjectHub
-        preDemoProjectHub = null
         restoreAutoEnabledDemoEdgeHandles()
         directory.exitOfflineDemo(
             onClearDemoConversations = {
@@ -859,9 +860,8 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
                 pendingInteractions.exitOfflineDemo()
             }
         )
-        if (restoredHub != null) {
-            _state.update { st -> if (!st.offlineDemoMode) st.copy(projectHub = restoredHub) else st }
-        }
+        _state.update { it.copy(projectHub = BacklogModels.ProjectHubState()) }
+        pairedHub.refresh()
     }
 
     private fun enableDemoEdgeHandlesIfUnset() {
@@ -896,7 +896,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshSessionsAndTimeline() {
         if (_state.value.offlineDemoMode) return
         directory.refreshDirectory(includeTimeline = true)
-        backlog.refreshIfStale(minIntervalMs = 2_000L, silent = true)
+        backlog?.refreshIfStale(minIntervalMs = 2_000L, silent = true)
     }
     fun loadMoreSessions() = directory.loadMoreSessions()
     fun searchSessions(query: String) = directory.searchSessions(query)
@@ -989,7 +989,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
         }
         history.closeChat()
         if (!_state.value.offlineDemoMode) {
-            backlog.refreshIfStale(minIntervalMs = 2_000L, silent = true)
+            backlog?.refreshIfStale(minIntervalMs = 2_000L, silent = true)
         }
     }
     fun loadMessagesAround(messageId: String, onLoaded: (Boolean) -> Unit = {}) = history.loadMessagesAround(messageId, onLoaded)
@@ -1005,7 +1005,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
         if (!appInForeground) return
         history.resumeStreamIfActive()
         if (!_state.value.offlineDemoMode) {
-            backlog.refreshIfStale(minIntervalMs = 3_000L, silent = true)
+            backlog?.refreshIfStale(minIntervalMs = 3_000L, silent = true)
         }
     }
     fun stopStream() = history.stopStream()
@@ -1164,19 +1164,23 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        backlog.refreshAll(silent)
+        backlog?.refreshAll(silent) ?: pairedHub.refresh()
     }
 
     fun refreshProjectHubIfStale(minIntervalMs: Long = 3_000L, silent: Boolean = true) {
         if (_state.value.offlineDemoMode) return
-        backlog.refreshIfStale(minIntervalMs = minIntervalMs, silent = silent)
+        backlog?.refreshIfStale(minIntervalMs = minIntervalMs, silent = silent)
     }
     fun uploadIssueAttachment(
         uri: Uri,
         preferImage: Boolean,
         onProgress: (Int) -> Unit = {},
         onDone: (PendingAttachmentItem?, String?) -> Unit
-    ) = backlog.uploadIssueAttachment(uri, preferImage, onProgress, onDone)
+    ) {
+        val active = backlog
+        if (active == null) onDone(null, appContext.localizedString(R.string.hub_att_unavailable))
+        else active.uploadIssueAttachment(uri, preferImage, onProgress, onDone)
+    }
     fun createIssue(
         project: String,
         title: String,
@@ -1221,7 +1225,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_issue_logged, id))
             return
         }
-        backlog.createIssue(project, title, desc, severity, module, evidenceRef, notifyCoordinator)
+        backlog?.createIssue(project, title, desc, severity, module, evidenceRef, notifyCoordinator)
     }
 
     fun updateIssueStatus(issueId: String, nextStatus: String) {
@@ -1241,7 +1245,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_entry_saved, issueId))
             return
         }
-        backlog.updateIssueStatus(issueId, nextStatus)
+        backlog?.updateIssueStatus(issueId, nextStatus)
     }
 
     fun updateIssue(
@@ -1279,7 +1283,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_entry_saved, issueId))
             return
         }
-        backlog.updateIssue(issueId, title, desc, severity, module, status, evidenceRef)
+        backlog?.updateIssue(issueId, title, desc, severity, module, status, evidenceRef)
     }
     fun discussIssue(issue: BacklogModels.IssueItem, origin: HandoffOrigin): String? {
         val st = _state.value
@@ -1367,9 +1371,15 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    fun updateIssueDraft(draft: BacklogModels.IssueDraft) = backlog.updateIssueDraft(draft)
-    fun clearIssueDraft() = backlog.clearIssueDraft()
-    fun appendIssueDraftAttachment(item: PendingAttachmentItem) = backlog.appendIssueDraftAttachment(item)
+    fun updateIssueDraft(draft: BacklogModels.IssueDraft) {
+        if (_state.value.offlineDemoMode) _state.update { it.copy(projectHub = it.projectHub.copy(issueDraft = draft)) }
+        else backlog?.updateIssueDraft(draft)
+    }
+    fun clearIssueDraft() {
+        if (_state.value.offlineDemoMode) updateIssueDraft(BacklogModels.IssueDraft())
+        else backlog?.clearIssueDraft()
+    }
+    fun appendIssueDraftAttachment(item: PendingAttachmentItem) = backlog?.appendIssueDraftAttachment(item)
     fun createIdea(project: String, title: String, notes: String, tags: String) {
         if (_state.value.offlineDemoMode) {
             val cleanTitle = title.trim()
@@ -1404,11 +1414,17 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_idea_logged, id))
             return
         }
-        backlog.createIdea(project, title, notes, tags)
+        backlog?.createIdea(project, title, notes, tags)
     }
-    fun updateIdeaDraft(draft: BacklogModels.IdeaDraft) = backlog.updateIdeaDraft(draft)
-    fun clearIdeaDraft() = backlog.clearIdeaDraft()
-    fun appendIdeaDraftAttachment(item: PendingAttachmentItem) = backlog.appendIdeaDraftAttachment(item)
+    fun updateIdeaDraft(draft: BacklogModels.IdeaDraft) {
+        if (_state.value.offlineDemoMode) _state.update { it.copy(projectHub = it.projectHub.copy(ideaDraft = draft)) }
+        else backlog?.updateIdeaDraft(draft)
+    }
+    fun clearIdeaDraft() {
+        if (_state.value.offlineDemoMode) updateIdeaDraft(BacklogModels.IdeaDraft())
+        else backlog?.clearIdeaDraft()
+    }
+    fun appendIdeaDraftAttachment(item: PendingAttachmentItem) = backlog?.appendIdeaDraftAttachment(item)
     fun updateIdeaStatus(ideaId: String, nextStatus: String) {
         if (_state.value.offlineDemoMode) {
             val nowIso = PocketModels.nowIsoUtc()
@@ -1426,7 +1442,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_entry_saved, ideaId))
             return
         }
-        backlog.updateIdeaStatus(ideaId, nextStatus)
+        backlog?.updateIdeaStatus(ideaId, nextStatus)
     }
     fun updateIdea(ideaId: String, title: String, notes: String, tags: String, status: String) {
         if (_state.value.offlineDemoMode) {
@@ -1454,7 +1470,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_entry_saved, ideaId))
             return
         }
-        backlog.updateIdea(ideaId, title, notes, tags, status)
+        backlog?.updateIdea(ideaId, title, notes, tags, status)
     }
     fun discussIdea(idea: BacklogModels.IdeaItem, origin: HandoffOrigin): String? {
         val st = _state.value
@@ -1512,7 +1528,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_toast_idea_promoted, newIssueId))
             return
         }
-        backlog.promoteIdeaToIssue(idea)
+        backlog?.promoteIdeaToIssue(idea)
     }
     fun settleMission(missionId: String, memberIds: List<String>? = null, archiveSession: Boolean = false) {
         if (_state.value.offlineDemoMode) {
@@ -1566,7 +1582,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
-        backlog.settleMission(missionId, memberIds, archiveSession)
+        backlog?.settleMission(missionId, memberIds, archiveSession)
     }
     fun haltMission(missionId: String, memberIds: List<String>, mode: String = "pause", reason: String = "手机端操作急停") {
         if (_state.value.offlineDemoMode) {
@@ -1618,7 +1634,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
             showToast(localized.getString(R.string.hub_mission_halted_locked))
             return
         }
-        backlog.haltMission(missionId, memberIds, mode, reason)
+        backlog?.haltMission(missionId, memberIds, mode, reason)
     }
 
     private fun handleOfflineDemoSlashExecute(intent: SlashIntent) {

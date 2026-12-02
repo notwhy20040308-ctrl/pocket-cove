@@ -26,7 +26,8 @@ internal class ConditionalBacklogList<T>(private val parse: (JSONObject) -> List
 internal class BacklogRemoteClient(
     private val appContext: Context,
     private val store: PocketStore,
-    private val cache: BacklogCacheStore
+    private val cache: BacklogCacheStore,
+    private val target: WorkbenchTarget
 ) {
     data class MissionsFetchResult(
         val snapshot: BacklogModels.MissionsSnapshot?,
@@ -67,7 +68,7 @@ internal class BacklogRemoteClient(
                 "/api/workbench/missions?include_ended=true&limit=50"
             }
             val res = try {
-                PocketHttp.request(appContext, store, "GET", path, null)
+                request("GET", path, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -106,7 +107,7 @@ internal class BacklogRemoteClient(
 
     private fun <T> fetchList(path: String, list: ConditionalBacklogList<T>): Pair<List<T>?, Throwable?> =
         try {
-            list.read { etag -> PocketHttp.requestWithEtag(appContext, store, path, etag) } to null
+            list.read { etag -> PocketHttp.requestOnceWithEtag(appContext, store, target.endpoint, path, etag, target.gatewayId, target.mode) } to null
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -134,24 +135,27 @@ internal class BacklogRemoteClient(
         )
     }
 
+    private fun request(method: String, path: String, body: JSONObject?): JSONObject =
+        PocketHttp.workbenchRequest(appContext, store, target.endpoint, path, method, body, target.gatewayId, target.mode)
+
     fun postIssue(body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "POST", "/api/workbench/issues", body)
+        request("POST", "/api/workbench/issues", body)
 
     fun patchIssue(id: String, body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "PATCH", "/api/workbench/issues/${URLEncoder.encode(id, "UTF-8")}", body)
+        request("PATCH", "/api/workbench/issues/${URLEncoder.encode(id, "UTF-8")}", body)
 
     fun postIdea(body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "POST", "/api/workbench/ideas", body)
+        request("POST", "/api/workbench/ideas", body)
 
     fun patchIdea(id: String, body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "PATCH", "/api/workbench/ideas/${URLEncoder.encode(id, "UTF-8")}", body)
+        request("PATCH", "/api/workbench/ideas/${URLEncoder.encode(id, "UTF-8")}", body)
 
     fun promoteIdea(id: String, body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "POST", "/api/workbench/ideas/${URLEncoder.encode(id, "UTF-8")}/promote", body)
+        request("POST", "/api/workbench/ideas/${URLEncoder.encode(id, "UTF-8")}/promote", body)
 
     fun settleMission(id: String, body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "POST", "/api/workbench/missions/${URLEncoder.encode(id, "UTF-8")}/settle", body)
+        request("POST", "/api/workbench/missions/${URLEncoder.encode(id, "UTF-8")}/settle", body)
 
     fun haltMission(id: String, body: JSONObject): JSONObject =
-        PocketHttp.request(appContext, store, "POST", "/api/workbench/missions/${URLEncoder.encode(id, "UTF-8")}/halt", body)
+        request("POST", "/api/workbench/missions/${URLEncoder.encode(id, "UTF-8")}/halt", body)
 }

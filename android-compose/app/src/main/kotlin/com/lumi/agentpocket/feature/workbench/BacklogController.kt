@@ -95,16 +95,18 @@ internal class BacklogController(
     private val appContext: Context,
     store: PocketStore,
     private val scope: CoroutineScope,
-    state: MutableStateFlow<AgentPocketUiState>,
+    state: MutableStateFlow<BacklogModels.ProjectHubState>,
+    target: WorkbenchTarget,
+    attachmentState: MutableStateFlow<AgentPocketUiState>,
     private val showToast: (String) -> Unit
 ) {
     private val refreshGate = BacklogRefreshGate()
-    private val cache = BacklogCacheStore(store, scope, state)
-    private val remote = BacklogRemoteClient(appContext, store, cache)
+    private val cache = BacklogCacheStore(store, scope, state, target)
+    private val remote = BacklogRemoteClient(appContext, store, cache, target)
     private val pending = BacklogPendingQueue(cache, remote)
     private val entries = BacklogEntryActions(appContext, scope, cache, remote, pending, showToast) { refreshAll() }
     private val missions = BacklogMissionCommands(appContext, scope, cache, remote, showToast) { refreshAll() }
-    private val attachments = BacklogAttachmentUploader(appContext, store, scope, state, showToast)
+    private val attachments = BacklogAttachmentUploader(appContext, store, scope, attachmentState, target, showToast)
 
     fun refreshAll(silent: Boolean = true) {
         if (!refreshGate.tryAcquire(silent)) {

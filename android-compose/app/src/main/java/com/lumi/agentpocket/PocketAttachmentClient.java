@@ -106,11 +106,13 @@ public final class PocketAttachmentClient {
     }
 
     private static JSONObject transferAttachment(
-            Context context, PocketStore store, JSONObject payload
+            Context context, PocketStore store, JSONObject payload, PocketHttp.Endpoint endpoint, String gatewayId, String hubMode
     ) throws Exception {
         for (int attempt = 0; ; attempt++) {
             try {
-                return PocketHttp.request(context, store, "POST", "/api/attachments/relay", payload);
+                return endpoint == null
+                        ? PocketHttp.request(context, store, "POST", "/api/attachments/relay", payload)
+                        : PocketHttp.workbenchRequest(context, store, endpoint, "/api/attachments/relay", "POST", payload, gatewayId, hubMode);
             } catch (PocketHttp.ApiError error) {
                 if (attempt >= 2 || (error.status < 500 && error.status != 429)) throw error;
             } catch (IOException error) {
@@ -123,6 +125,13 @@ public final class PocketAttachmentClient {
     public static JSONObject uploadAttachment(
             Context context, PocketStore store, String operationId, String fileName,
             String mimeType, String sessionId, byte[] data, AttachmentProgress progress
+    ) throws Exception {
+        return uploadAttachment(context, store, operationId, fileName, mimeType, sessionId, data, null, null, null, progress);
+    }
+
+    static JSONObject uploadAttachment(
+            Context context, PocketStore store, String operationId, String fileName, String mimeType, String sessionId,
+            byte[] data, PocketHttp.Endpoint endpoint, String gatewayId, String hubMode, AttachmentProgress progress
     ) throws Exception {
         if (data.length == 0 || data.length > 20 * 1024 * 1024) {
             throw new IOException("请选择 20 MB 以内的非空文件");
@@ -139,10 +148,10 @@ public final class PocketAttachmentClient {
                 .put("byteLength", data.length).put("sha256", hex.toString());
         JSONObject result;
         try {
-            result = transferAttachment(context, store, begin);
+            result = transferAttachment(context, store, begin, endpoint, gatewayId, hubMode);
         } catch (PocketHttp.ApiError error) {
             // Existing direct gateways accept the original binary upload.
-            if (error.status == 404) return uploadDirectAttachment(context, store, fileName, mimeType, sessionId, data);
+            if (error.status == 404) return uploadDirectAttachment(context, store, fileName, mimeType, sessionId, data, endpoint, gatewayId);
             throw error;
         }
         int offset = result.optInt("received", -1);
@@ -154,18 +163,18 @@ public final class PocketAttachmentClient {
             String chunk = android.util.Base64.encodeToString(data, offset, length, android.util.Base64.NO_WRAP);
             JSONObject append = new JSONObject().put("operationId", operationId).put("action", "append")
                     .put("offset", offset).put("data", chunk);
-            int received = transferAttachment(context, store, append).optInt("received", -1);
+            int received = transferAttachment(context, store, append, endpoint, gatewayId, hubMode).optInt("received", -1);
             if (received != offset + length) throw new IOException("电脑返回的附件进度无效");
             offset = received;
             progress.onBytes(offset, data.length);
         }
-        return transferAttachment(context, store, new JSONObject().put("operationId", operationId).put("action", "finish"));
+        return transferAttachment(context, store, new JSONObject().put("operationId", operationId).put("action", "finish"), endpoint, gatewayId, hubMode);
     }
 
     private static JSONObject uploadDirectAttachment(
-            Context context, PocketStore store, String fileName, String mimeType, String sessionId, byte[] data
+            Context context, PocketStore store, String fileName, String mimeType, String sessionId, byte[] data, PocketHttp.Endpoint endpoint, String gatewayId
     ) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttp.candidateEndpoints(store);
+        java.util.List<PocketHttp.Endpoint> eps = endpoint == null ? PocketHttp.candidateEndpoints(store) : java.util.Collections.singletonList(endpoint);
         if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址");
         String safeMime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/octet-stream" : mimeType.trim();
         String safeName = (fileName == null || fileName.trim().isEmpty()) ? "upload.bin" : fileName.trim();
@@ -177,6 +186,7 @@ public final class PocketAttachmentClient {
                 conn = PocketHttp.open(context, store, ep, "/api/attachments", "POST", 8000, 45000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Accept", "application/json");
+                if (gatewayId != null) conn.setRequestProperty("X-Pocket-Expected-Gateway-Id", gatewayId);
                 conn.setRequestProperty("Content-Type", safeMime);
                 conn.setRequestProperty("X-Attachment-Name", URLEncoder.encode(safeName, "UTF-8"));
                 if (sessionId != null && !sessionId.isEmpty()) {
@@ -188,6 +198,7 @@ public final class PocketAttachmentClient {
                     out.write(data);
                 }
                 JSONObject res = PocketHttp.readJsonResponse(conn);
+                PocketHttp.verifyExpectedGateway(conn, gatewayId);
                 store.put("last_good_base", ep.baseUrl);
                 store.put("last_good_channel", ep.channel);
                 return res;

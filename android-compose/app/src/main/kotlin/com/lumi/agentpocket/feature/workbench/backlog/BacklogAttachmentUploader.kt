@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -16,6 +18,7 @@ internal class BacklogAttachmentUploader(
     private val store: PocketStore,
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<AgentPocketUiState>,
+    private val target: WorkbenchTarget,
     private val showToast: (String) -> Unit
 ) {
     private fun resolveAttachmentHostSessionId(): String? {
@@ -70,7 +73,7 @@ internal class BacklogAttachmentUploader(
                 val thumb = if (isImage) PocketAttachmentClient.decodeSampledBitmap(bytes, 180) else null
 
                 val digest = AttachmentDedupCache.sha256Hex(bytes)
-                val dedupKey = AttachmentDedupCache.storeKey(hostSid, digest)
+                val dedupKey = AttachmentDedupCache.storeKey("${target.cacheOwner}:$hostSid", digest)
                 val cached = AttachmentDedupCache.parseValid(
                     raw = store.get(dedupKey, ""),
                     expectedBytes = bytes.size.toLong(),
@@ -94,14 +97,16 @@ internal class BacklogAttachmentUploader(
                         uploadProgress = 100
                     )
                     showToast(appContext.localizedString(R.string.hub_att_reused_cache))
+                    ensureActive()
                     onDone(readyItem, null)
                     return@launch
                 }
 
                 val res = PocketAttachmentClient.uploadAttachment(
-                    appContext, store, localId, effectiveName, effectiveMime, hostSid, bytes
+                    appContext, store, localId, effectiveName, effectiveMime, hostSid, bytes, target.endpoint, target.gatewayId, target.mode
                 ) { received, total ->
                     val pct = if (total > 0) (received * 100 / total).coerceIn(0, 100) else 0
+                    ensureActive()
                     onProgress(pct)
                 }
                 val att = res.optJSONObject("attachment") ?: res
@@ -135,7 +140,10 @@ internal class BacklogAttachmentUploader(
                     state = "ready",
                     uploadProgress = 100
                 )
+                ensureActive()
                 onDone(readyItem, null)
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val err = e.message ?: appContext.localizedString(R.string.attachment_status_failed)
                 showToast(appContext.localizedString(R.string.hub_att_upload_failed, err))

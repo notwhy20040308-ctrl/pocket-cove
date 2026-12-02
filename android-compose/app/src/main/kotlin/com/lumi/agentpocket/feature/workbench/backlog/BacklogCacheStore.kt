@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,15 +12,18 @@ import org.json.JSONObject
 internal class BacklogCacheStore(
     private val store: PocketStore,
     private val scope: CoroutineScope,
-    private val state: MutableStateFlow<AgentPocketUiState>
+    private val state: MutableStateFlow<BacklogModels.ProjectHubState>,
+    target: WorkbenchTarget
 ) {
-    private val cacheKey = "project_hub_cache_v1"
-    private val swarmCursorKey = "project_hub_swarm_alerts_cursor_v1"
-    private val issueDraftKey = "project_hub_issue_draft_v1"
-    private val ideaDraftKey = "project_hub_idea_draft_v1"
+    private val owner = target.cacheOwner
+    val defaultProject = target.defaultProject
+    private val cacheKey = "project_hub_cache_v1:$owner"
+    private val swarmCursorKey = "project_hub_swarm_alerts_cursor_v1:$owner"
+    private val issueDraftKey = "project_hub_issue_draft_v1:$owner"
+    private val ideaDraftKey = "project_hub_idea_draft_v1:$owner"
     private val draftIoLock = Any()
 
-    val currentHub: BacklogModels.ProjectHubState get() = state.value.projectHub
+    val currentHub: BacklogModels.ProjectHubState get() = state.value
 
     fun savedCursor(): String = store.get(swarmCursorKey, "").trim()
 
@@ -29,38 +33,33 @@ internal class BacklogCacheStore(
         persist: Boolean = true,
         transform: (BacklogModels.ProjectHubState) -> BacklogModels.ProjectHubState
     ): BacklogModels.ProjectHubState {
-        var nextHub = state.value.projectHub
-        state.update { st ->
-            val updated = transform(st.projectHub)
-            nextHub = updated
-            st.copy(projectHub = updated)
-        }
+        val nextHub = state.updateAndGet(transform)
         if (persist) saveCache(nextHub)
         return nextHub
     }
 
     private fun loadSavedIssueDraft(): BacklogModels.IssueDraft {
         val raw = store.get(issueDraftKey, "").trim()
-        if (raw.isEmpty()) return BacklogModels.IssueDraft()
+        if (raw.isEmpty()) return BacklogModels.IssueDraft(project = defaultProject)
         return runCatching { BacklogModels.parseIssueDraft(JSONObject(raw)) }
-            .getOrElse { BacklogModels.IssueDraft() }
+            .getOrElse { BacklogModels.IssueDraft(project = defaultProject) }
     }
 
     private fun loadSavedIdeaDraft(): BacklogModels.IdeaDraft {
         val raw = store.get(ideaDraftKey, "").trim()
-        if (raw.isEmpty()) return BacklogModels.IdeaDraft()
+        if (raw.isEmpty()) return BacklogModels.IdeaDraft(project = defaultProject)
         return runCatching { BacklogModels.parseIdeaDraft(JSONObject(raw)) }
-            .getOrElse { BacklogModels.IdeaDraft() }
+            .getOrElse { BacklogModels.IdeaDraft(project = defaultProject) }
     }
 
     fun persistIssueDraftAsync() {
         scope.launch(Dispatchers.IO) {
             synchronized(draftIoLock) {
                 runCatching {
-                    val latest = state.value.projectHub.issueDraft
+                    val latest = state.value.issueDraft
                     val encoded = if (
                         latest.hasContent() ||
-                            latest.project != "agent-pocket" ||
+                            latest.project != defaultProject ||
                             latest.severity != "p1" ||
                             latest.notifyCoordinator
                     ) {
@@ -78,8 +77,8 @@ internal class BacklogCacheStore(
         scope.launch(Dispatchers.IO) {
             synchronized(draftIoLock) {
                 runCatching {
-                    val latest = state.value.projectHub.ideaDraft
-                    val encoded = if (latest.hasContent() || latest.project != "agent-pocket") {
+                    val latest = state.value.ideaDraft
+                    val encoded = if (latest.hasContent() || latest.project != defaultProject) {
                         BacklogModels.ideaDraftToJson(latest).toString()
                     } else {
                         ""
@@ -91,12 +90,12 @@ internal class BacklogCacheStore(
     }
 
     fun updateIssueDraft(draft: BacklogModels.IssueDraft) {
-        state.update { st -> st.copy(projectHub = st.projectHub.copy(issueDraft = draft)) }
+        state.update { st -> st.copy(issueDraft = draft) }
         persistIssueDraftAsync()
     }
 
     fun clearIssueDraft() {
-        updateIssueDraft(BacklogModels.IssueDraft())
+        updateIssueDraft(BacklogModels.IssueDraft(project = defaultProject))
     }
 
     fun appendIssueDraftAttachment(item: PendingAttachmentItem) {
@@ -110,24 +109,24 @@ internal class BacklogCacheStore(
             isImage = item.isImage
         )
         state.update { st ->
-            val cur = st.projectHub.issueDraft
+            val cur = st.issueDraft
             val updated = if (cur.attachments.any { it.serverId == srvId }) {
                 cur.attachments.map { if (it.serverId == srvId) nextAtt else it }
             } else {
                 cur.attachments + nextAtt
             }
-            st.copy(projectHub = st.projectHub.copy(issueDraft = cur.copy(attachments = updated)))
+            st.copy(issueDraft = cur.copy(attachments = updated))
         }
         persistIssueDraftAsync()
     }
 
     fun updateIdeaDraft(draft: BacklogModels.IdeaDraft) {
-        state.update { st -> st.copy(projectHub = st.projectHub.copy(ideaDraft = draft)) }
+        state.update { st -> st.copy(ideaDraft = draft) }
         persistIdeaDraftAsync()
     }
 
     fun clearIdeaDraft() {
-        updateIdeaDraft(BacklogModels.IdeaDraft())
+        updateIdeaDraft(BacklogModels.IdeaDraft(project = defaultProject))
     }
 
     fun appendIdeaDraftAttachment(item: PendingAttachmentItem) {
@@ -141,13 +140,13 @@ internal class BacklogCacheStore(
             isImage = item.isImage
         )
         state.update { st ->
-            val cur = st.projectHub.ideaDraft
+            val cur = st.ideaDraft
             val updated = if (cur.attachments.any { it.serverId == srvId }) {
                 cur.attachments.map { if (it.serverId == srvId) nextAtt else it }
             } else {
                 cur.attachments + nextAtt
             }
-            st.copy(projectHub = st.projectHub.copy(ideaDraft = cur.copy(attachments = updated)))
+            st.copy(ideaDraft = cur.copy(attachments = updated))
         }
         persistIdeaDraftAsync()
     }

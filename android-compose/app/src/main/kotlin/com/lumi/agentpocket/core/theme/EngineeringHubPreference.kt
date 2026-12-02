@@ -1,26 +1,14 @@
 package com.lumi.agentpocket.core.theme
 
-import android.content.Context
+import com.lumi.agentpocket.R
 import androidx.compose.runtime.staticCompositionLocalOf
 
-object EngineeringHubStore {
-    private const val PREFS_NAME = "agent_pocket_prefs"
-    private const val KEY_ENGINEERING_HUB_ENABLED = "engineering_hub_enabled"
-
-    fun load(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ENGINEERING_HUB_ENABLED, false)
-
-    fun save(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_ENGINEERING_HUB_ENABLED, enabled)
-            .apply()
-    }
-}
-
 data class EngineeringHubController(
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
+    val checked: Boolean = enabled,
+    val localLedger: Boolean = false,
+    val interactive: Boolean = true,
+    val subtitle: Int = R.string.hub_enable_status,
     val onToggle: (Boolean) -> Unit = {}
 )
 

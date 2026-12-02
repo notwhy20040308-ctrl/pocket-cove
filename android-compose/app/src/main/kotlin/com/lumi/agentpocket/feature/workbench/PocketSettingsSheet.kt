@@ -981,7 +981,7 @@ internal fun PocketSettingsSheet(
     @Suppress("UNUSED_PARAMETER") onDismiss: () -> Unit,
     appLanguage: AppLanguage = LocalAppLanguageController.current.current,
     onSelectAppLanguage: (AppLanguage) -> Unit = LocalAppLanguageController.current.onSelect,
-    engineeringHubEnabled: Boolean = LocalEngineeringHubController.current.enabled,
+    engineeringHubEnabled: Boolean = LocalEngineeringHubController.current.checked,
     onToggleEngineeringHub: (Boolean) -> Unit = LocalEngineeringHubController.current.onToggle,
     fullscreenModeEnabled: Boolean = LocalFullscreenModeController.current.enabled,
     onToggleFullscreenMode: (Boolean) -> Unit = LocalFullscreenModeController.current.onToggle,
@@ -1158,7 +1158,8 @@ internal fun PocketSettingsSheet(
             SettingsHairline(glassEdge, night)
             SettingsToggleRow(
                 title = stringResource(R.string.hub_settings_toggle_title),
-                subtitle = stringResource(R.string.hub_settings_toggle_subtitle),
+                subtitle = stringResource(LocalEngineeringHubController.current.subtitle),
+                enabled = LocalEngineeringHubController.current.interactive,
                 checked = engineeringHubEnabled,
                 icon = { Icon(Icons.Rounded.Build, null, tint = accent, modifier = Modifier.size(18.dp)) },
                 inkMain = inkMain,

@@ -32,6 +32,7 @@ internal fun IdeaCard(
     onPromote: (BacklogModels.IdeaItem) -> Unit,
     position: HubGroupPosition = HubGroupPosition.IN_CONTAINER,
     detail: HubIdeaDetailSpec? = null,
+    writable: Boolean = true,
     expanded: Boolean? = null,
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
@@ -122,7 +123,7 @@ internal fun IdeaCard(
     if (detail != null) {
         val style = detail.style
         val original = idea.originalText.orEmpty().trim()
-        if (acceptance != null) {
+        if (writable && acceptance != null) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 HubStatusBadge(badgeLabel, statusColor, statusAccented, theme, night)
                 HubAcceptanceActions(acceptance, theme, night) { onUpdateStatus(idea.id, it) }
@@ -148,12 +149,12 @@ internal fun IdeaCard(
             },
             actions = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (acceptance == null) {
+                    if (writable && acceptance == null) {
                         HubStatusBadge(badgeLabel, statusColor, statusAccented, theme, night, menuItems = badgeMenuItems)
                         HubActionChip(primaryLabel, style.accent, night, primary = true) { onDiscuss(idea) }
                     }
                     detail.onCopy?.let { copy -> HubActionChip(stringResource(if (detail.copied) R.string.common_copied else R.string.common_copy), style.accent, night, onClick = copy) }
-                    HubCardOverflowMenuButton(overflowItems, night, theme)
+                    if (writable) HubCardOverflowMenuButton(overflowItems, night, theme)
                 }
             }
         )
@@ -169,11 +170,11 @@ internal fun IdeaCard(
         night = night,
         statusColor = statusColor,
         statusAccented = statusAccented,
-        statusMenuItems = badgeMenuItems,
+        statusMenuItems = if (writable) badgeMenuItems else emptyList(),
         position = position,
         hideSubtitleWhenExpanded = previewSummary.isNotBlank(),
         hasDetails = hasDetails,
-        onQuickEdit = { onEdit(idea) },
+        onQuickEdit = if (writable) ({ onEdit(idea) }) else null,
         controlledExpanded = expanded,
         onExpandedChange = onExpandedChange,
         subtitle = {
@@ -206,15 +207,15 @@ internal fun IdeaCard(
                 }
             }
         },
-        acceptanceActions = acceptance?.let { review ->
+        acceptanceActions = acceptance?.takeIf { writable }?.let { review ->
             { HubAcceptanceActions(review, theme, night) { onUpdateStatus(idea.id, it) } }
         },
         actions = {
-            if (acceptance == null) {
+            if (writable && acceptance == null) {
                 HubActionChip(primaryLabel, theme.accent, night, primary = true) { onDiscuss(idea) }
             }
             Spacer(Modifier.weight(1f))
-            HubCardOverflowMenuButton(overflowItems, night, theme)
+            if (writable) HubCardOverflowMenuButton(overflowItems, night, theme)
         }
     ) {
         HubBody(body, theme)
@@ -248,6 +249,8 @@ private fun toggleTagInCsv(rawTags: String, tag: String): String {
 @Composable
 internal fun QuickCaptureIdeaSheet(
     draft: BacklogModels.IdeaDraft,
+    localProjects: List<Pair<String, String>>? = null,
+    initialProject: String? = null,
     store: PocketStore,
     night: Boolean,
     palette: String,
@@ -263,7 +266,7 @@ internal fun QuickCaptureIdeaSheet(
 
     // Keep text fields strictly in synchronous local Compose state to prevent
     // async StateFlow recomposition races from jumping Chinese IME cursors (ISS-033).
-    var project by remember { mutableStateOf(draft.project) }
+    var project by remember { mutableStateOf(initialProject?.takeIf { localProjects != null && !draft.hasContent() && draft.project == "local" } ?: draft.project) }
     var title by remember { mutableStateOf(draft.title) }
     var notes by remember { mutableStateOf(draft.notes) }
     var tags by remember { mutableStateOf(draft.tags) }
@@ -281,7 +284,7 @@ internal fun QuickCaptureIdeaSheet(
         stringResource(R.string.hub_tag_arch),
         stringResource(R.string.hub_tag_multiplatform)
     )
-    val projectChoices = listOf(
+    val projectChoices = localProjects ?: listOf(
         "agent-pocket" to "AgentPocket",
         "demo-project" to "Demo Project"
     )
@@ -386,7 +389,7 @@ internal fun QuickCaptureIdeaSheet(
                     showClear = hasDraftContent && !anyUploading,
                     onClear = {
                         inFlightUploads = emptyList()
-                        project = "agent-pocket"
+                        project = localProjects?.firstOrNull()?.first ?: "agent-pocket"
                         title = ""
                         notes = ""
                         tags = ""

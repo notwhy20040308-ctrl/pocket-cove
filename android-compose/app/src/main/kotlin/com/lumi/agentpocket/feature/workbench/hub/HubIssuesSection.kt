@@ -272,6 +272,7 @@ internal fun IssueCard(
     onEdit: (BacklogModels.IssueItem) -> Unit = {},
     onDiscuss: (BacklogModels.IssueItem) -> Unit = {},
     workingRow: Boolean = false,
+    writable: Boolean = true,
     position: HubGroupPosition = HubGroupPosition.IN_CONTAINER
 ) {
     val owner = remember(issue, sessions) { BacklogModels.resolveIssueAssignee(issue, sessions) }
@@ -382,11 +383,11 @@ internal fun IssueCard(
         night = night,
         statusColor = statusColor,
         statusAccented = statusAccented,
-        statusOnClick = badgeOnClick,
-        statusMenuItems = badgeMenuItems,
+        statusOnClick = badgeOnClick.takeIf { writable },
+        statusMenuItems = if (writable) badgeMenuItems else emptyList(),
         position = position,
         hasDetails = hasDetails,
-        onQuickEdit = { onEdit(issue) },
+        onQuickEdit = if (writable) ({ onEdit(issue) }) else null,
         subtitle = {
             val time = PocketModels.shortTime(BacklogIssueParser.effectiveIssueTimeRaw(issue)).substringAfterLast(' ')
             Text(
@@ -398,11 +399,11 @@ internal fun IssueCard(
                 fontSize = 11.sp
             )
         },
-        acceptanceActions = acceptance?.let { review ->
+        acceptanceActions = acceptance?.takeIf { writable }?.let { review ->
             { HubAcceptanceActions(review, theme, night) { onUpdateStatus(issue.id, it) } }
         },
         actions = {
-            if (acceptance == null) {
+            if (writable && acceptance == null) {
                 val primaryColor = when (actionPlan.primary.kind) {
                     HubCardPrimaryKind.JUMP_SESSION -> liveColor
                     HubCardPrimaryKind.HANDOFF_COORDINATOR,
@@ -417,7 +418,7 @@ internal fun IssueCard(
                 }
             }
             Spacer(Modifier.weight(1f))
-            HubCardOverflowMenuButton(overflowItems, night, theme)
+            if (writable) HubCardOverflowMenuButton(overflowItems, night, theme)
         }
     ) {
         HubBody(cleanDesc, theme)
@@ -431,6 +432,8 @@ internal fun IssueCard(
 @Composable
 internal fun QuickCaptureIssueSheet(
     draft: BacklogModels.IssueDraft,
+    localProjects: List<Pair<String, String>>? = null,
+    initialProject: String? = null,
     store: PocketStore,
     night: Boolean,
     palette: String,
@@ -448,7 +451,7 @@ internal fun QuickCaptureIssueSheet(
 
     // Keep text fields strictly in synchronous local Compose state to prevent
     // async StateFlow recomposition races from jumping Chinese IME cursors (ISS-033).
-    var project by remember { mutableStateOf(draft.project) }
+    var project by remember { mutableStateOf(initialProject?.takeIf { localProjects != null && !draft.hasContent() && draft.project == "local" } ?: draft.project) }
     var title by remember { mutableStateOf(draft.title) }
     var desc by remember { mutableStateOf(draft.description) }
     var module by remember { mutableStateOf(draft.module) }
@@ -536,7 +539,7 @@ internal fun QuickCaptureIssueSheet(
         "p2" -> theme.accent
         else -> warnColor
     }
-    val projectChoices = listOf(
+    val projectChoices = localProjects ?: listOf(
         "agent-pocket" to "AgentPocket",
         "AIProjectManager" to "APM",
         "demo-project" to "Demo Project"
@@ -584,7 +587,7 @@ internal fun QuickCaptureIssueSheet(
                     showClear = hasDraftContent && !anyUploading,
                     onClear = {
                         inFlightUploads = emptyList()
-                        project = "agent-pocket"
+                        project = localProjects?.firstOrNull()?.first ?: "agent-pocket"
                         title = ""
                         desc = ""
                         module = ""

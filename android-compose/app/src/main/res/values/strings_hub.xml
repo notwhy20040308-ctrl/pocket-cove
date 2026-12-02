@@ -444,4 +444,15 @@
     <string name="arch_kind_matrix">Matrix</string>
     <string name="arch_kind_api_table">API Table</string>
     <string name="arch_kind_quick_card">Quick Card</string>
+    <string name="hub_enable_status">Turn on to create a private ledger on the paired computer.</string>
+    <string name="hub_check_status">Checking the paired computer…</string>
+    <string name="hub_enabling_status">Opening the ledger on the computer…</string>
+    <string name="hub_ready_status">Ready on the computer. Turn off to hide on this phone.</string>
+    <string name="hub_hidden_status">Ready on the computer. Turn on to show on this phone.</string>
+    <string name="hub_retry_status">Cannot reach the ledger. Tap to retry.</string>
+    <string name="hub_cached_status">Connection interrupted. Saved entries are read-only. Tap to reconnect.</string>
+    <string name="hub_upgrade_status">Update Pocket Cove on the computer to enable its built-in ledger.</string>
+    <string name="hub_demo_status">Offline demo · Sample ledger</string>
+    <string name="hub_local_project">Local project</string>
+    <string name="hub_att_unavailable">Connect to the project hub to attach a file.</string>
 </resources>
