@@ -72,6 +72,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install Pillow for Windows media worker
+        if: runner.os == 'Windows'
+        run: python -m pip install --disable-pip-version-check --quiet pillow
       - name: Run gateway test suite
         run: npm test
 

@@ -160,7 +160,7 @@ async function posixFallback(request, signal) {
 }
 
 export function documentStorage({
-  python = "C:/Python314/python.exe",
+  python = process.env.AGENT_POCKET_PYTHON || process.env.AGENT_POCKET_MEDIA_PYTHON || "python",
   timeoutMs = 6000,
   idleMs = defaultIdleMs,
 } = {}) {

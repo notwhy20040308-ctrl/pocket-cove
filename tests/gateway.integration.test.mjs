@@ -65,6 +65,7 @@ test("BATCH-001 catalogue uses native family links before applying a list limit"
   db.close();
   const history = new DatabaseSync(join(f.root, "codex", "thread_history_1.sqlite"));
   t.after(() => history.close());
+  history.exec("PRAGMA busy_timeout = 5000");
   history.exec("CREATE TABLE thread_turns(thread_id TEXT, rollout_ordinal INTEGER, status TEXT, PRIMARY KEY(thread_id, rollout_ordinal))");
   const recordTurn = history.prepare("INSERT INTO thread_turns VALUES(?,?,?)");
   recordTurn.run("codex-edge-only", 1, "inProgress");
@@ -126,6 +127,7 @@ test("BATCH-001 catalogue uses native family links before applying a list limit"
     payload: { type, turn_id: "fixture-turn" } }]);
   const index = new DatabaseSync(join(f.root, "codex", "state_5.sqlite"));
   t.after(() => index.close());
+  index.exec("PRAGMA busy_timeout = 5000");
   const edgeStatus = index.prepare("UPDATE thread_spawn_edges SET status=? WHERE child_thread_id='codex-edge-only'");
   edgeStatus.run("running");
   assert.equal(await activeCount(), 1);
