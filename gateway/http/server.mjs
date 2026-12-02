@@ -122,6 +122,10 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       }
       if (!runtime && await pendingRoute?.(req, res, url, () => { isStream = true; })) return;
       const path = url.pathname;
+      const expectedGateway = req.headers["x-pocket-expected-gateway-id"];
+      if (!runtime && isWorkbenchPath(path) && expectedGateway !== undefined && expectedGateway !== gatewayId) {
+        throw new HttpError(409, "GATEWAY_MISMATCH", "已切换电脑，请重新打开工程中枢");
+      }
       if (path === missionsPath && req.method === "GET") {
         res.setHeader("X-Pocket-Gateway-Version", gatewayVersion);
       }
@@ -175,10 +179,6 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       if (await catalogue(req, res, url, runtime, executionOnly)) return;
       if (!runtime) {
         const proxyWrite = (req.method === "POST" || req.method === "PATCH") && isWorkbenchPath(path);
-        const expected = req.headers["x-pocket-expected-gateway-id"];
-        if (proxyWrite && expected !== undefined && expected !== gatewayId) {
-          throw new HttpError(409, "GATEWAY_MISMATCH", "已切换电脑，请重新打开工程中枢");
-        }
         const input = proxyWrite ? await boundedProxyRequest(req, requestLimit(req.method, path)) : req;
         for (const extension of extensions) if (await extension.handle?.(input, res, url)) return;
       }

@@ -45,11 +45,14 @@ test("authenticated opt-in is durable and scoped to the paired instance",async t
   assert.equal((await a.request(hubEnablePath,"POST",{},{"X-Pocket-App-Key":"wrong"})).status,401);
   assert.equal((await a.request(hubEnablePath,"POST",{port:8766})).status,422);
   assert.equal((await b.request(hubEnablePath,"POST",{},{"X-Pocket-Expected-Gateway-Id":first.gatewayId})).status,409);
+  assert.equal((await a.request(hubEnablePath,"POST",{},{"X-Pocket-Expected-Hub-Mode":"external"})).data.code,"HUB_MODE_CHANGED");
   assert.ok(!existsSync(join(a.cfg.stateDir,"workbench-local.sqlite")));
   const enabled = await Promise.all([a.request(hubEnablePath,"POST",{}),a.request(hubEnablePath,"POST",{})]);
   assert.ok(enabled.every(r=>r.status===200 && r.data.status==="ready" && r.data.gatewayId===first.gatewayId));
   const list = await a.request("/api/workbench/issues");
   assert.deepEqual(list.data.items ?? list.data.issues, []);
+  const staleHeaders = {"X-Pocket-Expected-Hub-Mode":"external","If-None-Match":"*"};
+  assert.equal((await a.request("/api/workbench/issues","GET",undefined,staleHeaders)).status,409);
   const issue = await a.request("/api/workbench/issues","POST",{title:"Pairing QA",project:"sample"});
   assert.ok([200,201].includes(issue.status),JSON.stringify(issue));
   assert.equal((await b.request("/api/workbench/issues")).data.code,"APM_DISABLED");

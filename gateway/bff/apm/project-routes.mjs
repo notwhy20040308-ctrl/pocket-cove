@@ -9,6 +9,11 @@ import { json } from "../../http/json-response.mjs";
 export function projectRoutes(config, context, hub) {
   const proxy = workbenchProxy(config);
   return { capabilities: () => ({apm:hub.configured()}), async handle(req, res, url) {
+    const expectedMode = req.headers["x-pocket-expected-hub-mode"];
+    if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
+        expectedMode !== (hub.external ? "external" : "local")) {
+      throw new HttpError(409, "HUB_MODE_CHANGED", "工程中枢的账本已切换，请重新打开");
+    }
     if (url.pathname === hubStatusPath || url.pathname === hubEnablePath) {
       const enable = url.pathname === hubEnablePath;
       if (url.search || req.method !== (enable ? "POST" : "GET")) throw new HttpError(405, "METHOD_NOT_ALLOWED", "Unsupported hub action");
