@@ -575,12 +575,12 @@ class PreLaunchCoreAndSecurityTest {
         assertTrue(names.any { it.contains("Markdown-M3") })
         assertTrue(names.any { it.contains("Apache Commons Compress") })
 
-        // Verify rigorous dual-license scope wording in both EN and ZH strings_settings.xml
+        // Verify rigorous Apache-2.0 license scope wording in both EN and ZH strings_settings.xml
         val enXml = File("src/main/res/values/strings_settings.xml").readText(Charsets.UTF_8)
         val zhXml = File("src/main/res/values-zh/strings_settings.xml").readText(Charsets.UTF_8)
-        assertTrue(enXml.contains("original code owned by the copyright holder"))
+        assertTrue(enXml.contains("Apache License, Version 2.0"))
         assertTrue(enXml.contains("Apache-2.0 / MIT / BSD"))
-        assertTrue(zhXml.contains("商业双许可仅覆盖版权持有人自有原创代码"))
+        assertTrue(zhXml.contains("Apache License 2.0"))
         assertTrue(zhXml.contains("Apache-2.0 / MIT / BSD"))
     }
 

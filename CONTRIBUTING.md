@@ -20,6 +20,6 @@ Thank you for your interest in contributing to Pocket Cove!
 - **Zero Feature-Layer Skin Coupling**: `SkinCouplingRatchetTest` enforces zero `LocalPaperJournal.current` reads inside `feature/` and `ui/`. Pass explicit tokens or `paper: Boolean` through theme contracts.
 - **Never Commit Secrets**: Never commit `gateway.json`, `local.properties`, `*.p12`, `*.pem`, `*.keystore`, or personal session logs.
 
-## Contributor Licensing (Dual-Licensing Compatibility)
+## Contributor Licensing
 
-By submitting a pull request or patch to this repository, you confirm that you have the right to contribute the work and grant the project maintainer a perpetual, worldwide, non-exclusive, royalty-free license to distribute your contribution under both **AGPL-3.0** and commercial dual-licensing terms.
+By submitting a pull request or patch to this repository, you confirm that you have the right to contribute the work and agree that your contribution is licensed under the **Apache License, Version 2.0 ([Apache-2.0](LICENSE))** (Section 5).

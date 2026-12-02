@@ -1,8 +1,8 @@
 Pocket Cove
 Copyright (c) 2026 Pocket Cove Contributors
 
-This product is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
-See LICENSE for the full license text, and README.md for commercial dual-licensing terms.
+This product is licensed under the Apache License, Version 2.0 (Apache-2.0).
+See LICENSE for the full license text.
 
 Third-Party Open-Source Components
 ==================================
@@ -50,7 +50,7 @@ This software incorporates or depends on the following third-party open-source l
 Trademarks & Brand Assets
 =========================
 The "Pocket Cove" name (and legacy "AgentPocket" name), official E5 Glass Lens app icon, and brand visual assets are
-All Rights Reserved and are NOT granted under AGPL-3.0. See TRADEMARKS.md for permitted
+All Rights Reserved and are NOT granted under Apache-2.0 (Section 6). See TRADEMARKS.md for permitted
 uses and fork rebranding requirements.
 
 "Codex", "OpenAI", "Antigravity", "Claude", "Gemini", and "Google" are trademarks of their

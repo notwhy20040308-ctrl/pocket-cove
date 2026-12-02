@@ -122,10 +122,10 @@ cd android-compose && ./gradlew :app:testDebugUnitTest
 
 - **5 秒零门槛体验**：直接从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 安装，在欢迎页点 **离线体验**，无需配置电脑即可完整体验 **液态玻璃（Liquid Glass）** 与 **纸质手账（Paper Journal）** 双皮肤、工程把手与中枢、当前/历史 Goal、`/` 指令集、Diff/Markdown 阅读器及待发队列交互。
 - **30 秒扫码连电脑**：Windows 双击根目录 **`START.cmd`**（macOS / Linux 运行 `npm run up -- --open`），自动拉起本机 `/setup` 配置页与配对二维码（检测到本机 Antigravity / Codex 时自动开启可写能力），在 App 内点击 **扫码配对** 即可局域网或 Tailscale 直连。
-- **隐私与开源协议**：项目以 **GNU AGPL-3.0 + 商业双许可** 开源；数据、密钥与会话记录全部留在本机，详细架构与安全边界见 [docs/](docs/) 与 [SECURITY.md](SECURITY.md)。
+- **隐私与开源协议**：项目以 **Apache License 2.0 (`Apache-2.0`)** 开源，允许个人与商业自由使用和二次开发；数据、密钥与会话记录全部留在本机，详细架构与安全边界见 [docs/](docs/) 与 [SECURITY.md](SECURITY.md)。
 
 ---
 
-## License & Commercial Dual-Licensing
+## License
 
-Pocket Cove is dual-licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [TRADEMARKS.md](TRADEMARKS.md). Commercial licenses are available upon request.
+Pocket Cove is licensed under the **Apache License, Version 2.0 (`Apache-2.0`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [TRADEMARKS.md](TRADEMARKS.md).
