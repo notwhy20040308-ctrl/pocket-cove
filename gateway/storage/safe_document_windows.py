@@ -111,6 +111,19 @@ def is_forbidden_part(part):
     return False
 
 
+RESERVED_DEVICE_RE = re.compile(
+    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9])(?:\.|$)",
+    re.I,
+)
+
+
+def is_reserved_name(part):
+    fn = getattr(ntpath, "isreserved", None)
+    if fn is not None:
+        return fn(part)
+    return bool(RESERVED_DEVICE_RE.match(part.rstrip(" .")))
+
+
 def local_path(value):
     if not isinstance(value, str) or len(value) > 2048 or not re.match(r"^[A-Za-z]:[/\\]", value):
         raise AccessRejected("FORBIDDEN", "invalid_path")
@@ -124,7 +137,7 @@ def local_path(value):
             or re.search(r'[\x00-\x1f\x7f"<>|?*:%]', part)
             or part.endswith((".", " "))
             or is_forbidden_part(part)
-            or ntpath.isreserved(part)
+            or is_reserved_name(part)
         ):
             raise AccessRejected("FORBIDDEN", "forbidden_segment")
     return PureWindowsPath(value)

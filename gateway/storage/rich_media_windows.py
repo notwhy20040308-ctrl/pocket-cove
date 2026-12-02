@@ -52,13 +52,26 @@ sensitive = re.compile(r"^(?:\.git.*|\.ssh|\.aws|\.codex|\.system_generated|wind
                        r"logs?|backups?|config|configs|database|databases)(?:[._-].*)?$", re.I)
 
 
+RESERVED_DEVICE_RE = re.compile(
+    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9])(?:\.|$)",
+    re.I,
+)
+
+
+def is_reserved_name(part):
+    fn = getattr(ntpath, "isreserved", None)
+    if fn is not None:
+        return fn(part)
+    return bool(RESERVED_DEVICE_RE.match(part.rstrip(" .")))
+
+
 def local_path(value):
     if not isinstance(value, str) or len(value) > 2048 or not re.match(r"^[A-Za-z]:[/\\]", value):
         raise ValueError()
     parts = re.split(r"[/\\]", value[3:])
     for part in parts:
         if (not part or re.search(r'[\x00-\x1f\x7f"<>|?*:%]', part) or part.endswith((".", " "))
-                or sensitive.fullmatch(part) or ntpath.isreserved(part)):
+                or sensitive.fullmatch(part) or is_reserved_name(part)):
             raise ValueError()
     return PureWindowsPath(value)
 

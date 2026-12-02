@@ -72,17 +72,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Prepare Windows Python & canonical test paths
+      - name: Prepare Windows Python & canonical temp directory
         if: runner.os == 'Windows'
         run: |
           python -m pip install --disable-pip-version-check --quiet pillow
-          python -c "import os, ctypes; from ctypes import wintypes as w; k=ctypes.WinDLL('kernel32'); k.GetDriveTypeW.argtypes,k.GetDriveTypeW.restype=[w.LPCWSTR],w.UINT; k.GetFileAttributesW.argtypes,k.GetFileAttributesW.restype=[w.LPCWSTR],w.DWORD; cwd=os.getcwd(); rcwd=os.path.realpath(cwd); tmp=r'C:\ci-tmp'; os.makedirs(tmp, exist_ok=True); rtmp=os.path.realpath(tmp); print('CWD=',cwd,'REAL=',rcwd,'DRIVE=',k.GetDriveTypeW(rcwd[:3]),'ATTR_D_A=',hex(k.GetFileAttributesW(r'D:\a'))); open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write(f'TEMP={rtmp}\nTMP={rtmp}\nPC_REAL_CWD={rcwd}\n')"
-      - name: Run gateway test suite (POSIX)
-        if: runner.os != 'Windows'
-        run: npm test
-      - name: Run gateway test suite (Windows)
-        if: runner.os == 'Windows'
-        working-directory: ${{ env.PC_REAL_CWD }}
+          python -c "import os; tmp=r'C:\ci-tmp'; os.makedirs(tmp, exist_ok=True); rtmp=os.path.realpath(tmp); open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write(f'TEMP={rtmp}\nTMP={rtmp}\n')"
+      - name: Run gateway test suite
         run: npm test
 
   android:
