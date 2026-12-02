@@ -9,7 +9,9 @@
 > **Try in 5 Seconds (No PC or Build Required)**
 > Download the latest official signed APK from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest), install `Pocket Cove`, and tap **Try Offline Demo** on the home screen to explore both skins, interactive queues & approvals, Engineering Hub edge handle, Active/Past Goals, and `/` slash commands immediately.
 
-<!-- Showcase screenshots & <10s interaction GIF are being recorded from the live Android emulator and will be embedded here shortly. -->
+<p align="center">
+  <img src="docs/assets/hero-showcase.png" alt="Pocket Cove — Liquid Glass & Paper Journal Showcase (Home, Approvals, Goals, Queue, and Slash Commands)" width="100%" />
+</p>
 
 ## Why Pocket Cove
 
@@ -19,6 +21,17 @@
   Stream replies, steer or queue follow-ups, approve tool actions & structured multi-choice prompts, inspect native 64 KiB Diff / Markdown readers, switch models & permissions, track long-running Goals, and browse `/` slash commands for **Codex** and **Antigravity**.
 - **Local-First & Zero-Cloud Security**
   Your code, sessions, and API keys stay strictly on your own machine. Pair over private LAN or Tailscale in 30 seconds by scanning a QR code with the built-in open-source CameraX + ZXing scanner (zero GMS / zero cloud relay).
+
+<table>
+  <tr>
+    <th width="62%">Liquid Glass × Paper Journal (Same Session, Live Switch)</th>
+    <th width="38%">Interactive Approvals, Goals &amp; Queue</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/dual-skin-chat-compare.png" alt="Liquid Glass vs Paper Journal chat comparison" width="100%" /></td>
+    <td align="center"><img src="docs/assets/core-interaction-demo.gif" alt="Pocket Cove live approval and queue interaction GIF" width="260" /></td>
+  </tr>
+</table>
 
 ---
 
