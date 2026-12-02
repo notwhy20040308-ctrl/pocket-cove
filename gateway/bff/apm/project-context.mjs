@@ -8,8 +8,7 @@ function add(map, key, value) {
   map.get(key).add(value);
 }
 
-export function createProjectContext(config, overrides) {
-  const projectState = apmServiceProjectSource(config.apmConnectionFile);
+export function createProjectContext(config, overrides, projectState = apmServiceProjectSource(config.apmConnectionFile)) {
   const paths = createWorktreeIndex();
 
   function withManual(state) {

@@ -1,13 +1,30 @@
-import { workbenchProxy } from "./workbench-proxy.mjs";
+import { workbenchProxy, workbenchTarget } from "./workbench-proxy.mjs";
+import { hubEnablePath, hubStatusPath } from "../../contracts/workbench-hub.mjs";
 import { readProjectTimeline } from "../project-timeline.mjs";
 import { matchSessionPath, projectsPath, requestLimit } from "../../contracts/mobile-routes.mjs";
 import { HttpError } from "../../shared/common.mjs";
 import { body } from "../../http/request.mjs";
 import { json } from "../../http/json-response.mjs";
 
-export function projectRoutes(config, context) {
+export function projectRoutes(config, context, hub) {
   const proxy = workbenchProxy(config);
-  return { async handle(req, res, url) {
+  return { capabilities: () => ({apm:hub.configured()}), async handle(req, res, url) {
+    if (url.pathname === hubStatusPath || url.pathname === hubEnablePath) {
+      const enable = url.pathname === hubEnablePath;
+      if (url.search || req.method !== (enable ? "POST" : "GET")) throw new HttpError(405, "METHOD_NOT_ALLOWED", "Unsupported hub action");
+      if (enable) {
+        if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+        const input = await body(req, 1024, {});
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) {
+          throw new HttpError(422, "INVALID_HUB_REQUEST", "Expected an empty object");
+        }
+      }
+      const state = await hub.status(context.gatewayId, enable);
+      res.setHeader("Cache-Control", "no-store");
+      json(res, 200, state);
+      return true;
+    }
+    if (!hub.configured()) return false;
     if (req.method === "GET" && url.pathname === projectsPath) {
       const page = await readProjectTimeline(context, "project", undefined, 0, { catalogue: true });
       json(res, 200, { ok: true, enabled: true, ...page }, { validator: true });
@@ -24,6 +41,13 @@ export function projectRoutes(config, context) {
       json(res, 200, { ok: true, ...result });
       return true;
     }
-    return proxy(req, res, url);
+    if (hub.external) return proxy(req, res, url);
+    const path = workbenchTarget(req.method, url);
+    if (!path) return false;
+    const write = req.method !== "GET";
+    if (write && config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+    const result = hub.handleLocal(req.method, path, write ? await body(req, 128 * 1024, {}) : undefined);
+    json(res, result.status, result.body, {validator:!write && result.status === 200});
+    return true;
   } };
 }

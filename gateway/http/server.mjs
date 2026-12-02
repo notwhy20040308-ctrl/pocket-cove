@@ -31,7 +31,7 @@ import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } fr
 import { attachmentUploadPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
   isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.158";
+const gatewayVersion = "0.1.0-coordination.159";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider }) {
   const gatewayId = await loadGatewayId(config.stateDir);
@@ -54,7 +54,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const pins = config.hostMode === "agentbus" ? undefined : sessionPins(join(config.stateDir, "session-pins.sqlite"));
   const coordination = createCoordination({ pins, registry, catalogs, projectContext, deliveries: sends, files, hidden,
     customAliases: config.customAliases, defaultWorkspaces: config.defaultWorkspaces, holdSessionWrites: config.holdSessionWrites });
-  const extensions = createExtensions?.({ registry, coordination, projectContext, hidden, sends }) ?? [];
+  const extensions = createExtensions?.({ gatewayId, registry, coordination, projectContext, hidden, sends }) ?? [];
   const publications = extensions.flatMap(extension => extension.publications ?? []);
   const delivery = sessionDelivery({ coordination, lifecycle, sends, holdSessionWrites: config.holdSessionWrites });
   const sessionCommands = sessionCommandsHttp({ body, json, delivery, lifecycle, sends, holdSessionWrites: config.holdSessionWrites });
@@ -152,7 +152,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           gatewayId,
           sessionWritesHeld: config.holdSessionWrites === true,
           capabilities: {
-            apm: Boolean(typeof config.apmConnectionFile === "string" && config.apmConnectionFile.trim()),
+            apm: false, ...Object.assign({}, ...extensions.map(extension => extension.capabilities?.())),
           },
           adapters: Object.fromEntries([...platforms.filter(({ id }) => registry.get(id)).map(({ id, ...value }) => [id, value]), ...probeResults])
         });
@@ -175,6 +175,10 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       if (await catalogue(req, res, url, runtime, executionOnly)) return;
       if (!runtime) {
         const proxyWrite = (req.method === "POST" || req.method === "PATCH") && isWorkbenchPath(path);
+        const expected = req.headers["x-pocket-expected-gateway-id"];
+        if (proxyWrite && expected !== undefined && expected !== gatewayId) {
+          throw new HttpError(409, "GATEWAY_MISMATCH", "已切换电脑，请重新打开工程中枢");
+        }
         const input = proxyWrite ? await boundedProxyRequest(req, requestLimit(req.method, path)) : req;
         for (const extension of extensions) if (await extension.handle?.(input, res, url)) return;
       }

@@ -74,7 +74,7 @@ function retryAfter(value) {
   if (value.length === 29 && new Date(value).toUTCString() === value) return value;
 }
 
-async function responseJson(response) {
+export async function readWorkbenchResponse(response) {
   if (!response.body || !/^application\/(?:json|[^;]+\+json)(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) {
     await response.body?.cancel();
     return;
@@ -180,7 +180,7 @@ export function workbenchProxy(config) {
           headers: { ...connection.headers, ...(payload !== undefined && { "content-type": "application/json" }),
             ...(missionWrite && { "x-pocket-mobile": "1" }) },
         });
-        const parsed = await responseJson(response);
+        const parsed = await readWorkbenchResponse(response);
         if (!parsed) return invalidResponse(response.status);
         const retry = retryAfter(response.headers.get("retry-after"));
         const result = response.ok ? { status: response.status, body: parsed } : upstreamFailure(response, parsed);

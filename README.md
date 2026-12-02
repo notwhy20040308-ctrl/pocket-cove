@@ -89,7 +89,9 @@ Then enter `http://127.0.0.1:8899` and your `appKey` in **Pocket Cove → Settin
 On Windows, install and open Codex Desktop once. With Python 3 (`pythonw`) and the .NET Framework 4.x compiler present, double-clicking **`START.cmd`** configures the native desktop bridge and creates a **Codex（Pocket Cove）** desktop shortcut. In `/setup`, choose **More → Open Codex** or **Restore Codex desktop shortcut**. Phone pairing also works without Codex Desktop.
 
 #### Optional Engineering Hub
-The **Engineering Hub** (issues, ideas, release batches, swarm missions, and the chat edge handle) is disabled by default on fresh installs and can be toggled in **Pocket Cove → Settings → Engineering Hub** (and is automatically previewable in **Offline Demo Mode**). To connect a local issue/backlog service, set `apmConnectionFile` in `gateway.json`; otherwise core agent workflows run with zero external dependency.
+After pairing, tap **Settings → Engineering Hub** to start a private ledger on the paired computer. The switch turns on after the gateway can read its issue list. Issues, ideas and release batches survive restarts. Hiding the hub on one phone leaves the ledger available to other paired devices. Offline Demo Mode uses separate sample data.
+
+The default ledger runs inside the gateway with Node's bundled SQLite. Advanced installations can use the [optional Docker deployment](deploy/workbench/README.md) or an existing APM service configured with `apmConnectionFile`.
 
 #### Advanced / Experimental: AI Studio Browser Integration
 Unlike **Codex** and **Antigravity** (ready out of the box), the built-in AI Studio UI (`feature/aistudio/`) is an optional experimental browser-bridge integration for power users.

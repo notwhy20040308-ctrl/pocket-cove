@@ -1,3 +1,5 @@
+import {hubEnablePath, hubStatusPath} from "./workbench-hub.mjs";
+
 export const mobileRoutesRevision = "mobile-v2.4";
 export const themeFilePath = /^\/api\/app\/themes\/([a-f0-9]{64})\.json(?:\?channel=dev)?$/;
 export const pairPath = "/api/relay/pair";
@@ -146,6 +148,8 @@ export function permitted(method, target) {
   const path = target.split("?", 1)[0];
   if (path.startsWith(pendingPath)) return Boolean(pendingRoute(method, target));
   if (isWorkbenchPath(path)) {
+    if (path === hubEnablePath || path === hubStatusPath) return path === target &&
+      ((method === "POST" && path === hubEnablePath) || (method === "GET" && path === hubStatusPath));
     if (method === "GET") return workbenchCollections.test(path) ||
       path === directoryPath || path === projectsPath || path === missionsPath || path === "/api/workbench/architecture";
     if (path !== target) return false;

@@ -18,7 +18,7 @@ const apmDisabledBody = {
   phase: "apm_fetch",
   upstreamStatus: null,
   retryable: false,
-  message: "Optional APM workbench is disabled (configure apmConnectionFile in gateway.json to enable)",
+  message: "此电脑尚未启用工程中枢，可在手机设置中开启",
 };
 
 export function mobileRoutes(config, { coordination, registry }) {
