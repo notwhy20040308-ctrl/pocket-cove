@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  gateway:
+    name: Gateway Unit & Contract Tests (Node 22+)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run gateway test suite
+        run: npm test
+
+  android:
+    name: Android JVM Unit Tests & Ratchets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Prepare local.properties
+        run: |
+          if [ ! -f android-compose/local.properties ]; then
+            echo "sdk.dir=${ANDROID_HOME}" > android-compose/local.properties
+          fi
+      - name: Run Android unit tests
+        working-directory: android-compose
+        run: ./gradlew :app:testDebugUnitTest --no-daemon

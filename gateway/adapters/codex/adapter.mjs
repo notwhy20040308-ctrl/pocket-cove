@@ -1,0 +1,854 @@
+import { codexSessionReferences } from "./session-references.mjs";
+import { codexImages } from "./input.mjs";
+import { execFile } from "node:child_process";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { codexDatabaseSource } from "./database-source.mjs";
+import { codexHistoryBases } from "./history-base.mjs";
+import { mediaRecords } from "../history/media-record.mjs";
+import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
+import { firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor } from "../history/log-feed.mjs";
+import { cleanTitle } from "../history/session-titles.mjs";
+import { codexActivityDetail, codexActivityDiff } from "../history/activity-detail.mjs";
+import { toolActivity } from "../history/tool-activity.mjs";
+import { codexToolResult, toolDisplay } from "../history/tool-display.mjs";
+import { progressLog } from "../history/run-trace.mjs";
+import { codexProgressMetadata, codexProgressRecord } from "./progress.mjs";
+import { resolveCodexLaunchSpec } from "./config.mjs";
+import { codexMessageMeta } from "./message-meta.mjs";
+import { incompleteMediaSource, nativeUserImageSlots } from "../../contracts/rich-media-source.mjs";
+import { codexUserImages, codexMediaRecordOptions } from "./input-media.mjs";
+import { generatedImageId, generatedImageRecord } from "./generated-media.mjs";
+import { readTurnTools } from "../history/tool-trace.mjs";
+import { boundedStatusProgress } from "../history/status-progress.mjs";
+import { cleared, missing, nativeId, registeredBridge, staleRunning, toolName } from "../shared/desktop.mjs";
+import { codexDesktop } from "./desktop.mjs";
+import { codexPermissions } from "./permissions.mjs";
+import { codexRpc } from "./rpc.mjs";
+import { interruptOwnedTurn } from "./interrupt.mjs";
+import { codexSessionCommands } from "./session-commands.mjs";
+import { codexTitles } from "./titles.mjs";
+import { activityOwner } from "../../application/run-progress.mjs";
+import { codexActiveCounter, codexFamily, codexThreadFamily, familyColumns } from "./session-family.mjs";
+import { countSubagents, matchesSessionFamily, sessionFamily } from "../../contracts/session-family.mjs";
+import { acceptedNoticeReceipt, codexNoticePrefix, codexNoticeText, codexNoticeTool } from "./notice.mjs";
+
+const exec = promisify(execFile);
+const pocketNotice = /^【AgentPocket(?: 协作)? (P-[0-9A-Z]+)】\r?\n/;
+const stopPrompt = /^<hook_prompt hook_run_id="stop:[^"\r\n]+">([\s\S]*)<\/hook_prompt>$/;
+const xmlText = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+const injectedKinds = new Set(["agents_md.instructions", "environments.environment_context",
+  "permissions.instructions", "collaboration_mode.instructions"]);
+
+function legacySystemBlock(text) {
+  const tags = /<(\/?)(environment_context|permissions instructions|collaboration_mode|external_codex_apps_open_page)>/g;
+  const open = [];
+  let end = 0;
+  for (const match of text.matchAll(tags)) {
+    if (!open.length && text.slice(end, match.index).trim()) return false;
+    if (!match[1]) open.push(match[2]);
+    else if (open.pop() !== match[2]) return false;
+    end = match.index + match[0].length;
+  }
+  return end > 0 && !open.length && !text.slice(end).trim();
+}
+
+function legacyUserText(text) {
+  // Older rollouts can put the project envelope and the request in one content part.
+  const body = text.replace(/^# AGENTS\.md instructions[^\r\n]*\r?\n\s*<INSTRUCTIONS>[\s\S]*?<\/INSTRUCTIONS>\s*/, "");
+  return legacySystemBlock(body) ? "" : body;
+}
+
+function codexImageWrapper(parts, index) {
+  const opening = /^<image name=\[Image #\d+\] path="[^"\r\n]+">$/;
+  const isWrapper = (offset) => parts[offset]?.type === "input_text" && opening.test(parts[offset].text) &&
+    parts[offset + 1]?.type === "input_image" && parts[offset + 2]?.text === "</image>";
+  return isWrapper(index) || (parts[index]?.text === "</image>" && isWrapper(index - 2));
+}
+
+function originalInput(text) {
+  const value = stopPrompt.exec(text)?.[1];
+  return value && pocketNotice.test(value)
+    ? value.replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => xmlText[entity]) : text;
+}
+
+async function codexTail(file, limit) {
+  const handle = await openLog(file);
+  try {
+    const size = (await handle.stat()).size;
+    const start = Math.max(0, size - limit);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const lines = buffer.subarray(0, bytesRead).toString("utf8").split("\n");
+    if (start) lines.shift();
+    return lines;
+  } finally { await handle.close(); }
+}
+
+const staleExecRunningMs = 3 * 60 * 1000;
+const staleExecRunning = at => Date.now() - at > staleExecRunningMs;
+
+const activityBlock = 64 * 1024;
+const activityBudget = 2 * 1024 * 1024;
+const timestampPrefix = /^\s*\{\s*(?:"type"\s*:\s*"[^"\\]*"\s*,\s*)?"timestamp"\s*:\s*"([^"\\]+)"/;
+
+async function rolloutActivityAt(file) {
+  const handle = await openLog(file);
+  try {
+    const { size } = await handle.stat();
+    const floor = Math.max(0, size - activityBudget);
+    const block = Buffer.allocUnsafe(activityBlock);
+    const prefix = Buffer.allocUnsafe(256);
+    let lineEnd, checked = 0;
+    async function activity(start, end) {
+      const length = Math.min(end - start, prefix.length);
+      if (length <= 0) return;
+      const { bytesRead } = await handle.read(prefix, 0, length, start);
+      const header = prefix.toString("utf8", 0, bytesRead);
+      const leading = timestampPrefix.exec(header)?.[1];
+      if (leading !== undefined) return Date.parse(leading);
+      if (end - start !== bytesRead) return;
+      try { return Date.parse(JSON.parse(header)?.timestamp); } catch { return; }
+    }
+    for (let right = size; right > floor;) {
+      const left = Math.max(floor, right - block.length);
+      const { bytesRead } = await handle.read(block, 0, right - left, left);
+      const bytes = block.subarray(0, bytesRead);
+      for (let cut = bytes.length; cut > 0;) {
+        const newline = bytes.lastIndexOf(10, cut - 1);
+        if (newline < 0) break;
+        const end = lineEnd;
+        lineEnd = left + newline;
+        cut = newline;
+        // A newline delimits a committed record. Read only its top-level metadata prefix.
+        if (end === undefined || end - lineEnd < 2) continue;
+        if (++checked > 128) return;
+        const stamp = await activity(lineEnd + 1, end);
+        if (Number.isFinite(stamp)) return stamp;
+      }
+      right = left;
+    }
+    if (floor === 0 && lineEnd > 0) {
+      const stamp = await activity(0, lineEnd);
+      if (Number.isFinite(stamp)) return stamp;
+    }
+  } finally { await handle.close(); }
+}
+
+function codexBoundaryRecord(row) {
+  if (row.type !== "event_msg") return;
+  const item = row.payload;
+  if (item?.type === "task_started") return { message: { turnId: item.turn_id ?? null, running: true, at: iso(row.timestamp) } };
+  if (item?.type === "task_complete" || item?.type === "turn_aborted") {
+    return { message: { turnId: item.turn_id ?? null, running: false, at: iso(row.timestamp) } };
+  }
+}
+
+export async function codexWorkFact(file, id, operationId, reference, offer, nativeDesktop, late, observation = {}) {
+  const sessionId = "codex:" + id;
+  const expectedTurn = observation.turnId ?? offer?.turn;
+  const expectedInput = observation.inputId;
+  const fromDesktop = operationId.startsWith("pocket-desktop-");
+  const receipt = (inputId, turnId) => ({
+    operationId, sessionId, nativeRef: inputId, inputId, state: "applied",
+    ...(typeof turnId === "string" && turnId ? { nativeTurn: turnId, turnId } : {}),
+  });
+  async function scan(limit) {
+    if (!reference) return;
+    // The ledger already confirmed this exact input. A long rollout may have pushed it out of this window.
+    let fact = expectedInput && expectedTurn ? receipt(expectedInput, expectedTurn) : undefined;
+    let turnId;
+    let targetFinished = false;
+    let ambiguous = false;
+    for (const line of await codexTail(file, limit)) {
+      if (!line.includes(reference) && !line.includes('"task_started"') &&
+          !line.includes('"task_complete"') && !line.includes('"turn_aborted"')) continue;
+      let parsed;
+      try { parsed = JSON.parse(line); } catch { continue; }
+      const item = parsed.payload;
+      if (parsed.type === "event_msg" && item?.type === "task_started") turnId = item.turn_id;
+      if (parsed.type === "response_item" && (item?.role === "user" || (fromDesktop && item?.role === "developer"))) {
+        const text = item.content?.filter(({ type }, index, parts) => type === "input_text" && !codexImageWrapper(parts, index))
+          .map(({ text }) => text).join("\n");
+        const matched = fromDesktop ? (text ?? "").split("\n").findIndex((line) => pocketNotice.test(line + "\n")) : -1;
+        const body = matched >= 0 ? text.split("\n").slice(matched).join("\n") : originalInput(text ?? "");
+        const marker = pocketNotice.exec(body);
+        if (marker?.[1] !== reference || typeof item.id !== "string") continue;
+        const metadata = item.internal_chat_message_metadata_passthrough;
+        const nativeTurn = metadata?.turn_id ?? turnId;
+        if (expectedTurn && nativeTurn !== expectedTurn) continue;
+        if (expectedInput && item.id !== expectedInput) continue;
+        if (fact && fact.inputId !== item.id) {
+          ambiguous = true;
+          continue;
+        }
+        if (fact?.state !== "completed") {
+          fact = {
+            ...receipt(item.id, nativeTurn),
+            observedText: fromDesktop ? body.slice(marker[0].length).split("\n【协作正文结束】", 1)[0] : body.slice(marker[0].length),
+            mayAppendLineEnding: true,
+            ...(nativeDesktop && item.role === "user" && metadata?.turn_id &&
+                Array.isArray(metadata.content_item_metadata) &&
+                metadata.content_item_metadata.some((part) => part?.provenance?.type === "user")
+              ? { desktopInput: true } : {}),
+          };
+        }
+      }
+      if (parsed.type !== "event_msg" || !["task_complete", "turn_aborted"].includes(item?.type)) continue;
+      if (offer && item.turn_id === offer.turn) targetFinished = true;
+      if (fact?.turnId && item.turn_id === fact.turnId) {
+        fact.state = "completed";
+        fact.turnOutcome = item.type === "task_complete" ? "completed" : "interrupted";
+        if (item.type === "task_complete" && typeof item.last_agent_message === "string") {
+          fact.result = item.last_agent_message;
+        }
+      }
+      if (item.turn_id === turnId) turnId = undefined;
+    }
+    if (ambiguous) return;
+    if (fact) return fact;
+    if (targetFinished) return { operationId, sessionId, state: offer.claimed ? "unconfirmed" : "missed" };
+  }
+
+  const recent = await scan(1024 * 1024);
+  // A long turn can write many megabytes between its input and completion.
+  if (recent || offer) return recent;
+  if (nativeDesktop || expectedTurn) return scan(24 * 1024 * 1024);
+  if (late) return scan(8 * 1024 * 1024);
+}
+
+const codexCalls = new Set(["function_call", "custom_tool_call"]);
+const codexResults = new Set(["function_call_output", "custom_tool_call_output"]);
+function projectNotice(item, timestamp, fallback) {
+  return async (findEarlier) => {
+    const call = await findEarlier(item.call_id, (row) =>
+      row.type === "response_item" && codexCalls.has(row.payload?.type) &&
+      row.payload.call_id === item.call_id && row.payload.name === codexNoticeTool);
+    const text = codexNoticeText(call?.payload);
+    if (!text) return fallback;
+    return { message: { ...message(codexNoticePrefix + item.call_id, "assistant", text, iso(timestamp)), kind: "notice" } };
+  };
+}
+
+function codexRecord(record, offset, decorate, threadId) {
+  const item = record?.payload;
+  if (record?.type === "event_msg") {
+    if (item?.type === "item_completed") return generatedImageRecord(record, threadId);
+    const state = { task_started: "running", task_complete: "idle", turn_aborted: "idle" }[item?.type];
+    return state ? { status: state } : undefined;
+  }
+  if (record?.type === "response_item" && typeof item?.call_id === "string" &&
+    (codexCalls.has(item.type) || codexResults.has(item.type))) {
+    const call = codexCalls.has(item.type);
+    if (call && item.name === codexNoticeTool) return;
+    const { status: state, summary, exitCode } = call ? {} : codexToolResult(item);
+    const activity = {
+      ...(call ? { status: "running" } : {}),
+      activities: [{
+        id: item.call_id, kind: "tool",
+        ...(call ? {
+          ...toolActivity(item.name, item.arguments ?? item.input),
+          name: toolName(item.name), title: toolDisplay(item.name, item.arguments ?? item.input), state: "running",
+        } : { state, summary, exitCode }),
+        ...(typeof item.internal_chat_message_metadata_passthrough?.turn_id === "string"
+          ? { turnId: item.internal_chat_message_metadata_passthrough.turn_id } : {}),
+        at: iso(record.timestamp)
+      }]
+    };
+    if (!call && acceptedNoticeReceipt(item)) {
+      return { ...activity, resolve: projectNotice(item, record.timestamp, activity) };
+    }
+    return activity;
+  }
+  if (record?.type !== "response_item" || item?.type !== "message"
+    || !["user", "assistant"].includes(item.role) || !Array.isArray(item.content)) return;
+  const isUser = item.role === "user";
+  const kinds = isUser ? item.internal_chat_message_metadata_passthrough?.content_item_kinds : undefined;
+  const alignedKinds = Array.isArray(kinds) && kinds.length === item.content.length ? kinds : undefined;
+  const rawText = item.content.flatMap((part, index) => {
+    if (!["input_text", "output_text"].includes(part?.type) || typeof part.text !== "string") return [];
+    if (!isUser) return [part.text];
+    const kind = alignedKinds?.[index];
+    if (codexImageWrapper(item.content, index) || injectedKinds.has(kind)) return [];
+    const text = kind ? part.text : legacyUserText(part.text);
+    return text ? [text] : [];
+  }).join("\n");
+  const original = isUser ? originalInput(rawText) : rawText;
+  const reference = isUser ? pocketNotice.exec(original)?.[1] : undefined;
+  const text = reference ? original.replace(pocketNotice, "") : original;
+  const media = isUser ? decorate?.(text, reference) : undefined;
+  const nativeImages = isUser && !media ? codexUserImages(item.content) : [];
+  if (!text.trim() && !media && !nativeImages.length) return;
+  return {
+    message: {
+      ...message(String(item.id ?? "codex-" + offset), item.role, media?.text ?? text,
+        iso(record.timestamp), item.status === "in_progress" ? "streaming" : "final", codexMessageMeta(item)),
+      ...(!isUser && ((item.status && !["completed", "final"].includes(item.status)) ||
+        (item.phase && item.phase !== "final_answer") || item.content.some(p => p?.type !== "output_text"))
+        ? { [incompleteMediaSource]: true } : {}),
+      ...(media ? { attachments: media.attachments } : {}),
+      ...(nativeImages.length ? { [nativeUserImageSlots]: nativeImages } : {}),
+    }
+  };
+}
+
+export function codexAdapter(config, files, stop, sourcePort, publicSession = id => "codex:" + id) {
+  const data = sourcePort ?? codexDatabaseSource(config);
+  const findBase = codexHistoryBases(config.codexHome);
+  const historyBase = row => findBase(row.file, row.id, Boolean(row.archived));
+  const mediaRecord = mediaRecords((row, offset) => row?.type === "response_item" && row.payload?.type === "message"
+    ? String(row.payload.id ?? "codex-" + offset) : generatedImageId(row), codexMediaRecordOptions);
+  const recordFor = (id) => (record, offset) => codexRecord(record, offset,
+    files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined, id);
+  const bridge = registeredBridge(config, "codex");
+  const managed = config.codexManagedInstance === true;
+  const writable = (id, turn) => managed || Boolean(desktop?.has(id) || turn?.desktopRecoverable || bridge.has(id) || config.codexExe);
+  const runCli = (args, timeout = 10000) => {
+    const launch = resolveCodexLaunchSpec(config.codexExe);
+    return exec(launch.command, [...launch.argsPrefix, ...(config.codexCliArgs ?? []), ...args], {
+      windowsHide: true, timeout, maxBuffer: 64 * 1024, env: { ...process.env, CODEX_HOME: config.codexHome },
+    });
+  };
+  let cliProbe;
+  function queueReady() {
+    if (!config.codexExe) return false;
+    if (!cliProbe || Date.now() > cliProbe.until) {
+      cliProbe = { until: Date.now() + 30_000, ready: runCli(["queue", "--help"], 2000).then(() => true, () => false) };
+    }
+    return cliProbe.ready;
+  }
+  let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot;
+  const titles = codexTitles(join(config.codexHome, "session_index.jsonl"));
+  function database() {
+    workspaceColumn ??= data.threadColumns().has("cwd") ? ",cwd" : "";
+    metadataColumn ??= ["updated_at_ms", "created_at_ms", "created_at", "model"].filter((column) => data.threadColumns().has(column))
+      .map((column) => "," + column).join("");
+    relationshipColumns ??= familyColumns.filter(column => data.threadColumns().has(column)).map(column => "," + column).join("");
+    return data.read();
+  }
+  function activeFamilies(fresh = false) {
+    if (!fresh && familySnapshot && Date.now() < familySnapshot.expires) return familySnapshot;
+    const index = database();
+    const order = data.threadColumns().has("updated_at_ms") ? "updated_at_ms DESC," : "";
+    const rows = index.prepare("SELECT id,updated_at,rollout_path" + relationshipColumns + " FROM threads WHERE archived=0 ORDER BY " + order + "updated_at DESC,id").all();
+    const edges = new Map();
+    try {
+      const hasStatus = index.prepare("PRAGMA table_info(thread_spawn_edges)").all().some(col => col.name === "status");
+      const fields = hasStatus ? "child_thread_id, parent_thread_id, status" : "child_thread_id, parent_thread_id";
+      for (const edge of index.prepare("SELECT " + fields + " FROM thread_spawn_edges").all()) {
+        edges.set(edge.child_thread_id, edge);
+      }
+    } catch (error) {
+      // Older native databases expose parentage only in threads.
+      if (!/^no such (table|column): /.test(error.message)) throw error;
+    }
+    const families = new Map(rows.map(row => [row.id, codexFamily(row, edges.get(row.id))]).filter(([, family]) => family));
+    return (familySnapshot = { ids: rows.map(row => row.id), families, edges,
+      counts: countSubagents(families.values()),
+      activeCount: codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt),
+      expires: Date.now() + 1000 });
+  }
+  async function project(row, title, file, opts, lightweight = false, snapshot = activeFamilies()) {
+    const { turn: observedTurn, writable: explicitWritable, ...view } = opts;
+    const key = "codex:" + row.id;
+    const family = codexFamily(row, snapshot.edges.get(row.id));
+    const createdAt = iso(row.created_at_ms > 0 ? row.created_at_ms : row.created_at, null);
+    const platformTitle = cleanTitle(family?.subagentMeta.nickname) || title || cleanTitle(row.title);
+    const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await firstPrompt(data.rolloutReader(file), codexRecord).catch(() => "");
+    const tracksTurn = Boolean(file && !row.archived);
+    const turn = tracksTurn ? observedTurn ?? await sessionTurn(row, file, lightweight) : undefined;
+    const sessionWritable = !row.archived && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
+    const currentTurnId = turn?.turn ?? null;
+    const status = turn?.status ?? (opts.status === "running" && file &&
+      staleRunning((await data.rolloutReader(file).stat().catch(() => ({}))).mtimeMs) ? "unknown" : opts.status);
+    return {
+      ...summarize("codex", row.id, "Codex 会话", iso(row.updated_at),
+        { preview: row.preview ?? "", ...view, writable: sessionWritable, status }),
+      ...sessionFamily(key, family, snapshot.counts, family ? 0 : await snapshot.activeCount(key)),
+      ...(createdAt ? { createdAt } : {}),
+      workspace: row.cwd, platformTitle, cleanedFirstPrompt,
+      canArchive: managed || Boolean((desktop?.has(row.id) || turn?.desktopRecoverable) && (await desktop.lifecycleCapabilities()).canArchive),
+      canInterruptTurn: turn?.canInterruptTurn,
+      ...(lightweight ? { archived: Boolean(row.archived), model: row.model,
+        lastEventAt: turn?.lastEventAt ?? iso(row.updated_at_ms ?? row.updated_at) } : {}),
+      ...(tracksTurn ? { currentTurnId } : {}),
+      ...(config.codexAccount ? { accountRef: "codex:local" } : {}),
+      ...(desktopCandidate(row.id) && !row.archived ? { modelSettings: true } : {}),
+      steerConfigured: turn?.steerConfigured, steerSupported: turn?.steerSupported,
+      steerOwnerOffline: turn?.steerOwnerOffline, immediateIdle: turn?.immediateIdle, idleQueueStart: turn?.idleQueueStart
+    };
+  }
+  async function get(id, retainReadError = false) {
+    if (!nativeId.test(id)) throw missing();
+    const index = database();
+    const row = index.prepare("SELECT id,title,updated_at,preview,rollout_path,archived"
+      + workspaceColumn + metadataColumn + relationshipColumns + " FROM threads WHERE id=?").get(id);
+    if (!row) throw missing();
+    const file = await data.rollout(row.rollout_path, Boolean(row.archived))
+      .catch(error => { throw retainReadError && error.code !== "ENOENT" ? error : missing(); });
+    return { ...row, file, scope: "codex:" + id };
+  }
+  function validNativeSnapshot(value) {
+    return Array.isArray(value.items) && value.items.length <= 64 && value.items.every(item =>
+      nativeId.test(item.turnId ?? "") && typeof item.itemId === "string" && item.itemId.length <= 160 &&
+      typeof item.text === "string" && item.text.length <= 32768 && Number.isFinite(Date.parse(item.at)));
+  }
+  const ownerChecks = new Map();
+  const ownerGenerations = new Map();
+  let globalOwnerGeneration = 0;
+  function currentOwnerGeneration(id) {
+    return globalOwnerGeneration + (ownerGenerations.get(id) ?? 0);
+  }
+  function invalidateOwnerCheck(id) {
+    if (id === undefined) {
+      globalOwnerGeneration++;
+      ownerChecks.clear();
+      return;
+    }
+    ownerGenerations.set(id, (ownerGenerations.get(id) ?? 0) + 1);
+    ownerChecks.delete(id);
+  }
+  const desktop = codexDesktop(config, get, { onInvalidate: invalidateOwnerCheck });
+  const permissions = codexPermissions(config, get, desktop);
+  const activeWithoutTurn = Symbol("activeWithoutTurn");
+  const ownerOffline = Symbol("ownerOffline");
+  const readOwnerTurn = (id, endedTurn) => desktop.activeTurn(id, undefined, endedTurn)
+    .then(turn => turn === undefined ? activeWithoutTurn : turn).catch(() => ownerOffline);
+  function desktopActiveTurn(id, boundary) {
+    const observed = boundary.turn ?? boundary.endedTurn ?? null;
+    const generation = currentOwnerGeneration(id);
+    let check = ownerChecks.get(id);
+    const now = Date.now();
+    if (!check || check.generation !== generation || check.observed !== observed || check.endedTurn !== boundary.endedTurn ||
+        (!check.pending && check.expires <= now)) {
+      const sameGeneration = check?.generation === generation;
+      const next = {
+        generation,
+        observed,
+        endedTurn: boundary.endedTurn,
+        active: sameGeneration && check?.observed === observed && check.active !== boundary.endedTurn ? check.active : undefined,
+      };
+      next.pending = readOwnerTurn(id, boundary.endedTurn).then((active) => {
+        if (ownerChecks.get(id) !== next || currentOwnerGeneration(id) !== generation) {
+          return ownerChecks.get(id)?.active;
+        }
+        next.active = active && active === next.endedTurn ? undefined : active;
+        next.expires = Date.now() + (next.active && next.active !== ownerOffline ? 1000 : 250);
+        next.pending = undefined;
+        return next.active;
+      });
+      check = next;
+      ownerChecks.set(id, check);
+    }
+    // Keep the owner's answer when it arrives after the snapshot's latency budget.
+    if ((check.active !== undefined && check.active !== ownerOffline) || !check.pending) return check.active;
+    return Promise.race([check.pending, delay(200, undefined, { ref: false })]);
+  }
+
+  async function sessionTurn(row, file, lightweight = false, fresh = false) {
+    const { id } = row;
+    const boundary = await boundaryState(row, file, lightweight).catch(() => ({ status: "unknown" }));
+    const localSteer = useStop(id);
+    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary)) : undefined;
+    const desktopRecoverable = Boolean(desktopCandidate(id) && !localSteer && ownerState !== undefined && ownerState !== ownerOffline);
+    const registered = Boolean(desktop?.has(id) || desktopRecoverable);
+    const steerOwnerOffline = registered && ownerState === ownerOffline;
+    const active = ownerState === ownerOffline || (ownerState && ownerState === boundary.endedTurn) ? undefined : ownerState;
+    const immediateIdle = active === null && boundary.status !== "running" && Boolean(desktop?.controls(id) || desktopRecoverable);
+    const status = active ? "running" : immediateIdle ? "idle" : boundary.status;
+    const ownerTurn = typeof active === "string" ? active : undefined;
+    const turn = active === activeWithoutTurn ? null : ownerTurn || boundary.turn || null;
+    return {
+      status, turn,
+      lastEventAt: boundary.lastEventAt,
+      desktopRecoverable,
+      canInterruptTurn: managed ? Boolean(boundary.turn && fallbackRpc?.owns(id))
+        : Boolean(ownerTurn && (await desktop.lifecycleCapabilities()).canInterrupt),
+      steerConfigured: localSteer || registered,
+      steerSupported: localSteer || Boolean(ownerTurn) || immediateIdle,
+      steerOwnerOffline, immediateIdle, idleQueueStart: status === "idle" && !turn && (managed || bridge.has(id) || await queueReady()),
+    };
+  }
+  const coalesceDiff = createInFlightCoalescer();
+  async function readActivity(row, activityId, options) {
+    const query = { ...options, threadId: row.id };
+    let detail = await codexActivityDetail(data.rolloutReader(row.file), activityId, query);
+    if (!detail) {
+      const base = await historyBase(row);
+      if (base) detail = await codexActivityDetail(base, activityId, query);
+    }
+    return detail && { ...detail, ...activityOwner(codexThreadFamily(database(), row)) };
+  }
+  async function messagePage(row, before, limit) {
+    const active = data.rolloutReader(row.file);
+    const read = (reader, source, cursor, count) => logPage(reader, row.scope, recordFor(row.id), cursor, count, undefined,
+      { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions });
+    let newest;
+    try { newest = await read(active, row.file, before, limit); }
+    catch (error) {
+      if (error.code !== "INVALID_CURSOR") throw error;
+      const base = await historyBase(row);
+      if (!base) throw error;
+      await validateLogCursor(base, row.scope, before);
+      const older = await read(base, base, before, limit);
+      return { ...older, latestEventId: await logCursor(active, row.scope, true) };
+    }
+    if (newest.nextBefore) return newest;
+    const base = await historyBase(row);
+    if (!base) return newest;
+    const free = limit - newest.messages.length;
+    if (!free) return { ...newest, nextBefore: await logCursor(base, row.scope, true) };
+    const older = await read(base, base, null, free);
+    return { ...newest, messages: [...older.messages, ...newest.messages], nextBefore: older.nextBefore };
+  }
+  async function cursorBase(row, after, error) {
+    if (error.code !== "INVALID_CURSOR") throw error;
+    const base = await historyBase(row);
+    if (!base) throw error;
+    await validateLogCursor(base, row.scope, after);
+    return base;
+  }
+  const progressSource = progressLog(codexProgressRecord);
+  const progressMetadata = codexProgressMetadata(config.codexHome, database);
+  const desktopCandidate = id => desktop?.has(id) || (!bridge.has(id) && desktop?.candidate(id));
+  const useStop = (id) => !desktop?.controls(id) &&
+    (stop?.registered(id) || (config.codexStopDiscover === true && !desktop && !bridge.has(id) && stop?.has(id)));
+  const boundaryTurns = new Map();
+  async function boundaryState(row, file, lightweight = false) {
+    const { id, source } = row;
+    const exec = source === "exec";
+    const reader = data.rolloutReader(file);
+    const { info: { size, mtimeMs }, identity } = await reader.inspect();
+    const state = async (entry) => {
+      const { last } = await entry.result;
+      const observedAt = lightweight || (last?.running && (exec || staleRunning(mtimeMs)))
+        ? await (entry.activity ??= rolloutActivityAt(reader).catch(() => undefined)) : undefined;
+      const lastEventAt = observedAt === undefined ? last?.at : iso(observedAt);
+      if (!last) return { lastEventAt };
+      if (!last.running) return { status: "idle", turn: null, endedTurn: last.turnId, lastEventAt };
+      // An open Windows rollout may append newer events without updating its mtime.
+      const stale = exec ? staleExecRunning(observedAt ?? (Date.parse(last.at) || mtimeMs))
+        : staleRunning(mtimeMs) && staleRunning(observedAt ?? mtimeMs);
+      if (stale) return { status: "unknown", turn: null, lastEventAt };
+      return { status: "running", turn: last.turnId, lastEventAt };
+    };
+    const saved = boundaryTurns.get(id);
+    if (saved?.file === file && saved.identity === identity &&
+        saved.size === size && saved.mtimeMs === mtimeMs) return state(saved);
+    const scope = "codex-boundary:" + id;
+    const result = (async () => {
+      if (saved?.file === file && saved.identity === identity &&
+          size > saved.size && size - saved.size <= 1024 * 1024) {
+        const previous = await saved.result.catch(() => undefined);
+        if (previous) {
+          const delta = await logChanges(reader, scope, codexBoundaryRecord, previous.cursor, Infinity);
+          const latest = delta.events.at(-1);
+          const last = latest?.message ?? previous.last;
+          return { last, cursor: delta.next };
+        }
+      }
+      // Scan only native round boundaries, including cold histories whose tail contains only tool activity.
+      const first = await logPage(reader, scope, codexBoundaryRecord, null, 1);
+      let page = first;
+      while (!page.messages.length && page.nextBefore) {
+        page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1);
+      }
+      const last = page.messages.at(-1);
+      return { last, cursor: first.latestEventId };
+    })();
+    const entry = { file, size, mtimeMs, identity, result };
+    boundaryTurns.set(id, entry);
+    try {
+      return await state(entry);
+    } catch (error) {
+      if (boundaryTurns.get(id)?.result === result) boundaryTurns.delete(id);
+      throw error;
+    }
+  }
+  let fallbackRpc;
+  function ensureRpc() {
+    if (!managed) return { call: (method, params) => desktop?.readAccount(method, params) ??
+      Promise.reject(new HttpError(503, "CODEX_OWNER_UNAVAILABLE", "等待原 Codex 桌面连接恢复")) };
+    if (!fallbackRpc) fallbackRpc = codexRpc(config, publicSession);
+    return fallbackRpc;
+  }
+  return {
+    desktop, permissions,
+    ...(desktop ? { modelSettings: { supports: desktop.supportsSettings, read: desktop.read, write: desktop.write } } : {}),
+    turnControl: stop || desktop ? {
+      has: (id) => useStop(id) || desktopCandidate(id),
+      async activeTurn(id) {
+        const row = await get(id);
+        if (row.archived) return null;
+        if (useStop(id)) return (await boundaryState(row, row.file)).turn ?? null;
+        return desktop?.activeTurn(id);
+      },
+      canReconcile: (id) => useStop(id) || desktop?.controls(id),
+      canStartIdle: (id) => Boolean(desktop?.controls(id)),
+      prepareIdle: (id) => desktop.prepareIdle(id),
+      startIdle: (id, ...args) => desktop.startIdle(id, ...args),
+      prepareImages(id, items, _selection, start) {
+        if (desktop?.controls(id) && (start || !useStop(id))) return codexImages(items);
+      },
+      steer: (id, turn, text, operation, reference, _selection, images) => !images?.length && useStop(id)
+        ? stop.offer(id, turn, text, operation, reference) : desktop.steer(id, turn, text, operation, reference, images),
+    } : undefined,
+    ensureRpc,
+    async health(options) {
+      database().prepare("SELECT id FROM threads LIMIT 1").get();
+      const owner = await desktop?.lifecycleCapabilities(true, options);
+      const ready = managed || owner?.initialized === true || await queueReady();
+      return { ready, detail: owner?.initialized || managed ? "本机会话索引与原生写入就绪"
+        : ready ? "本机会话可读，等待消息可进入原 Codex 队列" : "本机会话可读，等待原 Codex 桌面连接恢复",
+        capabilities: { canCreate: managed || owner?.canCreate === true, canArchive: managed || owner?.canArchive === true,
+          canInterrupt: managed || owner?.canInterrupt === true } };
+    },
+    workspaces() {
+      if (!workspaceColumn) return [];
+      try {
+        return database().prepare("SELECT DISTINCT cwd FROM threads WHERE archived=0 AND cwd IS NOT NULL AND cwd != '' ORDER BY updated_at_ms DESC LIMIT 12")
+          .all().map((row) => row.cwd).filter((value) => typeof value === "string" && value.trim());
+      } catch {
+        return [];
+      }
+    },
+    ...codexSessionCommands({
+      ensureRpc, nativeId, get, recordFor, titles, project, bridge, desktop, stop, codexWorkFact, config, runCli, queueReady, permissions,
+    }),
+    async archive(id) {
+      await get(id);
+      try {
+        if (managed) await ensureRpc().withWriter(rpc => rpc.call("thread/archive", { threadId: id }));
+        else {
+          if (!desktop?.candidate(id)) throw new HttpError(409, "CODEX_OWNER_UNAVAILABLE", "此会话尚未接入原 Codex 桌面");
+          await desktop.archive(id, true);
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(502, "CODEX_ARCHIVE_FAILED", "归档 Codex 会话失败：" + (error?.message || "app-server 拒绝请求"));
+      }
+      familySnapshot = undefined;
+      return { sessionId: "codex:" + id, archived: true };
+    },
+    async unarchive(id) {
+      if (!nativeId.test(id)) throw missing();
+      try {
+        if (managed) await ensureRpc().withWriter(rpc => rpc.call("thread/unarchive", { threadId: id }));
+        else {
+          if (!desktop?.candidate(id)) throw new HttpError(409, "CODEX_OWNER_UNAVAILABLE", "此会话尚未接入原 Codex 桌面");
+          await desktop.archive(id, false);
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(502, "CODEX_UNARCHIVE_FAILED", "恢复 Codex 会话失败：" + (error?.message || "app-server 拒绝请求"));
+      }
+      familySnapshot = undefined;
+      return { sessionId: "codex:" + id, archived: false };
+    },
+    async pinnedSessions() { return [...await data.pinnedIds()].map(publicSession); },
+    listSubagents(limit, query) { return this.list(limit, query); },
+    directoryMember(id, query) { return this.describe(id, { directoryQuery: query }); },
+    async list(limit, query) {
+      const snapshot = activeFamilies(true);
+      const { ids, families } = snapshot;
+      const selected = ids.filter(id => matchesSessionFamily(families.get(id), query));
+      if (!selected.length) return [];
+      const columns = workspaceColumn + metadataColumn + relationshipColumns;
+      const index = database();
+      const sessionTitles = await titles();
+      const sessions = [];
+      for (let i = 0; i < selected.length && sessions.length < limit;) {
+        const keys = selected.slice(i, i + Math.min(6, limit - sessions.length));
+        i += keys.length;
+        const rows = index.prepare("SELECT id,title,updated_at,preview,rollout_path" + columns
+          + " FROM threads WHERE archived=0 AND id IN (" + keys.map(() => "?").join(",") + ")").all(...keys);
+        const byId = new Map(rows.map(row => [row.id, row]));
+        const batch = await Promise.all(keys.map(key => byId.get(key)).filter(Boolean).map(async (row) => {
+          const file = await data.rollout(row.rollout_path, false).catch(() => undefined);
+          let turn;
+          if (row.source === "exec" && !query?.includeExec) {
+            if (!file) return;
+            turn = await sessionTurn(row, file);
+            if (turn.status !== "running") return;
+          }
+          const result = file ? await logPage(data.rolloutReader(file), "codex:" + row.id, codexRecord, null, 4, 128 * 1024)
+            .catch(() => undefined) : undefined;
+          const preview = families.has(row.id) && result?.messages.at(-1)?.text;
+          return project(row, sessionTitles.get(row.id), file, { writable: result ? undefined : false,
+            status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
+        }));
+        sessions.push(...batch.filter(Boolean));
+      }
+      return sessions;
+    },
+    async describe(id, { fresh = false, directoryQuery } = {}) {
+      const row = await get(id);
+      const turn = fresh && !row.archived ? await sessionTurn(row, row.file, true, true) : undefined;
+      const session = await project(row, undefined, row.file, { writable: row.archived ? false : undefined, turn }, true);
+      if (directoryQuery && row.source === "exec" && !directoryQuery.includeExec && session.status !== "running") return;
+      return session;
+    },
+    messageReferences: codexSessionReferences(get, titles, publicSession),
+    async mediaSource(id, messageId, signal) {
+      const row = await get(id, true);
+      const session = { id:row.scope, nativeId:id, agent:"codex", workspace:row.cwd, archived:Boolean(row.archived) };
+      if (session.archived || !row.file) return { session };
+      let { record, offset } = await mediaRecord.read(row.file, messageId, signal);
+      if (!record) {
+        const base = await historyBase(row);
+        if (base) ({ record, offset } = await mediaRecord.read(base, messageId, signal));
+      }
+      return { session, message:record && codexRecord(record, offset, undefined, row.id)?.message };
+    },
+    async page(id, before, limit) {
+      const row = await get(id);
+      const [result, sessionTitles] = await Promise.all([
+        messagePage(row, before, limit), titles()
+      ]);
+      const session = await project(row, sessionTitles.get(id), row.file, { writable: row.archived ? false : undefined, status: result.status });
+      if (!before && !row.archived && desktop?.controls(id)) {
+        const snapshot = await desktop.previousReply(id);
+        if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
+          const messages = new Set(result.messages.map(item => item.id));
+          for (const item of snapshot.items) {
+            if (messages.has(item.itemId)) continue;
+            result.messages.push({ ...message(item.itemId, "assistant", item.text, iso(item.at)),
+              turnId: item.turnId, kind: "retained_partial" });
+            messages.add(item.itemId);
+          }
+          result.messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        }
+      }
+      return { ...result, session };
+    },
+    async validateCursor(id, after) {
+      const row = await get(id);
+      try { await validateLogCursor(data.rolloutReader(row.file), row.scope, after); }
+      catch (error) { await cursorBase(row, after, error); }
+    },
+    async changes(id, after) {
+      const row = await get(id);
+      const activeReader = data.rolloutReader(row.file);
+      const read = reader => logChanges(reader, row.scope, recordFor(row.id), after, undefined, codexMediaRecordOptions);
+      let result;
+      try { result = await read(activeReader); }
+      catch (error) {
+        const base = await cursorBase(row, after, error);
+        result = await read(base);
+        if (result.next === await logCursor(base, row.scope, true)) result.next = await logCursor(activeReader, row.scope);
+      }
+      if (row.archived) return { ...result, writable: false, canInterruptTurn: false };
+      const turnInfo = await sessionTurn(row, row.file);
+      const { status, turn, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn } = turnInfo;
+      const turnEnded = status === "idle" && result.status === "idle";
+      const items = status === "running" && turn ? await desktop?.liveReply(id, turn) : undefined;
+      const liveMessages = items?.filter(item => typeof item?.itemId === "string" && item.itemId && item.itemId.length <= 160 &&
+        typeof item.text === "string" && item.text && Number.isFinite(Date.parse(item.at)))
+        .map(item => ({ ...message(item.itemId, "assistant", item.text, iso(item.at), "streaming", codexMessageMeta({ role: "assistant", phase: item.phase })), turnId: turn }));
+      return { ...result, status: status ?? result.status, currentTurnId: turn, turnEnded, liveMessages,
+        writable: writable(id, turnInfo),
+        steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn };
+    },
+    async progress(id, session) {
+      const row = await get(id);
+      if (row.archived) return undefined;
+      const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress")).turn?.snapshot();
+      if (!trace || trace.ended || (session.currentTurnId && trace.nativeTurn && session.currentTurnId !== trace.nativeTurn)) return undefined;
+      const goal = progressMetadata.readGoal(id);
+      const { at, ...details } = goal ?? {};
+      return { ...trace, goal: details.title ? details : trace.goal,
+        lastEventAt: [trace.lastEventAt, at].filter(Boolean).sort().at(-1),
+        subagents: progressMetadata.subagents(id, trace),
+        extensions: { ...trace.extensions, branch: await progressMetadata.branch(id) } };
+    },
+    async statusProgress(id, session) {
+      if (session.status !== "running") return;
+      const row = await get(id);
+      return boundedStatusProgress(data.rolloutReader(row.file), row.scope + ":status-progress", codexProgressRecord, session).catch(() => undefined);
+    },
+    async activityDetail(id, activityId) {
+      const row = await get(id);
+      return readActivity(row, activityId);
+    },
+    async activitySource(id, activityId, signal) {
+      const row = await get(id, true);
+      const session = { id:row.scope, nativeId:id, agent:"codex", workspace:row.cwd, archived:Boolean(row.archived) };
+      const detail = row.file && await readActivity(row, activityId, { media:!session.archived, signal });
+      return { session, detail };
+    },
+    async activityDiff(id, activityId, options = {}) {
+      const key = JSON.stringify([id, activityId, options.childId ?? "", options.includeDiff === true]);
+      return coalesceDiff(key, options.signal, async (sharedSignal) => {
+        const row = await get(id, true);
+        if (!row.file) return undefined;
+        const query = { ...options, signal: sharedSignal, threadId: row.id, workspace: row.cwd };
+        let diff = await codexActivityDiff(data.rolloutReader(row.file), activityId, query);
+        if (!diff) {
+          const base = await historyBase(row);
+          if (base) diff = await codexActivityDiff(base, activityId, query);
+        }
+        return diff;
+      });
+    },
+    async tools(id, anchor) {
+      const row = await get(id);
+      const options = { owner: activityOwner(codexThreadFamily(database(), row)) };
+      const tools = await readTurnTools(data.rolloutReader(row.file), "codex", anchor, options);
+      if (tools.availability !== "unavailable") return tools;
+      const base = await historyBase(row);
+      return base ? readTurnTools(base, "codex", anchor, options) : tools;
+    },
+    async stop(id) { await get(id); return { ...cleared, effective: "queue_only", clearedQueueCount: 0 }; },
+    async recallTurnInput(id, turnId) {
+      if (typeof turnId !== "string" || !turnId) return undefined;
+      const row = await get(id).catch(() => undefined);
+      if (!row?.file) return undefined;
+      const parse = recordFor(row.id);
+      const scanFile = async (file) => {
+        let activeTurn;
+        const texts = [];
+        const attachments = [];
+        const attachmentIds = [];
+        const seenAttachments = new Set();
+        const lines = await codexTail(file, 512 * 1024).catch(() => []);
+        for (let i = 0; i < lines.length; i++) {
+          let parsed;
+          try { parsed = JSON.parse(lines[i]); } catch { continue; }
+          const payload = parsed?.payload;
+          if (parsed?.type === "event_msg" && payload?.type === "task_started") {
+            activeTurn = payload.turn_id;
+            continue;
+          }
+          if (parsed?.type !== "response_item" || payload?.type !== "message" || payload?.role !== "user") continue;
+          const messageTurn = payload.internal_chat_message_metadata_passthrough?.turn_id ?? activeTurn;
+          if (messageTurn !== turnId) continue;
+          const projected = parse(parsed, i)?.message;
+          if (!projected) continue;
+          if (typeof projected.text === "string" && projected.text.trim()) texts.push(projected.text);
+          for (const item of projected.attachments ?? []) {
+            if (item?.id && !seenAttachments.has(item.id)) {
+              seenAttachments.add(item.id);
+              attachmentIds.push(item.id);
+              attachments.push(item);
+            }
+          }
+        }
+        if (!texts.length && !attachments.length) return undefined;
+        return { text: texts.join("\n\n"), attachmentIds, attachments };
+      };
+      const found = await scanFile(row.file);
+      if (found) return found;
+      const base = await historyBase(row);
+      return base ? scanFile(base) : undefined;
+    },
+    async interrupt(id, { expectedTurnId } = {}) {
+      const row = await get(id);
+      const native = row.archived ? undefined : managed
+        ? await interruptOwnedTurn(fallbackRpc, id, expectedTurnId) : await desktop?.interrupt(id, expectedTurnId);
+      return native ?? { ...cleared, effective: "queue_only", clearedQueueCount: 0 };
+    },
+    close() { permissions.close(); progressMetadata.close(); desktop?.close(); fallbackRpc?.close(); fallbackRpc = undefined; if (!sourcePort) data.close(); },
+  };
+}

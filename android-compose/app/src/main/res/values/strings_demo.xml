@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bilingual Offline Demo Mode UI Chrome Strings (English default; scenario payloads live in assets/offline-demo/pack-*.json) -->
+<resources>
+    <!-- Home Empty State, Active Demo Pill & One-Tap Reset -->
+    <string name="demo_cta_try_offline">Try Offline Demo</string>
+    <string name="demo_cta_connect_pc">Connect PC</string>
+    <string name="demo_active_pill_label">Offline Demo · Exit</string>
+    <string name="demo_active_pill_desc">Currently in Offline Demo Mode. Tap to exit back to live mode.</string>
+    <string name="demo_reset_pill_label">Reset Demo</string>
+    <string name="demo_reset_pill_desc">Reset offline demo conversations, queues, and approvals back to initial state.</string>
+    <string name="demo_status_line">Offline Demo · %1$d sessions</string>
+    <string name="demo_toast_entered">Entered Offline Demo Mode</string>
+    <string name="demo_toast_exited">Exited Offline Demo Mode</string>
+    <string name="demo_toast_reset">Offline demo reset to initial state</string>
+    <string name="demo_toast_model_updated">Demo model updated for next turn</string>
+    <string name="demo_toast_permissions_updated">Demo permissions updated locally</string>
+    <string name="demo_toast_queued_added">Added to demo queue (#%1$d waiting)</string>
+    <string name="demo_toast_queued_promoted">Demo: promoted queued message to immediate steer</string>
+    <string name="demo_toast_queued_cancelled">Demo: cancelled queued message</string>
+    <string name="demo_toast_pending_answered">Demo: response recorded locally</string>
+
+    <!-- Settings Entry -->
+    <string name="settings_offline_demo_title">Offline Demo Mode</string>
+    <string name="settings_offline_demo_value_active">Active · Tap to exit</string>
+    <string name="settings_offline_demo_value_idle">Try without PC</string>
+    <string name="settings_offline_demo_reset_title">Reset Demo Sandbox</string>
+    <string name="settings_offline_demo_reset_value">Restore initial state</string>
+
+    <!-- Chat Status Chrome -->
+    <string name="demo_chat_status_badge">Offline Demo</string>
+    <string name="demo_chat_stream_ready">Local sandbox ready</string>
+</resources>

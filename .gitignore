@@ -1,0 +1,42 @@
+# Dependencies & runtime state
+node_modules/
+.env
+.env.*
+local/
+config/gateway.json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.log
+*.pid
+
+# Keys, certificates & signing artifacts
+*.p12
+*.pfx
+*.pem
+*.key
+*.jks
+*.keystore
+*.password
+android-compose/app/src/main/assets/client.p12
+android-compose/app/src/main/assets/agent-pocket-update-root.txt
+
+# Android / Gradle build outputs & machine-local settings
+android-compose/local.properties
+android-compose/.gradle/
+android-compose/build/
+android-compose/app/build/
+*.apk
+*.aab
+*.idsig
+*.bsdiff
+
+# Temporary & workspace artifacts
+.tmp/
+dist/
+outputs/
+.DS_Store
+Thumbs.db
+tmp-run-progress/
+.tmp/

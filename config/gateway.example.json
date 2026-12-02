@@ -1,0 +1,14 @@
+{
+  "host": "127.0.0.1",
+  "port": 8899,
+  "appKey": "replace-with-random-secret-at-least-16-chars",
+  "runtimeDirectory": "gateway-runtime",
+  "attachmentsDirectory": "attachments",
+  "recapDirectory": "recaps",
+  "defaultWorkspaces": [],
+  "projectPeers": {},
+  "customAliases": {},
+  "codexCommandTransport": "cli",
+  "codexAccount": false,
+  "apmConnectionFile": null
+}

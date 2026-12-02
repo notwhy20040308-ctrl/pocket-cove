@@ -1,0 +1,760 @@
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { HttpError, sha } from "../shared/common.mjs";
+import { batchText, queueBatches } from "./queue-batch.mjs";
+
+const day = 24 * 60 * 60 * 1000;
+const hour = 60 * 60 * 1000;
+const queueConfirmationWindowMs = 180_000;
+const lateReceiptIntervalMs = 60_000;
+const preparedWaitReasons = new Set(["PROJECT_STATE_UNAVAILABLE", "WAITING_FOR_ACTIVE_TURN",
+  "WAITING_FOR_QUEUE_HEAD", "WAITING_FOR_NATIVE_OWNER"]);
+const lateReceiptReason = "NATIVE_INPUT_UNCONFIRMED";
+const terminal = new Set(["completed", "rejected"]);
+const statuses = { accepted: "waiting", queued: "waiting", applied: "running",
+  completed: "final", uncertain: "waiting", rejected: "error" };
+const failure = "DELIVERY_UNCERTAIN";
+const uncertainMessage = "上次提交结果待核对，请查看原会话";
+
+export const validOperationId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+function transaction(db, fn) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const value = fn();
+    db.exec("COMMIT");
+    return value;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function open(file, clock) {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=100");
+    transaction(db, () => {
+      db.exec("CREATE TABLE IF NOT EXISTS operations (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, receipt TEXT)");
+      const columns = new Set(db.prepare("PRAGMA table_info(operations)").all().map(({ name }) => name));
+      for (const [name, type] of [["operation_id", "TEXT"], ["session_id", "TEXT"], ["updated", "INTEGER"], ["outcome", "TEXT"], ["reference", "TEXT"], ["work", "TEXT"], ["next_check", "INTEGER"], ["checks", "INTEGER"], ["phase", "TEXT"], ["prepared_text", "TEXT"], ["attachment_ids", "TEXT"], ["expected_text_hash", "TEXT"], ["dispatch_mode", "TEXT"], ["model_profile", "TEXT"], ["input_text", "TEXT"], ["wait_reason", "TEXT"], ["waiting_ahead", "TEXT"], ["submitted_at", "INTEGER"], ["observation_offset", "INTEGER"], ["late_check", "INTEGER"], ["admission_id", "TEXT"], ["input_id", "TEXT"], ["turn_id", "TEXT"], ["queue_disposition", "TEXT"], ["next_observation_at", "INTEGER"], ["native_target", "TEXT"], ["coalesced_batch_id", "TEXT"], ["isolated", "INTEGER"]]) {
+        if (!columns.has(name)) db.exec("ALTER TABLE operations ADD COLUMN " + name + " " + type);
+      }
+      db.exec("CREATE TABLE IF NOT EXISTS operation_serial (id INTEGER PRIMARY KEY CHECK (id=1), value INTEGER NOT NULL)");
+      db.exec("INSERT OR IGNORE INTO operation_serial VALUES(1,0)");
+      db.exec("CREATE UNIQUE INDEX IF NOT EXISTS operations_reference ON operations(reference)");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_prepared ON operations(created) WHERE phase='prepared'");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_check ON operations(next_check) WHERE next_check IS NOT NULL");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_late_check ON operations(late_check) WHERE late_check IS NOT NULL");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_session ON operations(session_id, updated DESC, operation_id DESC)");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_terminal ON operations(updated) WHERE outcome IN ('completed','rejected')");
+      db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', prepared_text=NULL, next_check=NULL, receipt=?
+        WHERE dispatch_mode='steer' AND phase='prepared'`)
+        .run(JSON.stringify({ status: 409, error: "TURN_CHANGED", message: "网关已重启，请核对原轮后再发送" }));
+      db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', next_check=NULL, late_check=NULL,
+        next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
+        WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
+          AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?`)
+        .run(clock() - day);
+    });
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function conflict() {
+  return new HttpError(409, "OP_CONFLICT", "该操作编号已用于另一条消息");
+}
+
+function nativeIdentity(value) {
+  const identity = {};
+  for (const key of ["admissionId", "inputId", "turnId"]) {
+    if (typeof value?.[key] === "string" && value[key]) identity[key] = value[key];
+  }
+  return identity;
+}
+
+function storedIdentity(row) {
+  return nativeIdentity({ admissionId: row.admission_id, inputId: row.input_id, turnId: row.turn_id });
+}
+
+function recallInput(row) {
+  if (!row?.operation_id) return;
+  const text = row.input_text ?? row.prepared_text ?? "";
+  const attachmentIds = row.attachment_ids ? JSON.parse(row.attachment_ids) : [];
+  if (!text.trim() && !attachmentIds.length) return;
+  return { operationId: row.operation_id, reference: row.reference ?? undefined, text, attachmentIds };
+}
+
+function receiptView(row, attempt, id) {
+  const saved = row.receipt ? JSON.parse(row.receipt) : {};
+  const state = row.receipt ? row.outcome ?? (saved.error ? "uncertain" : "queued")
+    : row.phase === "prepared" ? "accepted" : attempt;
+  const ticket = typeof saved.ticket === "string" ? saved.ticket : undefined;
+  const rejected = saved.error === "SESSION_READ_ONLY" ? "READ_ONLY" : saved.error;
+  const waitingForProject = state === "accepted" && row.phase === "prepared" && row.checks > 0;
+  const reasonCode = state === "uncertain" ? failure : state === "rejected" ? rejected
+    : waitingForProject ? row.wait_reason ?? (row.dispatch_mode === "queue" ? "WAITING_FOR_ACTIVE_TURN" : "PROJECT_STATE_UNAVAILABLE") : undefined;
+  return {
+    operationId: row.operation_id ?? id, sessionId: row.session_id,
+    ...(row.reference ? { reference: row.reference } : {}),
+    ...(row.dispatch_mode ? { requestedMode: row.dispatch_mode } : {}),
+    ...(row.work ? { work: JSON.parse(row.work) } : {}),
+    ...(saved.turnOutcome ? { turnOutcome: saved.turnOutcome } : {}),
+    ...(saved.startUnconfirmed && ["queued", "uncertain"].includes(state) ? { startup: "unconfirmed" } : {}),
+    ...(saved.terminalTracking && state === "applied" ? { terminalTracking: saved.terminalTracking } : {}),
+    ...(saved.result ? { result: saved.result } : {}),
+    state, receiptState: state, status: statuses[state],
+    createdAt: new Date(row.created).toISOString(),
+    updatedAt: new Date(row.updated ?? row.created).toISOString(),
+    ...(ticket ? { nativeRef: ticket, ticket } : {}),
+    ...(saved.messageId ? { messageId: saved.messageId } : {}),
+    ...(reasonCode ? { reasonCode } : {}),
+    ...(row.wait_reason ? { waitReason: row.wait_reason } : {}),
+    ...(row.waiting_ahead ? { waitingAhead: row.waiting_ahead } : {}),
+    ...storedIdentity(row),
+    ...(row.coalesced_batch_id ? { coalescedBatchId: row.coalesced_batch_id } : {}),
+    ...(row.queue_disposition || saved.queueDisposition
+      ? { queueDisposition: row.queue_disposition ?? saved.queueDisposition } : {}),
+    ...(row.next_observation_at != null && (row.next_check != null || row.late_check != null)
+      ? { nextObservationAt: new Date(row.next_observation_at).toISOString() } : {}),
+  };
+}
+
+export function operations(file, clock = Date.now) {
+  const db = open(file, clock);
+  const batches = queueBatches(db);
+  const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
+  const read = db.prepare("SELECT * FROM operations WHERE key=?");
+  const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
+  const nextReference = db.prepare("UPDATE operation_serial SET value=value+1 WHERE id=1 RETURNING value");
+  const allocate = () => "P-" + nextReference.get().value.toString(36).toUpperCase();
+  const due = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
+  const lateDue = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND late_check<=? AND outcome IN ('uncertain','applied') ORDER BY late_check LIMIT 1`);
+  db.prepare(`UPDATE operations SET late_check=? WHERE outcome='uncertain'
+    AND wait_reason='${lateReceiptReason}' AND next_check IS NULL AND late_check IS NULL AND updated>?
+    AND coalesce(json_extract(receipt,'$.queueDisposition'),'')!='skipped'`).run(clock(), clock() - day);
+  db.exec(`UPDATE operations SET next_observation_at=coalesce(next_check,late_check)
+    WHERE phase IS NOT 'prepared' AND next_observation_at IS NULL
+      AND (next_check IS NOT NULL OR late_check IS NOT NULL)`);
+  const priorQueued = db.prepare(`SELECT reference,operation_id FROM operations
+    WHERE session_id=? AND dispatch_mode='queue' AND rowid < (SELECT rowid FROM operations WHERE key=?)
+    AND (phase='prepared' OR (outcome IN ('accepted','queued')
+      AND coalesce(queue_disposition,
+        CASE WHEN wait_reason='${lateReceiptReason}' THEN 'released'
+             WHEN phase='dispatching' OR outcome='accepted' OR wait_reason='WAITING_FOR_NATIVE_CONFIRMATION' THEN 'awaiting_native'
+             WHEN outcome='queued' AND next_check IS NOT NULL THEN 'awaiting_native' END)='awaiting_native'))
+    ORDER BY rowid LIMIT 1`);
+  const staleAwaitingNative = db.prepare(`SELECT session_id,operation_id FROM operations
+    WHERE dispatch_mode='queue' AND outcome IN ('accepted','queued','uncertain')
+    AND ${nativeOperation} AND queue_disposition='awaiting_native' AND next_check IS NULL
+    AND coalesce(submitted_at,updated)<=? ORDER BY submitted_at LIMIT ?`);
+  const cancelableNative = `coalesced_batch_id IS NULL AND phase='recorded' AND queue_disposition='native_queued' AND admission_id IS NOT NULL
+    AND input_id IS NULL AND turn_id IS NULL AND outcome IN ('accepted','queued')`;
+  const hasQueuedForSession = db.prepare(`SELECT 1 FROM operations WHERE session_id=? AND dispatch_mode='queue'
+    AND (phase='prepared' OR (? AND ${cancelableNative})) LIMIT 1`);
+  const queuedForSession = db.prepare("SELECT key FROM operations WHERE session_id=? AND dispatch_mode='queue' AND phase='prepared' ORDER BY created,rowid");
+  const latestByTurn = db.prepare(`SELECT * FROM operations WHERE session_id=? AND turn_id=?
+    AND outcome IN ('applied','queued','completed','accepted') ORDER BY created DESC,rowid DESC LIMIT 1`);
+  const prepared = db.prepare("SELECT * FROM operations WHERE phase='prepared' AND dispatch_mode IS NOT 'steer' AND (next_check IS NULL OR next_check<=?) ORDER BY created,rowid LIMIT ?");
+  const reschedule = db.prepare("UPDATE operations SET next_check=?1,next_observation_at=?1,checks=coalesce(checks,0)+1 WHERE key=?2");
+  const schedulePrepared = db.prepare("UPDATE operations SET next_check=?,checks=coalesce(checks,0)+1,wait_reason=?,waiting_ahead=? WHERE key=? AND phase='prepared'");
+  const deferPrepared = (row, at, reason = "INPUT_RECOVERY_MISMATCH", ahead = null) =>
+    schedulePrepared.run(at + Math.min(30000, 1000 * 2 ** Math.min(row.checks ?? 0, 5)), reason, ahead, row.key);
+  const wakeBlocked = db.prepare("UPDATE operations SET next_check=?,checks=0,wait_reason=NULL,waiting_ahead=NULL WHERE session_id=? AND phase='prepared' AND waiting_ahead=?");
+  const batchMembers = db.prepare("SELECT operation_id,reference,input_text,prepared_text,attachment_ids,created FROM operations WHERE coalesced_batch_id=? ORDER BY rowid");
+  const wake = (row, at) => {
+    const members = row.coalesced_batch_id ? batchMembers.all(row.coalesced_batch_id) : [row];
+    for (const member of members) wakeBlocked.run(at, row.session_id, member.reference ?? row.operation_id);
+  };
+  const blockedSuccessor = db.prepare("SELECT 1 FROM operations WHERE session_id=? AND phase='prepared' AND waiting_ahead=? LIMIT 1");
+  const scheduleLateCheck = db.prepare("UPDATE operations SET late_check=?1,next_observation_at=?1 WHERE key=?2");
+  const pauseLateTerminalCheck = db.prepare("UPDATE operations SET late_check=NULL,next_observation_at=NULL,receipt=json_set(receipt,'$.terminalTracking','paused') WHERE key=?");
+  const pauseTerminalCheck = db.prepare("UPDATE operations SET next_check=NULL,next_observation_at=NULL,receipt=json_set(receipt,'$.terminalTracking','paused') WHERE key=?");
+  const reconciled = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,late_check=?5,
+    next_observation_at=coalesce(?4,?5),admission_id=?6,input_id=?7,turn_id=?8,queue_disposition=?9,phase='recorded',
+    wait_reason=NULL,waiting_ahead=NULL WHERE key=?10`);
+  const oldReference = db.prepare("UPDATE operations SET reference=? WHERE key=? AND reference IS NULL");
+  const claim = db.prepare(`INSERT INTO operations
+    (key,fingerprint,created,operation_id,session_id,updated,outcome,reference,work,phase,prepared_text,attachment_ids,expected_text_hash,dispatch_mode,model_profile,input_text,isolated) VALUES(?,?,?,?,?,?,'accepted',?,?,'prepared',?,?,?,?,?,?,?)`);
+  const associate = db.prepare("UPDATE operations SET operation_id=?,session_id=?,updated=coalesce(updated,created) WHERE key=? AND session_id IS NULL");
+  const pinTarget = db.prepare(`UPDATE operations SET native_target=?1 WHERE key=?2 AND phase='prepared'
+    AND (native_target IS NULL OR native_target=?1)`);
+  const pinExpectedText = db.prepare(`UPDATE operations SET expected_text_hash=?1 WHERE key=?2 AND phase='prepared'
+    AND (expected_text_hash IS NULL OR expected_text_hash=?1)`);
+  const beginDelivery = db.prepare(`UPDATE operations SET phase='dispatching',input_text=coalesce(input_text,prepared_text),
+    prepared_text=NULL,next_check=?1,next_observation_at=?1,submitted_at=?2,observation_offset=?3,checks=0,
+    wait_reason=NULL,waiting_ahead=NULL,queue_disposition=CASE WHEN dispatch_mode='queue' THEN 'awaiting_native' END,
+    expected_text_hash=coalesce(?5,expected_text_hash),coalesced_batch_id=?6,native_target=coalesce(native_target,?7)
+    WHERE key=?4 AND phase='prepared'`);
+  const cancel = db.prepare("UPDATE operations SET receipt=?,outcome='rejected',updated=?,next_check=NULL,next_observation_at=NULL,phase='recorded',input_text=coalesce(input_text,prepared_text),prepared_text=NULL,wait_reason=NULL,waiting_ahead=NULL,queue_disposition='cancelled' WHERE key=? AND phase='prepared'");
+  const cancelAdmitted = db.prepare(`UPDATE operations SET receipt=?,outcome='rejected',updated=?,next_check=NULL,late_check=NULL,
+    next_observation_at=NULL,wait_reason=NULL,waiting_ahead=NULL,queue_disposition='cancelled'
+    WHERE key=? AND dispatch_mode='queue' AND admission_id=? AND ${cancelableNative}`);
+  const waitingForNative = db.prepare("UPDATE operations SET wait_reason='WAITING_FOR_NATIVE_CONFIRMATION' WHERE key=?");
+  const markUncertain = db.prepare(`UPDATE operations SET receipt=?1,outcome='uncertain',updated=?2,phase='recorded',
+    next_check=NULL,late_check=?3,next_observation_at=?3,wait_reason='${lateReceiptReason}',
+    waiting_ahead=NULL,queue_disposition=?4 WHERE key=?5`);
+  const save = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,
+    next_observation_at=?4,admission_id=coalesce(?5,admission_id),input_id=coalesce(?6,input_id),
+    turn_id=coalesce(?7,turn_id),queue_disposition=coalesce(?8,queue_disposition),phase='recorded' WHERE key=?9`);
+  function finish(detail, outcome, at, nextCheck, key, identity = {}, queueDisposition) {
+    save.run(detail, outcome, at, nextCheck, identity.admissionId ?? null,
+      identity.inputId ?? null, identity.turnId ?? null, queueDisposition ?? null, key);
+  }
+  const remove = db.prepare("DELETE FROM operations WHERE key=?");
+  const expire = db.prepare("DELETE FROM operations WHERE updated<=? AND outcome IN ('completed','rejected')");
+  const expireOrphanedQueued = db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded',
+    wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
+    WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
+      AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?`);
+  const expireSteering = db.prepare("DELETE FROM operations WHERE dispatch_mode='steer' AND outcome='applied' AND updated<=?");
+  const recent = db.prepare(`SELECT * FROM operations WHERE session_id=?
+    AND (outcome IS NULL OR outcome NOT IN ('completed','rejected') OR updated>?)
+    ORDER BY updated DESC,operation_id DESC LIMIT ?`);
+  const releasedQueue = `dispatch_mode='queue' AND outcome='uncertain'
+    AND wait_reason='${lateReceiptReason}' AND queue_disposition='released'`;
+  const hasReleasedQueue = db.prepare(`SELECT 1 FROM operations WHERE session_id=? AND ${releasedQueue} LIMIT 1`);
+  const pendingRows = db.prepare(`SELECT *, (${cancelableNative}) AS cancelable_native,
+    (${releasedQueue} AND reference IN (SELECT value FROM json_each(?1))) AS native_pending
+    FROM operations WHERE session_id=?2 AND (native_pending OR (
+      (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NOT '${lateReceiptReason}'))
+      AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?3)))
+    ORDER BY (outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
+  const usingAttachment = db.prepare(`SELECT 1 FROM operations,json_each(operations.attachment_ids)
+    WHERE (phase IN ('prepared','dispatching') OR outcome IN ('queued','applied','uncertain')) AND value=? LIMIT 1`);
+  const pending = new Map();
+  const sessionTails = new Map();
+  const pausedQueues = new Map();
+  let nextSweep = 0;
+
+  const stateOfAttempt = row => pending.has(row.coalesced_batch_id ? sha(row.coalesced_batch_id) : row.key) ? "accepted" : "uncertain";
+  const expired = (row, at) => (terminal.has(row.outcome) || (row.dispatch_mode === "steer" && row.outcome === "applied"))
+    && (row.updated ?? row.created) <= at - day;
+  function sweep(at) {
+    if (at < nextSweep) return;
+    expireOrphanedQueued.run(at - day);
+    expire.run(at - day);
+    expireSteering.run(at - day);
+    nextSweep = at + hour;
+  }
+
+  function replay(row, id) {
+    const view = receiptView(row, stateOfAttempt(row), id);
+    if (["uncertain", "rejected"].includes(view.state)) {
+      const saved = row.receipt ? JSON.parse(row.receipt) : {};
+      const error = new HttpError(Number.isInteger(saved.status) ? saved.status : 409,
+        saved.error ?? failure, saved.message ?? uncertainMessage);
+      error.receipt = view;
+      throw error;
+    }
+    return { ok: true, queued: view.state === "queued", ...view };
+  }
+
+  function failureDetail(err, attempted) {
+    const handled = err instanceof HttpError;
+    return {
+      status: handled ? err.status : 502,
+      error: handled ? err.code : attempted ? failure : "UPSTREAM_UNAVAILABLE",
+      message: handled ? err.message : attempted ? uncertainMessage : "本机平台暂不可用",
+    };
+  }
+
+  function rejectPrepared(row, saved, at) {
+    if (cancel.run(JSON.stringify(saved), at, row.key).changes) wake(row, at);
+  }
+
+  function saveFailure(key, id, err, attempted, canReconcile) {
+    const saved = failureDetail(err, attempted);
+    const at = clock();
+    const row = read.get(key);
+    if (row.phase === "recorded") return replay(row, id);
+    if (attempted) {
+      const disposition = row.dispatch_mode === "queue" ? "released" : undefined;
+      finish(JSON.stringify(saved), "uncertain", at, canReconcile ? at : null, key, {}, disposition);
+      if (disposition) {
+        waitingForNative.run(key);
+        wake(row, at);
+      }
+    } else if (row.phase === "prepared") {
+      rejectPrepared(row, saved, at);
+    } else {
+      finish(JSON.stringify(saved), "rejected", at, null, key, {}, "cancelled");
+      wake(row, at);
+    }
+    return replay(read.get(key), id);
+  }
+
+  function queueHead(session,id) {
+    const row = priorQueued.get(session,sha(id));
+    return row?.reference ?? row?.operation_id;
+  }
+
+  function settleUnconfirmed(session, id, windowMs = queueConfirmationWindowMs, disposition) {
+    return transaction(db, () => {
+      const original = read.get(sha(id));
+      const key = original?.coalesced_batch_id ? sha(original.coalesced_batch_id) : sha(id);
+      const row = read.get(key), at = clock();
+      if (!row || row.session_id !== session || row.phase === "prepared" || row.dispatch_mode !== "queue" || pending.has(key)) return false;
+      const saved = row.receipt ? JSON.parse(row.receipt) : {};
+      if (row.admission_id || row.input_id || !["accepted","queued","uncertain"].includes(row.outcome ?? "uncertain")) return false;
+      if (row.queue_disposition === "skipped") return false;
+      if (!disposition && row.queue_disposition === "native_queued") return false;
+      if (!disposition) {
+        if (row.wait_reason === lateReceiptReason || at - (row.submitted_at ?? row.updated ?? at) < windowMs) return false;
+        if (saved.ticket && !saved.startUnconfirmed && !blockedSuccessor.get(session, row.reference ?? row.operation_id)) return false;
+      }
+      const queueDisposition = disposition ?? "released";
+      const detail = { ...saved, ok:false, status:409, error:failure, message:uncertainMessage, queueDisposition };
+      markUncertain.run(JSON.stringify(detail), at, at + lateReceiptIntervalMs, queueDisposition, key);
+      wake(row, at);
+      return true;
+    });
+  }
+
+  return {
+    send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, expectedTurnId, modelProfile, isolated = false, validateWork } = {}) {
+      const key = sha(id);
+      const input = work ? [session, text, work] : [session, text];
+      if (attachmentIds.length) input.push(attachmentIds);
+      if (mode) input.push({ mode, ...(expectedTurnId ? { expectedTurnId } : {}) });
+      if (isolated) input.push({ isolated: true });
+      const fingerprint = sha(JSON.stringify(input));
+      const inFlight = pending.get(key);
+      if (inFlight) {
+        if (inFlight.fingerprint !== fingerprint) throw conflict();
+        return inFlight.promise;
+      }
+      const previous = transaction(db, () => {
+        const at = clock();
+        sweep(at);
+        const row = read.get(key);
+        if (row && !expired(row, at)) {
+          if (row.fingerprint !== fingerprint) throw conflict();
+          associate.run(id, session, key);
+          if (!row.reference) oldReference.run(allocate(),key);
+          if (row.phase === "prepared" && (row.next_check === null || row.next_check <= at)) {
+            return undefined;
+          }
+          return read.get(key);
+        }
+        if (pending.size >= 16) throw new HttpError(503, "QUEUE_BUSY", "有多条消息正在提交，请稍后再试");
+        if (row) remove.run(key);
+        claim.run(key, fingerprint, at, id, session, at, allocate(), work ? JSON.stringify(work) : null, text,
+          attachmentIds.length ? JSON.stringify(attachmentIds) : null, expectedText === undefined ? null : sha(expectedText), mode ?? null, modelProfile ?? null, text, isolated ? 1 : 0);
+        return undefined;
+      });
+      if (previous) return replay(previous, id);
+      const laneKey = mode === "steer" && expectedTurnId ? "steer:" + session : session;
+      const lane = sessionTails.get(laneKey) ?? Promise.resolve();
+      const promise = lane.then(async () => {
+        let selection;
+        const stored = read.get(key);
+        if (stored.phase !== "prepared") return replay(stored, id);
+        if (mode === "queue" && pausedQueues.has(session)) return replay(stored, id);
+        const pinNativeTarget = (target) => {
+          if (typeof target !== "string" || !target || !pinTarget.run(target, key).changes) {
+            throw new HttpError(409, "NATIVE_TARGET_CHANGED", "该操作已绑定另一个原生收件目标");
+          }
+        };
+        let checkedText = false;
+        const expectText = (value) => {
+          const hash = sha(value);
+          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : pinExpectedText.run(hash, key).changes > 0;
+          if (!matches) {
+            throw Object.assign(new Error("Prepared transport text changed"), { code: "INPUT_RECOVERY_MISMATCH", retryPreparation: true });
+          }
+          checkedText = true;
+        };
+        try {
+          if (expectedText !== undefined) expectText(expectedText);
+          selection = await validate(stored.model_profile ?? undefined, { nativeTarget: stored.native_target ?? undefined, pinNativeTarget, expectText,
+            batchPrefixLength: () => batches.prefix(session, key).length });
+          if (stored.expected_text_hash && !checkedText) expectText(text);
+          if (selection?.nativeTarget !== undefined) pinNativeTarget(selection.nativeTarget);
+        }
+        catch (error) {
+          if (error?.retryPreparation === true || preparedWaitReasons.has(error?.code)) {
+            const row = read.get(key);
+            deferPrepared(row, clock(), error.code ?? "WAITING_FOR_NATIVE_PREPARATION", error.waitingAhead ?? null);
+            return replay(read.get(key), id);
+          }
+          return saveFailure(key, id, error, false);
+        }
+        // Work bindings are validated individually. A blocked follower stays at
+        // the head of the next dispatch and reports its own preparation error.
+        const validWork = new Set([null, stored.work]);
+        if (selection?.idleQueue) {
+          for (const row of batches.prefix(session, key)) {
+            if (validWork.has(row.work)) continue;
+            try { await validateWork(JSON.parse(row.work)); }
+            catch { break; }
+            validWork.add(row.work);
+          }
+        }
+        const delivery = transaction(db, () => {
+          const head = read.get(key);
+          if (head.phase !== "prepared" || mode === "queue" && pausedQueues.has(session)) return;
+          const rows = [];
+          if (selection?.idleQueue) {
+            for (const row of batches.prefix(session, key)) {
+              if (!validWork.has(row.work)) break;
+              rows.push(row);
+            }
+          }
+          if (!rows.length) rows.push(head);
+          const combined = rows.length > 1 ? batchText(rows) : undefined;
+          const transport = combined ?? selection?.dispatchedText;
+          const hash = transport === undefined ? null : sha(transport);
+          const at = clock();
+          for (const row of rows) {
+            const claimed = beginDelivery.run(canReconcile ? at + 1000 : null, at, selection?.observationOffset ?? null,
+              row.key, hash, combined ? id : null, head.native_target);
+            if (!claimed.changes) throw new Error("Queue claim changed during transaction");
+          }
+          return { combined };
+        });
+        if (!delivery) return replay(read.get(key), id);
+        const { combined } = delivery;
+        let result;
+        try { result = await dispatch(selection, combined); }
+        catch (error) {
+          const rejectedByNative = error?.deliveryRejected === true ||
+            (mode === "steer" && error instanceof HttpError && error.code === "TURN_CHANGED");
+          return saveFailure(key, id, error, !rejectedByNative, canReconcile);
+        }
+        const saved = { ok: true, queued: true, messageId: randomUUID(), status: "waiting" };
+        const identity = nativeIdentity(result);
+        const ticket = result?.ticket ?? identity.admissionId ?? identity.inputId ?? identity.turnId;
+        if (typeof ticket === "string" && ticket) saved.ticket = ticket;
+        if (result?.startUnconfirmed) saved.startUnconfirmed = true;
+        const at = clock();
+        if (result?.idleStartUnconfirmed) {
+          const detail = { ...saved, ok: false, status: 409, error: failure, startUnconfirmed: true,
+            message: "原会话同时开始了新一轮。发信已提交，开轮结果待核对，请使用原回执查看。" };
+          finish(JSON.stringify(detail), "uncertain", at, canReconcile ? at : null, key, identity);
+          return replay(read.get(key), id);
+        }
+        let outcome = result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
+        if (combined && identity.turnId) outcome = "applied";
+        const acceptedByNative = result?.nativeAccepted === true || result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
+          (!canReconcile && saved.ticket && !saved.startUnconfirmed);
+        const disposition = mode === "queue"
+          ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
+          : undefined;
+        finish(JSON.stringify(saved), outcome, at, canReconcile ? at : null, key, identity, disposition);
+        if (disposition === "awaiting_native") waitingForNative.run(key);
+        else wake(read.get(key), at);
+        return replay(read.get(key), id);
+      }).finally(() => pending.delete(key));
+      pending.set(key, { fingerprint, promise });
+      const tail = promise.then(() => {}, () => {});
+      sessionTails.set(laneKey, tail);
+      void tail.then(() => { if (sessionTails.get(laneKey) === tail) sessionTails.delete(laneKey); });
+      return promise;
+    },
+    hasCancelableQueue(session, includeNative = false) { return Boolean(hasQueuedForSession.get(session, includeNative ? 1 : 0)); },
+    recallFor(id) { return recallInput(read.get(sha(id))); },
+    recallForTurn(session, turnId) {
+      const row = turnId && latestByTurn.get(session, turnId);
+      if (!row) return undefined;
+      if (!row.coalesced_batch_id) return recallInput(row);
+      const members = batchMembers.all(row.coalesced_batch_id);
+      if (!members.length) return recallInput(row);
+      const attachmentIds = [];
+      const seen = new Set();
+      for (const member of members) {
+        const ids = member.attachment_ids ? JSON.parse(member.attachment_ids) : [];
+        for (const attachmentId of ids) {
+          if (typeof attachmentId === "string" && attachmentId && !seen.has(attachmentId)) {
+            seen.add(attachmentId);
+            attachmentIds.push(attachmentId);
+          }
+        }
+      }
+      const normalized = members.map(member => ({
+        ...member,
+        input_text: member.input_text ?? member.prepared_text ?? "",
+      }));
+      const text = batchText(normalized);
+      if (!text.trim() && !attachmentIds.length) return undefined;
+      const head = members[0];
+      return {
+        operationId: head.operation_id,
+        reference: head.reference ?? undefined,
+        text,
+        attachmentIds,
+      };
+    },
+    cancelNativeWaiting(session, id, admissionId) {
+      return transaction(db, () => {
+        const row = read.get(sha(id));
+        if (!row || row.session_id !== session || !admissionId) return false;
+        const at = clock();
+        const detail = JSON.stringify({status:409,error:"QUEUE_CLEARED",message:"排队消息已取消"});
+        if (!cancelAdmitted.run(detail, at, row.key, admissionId).changes) return false;
+        wake(row, at);
+        return true;
+      });
+    },
+    cancelPreparedDetailed(session) {
+      return transaction(db, () => {
+        const rows = queuedForSession.all(session);
+        const detail = JSON.stringify({ status: 409, error: "QUEUE_CLEARED", message: "排队消息已取消" });
+        const at = clock();
+        const cancelled = [];
+        for (const { key } of rows) {
+          const row = read.get(key);
+          if (cancel.run(detail, at, key).changes) {
+            wake(row, at);
+            const input = recallInput(row);
+            if (input) cancelled.push(input);
+          }
+        }
+        return { count: rows.length, cancelled };
+      });
+    },
+    cancelPrepared(session) {
+      return this.cancelPreparedDetailed(session).count;
+    },
+    waitingAhead(session,id) { return Boolean(queueHead(session,id)); },
+    queueHead,
+    observationOffset(id) { return read.get(sha(id))?.observation_offset ?? undefined; },
+    observationContext(id) {
+      const row = read.get(sha(id));
+      return row ? { ...storedIdentity(row), nativeTarget: row.native_target ?? undefined } : {};
+    },
+    isLateObservation(id) {
+      const row = read.get(sha(id));
+      return row?.late_check != null || row?.wait_reason === lateReceiptReason ||
+        JSON.parse(row?.receipt ?? "{}").lateObservation === true;
+    },
+    hasReleasedQueue(session) { return Boolean(hasReleasedQueue.get(session)); },
+    pendingSnapshot(session, nativeInputs = [], { writable = true, hasCancelNative = false, canSteer = false } = {}) {
+      const confirmed = [];
+      for (const { reference, text } of nativeInputs) {
+        const row = byReference.get(reference);
+        if (row?.session_id === session && (row.expected_text_hash
+          ? row.expected_text_hash === sha(text) : row.input_text === text)) {
+          if (row.coalesced_batch_id) confirmed.push(...batchMembers.all(row.coalesced_batch_id).map(member => member.reference));
+          else confirmed.push(reference);
+        }
+      }
+      const rows = pendingRows.all(JSON.stringify(confirmed), session, clock() - day);
+      const pendingOperations = rows.slice(0,12).map(row => {
+        const view = receiptView(row, stateOfAttempt(row));
+        const original = row.input_text ?? row.prepared_text;
+        const text = typeof original === "string" ? original.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") : undefined;
+        const canCancel = writable && row.dispatch_mode === "queue" &&
+          (row.phase === "prepared" || Boolean(hasCancelNative && row.cancelable_native));
+        return { id: view.operationId, operationId: view.operationId, reference: view.reference, receiptState:row.native_pending ? "queued" : view.receiptState,
+          canCancel, canPromote: canCancel && canSteer && Boolean(recallInput(row)),
+          waitReason:row.native_pending ? undefined : view.waitReason, waitingAhead:view.waitingAhead, text, ...(text !== undefined && text.length < original.length ? {textTruncated:true} : {}),
+          createdAt:new Date(row.created).toISOString() };
+      });
+      return { pendingOperations, ...(rows.length > 12 ? {pendingOperationsTruncated:true} : {}) };
+    },
+    settleUnconfirmed,
+    cancelWaiting(session,id) {
+      return transaction(db, () => {
+        const key=sha(id), row=read.get(key), at=clock();
+        if (!row || row.session_id !== session || row.phase !== "prepared" || row.dispatch_mode !== "queue") return false;
+        const detail=JSON.stringify({status:409,error:"QUEUE_CLEARED",message:"排队消息已取消"});
+        if (!cancel.run(detail,at,key).changes) return false;
+        wake(row,at);
+        return true;
+      });
+    },
+    pauseQueue(session) {
+      pausedQueues.set(session, (pausedQueues.get(session) ?? 0) + 1);
+      return () => {
+        const remaining = pausedQueues.get(session) - 1;
+        if (remaining) pausedQueues.set(session, remaining);
+        else pausedQueues.delete(session);
+      };
+    },
+    isQueuePaused(session) { return pausedQueues.has(session); },
+    failRecovery(session, id, error) {
+      const key = sha(id);
+      return transaction(db, () => {
+        const row = read.get(key);
+        if (row?.session_id !== session || row.phase !== "prepared" || pending.has(key)) return;
+        if (error?.retryPreparation || preparedWaitReasons.has(error?.code)) {
+          deferPrepared(row, clock(), error.code, error.waitingAhead ?? null);
+        } else {
+          rejectPrepared(row, failureDetail(error, false), clock());
+        }
+      });
+    },
+    pendingRecovery(limit) {
+      if (pending.size >= 16) return [];
+      return prepared.all(clock(), 16 + limit).filter((row) => !pending.has(row.key) && row.prepared_text !== null &&
+        !(row.dispatch_mode === "queue" && pausedQueues.has(row.session_id)))
+        .slice(0, Math.min(limit,16 - pending.size)).map((row) => ({
+          sessionId: row.session_id, clientOpId: row.operation_id, text: row.prepared_text,
+          ...(row.work ? { work: JSON.parse(row.work) } : {}),
+          ...(row.isolated ? { isolated: true } : {}),
+          ...(row.dispatch_mode ? { mode: row.dispatch_mode } : {}),
+          ...(row.attachment_ids ? { attachmentIds: JSON.parse(row.attachment_ids) } : {}),
+        }));
+    },
+    takeDue(limit, inObservation = new Set()) {
+      const at = clock();
+      for (const row of staleAwaitingNative.all(at - queueConfirmationWindowMs, limit)) {
+        settleUnconfirmed(row.session_id, row.operation_id);
+      }
+      if (!due.get(at,1) && !lateDue.get(at)) return [];
+      return transaction(db, () => {
+        const work = [];
+        for (const row of due.all(at, limit + inObservation.size + pending.size)) {
+          if (work.length >= limit) break;
+          if (pending.has(row.key) || inObservation.has(row.operation_id)) continue;
+          if (row.outcome === "applied" && row.updated <= at - hour) {
+            pauseTerminalCheck.run(row.key);
+            continue;
+          }
+          const interval = Math.min(30000, 1000 * 2 ** Math.min((row.checks ?? 0),5));
+          reschedule.run(at + interval,row.key);
+          work.push(receiptView(row,"uncertain"));
+        }
+        const late = work.length < limit && lateDue.get(at);
+        if (!late || pending.has(late.key) || inObservation.has(late.operation_id)) return work;
+        const age = at - late.updated;
+        if (age >= (late.outcome === "applied" ? hour : day)) {
+          if (late.outcome === "applied") pauseLateTerminalCheck.run(late.key);
+          else scheduleLateCheck.run(null,late.key);
+        } else {
+          const interval = Math.min(15, 2 ** Math.min(Math.max(0, Math.floor(age / lateReceiptIntervalMs)), 4)) * lateReceiptIntervalMs;
+          scheduleLateCheck.run(at + interval,late.key);
+          work.push(receiptView(late,"uncertain"));
+        }
+        return work;
+      });
+    },
+    observe(operationId, fact) {
+      const batch = read.get(sha(operationId))?.coalesced_batch_id;
+      if (batch) operationId = batch;
+      if (fact?.state === "rejected" && fact.reasonCode === "QUEUE_CLEARED") {
+        const key = sha(operationId);
+        return transaction(db, () => {
+          const row = read.get(key);
+          if (row?.operation_id !== operationId || row.session_id !== fact.sessionId || fact.operationId !== operationId
+            || fact.nativeRef !== operationId || pending.has(key) || !["queued", "accepted", "uncertain"].includes(row.outcome)) return;
+          const saved = row.receipt ? JSON.parse(row.receipt) : {};
+          if (saved.ticket && saved.ticket !== fact.nativeRef) return;
+          finish(JSON.stringify({ ...saved, status: 409, error: "QUEUE_CLEARED", message: "排队消息已取消" }),
+            "rejected", clock(), null, key, {}, "cancelled");
+          wake(row, clock());
+        });
+      }
+      if (fact?.state === "missed" || fact?.state === "unconfirmed") {
+        const key = sha(operationId);
+        return transaction(db, () => {
+          const row = read.get(key);
+          if (row?.operation_id !== operationId || row.session_id !== fact.sessionId ||
+              pending.has(key) || row.outcome !== "accepted") return;
+          if (fact.state === "unconfirmed") {
+            finish(JSON.stringify({ status: 502, error: failure, message: uncertainMessage }),
+              "uncertain", clock(), null, key);
+          } else {
+            finish(JSON.stringify({ status: 409, error: "TURN_CHANGED", message: "原轮已结束，插队未送达" }),
+              "rejected", clock(), null, key);
+          }
+        });
+      }
+      if (!fact || !["queued","applied","completed"].includes(fact.state)) return;
+      const identity = nativeIdentity(fact);
+      const factRef = fact.nativeRef || identity.inputId || identity.admissionId || identity.turnId;
+      if (typeof factRef !== "string" || !factRef) return;
+      return transaction(db, () => {
+        const row = read.get(sha(operationId));
+        if (!row || row.phase === "prepared" || pending.has(row.key) || row.session_id !== fact.sessionId ||
+            row.operation_id !== fact.operationId || terminal.has(row.outcome)) return;
+        const previousIdentity = storedIdentity(row);
+        for (const [key, value] of Object.entries(identity)) {
+          if (previousIdentity[key] && previousIdentity[key] !== value) return;
+        }
+        if (row.native_target && fact.nativeTarget !== undefined && row.native_target !== fact.nativeTarget) return;
+        if (typeof fact.observedText === "string") {
+          const matches = (text) => {
+            if (row.expected_text_hash) return row.expected_text_hash === sha(text);
+            const values = row.work ? [row.session_id, text, JSON.parse(row.work)] : [row.session_id, text];
+            if (row.attachment_ids) values.push(JSON.parse(row.attachment_ids));
+            return row.fingerprint === sha(JSON.stringify(values));
+          };
+          // A native source may append a terminal line ending to the observed input.
+          const withoutTerminator = fact.mayAppendLineEnding
+            ? fact.observedText.replace(/\r?\n$/, "") : fact.observedText;
+          if (!matches(fact.observedText) && !matches(withoutTerminator)) return;
+        }
+        const saved = row.receipt ? JSON.parse(row.receipt) : {};
+        const exactInput = typeof fact.observedText === "string";
+        const matchesDesktopInput = fact.desktopInput === true && (row.dispatch_mode === "queue" ||
+          row.dispatch_mode === "steer" && (saved.ticket === fact.nativeTurn || saved.startUnconfirmed));
+        // A mode-less first send can have a durable admission before its input and turn are known.
+        const firstInput = row.dispatch_mode == null && fact.state !== "queued" && identity.inputId === factRef;
+        const matchesAdmittedFirstInput = firstInput && previousIdentity.admissionId && identity.turnId && exactInput;
+        const matchesUnconfirmedStart = saved.startUnconfirmed && fact.state !== "queued" &&
+          (row.dispatch_mode === "queue" || (firstInput && !previousIdentity.admissionId));
+        const linkedNativeInput = Boolean(
+          (identity.admissionId && identity.admissionId === previousIdentity.admissionId) ||
+          (identity.inputId && identity.inputId === previousIdentity.inputId) ||
+          (identity.turnId && identity.turnId === previousIdentity.turnId && exactInput)
+        );
+        // A delivery ticket and an input ID identify different operations on some platforms.
+        if (saved.ticket && saved.ticket !== factRef &&
+            !linkedNativeInput && !matchesAdmittedFirstInput && !(exactInput && (matchesDesktopInput || matchesUnconfirmedStart))) return;
+        const originalRef = previousIdentity.inputId ?? previousIdentity.admissionId;
+        if (originalRef && !linkedNativeInput && factRef !== originalRef && !exactInput) return;
+        const late = row.late_check != null || row.wait_reason === lateReceiptReason || saved.lateObservation === true;
+        if (fact.state === "queued" && (row.outcome === "applied" || late && !identity.admissionId)) return;
+        const appliedLate = late && fact.state === "applied";
+        const nativeRef = exactInput && matchesUnconfirmedStart ? factRef : saved.ticket ?? factRef;
+        const tracked = { ...previousIdentity, ...identity };
+        const disposition = row.dispatch_mode === "queue"
+          ? fact.state === "queued" ? "native_queued" : "consumed"
+          : undefined;
+        const failedTurn = fact.state === "completed" && fact.turnOutcome === "error" && fact.reasonCode === "NATIVE_TURN_FAILED";
+        const next = { messageId: saved.messageId ?? randomUUID(), ticket: nativeRef,
+          ...(failedTurn ? { status: 502, error: fact.reasonCode, message: "原生会话执行失败，请查看该轮记录" } : {}),
+          ...(appliedLate ? { lateObservation: true } : {}),
+          ...(appliedLate && saved.terminalTracking ? { terminalTracking: saved.terminalTracking } : {}),
+          ...(fact.turnOutcome ? { turnOutcome: fact.turnOutcome } : {}),
+          ...(typeof fact.result === "string" && fact.state === "completed" ? { result: fact.result.slice(0,12000) } : {}) };
+        if (row.outcome === fact.state && JSON.stringify(saved) === JSON.stringify(next) &&
+            JSON.stringify(previousIdentity) === JSON.stringify(tracked) && row.queue_disposition === (disposition ?? null)) return;
+        const at = clock();
+        const nextCheck = fact.state === "completed" || appliedLate ? null : row.next_check ?? at;
+        const lateCheck = appliedLate && saved.terminalTracking !== "paused" ? row.late_check ?? at : null;
+        reconciled.run(JSON.stringify(next), failedTurn ? "rejected" : fact.state, at, nextCheck, lateCheck,
+          tracked.admissionId ?? null, tracked.inputId ?? null, tracked.turnId ?? null, disposition ?? null, row.key);
+        if (disposition !== "awaiting_native") wake(row, at);
+      });
+    },
+    get(id) {
+      sweep(clock());
+      const row = read.get(sha(id));
+      if (!row || expired(row, clock())) return undefined;
+      return receiptView(row, stateOfAttempt(row), id);
+    },
+    getReference(reference) {
+      sweep(clock());
+      const row = byReference.get(reference);
+      return row && !expired(row, clock()) ? receiptView(row, stateOfAttempt(row)) : undefined;
+    },
+    list(session, limit) {
+      const at = clock();
+      sweep(at);
+      return recent.all(session, at - day, limit)
+        .map((row) => receiptView(row, stateOfAttempt(row)));
+    },
+    queueDepth() { return pending.size; },
+    hasPendingAttachment(id) { return Boolean(usingAttachment.get(id)); },
+    async close() {
+      await Promise.allSettled([...pending.values()].map(({ promise }) => promise));
+      db.close();
+    },
+  };
+}

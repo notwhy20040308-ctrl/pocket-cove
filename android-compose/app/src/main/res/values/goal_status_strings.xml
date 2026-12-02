@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goal_top_badge_label">Goal</string>
+    <string name="goal_top_badge_desc">Goal mode active, tap to inspect progress</string>
+    <string name="goal_status_active">Goal active</string>
+    <string name="goal_status_waiting_subagents">Goal active · Waiting on subagents</string>
+    <string name="goal_status_waiting_subagents_count">Goal active · Waiting on %1$d subagents</string>
+    <string name="goal_status_paused">Goal paused</string>
+    <string name="goal_status_blocked">Goal blocked</string>
+    <string name="goal_edge_arc_view_goal">View Goal</string>
+    <string name="goal_edge_arc_open_hub">Hub</string>
+    <string name="goal_inspector_title">Active Goal</string>
+    <string name="goal_inspector_close_desc">Close goal details</string>
+    <string name="goal_inspector_cross_turn_hint">Persists across turns and context compactions until completed</string>
+    <string name="goal_inspector_objective_section">Goal Objective</string>
+    <string name="goal_inspector_focus_section">Current Focus &amp; Steps</string>
+    <string name="goal_inspector_steps_progress">%1$d / %2$d done</string>
+    <string name="goal_inspector_subagents_section">Background Subagents</string>
+    <string name="goal_inspector_subagents_summary">%1$d active · %2$d total</string>
+    <string name="goal_inspector_subagent_running">Running</string>
+    <string name="goal_inspector_subagent_done">Done</string>
+    <string name="goal_inspector_action_stop_and_edit">Pause &amp; Edit</string>
+    <string name="goal_inspector_action_stop_goal">Stop Goal</string>
+    <string name="goal_inspector_action_back_chat">Back to Chat</string>
+    <string name="goal_inspector_elapsed_prefix">Elapsed %1$s</string>
+    <string name="goal_inspector_step_done">Done</string>
+    <string name="goal_inspector_step_active">In progress</string>
+    <string name="goal_inspector_step_pending">Pending</string>
+    <string name="goal_inspector_step_failed">Failed</string>
+    <string name="goal_inspector_step_skipped">Skipped</string>
+    <string name="goal_status_inactive">Inactive</string>
+    <string name="goal_inspector_idle_title">Goal Mode</string>
+    <string name="goal_inspector_new_section">Start New Goal</string>
+    <string name="goal_inspector_new_hint">Sends /goal to keep working autonomously across turns and compactions</string>
+    <string name="goal_inspector_new_placeholder">Describe a goal to start autonomous /goal mode…</string>
+    <string name="goal_inspector_action_start">Start Goal</string>
+    <string name="goal_inspector_cannot_start_offline">Connect to gateway to start a new goal</string>
+    <string name="goal_inspector_cannot_start_readonly">This session is read-only and cannot accept new goals</string>
+    <string name="goal_inspector_past_section">Past Goals</string>
+    <string name="goal_inspector_past_section_count">Past Goals (%1$d)</string>
+    <string name="goal_inspector_past_completed">Completed</string>
+    <string name="goal_inspector_past_empty">No past goals in this session yet</string>
+    <string name="goal_inspector_action_reuse">Reuse</string>
+    <string name="goal_inspector_past_expand_desc">Expand past goals</string>
+    <string name="goal_inspector_past_collapse_desc">Collapse past goals</string>
+</resources>

@@ -1,0 +1,2522 @@
+{
+  "schemaVersion": 1,
+  "locale": "en",
+  "accounts": {
+    "demo:codex": {
+      "accountRef": "demo:codex",
+      "platform": "codex",
+      "accountAlias": "Codex Local Sandbox",
+      "loginState": "Local Demo",
+      "planType": "Pro",
+      "planExpiresOffsetSec": 1814400,
+      "quotaPools": [
+        {
+          "id": "demo-codex-primary",
+          "name": "Standard & Reasoning Pool",
+          "modelIds": [
+            "gpt-5.4",
+            "gpt-5.3-codex"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 28.0,
+              "resetsOffsetSec": 11400,
+              "limit": 100.0,
+              "remaining": 72.0,
+              "unit": "reqs"
+            },
+            {
+              "durationSeconds": 604800,
+              "usedPercent": 14.0,
+              "resetsOffsetSec": 412000
+            }
+          ]
+        }
+      ]
+    },
+    "demo:antigravity": {
+      "accountRef": "demo:antigravity",
+      "platform": "antigravity",
+      "accountAlias": "Antigravity Local Sandbox",
+      "loginState": "Local Demo",
+      "planType": "Workspace",
+      "quotaPools": [
+        {
+          "id": "demo-agy-primary",
+          "name": "Standard & Reasoning Pool",
+          "modelIds": [
+            "gemini-3.5-pro"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 19.0,
+              "resetsOffsetSec": 13200,
+              "limit": 100.0,
+              "remaining": 81.0,
+              "unit": "reqs"
+            }
+          ]
+        },
+        {
+          "id": "demo-agy-fast",
+          "name": "Fast Assist Pool",
+          "modelIds": [
+            "gemini-3.5-flash"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 8.0,
+              "resetsOffsetSec": 15000
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sessions": [
+    {
+      "id": "fixture:demo:codex-live-queue",
+      "agent": "codex",
+      "nativeId": "demo-codex-live-queue",
+      "displayTitle": "Fix gateway route failover race & SSE reconnect",
+      "preview": "Running failover verification · 3 queued follow-ups · 1 approval waiting",
+      "status": "running",
+      "runHeadline": "Verifying LAN → Relay failover mutex & ETag continuity",
+      "turnStartedOffsetSec": -42,
+      "currentTurnId": "demo-live-turn-3",
+      "writable": true,
+      "updatedOffsetSec": -8,
+      "turnCount": 4,
+      "projectId": "demo-gateway",
+      "projectName": "pocket-cove-gateway",
+      "projectColorHex": "#0E9F8A",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/pocket-cove-gateway",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "cancelQueued",
+        "modelSettings",
+        "sessionOutline"
+      ],
+      "sendModes": {
+        "queued": {
+          "available": true,
+          "supported": true
+        },
+        "immediate": {
+          "available": true,
+          "supported": true,
+          "expectedTurnId": "demo-live-turn-3"
+        }
+      },
+      "goal": {
+        "goalId": "goal-demo-failover",
+        "title": "Zero-drop gateway route failover & SSE resume",
+        "detail": "Eliminate overlapping route probes, preserve SSE Last-Event-ID cursors across LAN/Relay switches, and pass 24 integration tests.",
+        "status": "active",
+        "mode": "long_goal",
+        "startedOffsetSec": -1620,
+        "updatedOffsetSec": -8,
+        "source": "demo_goal"
+      },
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-tls",
+          "title": "Harden LAN TLS certificate pinning & QR pairing",
+          "detail": "Verified channel-scoped HTTPS validation and QR payload parsing across 14 test cases.",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -5400
+        },
+        {
+          "goalId": "goal-demo-sqlite",
+          "title": "Unify SQLite transaction guard for operation receipts",
+          "detail": "Moved receipt writes into atomic transactions with monotonic sequence checks.",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -11800
+        }
+      ]
+    },
+    {
+      "id": "fixture:demo:agy-dualskin",
+      "agent": "antigravity",
+      "nativeId": "demo-agy-dualskin",
+      "displayTitle": "Design Liquid Glass & Paper Journal dual-skin layout",
+      "preview": "2 subagents active/done · Interactive Q&A waiting · Tap DESIGN_NOTES.md",
+      "status": "waiting",
+      "currentTurnId": "demo-agy-turn-2",
+      "writable": true,
+      "updatedOffsetSec": -95,
+      "turnCount": 4,
+      "subagentCount": 2,
+      "activeSubagentCount": 1,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "modelSettings",
+        "sessionOutline",
+        "subagents"
+      ]
+    },
+    {
+      "id": "fixture:demo:codex-auth",
+      "agent": "codex",
+      "nativeId": "demo-codex-auth",
+      "displayTitle": "Refactor auth token refresh & add unit tests",
+      "preview": "Single-flight refresh mutex verified · 1 compaction · 18/18 tests passing",
+      "status": "idle",
+      "currentTurnId": "",
+      "writable": true,
+      "updatedOffsetSec": -240,
+      "turnCount": 8,
+      "projectId": "demo-auth-service",
+      "projectName": "auth-service",
+      "projectColorHex": "#2ABAAA",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/auth-service",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "cancelQueued",
+        "modelSettings",
+        "sessionOutline"
+      ]
+    },
+    {
+      "id": "fixture:demo:agy-reader",
+      "agent": "antigravity",
+      "nativeId": "demo-agy-reader",
+      "displayTitle": "Build bounded 64KiB Diff & Markdown native reader",
+      "preview": "On-demand ETag 304 cache verified · Tap READER_CONTRACT.md or diffs",
+      "status": "idle",
+      "currentTurnId": "",
+      "writable": true,
+      "updatedOffsetSec": -620,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "modelSettings",
+        "sessionOutline"
+      ],
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-r19",
+          "title": "Ship R19 Native File & Markdown Reader",
+          "detail": "Completed bounded 64KiB unified diff viewer, Rendered/Raw Markdown toggle, and dual-skin surface parity.",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -620
+        }
+      ]
+    }
+  ],
+  "messagesBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "id": "demo-live-m1",
+        "role": "user",
+        "text": "When switching from office Wi-Fi to cellular, two route probes race and reset the SSE cursor from seq 0. Can you add a single-flight failover lock and keep the active cursor across hops?",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-live-m2",
+        "role": "assistant",
+        "text": "Traced the race to `RouteFailoverGuard.mjs`: concurrent `probeAndPreferFaster()` calls resolved out of order and cleared `lastEventId` before the replacement SSE stream attached.\n\n### Patch Applied\n- Added a monotonic `routeEpoch` + single-flight `failoverLock` so stale probes abort before mutating the active endpoint.\n- Handed off `Last-Event-ID` and `gatewayScope` atomically across `LAN ↔ Relay` switches.\n- Added deterministic reconnect coverage in `SseReconnectTest.mjs`.\n\n```js\nexport async function switchRouteAtomic(nextEndpoint, expectedEpoch) {\n  if (expectedEpoch !== activeEpoch) return { applied: false, reason: \"stale_probe\" };\n  const cursor = streamState.captureCursor();\n  activeEndpoint = nextEndpoint;\n  return streamState.reattachWithCursor(cursor);\n}\n```\n\nExpand the tool timeline below to inspect unified diffs in the native reader.",
+        "offsetSec": -390,
+        "status": "final",
+        "toolStats": {
+          "read": 4,
+          "edit": 2,
+          "cmd": 3,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-live-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -210,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "If a LAN probe recovers while Relay is mid-stream, when should switchback happen?",
+                "mode": "single",
+                "selectedLabels": [
+                  "Switch back immediately with Last-Event-ID handoff"
+                ],
+                "writeInText": "Require 2 consecutive healthy LAN pings to avoid Wi-Fi flap",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-live-m4",
+        "role": "assistant",
+        "text": "Applied the 2-ping hysteresis window before LAN switchback while preserving `Last-Event-ID` handoff.\n\nNow executing the packet-drop reconnect suite (`tests/sse-failover.test.mjs`) with one workspace command approval waiting. Notice the **3 queued follow-up messages** below — you can promote one immediately, recall it to edit, cancel it, or queue another message while this turn runs.",
+        "offsetSec": -40,
+        "status": "streaming",
+        "toolStats": {
+          "read": 2,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      }
+    ],
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "demo-agy-m1",
+        "role": "user",
+        "text": "Let us plan the dual-skin layout separating Liquid Glass refraction cards from Paper Journal stationery pages without duplicating business logic.",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-agy-m2",
+        "role": "assistant",
+        "text": "Structured the dual-skin layout into three clean layers so both skins share identical headless state while keeping surface materials completely isolated:\n\n| Layer | Responsibility | Skin Coupling |\n| --- | --- | --- |\n| `HomeHeadlessPresenter` | Session sorting, grouping, quota projection | 0 UI imports |\n| `AdaptiveSheetTokens` | Surface fills, ink contrast, hairline borders | Explicit token map |\n| `NativeSkin` Pages | Liquid Glass capsules vs. Paper Journal folio | Isolated per skin |\n\n- **Liquid Glass**: Translucent frosted capsules, glowing edge highlights, fluid spring motion.\n- **Paper Journal**: Warm cotton-paper background, ruled dividers, stamp accents, serif headers.\n\nReview the full design specs in [DESIGN_NOTES.md](docs/DESIGN_NOTES.md) and [SURFACE_TOKENS.md](docs/SURFACE_TOKENS.md).",
+        "offsetSec": -420,
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "DESIGN_NOTES.md",
+            "ext": "md",
+            "fileName": "DESIGN_NOTES.md",
+            "displayPath": "docs/DESIGN_NOTES.md",
+            "rev": "demo-design-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "SURFACE_TOKENS.md",
+            "ext": "md",
+            "fileName": "SURFACE_TOKENS.md",
+            "displayPath": "docs/SURFACE_TOKENS.md",
+            "rev": "demo-tokens-v1"
+          }
+        ],
+        "toolStats": {
+          "read": 3,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-agy-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -300,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "Which typography pairing should Paper Journal use for headings?",
+                "mode": "single",
+                "selectedLabels": [
+                  "Editorial Serif headings + tabular numerals"
+                ],
+                "writeInText": "Keep mono metadata labels crisp on compact 360dp viewports",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-agy-m4",
+        "role": "assistant",
+        "text": "Applied Editorial Serif headings with tabular numerals across Paper Journal directory, chat stream, and settings sheets. `SkinCouplingRatchetTest` reports **0 coupling violations**.\n\nTwo subagents ran in parallel (**Token Auditor** & **Motion Reviewer** — tap the subagent badge in the top bar to inspect their reports). Answer the pending decision card below or open **Settings** to toggle **Liquid Glass ↔ Paper Journal** live.",
+        "offsetSec": -120,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:codex-auth": [
+      {
+        "id": "demo-codex-m1",
+        "role": "user",
+        "text": "Can you audit AuthTokenRefresher.kt for concurrent 401 refresh races, add a single-flight mutex, and write unit tests for backoff and expiry?",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m2",
+        "role": "assistant",
+        "text": "I audited `AuthTokenRefresher.kt` and found two race paths when parallel requests hit HTTP 401 at the same time.\n\n### Changes Applied\n- Replaced the unsynchronized refresh call with a single-flight `Mutex` + token epoch check so waiting callers reuse the freshly minted token.\n- Added exponential backoff (`250ms` → `1000ms`) for transient 5xx responses.\n- Added `AuthTokenRefresherTest.kt` covering 12 concurrent callers, token reuse, and retry exhaustion.\n\n```kotlin\nsuspend fun refreshIfStale(failedEpoch: Long): AuthToken = refreshMutex.withLock {\n    val current = tokenStore.read()\n    if (current.epoch > failedEpoch) return current\n    return authClient.refresh(current.refreshToken).also(tokenStore::save)\n}\n```\n\nTap the process trace below to inspect the command & file diff children.",
+        "offsetSec": -420,
+        "status": "final",
+        "toolStats": {
+          "read": 3,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-codex-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -300,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "How should refresh failures handle expired refresh tokens?",
+                "mode": "single",
+                "selectedLabels": [
+                  "Clear local session & emit ReauthRequired event"
+                ],
+                "writeInText": "Keep 5xx network errors retryable with exponential backoff",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-codex-m4",
+        "role": "assistant",
+        "text": "Got it — wired `401/403` refresh-token expiry to clear local credentials and emit `AuthEvent.ReauthRequired`, while keeping `5xx` errors on exponential backoff.\n\nAll **18/18 unit tests** in `:auth:testDebugUnitTest` are green.",
+        "offsetSec": -240,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m5",
+        "role": "user",
+        "text": "Great. Can we also guard against clock skew when checking token expiry before issuing background SSE reconnects?",
+        "offsetSec": -150,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m6",
+        "role": "assistant",
+        "text": "Added a `30_000L` ms preemptive skew margin in `isExpiringSoon(nowMs, skewMs = 30_000L)` so background SSE reconnects proactively refresh before the server rejects the handshake.\n\n| Scenario | Before | After |\n| --- | --- | --- |\n| 12 parallel 401s | 12 refresh calls | 1 single-flight refresh |\n| 25s before expiry | Fails SSE handshake | Preemptive refresh |\n| Transient HTTP 503 | Immediate logout | 3x exponential backoff |",
+        "offsetSec": -110,
+        "status": "final",
+        "toolStats": {
+          "read": 2,
+          "edit": 1,
+          "cmd": 1,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-codex-m7",
+        "role": "user",
+        "text": "Can you run a stress test with 64 concurrent coroutines and verify there are no memory leaks after context compaction?",
+        "offsetSec": -75,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m8",
+        "role": "assistant",
+        "text": "Stress test passed: **64 concurrent coroutines** collapsed into **1 upstream refresh call** (`p99 = 14ms` lock wait) and released `inFlightRefresh` immediately on completion or cancellation.\n\nTap the top context ring to inspect **per-round token breakdown**, **compaction epoch**, and **cache hit ratio**, or use the right-edge fast scroller and outline search.",
+        "offsetSec": -45,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:agy-reader": [
+      {
+        "id": "demo-reader-m1",
+        "role": "user",
+        "text": "Implement the native File & Diff Reader sheet with strict 64KiB payload bounds, on-demand loading, and Rendered/Raw switching for Markdown docs.",
+        "offsetSec": -900,
+        "status": "final"
+      },
+      {
+        "id": "demo-reader-m2",
+        "role": "assistant",
+        "text": "Implemented the native File & Diff Reader across both skins with zero upfront prefetch:\n\n- **Bounded LRU Cache**: Identity-scoped `4 MiB` UTF-8 byte-capped cache keyed by `gatewayScope|sessionId|itemId|subKey|rev`.\n- **ETag 304 Revalidation**: Reuses cached payload on `304 Not Modified` without re-downloading large specs.\n- **Native Diff Highlighting**: Low-saturation semantic tints with tabular line-number gutters.\n\nOpen [READER_CONTRACT.md](docs/READER_CONTRACT.md) to test live **Rendered | Raw** switching, or expand the tool trace below to inspect real unified diffs.",
+        "offsetSec": -820,
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "READER_CONTRACT.md",
+            "ext": "md",
+            "fileName": "READER_CONTRACT.md",
+            "displayPath": "docs/READER_CONTRACT.md",
+            "rev": "demo-r19-v1"
+          }
+        ],
+        "toolStats": {
+          "read": 5,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-reader-m3",
+        "role": "user",
+        "text": "Looks clean. Did you verify that large binary or >64KiB diffs degrade gracefully without blocking the UI thread?",
+        "offsetSec": -700,
+        "status": "final"
+      },
+      {
+        "id": "demo-reader-m4",
+        "role": "assistant",
+        "text": "Yes — payloads exceeding `64 KiB` are clipped server-side with `truncated = true` and a clean notice banner in the sheet header. All parsing runs on `Dispatchers.Default`, keeping sheet open latency under `16ms`.",
+        "offsetSec": -620,
+        "status": "final"
+      }
+    ]
+  },
+  "turnProcessesBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "id": "demo-live-act-1",
+        "name": "Inspect failover probes & SSE cursor flow",
+        "state": "returned",
+        "summary": "Scanned gateway/http/ and isolated 2 out-of-order probe writes",
+        "durationMs": 1180,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-live-act-2",
+        "name": "Patch RouteFailoverGuard.mjs & reconnect tests",
+        "state": "returned",
+        "summary": "Updated RouteFailoverGuard.mjs (+38 -14) and added SseReconnectTest.mjs",
+        "durationMs": 1640,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-live-act-3",
+        "name": "Run packet-drop reconnect integration suite",
+        "state": "running",
+        "summary": "Running node --test tests/sse-failover.test.mjs (19/24 passed…)",
+        "durationMs": null,
+        "toolKind": "command",
+        "exitCode": null,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "demo-agy-act-1",
+        "name": "Audit dual-skin token contracts",
+        "state": "returned",
+        "summary": "Verified 0 skin-boolean branches in feature/ and ui/ layers",
+        "durationMs": 1420,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-agy-act-2",
+        "name": "Update typography & sheet tokens",
+        "state": "returned",
+        "summary": "Updated ThemeTokens.kt, AdaptiveSurfaceCards.kt, and DESIGN_NOTES.md",
+        "durationMs": 860,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:codex-auth": [
+      {
+        "id": "demo-codex-act-1",
+        "name": "Inspect auth module & run tests",
+        "state": "returned",
+        "summary": "Ran rg scan and executed :auth:testDebugUnitTest (18 passed)",
+        "durationMs": 2180,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-codex-act-2",
+        "name": "Apply AuthTokenRefresher patch",
+        "state": "returned",
+        "summary": "Updated AuthTokenRefresher.kt and added AuthTokenRefresherTest.kt",
+        "durationMs": 940,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:agy-reader": [
+      {
+        "id": "demo-reader-act-1",
+        "name": "Implement ETag LRU reader queries",
+        "state": "returned",
+        "summary": "Updated FileAndDiffReaderQueries.kt & FileAndDiffReaderSheet.kt",
+        "durationMs": 1310,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-reader-act-2",
+        "name": "Verify reader unit & cache eviction tests",
+        "state": "returned",
+        "summary": "Ran FileAndDiffReaderTest (14 passed, 0 leaks)",
+        "durationMs": 1890,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ]
+  },
+  "activityDetailsBySession": {
+    "fixture:demo:codex-live-queue": {
+      "demo-live-act-1": {
+        "text": "Located unsynchronized endpoint mutations in route failover and cursor reset hook.",
+        "children": [
+          {
+            "id": "live-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "probeAndPreferFaster gateway/http/",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "live-cmd-2",
+            "kind": "command",
+            "command": "git log -n 3 --oneline",
+            "target": "gateway/http/RouteFailoverGuard.mjs",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-live-act-2": {
+        "text": "Implemented monotonic routeEpoch lock, 2-ping hysteresis, and SSE cursor continuity assertions.",
+        "children": [
+          {
+            "id": "live-file-1",
+            "kind": "file",
+            "target": "RouteFailoverGuard.mjs",
+            "fileOp": "update",
+            "added": 38,
+            "removed": 14,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "live-file-2",
+            "kind": "file",
+            "target": "SseReconnectTest.mjs",
+            "fileOp": "add",
+            "added": 74,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      },
+      "demo-live-act-3": {
+        "text": "Simulating LAN drop, Relay takeover, and 2-ping LAN switchback without dropping SSE frames.",
+        "children": [
+          {
+            "id": "live-cmd-3",
+            "kind": "command",
+            "command": "node --test",
+            "target": "tests/sse-failover.test.mjs",
+            "exitCode": null,
+            "statusKind": "running",
+            "failed": false
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-dualskin": {
+      "demo-agy-act-1": {
+        "text": "Checked adaptive sheet token consumers and verified zero Liquid Glass calls inside Paper Journal.",
+        "children": [
+          {
+            "id": "agy-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "LocalPaperJournal",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "agy-cmd-2",
+            "kind": "command",
+            "command": "./gradlew :app:testDebugUnitTest",
+            "target": "SkinCouplingRatchetTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-agy-act-2": {
+        "text": "Refined Paper Journal editorial serif scale, contrast guards, and sheet token specification.",
+        "children": [
+          {
+            "id": "agy-file-1",
+            "kind": "file",
+            "target": "ThemeTokens.kt",
+            "fileOp": "update",
+            "added": 64,
+            "removed": 12,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "agy-file-2",
+            "kind": "file",
+            "target": "AdaptiveSurfaceCards.kt",
+            "fileOp": "update",
+            "added": 28,
+            "removed": 9,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "agy-file-3",
+            "kind": "file",
+            "target": "DESIGN_NOTES.md",
+            "fileOp": "update",
+            "added": 7,
+            "removed": 1,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      }
+    },
+    "fixture:demo:codex-auth": {
+      "demo-codex-act-1": {
+        "text": "Audited concurrent token refresh call sites and verified single-flight mutex test suite.",
+        "children": [
+          {
+            "id": "codex-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "refreshToken",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "codex-cmd-2",
+            "kind": "command",
+            "command": "./gradlew :auth:testDebugUnitTest",
+            "target": "AuthTokenRefresherTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-codex-act-2": {
+        "text": "Patched mutex guard and added concurrency + expiry unit tests.",
+        "children": [
+          {
+            "id": "codex-file-1",
+            "kind": "file",
+            "target": "AuthTokenRefresher.kt",
+            "fileOp": "update",
+            "added": 42,
+            "removed": 18,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "codex-file-2",
+            "kind": "file",
+            "target": "AuthTokenRefresherTest.kt",
+            "fileOp": "add",
+            "added": 96,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-reader": {
+      "demo-reader-act-1": {
+        "text": "Added atomic (etag, payload) byte-capped LRU cache and 304 revalidation path.",
+        "children": [
+          {
+            "id": "reader-file-1",
+            "kind": "file",
+            "target": "FileAndDiffReaderQueries.kt",
+            "fileOp": "update",
+            "added": 52,
+            "removed": 11,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "reader-file-2",
+            "kind": "file",
+            "target": "FileAndDiffReaderSheet.kt",
+            "fileOp": "update",
+            "added": 44,
+            "removed": 8,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "reader-file-3",
+            "kind": "file",
+            "target": "READER_CONTRACT.md",
+            "fileOp": "add",
+            "added": 36,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      },
+      "demo-reader-act-2": {
+        "text": "Validated LRU eviction, 64KiB truncation notice, and gateway scope isolation.",
+        "children": [
+          {
+            "id": "reader-cmd-1",
+            "kind": "command",
+            "command": "./gradlew :app:testDebugUnitTest",
+            "target": "--tests FileAndDiffReaderTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      }
+    }
+  },
+  "fileDiffs": {
+    "live-file-1": {
+      "fileName": "RouteFailoverGuard.mjs",
+      "displayPath": "gateway/http/RouteFailoverGuard.mjs",
+      "op": "update",
+      "added": 13,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/gateway/http/RouteFailoverGuard.mjs\n+++ b/gateway/http/RouteFailoverGuard.mjs\n@@ -18,11 +18,22 @@ export class RouteFailoverGuard {\n   constructor(streamState) {\n     this.streamState = streamState;\n     this.activeEpoch = 0;\n+    this.healthyLanStreak = 0;\n+    this.inFlightSwitch = null;\n   }\n \n   async switchRouteAtomic(nextEndpoint, expectedEpoch) {\n-    this.activeEndpoint = nextEndpoint;\n-    this.streamState.resetCursor();\n+    if (expectedEpoch !== this.activeEpoch) {\n+      return { applied: false, reason: \"stale_probe\" };\n+    }\n+    if (nextEndpoint.channel === \"lan\" && ++this.healthyLanStreak < 2) {\n+      return { applied: false, reason: \"hysteresis_wait\" };\n+    }\n+    const cursor = this.streamState.captureCursor();\n+    this.activeEpoch += 1;\n+    this.activeEndpoint = nextEndpoint;\n+    return this.streamState.reattachWithCursor(cursor);\n   }\n }"
+    },
+    "live-file-2": {
+      "fileName": "SseReconnectTest.mjs",
+      "displayPath": "tests/SseReconnectTest.mjs",
+      "op": "add",
+      "added": 16,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- /dev/null\n+++ b/tests/SseReconnectTest.mjs\n@@ -0,0 +1,16 @@\n+import test from \"node:test\";\n+import assert from \"node:assert/strict\";\n+import { RouteFailoverGuard } from \"../gateway/http/RouteFailoverGuard.mjs\";\n+\n+test(\"stale probe never resets active SSE cursor\", async () => {\n+  const stream = createFakeStream({ lastEventId: \"feed-1:48\" });\n+  const guard = new RouteFailoverGuard(stream);\n+\n+  const first = await guard.switchRouteAtomic({ channel: \"relay\" }, 0);\n+  assert.equal(first.applied, true);\n+  assert.equal(stream.lastEventId, \"feed-1:48\");\n+\n+  const stale = await guard.switchRouteAtomic({ channel: \"lan\" }, 0);\n+  assert.equal(stale.applied, false);\n+  assert.equal(stale.reason, \"stale_probe\");\n+});"
+    },
+    "agy-file-1": {
+      "fileName": "ThemeTokens.kt",
+      "displayPath": "ui/theme/ThemeTokens.kt",
+      "op": "update",
+      "added": 10,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/ui/theme/ThemeTokens.kt\n+++ b/ui/theme/ThemeTokens.kt\n@@ -18,9 +18,14 @@ internal object ThemeTokens {\n     val inkSecondary: Color,\n     val borderHairline: Color,\n     val accent: Color\n )\n \n-fun resolveSheetContainer(night: Boolean): Color =\n-    if (night) Color(0xFF141820) else Color(0xFFF5F7FA)\n+fun resolveSheetContainer(paper: Boolean, night: Boolean, palette: String): Color = when {\n+    paper -> JournalPaper.card(night)\n+    else -> DreamColors.frostedSheetTop(night, palette)\n+        .copy(alpha = if (night) 0.95f else 0.96f)\n+}\n+\n+fun resolveDiffAddedTint(paper: Boolean, night: Boolean): Color = when {\n+    paper -> if (night) Color(0xFF1F3B2E) else Color(0xFFEAF6EE)\n+    else -> if (night) Color(0xFF1E5E44).copy(alpha = 0.28f) else Color(0xFFDCFCE7).copy(alpha = 0.80f)\n+}"
+    },
+    "agy-file-2": {
+      "fileName": "AdaptiveSurfaceCards.kt",
+      "displayPath": "ui/AdaptiveSurfaceCards.kt",
+      "op": "update",
+      "added": 5,
+      "removed": 1,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/ui/AdaptiveSurfaceCards.kt\n+++ b/ui/AdaptiveSurfaceCards.kt\n@@ -62,8 +62,11 @@ internal fun hubDividerColor(night: Boolean, theme: AdaptiveSheetTokens): Color\n     theme.paper -> JournalPaper.rule(night).copy(alpha = if (night) 0.78f else 0.72f)\n     night -> Color.White.copy(alpha = 0.08f)\n     else -> theme.inkMain.copy(alpha = 0.075f)\n }\n \n-internal fun cardCornerRadius(paper: Boolean): Dp = 12.dp\n+internal fun cardCornerRadius(paper: Boolean): Dp =\n+    if (paper) 6.dp else 14.dp\n+\n+internal fun sheetHairlineStroke(paper: Boolean): Dp =\n+    if (paper) 1.dp else 0.85.dp"
+    },
+    "agy-file-3": {
+      "fileName": "DESIGN_NOTES.md",
+      "displayPath": "docs/DESIGN_NOTES.md",
+      "op": "update",
+      "added": 7,
+      "removed": 1,
+      "isMarkdown": true,
+      "markdownDocKey": "DESIGN_NOTES.md",
+      "unifiedDiff": "--- a/docs/DESIGN_NOTES.md\n+++ b/docs/DESIGN_NOTES.md\n@@ -4,7 +4,11 @@\n ## Surface Hierarchy\n \n - Canvas stays quiet behind prose.\n-- Sheets reuse default modal container backgrounds.\n+- Sheets use `FROSTED_SHEET` in Liquid Glass and warm cotton `JournalPaper.card` in Paper Journal.\n+- Diff lines use low-saturation semantic tints with tabular line-number gutters.\n+\n+## On-Demand Loading\n+- File diffs and Markdown documents load only when tapped (zero prefetch).\n+- Markdown documents support `Rendered | Raw` switching and `If-None-Match` 304 caching."
+    },
+    "codex-file-1": {
+      "fileName": "AuthTokenRefresher.kt",
+      "displayPath": "auth/AuthTokenRefresher.kt",
+      "op": "update",
+      "added": 5,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/auth/AuthTokenRefresher.kt\n+++ b/auth/AuthTokenRefresher.kt\n@@ -41,10 +41,15 @@ class AuthTokenRefresher(\n     private val clock: Clock\n ) {\n     private val mutex = Mutex()\n+    @Volatile private var inFlightRefresh: Deferred<AuthSession>? = null\n \n     suspend fun ensureValidToken(): AuthSession = mutex.withLock {\n         val current = store.readSession()\n-        if (current != null && !current.isExpired(clock.now())) {\n+        if (current != null && !current.isExpiringSoon(clock.now(), skewMs = 30_000L)) {\n             return current\n         }\n-        return api.refresh(current?.refreshToken.orEmpty()).also(store::saveSession)\n+        val refreshed = api.refresh(current?.refreshToken.orEmpty())\n+        store.saveSession(refreshed)\n+        return refreshed\n     }\n }"
+    },
+    "codex-file-2": {
+      "fileName": "AuthTokenRefresherTest.kt",
+      "displayPath": "auth/AuthTokenRefresherTest.kt",
+      "op": "add",
+      "added": 16,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- /dev/null\n+++ b/auth/AuthTokenRefresherTest.kt\n@@ -0,0 +1,16 @@\n+package com.example.auth\n+\n+import kotlinx.coroutines.async\n+import kotlinx.coroutines.awaitAll\n+import kotlinx.coroutines.test.runTest\n+import org.junit.Assert.assertEquals\n+import org.junit.Test\n+\n+class AuthTokenRefresherTest {\n+    @Test\n+    fun concurrentCallersShareSingleRefreshRequest() = runTest {\n+        val results = (1..4).map { async { refresher.ensureValidToken() } }.awaitAll()\n+        assertEquals(1, fakeApi.refreshCount)\n+        assertEquals(setOf(\"token-v2\"), results.map { it.accessToken }.toSet())\n+    }\n+}"
+    },
+    "reader-file-1": {
+      "fileName": "FileAndDiffReaderQueries.kt",
+      "displayPath": "feature/workbench/reader/FileAndDiffReaderQueries.kt",
+      "op": "update",
+      "added": 9,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/feature/workbench/reader/FileAndDiffReaderQueries.kt\n+++ b/feature/workbench/reader/FileAndDiffReaderQueries.kt\n@@ -52,9 +52,15 @@ internal class ReaderPayloadByteCache<T>(\n     @Synchronized\n     fun put(key: String, etag: String, payload: T, byteSize: Int) {\n         val safeBytes = byteSize.coerceAtLeast(1)\n+        if (safeBytes > maxTotalBytes) {\n+            entries.remove(key)?.let { totalBytes -= it.byteSize }\n+            return\n+        }\n         entries.remove(key)?.let { totalBytes -= it.byteSize }\n         entries[key] = Entry(etag = etag, payload = payload, byteSize = safeBytes)\n         totalBytes += safeBytes\n+        while (totalBytes > maxTotalBytes && entries.isNotEmpty()) {\n+            val eldest = entries.entries.iterator().next()\n+            totalBytes -= eldest.value.byteSize\n+            entries.remove(eldest.key)\n+        }\n     }\n }"
+    },
+    "reader-file-2": {
+      "fileName": "FileAndDiffReaderSheet.kt",
+      "displayPath": "feature/workbench/reader/FileAndDiffReaderSheet.kt",
+      "op": "update",
+      "added": 4,
+      "removed": 1,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/feature/workbench/reader/FileAndDiffReaderSheet.kt\n+++ b/feature/workbench/reader/FileAndDiffReaderSheet.kt\n@@ -112,7 +112,11 @@ internal fun FileAndDiffReaderSheet(\n     val parsedLines = remember(payload.unifiedDiff) {\n-        parseUnifiedDiff(payload.unifiedDiff)\n+        parseUnifiedDiffBounded(payload.unifiedDiff, maxLines = 1_200)\n     }\n+    if (payload.truncated) {\n+        TruncatedPayloadBanner(byteLength = payload.byteLength, theme = theme)\n+    }"
+    },
+    "reader-file-3": {
+      "fileName": "READER_CONTRACT.md",
+      "displayPath": "docs/READER_CONTRACT.md",
+      "op": "add",
+      "added": 12,
+      "removed": 0,
+      "isMarkdown": true,
+      "markdownDocKey": "READER_CONTRACT.md",
+      "unifiedDiff": "--- /dev/null\n+++ b/docs/READER_CONTRACT.md\n@@ -0,0 +1,12 @@\n+# R19 Native File & Diff Reader Contract\n+\n+## Payload Bounds\n+- Single diff or Markdown response is capped at `64 KiB` UTF-8.\n+- Oversized responses return `truncated = true` with a header notice.\n+\n+## Caching & Scope Isolation\n+- Client maintains a `4 MiB` byte-capped LRU cache keyed by `gatewayScope|sessionId|itemId|subKey|rev`.\n+- `If-None-Match` returns `304 Not Modified` to reuse local payloads.\n+\n+## Dual-Skin Parity\n+- Liquid Glass uses opaque `FROSTED_SHEET`; Paper Journal uses `JournalPaper.card`."
+    }
+  },
+  "markdownDocs": {
+    "DESIGN_NOTES.md": {
+      "fileName": "DESIGN_NOTES.md",
+      "displayPath": "docs/DESIGN_NOTES.md",
+      "title": "DESIGN_NOTES.md",
+      "revision": "demo-design-v1",
+      "content": "# Dual-Skin Reader Architecture\n\nThis offline demo document previews both **Rendered** and **Raw** modes inside the native sheet.\n\n## Visual Craft Rules\n\n- **Liquid Glass**: Opaque frosted sheet (`FROSTED_SHEET`) so underlying chat prose never bleeds through.\n- **Paper Journal**: Warm cotton card (`JournalPaper.card`) with hairline rules and strictly zero glass probes.\n- **Restrained Diff Tints**: Low-saturation green/rose wash with fixed tabular line numbers.\n\n| Skin | Container | Added Tint | Removed Tint |\n| --- | --- | --- | --- |\n| Liquid Glass | Frosted sheet | Muted emerald veil | Muted rose veil |\n| Paper Journal | Warm cotton card | Botanical pine tint | Editorial margin tint |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
+    },
+    "SURFACE_TOKENS.md": {
+      "fileName": "SURFACE_TOKENS.md",
+      "displayPath": "docs/SURFACE_TOKENS.md",
+      "title": "SURFACE_TOKENS.md",
+      "revision": "demo-tokens-v1",
+      "content": "# Dual-Skin Surface Token Reference\n\nBoth skins share headless state presenters (`HomePort`, `ChatPort`) while isolating all visual materials behind `AdaptiveSheetTokens`.\n\n| Role | Liquid Glass (Day) | Paper Journal (Day) |\n| --- | --- | --- |\n| Canvas | Mist radial backdrop | Warm cotton `#F5F1E8` |\n| Sheet | Frosted translucent glass | Flat stationery card + hairline rule |\n| Accent | Lagoon teal / sky refraction | Editorial vermilion / pine stamp |\n| Numerals | `tnum` tabular figures | `tnum` monospace ledger |"
+    },
+    "READER_CONTRACT.md": {
+      "fileName": "READER_CONTRACT.md",
+      "displayPath": "docs/READER_CONTRACT.md",
+      "title": "READER_CONTRACT.md",
+      "revision": "demo-r19-v1",
+      "content": "# R19 Native File & Diff Reader Contract\n\nPocket Cove renders diffs and Markdown artifacts on demand inside a dual-skin native sheet without prefetching workspace files.\n\n## Payload & Cache Rules\n\n- **64 KiB Server Bound**: Oversized diffs or documents clip cleanly with `truncated = true` and a subtle header banner.\n- **4 MiB Byte-Capped LRU**: Keyed by `gatewayScope|sessionId|itemId|subKey|rev` so switching gateways never mixes caches.\n- **ETag 304 Revalidation**: Reopening a document sends `If-None-Match` and reuses cached payloads in `0ms`.\n\n| Mode | Trigger | Cache Key |\n| --- | --- | --- |\n| Unified Diff | Tool file child tap | `gateway\\|session\\|activity\\|child` |\n| Markdown Doc | Message doc chip tap | `gateway\\|session\\|message\\|refIndex\\|rev` |"
+    }
+  },
+  "queuedOperationsBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "operationId": "demo-op-q1",
+        "reference": "P-1Q1",
+        "text": "Add a unit test verifying 304 ETag cache survives a LAN → Relay switch",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_ACTIVE_TURN",
+        "waitingAhead": "",
+        "offsetSec": -32,
+        "canCancel": true,
+        "canPromote": true
+      },
+      {
+        "operationId": "demo-op-q2",
+        "reference": "P-1Q2",
+        "text": "Also emit structured JSON metrics when heartbeat backoff triggers",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_QUEUE_HEAD",
+        "waitingAhead": "P-1Q1",
+        "offsetSec": -21,
+        "canCancel": true,
+        "canPromote": true
+      },
+      {
+        "operationId": "demo-op-q3",
+        "reference": "P-1Q3",
+        "text": "Once all 24 tests pass, write a concise release note for the changelog",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_QUEUE_HEAD",
+        "waitingAhead": "P-1Q2",
+        "offsetSec": -9,
+        "canCancel": true,
+        "canPromote": true
+      }
+    ]
+  },
+  "runProgressBySession": {
+    "fixture:demo:codex-live-queue": {
+      "platform": "codex",
+      "turnId": "demo-live-turn-3",
+      "status": "running",
+      "turnStartedOffsetSec": -42,
+      "activeStepStartedOffsetSec": -14,
+      "waitReason": "tool",
+      "waitDetail": "Running node --test tests/sse-failover.test.mjs (19/24 passed…)",
+      "headline": "Verifying LAN → Relay failover mutex & ETag continuity",
+      "phase": "verification",
+      "goal": {
+        "goalId": "goal-demo-failover",
+        "title": "Zero-drop gateway route failover & SSE resume",
+        "detail": "Eliminate overlapping route probes, preserve SSE Last-Event-ID cursors across LAN/Relay switches, and pass 24 integration tests.",
+        "status": "active",
+        "mode": "long_goal",
+        "startedOffsetSec": -1620,
+        "updatedOffsetSec": -8,
+        "source": "demo_goal"
+      },
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-tls",
+          "title": "Harden LAN TLS certificate pinning & QR pairing",
+          "detail": "Verified channel-scoped HTTPS validation and QR payload parsing across 14 test cases.",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -5400
+        },
+        {
+          "goalId": "goal-demo-sqlite",
+          "title": "Unify SQLite transaction guard for operation receipts",
+          "detail": "Moved receipt writes into atomic transactions with monotonic sequence checks.",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -11800
+        }
+      ],
+      "steps": [
+        {
+          "id": "live-s1",
+          "title": "Trace overlapping LAN/Relay health probes in RouteFailoverGuard.mjs",
+          "status": "done"
+        },
+        {
+          "id": "live-s2",
+          "title": "Patch single-flight failover lock and cursor handoff",
+          "status": "done"
+        },
+        {
+          "id": "live-s3",
+          "title": "Run sse-failover.test.mjs under packet-drop simulation",
+          "status": "in_progress"
+        },
+        {
+          "id": "live-s4",
+          "title": "Summarize diff and verify ETag 304 hit rate",
+          "status": "pending"
+        }
+      ],
+      "activities": [
+        {
+          "id": "demo-live-act-1",
+          "name": "Inspect failover probes & SSE cursor flow",
+          "state": "returned",
+          "summary": "Scanned gateway/http/ and isolated 2 out-of-order probe writes",
+          "durationMs": 1180,
+          "toolKind": "command",
+          "exitCode": 0,
+          "detailAvailable": true
+        },
+        {
+          "id": "demo-live-act-2",
+          "name": "Patch RouteFailoverGuard.mjs & reconnect tests",
+          "state": "returned",
+          "summary": "Updated RouteFailoverGuard.mjs (+38 -14) and added SseReconnectTest.mjs",
+          "durationMs": 1640,
+          "toolKind": "edit",
+          "exitCode": 0,
+          "detailAvailable": true
+        },
+        {
+          "id": "demo-live-act-3",
+          "name": "Run packet-drop reconnect integration suite",
+          "state": "running",
+          "summary": "Running node --test tests/sse-failover.test.mjs (19/24 passed…)",
+          "durationMs": null,
+          "toolKind": "command",
+          "exitCode": null,
+          "detailAvailable": true
+        }
+      ],
+      "changes": {
+        "files": [
+          {
+            "path": "gateway/http/RouteFailoverGuard.mjs",
+            "basename": "RouteFailoverGuard.mjs",
+            "op": "edit",
+            "count": 2
+          },
+          {
+            "path": "tests/SseReconnectTest.mjs",
+            "basename": "SseReconnectTest.mjs",
+            "op": "write",
+            "count": 1
+          }
+        ],
+        "commits": [
+          {
+            "sha": "4a9f12c",
+            "summary": "Fix gateway route failover race & SSE reconnect"
+          }
+        ],
+        "docs": [
+          {
+            "path": "docs/FAILOVER_PROTOCOL.md",
+            "title": "FAILOVER_PROTOCOL.md"
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-dualskin": {
+      "platform": "antigravity",
+      "turnId": "demo-agy-turn-2",
+      "status": "waiting",
+      "turnStartedOffsetSec": -110,
+      "waitReason": "approval",
+      "headline": "Confirm Paper Journal typography & motion polish before release",
+      "phase": "review",
+      "subagents": [
+        {
+          "id": "fixture:demo:agy-dualskin:sub-1",
+          "label": "Token Auditor",
+          "status": "running",
+          "summary": "Checking 42 composables for GlassProbe & WCAG AA ink contrast…",
+          "startedOffsetSec": -95
+        },
+        {
+          "id": "fixture:demo:agy-dualskin:sub-2",
+          "label": "Motion Reviewer",
+          "status": "idle",
+          "summary": "Verified 0 dropped frames across 200-message scroll & sheet transitions",
+          "startedOffsetSec": -150
+        }
+      ]
+    }
+  },
+  "pendingInteractions": [
+    {
+      "schemaVersion": 1,
+      "interactionId": "pi_demo_codex_approval_01",
+      "revision": 1,
+      "sessionId": "fixture:demo:codex-live-queue",
+      "platform": "codex",
+      "kind": "approval",
+      "state": "pending",
+      "summary": "Run final failover test suite & inspect git diff",
+      "availability": "available",
+      "canAnswer": true,
+      "approval": {
+        "subject": "Run final failover test suite & inspect git diff",
+        "reason": "Needs workspace test execution before wrapping up the route failover patch.",
+        "command": "node --test tests/sse-failover.test.mjs && git diff --stat",
+        "cwd": "~/workspace/pocket-cove-gateway",
+        "preview": "complete",
+        "changes": [
+          {
+            "path": "gateway/http/RouteFailoverGuard.mjs",
+            "kind": {
+              "type": "update"
+            },
+            "diff": "--- a/gateway/http/RouteFailoverGuard.mjs\n+++ b/gateway/http/RouteFailoverGuard.mjs\n@@ -18,11 +18,22 @@ export class RouteFailoverGuard {\n   constructor(streamState) {\n     this.streamState = streamState;\n     this.activeEpoch = 0;\n+    this.healthyLanStreak = 0;\n+    this.inFlightSwitch = null;\n   }\n \n   async switchRouteAtomic(nextEndpoint, expectedEpoch) {\n-    this.activeEndpoint = nextEndpoint;\n-    this.streamState.resetCursor();\n+    if (expectedEpoch !== this.activeEpoch) {\n+      return { applied: false, reason: \"stale_probe\" };\n+    }\n+    if (nextEndpoint.channel === \"lan\" && ++this.healthyLanStreak < 2) {\n+      return { applied: false, reason: \"hysteresis_wait\" };\n+    }\n+    const cursor = this.streamState.captureCursor();\n+    this.activeEpoch += 1;\n+    this.activeEndpoint = nextEndpoint;\n+    return this.streamState.reattachWithCursor(cursor);\n   }\n }"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "allow_once",
+            "label": "Approve once"
+          },
+          {
+            "id": "allow_session",
+            "label": "Approve for session"
+          },
+          {
+            "id": "deny",
+            "label": "Deny"
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "interactionId": "pi_demo_agy_question_01",
+      "revision": 1,
+      "sessionId": "fixture:demo:agy-dualskin",
+      "platform": "antigravity",
+      "kind": "question",
+      "state": "pending",
+      "summary": "Confirm Paper Journal typography & motion polish before release",
+      "availability": "available",
+      "canAnswer": true,
+      "question": {
+        "items": [
+          {
+            "id": "demo_q_density",
+            "header": "Card Density",
+            "prompt": "Which spacing rhythm fits the Home directory best on compact phones?",
+            "mode": "single",
+            "textPolicy": "supplement",
+            "skippable": false,
+            "sensitive": false,
+            "minSelections": 1,
+            "maxSelections": 1,
+            "options": [
+              {
+                "id": "balanced_12dp",
+                "label": "Balanced 12dp card rhythm (Recommended)",
+                "recommended": true,
+                "description": "Shows 5–6 sessions above the fold with breathable margins"
+              },
+              {
+                "id": "compact_8dp",
+                "label": "Compact 8dp dense list",
+                "recommended": false,
+                "description": "Maximizes visible threads for high-volume queues"
+              }
+            ]
+          },
+          {
+            "id": "demo_q_checks",
+            "header": "QA Checks",
+            "prompt": "Which visual checks should gate the next release build?",
+            "mode": "multi",
+            "textPolicy": "none",
+            "skippable": true,
+            "sensitive": false,
+            "minSelections": 1,
+            "maxSelections": 3,
+            "options": [
+              {
+                "id": "dual_skin_parity",
+                "label": "Liquid Glass & Paper Journal dark/light parity",
+                "recommended": true
+              },
+              {
+                "id": "narrow_360dp",
+                "label": "Zero text clipping at 360dp + 1.15x font scale",
+                "recommended": true
+              },
+              {
+                "id": "smooth_60fps",
+                "label": "60fps fast-scroller & sheet spring smoothness",
+                "recommended": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "subagentsByParent": {
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1",
+        "agent": "antigravity",
+        "nativeId": "demo-sub-auditor",
+        "displayTitle": "Audit Paper Journal contrast & redline isolation",
+        "preview": "Checking 42 composables for GlassProbe & WCAG AA ink contrast…",
+        "status": "running",
+        "isSubagent": true,
+        "parentSessionId": "fixture:demo:agy-dualskin",
+        "subagentRole": "Token Auditor",
+        "subagentNickname": "audit-01",
+        "modelId": "gemini-3.5-flash",
+        "writable": false,
+        "updatedOffsetSec": -24,
+        "capabilities": [
+          "read",
+          "observe"
+        ]
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2",
+        "agent": "antigravity",
+        "nativeId": "demo-sub-motion",
+        "displayTitle": "Profile 60fps sheet springs & fast-scroller jank",
+        "preview": "Verified 0 dropped frames across 200-message scroll & sheet transitions",
+        "status": "idle",
+        "isSubagent": true,
+        "parentSessionId": "fixture:demo:agy-dualskin",
+        "subagentRole": "Motion Reviewer",
+        "subagentNickname": "motion-02",
+        "modelId": "gemini-3.5-pro",
+        "writable": false,
+        "updatedOffsetSec": -88,
+        "capabilities": [
+          "read",
+          "observe"
+        ]
+      }
+    ]
+  },
+  "subagentMessagesById": {
+    "fixture:demo:agy-dualskin:sub-1": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1-m1",
+        "role": "user",
+        "text": "Audit all Paper Journal composables to confirm zero GlassProbe/surfaceVariant leaks and WCAG AA ink contrast in day and night palettes.",
+        "offsetSec": -140,
+        "status": "final"
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1-m2",
+        "role": "assistant",
+        "text": "Scanned 42 Paper Journal files so far: **0 GlassProbe references**, **0 surfaceVariant calls**, and all primary/secondary ink tokens exceed **6.8:1** contrast ratio in day mode and **7.4:1** in night mode. Finishing final check on `PaperSettingsPage.kt`.",
+        "offsetSec": -24,
+        "status": "streaming"
+      }
+    ],
+    "fixture:demo:agy-dualskin:sub-2": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2-m1",
+        "role": "user",
+        "text": "Measure frame timings during fast-scroller drags, composer expansion, and bottom sheet springs across both skins.",
+        "offsetSec": -180,
+        "status": "final"
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2-m2",
+        "role": "assistant",
+        "text": "### Motion Audit Passed\n- **200-turn fast scroll**: p95 frame time `7.8ms` (budget `16.6ms`), 0 janky frames.\n- **Bottom sheet open/dismiss**: spring damping ratio `0.86` settles cleanly without overshoot.\n- **Skin live switch**: state preserved with zero scroll-anchor jump.",
+        "offsetSec": -88,
+        "status": "final"
+      }
+    ]
+  },
+  "contextBySession": {
+    "fixture:demo:codex-live-queue": {
+      "inputTokens": 41850,
+      "cachedInputTokens": 29200,
+      "outputTokens": 3420,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 380,
+      "charsPerSec": 63.4,
+      "modelId": "gpt-5.4",
+      "modelLabel": "GPT-5.4",
+      "workspace": "~/workspace/pocket-cove-gateway",
+      "branch": "fix/sse-failover-mutex",
+      "permissionScope": "session",
+      "permissionSource": "owner"
+    },
+    "fixture:demo:agy-dualskin": {
+      "inputTokens": 28400,
+      "cachedInputTokens": 19600,
+      "outputTokens": 2640,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 340,
+      "charsPerSec": 68.5,
+      "modelId": "gemini-3.5-pro",
+      "modelLabel": "Gemini 3.5 Pro",
+      "workspace": "~/workspace/mobile-ui-kit",
+      "branch": "feat/dual-skin-layout",
+      "permissionScope": "platform",
+      "permissionSource": "ide_global",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto"
+    },
+    "fixture:demo:codex-auth": {
+      "inputTokens": 54600,
+      "cachedInputTokens": 38400,
+      "outputTokens": 4680,
+      "contextWindowTokens": 128000,
+      "compactionCount": 1,
+      "lastCompactedOffsetSec": -140,
+      "ttfbMs": 390,
+      "charsPerSec": 61.2,
+      "modelId": "gpt-5.4",
+      "modelLabel": "GPT-5.4",
+      "workspace": "~/workspace/auth-service",
+      "branch": "feat/token-refresh-tests",
+      "permissionScope": "session",
+      "permissionSource": "owner"
+    },
+    "fixture:demo:agy-reader": {
+      "inputTokens": 24900,
+      "cachedInputTokens": 16800,
+      "outputTokens": 2180,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 325,
+      "charsPerSec": 71.0,
+      "modelId": "gemini-3.5-pro",
+      "modelLabel": "Gemini 3.5 Pro",
+      "workspace": "~/workspace/mobile-ui-kit",
+      "branch": "feat/r19-diff-reader",
+      "permissionScope": "platform",
+      "permissionSource": "ide_global",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto"
+    }
+  },
+  "telemetryBySession": {
+    "fixture:demo:codex-live-queue": {
+      "platform": "codex",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "System & Tools",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "Workspace Context",
+          "tokens": 16321,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "Conversation History",
+          "tokens": 14229,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "Latest Response",
+          "tokens": 3420,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:codex-live-queue:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "Verifying LAN → Relay failover mutex & ETag continuity",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 41850,
+          "freshInputTokens": 12650,
+          "cachedInputTokens": 29200,
+          "outputTokens": 1641,
+          "cacheHitPct": 69.8,
+          "durationMs": 2450,
+          "ttftMs": 380,
+          "tokPerSec": 63.4,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:codex-live-queue:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "Fix gateway route failover race & SSE reconnect",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 27202,
+          "freshInputTokens": 15903,
+          "cachedInputTokens": 11299,
+          "outputTokens": 1778,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 420,
+          "tokPerSec": 60.4,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:agy-dualskin": {
+      "platform": "antigravity",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "System & Tools",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "Workspace Context",
+          "tokens": 11076,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "Conversation History",
+          "tokens": 9656,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "Latest Response",
+          "tokens": 2640,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:agy-dualskin:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "Editorial Serif headings + tabular numerals",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 28400,
+          "freshInputTokens": 8800,
+          "cachedInputTokens": 19600,
+          "outputTokens": 1267,
+          "cacheHitPct": 69.0,
+          "durationMs": 2450,
+          "ttftMs": 340,
+          "tokPerSec": 68.5,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:agy-dualskin:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "Design Liquid Glass & Paper Journal dual-skin layout",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 18460,
+          "freshInputTokens": 10792,
+          "cachedInputTokens": 7668,
+          "outputTokens": 1372,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 380,
+          "tokPerSec": 65.5,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:codex-auth": {
+      "platform": "codex",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "System & Tools",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "Workspace Context",
+          "tokens": 21294,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "Conversation History",
+          "tokens": 18564,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "Latest Response",
+          "tokens": 4680,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:codex-auth:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "64-coroutine stress test & post-compaction audit",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 54600,
+          "freshInputTokens": 16200,
+          "cachedInputTokens": 38400,
+          "outputTokens": 2246,
+          "cacheHitPct": 70.3,
+          "durationMs": 2450,
+          "ttftMs": 390,
+          "tokPerSec": 61.2,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:codex-auth:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "Refactor auth token refresh & add unit tests",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 35490,
+          "freshInputTokens": 20748,
+          "cachedInputTokens": 14742,
+          "outputTokens": 2433,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 430,
+          "tokPerSec": 58.2,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:agy-reader": {
+      "platform": "antigravity",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "System & Tools",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "Workspace Context",
+          "tokens": 9711,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "Conversation History",
+          "tokens": 8466,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "Latest Response",
+          "tokens": 2180,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:agy-reader:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "64KiB bound & ETag 304 caching",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 24900,
+          "freshInputTokens": 8100,
+          "cachedInputTokens": 16800,
+          "outputTokens": 1046,
+          "cacheHitPct": 67.5,
+          "durationMs": 2450,
+          "ttftMs": 325,
+          "tokPerSec": 71.0,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:agy-reader:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "Build bounded 64KiB Diff & Markdown native reader",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 16185,
+          "freshInputTokens": 9462,
+          "cachedInputTokens": 6723,
+          "outputTokens": 1133,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 365,
+          "tokPerSec": 68.0,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    }
+  },
+  "roundUsageBySession": {
+    "fixture:demo:codex-live-queue": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "Main",
+          "offsetSec": -8
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -480
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-3",
+          "ordinal": 3,
+          "title": "Verifying LAN → Relay failover mutex & ETag continuity",
+          "offsetSec": -8,
+          "status": "running",
+          "metrics": {
+            "userTokens": {
+              "value": 420,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 8640,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6480,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2160,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 640,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 480,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 1920,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-2",
+          "ordinal": 2,
+          "title": "Switch back immediately with Last-Event-ID handoff",
+          "offsetSec": -190,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 180,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 11200,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1480,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8420,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2780,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 960,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 520,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2880,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-1",
+          "ordinal": 1,
+          "title": "Fix gateway route failover race & SSE reconnect",
+          "offsetSec": -390,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 510,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 14800,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1890,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 10900,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3900,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1240,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 650,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3720,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:agy-dualskin": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "Main",
+          "offsetSec": -95
+        },
+        {
+          "agentId": "fixture:demo:agy-dualskin:sub-1",
+          "kind": "subagent",
+          "label": "Token Auditor",
+          "offsetSec": -24
+        },
+        {
+          "agentId": "fixture:demo:agy-dualskin:sub-2",
+          "kind": "subagent",
+          "label": "Motion Reviewer",
+          "offsetSec": -88
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -480
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-agy-turn-2",
+          "ordinal": 2,
+          "title": "Apply editorial serif & dual subagent audit",
+          "offsetSec": -95,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 280,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 9800,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1420,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6900,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2900,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 940,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 480,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2820,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-agy-turn-1",
+          "ordinal": 1,
+          "title": "Design Liquid Glass & Paper Journal dual-skin layout",
+          "offsetSec": -420,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 390,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 13400,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1680,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 9100,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 4300,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 560,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3360,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:codex-auth": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "Main",
+          "offsetSec": -45
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-2",
+          "offsetSec": -140,
+          "inheritedTokens": {
+            "value": 14200,
+            "basis": "measured"
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -600
+        }
+      ],
+      "currentEpochId": "epoch-2",
+      "rounds": [
+        {
+          "epochId": "epoch-2",
+          "turnId": "demo-codex-turn-4",
+          "ordinal": 4,
+          "title": "64-coroutine stress test & post-compaction audit",
+          "offsetSec": -45,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 310,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 9420,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1360,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6840,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2580,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 910,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 450,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2730,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-2",
+          "turnId": "demo-codex-turn-3",
+          "ordinal": 3,
+          "title": "Add 30s clock-skew preemptive refresh buffer",
+          "offsetSec": -110,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 260,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 7850,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1240,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 5120,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2730,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 860,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 380,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2580,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-codex-turn-2",
+          "ordinal": 2,
+          "title": "Wire ReauthRequired & exponential backoff",
+          "offsetSec": -240,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 190,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 12400,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1480,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8600,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3800,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 990,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 490,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2970,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-codex-turn-1",
+          "ordinal": 1,
+          "title": "Refactor auth token refresh & add unit tests",
+          "offsetSec": -420,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 460,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 16900,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1720,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 11800,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 5100,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1180,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 540,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3540,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:agy-reader": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "Main",
+          "offsetSec": -620
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -900
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-reader-turn-2",
+          "ordinal": 2,
+          "title": "Verify 64KiB truncation & off-main-thread parsing",
+          "offsetSec": -620,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 240,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 7200,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 4800,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2400,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 760,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 360,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2280,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-reader-turn-1",
+          "ordinal": 1,
+          "title": "Build bounded 64KiB Diff & Markdown native reader",
+          "offsetSec": -820,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 380,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 11900,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1540,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8200,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3700,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1020,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 520,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3060,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "usageHeatmap": {
+    "codexDailyRequests": [
+      6,
+      14,
+      19,
+      11,
+      24,
+      9,
+      4,
+      16,
+      22,
+      18,
+      27,
+      13,
+      8,
+      5,
+      21,
+      29,
+      17,
+      12,
+      26,
+      15,
+      7,
+      18,
+      25,
+      31,
+      19,
+      14,
+      23,
+      28
+    ],
+    "antigravityDailyRequests": [
+      4,
+      9,
+      12,
+      7,
+      15,
+      6,
+      3,
+      11,
+      14,
+      10,
+      18,
+      8,
+      5,
+      4,
+      13,
+      19,
+      11,
+      9,
+      17,
+      12,
+      5,
+      14,
+      16,
+      21,
+      13,
+      10,
+      18,
+      22
+    ]
+  },
+  "usageRecapByPeriod": {
+    "day": {
+      "title": "Today in Pocket Cove",
+      "badge": "Steady Flow",
+      "oneLiner": "High cache reuse across Codex & Antigravity with zero dropped failover turns.",
+      "factor": 1,
+      "totalDays": 1,
+      "activeDays": 1
+    },
+    "week": {
+      "title": "This Week in Pocket Cove",
+      "badge": "Steady Flow",
+      "oneLiner": "Dual-skin and failover suites green all week at 68% average cache hit.",
+      "factor": 5,
+      "totalDays": 7,
+      "activeDays": 6
+    },
+    "month": {
+      "title": "This Month in Pocket Cove",
+      "badge": "Consistent Ship",
+      "oneLiner": "24 active engineering days across 3 repositories with steady cadence.",
+      "factor": 19,
+      "totalDays": 28,
+      "activeDays": 24
+    }
+  },
+  "modelSettingsByPlatform": {
+    "codex": {
+      "provider": "Codex Desktop (Offline Demo)",
+      "options": [
+        {
+          "id": "gpt-5.4",
+          "label": "GPT-5.4",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "label": "GPT-5.3-Codex",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gpt-5.3-mini",
+          "label": "GPT-5.3-Mini",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            }
+          ],
+          "defaultThinking": "low"
+        }
+      ]
+    },
+    "antigravity": {
+      "provider": "Antigravity IDE (Offline Demo)",
+      "options": [
+        {
+          "id": "gemini-3.5-pro",
+          "label": "Gemini 3.5 Pro",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            },
+            {
+              "id": "high",
+              "label": "High"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "label": "Gemini 3.5 Flash",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "Low"
+            },
+            {
+              "id": "medium",
+              "label": "Medium"
+            }
+          ],
+          "defaultThinking": "medium"
+        }
+      ]
+    }
+  },
+  "permissions": {
+    "codex": {
+      "scope": "session",
+      "sandbox": "workspace-write",
+      "approvalPolicy": "on-request",
+      "permissionMode": "workspace",
+      "sandboxOptions": [
+        "read-only",
+        "workspace-write",
+        "danger-full-access"
+      ],
+      "approvalPolicyOptions": [
+        "on-request",
+        "untrusted",
+        "never"
+      ]
+    },
+    "antigravity": {
+      "scope": "platform",
+      "platform": "antigravity",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto",
+      "permissionMode": "workspace",
+      "terminalAutoExecutionOptions": [
+        "off",
+        "auto",
+        "sandbox",
+        "eager"
+      ],
+      "artifactReviewModeOptions": [
+        "always",
+        "auto",
+        "turbo"
+      ],
+      "secureMode": true
+    }
+  },
+  "simulatedReplies": {
+    "codex": "**[Offline Demo · Codex]** Received your prompt:\n\n> %1$s\n\nIn a live setup, Codex executes this directly in your desktop workspace with streaming tool traces and real git diffs. Here in Offline Demo Mode, you can explore:\n- Tap **Reset Demo** anytime on Home or Settings to restore the initial sandbox\n- Manage **queued follow-up messages** (promote, recall to edit, or cancel)\n- Tap the top bar for **Session Info, Telemetry, Permissions & Model Settings**",
+    "antigravity": "**[Offline Demo · Antigravity]** Got your note:\n\n> %1$s\n\nWhen paired with your PC gateway, Antigravity streams real multi-step artifacts, diffs, and interactive approvals here. While exploring Offline Demo Mode, try switching **Liquid Glass ↔ Paper Journal** in Settings, inspecting **Subagents**, or tapping **Reset Demo** to restore initial cards."
+  }
+}

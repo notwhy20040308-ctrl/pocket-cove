@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "project": "agent-pocket",
+  "title": "AgentPocket 系统架构唯一真相源",
+  "stage": {
+    "mode": "personal_single_user_evolution",
+    "label": "个人单用户高频演进期",
+    "allowsControlledBreakingChanges": true,
+    "principles": [
+      "真机可用优先，快速迭代",
+      "允许高收益的受控破坏性架构重构",
+      "保留上一稳定版回退与写域隔离",
+      "按原生能力呈现平台差异"
+    ]
+  },
+  "baseline": {
+    "repoCommit": "eb9ea3a9",
+    "gatewayVersion": "0.1.0-coordination.143",
+    "androidVersion": "1.0.213",
+    "androidVersionCode": 231,
+    "apmCommit": "8ebe3a9",
+    "updatedAt": "2026-12-02T03:43:00+08:00"
+  },
+  "syncTargets": [
+    {
+      "kind": "compiled_doc",
+      "path": "docs/ARCHITECTURE.md",
+      "mode": "full_replace"
+    },
+    {
+      "kind": "agent_brief_block",
+      "path": "AGENTS.md",
+      "startMarker": "<!-- ARCH-AGENT-BRIEF:START -->",
+      "endMarker": "<!-- ARCH-AGENT-BRIEF:END -->"
+    }
+  ],
+  "sections": [
+    {
+      "id": "00-stage-and-roadmap",
+      "order": 0,
+      "title": "开发阶段与演进路线",
+      "shortTitle": "阶段路线",
+      "file": "00-stage-and-roadmap.md",
+      "audience": "both",
+      "renderKind": "narrative",
+      "tags": [
+        "stage"
+      ],
+      "summary": "固定四端版本及三条演进路线",
+      "hasDiagrams": false,
+      "sha256": "a3447b6d166328c00fa29ffa8d8276f6fcd7e4e90655f85a4ea118efed5b8781",
+      "bytes": 2339,
+      "lineCount": 16
+    },
+    {
+      "id": "01-layers-and-topology",
+      "order": 1,
+      "title": "系统分层与网络拓扑",
+      "shortTitle": "网络拓扑",
+      "file": "01-layers-and-topology.md",
+      "audience": "both",
+      "renderKind": "diagram",
+      "tags": [
+        "layers"
+      ],
+      "summary": "从四种手机连接方式到本机执行端，以及换肤目标",
+      "hasDiagrams": true,
+      "sha256": "cff71a15c6aec4f529eeb379b87359efcf27b4a02559d2c8bbf368836f441602",
+      "bytes": 931,
+      "lineCount": 22
+    },
+    {
+      "id": "02-directory-and-ownership",
+      "order": 2,
+      "title": "目录结构与写域归属",
+      "shortTitle": "目录归属",
+      "file": "02-directory-and-ownership.md",
+      "audience": "both",
+      "renderKind": "tree",
+      "tags": [
+        "directory"
+      ],
+      "summary": "源码与状态归属、维护窗口及项目文档入口",
+      "hasDiagrams": false,
+      "sha256": "ca78efdebdc83a51ee58db785ba099e5046cb52044509f610a5787193af53868",
+      "bytes": 1536,
+      "lineCount": 25
+    },
+    {
+      "id": "03-dependency-graph",
+      "order": 3,
+      "title": "模块依赖与写入边界",
+      "shortTitle": "依赖边界",
+      "file": "03-dependency-graph.md",
+      "audience": "both",
+      "renderKind": "diagram",
+      "tags": [
+        "dependency"
+      ],
+      "summary": "跨服务、网关和手机调用方向及约束",
+      "hasDiagrams": true,
+      "sha256": "78626f982f557546c58cfcdcdf699333bc2b767754c7c4cac4fa3fb24324a82a",
+      "bytes": 1193,
+      "lineCount": 18
+    },
+    {
+      "id": "04-platform-capabilities",
+      "order": 4,
+      "title": "平台能力矩阵与扩展契约",
+      "shortTitle": "平台能力",
+      "file": "04-platform-capabilities.md",
+      "audience": "both",
+      "renderKind": "matrix",
+      "tags": [
+        "platform"
+      ],
+      "summary": "四平台逐项差异和拟议动作声明",
+      "hasDiagrams": false,
+      "sha256": "c6049de2c1d9d4cd60f8a723406273e40f58c57d8ae809554a6652e3fe280a72",
+      "bytes": 4951,
+      "lineCount": 29
+    },
+    {
+      "id": "05-core-api-contracts",
+      "order": 5,
+      "title": "核心 API、SSE 与参数契约",
+      "shortTitle": "接口契约",
+      "file": "05-core-api-contracts.md",
+      "audience": "both",
+      "renderKind": "api_table",
+      "tags": [
+        "core"
+      ],
+      "summary": "七个接口域及二期架构读取契约",
+      "hasDiagrams": false,
+      "sha256": "8824780d14ea04bfa3fbb5f1febb96f6afb19d695656b2d7a7dea7313572c806",
+      "bytes": 16913,
+      "lineCount": 116
+    },
+    {
+      "id": "06-human-guide",
+      "order": 6,
+      "title": "手机使用与故障导览",
+      "shortTitle": "使用导览",
+      "file": "06-human-guide.md",
+      "audience": "human",
+      "renderKind": "narrative",
+      "tags": [
+        "human"
+      ],
+      "summary": "从发送到接收，四路排障与回退",
+      "hasDiagrams": false,
+      "sha256": "ef7549dc0f319400b9c9c3d10c782dd02bea9ae3795d4e587fcf190ac3137d99",
+      "bytes": 1285,
+      "lineCount": 17
+    },
+    {
+      "id": "07-agent-brief",
+      "order": 7,
+      "title": "Agent 执行卡",
+      "shortTitle": "执行速查",
+      "file": "07-agent-brief.md",
+      "audience": "agent",
+      "renderKind": "quick_card",
+      "tags": [
+        "agent"
+      ],
+      "summary": "真实入口、验证、本机发布及回退命令",
+      "hasDiagrams": false,
+      "sha256": "f29d93be4c31791e162bc4900f60a2d6e02a361060e349d5112c27a249dc7335",
+      "bytes": 815,
+      "lineCount": 9
+    },
+    {
+      "id": "08-app-theme-and-plugins",
+      "order": 8,
+      "title": "App 主题与插件架构",
+      "shortTitle": "主题与插件",
+      "file": "08-app-theme-and-plugins.md",
+      "audience": "both",
+      "renderKind": "diagram",
+      "tags": [
+        "android",
+        "theme",
+        "plugins"
+      ],
+      "summary": "页面归属、换肤、独立更新与故障恢复",
+      "hasDiagrams": true,
+      "sha256": "64f854ec8c65fd403669efa16ab789248092ddb71d4f9a0f51462158e601aefb",
+      "bytes": 21681,
+      "lineCount": 146
+    }
+  ]
+}

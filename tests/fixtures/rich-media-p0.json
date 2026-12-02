@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "sessionId": "codex:fixture",
+  "message": {
+    "id": "fixture-final",
+    "role": "assistant",
+    "status": "final",
+    "text": "🖼 结果图 · example.org/guide",
+    "richRefs": [
+      {
+        "start": 3,
+        "end": 6,
+        "kind": "image",
+        "label": "结果图",
+        "mediaId": "H2IspQqOmaAR7hnwOHH1WQ",
+        "revision": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "expiresAt": "2026-11-29T12:15:00.000Z"
+      },
+      {
+        "start": 9,
+        "end": 26,
+        "kind": "link",
+        "label": "example.org/guide",
+        "href": "https://example.org/guide?q=1#s"
+      }
+    ]
+  },
+  "variants": {
+    "thumb": {
+      "method": "GET",
+      "target": "/api/agents/sessions/codex%3Afixture/media/H2IspQqOmaAR7hnwOHH1WQ/thumb",
+      "mime": "image/webp",
+      "maxLongEdge": 640,
+      "maxBytes": 65536
+    },
+    "full": {
+      "method": "GET",
+      "target": "/api/agents/sessions/codex%3Afixture/media/H2IspQqOmaAR7hnwOHH1WQ/full",
+      "mime": "image/webp",
+      "representation": "reencoded-first-frame",
+      "maxLongEdge": 2560,
+      "maxBytes": 4194304
+    }
+  },
+  "headers": {
+    "200": [
+      "Content-Type",
+      "Content-Length",
+      "ETag",
+      "Cache-Control"
+    ],
+    "206": [
+      "Content-Range",
+      "Content-Length",
+      "ETag",
+      "Cache-Control",
+      "Content-Type"
+    ],
+    "304": [
+      "ETag",
+      "Cache-Control"
+    ],
+    "ETag": "\"abababababababababababababababababababababababababababababababab\"",
+    "Cache-Control": "private, max-age=899, immutable"
+  },
+  "errors": {
+    "401": "AUTH_REQUIRED",
+    "404": "MEDIA_NOT_FOUND",
+    "410": "MEDIA_GONE",
+    "416": "MEDIA_RANGE",
+    "429": "MEDIA_BUSY",
+    "503": "MEDIA_SOURCE_UNAVAILABLE"
+  },
+  "notes": [
+    "UTF-16 [start,end). Replace text and richRefs together for message and messageCorrection. Missing richRefs means zero references.",
+    "Use encodeURIComponent(sessionId) and an opaque 22-character base64url mediaId. Fetch full on tap only.",
+    "Strong ETag per representation. 304 has no body. Single-range full resume requires matching strong If-Range. Errors use no-store. 429 supplies Retry-After seconds.",
+    "A known expired/changed grant can return 410. A missing/revoked grant returns 404. Refresh the source message once.",
+    "When source verification is temporarily unavailable, 503 MEDIA_SOURCE_UNAVAILABLE supplies Retry-After in seconds. Retry the same mediaId while the grant is valid."
+  ]
+}

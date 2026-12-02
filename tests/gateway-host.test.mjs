@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { readConfig } from "../gateway/config.mjs";
+
+const appKey = "test-app-credential";
+const runtimeToken = "test-runtime-credential";
+const bearer = { Authorization: "Bearer " + runtimeToken };
+
+async function freePort() {
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+
+function start(t, entry, config) {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../gateway/" + entry, import.meta.url))], {
+    env: { ...process.env, AGENT_POCKET_CONFIG: config, AGENT_POCKET_HOST: "127.0.0.1",
+      AGENT_POCKET_PORT: "0", CODEX_HOME: join(config, "../isolated-codex") },
+    stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
+  });
+  let stderr = "";
+  child.stderr.on("data", data => stderr += data);
+  const exited = new Promise(resolve => child.once("close", code => resolve({ code, stderr })));
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await exited; });
+  return { child, exited };
+}
+
+async function ready(state, marker, process, port = undefined) {
+  for (let i = 0; i < 100; i++) {
+    assert.equal(process.child.exitCode, null, (await Promise.race([process.exited, sleep(1, {})])).stderr);
+    const record = await readFile(join(state, marker), "utf8").then(JSON.parse).catch(() => null);
+    if (record?.pid === process.child.pid) {
+      if (port !== undefined) assert.equal(record.port, port);
+      return record;
+    }
+    await sleep(30);
+  }
+  assert.fail("host did not publish its control marker");
+}
+
+test("duplicate hosts cannot recover another host's prepared steer; an independent bus recovers after release", async (t) => {
+  const parent = process.env.AGENT_POCKET_EVIDENCE || tmpdir();
+  await mkdir(parent, { recursive: true });
+  const dir = await mkdtemp(join(parent, "gateway-host-"));
+  const state = join(dir, "state");
+  const busPort = await freePort();
+  const configFile = join(dir, "gateway.json");
+  const config = { appKey, runtimeToken, port: 0, runtimeDirectory: "state", agentBusUrl: "http://127.0.0.1:" + busPort };
+  await writeFile(configFile, JSON.stringify({ ...config, runtimeToken: "malformed,test-runtime-credential" }));
+  await assert.rejects(readConfig(configFile), /without commas/);
+  await writeFile(configFile, JSON.stringify(config));
+  const combined = start(t, "main.mjs", configFile);
+  const mobile = await ready(state, "control.json", combined);
+  const ledger = join(state, "operations.sqlite");
+  const ops = new DatabaseSync(ledger);
+  ops.prepare("INSERT INTO operations (key,fingerprint,created,outcome,phase,dispatch_mode,prepared_text) VALUES (?,?,?,?,?,?,?)")
+    .run("steer-control", "fixture", Date.now(), "accepted", "prepared", "steer", "still pending");
+  const row = () => {
+    const db = new DatabaseSync(ledger);
+    try { return db.prepare("SELECT phase,outcome,receipt FROM operations WHERE key='steer-control'").get(); }
+    finally { db.close(); }
+  };
+  ops.close();
+  for (const entry of ["main.mjs", "agentbus-main.mjs"]) {
+    const duplicate = await start(t, entry, configFile).exited;
+    assert.equal(duplicate.code, 1);
+    assert.match(duplicate.stderr, /state directory is already owned/);
+    assert.equal(row().phase, "prepared");
+    assert.equal(row().outcome, "accepted");
+  }
+  // An abrupt owner exit exercises OS release of the SQLite writer lock.
+  combined.child.kill();
+  await combined.exited;
+
+  // The previous release has no SQLite lease, but owns this still-live marker.
+  await writeFile(join(state, "control.json"), JSON.stringify({ pid: process.pid, port: mobile.port }));
+  const legacyConflict = await start(t, "agentbus-main.mjs", configFile).exited;
+  assert.equal(legacyConflict.code, 1);
+  assert.match(legacyConflict.stderr, /still owned by host process/);
+  assert.equal(row().phase, "prepared");
+  await unlink(join(state, "control.json"));
+
+  const standalone = start(t, "agentbus-main.mjs", configFile);
+  const control = await ready(state, "agentbus-control.json", standalone, busPort);
+  assert.equal(row().phase, "recorded");
+  assert.match(row().receipt, /TURN_CHANGED/);
+  const runtime = "http://127.0.0.1:" + busPort;
+  const health = "/api/runtime/v1/health";
+  const res = await fetch(runtime + health, { headers: bearer });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).hostMode, "agentbus");
+  for (const headers of [{ "X-Pocket-App-Key": appKey }, { Authorization: "Bearer " + appKey },
+    { Authorization: "Bearer " + runtimeToken + ",app-credential" }]) {
+    assert.equal((await fetch(runtime + health, { headers })).status, 401);
+  }
+  assert.equal((await fetch(runtime + "/api/workbench/missions", { headers: bearer })).status, 404);
+  await assert.rejects(fetch("http://127.0.0.1:" + mobile.port + "/api/health", { signal: AbortSignal.timeout(1000) }));
+  assert.equal((await fetch(runtime + "/__agent_pocket/stop", { method: "POST", headers: bearer })).status, 401);
+  const stop = await fetch(runtime + "/__agent_pocket/stop", {
+    method: "POST", headers: { ...bearer, "X-Pocket-Control": control.token },
+  });
+  assert.equal(stop.status, 200);
+  assert.equal((await stop.json()).stopped, true);
+  assert.equal((await standalone.exited).code, 0);
+  await assert.rejects(readFile(join(state, "agentbus-control.json")), { code: "ENOENT" });
+});

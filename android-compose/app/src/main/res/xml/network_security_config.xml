@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Android domain-config cannot express RFC1918/CGNAT CIDR ranges (10.0.0.0/8, 172.16.0.0/12,
+         192.168.0.0/16, 100.64.0.0/10). Cleartext HTTP is strictly enforced in-app by
+         PocketHttp.validateEndpointTransportSecurity() to loopback, private LAN, link-local,
+         Tailscale CGNAT, and .local hosts; public cleartext HTTP is hard-rejected. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

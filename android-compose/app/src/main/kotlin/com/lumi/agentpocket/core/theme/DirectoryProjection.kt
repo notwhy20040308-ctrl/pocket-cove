@@ -1,0 +1,25 @@
+package com.lumi.agentpocket
+
+internal class DirectoryProjection(
+    val appUpdate: AppUpdater.AppUpdateUiState,
+    val archivingSessionIds: Set<String>,
+    val connMeta: ConnectionProjection,
+    val developerArchitecture: Boolean,
+    val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview>,
+    val fixtureScenario: WorkbenchModels.FixtureScenario,
+    val nightMode: Boolean,
+    val projectHub: BacklogModels.ProjectHubSummary,
+    val projectNames: Map<String, String>,
+    val rttMs: Long,
+    val sessions: List<SessionProjection>,
+    val statusLine: String,
+    val themePalette: String,
+    val globalChanges: List<WorkbenchModels.SharedChangeItem> = emptyList(),
+    val offlineDemoMode: Boolean = false,
+    val hasMoreSessions: Boolean = false,
+    val loadingMoreSessions: Boolean = false,
+    val totalSessionCount: Int = sessions.size,
+    val sessionSearchQuery: String = "",
+    val sessionSearchRemoteResults: List<SessionProjection> = emptyList(),
+    val sessionSearchLoading: Boolean = false,
+)

@@ -1,0 +1,51 @@
+<resources>
+    <string name="app_name">Pocket Cove</string>
+
+    <!-- Common actions -->
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确认</string>
+    <string name="common_save">保存</string>
+    <string name="common_delete">删除</string>
+    <string name="common_close">关闭</string>
+    <string name="common_copy">复制</string>
+    <string name="common_copied">已复制</string>
+    <string name="common_retry">重试</string>
+    <string name="common_refresh">刷新</string>
+    <string name="common_back">返回</string>
+    <string name="common_done">完成</string>
+    <string name="common_edit">编辑</string>
+    <string name="common_more">更多</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_empty">暂无内容</string>
+    <string name="common_search">搜索</string>
+    <string name="common_clear">清空</string>
+    <string name="common_all">全部</string>
+    <string name="common_none">无</string>
+    <string name="common_default">默认</string>
+    <string name="common_expand">展开</string>
+    <string name="common_collapse">收起</string>
+    <string name="common_send">发送</string>
+    <string name="common_stop">停止</string>
+    <string name="common_create">新建</string>
+    <string name="common_rename">重命名</string>
+    <string name="common_settings">设置</string>
+    <string name="common_appearance">外观</string>
+    <string name="common_fast_scroll">快速滚动</string>
+    <string name="common_fast_scroll_named">快拖%1$s</string>
+
+    <!-- Language -->
+    <string name="lang_title">界面语言</string>
+    <string name="lang_system">跟随系统</string>
+    <string name="lang_zh">中文</string>
+    <string name="lang_en">English</string>
+
+    <!-- Common status -->
+    <string name="status_idle">空闲</string>
+    <string name="status_running">运行中</string>
+    <string name="status_waiting">等待中</string>
+    <string name="status_error">异常</string>
+    <string name="status_offline">离线</string>
+    <string name="status_online">在线</string>
+    <string name="status_connecting">连接中…</string>
+    <string name="status_stale">已过期</string>
+</resources>

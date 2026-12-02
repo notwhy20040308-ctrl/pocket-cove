@@ -1,0 +1,30 @@
+{
+  "revision": 99,
+  "publishedAt": "2026-01-01T00:00:00Z",
+  "strings": {
+    "sendModeSteer": "即时",
+    "sendModeQueue": "等待",
+    "queueHint": "等当前回复完成后发送"
+  },
+  "glass": {
+    "refractionScale": 1.0,
+    "nightCardAlpha": 0.46,
+    "blurScale": 1.25
+  },
+  "flags": {
+    "collapseSubagentSessions": true,
+    "collapseAccountPanelByDefault": false
+  },
+  "colors": {
+    "quotaPaper5hDay": "#2E7D32",
+    "quotaGlass7dNight": "#80CBC4"
+  },
+  "layout": {
+    "homeSectionOrder": ["sessions", "platforms_quota", "project_hub"]
+  },
+  "compatibility": {
+    "minAppVersionCode": 1,
+    "layoutSchema": 1,
+    "minHostCapabilities": ["home_layout_v1", "ui_release_v1"]
+  }
+}

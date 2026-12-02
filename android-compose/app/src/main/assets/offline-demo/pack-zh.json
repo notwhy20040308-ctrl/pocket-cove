@@ -1,0 +1,2522 @@
+{
+  "schemaVersion": 1,
+  "locale": "zh",
+  "accounts": {
+    "demo:codex": {
+      "accountRef": "demo:codex",
+      "platform": "codex",
+      "accountAlias": "Codex 本地体验沙盒",
+      "loginState": "本地体验",
+      "planType": "Pro",
+      "planExpiresOffsetSec": 1814400,
+      "quotaPools": [
+        {
+          "id": "demo-codex-primary",
+          "name": "标准与推理额度池",
+          "modelIds": [
+            "gpt-5.4",
+            "gpt-5.3-codex"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 28.0,
+              "resetsOffsetSec": 11400,
+              "limit": 100.0,
+              "remaining": 72.0,
+              "unit": "次"
+            },
+            {
+              "durationSeconds": 604800,
+              "usedPercent": 14.0,
+              "resetsOffsetSec": 412000
+            }
+          ]
+        }
+      ]
+    },
+    "demo:antigravity": {
+      "accountRef": "demo:antigravity",
+      "platform": "antigravity",
+      "accountAlias": "Antigravity 本地体验沙盒",
+      "loginState": "本地体验",
+      "planType": "Workspace",
+      "quotaPools": [
+        {
+          "id": "demo-agy-primary",
+          "name": "标准与推理额度池",
+          "modelIds": [
+            "gemini-3.5-pro"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 19.0,
+              "resetsOffsetSec": 13200,
+              "limit": 100.0,
+              "remaining": 81.0,
+              "unit": "次"
+            }
+          ]
+        },
+        {
+          "id": "demo-agy-fast",
+          "name": "轻量加速池",
+          "modelIds": [
+            "gemini-3.5-flash"
+          ],
+          "windows": [
+            {
+              "durationSeconds": 18000,
+              "usedPercent": 8.0,
+              "resetsOffsetSec": 15000
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sessions": [
+    {
+      "id": "fixture:demo:codex-live-queue",
+      "agent": "codex",
+      "nativeId": "demo-codex-live-queue",
+      "displayTitle": "排查网关路由热切换竞态与流式重连",
+      "preview": "执行重连回归测试中 · 3 条排队消息 · 1 项待审批",
+      "status": "running",
+      "runHeadline": "正在验证局域网 → 中继热切换互斥锁与 ETag 续传",
+      "turnStartedOffsetSec": -42,
+      "currentTurnId": "demo-live-turn-3",
+      "writable": true,
+      "updatedOffsetSec": -8,
+      "turnCount": 4,
+      "projectId": "demo-gateway",
+      "projectName": "pocket-cove-gateway",
+      "projectColorHex": "#0E9F8A",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/pocket-cove-gateway",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "cancelQueued",
+        "modelSettings",
+        "sessionOutline"
+      ],
+      "sendModes": {
+        "queued": {
+          "available": true,
+          "supported": true
+        },
+        "immediate": {
+          "available": true,
+          "supported": true,
+          "expectedTurnId": "demo-live-turn-3"
+        }
+      },
+      "goal": {
+        "goalId": "goal-demo-failover",
+        "title": "网关路由零丢帧热切换与 SSE 断点续传",
+        "detail": "消除局域网/中继并发探测竞态，在网络切换时保持 SSE Last-Event-ID 游标连续，并通过 24 项集成回归测试。",
+        "status": "active",
+        "mode": "long_goal",
+        "startedOffsetSec": -1620,
+        "updatedOffsetSec": -8,
+        "source": "demo_goal"
+      },
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-tls",
+          "title": "加固局域网 TLS 证书校验与扫码配对流程",
+          "detail": "已完成通道级 HTTPS 校验与二维码载荷解析，14 项边界单测全部通过。",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -5400
+        },
+        {
+          "goalId": "goal-demo-sqlite",
+          "title": "统一操作回执的 SQLite 原子事务护栏",
+          "detail": "将回执写入收敛进原子事务并补充单调序号校验，消除并发覆盖风险。",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -11800
+        }
+      ]
+    },
+    {
+      "id": "fixture:demo:agy-dualskin",
+      "agent": "antigravity",
+      "nativeId": "demo-agy-dualskin",
+      "displayTitle": "设计液态玻璃与纸质手账双皮肤架构",
+      "preview": "2 个子代理并行 · 交互式问答待回复 · 可点开 DESIGN_NOTES.md",
+      "status": "waiting",
+      "currentTurnId": "demo-agy-turn-2",
+      "writable": true,
+      "updatedOffsetSec": -95,
+      "turnCount": 4,
+      "subagentCount": 2,
+      "activeSubagentCount": 1,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "modelSettings",
+        "sessionOutline",
+        "subagents"
+      ]
+    },
+    {
+      "id": "fixture:demo:codex-auth",
+      "agent": "codex",
+      "nativeId": "demo-codex-auth",
+      "displayTitle": "重构登录令牌刷新链路并补充单元测试",
+      "preview": "单飞刷新互斥锁已验证 · 含 1 次压缩 · 18/18 项单测通过",
+      "status": "idle",
+      "currentTurnId": "",
+      "writable": true,
+      "updatedOffsetSec": -240,
+      "turnCount": 8,
+      "projectId": "demo-auth-service",
+      "projectName": "auth-service",
+      "projectColorHex": "#2ABAAA",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/auth-service",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "cancelQueued",
+        "modelSettings",
+        "sessionOutline"
+      ]
+    },
+    {
+      "id": "fixture:demo:agy-reader",
+      "agent": "antigravity",
+      "nativeId": "demo-agy-reader",
+      "displayTitle": "实现 64KiB 代码差异与 Markdown 原生阅览器",
+      "preview": "按需加载与 ETag 304 缓存已验证 · 可点开 READER_CONTRACT.md 或 Diff",
+      "status": "idle",
+      "currentTurnId": "",
+      "writable": true,
+      "updatedOffsetSec": -620,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "observe",
+        "send",
+        "steer",
+        "interruptTurn",
+        "modelSettings",
+        "sessionOutline"
+      ],
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-r19",
+          "title": "落地 R19 原生代码差异与 Markdown 阅览器",
+          "detail": "已完成 64KiB 限幅 Diff 查看器、Markdown 渲染/源码双态切换及双皮肤一致性验收。",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -620
+        }
+      ]
+    }
+  ],
+  "messagesBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "id": "demo-live-m1",
+        "role": "user",
+        "text": "手机从办公室 Wi-Fi 切到蜂窝网络时，两路探活同时回来会把 SSE 游标重置回 seq 0。帮我加一把单飞切换锁，确保切路时不丢当前游标。",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-live-m2",
+        "role": "assistant",
+        "text": "已定位到 `RouteFailoverGuard.mjs` 的竞态根因：并发触发的 `probeAndPreferFaster()` 乱序返回，在新流接上之前就提前清空了 `lastEventId`。\n\n### 本次改动\n- 引入单调递增的 `routeEpoch` 与单飞 `failoverLock`，过期探活结果直接丢弃，不再改写当前端点。\n- 在 `局域网 ↔ 中继` 切换时原子交接 `Last-Event-ID` 与 `gatewayScope`。\n- 新增 `SseReconnectTest.mjs` 覆盖弱网切路与乱序探活场景。\n\n```js\nexport async function switchRouteAtomic(nextEndpoint, expectedEpoch) {\n  if (expectedEpoch !== activeEpoch) return { applied: false, reason: \"stale_probe\" };\n  const cursor = streamState.captureCursor();\n  activeEndpoint = nextEndpoint;\n  return streamState.reattachWithCursor(cursor);\n}\n```\n\n点开下方工具执行轨迹可直接用原生代码差异阅览器查看详细 Diff。",
+        "offsetSec": -390,
+        "status": "final",
+        "toolStats": {
+          "read": 4,
+          "edit": 2,
+          "cmd": 3,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-live-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -210,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "如果中继正在推流时局域网恢复了，期望什么时候切回局域网？",
+                "mode": "single",
+                "selectedLabels": [
+                  "携带 Last-Event-ID 立即无感切回"
+                ],
+                "writeInText": "连续两次局域网探活健康再切回，避免 Wi-Fi 边缘抖动",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-live-m4",
+        "role": "assistant",
+        "text": "已按约定加上连续 2 次健康探活的防抖迟滞，并在切回时保持 `Last-Event-ID` 游标续传。\n\n当前正在执行丢包重连回归套件（`tests/sse-failover.test.mjs`），同时有一条命令审批等待确认。下方托盘里还有 **3 条排队中的后续指令**——你可以直接体验立即插入、撤回编辑、撤销排队，或在运行中继续追加排队消息。",
+        "offsetSec": -40,
+        "status": "streaming",
+        "toolStats": {
+          "read": 2,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      }
+    ],
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "demo-agy-m1",
+        "role": "user",
+        "text": "帮我梳理一下液态玻璃和纸质手账的双皮肤布局方案，让两套质感彻底独立，同时复用同一套业务状态逻辑。",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-agy-m2",
+        "role": "assistant",
+        "text": "已将双皮肤架构拆分为三层，既保证核心业务与状态推导完全共用，也让两套视觉材质彻底隔离：\n\n| 层级 | 职责 | 皮肤耦合 |\n| --- | --- | --- |\n| `HomeHeadlessPresenter` | 会话排序、分组、额度投影 | 零 UI 依赖 |\n| `AdaptiveSheetTokens` | 表面底色、文字对比度、描边规则 | 显式令牌映射 |\n| `NativeSkin` 页面壳 | 液态玻璃胶囊 vs 纸质手账卷宗 | 逐皮肤独立渲染 |\n\n- **液态玻璃**：通透磨砂胶囊、微光边缘高光与柔和弹簧动效。\n- **纸质手账**：暖调棉纸底纹、细墨分隔线、印章点缀与刊物衬线标题。\n\n完整设计规范可点开 [DESIGN_NOTES.md](docs/DESIGN_NOTES.md) 与 [SURFACE_TOKENS.md](docs/SURFACE_TOKENS.md) 在原生阅览器里切换渲染/源码查看。",
+        "offsetSec": -420,
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "DESIGN_NOTES.md",
+            "ext": "md",
+            "fileName": "DESIGN_NOTES.md",
+            "displayPath": "docs/DESIGN_NOTES.md",
+            "rev": "demo-design-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "SURFACE_TOKENS.md",
+            "ext": "md",
+            "fileName": "SURFACE_TOKENS.md",
+            "displayPath": "docs/SURFACE_TOKENS.md",
+            "rev": "demo-tokens-v1"
+          }
+        ],
+        "toolStats": {
+          "read": 3,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-agy-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -300,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "纸质手账模式的标题排版偏好哪种字体组合？",
+                "mode": "single",
+                "selectedLabels": [
+                  "刊物衬线标题 + 等宽数字排版"
+                ],
+                "writeInText": "在 360dp 窄屏上保持等宽元信息标签清晰不挤压",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-agy-m4",
+        "role": "assistant",
+        "text": "已将刊物衬线标题与等宽数字应用到纸质手账的首页目录、对话流与设置面板，耦合检查 `SkinCouplingRatchetTest` 保持 **0 违规**。\n\n当前有 2 个子代理并行协作（**令牌审计员**与**动效评估员**，点顶栏子代理徽章即可查看任务报告）。你可以直接作答下方的交互确认卡片，或打开**设置**在这条对话里实时切换**液态玻璃 ↔ 纸质手账**。",
+        "offsetSec": -120,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:codex-auth": [
+      {
+        "id": "demo-codex-m1",
+        "role": "user",
+        "text": "帮我排查 AuthTokenRefresher.kt 里并发 401 刷新令牌的竞态问题，补上单飞互斥锁，并给退避重试和过期路径写好单元测试。",
+        "offsetSec": -480,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m2",
+        "role": "assistant",
+        "text": "已核查 `AuthTokenRefresher.kt`，定位到两处并发请求同时触发 401 时的重复刷新竞态。\n\n### 本次改动\n- 引入单飞 `Mutex` 与令牌代次校验，等待中的请求直接复用新签发的令牌。\n- 为瞬时 5xx 响应补充指数退避重试（`250ms` → `1000ms`）。\n- 新增 `AuthTokenRefresherTest.kt`，覆盖 12 路并发、令牌复用与重试耗尽场景。\n\n```kotlin\nsuspend fun refreshIfStale(failedEpoch: Long): AuthToken = refreshMutex.withLock {\n    val current = tokenStore.read()\n    if (current.epoch > failedEpoch) return current\n    return authClient.refresh(current.refreshToken).also(tokenStore::save)\n}\n```\n\n点击下方执行过程可展开查看命令退出码与文件增删子项。",
+        "offsetSec": -420,
+        "status": "final",
+        "toolStats": {
+          "read": 3,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-codex-m3",
+        "role": "user",
+        "kind": "question_answer",
+        "text": "",
+        "offsetSec": -300,
+        "status": "final",
+        "meta": {
+          "questionAnswer": {
+            "version": 1,
+            "cancelled": false,
+            "items": [
+              {
+                "prompt": "当刷新令牌本身已过期时，期望如何处理？",
+                "mode": "single",
+                "selectedLabels": [
+                  "清理本地会话并抛出 ReauthRequired 事件"
+                ],
+                "writeInText": "5xx 网络抖动仍保留指数退避重试",
+                "skipped": false
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "demo-codex-m4",
+        "role": "assistant",
+        "text": "收到，已将 `401/403` 刷新令牌过期路径接入清理本地凭据并发送 `AuthEvent.ReauthRequired`，同时保留 `5xx` 的指数退避重试。\n\n`:auth:testDebugUnitTest` 全部 **18/18 项单测通过**。",
+        "offsetSec": -240,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m5",
+        "role": "user",
+        "text": "很好。后台发起 SSE 重连前判断令牌是否过期时，能顺便把时钟偏移缓冲也加上吗？",
+        "offsetSec": -150,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m6",
+        "role": "assistant",
+        "text": "已补齐 `30_000L` 毫秒的提前刷新缓冲（`isExpiringSoon(nowMs, skewMs = 30_000L)`），避免后台 SSE 刚握手就被服务端因秒级时钟偏差拒掉。\n\n| 场景 | 改造前 | 改造后 |\n| --- | --- | --- |\n| 12 路并发 401 | 触发 12 次刷新 | 合并为 1 次单飞刷新 |\n| 临近过期 25s | SSE 握手失败 | 提前静默刷新 |\n| 瞬时 HTTP 503 | 误触发退登 | 3 次指数退避重试 |",
+        "offsetSec": -110,
+        "status": "final",
+        "toolStats": {
+          "read": 2,
+          "edit": 1,
+          "cmd": 1,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-codex-m7",
+        "role": "user",
+        "text": "再跑一轮 64 路并发协程压测，确认经过上下文压缩后也不会残留内存引用。",
+        "offsetSec": -75,
+        "status": "final"
+      },
+      {
+        "id": "demo-codex-m8",
+        "role": "assistant",
+        "text": "压测通过：**64 路并发协程** 稳定收敛为 **1 次上游刷新请求**（`p99 = 14ms` 锁等待），完成或取消时立即释放 `inFlightRefresh`。\n\n点开顶部上下文环即可查看**按轮用量账单**、**上下文压缩分段**与**缓存命中率**，也可滑动右侧快速拖动条或打开大纲跳转。",
+        "offsetSec": -45,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:agy-reader": [
+      {
+        "id": "demo-reader-m1",
+        "role": "user",
+        "text": "实现原生文件差异与 Markdown 阅览面板，严格限制 64KiB 单次载荷、按需点击加载，并支持 Markdown 渲染态与源码态切换。",
+        "offsetSec": -900,
+        "status": "final"
+      },
+      {
+        "id": "demo-reader-m2",
+        "role": "assistant",
+        "text": "已完成双皮肤原生文件与差异阅览器，全程零预取：\n\n- **字节封顶 LRU 缓存**：按 `gatewayScope|sessionId|itemId|subKey|rev` 隔离的 `4 MiB` UTF-8 缓存。\n- **ETag 304 复用**：命中 `304 Not Modified` 直接回读本地缓存，避免重复拉取长文档。\n- **原生差异着色**：低饱和度增删色带配等宽行号槽，暗色与纸质模式均清晰耐读。\n\n点击 [READER_CONTRACT.md](docs/READER_CONTRACT.md) 可立即体验**渲染 / 源码**切换，或展开下方工具轨迹查看真实代码 Diff。",
+        "offsetSec": -820,
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "READER_CONTRACT.md",
+            "ext": "md",
+            "fileName": "READER_CONTRACT.md",
+            "displayPath": "docs/READER_CONTRACT.md",
+            "rev": "demo-r19-v1"
+          }
+        ],
+        "toolStats": {
+          "read": 5,
+          "edit": 2,
+          "cmd": 2,
+          "error": 0
+        }
+      },
+      {
+        "id": "demo-reader-m3",
+        "role": "user",
+        "text": "结构很利落。超过 64KiB 或大文件差异时，主线程不会卡顿并会优雅截断吗？",
+        "offsetSec": -700,
+        "status": "final"
+      },
+      {
+        "id": "demo-reader-m4",
+        "role": "assistant",
+        "text": "会的——超过 `64 KiB` 的载荷会在服务端直接裁剪并标记 `truncated = true`，面板顶部展示截断提示条；所有差异解析均在 `Dispatchers.Default` 执行，面板打开耗时控制在 `16ms` 以内。",
+        "offsetSec": -620,
+        "status": "final"
+      }
+    ]
+  },
+  "turnProcessesBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "id": "demo-live-act-1",
+        "name": "排查切路探活与 SSE 游标链路",
+        "state": "returned",
+        "summary": "扫描 gateway/http/ 并定位到 2 处乱序端点写入",
+        "durationMs": 1180,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-live-act-2",
+        "name": "修补 RouteFailoverGuard.mjs 与重连测试",
+        "state": "returned",
+        "summary": "更新 RouteFailoverGuard.mjs（+38 -14）并新增 SseReconnectTest.mjs",
+        "durationMs": 1640,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-live-act-3",
+        "name": "运行丢包重连集成测试套件",
+        "state": "running",
+        "summary": "正在执行 node --test tests/sse-failover.test.mjs（19/24 通过…）",
+        "durationMs": null,
+        "toolKind": "command",
+        "exitCode": null,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "demo-agy-act-1",
+        "name": "检查双皮肤令牌契约",
+        "state": "returned",
+        "summary": "已验证 feature/ 与 ui/ 层保持零皮肤耦合分支",
+        "durationMs": 1420,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-agy-act-2",
+        "name": "更新排版与面板令牌",
+        "state": "returned",
+        "summary": "修改 ThemeTokens.kt、AdaptiveSurfaceCards.kt 与 DESIGN_NOTES.md",
+        "durationMs": 860,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:codex-auth": [
+      {
+        "id": "demo-codex-act-1",
+        "name": "核查认证模块并运行单测",
+        "state": "returned",
+        "summary": "已完成 rg 扫描并运行 :auth:testDebugUnitTest（18 项通过）",
+        "durationMs": 2180,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-codex-act-2",
+        "name": "应用 AuthTokenRefresher 补丁",
+        "state": "returned",
+        "summary": "修改 AuthTokenRefresher.kt 并新增 AuthTokenRefresherTest.kt",
+        "durationMs": 940,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ],
+    "fixture:demo:agy-reader": [
+      {
+        "id": "demo-reader-act-1",
+        "name": "实现 ETag LRU 阅览器查询",
+        "state": "returned",
+        "summary": "更新 FileAndDiffReaderQueries.kt 与 FileAndDiffReaderSheet.kt",
+        "durationMs": 1310,
+        "toolKind": "edit",
+        "exitCode": 0,
+        "detailAvailable": true
+      },
+      {
+        "id": "demo-reader-act-2",
+        "name": "验证阅览器单测与缓存淘汰",
+        "state": "returned",
+        "summary": "运行 FileAndDiffReaderTest（14 项通过，0 泄漏）",
+        "durationMs": 1890,
+        "toolKind": "command",
+        "exitCode": 0,
+        "detailAvailable": true
+      }
+    ]
+  },
+  "activityDetailsBySession": {
+    "fixture:demo:codex-live-queue": {
+      "demo-live-act-1": {
+        "text": "已排查路由热切换模块中的无锁状态写入与游标重置调用点。",
+        "children": [
+          {
+            "id": "live-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "probeAndPreferFaster gateway/http/",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "live-cmd-2",
+            "kind": "command",
+            "command": "git log -n 3 --oneline",
+            "target": "gateway/http/RouteFailoverGuard.mjs",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-live-act-2": {
+        "text": "完成单调 routeEpoch 互斥锁、2 次探活迟滞与 SSE 游标续传断言。",
+        "children": [
+          {
+            "id": "live-file-1",
+            "kind": "file",
+            "target": "RouteFailoverGuard.mjs",
+            "fileOp": "update",
+            "added": 38,
+            "removed": 14,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "live-file-2",
+            "kind": "file",
+            "target": "SseReconnectTest.mjs",
+            "fileOp": "add",
+            "added": 74,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      },
+      "demo-live-act-3": {
+        "text": "模拟局域网闪断、中继接管与双次探活切回，验证零帧丢失。",
+        "children": [
+          {
+            "id": "live-cmd-3",
+            "kind": "command",
+            "command": "node --test",
+            "target": "tests/sse-failover.test.mjs",
+            "exitCode": null,
+            "statusKind": "running",
+            "failed": false
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-dualskin": {
+      "demo-agy-act-1": {
+        "text": "核对了自适应面板令牌调用点，确认纸质手账路径零液态玻璃调用。",
+        "children": [
+          {
+            "id": "agy-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "LocalPaperJournal",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "agy-cmd-2",
+            "kind": "command",
+            "command": "./gradlew :app:testDebugUnitTest",
+            "target": "SkinCouplingRatchetTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-agy-act-2": {
+        "text": "微调了纸质手账衬线字阶、对比度守卫与面板令牌文档。",
+        "children": [
+          {
+            "id": "agy-file-1",
+            "kind": "file",
+            "target": "ThemeTokens.kt",
+            "fileOp": "update",
+            "added": 64,
+            "removed": 12,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "agy-file-2",
+            "kind": "file",
+            "target": "AdaptiveSurfaceCards.kt",
+            "fileOp": "update",
+            "added": 28,
+            "removed": 9,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "agy-file-3",
+            "kind": "file",
+            "target": "DESIGN_NOTES.md",
+            "fileOp": "update",
+            "added": 7,
+            "removed": 1,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      }
+    },
+    "fixture:demo:codex-auth": {
+      "demo-codex-act-1": {
+        "text": "已检查令牌并发刷新调用点并验证单飞互斥锁单测套件。",
+        "children": [
+          {
+            "id": "codex-cmd-1",
+            "kind": "command",
+            "command": "rg",
+            "target": "refreshToken",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          },
+          {
+            "id": "codex-cmd-2",
+            "kind": "command",
+            "command": "./gradlew :auth:testDebugUnitTest",
+            "target": "AuthTokenRefresherTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      },
+      "demo-codex-act-2": {
+        "text": "补齐互斥锁保护并新增并发与过期单元测试。",
+        "children": [
+          {
+            "id": "codex-file-1",
+            "kind": "file",
+            "target": "AuthTokenRefresher.kt",
+            "fileOp": "update",
+            "added": 42,
+            "removed": 18,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "codex-file-2",
+            "kind": "file",
+            "target": "AuthTokenRefresherTest.kt",
+            "fileOp": "add",
+            "added": 96,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-reader": {
+      "demo-reader-act-1": {
+        "text": "补齐原子级 (etag, payload) 字节封顶 LRU 缓存与 304 协商复用链路。",
+        "children": [
+          {
+            "id": "reader-file-1",
+            "kind": "file",
+            "target": "FileAndDiffReaderQueries.kt",
+            "fileOp": "update",
+            "added": 52,
+            "removed": 11,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "reader-file-2",
+            "kind": "file",
+            "target": "FileAndDiffReaderSheet.kt",
+            "fileOp": "update",
+            "added": 44,
+            "removed": 8,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          },
+          {
+            "id": "reader-file-3",
+            "kind": "file",
+            "target": "READER_CONTRACT.md",
+            "fileOp": "add",
+            "added": 36,
+            "removed": 0,
+            "statusKind": "file_diff_counts",
+            "failed": false,
+            "hasDiff": true
+          }
+        ]
+      },
+      "demo-reader-act-2": {
+        "text": "校验了 LRU 淘汰、64KiB 截断横幅以及多网关作用域隔离。",
+        "children": [
+          {
+            "id": "reader-cmd-1",
+            "kind": "command",
+            "command": "./gradlew :app:testDebugUnitTest",
+            "target": "--tests FileAndDiffReaderTest",
+            "exitCode": 0,
+            "statusKind": "exit_code",
+            "failed": false
+          }
+        ]
+      }
+    }
+  },
+  "fileDiffs": {
+    "live-file-1": {
+      "fileName": "RouteFailoverGuard.mjs",
+      "displayPath": "gateway/http/RouteFailoverGuard.mjs",
+      "op": "update",
+      "added": 13,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/gateway/http/RouteFailoverGuard.mjs\n+++ b/gateway/http/RouteFailoverGuard.mjs\n@@ -18,11 +18,22 @@ export class RouteFailoverGuard {\n   constructor(streamState) {\n     this.streamState = streamState;\n     this.activeEpoch = 0;\n+    this.healthyLanStreak = 0;\n+    this.inFlightSwitch = null;\n   }\n \n   async switchRouteAtomic(nextEndpoint, expectedEpoch) {\n-    this.activeEndpoint = nextEndpoint;\n-    this.streamState.resetCursor();\n+    if (expectedEpoch !== this.activeEpoch) {\n+      return { applied: false, reason: \"stale_probe\" };\n+    }\n+    if (nextEndpoint.channel === \"lan\" && ++this.healthyLanStreak < 2) {\n+      return { applied: false, reason: \"hysteresis_wait\" };\n+    }\n+    const cursor = this.streamState.captureCursor();\n+    this.activeEpoch += 1;\n+    this.activeEndpoint = nextEndpoint;\n+    return this.streamState.reattachWithCursor(cursor);\n   }\n }"
+    },
+    "live-file-2": {
+      "fileName": "SseReconnectTest.mjs",
+      "displayPath": "tests/SseReconnectTest.mjs",
+      "op": "add",
+      "added": 16,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- /dev/null\n+++ b/tests/SseReconnectTest.mjs\n@@ -0,0 +1,16 @@\n+import test from \"node:test\";\n+import assert from \"node:assert/strict\";\n+import { RouteFailoverGuard } from \"../gateway/http/RouteFailoverGuard.mjs\";\n+\n+test(\"stale probe never resets active SSE cursor\", async () => {\n+  const stream = createFakeStream({ lastEventId: \"feed-1:48\" });\n+  const guard = new RouteFailoverGuard(stream);\n+\n+  const first = await guard.switchRouteAtomic({ channel: \"relay\" }, 0);\n+  assert.equal(first.applied, true);\n+  assert.equal(stream.lastEventId, \"feed-1:48\");\n+\n+  const stale = await guard.switchRouteAtomic({ channel: \"lan\" }, 0);\n+  assert.equal(stale.applied, false);\n+  assert.equal(stale.reason, \"stale_probe\");\n+});"
+    },
+    "agy-file-1": {
+      "fileName": "ThemeTokens.kt",
+      "displayPath": "ui/theme/ThemeTokens.kt",
+      "op": "update",
+      "added": 10,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/ui/theme/ThemeTokens.kt\n+++ b/ui/theme/ThemeTokens.kt\n@@ -18,9 +18,14 @@ internal object ThemeTokens {\n     val inkSecondary: Color,\n     val borderHairline: Color,\n     val accent: Color\n )\n \n-fun resolveSheetContainer(night: Boolean): Color =\n-    if (night) Color(0xFF141820) else Color(0xFFF5F7FA)\n+fun resolveSheetContainer(paper: Boolean, night: Boolean, palette: String): Color = when {\n+    paper -> JournalPaper.card(night)\n+    else -> DreamColors.frostedSheetTop(night, palette)\n+        .copy(alpha = if (night) 0.95f else 0.96f)\n+}\n+\n+fun resolveDiffAddedTint(paper: Boolean, night: Boolean): Color = when {\n+    paper -> if (night) Color(0xFF1F3B2E) else Color(0xFFEAF6EE)\n+    else -> if (night) Color(0xFF1E5E44).copy(alpha = 0.28f) else Color(0xFFDCFCE7).copy(alpha = 0.80f)\n+}"
+    },
+    "agy-file-2": {
+      "fileName": "AdaptiveSurfaceCards.kt",
+      "displayPath": "ui/AdaptiveSurfaceCards.kt",
+      "op": "update",
+      "added": 5,
+      "removed": 1,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/ui/AdaptiveSurfaceCards.kt\n+++ b/ui/AdaptiveSurfaceCards.kt\n@@ -62,8 +62,11 @@ internal fun hubDividerColor(night: Boolean, theme: AdaptiveSheetTokens): Color\n     theme.paper -> JournalPaper.rule(night).copy(alpha = if (night) 0.78f else 0.72f)\n     night -> Color.White.copy(alpha = 0.08f)\n     else -> theme.inkMain.copy(alpha = 0.075f)\n }\n \n-internal fun cardCornerRadius(paper: Boolean): Dp = 12.dp\n+internal fun cardCornerRadius(paper: Boolean): Dp =\n+    if (paper) 6.dp else 14.dp\n+\n+internal fun sheetHairlineStroke(paper: Boolean): Dp =\n+    if (paper) 1.dp else 0.85.dp"
+    },
+    "agy-file-3": {
+      "fileName": "DESIGN_NOTES.md",
+      "displayPath": "docs/DESIGN_NOTES.md",
+      "op": "update",
+      "added": 7,
+      "removed": 1,
+      "isMarkdown": true,
+      "markdownDocKey": "DESIGN_NOTES.md",
+      "unifiedDiff": "--- a/docs/DESIGN_NOTES.md\n+++ b/docs/DESIGN_NOTES.md\n@@ -4,7 +4,11 @@\n ## Surface Hierarchy\n \n - Canvas stays quiet behind prose.\n-- Sheets reuse default modal container backgrounds.\n+- Sheets use `FROSTED_SHEET` in Liquid Glass and warm cotton `JournalPaper.card` in Paper Journal.\n+- Diff lines use low-saturation semantic tints with tabular line-number gutters.\n+\n+## On-Demand Loading\n+- File diffs and Markdown documents load only when tapped (zero prefetch).\n+- Markdown documents support `Rendered | Raw` switching and `If-None-Match` 304 caching."
+    },
+    "codex-file-1": {
+      "fileName": "AuthTokenRefresher.kt",
+      "displayPath": "auth/AuthTokenRefresher.kt",
+      "op": "update",
+      "added": 5,
+      "removed": 2,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/auth/AuthTokenRefresher.kt\n+++ b/auth/AuthTokenRefresher.kt\n@@ -41,10 +41,15 @@ class AuthTokenRefresher(\n     private val clock: Clock\n ) {\n     private val mutex = Mutex()\n+    @Volatile private var inFlightRefresh: Deferred<AuthSession>? = null\n \n     suspend fun ensureValidToken(): AuthSession = mutex.withLock {\n         val current = store.readSession()\n-        if (current != null && !current.isExpired(clock.now())) {\n+        if (current != null && !current.isExpiringSoon(clock.now(), skewMs = 30_000L)) {\n             return current\n         }\n-        return api.refresh(current?.refreshToken.orEmpty()).also(store::saveSession)\n+        val refreshed = api.refresh(current?.refreshToken.orEmpty())\n+        store.saveSession(refreshed)\n+        return refreshed\n     }\n }"
+    },
+    "codex-file-2": {
+      "fileName": "AuthTokenRefresherTest.kt",
+      "displayPath": "auth/AuthTokenRefresherTest.kt",
+      "op": "add",
+      "added": 16,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- /dev/null\n+++ b/auth/AuthTokenRefresherTest.kt\n@@ -0,0 +1,16 @@\n+package com.example.auth\n+\n+import kotlinx.coroutines.async\n+import kotlinx.coroutines.awaitAll\n+import kotlinx.coroutines.test.runTest\n+import org.junit.Assert.assertEquals\n+import org.junit.Test\n+\n+class AuthTokenRefresherTest {\n+    @Test\n+    fun concurrentCallersShareSingleRefreshRequest() = runTest {\n+        val results = (1..4).map { async { refresher.ensureValidToken() } }.awaitAll()\n+        assertEquals(1, fakeApi.refreshCount)\n+        assertEquals(setOf(\"token-v2\"), results.map { it.accessToken }.toSet())\n+    }\n+}"
+    },
+    "reader-file-1": {
+      "fileName": "FileAndDiffReaderQueries.kt",
+      "displayPath": "feature/workbench/reader/FileAndDiffReaderQueries.kt",
+      "op": "update",
+      "added": 9,
+      "removed": 0,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/feature/workbench/reader/FileAndDiffReaderQueries.kt\n+++ b/feature/workbench/reader/FileAndDiffReaderQueries.kt\n@@ -52,9 +52,15 @@ internal class ReaderPayloadByteCache<T>(\n     @Synchronized\n     fun put(key: String, etag: String, payload: T, byteSize: Int) {\n         val safeBytes = byteSize.coerceAtLeast(1)\n+        if (safeBytes > maxTotalBytes) {\n+            entries.remove(key)?.let { totalBytes -= it.byteSize }\n+            return\n+        }\n         entries.remove(key)?.let { totalBytes -= it.byteSize }\n         entries[key] = Entry(etag = etag, payload = payload, byteSize = safeBytes)\n         totalBytes += safeBytes\n+        while (totalBytes > maxTotalBytes && entries.isNotEmpty()) {\n+            val eldest = entries.entries.iterator().next()\n+            totalBytes -= eldest.value.byteSize\n+            entries.remove(eldest.key)\n+        }\n     }\n }"
+    },
+    "reader-file-2": {
+      "fileName": "FileAndDiffReaderSheet.kt",
+      "displayPath": "feature/workbench/reader/FileAndDiffReaderSheet.kt",
+      "op": "update",
+      "added": 4,
+      "removed": 1,
+      "isMarkdown": false,
+      "unifiedDiff": "--- a/feature/workbench/reader/FileAndDiffReaderSheet.kt\n+++ b/feature/workbench/reader/FileAndDiffReaderSheet.kt\n@@ -112,7 +112,11 @@ internal fun FileAndDiffReaderSheet(\n     val parsedLines = remember(payload.unifiedDiff) {\n-        parseUnifiedDiff(payload.unifiedDiff)\n+        parseUnifiedDiffBounded(payload.unifiedDiff, maxLines = 1_200)\n     }\n+    if (payload.truncated) {\n+        TruncatedPayloadBanner(byteLength = payload.byteLength, theme = theme)\n+    }"
+    },
+    "reader-file-3": {
+      "fileName": "READER_CONTRACT.md",
+      "displayPath": "docs/READER_CONTRACT.md",
+      "op": "add",
+      "added": 12,
+      "removed": 0,
+      "isMarkdown": true,
+      "markdownDocKey": "READER_CONTRACT.md",
+      "unifiedDiff": "--- /dev/null\n+++ b/docs/READER_CONTRACT.md\n@@ -0,0 +1,12 @@\n+# R19 Native File & Diff Reader Contract\n+\n+## Payload Bounds\n+- Single diff or Markdown response is capped at `64 KiB` UTF-8.\n+- Oversized responses return `truncated = true` with a header notice.\n+\n+## Caching & Scope Isolation\n+- Client maintains a `4 MiB` byte-capped LRU cache keyed by `gatewayScope|sessionId|itemId|subKey|rev`.\n+- `If-None-Match` returns `304 Not Modified` to reuse local payloads.\n+\n+## Dual-Skin Parity\n+- Liquid Glass uses opaque `FROSTED_SHEET`; Paper Journal uses `JournalPaper.card`."
+    }
+  },
+  "markdownDocs": {
+    "DESIGN_NOTES.md": {
+      "fileName": "DESIGN_NOTES.md",
+      "displayPath": "docs/DESIGN_NOTES.md",
+      "title": "DESIGN_NOTES.md",
+      "revision": "demo-design-v1",
+      "content": "# 双皮肤原生阅览架构\n\n本离线示例文档支持在原生底部面板内实时切换 **渲染态** 与 **源码态**。\n\n## 材质隔离准则\n\n- **液态玻璃**：使用不透明磨砂底板（`FROSTED_SHEET`），确保正文与差异内容不被背后对话透字干扰。\n- **纸质手账**：采用暖调棉纸卡片（`JournalPaper.card`）配细墨分隔线，严格保持零玻璃探针。\n- **克制差异着色**：低饱和度增删色带配等宽行号，长代码审阅不刺眼。\n\n| 皮肤 | 面板容器 | 新增着色 | 删除着色 |\n| --- | --- | --- | --- |\n| 液态玻璃 | 磨砂玻璃面板 | 低饱和松石绿 | 低饱和柔玫瑰 |\n| 纸质手账 | 暖棉纸卡片 | 植物松针墨绿 | 刊物批注绛红 |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
+    },
+    "SURFACE_TOKENS.md": {
+      "fileName": "SURFACE_TOKENS.md",
+      "displayPath": "docs/SURFACE_TOKENS.md",
+      "title": "SURFACE_TOKENS.md",
+      "revision": "demo-tokens-v1",
+      "content": "# 双皮肤表面令牌对照表\n\n两套皮肤共用无头业务端口（`HomePort`、`ChatPort`），所有视觉材质完全收敛在 `AdaptiveSheetTokens` 后方。\n\n| 语义角色 | 液态玻璃（日间） | 纸质手账（日间） |\n| --- | --- | --- |\n| 画布底色 | 柔雾渐变背景 | 暖调棉纸 `#F5F1E8` |\n| 弹层容器 | 磨砂半透明胶囊 | 平铺纸面卡片 + 细墨线 |\n| 强调色 | 泻湖青 / 晴空折光 | 刊物朱印 / 松针绿 |\n| 数字排版 | `tnum` 等宽数字 | `tnum` 等宽账单字体 |"
+    },
+    "READER_CONTRACT.md": {
+      "fileName": "READER_CONTRACT.md",
+      "displayPath": "docs/READER_CONTRACT.md",
+      "title": "READER_CONTRACT.md",
+      "revision": "demo-r19-v1",
+      "content": "# R19 原生代码差异与 Markdown 阅览器契约\n\nPocket Cove 仅在用户点击具体文件或文档胶囊时按需加载载荷，全程零预取。\n\n## 限幅与缓存护栏\n\n- **64 KiB 服务端限幅**：超大差异或文档优雅截断并返回 `truncated = true`，顶部提示条清晰标明。\n- **4 MiB 字节封顶 LRU**：按 `gatewayScope|sessionId|itemId|subKey|rev` 隔离，切网关不串缓存。\n- **ETag 304 复用**：再次点开同一文档携带 `If-None-Match`，命中 304 时 0ms 瞬开。\n\n| 阅览类型 | 触发入口 | 缓存键 |\n| --- | --- | --- |\n| 统一 Diff | 工具文件子项 | `gateway\\|session\\|activity\\|child` |\n| Markdown 文档 | 消息文档胶囊 | `gateway\\|session\\|message\\|refIndex\\|rev` |"
+    }
+  },
+  "queuedOperationsBySession": {
+    "fixture:demo:codex-live-queue": [
+      {
+        "operationId": "demo-op-q1",
+        "reference": "P-1Q1",
+        "text": "补一条局域网切中继后 304 ETag 缓存不失效的单元测试",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_ACTIVE_TURN",
+        "waitingAhead": "",
+        "offsetSec": -32,
+        "canCancel": true,
+        "canPromote": true
+      },
+      {
+        "operationId": "demo-op-q2",
+        "reference": "P-1Q2",
+        "text": "顺手把心跳退避触发时的日志改成结构化 JSON 输出",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_QUEUE_HEAD",
+        "waitingAhead": "P-1Q1",
+        "offsetSec": -21,
+        "canCancel": true,
+        "canPromote": true
+      },
+      {
+        "operationId": "demo-op-q3",
+        "reference": "P-1Q3",
+        "text": "24 项测试全绿后，直接生成一段精简的变更日志摘要",
+        "receiptState": "queued",
+        "waitReason": "WAITING_FOR_QUEUE_HEAD",
+        "waitingAhead": "P-1Q2",
+        "offsetSec": -9,
+        "canCancel": true,
+        "canPromote": true
+      }
+    ]
+  },
+  "runProgressBySession": {
+    "fixture:demo:codex-live-queue": {
+      "platform": "codex",
+      "turnId": "demo-live-turn-3",
+      "status": "running",
+      "turnStartedOffsetSec": -42,
+      "activeStepStartedOffsetSec": -14,
+      "waitReason": "tool",
+      "waitDetail": "正在执行 node --test tests/sse-failover.test.mjs（19/24 通过…）",
+      "headline": "正在验证局域网 → 中继热切换互斥锁与 ETag 续传",
+      "phase": "verification",
+      "goal": {
+        "goalId": "goal-demo-failover",
+        "title": "网关路由零丢帧热切换与 SSE 断点续传",
+        "detail": "消除局域网/中继并发探测竞态，在网络切换时保持 SSE Last-Event-ID 游标连续，并通过 24 项集成回归测试。",
+        "status": "active",
+        "mode": "long_goal",
+        "startedOffsetSec": -1620,
+        "updatedOffsetSec": -8,
+        "source": "demo_goal"
+      },
+      "pastGoals": [
+        {
+          "goalId": "goal-demo-tls",
+          "title": "加固局域网 TLS 证书校验与扫码配对流程",
+          "detail": "已完成通道级 HTTPS 校验与二维码载荷解析，14 项边界单测全部通过。",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -5400
+        },
+        {
+          "goalId": "goal-demo-sqlite",
+          "title": "统一操作回执的 SQLite 原子事务护栏",
+          "detail": "将回执写入收敛进原子事务并补充单调序号校验，消除并发覆盖风险。",
+          "status": "completed",
+          "mode": "long_goal",
+          "completedOffsetSec": -11800
+        }
+      ],
+      "steps": [
+        {
+          "id": "live-s1",
+          "title": "追踪 RouteFailoverGuard.mjs 中重叠的局域网/中继探活",
+          "status": "done"
+        },
+        {
+          "id": "live-s2",
+          "title": "补齐单飞切换互斥锁与游标原子交接",
+          "status": "done"
+        },
+        {
+          "id": "live-s3",
+          "title": "在模拟丢包环境下运行 sse-failover.test.mjs",
+          "status": "in_progress"
+        },
+        {
+          "id": "live-s4",
+          "title": "整理改动摘要并核对 ETag 304 命中率",
+          "status": "pending"
+        }
+      ],
+      "activities": [
+        {
+          "id": "demo-live-act-1",
+          "name": "排查切路探活与 SSE 游标链路",
+          "state": "returned",
+          "summary": "扫描 gateway/http/ 并定位到 2 处乱序端点写入",
+          "durationMs": 1180,
+          "toolKind": "command",
+          "exitCode": 0,
+          "detailAvailable": true
+        },
+        {
+          "id": "demo-live-act-2",
+          "name": "修补 RouteFailoverGuard.mjs 与重连测试",
+          "state": "returned",
+          "summary": "更新 RouteFailoverGuard.mjs（+38 -14）并新增 SseReconnectTest.mjs",
+          "durationMs": 1640,
+          "toolKind": "edit",
+          "exitCode": 0,
+          "detailAvailable": true
+        },
+        {
+          "id": "demo-live-act-3",
+          "name": "运行丢包重连集成测试套件",
+          "state": "running",
+          "summary": "正在执行 node --test tests/sse-failover.test.mjs（19/24 通过…）",
+          "durationMs": null,
+          "toolKind": "command",
+          "exitCode": null,
+          "detailAvailable": true
+        }
+      ],
+      "changes": {
+        "files": [
+          {
+            "path": "gateway/http/RouteFailoverGuard.mjs",
+            "basename": "RouteFailoverGuard.mjs",
+            "op": "edit",
+            "count": 2
+          },
+          {
+            "path": "tests/SseReconnectTest.mjs",
+            "basename": "SseReconnectTest.mjs",
+            "op": "write",
+            "count": 1
+          }
+        ],
+        "commits": [
+          {
+            "sha": "4a9f12c",
+            "summary": "排查网关路由热切换竞态与流式重连"
+          }
+        ],
+        "docs": [
+          {
+            "path": "docs/FAILOVER_PROTOCOL.md",
+            "title": "FAILOVER_PROTOCOL.md"
+          }
+        ]
+      }
+    },
+    "fixture:demo:agy-dualskin": {
+      "platform": "antigravity",
+      "turnId": "demo-agy-turn-2",
+      "status": "waiting",
+      "turnStartedOffsetSec": -110,
+      "waitReason": "approval",
+      "headline": "发布前确认纸质手账排版密度与验收项",
+      "phase": "review",
+      "subagents": [
+        {
+          "id": "fixture:demo:agy-dualskin:sub-1",
+          "label": "令牌审计员",
+          "status": "running",
+          "summary": "正在核查 42 个组件文件的 GlassProbe 与 WCAG AA 对比度…",
+          "startedOffsetSec": -95
+        },
+        {
+          "id": "fixture:demo:agy-dualskin:sub-2",
+          "label": "动效评估员",
+          "status": "idle",
+          "summary": "200 条长对话快速滚动与面板切换全程 0 掉帧",
+          "startedOffsetSec": -150
+        }
+      ]
+    }
+  },
+  "pendingInteractions": [
+    {
+      "schemaVersion": 1,
+      "interactionId": "pi_demo_codex_approval_01",
+      "revision": 1,
+      "sessionId": "fixture:demo:codex-live-queue",
+      "platform": "codex",
+      "kind": "approval",
+      "state": "pending",
+      "summary": "运行最终切路测试并核对 git diff",
+      "availability": "available",
+      "canAnswer": true,
+      "approval": {
+        "subject": "运行最终切路测试并核对 git diff",
+        "reason": "收尾路由热切换补丁前，需要在工作区执行回归测试与改动核验。",
+        "command": "node --test tests/sse-failover.test.mjs && git diff --stat",
+        "cwd": "~/workspace/pocket-cove-gateway",
+        "preview": "complete",
+        "changes": [
+          {
+            "path": "gateway/http/RouteFailoverGuard.mjs",
+            "kind": {
+              "type": "update"
+            },
+            "diff": "--- a/gateway/http/RouteFailoverGuard.mjs\n+++ b/gateway/http/RouteFailoverGuard.mjs\n@@ -18,11 +18,22 @@ export class RouteFailoverGuard {\n   constructor(streamState) {\n     this.streamState = streamState;\n     this.activeEpoch = 0;\n+    this.healthyLanStreak = 0;\n+    this.inFlightSwitch = null;\n   }\n \n   async switchRouteAtomic(nextEndpoint, expectedEpoch) {\n-    this.activeEndpoint = nextEndpoint;\n-    this.streamState.resetCursor();\n+    if (expectedEpoch !== this.activeEpoch) {\n+      return { applied: false, reason: \"stale_probe\" };\n+    }\n+    if (nextEndpoint.channel === \"lan\" && ++this.healthyLanStreak < 2) {\n+      return { applied: false, reason: \"hysteresis_wait\" };\n+    }\n+    const cursor = this.streamState.captureCursor();\n+    this.activeEpoch += 1;\n+    this.activeEndpoint = nextEndpoint;\n+    return this.streamState.reattachWithCursor(cursor);\n   }\n }"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "allow_once",
+            "label": "本次允许"
+          },
+          {
+            "id": "allow_session",
+            "label": "本会话允许"
+          },
+          {
+            "id": "deny",
+            "label": "拒绝"
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "interactionId": "pi_demo_agy_question_01",
+      "revision": 1,
+      "sessionId": "fixture:demo:agy-dualskin",
+      "platform": "antigravity",
+      "kind": "question",
+      "state": "pending",
+      "summary": "发布前确认纸质手账排版密度与验收项",
+      "availability": "available",
+      "canAnswer": true,
+      "question": {
+        "items": [
+          {
+            "id": "demo_q_density",
+            "header": "列表密度",
+            "prompt": "在小屏手机的首页目录里，哪种卡片间距节奏更顺眼？",
+            "mode": "single",
+            "textPolicy": "supplement",
+            "skippable": false,
+            "sensitive": false,
+            "minSelections": 1,
+            "maxSelections": 1,
+            "options": [
+              {
+                "id": "balanced_12dp",
+                "label": "均衡 12dp 呼吸间距（推荐）",
+                "recommended": true,
+                "description": "首屏展示 5–6 条会话，留白舒展不易误触"
+              },
+              {
+                "id": "compact_8dp",
+                "label": "紧凑 8dp 信息流",
+                "recommended": false,
+                "description": "单屏容纳更多并行会话，适合多任务高频切换"
+              }
+            ]
+          },
+          {
+            "id": "demo_q_checks",
+            "header": "发布门禁",
+            "prompt": "下一版发布前，哪些体验核验项需要一并跑完？",
+            "mode": "multi",
+            "textPolicy": "none",
+            "skippable": true,
+            "sensitive": false,
+            "minSelections": 1,
+            "maxSelections": 3,
+            "options": [
+              {
+                "id": "dual_skin_parity",
+                "label": "液态玻璃与纸质手账日/夜间全页核对",
+                "recommended": true
+              },
+              {
+                "id": "narrow_360dp",
+                "label": "360dp 窄屏与 1.15 倍字体零裁切",
+                "recommended": true
+              },
+              {
+                "id": "smooth_60fps",
+                "label": "60fps 长下滑拖动条与面板弹簧顺滑度",
+                "recommended": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "subagentsByParent": {
+    "fixture:demo:agy-dualskin": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1",
+        "agent": "antigravity",
+        "nativeId": "demo-sub-auditor",
+        "displayTitle": "审计纸质手账对比度与隔离红线",
+        "preview": "正在核查 42 个组件文件的 GlassProbe 与 WCAG AA 对比度…",
+        "status": "running",
+        "isSubagent": true,
+        "parentSessionId": "fixture:demo:agy-dualskin",
+        "subagentRole": "令牌审计员",
+        "subagentNickname": "audit-01",
+        "modelId": "gemini-3.5-flash",
+        "writable": false,
+        "updatedOffsetSec": -24,
+        "capabilities": [
+          "read",
+          "observe"
+        ]
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2",
+        "agent": "antigravity",
+        "nativeId": "demo-sub-motion",
+        "displayTitle": "压测 60fps 面板弹簧与长列表拖动",
+        "preview": "200 条长对话快速滚动与面板切换全程 0 掉帧",
+        "status": "idle",
+        "isSubagent": true,
+        "parentSessionId": "fixture:demo:agy-dualskin",
+        "subagentRole": "动效评估员",
+        "subagentNickname": "motion-02",
+        "modelId": "gemini-3.5-pro",
+        "writable": false,
+        "updatedOffsetSec": -88,
+        "capabilities": [
+          "read",
+          "observe"
+        ]
+      }
+    ]
+  },
+  "subagentMessagesById": {
+    "fixture:demo:agy-dualskin:sub-1": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1-m1",
+        "role": "user",
+        "text": "逐一检查所有纸质手账组件，确保零 GlassProbe/surfaceVariant 泄漏，并核对日夜两套墨色对比度达到 WCAG AA。",
+        "offsetSec": -140,
+        "status": "final"
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-1-m2",
+        "role": "assistant",
+        "text": "已完成 42 个纸质手账文件扫描：**0 处 GlassProbe 引用**、**0 处 surfaceVariant 调用**，暖棉纸日间主/副文字对比度均高于 **6.8:1**，深墨夜间高于 **7.4:1**。正在完成 `PaperSettingsPage.kt` 的最后一项复核。",
+        "offsetSec": -24,
+        "status": "streaming"
+      }
+    ],
+    "fixture:demo:agy-dualskin:sub-2": [
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2-m1",
+        "role": "user",
+        "text": "采集成组滚动、输入框展开与底部面板弹簧动效的帧耗时，确认两套皮肤稳定 60fps。",
+        "offsetSec": -180,
+        "status": "final"
+      },
+      {
+        "id": "fixture:demo:agy-dualskin:sub-2-m2",
+        "role": "assistant",
+        "text": "### 动效压测通过\n- **200 轮长对话拖动**：p95 帧耗时 `7.8ms`（预算 `16.6ms`），全程 0 掉帧。\n- **底部面板展开/收起**：阻尼比 `0.86` 收敛干脆无多余回弹。\n- **双皮肤实时热切**：滚动锚点与会话状态完整保留，无闪烁跳位。",
+        "offsetSec": -88,
+        "status": "final"
+      }
+    ]
+  },
+  "contextBySession": {
+    "fixture:demo:codex-live-queue": {
+      "inputTokens": 41850,
+      "cachedInputTokens": 29200,
+      "outputTokens": 3420,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 380,
+      "charsPerSec": 63.4,
+      "modelId": "gpt-5.4",
+      "modelLabel": "GPT-5.4",
+      "workspace": "~/workspace/pocket-cove-gateway",
+      "branch": "fix/sse-failover-mutex",
+      "permissionScope": "session",
+      "permissionSource": "owner"
+    },
+    "fixture:demo:agy-dualskin": {
+      "inputTokens": 28400,
+      "cachedInputTokens": 19600,
+      "outputTokens": 2640,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 340,
+      "charsPerSec": 68.5,
+      "modelId": "gemini-3.5-pro",
+      "modelLabel": "Gemini 3.5 Pro",
+      "workspace": "~/workspace/mobile-ui-kit",
+      "branch": "feat/dual-skin-layout",
+      "permissionScope": "platform",
+      "permissionSource": "ide_global",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto"
+    },
+    "fixture:demo:codex-auth": {
+      "inputTokens": 54600,
+      "cachedInputTokens": 38400,
+      "outputTokens": 4680,
+      "contextWindowTokens": 128000,
+      "compactionCount": 1,
+      "lastCompactedOffsetSec": -140,
+      "ttfbMs": 390,
+      "charsPerSec": 61.2,
+      "modelId": "gpt-5.4",
+      "modelLabel": "GPT-5.4",
+      "workspace": "~/workspace/auth-service",
+      "branch": "feat/token-refresh-tests",
+      "permissionScope": "session",
+      "permissionSource": "owner"
+    },
+    "fixture:demo:agy-reader": {
+      "inputTokens": 24900,
+      "cachedInputTokens": 16800,
+      "outputTokens": 2180,
+      "contextWindowTokens": 128000,
+      "compactionCount": 0,
+      "ttfbMs": 325,
+      "charsPerSec": 71.0,
+      "modelId": "gemini-3.5-pro",
+      "modelLabel": "Gemini 3.5 Pro",
+      "workspace": "~/workspace/mobile-ui-kit",
+      "branch": "feat/r19-diff-reader",
+      "permissionScope": "platform",
+      "permissionSource": "ide_global",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto"
+    }
+  },
+  "telemetryBySession": {
+    "fixture:demo:codex-live-queue": {
+      "platform": "codex",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "系统提示与工具",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "工作区上下文",
+          "tokens": 16321,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "对话历史",
+          "tokens": 14229,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "最近回复输出",
+          "tokens": 3420,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:codex-live-queue:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "正在验证局域网 → 中继热切换互斥锁与 ETag 续传",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 41850,
+          "freshInputTokens": 12650,
+          "cachedInputTokens": 29200,
+          "outputTokens": 1641,
+          "cacheHitPct": 69.8,
+          "durationMs": 2450,
+          "ttftMs": 380,
+          "tokPerSec": 63.4,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:codex-live-queue:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "排查网关路由热切换竞态与流式重连",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 27202,
+          "freshInputTokens": 15903,
+          "cachedInputTokens": 11299,
+          "outputTokens": 1778,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 420,
+          "tokPerSec": 60.4,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:agy-dualskin": {
+      "platform": "antigravity",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "系统提示与工具",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "工作区上下文",
+          "tokens": 11076,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "对话历史",
+          "tokens": 9656,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "最近回复输出",
+          "tokens": 2640,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:agy-dualskin:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "刊物衬线标题 + 等宽数字排版",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 28400,
+          "freshInputTokens": 8800,
+          "cachedInputTokens": 19600,
+          "outputTokens": 1267,
+          "cacheHitPct": 69.0,
+          "durationMs": 2450,
+          "ttftMs": 340,
+          "tokPerSec": 68.5,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:agy-dualskin:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "设计液态玻璃与纸质手账双皮肤架构",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 18460,
+          "freshInputTokens": 10792,
+          "cachedInputTokens": 7668,
+          "outputTokens": 1372,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 380,
+          "tokPerSec": 65.5,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:codex-auth": {
+      "platform": "codex",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "系统提示与工具",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "工作区上下文",
+          "tokens": 21294,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "对话历史",
+          "tokens": 18564,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "最近回复输出",
+          "tokens": 4680,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:codex-auth:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "64 路并发压测与压缩后内存核验",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 54600,
+          "freshInputTokens": 16200,
+          "cachedInputTokens": 38400,
+          "outputTokens": 2246,
+          "cacheHitPct": 70.3,
+          "durationMs": 2450,
+          "ttftMs": 390,
+          "tokPerSec": 61.2,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:codex-auth:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "重构登录令牌刷新链路并补充单元测试",
+          "modelId": "gpt-5.4",
+          "modelLabel": "GPT-5.4",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 35490,
+          "freshInputTokens": 20748,
+          "cachedInputTokens": 14742,
+          "outputTokens": 2433,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 430,
+          "tokPerSec": 58.2,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    },
+    "fixture:demo:agy-reader": {
+      "platform": "antigravity",
+      "buckets": [
+        {
+          "id": "system",
+          "label": "系统提示与工具",
+          "tokens": 6400,
+          "pct": 18.0
+        },
+        {
+          "id": "files",
+          "label": "工作区上下文",
+          "tokens": 9711,
+          "pct": 39.0
+        },
+        {
+          "id": "history",
+          "label": "对话历史",
+          "tokens": 8466,
+          "pct": 34.0
+        },
+        {
+          "id": "output",
+          "label": "最近回复输出",
+          "tokens": 2180,
+          "pct": 9.0
+        }
+      ],
+      "steps": [
+        {
+          "stepId": "fixture:demo:agy-reader:step-2",
+          "stepIndex": 2,
+          "turnIndex": 2,
+          "turnPromptPreview": "64KiB 限幅与 ETag 304 复用",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 24900,
+          "freshInputTokens": 8100,
+          "cachedInputTokens": 16800,
+          "outputTokens": 1046,
+          "cacheHitPct": 67.5,
+          "durationMs": 2450,
+          "ttftMs": 325,
+          "tokPerSec": 71.0,
+          "costUsd": 0.018,
+          "hasToolCalls": false
+        },
+        {
+          "stepId": "fixture:demo:agy-reader:step-1",
+          "stepIndex": 1,
+          "turnIndex": 1,
+          "turnPromptPreview": "实现 64KiB 代码差异与 Markdown 原生阅览器",
+          "modelId": "gemini-3.5-pro",
+          "modelLabel": "Gemini 3.5 Pro",
+          "thinkingEffort": "high",
+          "status": "done",
+          "promptTokens": 16185,
+          "freshInputTokens": 9462,
+          "cachedInputTokens": 6723,
+          "outputTokens": 1133,
+          "cacheHitPct": 41.5,
+          "durationMs": 3120,
+          "ttftMs": 365,
+          "tokPerSec": 68.0,
+          "costUsd": 0.024,
+          "hasToolCalls": true
+        }
+      ]
+    }
+  },
+  "roundUsageBySession": {
+    "fixture:demo:codex-live-queue": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "主代理",
+          "offsetSec": -8
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -480
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-3",
+          "ordinal": 3,
+          "title": "正在验证局域网 → 中继热切换互斥锁与 ETag 续传",
+          "offsetSec": -8,
+          "status": "running",
+          "metrics": {
+            "userTokens": {
+              "value": 420,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 8640,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6480,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2160,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 640,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 480,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 1920,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-2",
+          "ordinal": 2,
+          "title": "携带 Last-Event-ID 立即无感切回",
+          "offsetSec": -190,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 180,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 11200,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1480,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8420,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2780,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 960,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 520,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2880,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-live-turn-1",
+          "ordinal": 1,
+          "title": "排查网关路由热切换竞态与流式重连",
+          "offsetSec": -390,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 510,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 14800,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1890,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 10900,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3900,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1240,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 650,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3720,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:agy-dualskin": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "主代理",
+          "offsetSec": -95
+        },
+        {
+          "agentId": "fixture:demo:agy-dualskin:sub-1",
+          "kind": "subagent",
+          "label": "令牌审计员",
+          "offsetSec": -24
+        },
+        {
+          "agentId": "fixture:demo:agy-dualskin:sub-2",
+          "kind": "subagent",
+          "label": "动效评估员",
+          "offsetSec": -88
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -480
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-agy-turn-2",
+          "ordinal": 2,
+          "title": "应用刊物衬线与双子代理审查",
+          "offsetSec": -95,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 280,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 9800,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1420,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6900,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2900,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 940,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 480,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2820,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-agy-turn-1",
+          "ordinal": 1,
+          "title": "设计液态玻璃与纸质手账双皮肤架构",
+          "offsetSec": -420,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 390,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 13400,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1680,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 9100,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 4300,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 560,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3360,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:codex-auth": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "主代理",
+          "offsetSec": -45
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-2",
+          "offsetSec": -140,
+          "inheritedTokens": {
+            "value": 14200,
+            "basis": "measured"
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -600
+        }
+      ],
+      "currentEpochId": "epoch-2",
+      "rounds": [
+        {
+          "epochId": "epoch-2",
+          "turnId": "demo-codex-turn-4",
+          "ordinal": 4,
+          "title": "64 路并发压测与压缩后内存核验",
+          "offsetSec": -45,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 310,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 9420,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1360,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 6840,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2580,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 910,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 450,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2730,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-2",
+          "turnId": "demo-codex-turn-3",
+          "ordinal": 3,
+          "title": "补充 30 秒时钟偏移提前刷新缓冲",
+          "offsetSec": -110,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 260,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 7850,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1240,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 5120,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2730,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 860,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 380,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2580,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-codex-turn-2",
+          "ordinal": 2,
+          "title": "接入 ReauthRequired 与指数退避",
+          "offsetSec": -240,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 190,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 12400,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1480,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8600,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3800,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 990,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 490,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2970,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-codex-turn-1",
+          "ordinal": 1,
+          "title": "重构登录令牌刷新链路并补充单元测试",
+          "offsetSec": -420,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 460,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 16900,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1720,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 11800,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 5100,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1180,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 540,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3540,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    },
+    "fixture:demo:agy-reader": {
+      "agents": [
+        {
+          "agentId": "main",
+          "kind": "main",
+          "label": "主代理",
+          "offsetSec": -620
+        }
+      ],
+      "epochs": [
+        {
+          "epochId": "epoch-1",
+          "offsetSec": -900
+        }
+      ],
+      "currentEpochId": "epoch-1",
+      "rounds": [
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-reader-turn-2",
+          "ordinal": 2,
+          "title": "验证 64KiB 截断与主线程零卡顿",
+          "offsetSec": -620,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 240,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 7200,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1120,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 4800,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 2400,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 760,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 360,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 2280,
+              "basis": "measured"
+            }
+          }
+        },
+        {
+          "epochId": "epoch-1",
+          "turnId": "demo-reader-turn-1",
+          "ordinal": 1,
+          "title": "实现 64KiB 代码差异与 Markdown 原生阅览器",
+          "offsetSec": -820,
+          "status": "done",
+          "metrics": {
+            "userTokens": {
+              "value": 380,
+              "basis": "measured"
+            },
+            "intermediateTokens": {
+              "value": 11900,
+              "basis": "measured"
+            },
+            "outputTokens": {
+              "value": 1540,
+              "basis": "measured"
+            },
+            "toolTokens": {
+              "value": 8200,
+              "basis": "measured"
+            },
+            "agentReportTokens": {
+              "value": 0,
+              "basis": "measured"
+            },
+            "otherInputTokens": {
+              "value": 3700,
+              "basis": "measured"
+            },
+            "finalTokens": {
+              "value": 1020,
+              "basis": "measured"
+            },
+            "processTokens": {
+              "value": 520,
+              "basis": "measured"
+            },
+            "finalChars": {
+              "value": 3060,
+              "basis": "measured"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "usageHeatmap": {
+    "codexDailyRequests": [
+      6,
+      14,
+      19,
+      11,
+      24,
+      9,
+      4,
+      16,
+      22,
+      18,
+      27,
+      13,
+      8,
+      5,
+      21,
+      29,
+      17,
+      12,
+      26,
+      15,
+      7,
+      18,
+      25,
+      31,
+      19,
+      14,
+      23,
+      28
+    ],
+    "antigravityDailyRequests": [
+      4,
+      9,
+      12,
+      7,
+      15,
+      6,
+      3,
+      11,
+      14,
+      10,
+      18,
+      8,
+      5,
+      4,
+      13,
+      19,
+      11,
+      9,
+      17,
+      12,
+      5,
+      14,
+      16,
+      21,
+      13,
+      10,
+      18,
+      22
+    ]
+  },
+  "usageRecapByPeriod": {
+    "day": {
+      "title": "Pocket Cove · 今日开发节奏",
+      "badge": "高命中稳态",
+      "oneLiner": "Codex 与 Antigravity 双平台缓存命中稳定，切路零丢帧。",
+      "factor": 1,
+      "totalDays": 1,
+      "activeDays": 1
+    },
+    "week": {
+      "title": "Pocket Cove · 本周开发回顾",
+      "badge": "高命中稳态",
+      "oneLiner": "本周双皮肤与网关热切换回归全绿，平均缓存命中率 68%。",
+      "factor": 5,
+      "totalDays": 7,
+      "activeDays": 6
+    },
+    "month": {
+      "title": "Pocket Cove · 本月开发回顾",
+      "badge": "持续交付",
+      "oneLiner": "24 个活跃开发日，跨 3 个仓库稳定协同。",
+      "factor": 19,
+      "totalDays": 28,
+      "activeDays": 24
+    }
+  },
+  "modelSettingsByPlatform": {
+    "codex": {
+      "provider": "Codex 桌面端（离线体验）",
+      "options": [
+        {
+          "id": "gpt-5.4",
+          "label": "GPT-5.4",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "低"
+            },
+            {
+              "id": "medium",
+              "label": "中"
+            },
+            {
+              "id": "high",
+              "label": "高"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "label": "GPT-5.3-Codex",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "低"
+            },
+            {
+              "id": "medium",
+              "label": "中"
+            },
+            {
+              "id": "high",
+              "label": "高"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gpt-5.3-mini",
+          "label": "GPT-5.3-Mini",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "低"
+            }
+          ],
+          "defaultThinking": "low"
+        }
+      ]
+    },
+    "antigravity": {
+      "provider": "Antigravity IDE（离线体验）",
+      "options": [
+        {
+          "id": "gemini-3.5-pro",
+          "label": "Gemini 3.5 Pro",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "低"
+            },
+            {
+              "id": "medium",
+              "label": "中"
+            },
+            {
+              "id": "high",
+              "label": "高"
+            }
+          ],
+          "defaultThinking": "high"
+        },
+        {
+          "id": "gemini-3.5-flash",
+          "label": "Gemini 3.5 Flash",
+          "thinkingOptions": [
+            {
+              "id": "low",
+              "label": "低"
+            },
+            {
+              "id": "medium",
+              "label": "中"
+            }
+          ],
+          "defaultThinking": "medium"
+        }
+      ]
+    }
+  },
+  "permissions": {
+    "codex": {
+      "scope": "session",
+      "sandbox": "workspace-write",
+      "approvalPolicy": "on-request",
+      "permissionMode": "workspace",
+      "sandboxOptions": [
+        "read-only",
+        "workspace-write",
+        "danger-full-access"
+      ],
+      "approvalPolicyOptions": [
+        "on-request",
+        "untrusted",
+        "never"
+      ]
+    },
+    "antigravity": {
+      "scope": "platform",
+      "platform": "antigravity",
+      "terminalAutoExecution": "auto",
+      "artifactReviewMode": "auto",
+      "permissionMode": "workspace",
+      "terminalAutoExecutionOptions": [
+        "off",
+        "auto",
+        "sandbox",
+        "eager"
+      ],
+      "artifactReviewModeOptions": [
+        "always",
+        "auto",
+        "turbo"
+      ],
+      "secureMode": true
+    }
+  },
+  "simulatedReplies": {
+    "codex": "**[离线体验 · Codex]** 已收到你的测试消息：\n\n> %1$s\n\n配对电脑网关后，Codex 会直接在你的桌面工作区执行命令并实时回传工具轨迹与代码差异。当前处于离线体验模式，你可以继续试用：\n- 首页或设置随时点**重置示例**一键恢复初始状态\n- 体验**多条排队消息**（立即插入、撤回编辑、撤销排队）\n- 点顶栏查看**会话信息、按轮用量、权限与模型切换**",
+    "antigravity": "**[离线体验 · Antigravity]** 已收到你的测试消息：\n\n> %1$s\n\n连接电脑网关后，Antigravity 会在此实时推送多步任务产物、差异审阅与交互确认卡片。当前处于离线体验模式，欢迎在设置实时切换**液态玻璃 ↔ 纸质手账**、点开**子代理报告**，或点**重置示例**一键还原。"
+  }
+}

@@ -1,0 +1,88 @@
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readConfig } from "./config.mjs";
+import { claimStateDirectory } from "./storage/host-ownership.mjs";
+
+function listen(server, port, host) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.removeListener("error", reject);
+      resolve();
+    });
+  });
+}
+
+async function requireFormerOwnerExited(root) {
+  // Releases predating the SQLite lock already published a process control marker.
+  for (const name of ["control.json", "agentbus-control.json"]) {
+    const former = await readFile(join(root, name), "utf8").then(JSON.parse).catch(() => undefined);
+    if (!Number.isInteger(former?.pid) || former.pid <= 0 || former.pid === process.pid) continue;
+    try {
+      process.kill(former.pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") continue;
+      if (error.code !== "EPERM") throw error;
+    }
+    throw new Error("Gateway state directory is still owned by host process " + former.pid);
+  }
+}
+
+export async function startGatewayHost(factory, entry, mode) {
+  const config = await readConfig();
+  const busOnly = mode === "agentbus";
+  if (busOnly && !config.agentBusUrl) throw new Error("AgentBus requires a loopback address and runtime token");
+  config.hostMode = mode;
+  config.controlToken = randomBytes(32).toString("hex");
+  const envSetupToken = process.env.AGENT_POCKET_SETUP_TOKEN?.trim();
+  config.setupToken = envSetupToken && /^[A-Za-z0-9_-]{32,128}$/.test(envSetupToken)
+    ? envSetupToken
+    : randomBytes(32).toString("hex");
+
+  const root = await claimStateDirectory(config.stateDir);
+  await requireFormerOwnerExited(root);
+  const control = join(root, busOnly ? "agentbus-control.json" : "control.json");
+  const pending = join(root, "control-" + process.pid + ".tmp");
+  // Keep the SQLite ownership handle alive until the host process exits.
+  const marker = { pid: process.pid, token: config.controlToken, setupToken: config.setupToken, mode, entry: fileURLToPath(entry) };
+  config.onHostClosed = async () => {
+    const value = await readFile(control, "utf8").then(JSON.parse).catch(() => undefined);
+    if (value?.token === marker.token) await unlink(control).catch(() => {});
+  };
+  let gateway;
+  try {
+    gateway = await factory(config);
+    const { server, runtimeServer, close } = gateway;
+    if (config.agentBusUrl) await listen(runtimeServer, Number(config.agentBusUrl.port), "127.0.0.1");
+    if (!busOnly) {
+      await listen(server, config.port, config.host);
+      const address = server.address();
+      if (config.lanHost && config.lanHost !== config.host) {
+        const [handle] = server.listeners("request");
+        const lan = createServer({ headersTimeout: 5000, requestTimeout: 12000 }, (req, res) => {
+          if (!req.url?.startsWith("/api/")) { res.writeHead(404).end(); return; }
+          handle(req, res);
+        });
+        server.once("close", () => { lan.close(); lan.closeAllConnections(); });
+        await listen(lan, address.port, config.lanHost);
+      }
+    }
+    const address = (busOnly ? runtimeServer : server).address();
+    await writeFile(pending, JSON.stringify({ ...marker, port: address.port, agentBusPort: runtimeServer.address()?.port }),
+      { mode: 0o600 });
+    await rename(pending, control);
+    process.once("SIGINT", close);
+    process.once("SIGTERM", close);
+    console.log((busOnly ? "AgentBus" : "AgentPocket gateway") + " listening on " + address.address + ":" + address.port);
+    if (!busOnly) {
+      console.log("Local Config UI: http://127.0.0.1:" + address.port + "/setup#token=" + config.setupToken);
+    }
+  } catch (error) {
+    await unlink(pending).catch(() => {});
+    await gateway?.close();
+    throw error;
+  }
+}

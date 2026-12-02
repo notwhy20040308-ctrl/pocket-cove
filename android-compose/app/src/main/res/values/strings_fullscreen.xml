@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fullscreen_settings_toggle_title">Fullscreen Immersive Mode</string>
+    <string name="fullscreen_settings_toggle_subtitle">Hide system status bar; swipe down from top edge to peek</string>
+    <string name="chat_menu_hide_status_bar">Hide Status Bar</string>
+    <string name="chat_menu_show_status_bar">Show Status Bar</string>
+</resources>

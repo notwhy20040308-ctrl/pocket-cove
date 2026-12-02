@@ -1,0 +1,511 @@
+@file:JvmName("WorkbenchRunProgressKt")
+@file:JvmMultifileClass
+
+package com.lumi.agentpocket
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.capsule.ContinuousCapsule
+import com.kyant.capsule.ContinuousRoundedRectangle
+import kotlinx.coroutines.delay
+
+/**
+ * State 3: Full-Screen Untruncated Run Progress Bottom Sheet (v1.1).
+ * Uses a single LazyColumn so expanded tool activity groups compose lazily,
+ * with strict Paper Journal vs Liquid Glass material separation and zero emoji.
+ */
+@Composable
+internal fun RunProgressDetailSheet(
+    platform: String,
+    chatStatus: String,
+    snapshot: RunProgressModels.RunProgressSnapshot?,
+    liveTools: List<LiveToolActivity>,
+    planSteps: List<WorkbenchModels.PlanStepItem>,
+    night: Boolean,
+    palette: String,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null
+) {
+    val ctx = LocalContext.current
+    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val paper = tokens.paper
+    val inkMain = tokens.inkMain
+    val inkSub = tokens.inkSub
+    val accent = tokens.accent
+    val glassEdge = tokens.edge
+    val platformCol = if (paper) JournalPaper.platformInk(platform, night) else DreamColors.agentColor(platform)
+    val liveCol = if (paper) JournalPaper.pine(night) else DreamColors.Live
+    val warnCol = if (paper) JournalPaper.warn(night) else DreamColors.Warn
+    val dangerCol = if (paper) JournalPaper.margin(night) else DreamColors.Danger
+    val cardBg = if (paper) JournalPaper.card(night) else DreamColors.glassCard(night)
+    val cardShape: Shape = if (paper) RoundedCornerShape(6.dp) else ContinuousRoundedRectangle(18.dp)
+    val compactCardShape: Shape = if (paper) RoundedCornerShape(6.dp) else ContinuousRoundedRectangle(15.dp)
+    val pillShape: Shape = if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule
+
+    val active = chatStatus in setOf("running", "waiting", "streaming")
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active, snapshot?.turnStartedAt) {
+        while (active) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val steps = remember(snapshot?.steps, planSteps) {
+        progressSteps(snapshot, planSteps)
+    }
+    val activities = remember(snapshot?.activities, liveTools) {
+        progressActivities(snapshot, liveTools)
+    }
+    val activityGroups = remember(activities) {
+        buildChronologicalActivityGroups(activities)
+    }
+    val sessionId = snapshot?.sessionId?.takeIf(String::isNotBlank)
+        ?: LocalToolChatResources.current?.parentSessionId.orEmpty()
+    val turnKey = "${sessionId}|${snapshot?.turnId.orEmpty()}"
+    var expandedGroupKeys by remember(turnKey) { mutableStateOf(emptySet<String>()) }
+
+    val goal = snapshot?.goal
+    val focus = snapshot?.focus?.takeIf { it.isNotBlank() }
+    val approval = snapshot?.pendingApproval
+    val subagents = snapshot?.subagents.orEmpty()
+    val changes = snapshot?.changes?.takeIf { !it.isEmpty }
+    val phaseLabel = localizedRunPhaseLabel(snapshot?.phase)
+    val elapsedText = if (active) RunProgressModels.formatElapsedMmSs(snapshot?.turnStartedAt, nowMs) else ""
+
+    val copiedFormat = stringResource(R.string.chat_progress_copied_label)
+    val goalSectionTitle = stringResource(R.string.chat_progress_goal_title)
+    val sheetTitle = stringResource(R.string.chat_progress_sheet_title)
+    val stepsSectionTitle = stringResource(R.string.chat_progress_steps_title)
+    val subagentsSectionTitle = stringResource(R.string.chat_progress_subagents_title)
+    val toolActivitiesTitle = stringResource(R.string.chat_progress_tool_activities)
+    val changesChipTitle = changes?.summaryChipLabel().orEmpty().ifBlank { sheetTitle }
+
+    val compoundPreviews = remember(
+        approval, goal, focus, steps.size, changes, subagents.size,
+        activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
+        stepsSectionTitle, subagentsSectionTitle, toolActivitiesTitle, changesChipTitle
+    ) {
+        buildList {
+            add(FastScrollPreview("↑", sheetTitle))
+            if (approval != null) add(FastScrollPreview("!", approval.title.ifBlank { sheetTitle }))
+            if (goal != null) add(FastScrollPreview("◎", goal.title.ifBlank { goalSectionTitle }))
+            if (focus != null) add(FastScrollPreview("●", focus))
+            if (steps.isNotEmpty()) add(FastScrollPreview("${steps.count { it.isDone }}/${steps.size}", stepsSectionTitle))
+            if (changes != null) add(FastScrollPreview("±", changesChipTitle))
+            if (subagents.isNotEmpty()) add(FastScrollPreview("${subagents.size}", subagentsSectionTitle))
+            if (activities.isNotEmpty()) {
+                add(FastScrollPreview("${activities.size}", toolActivitiesTitle))
+                activityGroups.forEach { group ->
+                    val groupKey = "${sessionId}:grp:${group.rows.first().id}"
+                    val isOpen = group.rows.size == 1 || groupKey in expandedGroupKeys
+                    if (group.rows.size > 1) {
+                        add(FastScrollPreview("#${group.startStep}–${group.endStep}", toolActivitiesTitle))
+                    }
+                    if (isOpen) {
+                        group.rows.forEachIndexed { localIdx, row ->
+                            val stepNo = group.startStep + localIdx
+                            val rowTitle = row.detailSummary.ifBlank { row.name.ifBlank { toolActivitiesTitle } }
+                            add(FastScrollPreview("#$stepNo", rowTitle))
+                        }
+                    }
+                }
+                add(FastScrollPreview("#${activities.size}", toolActivitiesTitle))
+            }
+        }
+    }
+    val listState = rememberLazyListState()
+    val totalRows = compoundPreviews.size
+    val showRail by remember(listState, totalRows) {
+        derivedStateOf { listState.showOverflowFastScroller(totalRows, minItems = 4) }
+    }
+
+    fun copyText(label: String, text: String) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        onToast(String.format(copiedFormat, label))
+    }
+
+    AdaptiveThemeBottomSheet(
+        onDismissRequest = onDismiss,
+        night = night,
+        palette = palette,
+        glassPreset = GlassSheetPreset.DENSE_READER
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.84f)
+        ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = if (showRail) 28.dp else 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            // Header
+            item(key = "header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                text = stringResource(R.string.chat_progress_sheet_title),
+                                fontSize = 18.sp,
+                                fontFamily = if (paper) FontFamily.Serif else FontFamily.Default,
+                                fontWeight = FontWeight.Bold,
+                                color = inkMain
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background((if (active) liveCol else inkSub).copy(alpha = if (night) 0.22f else 0.13f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        active && elapsedText.isNotEmpty() -> stringResource(R.string.chat_progress_status_running_elapsed, elapsedText)
+                                        active -> stringResource(R.string.chat_progress_status_running)
+                                        else -> stringResource(R.string.chat_progress_status_ended)
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) liveCol else inkSub
+                                )
+                            }
+                            if (phaseLabel.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(pillShape)
+                                        .background(platformCol.copy(alpha = if (night) 0.22f else 0.13f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(phaseLabel, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = platformCol)
+                                }
+                            }
+                        }
+                        Text(DreamColors.agentLabel(platform), fontSize = 11.5.sp, color = inkSub)
+                    }
+                    AdaptiveSheetCloseButton(night = night, inkMain = inkMain, onClick = onDismiss)
+                }
+            }
+
+            // 0. Pending Approval Card
+            if (approval != null) {
+                item(key = "approval") {
+                    Surface(
+                        shape = cardShape,
+                        color = if (paper) JournalPaper.note(night) else warnCol.copy(alpha = if (night) 0.18f else 0.10f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.95.dp, warnCol.copy(alpha = 0.42f), cardShape)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                text = stringResource(
+                                    if (approval.kind == "permission") R.string.chat_progress_waiting_permission
+                                    else R.string.chat_progress_waiting_confirmation
+                                ),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = warnCol
+                            )
+                            Text(approval.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = inkMain, lineHeight = 20.sp)
+                            if (approval.summary.isNotBlank()) {
+                                Text(approval.summary, fontSize = 12.sp, color = inkSub, lineHeight = 18.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1. Long-Task Goal Card (untruncated, vector target icon — zero emoji)
+            if (goal != null) {
+                item(key = "goal") {
+                    Surface(
+                        shape = cardShape,
+                        color = if (paper) JournalPaper.note(night) else accent.copy(alpha = if (night) 0.16f else 0.08f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.9.dp, if (paper) glassEdge else accent.copy(alpha = 0.28f), cardShape)
+                            .clickable {
+                                val full = listOf(goal.title, goal.detail).filter { it.isNotBlank() }.joinToString("\n")
+                                copyText(goalSectionTitle, full)
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                RunProgressGoalIcon(tint = accent)
+                                Text(
+                                    text = goalSectionTitle,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = localizedGoalStatusLabel(goal.status),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accent
+                                )
+                            }
+                            Text(goal.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = inkMain, lineHeight = 20.sp)
+                            if (goal.detail.isNotBlank() && !goal.detail.trim().equals(goal.title.trim(), ignoreCase = true)) {
+                                Text(goal.detail, fontSize = 12.sp, color = inkSub, lineHeight = 18.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Focus Strip (untruncated)
+            if (focus != null) {
+                item(key = "focus") {
+                    Surface(
+                        shape = compactCardShape,
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.85.dp, glassEdge, compactCardShape)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 5.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) liveCol else accent)
+                            )
+                            Text(focus, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = inkMain, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            // 3. Full Steps Checklist
+            if (steps.isNotEmpty()) {
+                item(key = "steps") {
+                    val done = steps.count { it.isDone }
+                    val progress = (done.toFloat() / steps.size.toFloat()).coerceIn(0f, 1f)
+                    Surface(
+                        shape = cardShape,
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.85.dp, glassEdge, cardShape)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(R.string.chat_progress_steps_title),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = inkMain,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text("$done / ${steps.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
+                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = accent,
+                                trackColor = inkSub.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(pillShape)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                steps.forEach { step ->
+                                    val (glyph, col) = when {
+                                        step.isDone -> "✓" to liveCol
+                                        step.isInProgress -> "●" to accent
+                                        step.isFailed -> "✕" to dangerCol
+                                        step.isSkipped -> "–" to inkSub
+                                        else -> "○" to inkSub
+                                    }
+                                    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+                                        Text(glyph, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = col)
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = step.title,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (step.isInProgress) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (step.isDone || step.isSkipped) inkSub else inkMain,
+                                                lineHeight = 18.sp
+                                            )
+                                            if (step.note.isNotBlank()) {
+                                                Text(step.note, fontSize = 11.sp, color = inkSub, lineHeight = 15.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Collapsible Changes & Artifacts Capsule
+            if (changes != null) {
+                item(key = "changes") {
+                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                        RunChangesCapsule(
+                        changes = changes,
+                        night = night,
+                        palette = palette,
+                        defaultExpanded = false,
+                        onCopyPath = ::copyText
+                        )
+                    }
+                }
+            }
+
+            // 5. Concurrent Subagents
+            if (subagents.isNotEmpty()) {
+                item(key = "subagents") {
+                    Surface(
+                        shape = cardShape,
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.85.dp, glassEdge, cardShape)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.chat_progress_subagents_title),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = inkMain
+                            )
+                            subagents.forEach { sub ->
+                                val col = if (sub.status == "running") liveCol else inkSub
+                                val subElapsed = if (sub.status == "running") RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
+                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Box(Modifier.padding(top = 5.dp).size(7.dp).clip(CircleShape).background(col))
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                            Text(sub.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = inkMain, modifier = Modifier.weight(1f))
+                                            if (subElapsed.isNotEmpty()) {
+                                                Text(subElapsed, fontSize = 10.5.sp, color = inkSub)
+                                            }
+                                        }
+                                        if (sub.summary.isNotBlank()) {
+                                            Text(sub.summary, fontSize = 11.5.sp, color = inkSub, lineHeight = 16.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Complete Untruncated Tool & Activity Timeline rendered lazily inside this LazyColumn
+            if (activities.isNotEmpty()) {
+                progressToolTimelineItems(
+                    groups = activityGroups,
+                    totalSteps = activities.size,
+                    expandedGroupKeys = expandedGroupKeys,
+                    onToggleGroup = { key ->
+                        expandedGroupKeys = if (key in expandedGroupKeys) {
+                            expandedGroupKeys - key
+                        } else {
+                            expandedGroupKeys + key
+                        }
+                    },
+                    sessionId = sessionId,
+                    ink = inkMain,
+                    muted = inkSub,
+                    cardBg = cardBg,
+                    borderColor = glassEdge,
+                    night = night,
+                    palette = palette,
+                    paper = paper,
+                    onOpenFileDiff = onOpenFileDiff
+                )
+            }
+
+            if (approval == null && goal == null && focus == null && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
+                item(key = "empty") {
+                    Surface(
+                        shape = compactCardShape,
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .border(0.85.dp, glassEdge, compactCardShape)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_progress_empty_turn),
+                            fontSize = 12.sp,
+                            color = inkSub,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (showRail && totalRows > 0) {
+            ListFastScroller(
+                rowCount = totalRows,
+                description = stringResource(R.string.common_fast_scroll_named, sheetTitle),
+                previewAt = { idx ->
+                    compoundPreviews.getOrNull(idx) ?: FastScrollPreview("${idx + 1} / $totalRows", sheetTitle)
+                },
+                listState = listState,
+                hasHeaderRow = false,
+                paper = paper,
+                night = night,
+                palette = palette,
+                ink = inkMain,
+                secondary = inkSub,
+                accent = accent,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        }
+    }
+}

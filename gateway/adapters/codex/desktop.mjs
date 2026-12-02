@@ -1,0 +1,568 @@
+import { codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
+import { codexInput } from "./input.mjs";
+import { discoverGoalCommand } from "./goal-command.mjs";
+import { mergeDesktopMenu, registeredCommands } from "./registered-commands.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { HttpError, sha } from "../../shared/common.mjs";
+import { parameterCapabilities, resolveModelParameterDefaults } from "../../contracts/session-parameters.mjs";
+import { desktopControl } from "./native-control.mjs";
+import { interruptOwnedTurn } from "./interrupt.mjs";
+import { modelSettingsChanged as changed, modelSettingsPatch, modelSettingsSelection, modelSettingLabels as thinkingLabels, modelValue } from "../../contracts/model-settings.mjs";
+
+const threadKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ownerUpgradeRequired = () => new HttpError(409, "MODEL_SETTINGS_OWNER_UPGRADE_REQUIRED", "当前 Codex 桌面桥仅开放模型设置读取");
+const unconfirmed = () => new HttpError(409, "MODEL_SETTINGS_UNCONFIRMED", "Codex 设置回执待核对，请刷新状态");
+const unavailable = () => new HttpError(409, "MODEL_SETTINGS_UNAVAILABLE", "当前会话需接入原 Codex App Server");
+const ownerUnavailable = () => new HttpError(422, "CODEX_OWNER_UNAVAILABLE", "暂时无法连接这个会话所属的 Codex 进程");
+const turnChanged = () => new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+
+function desktopCreateParams(home, params) {
+  if (!home || params.approvalPolicy !== undefined || params.sandbox !== undefined) return params;
+  let db;
+  try {
+    db = new DatabaseSync(join(home, ".codex-global-state.sqlite"), { readOnly: true });
+    // Resolve the active Desktop account and its local selection in one snapshot.
+    const row = db.prepare(`
+      SELECT preference.value FROM settings AS owner
+      JOIN settings AS preference ON preference.scope = 'electron-owner-atoms:' || json_extract(owner.value, '$')
+      WHERE owner.scope = 'global' AND owner.key = 'electron-renderer-content-owner'
+        AND preference.scope <> 'electron-owner-atoms:signed-out'
+        AND preference.key = 'permission-selection-by-host-id:local'
+    `).get();
+    const selection = row && JSON.parse(row.value);
+    if (selection?.kind === "agent-mode" && selection.agentMode === "full-access") {
+      return { ...params, approvalPolicy: "never", sandbox: "danger-full-access" };
+    }
+  } catch { /* An unavailable Desktop preference leaves policy resolution to App Server. */ }
+  finally { db?.close(); }
+  return params;
+}
+
+export function codexDesktop(config, lookup, options = {}) {
+  const registration = config.codexNativeDesktop;
+  if (!registration) return;
+  if (!Array.isArray(registration.sessions) ||
+      registration.sessions.some((id) => typeof id !== "string" || !/^[\w-]{1,128}$/.test(id))) {
+    throw new Error("Register the Codex threads owned by the desktop App Server");
+  }
+  const notifyInvalidated = (id) => options?.onInvalidate?.(id);
+  const ids = new Set(registration.sessions);
+  const native = desktopControl(registration);
+  const rpc = native;
+  try {
+    for (const id of JSON.parse(readFileSync(join(dirname(registration.controlFile), "created-sessions.json"), "utf8"))) {
+      if (typeof id === "string" && threadKey.test(id)) ids.add(id);
+    }
+  } catch { /* The bridge may not have created any threads yet. */ }
+  const writes = new Map();
+  const settings = new Map();
+  let catalogueOwner;
+  let modelList;
+  let modelExpires = 0;
+  let lifecycle;
+  function readLifecycle(owner, options) {
+    return native.status(owner, options).then(data => ({
+      initialized: data.initialized === true,
+      canCreate: data.initialized === true && data.canCreate === true,
+      canCreateConfig: data.initialized === true && data.canCreateConfig === true,
+      canResumeConfig: data.initialized === true && data.canResumeConfig === true,
+      canArchive: data.initialized === true && data.canArchive === true,
+      canInterrupt: data.initialized === true && data.canInterrupt === true,
+      canResumeThread: data.initialized === true && data.canResumeThread === true,
+      canAnswerPending: data.initialized === true && data.canAnswerPending === true,
+    }), () => ({}));
+  }
+
+  function lifecycleCapabilities(fresh = false, options) {
+    if (options?.readOnly) {
+      return readLifecycle(undefined, { readOnly: true });
+    }
+    if (fresh || !lifecycle || Date.now() >= lifecycle.until) {
+      lifecycle = { value: readLifecycle(), until: Date.now() + 600 };
+    }
+    return lifecycle.value;
+  }
+
+  rpc.subscribe?.((method) => {
+    if (method === "disconnect") {
+      modelExpires = 0;
+      notifyInvalidated();
+    }
+  });
+
+  const settingsStatus = (thread) => ["idle", "active"].includes(thread.status?.type);
+  const candidate = id => ids.has(id) || (typeof id === "string" && threadKey.test(id) &&
+    (!registration.autoDiscover || existsSync(registration.controlFile)));
+
+  async function ownedThread(id, owner) {
+    if (!candidate(id)) throw ownerUnavailable();
+    const read = await rpc.call("thread/read", { threadId: id, includeTurns: false }, owner).catch(error => {
+      if (error instanceof HttpError) throw error;
+      throw ownerUnavailable();
+    });
+    if (read?.thread?.id !== id) throw ownerUnavailable();
+    if (read.thread.status?.type !== "notLoaded") ids.add(id);
+    return read.thread;
+  }
+
+  async function current(id, settingsOnly = false, binding, allowNotLoaded = false) {
+    if (!candidate(id) || (await lookup(id)).archived) throw unavailable();
+    const thread = await ownedThread(id, binding).catch(() => { throw unavailable(); });
+    if ((!allowNotLoaded && thread.status?.type === "notLoaded") || (settingsOnly && typeof thread.model !== "string")) {
+      throw unavailable();
+    }
+    return thread;
+  }
+
+  const view = (thread) => ({ modelId: thread.model, thinking: thread.reasoningEffort ?? null });
+  const revision = (thread) => sha(JSON.stringify([thread.id, thread.modelProvider, view(thread)])).slice(0, 24);
+  const ownerKey = owner => JSON.stringify([owner.port, owner.pid, owner.nativePid]);
+  async function catalogue(owner) {
+    const key = ownerKey(owner);
+    if (catalogueOwner === key && modelList && Date.now() < modelExpires) return modelList;
+    const windows = new Map();
+    if (config.codexHome) {
+      const cached = await readFile(join(config.codexHome, "models_cache.json"), "utf8").then(JSON.parse).catch(() => null);
+      for (const item of Array.isArray(cached?.models) ? cached.models : []) {
+        if (Number.isSafeInteger(item?.context_window) && item.context_window > 0) windows.set(item.slug, item.context_window);
+      }
+    }
+    const options = [];
+    const seen = new Set();
+    let cursor;
+    do {
+      const page = await rpc.call("model/list", { cursor, limit: 64, includeHidden: false }, owner).catch(() => { throw unavailable(); });
+      for (const item of page.data) {
+        if (item.hidden) continue;
+        const defaults = resolveModelParameterDefaults("codex", item.model, config.modelOverrides);
+        const contextWindowTokens = defaults.contextWindowTokens ?? windows.get(item.model);
+        options.push({ ...(contextWindowTokens && { contextWindowTokens }), id: item.model, label: item.displayName, defaultThinking: item.defaultReasoningEffort,
+          thinking: item.supportedReasoningEfforts.map(({ reasoningEffort }) =>
+            ({ value: reasoningEffort, label: thinkingLabels[reasoningEffort] ?? reasoningEffort })) });
+      }
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor)) throw new Error("Codex returned a repeated model cursor");
+      seen.add(cursor);
+    } while (cursor && options.length < 256);
+    settings.clear();
+    if (catalogueOwner && catalogueOwner !== key) notifyInvalidated();
+    catalogueOwner = key;
+    modelExpires = Date.now() + 60000;
+    return (modelList = options);
+  }
+
+  async function readSettings(id, owner) {
+    const [thread, checked, options] = await Promise.all([current(id, true, owner), canCheckModelWrite(owner), catalogue(owner)]);
+    const before = modelView(thread, options, checked);
+    settings.set(id, { owner: ownerKey(owner), before });
+    return before;
+  }
+
+  async function read(id) {
+    const owner = await native.binding().catch(() => { throw unavailable(); });
+    return readSettings(id, owner);
+  }
+
+  async function permissionOwner() {
+    const owner = await native.binding().catch(() => undefined);
+    const status = owner && await native.status(owner).catch(() => undefined);
+    if (status?.initialized !== true) return { reason: "PERMISSIONS_OWNER_UNAVAILABLE" };
+    if (status.permissionSettingsVersion !== 1) return { reason: "PERMISSIONS_OWNER_UPGRADE_REQUIRED" };
+    return { owner };
+  }
+
+  const permissions = {
+    async read(id) {
+      if (!candidate(id)) return { reason: "PERMISSIONS_OWNER_UNAVAILABLE" };
+      const { owner, reason } = await permissionOwner();
+      if (!owner) return { reason };
+      const result = await rpc.call("thread/permissions/read", { threadId: id }, owner).catch(() => undefined);
+      return result?.permission ? result : { reason: result ? "PERMISSIONS_OWNER_SNAPSHOT_MISSING" : "PERMISSIONS_OWNER_UNAVAILABLE" };
+    },
+    async write(id, { expectedRevision, sandbox, approvalPolicy }) {
+      const { owner, reason } = await permissionOwner();
+      if (!owner) {
+        if (reason === "PERMISSIONS_OWNER_UPGRADE_REQUIRED") return { reason };
+        throw new HttpError(409, "PERMISSIONS_OWNER_UNAVAILABLE", "原 Codex 桌面暂不可用");
+      }
+      try {
+        return await rpc.call("thread/permissions/compare-update", { threadId: id, expectedRevision, sandbox, approvalPolicy }, owner);
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error.code === "PERMISSIONS_CHANGED")
+          throw new HttpError(409, error.code, "会话权限或原生加载状态已变化，请刷新后再切换");
+        if (error.code === "PERMISSIONS_REJECTED")
+          throw new HttpError(422, error.code, "Codex 拒绝此沙箱或审批策略");
+        if (error.code === "PERMISSIONS_OWNER_UNAVAILABLE")
+          throw new HttpError(409, error.code, "原 Codex 桌面暂不可用");
+        throw new HttpError(502, "PERMISSIONS_UNCONFIRMED", "Codex 权限回执未确认，请回读权限和操作状态");
+      }
+    },
+  };
+
+  async function canCheckModelWrite(owner) {
+    const status = await native.status(owner).catch(() => undefined);
+    return status?.initialized === true && status.canCheckModelWrite === true;
+  }
+
+  async function canResumeThread(owner) {
+    const status = await native.status(owner).catch(() => undefined);
+    return status?.initialized === true && status.canResumeThread === true;
+  }
+
+  function isResumeRequiredError(error) {
+    return error?.code === -32600 && (!error.nativeMessage || /resume/i.test(error.nativeMessage));
+  }
+
+  async function resumeThread(id, owner, capabilityVerified = false) {
+    if (!capabilityVerified && !await canResumeThread(owner)) return undefined;
+    return native.call("thread/resume", { threadId: id, excludeTurns: true }, owner);
+  }
+
+  async function resumeLoadedThread(id, owner, capabilityVerified = false) {
+    const resumed = await resumeThread(id, owner, capabilityVerified);
+    if (!resumed) return undefined;
+    const thread = resumed?.thread;
+    if (thread?.id === id && ["idle", "active"].includes(thread.status?.type)) return thread;
+    const reloaded = await native.call("thread/read", { threadId: id, includeTurns: false }, owner);
+    const verified = reloaded?.thread;
+    if (verified?.id === id && ["idle", "active"].includes(verified.status?.type)) return verified;
+    return undefined;
+  }
+
+  async function startQueuedSubmission(id, ticket, owner) {
+    try {
+      return await native.call("thread/queue/start", { threadId: id, queuedSubmissionId: ticket }, owner);
+    } catch (error) {
+      if (!isResumeRequiredError(error)) throw error;
+      if (!await resumeThread(id, owner)) throw error;
+      return await native.call("thread/queue/start", { threadId: id, queuedSubmissionId: ticket }, owner);
+    }
+  }
+
+  // The app server accepts a value update. Its wire contract has no conditional revision.
+  function modelView(thread, options, checked) {
+    return { scope: "session", effective: "next_turn", parameterCapabilities: parameterCapabilities.codex,
+      ...(checked ? { writeConsistency: "value_checked" } : { availability: "read_only" }),
+      provider: thread.modelProvider, current: view(thread), options, revision: revision(thread), status: thread.status?.type,
+      writable: checked && !config.holdSessionWrites && settingsStatus(thread) };
+  }
+
+  function write(id, patch) {
+    if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后保存");
+    patch = modelSettingsPatch(patch);
+    const job = (writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const owner = await native.binding().catch(() => { throw changed(); });
+      const cached = settings.get(id);
+      const warm = cached?.owner === ownerKey(owner) && cached.before.revision === patch.revision &&
+        Date.now() < modelExpires && cached.before.options === modelList;
+      if (warm && (await lookup(id)).archived) throw changed();
+      const before = warm ? cached.before : await readSettings(id, owner);
+      if (!before.writeConsistency) throw ownerUpgradeRequired();
+      if (!before.writable || patch.revision !== before.revision) throw changed();
+      const { modelId, thinking } = modelSettingsSelection(before, patch);
+      if (before.current.modelId === modelId && before.current.thinking === thinking) {
+        if (!warm) {
+          ids.add(id);
+          notifyInvalidated(id);
+          return before;
+        }
+        const thread = await current(id, true, owner);
+        if (revision(thread) !== patch.revision || !settingsStatus(thread)) throw changed();
+        ids.add(id);
+        notifyInvalidated(id);
+        return modelView(thread, before.options, true);
+      }
+      const params = { threadId: id, model: modelId, effort: thinking };
+      let after;
+      try {
+        const result = await rpc.call("thread/settings/compare-update", { ...params,
+          expected: { model: before.current.modelId, effort: before.current.thinking, provider: before.provider ?? null } }, owner);
+        after = result?.thread;
+      } catch (error) {
+        notifyInvalidated(id);
+        if (error.code === "MODEL_SETTINGS_CHANGED") throw changed();
+        throw unconfirmed();
+      }
+      if (after?.id !== id || after.model !== modelId || (after.reasoningEffort ?? null) !== thinking ||
+          after.modelProvider !== before.provider || !settingsStatus(after)) {
+        notifyInvalidated(id);
+        throw unconfirmed();
+      }
+      const saved = modelView(after, before.options, true);
+      ids.add(id);
+      settings.set(id, { owner: ownerKey(owner), before: saved });
+      notifyInvalidated(id);
+      return saved;
+    });
+    writes.set(id, job);
+    const release = () => { if (writes.get(id) === job) writes.delete(id); };
+    void job.then(release, release);
+    return job;
+  }
+
+  // A read-only check must never call thread/resume: the registered server
+  // can be a different process from the one currently running the desktop thread.
+  async function activeTurn(id, binding, endedTurn) {
+    const owner = binding ?? await native.binding().catch(() => { throw ownerUnavailable(); });
+    const thread = await current(id, false, owner, true).catch(() => { throw ownerUnavailable(); });
+    if (thread.status?.type === "idle") return null;
+    if (thread.status?.type === "notLoaded") {
+      if (await canResumeThread(owner)) {
+        ids.add(id);
+        return null;
+      }
+      throw ownerUnavailable();
+    }
+    if (thread.status?.type !== "active") throw ownerUnavailable();
+    const page = await rpc.call("thread/turns/list", {
+      threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded"
+    }, owner).catch(() => undefined);
+    const turn = page?.data?.[0];
+    if (endedTurn && turn?.id === endedTurn && ["completed", "failed", "interrupted"].includes(turn.status)) return null;
+    if (turn?.status !== "inProgress" || !modelValue(turn.id)) return undefined;
+    return turn.id;
+  }
+
+  async function prepareIdle(id, binding) {
+    const owner = binding ?? await native.binding().catch(() => undefined);
+    if (!owner) return;
+    const thread = await current(id, false, owner, true).catch(() => undefined);
+    if (!thread) return;
+    if (thread.status?.type === "active") throw turnChanged();
+    if (thread.status?.type === "notLoaded") {
+      if (await canResumeThread(owner)) {
+        ids.add(id);
+        return owner;
+      }
+      return undefined;
+    }
+    if (thread.status?.type !== "idle") throw ownerUnavailable();
+    return owner;
+  }
+
+  async function enqueueInput(id, input, operationId, owner, commandRevision) {
+    const target = owner ?? await native.binding();
+    const thread = await ownedThread(id, target).catch(error => { throw Object.assign(error, { deliveryRejected: true }); });
+    if (thread.status?.type === "notLoaded") {
+      const resumed = await resumeLoadedThread(id, target).catch(error => {
+        if (error instanceof HttpError) throw error;
+        return undefined;
+      });
+      if (!resumed) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+    }
+    const result = await native.call("thread/queue/add", {
+      threadId: id, clientUserMessageId: operationId,
+      input
+    }, target, commandRevision);
+    const ticket = result?.queuedSubmission?.id;
+    if (typeof ticket !== "string" || !ticket) throw new Error("Codex queue acknowledgement is missing");
+    // An owned desktop thread may already be active. The native queue keeps the receipt.
+    let started;
+    try { started = await startQueuedSubmission(id, ticket, target); }
+    catch { return { admissionId: ticket, queueDisposition: "accepted", startUnconfirmed: true }; }
+    return { admissionId: ticket, queueDisposition: "accepted",
+      ...(modelValue(started?.turn?.id) ? { turnId: started.turn.id } : {}) };
+  }
+
+  return {
+    has: (id) => ids.has(id), candidate, supportsSettings: candidate, read, write, activeTurn,
+    controls: (id) => ids.has(id),
+    async discoverSlashCommands(id) {
+      const owner = candidate(id) && await native.binding().catch(() => undefined);
+      const status = owner && await native.status(owner).catch(() => undefined);
+      const thread = status?.initialized && await ownedThread(id, owner).catch(() => undefined);
+      const ready = thread && (settingsStatus(thread) || thread.status?.type === "notLoaded" && status.canResumeThread);
+      if (ready) ids.add(id);
+      const ownerRevision = owner ? sha(ownerKey(owner)) : "";
+      const dispatch = ready && (async (input, checkpoint, operationId, commandRevision) => {
+        if ((await lookup(id)).archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+        const anchor = { ownerRevision, nativeId: id };
+        checkpoint(anchor);
+        try {
+          const result = await enqueueInput(id, input, operationId, owner, commandRevision);
+          return { ...anchor, admissionId: result.admissionId, turnId: result.turnId, receiptState: "accepted" };
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          if (error.code === "CATALOG_STALE") throw new HttpError(409, "CATALOG_STALE", "命令包已更新，请刷新后重新确认");
+          if (error.upstreamStatus === 422 || Number.isInteger(error.code)) {
+            throw new HttpError(422, "CODEX_COMMAND_REJECTED", "原 Codex 桌面拒绝了命令");
+          }
+          return { ...anchor, receiptState: "uncertain" };
+        }
+      });
+      let nativeSkills;
+      if (thread?.cwd && status.canListSkills) {
+        const response = await native.call("skills/list", { threadId: id }, owner).catch(() => undefined);
+        const targetCwd = pathKey(thread.cwd);
+        const catalog = response?.data?.find(row => typeof row?.cwd === "string" && pathKey(row.cwd) === targetCwd);
+        if (Array.isArray(catalog?.skills)) nativeSkills = catalog.skills;
+      }
+      const [files, goal] = await Promise.all([
+        codexFileCommands(config.codexHome, ownerRevision, dispatch, nativeSkills),
+        discoverGoalCommand({ native, owner, ownerRevision, status, thread, lookup }),
+      ]);
+      const menu = [...files, ...(thread ? desktopMenuCommands : [])];
+      const compact = ready && status.canCompact === true ? { id: "session.compact", name: "compact", description: "压缩当前会话上下文",
+        executionKind: "rpc_action", definition: ["thread/compact/start", ownerRevision],
+        async execute(text, checkpoint) {
+          if ((await lookup(id)).archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+          let currentThread = await ownedThread(id, owner);
+          if (currentThread.status?.type === "notLoaded" && status.canResumeThread) {
+            currentThread = await resumeLoadedThread(id, owner);
+          }
+          if (currentThread?.status?.type !== "idle") throw new HttpError(409, "SESSION_BUSY", "当前轮结束后可压缩");
+          const anchor = { ownerRevision, nativeId: id };
+          checkpoint(anchor);
+          try {
+            const result = await native.call("thread/compact/start", { threadId: id }, owner, status.commandPackRevision);
+            if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid compact response");
+            return { ...anchor, receiptState: "accepted" };
+          } catch (error) {
+            if (error instanceof HttpError) throw error;
+            if (error.code === "CATALOG_STALE") throw new HttpError(409, "CATALOG_STALE", "命令包已更新，请刷新后重新确认");
+            if ([403, 409].includes(error.upstreamStatus)) {
+              throw new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面连接已变化");
+            }
+            if (error.upstreamStatus === 422 || Number.isInteger(error.code)) {
+              throw new HttpError(422, "CODEX_COMPACT_REJECTED", "原 Codex 桌面拒绝了压缩请求");
+            }
+            return { ...anchor, receiptState: "uncertain", error: "CODEX_COMPACT_UNCERTAIN" };
+          }
+        } } : undefined;
+      const registered = registeredCommands({ status, goal, compact, dispatch, owner, native });
+      return mergeDesktopMenu(registered ?? [...(compact ? [compact] : []), goal], menu);
+    },
+    nativeAvailable: (options) => lifecycleCapabilities(true, options).then(status => status.initialized === true),
+    lifecycleCapabilities, pending: native.pending, permissions,
+    async createThread(params, title, onStarted) {
+      const owner = await native.binding().catch(() => undefined);
+      if (!owner) return;
+      const status = await readLifecycle(owner);
+      if (!status.canCreate) return;
+      if (!status.canCreateConfig) {
+        const { config: ignored, ...legacy } = params;
+        params = legacy;
+      }
+      const started = await native.call("thread/start", desktopCreateParams(config.codexHome, params), owner);
+      const id = started?.thread?.id;
+      if (typeof id === "string" && threadKey.test(id)) {
+        ids.add(id);
+        onStarted?.(started.thread, started);
+        if (title) await native.call("thread/name/set", { threadId: id, name: title }, owner);
+      }
+      return started;
+    },
+    close: () => rpc.close?.(),
+    liveReply: (id, turn) => ids.has(id) ? native.liveReply(id, turn).catch(() => undefined) : undefined,
+    previousReply: id => ids.has(id) ? native.previousReply(id).catch(() => undefined) : undefined,
+    readAccount: (method, params) => native.call(method, params),
+    async archive(id, value) {
+      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
+      await ownedThread(id, owner);
+      await native.call(value ? "thread/archive" : "thread/unarchive", { threadId: id }, owner);
+    },
+    async interrupt(id, expectedTurnId) {
+      if (!candidate(id)) return;
+      const owner = await native.binding().catch(() => undefined);
+      if (!owner) return;
+      return interruptOwnedTurn({ call: (method, params) => native.call(method, params, owner) }, id, expectedTurnId);
+    },
+    async retryQueuedStart(id, admissionId, canStart) {
+      if (!candidate(id)) return;
+      const owner = await native.binding();
+      // The existing owner may know the queued ticket even while the view is not loaded.
+      const result = await native.call("thread/read", { threadId: id, includeTurns: false }, owner);
+      const thread = result?.thread;
+      if (thread?.id !== id || !["idle", "notLoaded"].includes(thread.status?.type) || (await lookup(id)).archived || !canStart()) return;
+      if (thread.status?.type === "notLoaded" && await canResumeThread(owner)) {
+        const resumed = await resumeLoadedThread(id, owner, true);
+        if (!resumed || resumed.status?.type !== "idle" || !canStart()) return;
+      }
+      await startQueuedSubmission(id, admissionId, owner);
+    },
+    async cancelQueued(id, admissionId) {
+      if (!candidate(id)) return false;
+      const owner = await native.binding();
+      await ownedThread(id, owner);
+      const result = await native.call("thread/queue/delete", { threadId: id, queuedSubmissionId: admissionId }, owner);
+      return result?.deleted === true;
+    },
+    async checkQueue(id) {
+      const owner = await native.binding();
+      const thread = await current(id, false, owner, true);
+      if (thread.status?.type === "notLoaded") {
+        if (!await canResumeThread(owner)) throw unavailable();
+        ids.add(id);
+      } else if (!["idle", "active"].includes(thread.status?.type)) {
+        throw unavailable();
+      }
+      return owner;
+    },
+    enqueue: (id, text, operationId, owner, images) => enqueueInput(id, codexInput(text, images), operationId, owner),
+    prepareIdle,
+    async startIdle(id, text, operationId, reference, selection, images) {
+      const owner = selection ?? await native.binding().catch(() => undefined);
+      if (!owner) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      const thread = await current(id, false, owner, true).catch(() => undefined);
+      if (!thread) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      if (thread.status?.type === "active") throw turnChanged();
+      if (thread.status?.type === "notLoaded") {
+        const resumed = await resumeLoadedThread(id, owner).catch(error => {
+          if (error instanceof HttpError) throw error;
+          return undefined;
+        });
+        if (!resumed) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+        if (resumed.status?.type === "active") throw turnChanged();
+        if (resumed.status?.type !== "idle") throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      } else if (thread.status?.type !== "idle") {
+        throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      }
+      const prompt = `【AgentPocket ${reference}】\n${text}`;
+      const result = await native.call("thread/queue/add", {
+        threadId: id, clientUserMessageId: operationId,
+        input: codexInput(prompt, images)
+      }, owner);
+      const ticket = result?.queuedSubmission?.id;
+      if (!modelValue(ticket)) throw new Error("Codex queue acknowledgement is missing");
+      // Starting this submission by ID cannot consume an unrelated waiting message.
+      const started = await startQueuedSubmission(id, ticket, owner).catch(() => null);
+      if (modelValue(started?.turn?.id)) return { applied: true, admissionId: ticket, turnId: started.turn.id };
+      const recent = await native.call("thread/turns/list", {
+        threadId: id, limit: 1, sortDirection: "desc", itemsView: "full",
+      }, owner).catch(() => undefined);
+      const turn = recent?.data?.[0];
+      const inputs = turn?.items?.filter(item => item.type === "userMessage") ?? [];
+      const matches = inputs.some(item => item.clientUserMessageId === operationId || item.content?.some(part =>
+        part.type === "text" && (part.text === prompt || part.text === prompt + "\n" || part.text === prompt + "\r\n")));
+      if (matches && modelValue(turn.id)) return { applied: true, admissionId: ticket, turnId: turn.id };
+      const competing = !matches && turn?.status === "inProgress" && inputs.some(item =>
+        item.content?.some(part => part.type === "text" && typeof part.text === "string" && part.text.trim()));
+      if (competing) return { admissionId: ticket, idleStartUnconfirmed: true };
+      // Admission is final. The receipt ledger links the later user item to this ticket.
+      return { admissionId: ticket, queueDisposition: "accepted", nativeAccepted: true, idleAdmissionConfirmed: true, startUnconfirmed: true };
+    },
+    async steer(id, expectedTurnId, text, operationId, reference, images) {
+      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
+      await ownedThread(id, owner);
+      let result;
+      try {
+        result = await rpc.call("turn/steer", { threadId: id, expectedTurnId, clientUserMessageId: operationId,
+          input: codexInput(`【AgentPocket ${reference}】\n${text}`, images) }, owner);
+      } catch (error) {
+        if (error.message === "Codex rejected turn/steer") {
+          const active = await activeTurn(id).catch(() => undefined);
+          if (active !== undefined && active !== expectedTurnId) throw turnChanged();
+          throw Object.assign(new HttpError(422, "CODEX_STEER_REJECTED", "原 Codex 进程拒绝了即时输入，请查看会话状态"),
+            { deliveryRejected: true });
+        }
+        throw error;
+      }
+      if (result?.turnId !== expectedTurnId) throw new Error("Codex did not confirm the requested turn");
+      return { applied: true, turnId: result.turnId };
+    },
+  };
+}

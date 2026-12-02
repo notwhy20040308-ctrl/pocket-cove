@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home Platform Quota Cards -->
+    <string name="home_card_action_open_platform">打开平台</string>
+    <string name="home_card_action_quick_session">快捷会话</string>
+    <string name="home_card_active_running_count">%1$d 个运行中</string>
+    <string name="home_card_wide_running_count">%1$d 运行中</string>
+    <string name="home_card_quota_snapshot">额度快照</string>
+    <string name="home_card_quota_snapshot_at">额度快照 · %1$s</string>
+    <string name="home_card_last_updated">最近 %1$s</string>
+    <string name="home_card_tap_to_open">点击进入</string>
+    <string name="home_card_sessions_count_one">1 会话</string>
+    <string name="home_card_sessions_count">%1$d 会话</string>
+    <string name="home_card_sessions_hero_one">1 个会话</string>
+    <string name="home_card_sessions_hero">%1$d 个会话</string>
+    <string name="home_card_today_activity">今日互动</string>
+    <string name="home_card_today_activity_plan">今日互动 · %1$s</string>
+    <string name="home_card_today_billing_count">今日 %1$s条</string>
+    <string name="home_card_today_billing_currency">今日 %1$s%2$s</string>
+    <string name="home_card_plan_unlimited">不限</string>
+    <string name="home_card_plan_ai">AI 套餐</string>
+    <string name="home_card_unit_msgs">条</string>
+    <string name="home_card_unit_calls">次</string>
+
+    <!-- Home Account Quota Panel -->
+    <string name="home_card_account_fallback">账号</string>
+    <string name="home_card_quota_label">额度</string>
+    <string name="home_card_cd_collapse_quota">收起额度</string>
+    <string name="home_card_cd_expand_quota">展开额度</string>
+    <string name="home_card_resets_at">%1$s 重置</string>
+    <string name="home_card_remaining_pct">剩 %1$d%%</string>
+    <string name="home_card_today_usage">今日用量</string>
+    <string name="home_card_month_usage">本月用量</string>
+
+    <!-- Running Spotlight Card & Session List -->
+    <string name="home_card_running_zero">0 个任务运行中</string>
+    <string name="home_card_running_count_one">1 个任务运行中</string>
+    <string name="home_card_running_count">%1$d 个任务运行中</string>
+    <string name="home_card_offline_cache">离线缓存</string>
+    <string name="home_card_cd_toggle_running_tasks">展开或收起并发运行中任务</string>
+    <string name="home_card_view_all_running">查看全部 %1$d 个运行中会话 ›</string>
+    <string name="home_card_cd_fast_scroller">%1$s会话快速滑动条</string>
+
+    <!-- Session Display Formatters -->
+    <string name="home_card_yesterday">昨天</string>
+
+    <!-- WorkbenchModels: Observation Status & Send Mode -->
+    <string name="home_card_obs_available">实时</string>
+    <string name="home_card_obs_stale">过期快照</string>
+    <string name="home_card_obs_unavailable">暂不可读</string>
+    <string name="home_card_obs_unsupported">平台不支持</string>
+    <string name="home_card_send_mode_queue">等待</string>
+    <string name="home_card_send_mode_steer">即时</string>
+
+    <!-- WorkbenchModels: Fixture Scenarios -->
+    <string name="home_card_fixture_live_label">实时网关</string>
+    <string name="home_card_fixture_live_desc">连接本机/中继真实数据，候选接口等待能力开放</string>
+    <string name="home_card_fixture_dual_window_label">双额度窗</string>
+    <string name="home_card_fixture_dual_window_desc">5 小时窗 + 周额度 + 共享池去重 + 完整能力</string>
+    <string name="home_card_fixture_unknown_expiry_label">未知到期与零值</string>
+    <string name="home_card_fixture_unknown_expiry_desc">省略未知到期时间，保留数值 0 余额与剩余额度</string>
+    <string name="home_card_fixture_offline_stale_label">离线过期快照</string>
+    <string name="home_card_fixture_offline_stale_desc">保留 stale 状态、观测时间与不可用额度池</string>
+    <string name="home_card_fixture_partial_caps_label">部分平台能力</string>
+    <string name="home_card_fixture_partial_caps_desc">区分可即时（插队）/等待/急停/只读四类会话</string>
+
+    <!-- WorkbenchModels: Send Control Reasons -->
+    <string name="home_card_send_reason_offline">离线，保留草稿</string>
+    <string name="home_card_send_reason_readonly">当前会话为只读</string>
+    <string name="home_card_send_reason_queue_unsupported">此会话暂不支持等待发送</string>
+    <string name="home_card_send_reason_unavailable">当前暂不可发送</string>
+    <string name="home_card_send_reason_waiting_wakeup">后台任务待唤醒，发送后立即排入处理</string>
+    <string name="home_card_send_reason_queue_after_turn">等当前回复完成后发送</string>
+    <string name="home_card_send_reason_steer_unsupported">此会话暂不支持即时（插队）</string>
+    <string name="home_card_send_reason_steer_new_turn">立即开始回复</string>
+    <string name="home_card_send_reason_steer_active">让接下来的回复即时接住新输入</string>
+    <string name="home_card_send_reason_owner_offline">桌面即时连接暂不可用，可用「等待」发送</string>
+    <string name="home_card_send_reason_after_current_reply">当前回复完成后发送</string>
+    <string name="home_card_send_reason_turn_syncing">正在同步当前轮</string>
+    <string name="home_card_send_reason_steer_when_replying">有回复时可即时发送</string>
+
+    <!-- WorkbenchModels: Quota Windows, Countdowns & Top-Bar Summaries -->
+    <string name="home_card_window_current">当前周期</string>
+    <string name="home_card_window_5h">5 小时窗</string>
+    <string name="home_card_window_weekly">周额度</string>
+    <string name="home_card_window_24h">24 小时窗</string>
+    <string name="home_card_window_days">%1$d 天窗</string>
+    <string name="home_card_window_hours">%1$d 小时窗</string>
+    <string name="home_card_window_minutes">%1$d 分钟窗</string>
+    <string name="home_card_reset_soon">即将重置</string>
+    <string name="home_card_countdown_days_hours">%1$d天%2$dh</string>
+    <string name="home_card_countdown_days">%1$d天</string>
+    <string name="home_card_topbar_quota_unavailable">额度不可读</string>
+    <string name="home_card_topbar_quota_unsupported">额度不支持</string>
+    <string name="home_card_topbar_quota_stale">额度快照过期</string>
+    <string name="home_card_topbar_quota_remaining">%1$s 剩 %2$d%%</string>
+    <string name="home_card_topbar_quota_remaining_stale">%1$s 剩 %2$d%%(旧)</string>
+    <string name="home_card_topbar_ctx_pct">上下文 %1$d%%</string>
+    <string name="home_card_topbar_ctx_pct_stale">上下文 %1$d%%(旧)</string>
+    <string name="home_card_topbar_ctx_tokens">上下文 %1$s</string>
+    <string name="home_card_topbar_ctx_tokens_stale">上下文 %1$s(旧)</string>
+</resources>

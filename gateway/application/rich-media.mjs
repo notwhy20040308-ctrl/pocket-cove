@@ -1,0 +1,363 @@
+import { referencedNodes } from "./session-references.mjs";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { posix, win32 } from "node:path";
+import { incompleteMediaSource, nativeGeneratedImageSlots, nativeMediaScope, nativeUserImageSlots, requiresNativeMediaScope, richMessageSource, toolMediaSlots } from "../contracts/rich-media-source.mjs";
+import { HttpError } from "../shared/common.mjs";
+import { imageStorage } from "../storage/rich-media.mjs";
+import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
+
+const lifetime = 15 * 60_000;
+const missing = () => new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
+const gone = () => new HttpError(410, "MEDIA_GONE", "请刷新这条消息");
+const hash = text => createHash("sha256").update(text).digest("hex");
+const sourceVersion = m => hash(JSON.stringify([m[nativeMediaScope], m.text]));
+const formal = (m, key) => m?.role === "assistant" && m.status === "final" && !m.kind && !m[incompleteMediaSource] &&
+  (!requiresNativeMediaScope(key) || Boolean(m[nativeMediaScope])) &&
+  !m.delivery && !m.attachments?.length && (!m.meta?.phase || m.meta.phase === "final_answer") &&
+  !m.truncated && typeof m.id === "string" && typeof m.text === "string";
+
+export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResultAllowed = () => true, peer, clock = Date.now, storage = imageStorage(), hidden }) {
+  const grants = new Map();
+  const userAttachments = new Map();
+  const messages = new Map();
+  const revision = value => createHmac("sha256", appKey).update(JSON.stringify([gatewayId, "image-webp-v1", ...value])).digest("hex");
+  function dropGrant(grant) {
+    grants.delete(grant.id);
+    if (grant.attachmentId) userAttachments.delete(grant.attachmentId);
+  }
+  function revoke(state) {
+    for (const grant of state.files.values()) dropGrant(grant);
+    messages.delete(state.key);
+  }
+  function sweep() {
+    const now = clock();
+    for (const state of messages.values()) if (state.until <= now) revoke(state);
+  }
+  const timer = setInterval(sweep, 60_000);
+  timer.unref();
+
+  const readable = (key, session) => session?.id === key && !session.archived && !hidden?.has(key) && session.capabilities?.includes("read");
+
+  function isAllowedFile(roots, file) {
+    return roots.some(root => {
+      if (file.startsWith("/") && root.startsWith("/")) {
+        const part = posix.relative(root, file);
+        return part && part !== ".." && !part.startsWith("../") && !posix.isAbsolute(part);
+      }
+      const part = win32.relative(root, file);
+      return part && part !== ".." && !part.startsWith("..\\") && !win32.isAbsolute(part);
+    });
+  }
+
+  async function projectNativeImages(key, message, slots, workspace, signal) {
+    const generated = message.role === "assistant";
+    const roots = rootsFor(key, workspace);
+    const eligible = slots.filter(slot => slot.bytes
+      ? toolResultAllowed(key)
+      : !generated && Boolean(slot.file && roots.length > 0 && isAllowedFile(roots, slot.file)));
+    const stateKey = JSON.stringify([generated ? "generated-images" : "user-images", key, message.id]);
+    const source = hash(JSON.stringify([roots, eligible.map(slot => [slot.slot, slot.mime, slot.identity, slot.file])]));
+    let state = messages.get(stateKey);
+    if (state && (state.source !== source || state.until <= clock())) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!eligible.length) return [];
+    if (!state) {
+      state = { key: stateKey, until: clock() + lifetime, files: new Map(), source };
+      messages.set(stateKey, state);
+    }
+    let deadline;
+    const images = [];
+    for (const item of eligible) {
+      let request;
+      let identity;
+      if (item.bytes) {
+        request = { session: key, roots, mime: item.mime };
+        identity = item.identity;
+      } else {
+        deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+        if (deadline.aborted) break;
+        request = { session: key, roots, file: item.file };
+        try { identity = await storage.probe(request, deadline); }
+        catch {
+          const stale = state.files.get(item.slot);
+          if (stale) { dropGrant(stale); state.files.delete(item.slot); }
+          continue;
+        }
+        if (messages.get(stateKey) !== state || state.until <= clock()) break;
+      }
+      let grant = state.files.get(item.slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        const day = new Date(clock()).toISOString().slice(0, 10).replaceAll("-", "");
+        const attachmentId = generated ? undefined : `att-${day}-${randomUUID()}`;
+        grant = { id: randomBytes(16).toString("base64url"), key, messageId: message.id, nativeImageSlot: item.slot,
+          role:message.role, request, identity, until: state.until, tags: new Map(), attachmentId };
+        state.files.set(item.slot, grant);
+        grants.set(grant.id, grant);
+        if (attachmentId) userAttachments.set(attachmentId, grant.id);
+      }
+      if (generated) {
+        images.push({kind:"image", label:message.text, start:0, end:message.text.length, mediaId:grant.id,
+          revision:revision([key,message.id,item.slot,identity]), expiresAt:new Date(grant.until).toISOString()});
+        continue;
+      }
+      const url = `/api/attachments/${grant.attachmentId}`;
+      images.push({ id: grant.attachmentId, name: `图片 ${images.length + 1}`, kind: "image", mediaType: "image/webp",
+        ...(item.bytes ? { byteLength: item.bytes.length } : {}), url, thumbUrl: `${url}?thumb=1` });
+    }
+    if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+    return images;
+  }
+
+  function userAttachment(attachmentId, variant) {
+    const grant = grants.get(userAttachments.get(attachmentId));
+    return grant && { key: grant.key, id: grant.id, variant };
+  }
+
+  async function project(key, session, message, { workspace, provisional = false, delivery = false, signal } = {}) {
+    if (typeof message?.text !== "string") return message;
+    const mediaSupported = richMessageSource(key);
+    const trusted = !delivery && !provisional && readable(key, session);
+    let references;
+    if (referencesFor && trusted && message.role === "assistant" && !message.kind && !message.truncated) {
+      try { references = await referencesFor(key, message); } catch { /* Preserve readable prose on a missing native index. */ }
+    }
+    if (!mediaSupported && !references) return message;
+    const pending = references?.pendingFrom;
+    const text = message.status === "streaming" && Number.isSafeInteger(pending) && pending >= 0
+      ? message.text.slice(0, pending) : message.text;
+    const { richRefs: ignored, [nativeUserImageSlots]: userImages, [nativeGeneratedImageSlots]: generatedImages, ...base } = message;
+    if (mediaSupported && base.kind === "question_answer" && base.meta?.questionAnswer) {
+      const answer = base.meta.questionAnswer;
+      base.meta = { ...base.meta, questionAnswer: { ...answer, items: answer.items.map(item => ({
+        ...item, prompt: safeDisplay(item.prompt), writeInText: safeDisplay(item.writeInText),
+        selectedLabels: item.selectedLabels.map(safeDisplay),
+      })) } };
+    }
+    if (userImages?.length && message.role === "user" && !base.attachments?.length && trusted) {
+      const attachments = await projectNativeImages(key, message, userImages, workspace, signal);
+      return { ...base, text: safeDisplay(text), ...(attachments.length ? { attachments } : {}) };
+    }
+    const verified = trusted && formal(message, key);
+    if (verified && generatedImages?.length) {
+      const richRefs = await projectNativeImages(key, message, generatedImages, workspace, signal);
+      return {...base, ...(richRefs.length ? {richRefs} : {})};
+    }
+    const msgKey = JSON.stringify([key, message.id]);
+    let state = messages.get(msgKey);
+    const source = verified ? sourceVersion(message) : undefined;
+    const observed = !delivery && !provisional && Array.isArray(session?.capabilities);
+    if (state && (state.until <= clock() || observed && state.source !== source)) {
+      revoke(state);
+      state = undefined;
+    }
+    if (message.status === "streaming" && references?.refs?.length) {
+      const prose = value => [mediaSupported ? streamingText(value) : value];
+      return { ...base, text: Array.from(referencedNodes(text, references.refs, prose, hidden),
+        node => typeof node === "string" ? node : node.label).join("") };
+    }
+    if (!verified && !mediaSupported) return { ...base, text };
+    if (!verified) return { ...base, text: message.status === "streaming" ? streamingText(text) : safeDisplay(text) };
+    let output = "";
+    let deadline;
+    const probed = new Map();
+    const richRefs = [];
+    const prose = mediaSupported ? richNodes : value => [value];
+    for (const n of referencedNodes(text, references?.refs, prose, hidden)) {
+      if (typeof n === "string") { output += n; continue; }
+      const start = output.length;
+      output += n.label;
+      const ref = { start, end: output.length, label: n.label, kind: n.kind };
+      if (n.kind === "session") richRefs.push({ ...ref, sessionId: n.sessionId });
+      if (n.kind === "link") richRefs.push({ ...ref, href: n.href });
+      if (n.kind !== "image") continue;
+      const allowed = rootsFor(key, workspace);
+      if (!allowed.some(root => {
+        const part = win32.relative(root, n.file);
+        return part && part !== ".." && !part.startsWith("..\\") && !win32.isAbsolute(part);
+      })) continue;
+      if (!state) {
+        state = messages.get(msgKey);
+        if (state && state.source !== source) continue;
+        if (!state) {
+          state = { key: msgKey, until: clock() + lifetime, files: new Map(), source };
+          messages.set(msgKey, state);
+        }
+      }
+      const request = { session: key, roots: allowed, file: n.file };
+      deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+      if (deadline.aborted) continue;
+      let identity = probed.get(n.file);
+      if (!identity) {
+        try { identity = await storage.probe(request, deadline); }
+        catch { continue; }
+        probed.set(n.file, identity);
+      }
+      if (messages.get(msgKey) !== state || state.until <= clock()) continue;
+      const slot = n.file.replaceAll("/", "\\").toLowerCase();
+      let grant = state.files.get(slot);
+      if (grant?.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        grant = { id: randomBytes(16).toString("base64url"), key, messageId: message.id, source,
+          request, identity, tags: new Map(), until: state.until, revision: revision([key, message.id, source, slot, identity]) };
+        state.files.set(slot, grant);
+        grants.set(grant.id, grant);
+      }
+      richRefs.push({ ...ref, mediaId: grant.id, revision: grant.revision, expiresAt: new Date(grant.until).toISOString() });
+    }
+    return { ...base, text: output, ...(richRefs.length || state ? { richRefs } : {}) };
+  }
+
+  const slotVersion = slot => hash(JSON.stringify([slot.slot, slot.role, slot.source, slot.file, slot.digest]));
+  async function projectActivity(key, view, signal) {
+    const detail = view?.detail;
+    if (!detail) return;
+    const { [toolMediaSlots]:slots = [], ...publicDetail } = detail;
+    const stateKey = JSON.stringify(["activity", key, detail.id]);
+    const allowed = rootsFor(key, view.mediaWorkspace);
+    const eligible = readable(key, view.session) ? slots.filter(slot => slot.bytes ? toolResultAllowed(key) : allowed.length > 0) : [];
+    const source = hash(JSON.stringify([allowed, eligible.map(slotVersion)]));
+    let state = messages.get(stateKey);
+    if (state && (state.source !== source || state.until <= clock())) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!eligible.length) return publicDetail;
+    if (!state) {
+      state = { key:stateKey, until:clock() + lifetime, files:new Map(), source };
+      messages.set(stateKey, state);
+    }
+    const media = [];
+    for (const slot of eligible) {
+      signal?.throwIfAborted();
+      const request = { session:key, roots:allowed, ...(slot.file ? { file:slot.file } : { mime:slot.mime }) };
+      let identity;
+      try {
+        identity = await storage.probe(slot.bytes ? { ...request, bytes:slot.bytes } : request, signal);
+      } catch {
+        signal?.throwIfAborted();
+        continue;
+      }
+      if (messages.get(stateKey) !== state || state.until <= clock()) break;
+      let grant = state.files.get(slot.slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        const version = slotVersion(slot);
+        grant = { id:randomBytes(16).toString("base64url"), key, activityId:detail.id, slot:slot.slot,
+          source:version, request, identity, until:state.until, tags:new Map(),
+          revision:revision(["activity", key, detail.id, version, identity]) };
+        state.files.set(slot.slot, grant);
+        grants.set(grant.id, grant);
+      }
+      media.push({ slot:slot.slot, role:slot.role, label:slot.label, availability:"available",
+        mediaId:grant.id, revision:grant.revision, expiresAt:new Date(grant.until).toISOString() });
+    }
+    return media.length ? { ...publicDetail, media } : publicDetail;
+  }
+
+  function matches(grant, message, provisional) {
+    if (provisional) throw new Error("Source repair pending");
+    return message?.id === grant.messageId && formal(message, grant.key) && sourceVersion(message) === grant.source;
+  }
+  function inScope(grant, view) {
+    if (!view?.session || !Array.isArray(view.session.capabilities)) throw new Error("Incomplete session read");
+    return readable(grant.key, view.session) &&
+      JSON.stringify(rootsFor(grant.key, view.mediaWorkspace)) === JSON.stringify(grant.request.roots);
+  }
+  async function confirm(grant, reader, signal, preflight) {
+    signal?.throwIfAborted();
+    if (grant.activityId) {
+      const view = await reader.activitySource(grant.activityId, signal);
+      if (!inScope(grant, view) || view.detail?.id !== grant.activityId || (grant.request.mime && !toolResultAllowed(grant.key))) return false;
+      const slot = view.detail[toolMediaSlots]?.find(item => item.slot === grant.slot && slotVersion(item) === grant.source);
+      return slot?.bytes ?? Boolean(slot);
+    }
+    if (reader.mediaSource) {
+      const view = await reader.mediaSource(grant.messageId, signal);
+      if (grant.nativeImageSlot !== undefined) {
+        if (!inScope(grant, view) || view.provisional ||
+            view.message?.role !== grant.role || view.message.id !== grant.messageId) return false;
+        if (grant.role === "assistant" && !formal(view.message, grant.key)) return false;
+        const slots = view.message[grant.role === "assistant" ? nativeGeneratedImageSlots : nativeUserImageSlots];
+        if (grant.request.file) {
+          return Boolean(slots?.find(slot =>
+            slot.slot === grant.nativeImageSlot && slot.file === grant.request.file));
+        }
+        if (!toolResultAllowed(grant.key)) return false;
+        return slots?.find(slot => slot.slot === grant.nativeImageSlot &&
+          slot.mime === grant.request.mime && slot.identity === grant.identity)?.bytes ?? false;
+      }
+      return inScope(grant, view) && matches(grant, view.message, view.provisional);
+    }
+    // Page-only readers have no revision proof. Check the current session before
+    // file I/O and search newest-first before releasing bytes or a validator.
+    let before = null;
+    const seen = new Set();
+    do {
+      if (seen.has(before)) throw new Error("Incomplete history traversal");
+      seen.add(before);
+      signal?.throwIfAborted();
+      const page = await reader.page(before, 50, { includeProject: false, signal });
+      if (!inScope(grant, page)) return false;
+      const msg = page.messages.findLast(m => m.id === grant.messageId);
+      if (msg) return matches(grant, msg, page.provisionalMessageIds?.includes(msg.id));
+      before = page.nextBefore;
+      if (preflight && before) return true;
+    } while (before);
+    return false;
+  }
+
+  async function read({ key, id, variant }, signal, validator) {
+    const grant = grants.get(id);
+    if (!grant || grant.key !== key) throw missing();
+    let reader;
+    async function requireSource(preflight = false) {
+      if (grants.get(id) !== grant) throw missing();
+      let valid;
+      try {
+        reader ??= peer(key);
+        valid = await confirm(grant, reader, signal, preflight);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error.status === 401 || error.status === 403 || error.code === "SESSION_NOT_FOUND") {
+          dropGrant(grant);
+          throw missing();
+        }
+        if (error.status === 404) throw missing();
+        throw new HttpError(503, "MEDIA_SOURCE_UNAVAILABLE", "暂时读不到原消息，请重试");
+      }
+      signal?.throwIfAborted();
+      if (valid && grants.get(id) === grant) return valid;
+      dropGrant(grant);
+      throw missing();
+    }
+    const evidence = await requireSource(true);
+    const request = Buffer.isBuffer(evidence) ? { ...grant.request, bytes:evidence } : grant.request;
+    if (grant.until <= clock()) throw gone();
+    let bytes;
+    let etag = grant.tags.get(variant);
+    try {
+      if (etag && etag === validator) {
+        if (!Buffer.isBuffer(evidence)) await storage.probe({ ...request, identity: grant.identity }, signal);
+      } else {
+        bytes = await storage.render({ ...request, identity: grant.identity, variant }, signal);
+        etag = '"' + createHash("sha256").update("webp-v1/" + variant + "\0").update(bytes).digest("hex") + '"';
+        grant.tags.set(variant, etag);
+      }
+    } catch (error) {
+      if (error.status === 429 || signal?.aborted) throw error;
+      dropGrant(grant);
+      throw gone();
+    }
+    await requireSource();
+    if (grants.get(id) !== grant || hidden?.has(key)) throw missing();
+    if (grant.until <= clock()) throw gone();
+    return { bytes, etag,
+      seconds: Math.floor((grant.until - clock()) / 1000) };
+  }
+  return { project, projectActivity, userAttachment, read, close() {
+    clearInterval(timer); messages.clear(); grants.clear(); userAttachments.clear();
+  } };
+}

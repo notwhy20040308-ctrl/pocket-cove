@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fullscreen_settings_toggle_title">全屏沉浸模式</string>
+    <string name="fullscreen_settings_toggle_subtitle">隐藏系统状态栏，从顶部边缘下拉可临时查看</string>
+    <string name="chat_menu_hide_status_bar">隐藏系统状态栏</string>
+    <string name="chat_menu_show_status_bar">显示系统状态栏</string>
+</resources>

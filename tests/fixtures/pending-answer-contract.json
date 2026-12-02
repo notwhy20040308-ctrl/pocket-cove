@@ -1,0 +1,26 @@
+{
+  "approval": {
+    "kind": "approval",
+    "approval": {
+      "subject": "运行项目格式检查", "reason": "此工具请求执行本地命令。",
+      "decisions": [
+        {"id":"allow_once","label":"允许这一次"},
+        {"id":"deny","label":"拒绝"},
+        {"id":"allow_session","label":"在本会话允许"},
+        {"id":"allow_always","label":"始终允许","scopeLabel":"仅适用于当前项目的格式检查命令"}
+      ]
+    }
+  },
+  "choice": {
+    "kind": "question",
+    "question": {"items":[{
+      "id":"format","mode":"single","prompt":"使用哪种格式？","skippable":false,"sensitive":false,
+      "textPolicy":"supplement","options":[{"id":"a","label":"列表"},{"id":"b","label":"表格"}]
+    }]}
+  },
+  "answers":[
+    {"kind":"question","items":[{"id":"format","optionIds":["a"]}]},
+    {"kind":"question","items":[{"id":"format","optionIds":["b"],"text":"附上单位"}]},
+    {"kind":"question","items":[{"id":"format","text":"按时间轴整理"}]}
+  ]
+}

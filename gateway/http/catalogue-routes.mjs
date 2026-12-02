@@ -1,0 +1,103 @@
+import { HttpError, now } from "../shared/common.mjs";
+import { telemetryReply } from "../application/session-telemetry.mjs";
+import { body, number, offsetParam, searchQuery } from "./request.mjs";
+import { json, observedAt } from "./json-response.mjs";
+import { directoryPath, matchSessionPath, requestLimit, sessionsPath, timelinePath, workspacesPath } from "../contracts/mobile-routes.mjs";
+
+export function catalogueRoutes({ gatewayId, coordination, accountReaders, telemetry, heatmap, sessionCommands }) {
+  return async (req, res, url, runtime, executionOnly) => {
+    const path = url.pathname;
+    if (req.method === "GET" && path === workspacesPath) {
+      json(res, 200, { ok: true, workspaces: await coordination.workspaces({ includeProject: !executionOnly }) });
+      return true;
+    }
+    if (req.method === "POST" && path === sessionsPath) {
+      await sessionCommands.create(req, res, runtime, executionOnly);
+      return true;
+    }
+    const pin = matchSessionPath(path);
+    if (!runtime && req.method === "GET" && pin?.action === "pin") {
+      json(res, 200, { ok: true, ...await coordination.readPin(pin.key) }, { validator: true });
+      return true;
+    }
+    if (!runtime && req.method === "PATCH" && pin?.action === "pin") {
+      const result = await coordination.setPin(pin.key, await body(req, requestLimit(req.method, path)));
+      json(res, 200, { ok: true, ...result });
+      return true;
+    }
+    if (req.method === "GET" && (path === sessionsPath || (!runtime && path === directoryPath))) {
+      const agent = (runtime ? url.searchParams.get("platform") : null) ?? url.searchParams.get("agent") ?? "all";
+      const limit = number(url.searchParams, "limit", 60, 300);
+      const offset = offsetParam(url.searchParams, "offset", 0, 10000);
+      const q = searchQuery(url.searchParams, { required: false, maxLength: 200 });
+      const query = { includeSubagents: url.searchParams.get("includeSubagents") === "true",
+        includeExec: url.searchParams.get("includeExec") === "true",
+        parentSessionId: url.searchParams.get("parentSessionId") ?? undefined };
+      const filter = url.searchParams.get("projectId");
+      const page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q })
+        : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q });
+      json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...page }, { validator: true });
+      return true;
+    }
+    if (req.method === "GET" && path === timelinePath && url.searchParams.get("view") === "usage-heatmap") {
+      json(res, 200, { ok: true, ...await heatmap.read(number(url.searchParams, "days", 28, 90)) }, { validator: true });
+      return true;
+    }
+    const accountView = path === timelinePath && url.searchParams.get("view") === "account";
+    const directAccountMatch = /^\/api\/agents\/accounts\/([^/]+)$/.exec(path);
+    if (req.method === "GET" && (accountView || directAccountMatch)) {
+      let ref = accountView ? (url.searchParams.get("accountRef") ?? "") : "";
+      if (!accountView && directAccountMatch) {
+        try { ref = decodeURIComponent(directAccountMatch[1]); }
+        catch { throw new HttpError(400, "INVALID_ACCOUNT", "账号编号格式有误"); }
+      }
+      if (accountView && ref === "all") {
+        const entries = await Promise.all(
+          Object.entries(accountReaders).map(async ([key, reader]) => {
+            try { return [key, await reader()]; }
+            catch { return [key, { accountRef: key, platform: key.split(":")[0], status: "unavailable", source: "gateway", observedAt: now() }]; }
+          })
+        );
+        json(res, 200, { ok: true, accounts: Object.fromEntries(entries) });
+        return true;
+      }
+      const reader = Object.hasOwn(accountReaders, ref) ? accountReaders[ref] : undefined;
+      if (!reader) throw new HttpError(404, "ACCOUNT_NOT_FOUND", "此账号的额度尚未接入");
+      json(res, 200, { ok: true, ...await reader() });
+      return true;
+    }
+    const view = path === timelinePath ? url.searchParams.get("view") : undefined;
+    const session = matchSessionPath(path);
+    const detailMatch = session?.action === "context" || session?.action === "telemetry";
+    if (req.method === "GET" && (view === "context" || view === "session-telemetry" || detailMatch)) {
+      let sid;
+      try { sid = detailMatch ? decodeURIComponent(session.key) : url.searchParams.get("sessionId"); }
+      catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
+      const detail = view === "session-telemetry" || session?.action === "telemetry";
+      const query = url.searchParams;
+      const include = (query.get("include") ?? "overview,buckets,steps").split(",");
+      const roundsOnly = include.every(part => part === "rounds" || part === "roundAgents");
+      const compact = Boolean(req.headers["x-pocket-edge"]) || query.get("compact") === "1";
+      const rawTz = query.get("tzOffsetMinutes");
+      let tzOffsetMinutes;
+      if (rawTz !== null) {
+        if (!/^-?\d{1,4}$/.test(rawTz)) throw new HttpError(400, "INVALID_TZ_OFFSET", "时区偏移参数有误");
+        const parsedTz = Number(rawTz);
+        if (!Number.isSafeInteger(parsedTz) || parsedTz < -840 || parsedTz > 840) {
+          throw new HttpError(400, "INVALID_TZ_OFFSET", "时区偏移超出范围");
+        }
+        tzOffsetMinutes = parsedTz;
+      }
+      const value = detail ? await telemetry.readL2(sid, {
+        include,
+        agentScope: query.get("agentScope") ?? (roundsOnly ? "main" : "all"),
+        limit: number(query, "limit", 20, compact ? 20 : 50),
+        beforeStep: query.get("beforeStep"), beforeRound: query.get("beforeRound"),
+        beforeAgent: query.get("beforeAgent"), compact, tzOffsetMinutes,
+      }) : await telemetry.readL1(sid);
+      telemetryReply(req, res, query, value);
+      return true;
+    }
+    return false;
+  };
+}

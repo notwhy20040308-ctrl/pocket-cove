@@ -1,0 +1,612 @@
+import { directorySnapshot, directoryWrite, invalidateDirectory } from "./directory-snapshots.mjs";
+import { safeCopies, safeDisplay } from "./rich-text.mjs";
+import { richMessageSource } from "../contracts/rich-media-source.mjs";
+import { normalizeDeliveryReceipt } from "../contracts/delivery-receipt.mjs";
+import { createSession } from "./session-creation.mjs";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
+import { attachmentSummaries, filePrompt } from "../storage/attachments.mjs";
+
+function deliveryInput(text, items, fallback, images) {
+  if (!images?.length) return { transport: fallback, nativeParts: [] };
+  const inlined = new Set(images.map(({ id }) => id));
+  const transport = filePrompt(text.trim() ? text : "请看这份附件。", items.filter(({ id }) => !inlined.has(id)));
+  return { transport, nativeParts: images.map(({ part }) => part), dispatchedText: transport };
+}
+import { HttpError } from "../shared/common.mjs";
+import { buildProgress, progressPulse, running } from "./run-progress.mjs";
+import { projectSendModes } from "./send-modes.mjs";
+import { workspaceKey } from "../shared/workspace-path.mjs";
+import { matchesSessionFamily, sessionFamily } from "../contracts/session-family.mjs";
+import { splitSessionKey } from "../contracts/session-key.mjs";
+import { matchesSessionQuery, sessionSearchWorkspace } from "./session-search.mjs";
+
+async function runningQueueSupport(platform, id, session) {
+  if (session?.acceptsRunningQueue !== undefined) return session.acceptsRunningQueue;
+  const adapter = platform.session;
+  const declared = typeof adapter.acceptsRunningQueue === "function"
+    ? await adapter.acceptsRunningQueue(id) : adapter.acceptsRunningQueue;
+  // Some routes determine admission only when preparing a specific send.
+  return declared ?? platform.capabilities.acceptsRunningQueue ?? (adapter.prepareSend ? undefined : false);
+}
+
+async function idleForQueuedDelivery(platform, id, prepared, facts) {
+  const localBatch = platform.capabilities.batchQueuedTextAtTurnEnd;
+  const nativeQueue = prepared?.acceptsRunningQueue === true;
+  const count = localBatch || nativeQueue ? facts.batchPrefixLength() : 0;
+  const waitForTurn = localBatch && count > 0;
+  if (nativeQueue && !waitForTurn && count < 2) return false;
+
+  let session;
+  try {
+    session = await platform.session.describe(id, { fresh: true });
+  } catch (error) {
+    if (waitForTurn && !(error.status >= 400 && error.status < 500)) {
+      throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话连接恢复");
+    }
+    if (nativeQueue && !waitForTurn) return false;
+    throw error;
+  }
+  const busy = session.currentTurnId || ["running", "waiting", "streaming", "in_progress"].includes(session.status);
+  if (busy && (waitForTurn || !(prepared?.acceptsRunningQueue ?? await runningQueueSupport(platform, id, session)))) {
+    throw new HttpError(409, "WAITING_FOR_ACTIVE_TURN", "已排队，等待当前轮结束");
+  }
+  if (waitForTurn && session.status !== "idle") {
+    throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话确认轮次状态");
+  }
+  return session.status === "idle" && !session.currentTurnId;
+}
+
+function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs) {
+  return async (session) => {
+    const { workspace, platformTitle, cleanedFirstPrompt, modelSettings, slashCatalogProfile, sessionContext, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn, ...publicSession } = session;
+    const rawWorkspace = workspace ?? publicSession.cwd;
+    const { workTitle, fields } = metadata?.(session) ?? {};
+    const customAlias = aliases.get(session.id);
+    const platform = registry.get(session.agent);
+    const policy = platform.capabilities;
+    const nativeTitle = policy.preferSessionTitle ? session.title : platformTitle;
+    const displayTitle = customAlias || nativeTitle || workTitle || cleanedFirstPrompt || session.title;
+    const writable = session.writable && !holdSessionWrites;
+    const acceptsRunningQueue = writable && !policy.batchQueuedTextAtTurnEnd && await runningQueueSupport(platform, splitSessionKey(session.id)?.id, session)
+      .catch(() => undefined);
+    const capabilities = ["read", "observe", ...(writable ? ["send"] : []),
+      ...(writable && steerSupported ? ["steer"] : []),
+      ...(writable && canInterruptTurn ? ["interruptTurn"] : []),
+      ...(writable && deliveries?.hasCancelableQueue?.(session.id, Boolean(platform.session.cancelNativeQueued)) ? ["cancelQueued"] : []),
+      ...(writable && policy.emergencyStop ? ["emergencyStop"] : []),
+      ...(policy.canArchive && session.canArchive !== false ? ["archive"] : []),
+      ...(modelSettings ? ["modelSettings"] : []),
+      ...(session.accountRef ? ["accountQuota"] : []),
+      ...(platform.telemetry?.supported ? ["sessionContext", "sessionTelemetry"] : sessionContext ? ["sessionContext"] : [])];
+    return {
+      ...(!session.sessionKind ? sessionFamily(session.id) : {}), ...publicSession, writable, title: displayTitle, displayTitle,
+      ...(nativeTitle ? { platformTitle: nativeTitle } : {}), ...(customAlias ? { customAlias } : {}),
+      timestampMs: Date.parse(session.updatedAt), capabilities, acceptsRunningQueue,
+      ...(catalogs && { slashCatalogRevision: catalogs.hint(session).slashCatalogRevision }),
+      sendModes: projectSendModes(writable, capabilities, session.status, session.currentTurnId, {
+        immediate: steerConfigured, steerOwnerOffline, immediateIdle, idleQueueStart,
+        acceptsRunningQueue,
+      }),
+      ...fields,
+      ...(typeof rawWorkspace === "string" && rawWorkspace ? { [sessionSearchWorkspace]: rawWorkspace } : {}),
+    };
+  };
+}
+
+export function createCoordination({ registry, catalogs, projectContext, pins, deliveries, files, hidden, customAliases = {}, defaultWorkspaces = [], holdSessionWrites = false }) {
+  const aliases = new Map(Object.entries(customAliases));
+  async function projectSessions(sessions, metadata) {
+    metadata ??= projectContext?.metadata(await projectContext.snapshot());
+    const rows = await Promise.all(sessions.map(sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs)));
+    for (const row of rows) if (richMessageSource(row.id)) {
+      for (const field of ["preview", "title", "platformTitle", "displayTitle", "headline"]) {
+        if (row[field]) row[field] = safeDisplay(row[field]);
+      }
+      if (row.goal && typeof row.goal === "object") row.goal = safeCopies(row.goal);
+      if (Array.isArray(row.pastGoals) && row.pastGoals.length) row.pastGoals = safeCopies(row.pastGoals);
+    }
+    return rows;
+  }
+  const projectExecution = sessionProjection(registry, undefined, aliases, holdSessionWrites, deliveries, catalogs);
+  async function describeSession(raw, nativeId, includeProject = false, active = true) {
+    const session = includeProject ? (await projectSessions([raw]))[0] : await projectExecution(raw);
+    if (!includeProject && richMessageSource(session.id)) {
+      if (session.goal && typeof session.goal === "object") session.goal = safeCopies(session.goal);
+      if (Array.isArray(session.pastGoals) && session.pastGoals.length) session.pastGoals = safeCopies(session.pastGoals);
+    }
+    return { ...session, ...catalogs?.hint(raw, active), sessionKey: session.id, platform: session.agent, nativeId,
+      cwd: raw.workspace ?? raw.cwd ?? null, currentTurnId: session.currentTurnId ?? null,
+      archived: session.archived === true, model: raw.model ?? raw.modelId ?? null };
+  }
+  function resolvePeer(key) {
+    const peer = registry.parse(key);
+    if (!peer) {
+      throw new HttpError(404, "SESSION_NOT_FOUND", "会话不可用");
+    }
+    return { adapter: peer.platform.session, ...peer };
+  }
+
+  async function readSessions(agent, limit, query = {}) {
+    if (agent !== "all" && !registry.get(agent)?.session) {
+      throw new HttpError(400, "UNKNOWN_AGENT", "请选择支持的会话来源");
+    }
+    // The catalogue sends explicit false flags while the project timeline omits them.
+    const filters = Object.entries(query).filter(([key, value]) =>
+      value !== undefined && !(value === false && ["includeExec", "includeSubagents"].includes(key)))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const snapshot = (source, scan) => directorySnapshot(registry, JSON.stringify([agent, source, limit, filters]), scan,
+      { liveInspection: agent !== "all" || query.parentSessionId !== undefined });
+    if (query.parentSessionId !== undefined) {
+      const parent = splitSessionKey(query.parentSessionId);
+      if (!parent) throw new HttpError(400, "INVALID_SESSION", "父会话编号格式有误");
+      if (agent !== "all" && agent !== parent.platform) return [];
+      const session = registry.get(parent.platform)?.session;
+      return session?.listSubagents ? snapshot(parent.platform, () => session.listSubagents(limit, query)) : [];
+    }
+    const listPlatform = ({ id, session }) => snapshot(id, () => session.list(limit, query));
+    if (agent !== "all") return listPlatform(registry.get(agent));
+    const results = await Promise.allSettled([...registry.values()].map(listPlatform));
+    return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+  }
+  async function rawSession(key) {
+    const { adapter, id } = resolvePeer(key);
+    return adapter.describe(id);
+  }
+
+  async function pinSnapshot(agent) {
+    const ports = agent === "all" ? registry.values() : [registry.get(agent)].filter(Boolean);
+    const native = await Promise.allSettled([...ports].map(port => port.session.pinnedSessions?.()));
+    const selected = new Map();
+    for (const result of native) {
+      if (result.status === "fulfilled") for (const key of result.value ?? []) {
+        selected.set(key, { pinned: true, pinnedAt: null, pinSource: "native" });
+      }
+    }
+    for (const [key, override] of pins?.snapshot() ?? []) selected.set(key, override);
+    return selected;
+  }
+
+  function pinPeer(encoded) {
+    let decoded;
+    try { decoded = decodeURIComponent(encoded); }
+    catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
+    const peer = resolvePeer(decoded);
+    return { ...peer, key: peer.platform.id + ":" + peer.id };
+  }
+
+  async function visiblePinTarget({ adapter, id, key }) {
+    const session = await adapter.describe(id);
+    if (!session || session.archived || hidden?.has(key)) throw new HttpError(404, "SESSION_NOT_FOUND", "会话不可用");
+    return session;
+  }
+
+  function pinFact(snapshot, key) {
+    return snapshot.get(key) ?? { pinned: false, pinnedAt: null, pinSource: "none" };
+  }
+
+  async function projectDirectory(agent, limit, query = {}) {
+    const [rows, state, pinState] = await Promise.all([readSessions(agent, limit, query), projectContext?.snapshot(), pinSnapshot(agent)]);
+    const candidates = new Map(rows.map(row => [row.id, row]));
+    const bindings = state?.sessionProjectBindings ?? state?.bindings ?? [];
+    const known = new Set([...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
+    for (const [key, value] of pinState) if (value.pinned) known.add(key);
+    const counts = Map.groupBy([...candidates.values()], row => row.agent);
+    const extra = await Promise.allSettled([...known].map(async key => {
+      const platform = splitSessionKey(key)?.platform;
+      if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent)) return;
+      if (!pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
+      const peer = resolvePeer(key);
+      return peer.adapter.directoryMember?.(peer.id, query);
+    }));
+    for (const result of extra) {
+      if (result.status === "fulfilled" && result.value) candidates.set(result.value.id, result.value);
+    }
+    const visible = [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && matchesSessionFamily(row, query));
+    const sessions = await projectSessions(visible, state && projectContext.metadata(state));
+    for (const session of sessions) {
+      Object.assign(session, pinFact(pinState, session.id));
+      if (pins && !holdSessionWrites) session.capabilities.push("pin");
+    }
+    return { sessions, state };
+  }
+
+  async function observeProgress(platform, id, session, live) {
+    const trace = running(session) || session?.extensions?.backgroundActive || session?.goal || session?.pastGoals?.length || session?.checkIdleProgress
+      ? await Promise.resolve().then(() => platform.session.progress?.(id, session)).catch(() => undefined)
+      : undefined;
+    return buildProgress(session, trace, live, platform.capabilities);
+  }
+  const validateWork = projectContext?.validateWork ?? (() => {
+    throw new HttpError(503, "PROJECT_STATE_UNAVAILABLE", "正等待项目状态回读");
+  });
+  function formatRecalledInput(sessionKey, entry, source) {
+    if (!entry) return undefined;
+    const text = typeof entry.text === "string" ? entry.text : "";
+    const attachmentIds = Array.isArray(entry.attachmentIds)
+      ? entry.attachmentIds.filter(id => typeof id === "string" && id)
+      : [];
+    let attachments = [];
+    if (attachmentIds.length && files?.resolve) {
+      try { attachments = attachmentSummaries(files.resolve(attachmentIds, sessionKey)); }
+      catch { attachments = []; }
+    }
+    if (!attachments.length && Array.isArray(entry.attachments) && entry.attachments.length) {
+      attachments = entry.attachments;
+    }
+    if (!text.trim() && !attachments.length && !attachmentIds.length) return undefined;
+    return {
+      source,
+      ...(entry.operationId ? { operationId: entry.operationId } : {}),
+      ...(entry.reference ? { reference: entry.reference } : {}),
+      text,
+      ...(source === "queued" || attachmentIds.length ? { attachmentIds } : {}),
+      ...(attachments.length ? { attachments } : {}),
+    };
+  }
+  async function recallTurnFromHistory(adapter, id, turnId) {
+    if (!turnId) return undefined;
+    if (typeof adapter.recallTurnInput === "function") {
+      const direct = await Promise.resolve().then(() => adapter.recallTurnInput(id, turnId)).catch(() => undefined);
+      if (direct) return direct;
+    }
+    if (typeof adapter.page === "function") {
+      const page = await Promise.resolve().then(() => adapter.page(id, null, 20)).catch(() => undefined);
+      const matched = (page?.messages ?? []).filter(msg => msg?.role === "user" && msg?.turnId === turnId);
+      if (matched.length) {
+        const text = matched.map(msg => typeof msg.text === "string" ? msg.text : "").filter(Boolean).join("\n\n");
+        const attachments = matched.flatMap(msg => Array.isArray(msg.attachments) ? msg.attachments : []);
+        const attachmentIds = attachments.map(item => item?.id).filter(itemId => typeof itemId === "string" && itemId);
+        if (text.trim() || attachments.length || attachmentIds.length) {
+          return { text, attachmentIds, attachments };
+        }
+      }
+    }
+    return undefined;
+  }
+
+  return {
+    validateWork, readSessions, projectSessions, projectDirectory, rawSession, formatRecalledInput,
+    invalidateDirectory() { invalidateDirectory(registry); },
+    async readPin(encoded) {
+      const peer = pinPeer(encoded);
+      await visiblePinTarget(peer);
+      return { sessionId: peer.key, ...pinFact(await pinSnapshot(peer.platform.id), peer.key),
+        canPin: Boolean(pins && !holdSessionWrites) };
+    },
+    async setPin(encoded, input) {
+      if (!pins || holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+      const peer = pinPeer(encoded);
+      const key = peer.key;
+      const prior = pins.replay(key, input ?? {});
+      if (prior) return prior;
+      await visiblePinTarget(peer);
+      return pins.commit(key, input);
+    },
+    async listPage(agent, limit, query, projectId, { offset = 0, q = "" } = {}) {
+      const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
+      const { sessions, state } = await projectDirectory(agent, fetchLimit, query);
+      const matched = sessions.filter(row =>
+        (projectId === undefined || row.projectId === projectId) && (!q || matchesSessionQuery(row, q)))
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
+          (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
+          b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      const total = matched.length;
+      const visible = matched.slice(offset, offset + limit);
+      const active = visible.filter(running);
+      for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async session => {
+        const { platform, id } = resolvePeer(session.id);
+        Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
+      }));
+      return {
+        sessions: visible,
+        total,
+        offset,
+        limit,
+        hasMore: offset + visible.length < total,
+        ...(q ? { query: q } : {}),
+        projectRevision: state?.projectRevision,
+        partial: true,
+        apmStale: Boolean(state?.stale),
+      };
+    },
+    async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
+    async runtimeListPage(agent, limit, query, { offset = 0, q = "" } = {}) {
+      const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
+      const rows = (await readSessions(agent, fetchLimit, query))
+        .filter(row => !row.archived && !hidden?.has(row.id))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      const described = await Promise.all(rows.map(session => describeSession(session, registry.parse(session.id)?.id, false, false)));
+      const matched = q ? described.filter(row => matchesSessionQuery(row, q)) : described;
+      const total = matched.length;
+      const sessions = matched.slice(offset, offset + limit);
+      return {
+        sessions,
+        total,
+        offset,
+        limit,
+        hasMore: offset + sessions.length < total,
+        ...(q ? { query: q } : {}),
+      };
+    },
+    async runtimeList(agent, limit, query) { return (await this.runtimeListPage(agent, limit, query)).sessions; },
+    async workspaces({ includeProject = true } = {}) {
+      const candidates = [
+        ...(includeProject ? await projectContext?.workspaces() ?? [] : []),
+        ...defaultWorkspaces,
+        ...[...registry.values()].flatMap(({ session }) => session.workspaces?.() ?? []),
+      ];
+      const seen = new Set();
+      const out = [];
+      const cleanPath = (value) => value.trim().replace(/^\\\\\?\\/, "").replace(/^\/\/\?\//, "");
+      for (const raw of candidates) {
+        if (typeof raw !== "string" || !raw.trim()) continue;
+        const stripped = cleanPath(raw);
+        if (!stripped) continue;
+        const normalized = resolve(stripped);
+        const key = workspaceKey(normalized);
+        if (!key || seen.has(key)) continue;
+        try {
+          if ((await stat(normalized)).isDirectory()) {
+            seen.add(key);
+            out.push(normalized.replaceAll("\\", "/"));
+          }
+        } catch { /* skip missing paths */ }
+        if (out.length >= 16) break;
+      }
+      return out;
+    },
+    createSession(input, provision) {
+      return directoryWrite(registry, createSession({
+        registry, aliases,
+        sendFirst: (key, message) => this.peer(key).send(message),
+        projectSession: async (session) => (await projectSessions([session]))[0],
+      }, input, provision));
+    },
+    peer(key) {
+      const { adapter, platform, id } = resolvePeer(key);
+      const policy = platform.capabilities;
+      const control = adapter.turnControl?.has(id) ? adapter.turnControl : undefined;
+      const unavailable = () => new HttpError(409, "STEER_UNAVAILABLE", "此会话暂时无法即时发送");
+      async function idleSession() {
+        const raw = await adapter.describe(id, { fresh: true });
+        const session = await projectExecution(raw);
+        if (!session.writable) throw new HttpError(409, "SESSION_READ_ONLY", "当前会话暂可阅读");
+        if (session.currentTurnId || ["running", "streaming", "in_progress"].includes(session.status)) {
+          throw new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式");
+        }
+        if (session.sendModes.immediate.target !== "new_turn") throw unavailable();
+        return raw;
+      }
+      return {
+        attachmentMode: policy.attachmentMode,
+        attachmentUnavailableMessage: policy.attachmentUnavailableMessage,
+        forceQueue: policy.forceQueue,
+        maxStreamIntervalMs: adapter.maxStreamIntervalMs,
+        turnAction: adapter.turnAction && (input => directoryWrite(registry, adapter.turnAction(id, input))),
+        readStudioConfig: adapter.readStudioConfig?.bind(adapter, id),
+        patchStudioConfig: adapter.patchStudioConfig && (input => directoryWrite(registry, adapter.patchStudioConfig(id, input))),
+        async describe({ includeProject = false } = {}) { return describeSession(await adapter.describe(id), id, includeProject); },
+        async status() {
+          const raw = await adapter.describe(id);
+          const session = await describeSession(raw, id);
+          const progress = await adapter.statusProgress?.(id, raw);
+          return { sessionKey: key, slashCatalogRevision: session.slashCatalogRevision, slashCatalog: session.slashCatalog,
+            status: session.status, writable: session.writable, currentTurnId: session.currentTurnId,
+            lastEventAt: progress?.lastEventAt ?? raw.lastEventAt ?? session.updatedAt,
+            waitReason: progress?.waitReason ?? raw.waitReason,
+            pendingApproval: progress?.pendingApproval ?? raw.pendingApproval,
+            activeStepStartedAt: progress?.activeStepStartedAt ?? raw.activeStepStartedAt,
+            headline: progress?.headline ?? raw.headline ?? (raw.extensions?.backgroundActive ? "后台任务进行中" : undefined),
+            ...(raw.goal ? { goal: raw.goal } : {}),
+            ...(raw.pastGoals?.length ? { pastGoals: raw.pastGoals } : {}),
+            extensions: raw.extensions,
+            sendModes: session.sendModes, capabilities: session.capabilities };
+        },
+        activitySource: adapter.activitySource && (async (activityId, signal) => {
+          signal?.throwIfAborted();
+          const source = await adapter.activitySource(id, activityId, signal);
+          signal?.throwIfAborted();
+          return { ...source, session:await projectExecution(source.session), mediaWorkspace:source.session.workspace };
+        }),
+        activityDiff: adapter.activityDiff && (async (activityId, options, signal) => {
+          signal?.throwIfAborted();
+          return adapter.activityDiff(id, activityId, { ...options, signal });
+        }),
+        mediaSource: adapter.mediaSource && (async (messageId, signal) => {
+          signal?.throwIfAborted();
+          const source = await adapter.mediaSource(id, messageId, signal);
+          signal?.throwIfAborted();
+          return { ...source, session:await projectExecution(source.session), mediaWorkspace:source.session.workspace };
+        }),
+        async page(before, limit, { includeProject = true, signal } = {}) {
+          signal?.throwIfAborted();
+          const page = await adapter.page(id, before, limit);
+          signal?.throwIfAborted();
+          const session = includeProject ? (await projectSessions([page.session]))[0] : await projectExecution(page.session);
+          return { ...page, mediaWorkspace: page.session.workspace, session: { ...session, ...catalogs?.hint(page.session, true) } };
+        },
+        changes(after, signal) {
+          signal?.throwIfAborted();
+          return adapter.changes(id, after, signal);
+        },
+        validateCursor(after) { return adapter.validateCursor(id, after); },
+        withRepairCursors(after, repairs) { return adapter.withRepairCursors?.(id, after, repairs) ?? after; },
+        progress(session, live) { return observeProgress(platform, id, session, live); },
+        tools(anchor) { return adapter.tools?.(id, anchor) ?? { availability: "unavailable", tools: [] }; },
+        watchTurn() { return control?.watch?.(id); },
+        activeTurn() { return control?.activeTurn(id); },
+        steer({ operationId, expectedTurnId, text, attachmentIds = [] }) {
+          const start = expectedTurnId === null;
+          const desktopMedia = policy.attachmentMode === "local_path";
+          const modelProfile = start ? adapter.modelSettings?.deliveryProfile?.(id) : undefined;
+          return directoryWrite(registry, deliveries.send(key, operationId, text, async (profile, facts) => {
+            if (!start && attachmentIds.length && !desktopMedia) {
+              throw new HttpError(422, "ATTACHMENTS_UNAVAILABLE", "当前会话的即时引导不支持附件，请选择排队发送");
+            }
+            const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
+            const fallback = desktopMedia ? filePrompt(text, items) : text;
+            if (desktopMedia && items.length) facts.expectText(fallback);
+            let selection;
+            if (start) {
+              const session = await idleSession();
+              if (session.immediateIdle && control?.canStartIdle?.(id)) {
+                selection = await control.prepareIdle?.(id, profile);
+              }
+              if (!selection) {
+                const prepared = await adapter.prepareSend?.(id, { ...facts, operationId, attachments: items });
+                try { selection = await adapter.validateSend(id, profile, prepared); }
+                catch (error) {
+                  if (error.code === "WAITING_FOR_NATIVE_OWNER") throw unavailable();
+                  throw error;
+                }
+                const images = desktopMedia && items.length ? await adapter.prepareImages?.(id, items, selection) : undefined;
+                const observationOffset = await adapter.deliveryOffset?.(id, selection);
+                // Recheck after preparing the route and media, before claiming dispatch.
+                await idleSession();
+                return { queuedStart: true, selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
+              }
+            } else if (!control) throw unavailable();
+            else if (control.prepareSteer) selection = await control.prepareSteer(id, expectedTurnId, { ...facts, operationId });
+            else if (await control.activeTurn(id) !== expectedTurnId) {
+              throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+            }
+            const images = desktopMedia && items.length ? await control.prepareImages?.(id, items, selection, start) : undefined;
+            const observationOffset = start ? await adapter.deliveryOffset?.(id, selection) : undefined;
+            return { selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
+          }, async ({ queuedStart, selection, items, transport, nativeParts, observationOffset }) => {
+            const reference = deliveries.get(operationId)?.reference;
+            if (desktopMedia && items.length) files.rememberDesktop(key, transport, text, items, nativeParts.length ? reference : undefined);
+            if (!start) return control.steer(id, expectedTurnId, transport, operationId, reference, selection, nativeParts);
+            const result = await (queuedStart ? adapter.send(id, transport, operationId, reference, items, true, "queue", selection, nativeParts)
+              : control.startIdle(id, transport, operationId, reference, selection, nativeParts));
+            if (result?.applied || result?.idleStartUnconfirmed) return result;
+            if (result?.turnId) return { ...result, applied: true };
+            if (!queuedStart && result?.idleAdmissionConfirmed) return result;
+            const current = await adapter.describe(id, { fresh: true }).catch(() => undefined);
+            if (current && (current.currentTurnId || ["running", "streaming", "in_progress"].includes(current.status))) {
+              const fact = await Promise.resolve().then(() => adapter.observe?.(id, operationId, reference, observationOffset,
+                false, deliveries.get(operationId)?.createdAt, result)).catch(() => undefined);
+              if (fact?.inputId && ["applied", "completed"].includes(fact.state) &&
+                  (!current.currentTurnId || fact.turnId === current.currentTurnId)) {
+                return { ...result, applied: true, deferred: false, inputId: fact.inputId, turnId: fact.turnId };
+              }
+              // The original intake accepted the request, but it cannot condition submission on idle.
+              return { ...result, idleStartUnconfirmed: true };
+            }
+            return result;
+          }, {
+            mode: "steer", expectedTurnId, attachmentIds, modelProfile,
+            expectedText: desktopMedia && attachmentIds.length ? undefined : text,
+            canReconcile: start ? adapter.canReconcile?.(id, true) : control?.canReconcile?.(id)
+          })).then(normalizeDeliveryReceipt);
+        },
+        async stop(input, { legacy, mobileEmergency } = {}) {
+          invalidateDirectory(registry);
+          const clearQueue = input.clearQueue === true;
+          const restoreQueue = clearQueue ? deliveries.pauseQueue?.(key) : undefined;
+          try {
+            const useStop = legacy || (mobileEmergency && policy.emergencyStop);
+            const { cancellations, ...result } = await (useStop ? adapter.stop(id, input) : adapter.interrupt(id, input));
+            if (clearQueue) {
+              for (const fact of cancellations ?? []) deliveries.observe(fact.operationId, fact);
+            }
+            const clearedPrepared = clearQueue
+              ? (deliveries.cancelPreparedDetailed ? deliveries.cancelPreparedDetailed(key) : { count: deliveries.cancelPrepared(key), cancelled: [] })
+              : { count: 0, cancelled: [] };
+            const effective = result.effective ?? "queue_only";
+            const turnInterrupted = result.stopped === true && effective !== "queue_only";
+            const interruptedTurnId = turnInterrupted ? (result.interruptedTurnId ?? input.expectedTurnId) : undefined;
+            const recalledQueue = clearQueue
+              ? (clearedPrepared.cancelled.at(-1)
+                ?? (cancellations?.length ? deliveries.recallFor?.(cancellations.at(-1).operationId) : undefined))
+              : undefined;
+            let recalledTurn;
+            if (input.mode === "interrupt_turn" && !recalledQueue && turnInterrupted && interruptedTurnId) {
+              recalledTurn = deliveries.recallForTurn?.(key, interruptedTurnId)
+                ?? await recallTurnFromHistory(adapter, id, interruptedTurnId);
+            }
+            const recalledInput = input.mode === "interrupt_turn" && (recalledQueue
+              ? formatRecalledInput(key, recalledQueue, "queued")
+              : formatRecalledInput(key, recalledTurn, "interrupted_turn"));
+            return {
+              ...result, sessionKey: key, clearedQueueCount: (clearQueue ? (result.clearedQueueCount ?? 0) : 0) + clearedPrepared.count,
+              effective,
+              ...(recalledInput ? { recalledInput } : {}),
+            };
+          } finally { invalidateDirectory(registry); restoreQueue?.(); }
+        },
+        archive() {
+          if (!adapter.archive) throw new HttpError(409, "ARCHIVE_UNSUPPORTED", "当前会话不支持归档");
+          return directoryWrite(registry, adapter.archive(id));
+        },
+        unarchive() {
+          if (!adapter.unarchive) throw new HttpError(409, "ARCHIVE_UNSUPPORTED", "当前会话不支持恢复归档");
+          return directoryWrite(registry, adapter.unarchive(id));
+        },
+        hasCancelableQueue() {
+          return deliveries.hasCancelableQueue(key, Boolean(adapter.cancelNativeQueued));
+        },
+        cancelNativeQueued(admissionId) {
+          return directoryWrite(registry, adapter.cancelNativeQueued?.(id, admissionId));
+        },
+        async observe(operationId, { wakeQueue = false } = {}) {
+          let receipt = deliveries.get(operationId);
+          if (receipt?.coalescedBatchId && receipt.coalescedBatchId !== operationId) {
+            operationId = receipt.coalescedBatchId;
+            receipt = deliveries.get(operationId);
+          }
+          const fact = await adapter.observe?.(id, operationId, receipt?.reference, deliveries.observationOffset(operationId),
+            deliveries.isLateObservation(operationId), receipt?.createdAt, deliveries.observationContext(operationId));
+          if (wakeQueue && !holdSessionWrites && adapter.retryQueuedStart && !deliveries.isQueuePaused(key) && (!fact || fact.state === "queued")) {
+            const waiting = deliveries.get(operationId);
+            if (waiting?.requestedMode === "queue" && waiting.queueDisposition === "native_queued" &&
+                waiting.admissionId && !waiting.inputId && !waiting.turnId) {
+              const canStart = () => !deliveries.isQueuePaused(key) && deliveries.get(operationId)?.queueDisposition === "native_queued";
+              await Promise.resolve().then(() => directoryWrite(registry, adapter.retryQueuedStart(id, waiting.admissionId, canStart))).catch(() => {});
+            }
+          }
+          return fact;
+        },
+        enqueue(input) { return this.send({ ...input, mode: "queue" }); },
+        send({ clientOpId, text, work, attachmentIds = [], mode, useMobileModel = false, isolated = false, firstMessage = false }) {
+          const desktopMedia = attachmentIds.length > 0 && policy.attachmentMode === "local_path";
+          const tracked = mode === "queue";
+          const modelProfile = useMobileModel || firstMessage ? adapter.modelSettings?.deliveryProfile?.(id, { firstMessage }) : undefined;
+          return directoryWrite(registry, deliveries.send(key, clientOpId, text,
+            async (profile, facts) => {
+              const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
+              const fallback = desktopMedia ? filePrompt(text, items) : text;
+              if (desktopMedia) facts.expectText(fallback);
+              const prepared = await adapter.prepareSend?.(id, { ...facts, operationId: clientOpId, attachments: items });
+              let idleQueue = false;
+              if (mode === "queue") {
+                const ahead = deliveries.queueHead(key, clientOpId);
+                if (ahead) throw Object.assign(new HttpError(409, "WAITING_FOR_QUEUE_HEAD", "等待前一条消息核对"), { waitingAhead: ahead });
+                idleQueue = await idleForQueuedDelivery(platform, id, prepared, facts);
+              }
+              let selection;
+              try { selection = await adapter.validateSend(id, profile, prepared, { mode }); }
+              catch (error) {
+                if (mode === "queue" && policy.isTransientError?.(error)) throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话连接恢复");
+                throw error;
+              }
+              if (work) await validateWork(work);
+              const images = desktopMedia ? await adapter.prepareImages?.(id, items, selection) : undefined;
+              return { selection, items, idleQueue, ...deliveryInput(text, items, fallback, images),
+                observationOffset: mode === "queue" ? await adapter.deliveryOffset?.(id, selection) : undefined };
+            },
+            ({ selection, items, transport, nativeParts }, combined) => {
+              const reference = deliveries.get(clientOpId)?.reference;
+              if (desktopMedia) files.rememberDesktop(key, transport, text, items, nativeParts.length ? reference : undefined);
+              return adapter.send(id, combined ?? transport, clientOpId, reference, items, tracked, mode, selection, nativeParts);
+            },
+            {
+              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, modelProfile, isolated, validateWork,
+              expectedText: tracked && !desktopMedia ? text : undefined,
+            })).then(normalizeDeliveryReceipt);
+        },
+      };
+    },
+  };
+}

@@ -1,0 +1,266 @@
+package com.lumi.agentpocket
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.capsule.ContinuousCapsule
+import com.kyant.capsule.ContinuousRoundedRectangle
+
+internal data class LiveToolPreviewWindow(
+    val totalSteps: Int,
+    val startStep: Int,
+    val endStep: Int,
+    val steps: List<IndexedActivityStep>
+)
+
+internal fun resolveLiveToolPreviewWindow(
+    effectiveTools: List<LiveToolActivity>,
+    maxVisible: Int = 3
+): LiveToolPreviewWindow {
+    if (effectiveTools.isEmpty()) {
+        return LiveToolPreviewWindow(0, 0, 0, emptyList())
+    }
+    val allSteps = buildChronologicalSteps(effectiveTools)
+    val startIdx = (allSteps.size - maxVisible.coerceAtLeast(1)).coerceAtLeast(0)
+    val window = allSteps.drop(startIdx).mapIndexed { localIdx, step ->
+        step.copy(
+            isFirst = localIdx == 0,
+            isLast = localIdx == (allSteps.size - startIdx - 1)
+        )
+    }
+    return LiveToolPreviewWindow(
+        totalSteps = allSteps.size,
+        startStep = window.first().stepNumber,
+        endStep = window.last().stepNumber,
+        steps = window
+    )
+}
+
+@NonRestartableComposable
+@Composable
+internal fun RunProgressActivityPreview(
+    effectiveSteps: List<RunProgressModels.RunStepItem>,
+    subagents: List<RunProgressModels.RunSubagentItem>,
+    changes: RunProgressModels.RunChanges?,
+    effectiveTools: List<LiveToolActivity>,
+    nowMs: Long,
+    night: Boolean,
+    inkMain: Color,
+    inkSub: Color,
+    accent: Color,
+    glassEdge: Color,
+    onOpenFullSheet: () -> Unit,
+    paper: Boolean = false,
+    palette: String = "mint"
+) {
+    val cardBg = if (paper) JournalPaper.note(night) else DreamColors.glassCard(night)
+    val cardBorder = if (paper) JournalPaper.rule(night) else glassEdge
+    val pillShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
+    val cardShape = if (paper) RoundedCornerShape(6.dp) else ContinuousRoundedRectangle(10.dp)
+    val doneTone = if (paper) JournalPaper.pine(night) else DreamColors.Live
+    val failTone = if (paper) JournalPaper.margin(night) else DreamColors.Danger
+
+    // C. Steps Checklist
+    if (effectiveSteps.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            effectiveSteps.forEach { step ->
+                val (glyph, col) = when {
+                    step.isDone -> "\u2713" to doneTone
+                    step.isInProgress -> "\u25CF" to accent
+                    step.isFailed -> "\u2715" to failTone
+                    step.isSkipped -> "\u2013" to inkSub
+                    else -> "\u25CB" to inkSub
+                }
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenFullSheet)
+                ) {
+                    Text(glyph, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = col)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = step.title,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (step.isInProgress) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (step.isDone || step.isSkipped) inkSub else inkMain,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 15.5.sp
+                    )
+                }
+            }
+        }
+    }
+
+    // D. Concurrent Subagents Pills
+    if (subagents.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(subagents, key = { it.id }) { sub ->
+                val col = if (sub.status == "running") accent else inkSub
+                val subElapsed = if (sub.status == "running") RunProgressModels.formatElapsedCompact(sub.startedAt, nowMs) else ""
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(cardBg)
+                        .border(0.7.dp, cardBorder, pillShape)
+                        .clickable(onClick = onOpenFullSheet)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(col))
+                    Text(
+                        text = if (subElapsed.isNotEmpty()) "${sub.label} \u00B7 $subElapsed" else sub.label,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = inkMain,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    // D2. Compact Changes Pill
+    if (changes != null) {
+        val chipLabel = changes.summaryChipLabel()
+        if (chipLabel.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(cardBg)
+                    .border(0.7.dp, cardBorder, cardShape)
+                    .clickable(onClick = onOpenFullSheet)
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Text(chipLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = inkMain, modifier = Modifier.weight(1f))
+                Text("\u203A", fontSize = 13.sp, color = inkSub)
+            }
+        }
+    }
+
+    // E. Recent 3 Tool Activities in chronological downward order (#1 -> #3 / #5 -> #7; active frontier at bottom)
+    if (effectiveTools.isNotEmpty()) {
+        val window = remember(effectiveTools) { resolveLiveToolPreviewWindow(effectiveTools, maxVisible = 3) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ChronologicalProcessHeader(
+                totalSteps = window.totalSteps,
+                muted = inkSub,
+                windowRange = window.startStep..window.endStep,
+                modifier = Modifier.padding(bottom = 5.dp)
+            )
+            window.steps.forEach { step ->
+                val t = step.activity
+                val visualState = resolveTimelineStepVisualState(t.state, t.exitCode, historical = false)
+                val nodeColors = resolveTimelineNodeColors(
+                    visualState = visualState,
+                    ink = inkMain,
+                    muted = inkSub,
+                    night = night,
+                    palette = palette,
+                    paper = paper
+                )
+                val stLabel = localizedToolActivityStatus(t, historical = false)
+                val dur = RunProgressModels.formatDurationCompact(t.durationMs)
+                val badgeText = listOf(stLabel, dur).filter(String::isNotBlank).joinToString(" \u00B7 ")
+                val stCol = when (visualState) {
+                    TimelineStepVisualState.FAILED -> nodeColors.statusBadgeColor
+                    TimelineStepVisualState.RUNNING -> nodeColors.statusBadgeColor
+                    TimelineStepVisualState.COMPLETED -> if (t.exitCode == 0) nodeColors.statusBadgeColor else inkSub
+                    TimelineStepVisualState.PENDING -> inkSub
+                }
+                val title = t.detailSummary.ifBlank { t.name }
+                val subtitle = filterRedundantToolSubtitle(t.summary, t.state, t.exitCode)
+                    ?.takeIf { it != title }
+
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .timelineVerticalRail(
+                            railColor = nodeColors.railColor,
+                            isFirst = step.isFirst,
+                            isLast = step.isLast,
+                            railCenterX = 11.5.dp,
+                            nodeCenterY = 13.5.dp,
+                            nodeGapRadius = 10.dp
+                        )
+                        .clickable(onClick = onOpenFullSheet)
+                        .padding(top = 2.dp, bottom = if (step.isLast) 1.dp else 5.dp)
+                ) {
+                    TimelineStepBadge(
+                        stepLabel = step.stepNumber.toString(),
+                        visualState = visualState,
+                        colors = nodeColors,
+                        nodeSize = 18.dp
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
+                        ToolOriginBadge(t, inkMain)
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = title,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (visualState == TimelineStepVisualState.RUNNING) FontWeight.Bold else FontWeight.SemiBold,
+                                color = inkMain,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 15.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (badgeText.isNotEmpty()) {
+                                Text(
+                                    text = badgeText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = stCol,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        if (subtitle != null) {
+                            Text(
+                                text = subtitle,
+                                fontSize = 10.5.sp,
+                                color = inkSub,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

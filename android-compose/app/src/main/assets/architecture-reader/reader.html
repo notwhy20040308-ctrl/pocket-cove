@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN" class="READER_THEME READER_PALETTE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="reader.css">
+</head>
+<body>
+<div id="read-progress"><div id="read-progress-fill"></div></div>
+<main id="chapter"><pre id="source">READER_MARKDOWN</pre></main>
+<button id="toc-fab" class="glass-fab" type="button" hidden aria-label="章节大纲">
+  <span class="fab-icon">☰</span>
+  <span id="toc-fab-label">大纲</span>
+</button>
+<div id="toc-backdrop" class="overlay-backdrop" hidden></div>
+<aside id="toc-drawer" class="toc-drawer" hidden aria-label="本章小节目录">
+  <div class="toc-drawer-head">
+    <span>本章小节目录</span>
+    <button id="toc-close" type="button" class="pill-btn">收起</button>
+  </div>
+  <nav id="toc-list"></nav>
+</aside>
+<div id="lightbox" class="lightbox" hidden role="dialog" aria-label="全屏交互图谱">
+  <div class="lb-top">
+    <div class="lb-title-group">
+      <span id="lb-title" class="lb-title">架构图谱</span>
+      <span id="lb-hint" class="lb-hint">双指跟手缩放 · 双击聚焦放大 · 点节点看链路</span>
+    </div>
+    <button id="lb-close" type="button" class="lb-close" aria-label="关闭全屏图谱">✕</button>
+  </div>
+  <div id="lb-stage" class="lb-stage">
+    <div id="lb-canvas" class="lb-canvas"></div>
+  </div>
+  <div id="lb-focus-bar" class="lb-focus-bar" hidden>
+    <span id="lb-focus-text"></span>
+    <button id="lb-focus-clear" type="button" class="pill-btn">重置聚焦</button>
+  </div>
+  <div class="lb-controls">
+    <button id="lb-zoom-out" type="button" class="lb-btn" aria-label="缩小">−</button>
+    <button id="lb-reset" type="button" class="lb-btn lb-btn-wide"><span id="lb-scale">全览</span></button>
+    <button id="lb-zoom-in" type="button" class="lb-btn" aria-label="放大">+</button>
+    <button id="lb-rotate" type="button" class="lb-btn lb-btn-wide">旋转 90°</button>
+  </div>
+</div>
+<script src="markdown-it.min.js"></script>
+<script src="reader.js"></script>
+</body>
+</html>

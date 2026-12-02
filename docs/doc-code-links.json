@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "project": "agent-pocket",
+  "defaults": {
+    "commitsAheadThreshold": 1,
+    "maxChangedFiles": 25
+  },
+  "validators": [
+    {
+      "id": "architecture-sync",
+      "script": "scripts/sync_architecture.py",
+      "args": [
+        "--check"
+      ],
+      "docPath": "docs/ARCHITECTURE.md",
+      "description": "Validate architecture manifest, section digests, and compiled projections"
+    },
+    {
+      "id": "ui-docs-check",
+      "script": "scripts/check_ui_docs.py",
+      "args": [],
+      "docPath": "docs/interaction-inventory.md",
+      "description": "Validate doc index links, interaction inventory counts, and Kotlin references"
+    }
+  ],
+  "links": [
+    {
+      "id": "platform-capabilities",
+      "docPaths": [
+        "docs/architecture/04-platform-capabilities.md"
+      ],
+      "codePatterns": [
+        "gateway/adapters/**",
+        "gateway/contracts/platform-port.mjs",
+        "gateway/application/send-modes.mjs"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review platform adapter capabilities, send modes, and platform-port changes; update docs/architecture/04-platform-capabilities.md and run scripts/sync_architecture.py --sync."
+    },
+    {
+      "id": "core-api-contracts",
+      "docPaths": [
+        "docs/architecture/05-core-api-contracts.md"
+      ],
+      "codePatterns": [
+        "gateway/http/**",
+        "gateway/contracts/mobile-routes.mjs",
+        "gateway/bff/routes.mjs",
+        "gateway/bff/app-releases.mjs"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review HTTP/BFF/mobile route and release contract changes; update docs/architecture/05-core-api-contracts.md and run scripts/sync_architecture.py --sync."
+    },
+    {
+      "id": "app-theme-and-plugins",
+      "docPaths": [
+        "docs/architecture/08-app-theme-and-plugins.md"
+      ],
+      "codePatterns": [
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/**"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review Android core theme architecture changes; update docs/architecture/08-app-theme-and-plugins.md and run scripts/sync_architecture.py --sync."
+    },
+    {
+      "id": "interaction-inventory",
+      "docPaths": [
+        "docs/interaction-inventory.md"
+      ],
+      "codePatterns": [
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/**",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/TaskNotifications.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/PocketIntent.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/AppLanguage.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/EngineeringHubPreference.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/SessionCacheRetention.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/TurnProcessPage.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/PaperStationerySheet.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/**",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/BrandStarburstMotion.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/ChatMarkdownView.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/**",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/network/PairingPayload.kt",
+        "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/AppUpdateUi.kt",
+        "gateway/tools/setup/up.mjs"
+      ],
+      "itemMapPath": "docs/interaction-code-map.json",
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review flagged interaction-item marks, update docs/interaction-inventory.md & docs/interaction-code-map.json, and verify with scripts/check_ui_docs.py."
+    },
+    {
+      "id": "architecture-compiled",
+      "docPaths": [
+        "docs/ARCHITECTURE.md"
+      ],
+      "codePatterns": [
+        "docs/architecture/manifest.json",
+        "docs/architecture/*.md"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Run python -B -X utf8 scripts/sync_architecture.py --sync to refresh docs/ARCHITECTURE.md and AGENTS.md."
+    },
+    {
+      "id": "workbench-contract",
+      "docPaths": [
+        "gateway/WORKBENCH-CONTRACT.md"
+      ],
+      "codePatterns": [
+        "gateway/http/session-commands.mjs",
+        "gateway/contracts/model-settings.mjs",
+        "gateway/adapters/antigravity/permissions.mjs"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review session command, model-settings, and Antigravity permission changes; update gateway/WORKBENCH-CONTRACT.md."
+    }
+  ],
+  "externalLinks": [
+    {
+      "id": "apm-cli-skill",
+      "repoName": "AIProjectManager",
+      "repoEnv": "APM_REPO_DIR",
+      "repoPath": "../../AI-Tools/AIProjectManager",
+      "optional": true,
+      "docPaths": [
+        "skills/apm-development/SKILL.md"
+      ],
+      "codePatterns": [
+        "apm/api/*_cli.py"
+      ],
+      "commitsAheadThreshold": 1,
+      "suggestedAction": "Review APM CLI interface changes and update skills/apm-development/SKILL.md in the APM repository."
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+Pocket Cove
+Copyright (c) 2026 Pocket Cove Contributors
+
+This product is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+See LICENSE for the full license text, and README.md for commercial dual-licensing terms.
+
+Third-Party Open-Source Components
+==================================
+
+This software incorporates or depends on the following third-party open-source libraries:
+
+1. AndroidLiquidGlass (`io.github.kyant0:backdrop`, `io.github.kyant0:capsule`)
+   License: Apache License 2.0
+
+2. AndroidX Libraries (`core-ktx`, `lifecycle-*`, `activity-compose`, `compose-*`)
+   Copyright (c) The Android Open Source Project
+   License: Apache License 2.0
+
+3. Kotlin & Kotlinx Libraries (`kotlinx-coroutines-android`, `kotlinx-serialization-json`)
+   Copyright (c) JetBrains s.r.o. and Kotlin Programming Language contributors
+   License: Apache License 2.0
+
+4. Multiplatform Markdown Renderer (`com.mikepenz:multiplatform-markdown-renderer-m3`)
+   Copyright (c) Mike Penz
+   License: Apache License 2.0
+
+5. Coil 3 (`io.coil-kt.coil3:coil-compose`)
+   Copyright (c) Coil Contributors
+   License: Apache License 2.0
+
+6. Apache Commons Compress (`org.apache.commons:commons-compress`)
+   Copyright (c) The Apache Software Foundation
+   License: Apache License 2.0
+
+7. AndroidX CameraX (`androidx.camera:camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`)
+   Copyright (c) The Android Open Source Project
+   License: Apache License 2.0
+
+8. ZXing Core (`com.google.zxing:core`)
+   Copyright (c) ZXing authors
+   License: Apache License 2.0
+
+9. Mermaid (`mermaid.min.js`, bundled in architecture reader assets)
+   Copyright (c) Knut Sveidqvist and Mermaid contributors
+   License: MIT License
+
+10. JUnit 4 (test dependency) — Eclipse Public License 1.0
+11. org.json (test dependency) — JSON License / Public Domain
+
+Trademarks & Brand Assets
+=========================
+The "Pocket Cove" name (and legacy "AgentPocket" name), official E5 Glass Lens app icon, and brand visual assets are
+All Rights Reserved and are NOT granted under AGPL-3.0. See TRADEMARKS.md for permitted
+uses and fork rebranding requirements.
+
+"Codex", "OpenAI", "Antigravity", "Claude", "Gemini", and "Google" are trademarks of their
+respective owners. Pocket Cove is an independent, unofficial client and is not affiliated
+with or endorsed by any of those organizations.

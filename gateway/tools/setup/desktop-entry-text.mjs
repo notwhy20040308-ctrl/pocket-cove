@@ -1,0 +1,26 @@
+export const desktopEntryText = {
+  zh: {
+    desktopOpen: "打开 Codex",
+    desktopShortcut: "恢复 Codex 桌面快捷方式",
+    desktopWorking: "正在准备 Codex 启动器…",
+    SHORTCUT_READY: "Codex 快捷方式已在桌面就绪。",
+    OPEN_REQUESTED: "已请求在这台电脑上打开 Codex。",
+    PYTHON_REQUIRED: "请安装 Windows 版 Python 3，再重试。",
+    CODEX_REQUIRED: "请先安装并打开一次 Codex 桌面版，再重试。",
+    SHORTCUT_CONFLICT: "桌面已有同名快捷方式。请先将它改名，再重试。",
+    CONFIG_REQUIRED: "请从 START.cmd 启动网关后重试。",
+    DESKTOP_SETUP_FAILED: "启动器准备失败。请在电脑上运行 START.cmd 查看提示。",
+  },
+  en: {
+    desktopOpen: "Open Codex",
+    desktopShortcut: "Restore Codex desktop shortcut",
+    desktopWorking: "Preparing the Codex launcher…",
+    SHORTCUT_READY: "The Codex shortcut is ready on your desktop.",
+    OPEN_REQUESTED: "Requested Codex to open on this PC.",
+    PYTHON_REQUIRED: "Install Python 3 for Windows, then try again.",
+    CODEX_REQUIRED: "Install and open Codex Desktop once, then try again.",
+    SHORTCUT_CONFLICT: "A different shortcut has the same name. Rename it on the desktop, then try again.",
+    CONFIG_REQUIRED: "Start the gateway with START.cmd, then try again.",
+    DESKTOP_SETUP_FAILED: "Launcher setup failed. Run START.cmd on this PC for details.",
+  },
+};

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="goal_top_badge_label">目标</string>
+    <string name="goal_top_badge_desc">目标进行中，点按查看进度详情</string>
+    <string name="goal_status_active">目标进行中</string>
+    <string name="goal_status_waiting_subagents">目标进行中 · 等待子代理</string>
+    <string name="goal_status_waiting_subagents_count">目标进行中 · 等待 %1$d 个子代理</string>
+    <string name="goal_status_paused">目标已暂停</string>
+    <string name="goal_status_blocked">目标受阻待确认</string>
+    <string name="goal_edge_arc_view_goal">看目标</string>
+    <string name="goal_edge_arc_open_hub">进中枢</string>
+    <string name="goal_inspector_title">当前目标</string>
+    <string name="goal_inspector_close_desc">关闭目标详情</string>
+    <string name="goal_inspector_cross_turn_hint">跨轮次与上下文压缩持续生效，直至目标完成</string>
+    <string name="goal_inspector_objective_section">目标宣言</string>
+    <string name="goal_inspector_focus_section">当前聚焦与步骤</string>
+    <string name="goal_inspector_steps_progress">已完成 %1$d / %2$d</string>
+    <string name="goal_inspector_subagents_section">后台子代理</string>
+    <string name="goal_inspector_subagents_summary">%1$d 个运行中 · 共 %2$d 个</string>
+    <string name="goal_inspector_subagent_running">运行中</string>
+    <string name="goal_inspector_subagent_done">已完成</string>
+    <string name="goal_inspector_action_stop_and_edit">中断并重编</string>
+    <string name="goal_inspector_action_stop_goal">停止目标</string>
+    <string name="goal_inspector_action_back_chat">返回聊天</string>
+    <string name="goal_inspector_elapsed_prefix">已运行 %1$s</string>
+    <string name="goal_inspector_step_done">已完成</string>
+    <string name="goal_inspector_step_active">进行中</string>
+    <string name="goal_inspector_step_pending">待办</string>
+    <string name="goal_inspector_step_failed">异常</string>
+    <string name="goal_inspector_step_skipped">已跳过</string>
+    <string name="goal_status_inactive">未开启</string>
+    <string name="goal_inspector_idle_title">目标模式</string>
+    <string name="goal_inspector_new_section">发起新目标</string>
+    <string name="goal_inspector_new_hint">以 /goal 发起，跨轮次与上下文压缩持续推进直至完成</string>
+    <string name="goal_inspector_new_placeholder">输入目标内容，开启长任务自律模式…</string>
+    <string name="goal_inspector_action_start">开启目标</string>
+    <string name="goal_inspector_cannot_start_offline">当前离线，连上网关后可发起新目标</string>
+    <string name="goal_inspector_cannot_start_readonly">当前会话暂不可写入，无法发起新目标</string>
+    <string name="goal_inspector_past_section">过往目标</string>
+    <string name="goal_inspector_past_section_count">过往目标（%1$d）</string>
+    <string name="goal_inspector_past_completed">已达成</string>
+    <string name="goal_inspector_past_empty">当前会话还没有历史目标</string>
+    <string name="goal_inspector_action_reuse">复用为新目标</string>
+    <string name="goal_inspector_past_expand_desc">展开过往目标</string>
+    <string name="goal_inspector_past_collapse_desc">收起过往目标</string>
+</resources>

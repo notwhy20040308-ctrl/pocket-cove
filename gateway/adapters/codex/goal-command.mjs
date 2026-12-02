@@ -1,0 +1,59 @@
+import { HttpError } from "../../shared/common.mjs";
+
+export function validGoalObjective(value) {
+  return typeof value === "string" && value.isWellFormed() && Boolean(value.trim()) && !value.includes("\0") && [...value].length <= 4000;
+}
+
+export function validGoalSnapshot(result, threadId) {
+  const goal = result?.goal;
+  return goal === null || (goal?.threadId === threadId && typeof goal.objective === "string");
+}
+
+export const desktopGoalEntry = {
+  id: "session.goal", name: "goal", description: "在 Codex 桌面设置目标",
+  executionKind: "discovery_only", argsSpec: "text", requiresArgs: true,
+};
+
+const rejections = {
+  CODEX_GOAL_EXISTS: "此会话已有目标，请在 Codex 桌面确认替换",
+  CODEX_GOAL_BUSY: "当前轮结束后可以设置目标",
+  CODEX_GOAL_UNAVAILABLE: "当前 Codex 桌面会话无法设置目标",
+};
+
+export async function discoverGoalCommand({ native, owner, ownerRevision, status, thread, lookup }) {
+  const id = thread?.id;
+  if (status?.goalCommandVersion !== 1 || !["idle", "active"].includes(thread?.status?.type)) return desktopGoalEntry;
+  const snapshot = await native.call("thread/goal/get", { threadId: id }, owner).catch(() => undefined);
+  if (!validGoalSnapshot(snapshot, id)) return desktopGoalEntry;
+  return {
+    ...desktopGoalEntry, description: "设置并开始 Codex 目标", executionKind: "rpc_action",
+    definition: ["thread/goal/create", status.goalCommandVersion, ownerRevision],
+    async execute(text, checkpoint) {
+      const objective = text.trim();
+      if (!validGoalObjective(objective)) {
+        throw new HttpError(422, "INVALID_COMMAND_ARGS", "请输入 1 至 4000 个字符的目标");
+      }
+      if ((await lookup(id)).archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+      const anchor = { ownerRevision, nativeId: id };
+      checkpoint(anchor);
+      try {
+        const result = await native.call("thread/goal/create", { threadId: id, objective }, owner, status.commandPackRevision);
+        const goal = result?.goal;
+        if (goal?.threadId === id && goal.objective === objective && goal.status === "active") {
+          return { ...anchor, receiptState: "accepted" };
+        }
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        if (error.code === "CATALOG_STALE") throw new HttpError(409, "CATALOG_STALE", "命令包已更新，请刷新后重新确认");
+        if (Object.hasOwn(rejections, error.code)) throw new HttpError(409, error.code, rejections[error.code]);
+        if ([403, 409].includes(error.upstreamStatus)) {
+          throw new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面连接已变化");
+        }
+        if (error.upstreamStatus === 422 || error.code === "CODEX_GOAL_REJECTED") {
+          throw new HttpError(422, "CODEX_GOAL_REJECTED", "原 Codex 桌面拒绝了目标");
+        }
+      }
+      return { ...anchor, receiptState: "uncertain", error: "CODEX_GOAL_UNCERTAIN" };
+    },
+  };
+}
