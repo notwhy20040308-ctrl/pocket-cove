@@ -1,4 +1,4 @@
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { countLines, redactTextForPreview } from "../../shared/document-redaction.mjs";
 import { fileLabel } from "./command-summary.mjs";
 import { shortName, toolText } from "./turn-changes.mjs";
@@ -59,6 +59,19 @@ export function safeDiffPath(rawPath, workspace) {
       const preserved = win32.relative(ws, target).replaceAll("\\", "/");
       if (preserved && preserved.length <= 240 && !SENSITIVE_PATH.test(preserved)) {
         return preserved;
+      }
+    }
+  } else if (
+    typeof workspace === "string" &&
+    workspace.startsWith("/") && !workspace.startsWith("//") && !workspace.includes("\\") &&
+    value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")
+  ) {
+    const ws = posix.normalize(workspace).replace(/\/+$/, "");
+    const target = posix.normalize(value);
+    const rel = posix.relative(ws, target);
+    if (rel && rel !== ".." && !rel.startsWith("../") && !posix.isAbsolute(rel)) {
+      if (rel.length <= 240 && !SENSITIVE_PATH.test(rel)) {
+        return rel;
       }
     }
   } else if (!/^[A-Za-z]:[\\/]/.test(value) && !value.startsWith("/") && !value.startsWith("\\")) {

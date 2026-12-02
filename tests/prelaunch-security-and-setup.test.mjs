@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -284,14 +284,25 @@ test("P0-3 Cross-Platform: codex/config.mjs prefers native codex.exe across PATH
   assert.equal(launchSpec.command, process.execPath);
   assert.deepEqual(launchSpec.argsPrefix, [entryJs]);
 
-  // 2. Real Node v24 execution without shell: BOTH version probe and app-server RPC handshake succeed with spaces in path!
+  // 2. Real Node execution without shell: BOTH version probe and app-server RPC handshake succeed with spaces in path!
   const { stdout } = await execFileAsync(launchSpec.command, [...launchSpec.argsPrefix, "--version"], { windowsHide: true });
   assert.match(stdout, /codex-mock 1\.2\.3/);
+
+  let liveCodexExe = codexCmdPath;
+  if (process.platform !== "win32") {
+    liveCodexExe = join(npmDir, "codex");
+    await writeFile(
+      liveCodexExe,
+      `#!/bin/sh\nexec "${process.execPath}" "${entryJs}" "$@"\n`,
+      "utf8",
+    );
+    await chmod(liveCodexExe, 0o755);
+  }
 
   const rpc = codexRpc({
     codexManagedInstance: true,
     codexHome: join(root, "codex-home"),
-    codexExe: codexCmdPath,
+    codexExe: liveCodexExe,
     codexServerCwd: root,
   });
   t.after(() => rpc.close());
@@ -316,7 +327,7 @@ test("P0-3 Cross-Platform: codex/config.mjs prefers native codex.exe across PATH
   const rpc2 = codexRpc({
     codexManagedInstance: true,
     codexHome: join(root, "codex-home"),
-    codexExe: codexCmdPath,
+    codexExe: liveCodexExe,
     codexServerCwd: root,
   });
   t.after(() => rpc2.close());

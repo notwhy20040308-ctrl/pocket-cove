@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, mkdtemp, writeFile, appendFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, appendFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -122,7 +122,10 @@ test("authenticated Codex permission API supports replay, historical downgrade a
   const host = await createGateway({ appKey, stateDir: join(root, "state"), codexHome: home, codexAccount: false,
     codexNativeDesktop: { controlFile, tokenFile, sessions: [id] }, antigravityBrain: join(root, "brain"),
     usageHeatmapPrewarm: false, antigravityUsageSnapshot: null });
-  t.after(() => host.close());
+  t.after(async () => {
+    await host.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }).catch(() => {});
+  });
   host.server.listen(0, "127.0.0.1");
   await once(host.server, "listening");
   const origin = "http://127.0.0.1:" + host.server.address().port;

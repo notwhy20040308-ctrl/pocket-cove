@@ -737,7 +737,16 @@ test("GPT Counterexample 1: sentinel CLI leaves external filesystem 100% unchang
     [SENTINEL_CLI, "--json", "--config", configPath, "--timeout-ms", "2500"],
     { cwd: REPO_ROOT, windowsHide: true }
   );
-  assert.equal(stderr.trim(), "");
+  const filteredStderr = stderr
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed !== ""
+        && !/^\(node:\d+\)\s+ExperimentalWarning:\s+SQLite\b/.test(trimmed)
+        && !/^\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)$/.test(trimmed);
+    })
+    .join("\n");
+  assert.equal(filteredStderr, "");
 
   const after = await snapshotDirectory(root);
   assert.deepEqual(after, before, "sentinel MUST NOT create, touch, or mutate any file");

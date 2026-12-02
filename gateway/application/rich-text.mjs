@@ -65,11 +65,20 @@ function parseLocalTarget(raw) {
   let value;
   try { value = decodeURIComponent(raw.replace(/\\([()])/g, "$1")); } catch { return; }
   if (/^file:/i.test(value)) {
-    if (!/^file:\/\/\/[a-z]:\//i.test(value) || /[?#]/.test(value)) return;
-    value = value.slice(8);
+    if (/[?#]/.test(value)) return;
+    if (/^file:\/\/\/[a-z]:\//i.test(value)) value = value.slice(8);
+    else if (/^file:\/\/\/[^/]/i.test(value)) value = value.slice(7);
+    else return;
   }
-  if (!/^[a-z]:[\\/]/i.test(value) || control.test(value) || /[%<>|"?*]/.test(value)) return;
-  const rawRest = value.slice(3);
+  if (control.test(value) || /[%<>|"?*]/.test(value)) return;
+  let rawRest;
+  if (/^[a-z]:[\\/]/i.test(value)) {
+    rawRest = value.slice(3);
+  } else if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) {
+    rawRest = value.slice(1);
+  } else {
+    return;
+  }
   const hasTrailingSep = /[\\/]$/.test(rawRest);
   const body = hasTrailingSep ? rawRest.slice(0, -1) : rawRest;
   if (!body) {
@@ -171,7 +180,7 @@ function lineNodes(line, enabled, streaming, openLine) {
       }
       if (depth && openLine) return nodes;
       const raw = line.slice(end + 2, depth ? tail : tail - 1).replace(/^<(.+)>$/, "$1");
-      if (localStart.test(raw) || /^https:\/\//i.test(raw)) {
+      if (localStart.test(raw) || /^https:\/\//i.test(raw) || (marker === "![" && /^\/(?!\/)/.test(raw))) {
         nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
         pos = tail;
       } else {

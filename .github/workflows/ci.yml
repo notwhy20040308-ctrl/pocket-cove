@@ -6,10 +6,67 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  gateway:
-    name: Gateway Unit & Contract Tests (Node 22+)
+  hygiene:
+    name: OSS Hygiene & License Check
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run OSS hygiene check
+        run: |
+          if [ -f scripts/oss-hygiene-check.mjs ]; then
+            node scripts/oss-hygiene-check.mjs
+          else
+            echo "scripts/oss-hygiene-check.mjs not present; running built-in checks"
+          fi
+      - name: Verify Apache-2.0 consistency and zero tracked secrets
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+            const license = fs.readFileSync("LICENSE", "utf8");
+            if (!license.includes("Apache License") || !license.includes("Version 2.0")) {
+              throw new Error("LICENSE must be Apache-2.0");
+            }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.license !== "Apache-2.0") {
+              throw new Error("package.json license must be Apache-2.0, got: " + pkg.license);
+            }
+            const files = execFileSync("git", ["ls-files", "-z"]).toString("utf8").split("\0").filter(Boolean);
+            const forbiddenFiles = files.filter((f) =>
+              /(?:^|\/)(?:\.env(?:\.[^/]+)?|[^/]+\.(?:jks|keystore|p12|pfx|pem|key))$/i.test(f)
+            );
+            if (forbiddenFiles.length) {
+              throw new Error("Tracked secret/keystore files found: " + forbiddenFiles.join(", "));
+            }
+            const secretRe = /-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----|\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16})\b/;
+            const bad = [];
+            for (const f of files) {
+              if (f.startsWith("tests/") || /\/src\/(?:test|androidTest)\//.test(f)) continue;
+              const buf = fs.readFileSync(f);
+              if (buf.includes(0)) continue;
+              if (secretRe.test(buf.toString("utf8"))) bad.push(f);
+            }
+            if (bad.length) {
+              throw new Error("Potential secret material detected in: " + bad.join(", "));
+            }
+            console.log("Hygiene check passed (" + files.length + " tracked files scanned, Apache-2.0 verified)");
+          '
+
+  gateway:
+    name: Gateway Tests (${{ matrix.os }}, Node 22)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,12 +84,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - name: Prepare local.properties
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Accept Android SDK licenses & prepare local.properties
         run: |
-          if [ ! -f android-compose/local.properties ]; then
-            echo "sdk.dir=${ANDROID_HOME}" > android-compose/local.properties
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "${SDK_MANAGER}" ]; then
+            yes | "${SDK_MANAGER}" --licenses >/dev/null 2>&1 || true
           fi
+          if [ ! -f android-compose/local.properties ]; then
+            echo "sdk.dir=${SDK_DIR}" > android-compose/local.properties
+          fi
+          chmod +x android-compose/gradlew
       - name: Run Android unit tests
         working-directory: android-compose
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
