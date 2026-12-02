@@ -3621,6 +3621,9 @@ export function localSetupUiRoutes({
         }));
       }
     }
+    for (const ext of extensions) {
+      if (ext.setupService) list.push(await ext.setupService());
+    }
     const probes = extensions.flatMap((ext) => ext.healthProbes ?? []);
     for (const [key, probe] of probes) {
       const isApm = key === "apm";

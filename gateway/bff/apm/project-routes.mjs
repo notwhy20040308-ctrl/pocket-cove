@@ -8,7 +8,16 @@ import { json } from "../../http/json-response.mjs";
 
 export function projectRoutes(config, context, hub) {
   const proxy = workbenchProxy(config);
-  return { capabilities: () => ({apm:hub.configured()}), async handle(req, res, url) {
+  async function setupService() {
+    const state = await hub.status(context.gatewayId);
+    const ready = state.enabled;
+    const off = state.status === "disabled";
+    return {id:"workbench", labelZh:"工程中枢", labelEn:"Engineering Hub", ready,
+      status:ready ? "ready" : off ? "not_configured" : "issue",
+      detailZh:ready ? (state.mode === "local" ? "本机账本已就绪" : "已连接指定的 APM") : off ? "可在手机设置中开启" : "暂时无法读取账本",
+      detailEn:ready ? (state.mode === "local" ? "Local ledger is ready" : "Connected to the configured APM") : off ? "Turn on in phone settings" : "Ledger is unavailable"};
+  }
+  return { capabilities: () => ({apm:hub.configured()}), setupService, async handle(req, res, url) {
     const expectedMode = req.headers["x-pocket-expected-hub-mode"];
     if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
         expectedMode !== (hub.external ? "external" : "local")) {
