@@ -1,0 +1,24 @@
+services:
+  ledger:
+    build:
+      context: ../..
+      dockerfile: deploy/workbench/Dockerfile
+    ports:
+      - target: 8766
+        host_ip: 127.0.0.1
+        protocol: tcp
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ledger:/var/lib/pocket-cove
+    secrets:
+      - workbench_token
+volumes:
+  ledger:
+secrets:
+  workbench_token:
+    environment: POCKET_COVE_WORKBENCH_TOKEN

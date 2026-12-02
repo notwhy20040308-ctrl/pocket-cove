@@ -1,0 +1,10 @@
+**
+!gateway/
+!gateway/shared/
+!gateway/shared/common.mjs
+!gateway/bff/
+!gateway/bff/apm/
+!gateway/bff/apm/local-ledger*.mjs
+!deploy/
+!deploy/workbench/
+!deploy/workbench/server.mjs
