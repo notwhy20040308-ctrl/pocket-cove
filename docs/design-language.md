@@ -31,7 +31,7 @@
 | 预设 (`GlassSheetPreset`) | 窗内模糊 (`dp`) | Dialog 背后模糊 (`dp`) | 饱和度增益 (`vibrancy`) | 夜间罩层透明度 (顶/中/底) | 日间罩层透明度 (顶/中/底) | 适用页面 |
 | --- | ---: | ---: | ---: | :---: | :---: | --- |
 | `LIGHT_ACTION` | `16.0` | `16.0` | 1.24 / 1.18 | `0.66 / 0.62 / 0.68` | `0.72 / 0.69 / 0.74` | 短动作选择器：`添加附件` ([ArchipelagoChatSheets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoChatSheets.kt))、快速切换模型 ([WorkbenchQuotaContextSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchQuotaContextSheet.kt)) |
-| `DENSE_READER` | `24.0` | `24.0` | 1.28 / 1.20 | `0.82 / 0.80 / 0.84` | `0.86 / 0.84 / 0.87` | 信息密集页：`会话状态`、`子代理看板`、`本轮过程`、`目标`、`大纲`、`设置`、`项目与中枢` |
+| `DENSE_READER` | `24.0` | `24.0` | 1.28 / 1.20 | `0.88 / 0.86 / 0.89` | `0.91 / 0.89 / 0.92` | 信息密集页：`会话状态`、`子代理看板`、`本轮过程`、`目标`、`大纲`、`设置`、`项目与中枢`（OEM 关闭跨窗模糊时自动按回退层提密） |
 
 统一渲染管线：
 - **窗内实时采样路径（显式 opt-in）**：根层 `Box` 浮层（如大纲页）可显式传入 `frostedBackdrop`，通过 `frostedSheetSurface` 在四分之一分辨率缓存图层上链式执行 `BlurEffect + ColorMatrix(vibrancySaturation)`，拖拽关闭时复用 `CompositingStrategy.Offscreen` 保持 120Hz 零卡顿；默认保持 `frostedBackdrop = null` 以避免从嵌套 `Column` 内唤起弹页时错挂进父列。

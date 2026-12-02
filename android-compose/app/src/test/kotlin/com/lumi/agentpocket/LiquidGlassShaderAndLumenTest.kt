@@ -70,10 +70,10 @@ class LiquidGlassShaderAndLumenTest {
 
                     if (night) {
                         assertTrue("LIGHT_ACTION night veilMid (${light.veilMidAlpha}) in 0.60..0.70", light.veilMidAlpha in 0.60f..0.70f)
-                        assertTrue("DENSE_READER night veilMid (${dense.veilMidAlpha}) in 0.78..0.86", dense.veilMidAlpha in 0.78f..0.86f)
+                        assertTrue("DENSE_READER night veilMid (${dense.veilMidAlpha}) in 0.84..0.90", dense.veilMidAlpha in 0.84f..0.90f)
                     } else {
                         assertTrue("LIGHT_ACTION day veilMid (${light.veilMidAlpha}) in 0.66..0.76", light.veilMidAlpha in 0.66f..0.76f)
-                        assertTrue("DENSE_READER day veilMid (${dense.veilMidAlpha}) in 0.82..0.88", dense.veilMidAlpha in 0.82f..0.88f)
+                        assertTrue("DENSE_READER day veilMid (${dense.veilMidAlpha}) in 0.86..0.92", dense.veilMidAlpha in 0.86f..0.92f)
                     }
                     assertTrue("Dense reader veil must stay more legible than light action", dense.veilMidAlpha > light.veilMidAlpha)
                 }

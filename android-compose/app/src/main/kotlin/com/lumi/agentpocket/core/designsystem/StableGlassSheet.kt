@@ -70,6 +70,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -157,9 +158,9 @@ internal fun resolveGlassSheetOpticalSpec(
             )
         }
         GlassSheetPreset.DENSE_READER -> {
-            val topA = if (night) 0.82f else 0.86f
-            val midA = if (night) 0.80f else 0.84f
-            val botA = if (night) 0.84f else 0.87f
+            val topA = if (night) 0.88f else 0.91f
+            val midA = if (night) 0.86f else 0.89f
+            val botA = if (night) 0.89f else 0.92f
             GlassSheetOpticalSpec(
                 preset = preset,
                 blurRadiusDp = 24f,
@@ -173,7 +174,7 @@ internal fun resolveGlassSheetOpticalSpec(
                 veilBottomAlpha = botA,
                 topSheenAlpha = if (night) 0.18f else 0.44f,
                 rimHighlightAlpha = if (night) 0.64f else 0.98f,
-                scrimMaxAlpha = if (night) 0.56f else 0.30f
+                scrimMaxAlpha = if (night) 0.64f else 0.38f
             )
         }
     }
@@ -390,7 +391,13 @@ fun StableGlassBottomSheet(
     )
 
     val accent = DreamColors.themeAccent(palette, night)
-    val hasHardwareWindowBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val sheetContext = LocalContext.current
+    val hasHardwareWindowBlur = remember(sheetContext) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching {
+                sheetContext.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled != false
+            }.getOrDefault(true)
+    }
     val sheetBody: @Composable () -> Unit = {
         Box(modifier = Modifier.fillMaxSize()) {
             // Dynamic Scrim

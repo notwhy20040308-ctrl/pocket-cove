@@ -794,22 +794,24 @@ fun Modifier.liquidGlassCardLite(
                 1.00f to Color.Transparent
             )
 
-            // Crisp, thin physical glass rim with curved 45-degree specular catchlight carrying true theme hue
-            val rimTint = if (hasTint) tint.copy(alpha = if (night) 0.34f else 0.34f)
-            else Color(0xFF93C5FD).copy(alpha = if (night) 0.16f else 0.20f)
+            // Restrained hierarchy: floating DOCK/ACTIVE_LENS keep 100% crisp Fresnel catchlight,
+            // while scrolling CARD surfaces step back to a refined 58% whisper rim (P-1S8).
+            val rimScale = if (style == LiquidGlassStyle.CARD) 0.58f else 1.0f
+            val rimTint = if (hasTint) tint.copy(alpha = 0.34f * rimScale)
+            else Color(0xFF93C5FD).copy(alpha = (if (night) 0.16f else 0.20f) * rimScale)
             val rimTail = if (hasTint) lerp(Color.White, tint, if (night) 0.28f else 0.22f)
-                .copy(alpha = if (night) 0.30f else 0.64f)
-            else Color.White.copy(alpha = if (night) 0.22f else 0.56f)
+                .copy(alpha = (if (night) 0.30f else 0.64f) * rimScale)
+            else Color.White.copy(alpha = (if (night) 0.22f else 0.56f) * rimScale)
             val rimBrush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = if (night) 0.42f else 0.90f),
+                0.00f to Color.White.copy(alpha = (if (night) 0.42f else 0.90f) * rimScale),
                 0.32f to rimTint,
-                0.70f to Color.White.copy(alpha = if (night) 0.09f else 0.24f),
+                0.70f to Color.White.copy(alpha = (if (night) 0.09f else 0.24f) * rimScale),
                 1.00f to rimTail,
                 start = Offset(0f, 0f),
                 end = Offset(w * 0.92f, h)
             )
             val topHairlineBrush = Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = if (night) 0.24f else 0.72f),
+                0.00f to Color.White.copy(alpha = (if (night) 0.24f else 0.72f) * rimScale),
                 0.16f to Color.Transparent,
                 1.00f to Color.Transparent
             )

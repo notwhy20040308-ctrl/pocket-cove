@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -391,6 +392,21 @@ internal fun WorkbenchOrbButton(
         Modifier
             .size(HomeHeaderMetrics.orbButtonSize)
             .liquidGlass(shape = CircleShape, night = night, style = LiquidGlassStyle.DOCK, elevation = 5.dp)
+            .then(
+                if (night) {
+                    // Whisper dark micro-halo behind light icons in Night Liquid Glass for legibility over refracted bright cards.
+                    Modifier.drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.0f to Color.Black.copy(alpha = 0.24f),
+                                0.68f to Color.Black.copy(alpha = 0.08f),
+                                1.0f to Color.Transparent
+                            ),
+                            radius = size.minDimension * 0.46f
+                        )
+                    }
+                } else Modifier
+            )
             .semantics { contentDescription = desc }
             .clickable(onClick = onClick)
     }
