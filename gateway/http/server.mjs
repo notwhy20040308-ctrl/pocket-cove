@@ -25,7 +25,7 @@ import { body, boundedProxyRequest, isLoopback } from "./request.mjs";
 import { sessionPins } from "../storage/session-pins.mjs";
 import { catalogueRoutes } from "./catalogue-routes.mjs";
 import { localControlRoutes } from "./local-control-routes.mjs";
-import { localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
+import { applySetupSecurityHeaders, isSetupRoutePath, localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
 import { attachmentUploadPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
@@ -114,7 +114,13 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           return;
         }
         if (await localControl(req, res, url)) return;
-        if (await localSetupUi(req, res, url)) return;
+        if (isSetupRoutePath(url.pathname)) {
+          if (!local) {
+            applySetupSecurityHeaders(res);
+            throw new HttpError(403, "LOCAL_SETUP_REQUIRED", "仅允许通过本机回环地址访问配置页面");
+          }
+          if (await localSetupUi(req, res, url)) return;
+        }
         for (const extension of extensions) if (await extension.local?.(req, res, url)) return;
         if (!requestAuth(req.headers, config, false)) {
           throw new HttpError(401, "AUTH_REQUIRED", "需要 AgentPocket App Key");
