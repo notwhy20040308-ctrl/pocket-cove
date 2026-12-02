@@ -5,6 +5,7 @@ import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { createGateway } from "../gateway/create-gateway.mjs";
 import { documentPreview } from "../gateway/application/document-preview.mjs";
 import { documentStorage } from "../gateway/storage/safe-document.mjs";
@@ -113,7 +114,7 @@ test("extractMarkdownFileRefs and documentRoots parse cleanly and stay separate 
     "```",
   ].join("\n");
 
-  const refs = extractMarkdownFileRefs(raw);
+  const refs = extractMarkdownFileRefs(raw, { platform: "win32" });
   assert.deepEqual(
     refs.map((r) => [r.refIndex, r.rawPath, r.label, r.ext]),
     [
@@ -131,16 +132,16 @@ test("extractMarkdownFileRefs and documentRoots parse cleanly and stay separate 
     richMediaRoots: { "codex:s1": ["D:/AI/Artifacts"], "antigravity:a1": ["D:/AI/Artifacts"] },
     antigravityBrain: "D:/brain-dir",
   };
-  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/workspace/demo"), ["D:\\workspace\\demo"]);
-  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/workspace/demo"), ["D:\\workspace\\demo"]);
-  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/other-unregistered"), []);
-  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "codex:s1", "D:/workspace/demo"), []);
+  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/workspace/demo", { platform: "win32" }), ["D:\\workspace\\demo"]);
+  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/workspace/demo", { platform: "win32" }), ["D:\\workspace\\demo"]);
+  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/other-unregistered", { platform: "win32" }), []);
+  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "codex:s1", "D:/workspace/demo", { platform: "win32" }), []);
   assert.deepEqual(
-    documentRoots({ ...cfg, documentRoots: ["D:/workspace/demo/docs"] }, "codex:s1", "D:/workspace/demo"),
+    documentRoots({ ...cfg, documentRoots: ["D:/workspace/demo/docs"] }, "codex:s1", "D:/workspace/demo", { platform: "win32" }),
     ["D:\\workspace\\demo\\docs"]
   );
   assert.deepEqual(
-    documentRoots({ ...cfg, documentRoots: { "codex:s1": [] } }, "codex:s1", "D:/workspace/demo"),
+    documentRoots({ ...cfg, documentRoots: { "codex:s1": [] } }, "codex:s1", "D:/workspace/demo", { platform: "win32" }),
     []
   );
 });
@@ -227,7 +228,7 @@ async function setupFixture(t) {
   await writeFile(txtFilePath, "Not markdown\n", "utf8");
   await writeFile(hardlinkTarget, "# Hardlink source\n", "utf8");
   await link(hardlinkTarget, hardlinkAlias);
-  await symlink(outsideDir, junctionDir, "junction");
+  await symlink(outsideDir, junctionDir, process.platform === "win32" ? "junction" : "dir");
 
   // ~148 KiB UTF-8 markdown file with multi-byte Chinese chars and a secret near 128 KiB.
   const chunkLine = "这是一行用于测试文档预览截断边界的中文内容 0123456789\n";
@@ -283,11 +284,11 @@ async function setupFixture(t) {
   const codexDocMsgText = [
     "Review these docs:",
     `[README](docs/README.md)`,
-    `[Design](file:///${markdownExtPath.replaceAll("\\", "/")})`,
+    `[Design](${pathToFileURL(markdownExtPath).href})`,
     `[Large](docs/large.md)`,
-    `[MediaDoc](file:///${mediaDocPath.replaceAll("\\", "/")})`,
+    `[MediaDoc](${pathToFileURL(mediaDocPath).href})`,
     `[Outside](../outside-workspace/escape.md)`,
-    `[BrainDoc](file:///${brainDocPath.replaceAll("\\", "/")})`,
+    `[BrainDoc](${pathToFileURL(brainDocPath).href})`,
     `[GitDoc](.git/info.md)`,
     `[EnvDoc](.env.md)`,
     `[KeysDoc](keys/key-notes.md)`,
@@ -430,7 +431,7 @@ async function setupFixture(t) {
   `);
   agDb
     .prepare("INSERT INTO conversation_summaries (conversation_id, title, workspace_uris) VALUES (?, ?, ?)")
-    .run("ag-sess", "AG P3 Session", JSON.stringify(["file:///" + workspace.replaceAll("\\", "/")]));
+    .run("ag-sess", "AG P3 Session", JSON.stringify([pathToFileURL(workspace).href]));
   agDb.close();
 
   const agTranscript = join(agLogs, "transcript.jsonl");

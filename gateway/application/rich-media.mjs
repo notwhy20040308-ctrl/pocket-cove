@@ -174,10 +174,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       if (n.kind === "link") richRefs.push({ ...ref, href: n.href });
       if (n.kind !== "image") continue;
       const allowed = rootsFor(key, workspace);
-      if (!allowed.some(root => {
-        const part = win32.relative(root, n.file);
-        return part && part !== ".." && !part.startsWith("..\\") && !win32.isAbsolute(part);
-      })) continue;
+      if (!isAllowedFile(allowed, n.file)) continue;
       if (!state) {
         state = messages.get(msgKey);
         if (state && state.source !== source) continue;
@@ -196,7 +193,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
         probed.set(n.file, identity);
       }
       if (messages.get(msgKey) !== state || state.until <= clock()) continue;
-      const slot = n.file.replaceAll("/", "\\").toLowerCase();
+      const slot = n.file.startsWith("/") ? n.file : n.file.replaceAll("/", "\\").toLowerCase();
       let grant = state.files.get(slot);
       if (grant?.identity !== identity || !grants.has(grant.id)) {
         if (grant) dropGrant(grant);

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { appendFile, link, mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,7 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { Readable } from "node:stream";
-import { promisify } from "node:util";
+import { deflateSync } from "node:zlib";
 import { antigravityAdapter } from "../gateway/adapters/antigravity/adapter.mjs";
 import { antigravityUserImages, parseLocalImagePath } from "../gateway/adapters/antigravity/input-media.mjs";
 import { antigravityUserBody } from "../gateway/adapters/antigravity/native.mjs";
@@ -23,8 +22,111 @@ async function listen(server) {
   return server.address().port;
 }
 
-const python = process.env.AGENT_POCKET_PYTHON ?? (process.platform === "win32" ? "python" : "python3");
-const exec = promisify(execFile);
+const crcTable = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+  crcTable[n] = c >>> 0;
+}
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const tag = Buffer.from(type, "ascii");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([tag, data])), 0);
+  return Buffer.concat([len, tag, data, crc]);
+}
+
+function createPng(width, height, rgba) {
+  const hasAlpha = rgba.length === 4;
+  const channels = hasAlpha ? 4 : 3;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = hasAlpha ? 6 : 2;
+  const stride = 1 + width * channels;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    let off = y * stride;
+    raw[off++] = 0;
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < channels; c++) raw[off++] = rgba[c];
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function createJpeg(width, height, [r, g, b]) {
+  const q = 8;
+  const clamp = v => Math.max(-128, Math.min(127, Math.round(v)));
+  const y = clamp(0.299 * r + 0.587 * g + 0.114 * b - 128);
+  const cb = clamp(-0.168736 * r - 0.331264 * g + 0.5 * b);
+  const cr = clamp(0.5 * r - 0.418688 * g - 0.081312 * b);
+  const dcs = [y, cb, cr].map(v => Math.round((v * 8) / q));
+
+  const bytes = [];
+  let bitBuf = 0;
+  let bitLen = 0;
+  function writeBits(val, len) {
+    bitBuf = (bitBuf << len) | (val & ((1 << len) - 1));
+    bitLen += len;
+    while (bitLen >= 8) {
+      bitLen -= 8;
+      const byte = (bitBuf >>> bitLen) & 0xff;
+      bytes.push(byte);
+      if (byte === 0xff) bytes.push(0x00);
+    }
+  }
+  function writeDc(diff) {
+    if (diff === 0) { writeBits(0, 1); return; }
+    const cat = Math.floor(Math.log2(Math.abs(diff))) + 1;
+    if (cat <= 7) writeBits(0b1000 + (cat - 1), 4);
+    else writeBits(0b11110, 5);
+    writeBits(diff > 0 ? diff : ((1 << cat) - 1 + diff), cat);
+  }
+  const mcus = Math.ceil(width / 8) * Math.ceil(height / 8);
+  for (let i = 0; i < mcus; i++) {
+    for (let c = 0; c < 3; c++) {
+      writeDc(i === 0 ? dcs[c] : 0);
+      writeBits(0, 1);
+    }
+  }
+  if (bitLen > 0) writeBits((1 << (8 - bitLen)) - 1, 8 - bitLen);
+
+  const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+  const dqt = Buffer.concat([Buffer.from([0xff, 0xdb, 0x00, 0x43, 0x00]), Buffer.alloc(64, q)]);
+  const sof = Buffer.from([
+    0xff, 0xc0, 0x00, 0x11, 0x08,
+    (height >> 8) & 0xff, height & 0xff,
+    (width >> 8) & 0xff, width & 0xff,
+    0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
+  ]);
+  const dhtDc = Buffer.from([
+    0xff, 0xc4, 0x00, 28, 0x00,
+    1, 0, 0, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 2, 3, 4, 5, 6, 7, 8,
+  ]);
+  const dhtAc = Buffer.from([
+    0xff, 0xc4, 0x00, 20, 0x10,
+    1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x00,
+  ]);
+  const sos = Buffer.from([0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x3f, 0x00]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, dqt, sof, dhtDc, dhtAc, sos, Buffer.from(bytes), Buffer.from([0xff, 0xd9])]);
+}
 
 async function createNonAppDataTempRoot(t, prefix) {
   const explicitEvidence = process.env.AGENT_POCKET_EVIDENCE?.trim() || null;
@@ -47,17 +149,12 @@ async function createNonAppDataTempRoot(t, prefix) {
 }
 
 async function generateFixtures(targetDir) {
-  const script = [
-    "from pathlib import Path",
-    "import sys",
-    "from PIL import Image",
-    "out = Path(sys.argv[1])",
-    "Image.new('RGBA', (120, 80), (20, 110, 210, 255)).save(out / 'media_1.png', 'PNG')",
-    "Image.new('RGB', (160, 90), (200, 80, 40)).save(out / 'media 2.jpg', 'JPEG', quality=88)",
-    "Image.new('RGB', (100, 100), (40, 170, 90)).save(out / 'media_3.png', 'PNG')",
-    "Image.new('RGB', (90, 90), (130, 50, 180)).save(out / 'media_4.png', 'PNG')",
-  ].join("\n");
-  await exec(python, ["-I", "-B", "-X", "utf8", "-c", script, targetDir], { windowsHide: true });
+  await Promise.all([
+    writeFile(join(targetDir, "media_1.png"), createPng(120, 80, [20, 110, 210, 255])),
+    writeFile(join(targetDir, "media 2.jpg"), createJpeg(160, 90, [200, 80, 40])),
+    writeFile(join(targetDir, "media_3.png"), createPng(100, 100, [40, 170, 90])),
+    writeFile(join(targetDir, "media_4.png"), createPng(90, 90, [130, 50, 180])),
+  ]);
 }
 
 function userInputRow(stepIndex, text, { media, uploadedList, rawContent, createdAt } = {}) {
@@ -199,10 +296,12 @@ test("end-to-end Antigravity PC user images work across HTTP /messages, SSE /str
   const hardlinkImage = join(uploadedDir, "alias.png");
 
   // Create images in disallowed locations and a hardlink
-  await exec(python, ["-I", "-B", "-X", "utf8", "-c",
-    "from pathlib import Path; import sys; from PIL import Image\n" +
-    "for p in sys.argv[1:]: Image.new('RGB', (40, 40), (255, 0, 0)).save(Path(p), 'PNG')",
-    otherSecret, outsideSecret, systemGeneratedSecret], { windowsHide: true });
+  const redPng = createPng(40, 40, [255, 0, 0]);
+  await Promise.all([
+    writeFile(otherSecret, redPng),
+    writeFile(outsideSecret, redPng),
+    writeFile(systemGeneratedSecret, redPng),
+  ]);
   await link(img4, hardlinkImage);
 
   const img1Bare = img1.replaceAll("\\", "/");
