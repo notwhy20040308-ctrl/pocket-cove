@@ -20,6 +20,8 @@ SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
 OPENER = build_opener(ProxyHandler({}))
 STATE = ROOT / "status.json"
 CONNECTIVITY = runpy.run_path(str(ROOT / "launch_connectivity.py"))
+TASKBAR_PATH = ROOT / "desktop_taskbar.py"
+TASKBAR = runpy.run_path(str(TASKBAR_PATH)) if TASKBAR_PATH.is_file() else {}
 
 def rjson(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -101,8 +103,14 @@ def start_desktop():
     for key in ("CODEX_APP_SERVER_WS_URL","CODEX_APP_SERVER_FORCE_CLI","CODEX_APP_SERVER_USE_LOCAL_DAEMON"):
         env.pop(key,None)
     exe=Path(CFG["desktopExe"])
-    subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+    return subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
        stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+
+def restore_taskbar(process):
+    restore = TASKBAR.get("restore_taskbar_identity")
+    if restore and process is not None and process.poll() is None:
+        return restore(process.pid)
+    return False
 
 def restart_gateway():
     health=gateway_request("/api/health")
@@ -147,10 +155,15 @@ def main():
             report("waiting_for_desktop_exit")
             return
     if not bridge_status():
-        start_desktop()
+        process = start_desktop()
         deadline=time.monotonic()+45
+        identified = restore_taskbar(process)
         while time.monotonic()<deadline and not bridge_status():
             time.sleep(1.5)
+            if not identified:
+                identified = restore_taskbar(process)
+        if not identified:
+            restore_taskbar(process)
     if not bridge_status():
         report("desktop_handshake_unconfirmed")
         return

@@ -164,12 +164,16 @@ def local_host(launcher):
     return helper["await_local_host"](is_codex, lambda: gateway_health(launcher).get("codexNativeControl") is True, launcher["desktop_pids"])
 
 
-def await_bridge(launcher, timeout):
+def await_bridge(launcher, timeout, started=None):
     deadline = time.monotonic() + timeout
     while True:
+        if started is not None and launcher["restore_taskbar"](started):
+            started = None
         health = gateway_health(launcher)
         if health.get("codexNativeControl") is True:
             host = local_host(launcher)
+            if started is not None:
+                launcher["restore_taskbar"](started)
             if not gateway_health(launcher).get("codexNativeControl"):
                 return False
             state = "ready" if host["localHost"] == "connected" else "bridge_ready_host_unconfirmed"
@@ -199,14 +203,15 @@ def open_pocket(launcher, gateway_only):
                     report("desktop_helpers_still_exiting")
                     return
                 pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
+    started = None
     if not pids:
-        launcher["start_desktop"]()
+        started = launcher["start_desktop"]()
     elif not activate(pids) and health.get("codexNativeControl"):
         # Reopen a hidden window only after the existing desktop has a local host.
         if local_host(launcher)["localHost"] == "connected":
-            launcher["start_desktop"]()
+            started = launcher["start_desktop"]()
 
-    if await_bridge(launcher, 8 if pids else 45):
+    if await_bridge(launcher, 8 if pids else 45, started):
         return
     report("desktop_bridge_offline", version=health["version"], nativeControl=False)
     if pids:
@@ -220,9 +225,10 @@ def open_pocket(launcher, gateway_only):
             report("wait_expired")
             return
         ensure_gateway(launcher)
+        started = None
         if not any(is_codex(pid) for pid in launcher["desktop_pids"]()):
-            launcher["start_desktop"]()
-        if await_bridge(launcher, 45):
+            started = launcher["start_desktop"]()
+        if await_bridge(launcher, 45, started):
             return
     report("desktop_bridge_offline", version=health["version"], nativeControl=False)
     USER.MessageBoxW(None, "网关在线，Codex 桌面桥仍未连接。手机审批暂时不可用。",

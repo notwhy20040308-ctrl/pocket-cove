@@ -18,7 +18,7 @@ class LauncherTest(unittest.TestCase):
         self.healthy = {"ok": True, "app": "agent-pocket-gateway", "version": "fixture", "codexNativeControl": True}
         self.services = {"gateway_request": Mock(return_value=self.healthy), "desktop_pids": Mock(return_value={99}),
                          "start_desktop": Mock(), "GATEWAY": Path("gateway.json"), "CFG": {"pythonExe": "python", "service": "service.py"},
-                         "rjson": Mock(return_value={"port": 8899})}
+                         "rjson": Mock(return_value={"port": 8899}), "restore_taskbar": Mock(return_value=True)}
 
     def test_logon_recovers_gateway_without_opening_desktop(self):
         self.services["gateway_request"].side_effect = [URLError("offline"), self.healthy]
@@ -39,6 +39,7 @@ class LauncherTest(unittest.TestCase):
         with patch.dict(self.scope, activate=Mock(), is_codex=lambda pid: False, report=Mock()):
             self.api(self.services, False)
             self.services["start_desktop"].assert_called_once()
+            self.services["restore_taskbar"].assert_called_once_with(self.services["start_desktop"].return_value)
             self.scope["activate"].assert_not_called()
 
     def test_existing_unbridged_app_reports_offline(self):

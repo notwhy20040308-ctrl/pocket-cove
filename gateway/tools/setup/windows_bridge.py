@@ -18,7 +18,7 @@ from windows_shortcut import desktop_directory, ensure_shortcut
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "gateway/tools/codex-desktop-control"
 LAUNCH_FILES = ("open-native-desktop.pyw", "start-native-desktop.pyw", "desktop_recovery.py", "desktop_startup.py",
-                "launch_connectivity.py", "connectivity_notice.py")
+                "launch_connectivity.py", "connectivity_notice.py", "desktop_taskbar.py")
 
 
 def atomic_write(path, data):
