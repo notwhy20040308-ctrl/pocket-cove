@@ -1178,20 +1178,22 @@ test("SSE merges message updates, replays exact missed suffix after restart and 
   const f=await fixture(t);
   const name="codex:"+id;
   const initial=await (await f.fetcher(path(name))).json();
-  const s=await subscribe(f.fetcher,path(name,"stream"),initial.latestEventId);
-  t.after(s.close);
-  await s.next("status");
   const xml = "<environment_context>fixture</environment_context>";
   const internal = row("user", xml, "hidden-context", 30);
   const quoted = row("user", xml + "\nThis was visible in my chat.", "user-report", 30);
   internal.payload.internal_chat_message_metadata_passthrough = { content_item_kinds: ["environments.environment_context"] };
   quoted.payload.internal_chat_message_metadata_passthrough = { content_item_kinds: ["user.text"] };
+  // Commit all four JSONL lines before opening the SSE poll loop so Linux ext4 4KB page-boundary
+  // writes cannot expose `ab` (page 10) before `abc` (straddling page 10->11) to a concurrent stat().
   await appendFile(f.codexLog,jsonl([
     internal,
     row("assistant","a","stream-1",30,"in_progress"),
     row("assistant","ab","stream-1",30,"in_progress"),
     row("assistant","abc","stream-1",30),
   ]));
+  const s=await subscribe(f.fetcher,path(name,"stream"),initial.latestEventId);
+  t.after(s.close);
+  await s.next("status");
   const first=await s.next("message");
   assert.equal(first.data.text,"abc");
   assert.equal(first.data.status,"final");

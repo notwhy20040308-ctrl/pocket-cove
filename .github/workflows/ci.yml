@@ -103,4 +103,4 @@ jobs:
           chmod +x android-compose/gradlew
       - name: Run Android unit tests
         working-directory: android-compose
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon -Pkotlin.incremental=false --stacktrace
