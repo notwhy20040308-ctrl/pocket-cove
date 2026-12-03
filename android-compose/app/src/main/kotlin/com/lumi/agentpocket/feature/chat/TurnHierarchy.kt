@@ -133,11 +133,27 @@ internal data class ExpandedProcessTopBanner(
     val count: Int
 )
 
+internal fun deduplicateTurnNodes(turns: List<PocketModels.TurnNode>): List<PocketModels.TurnNode> {
+    if (turns.size <= 1) return turns
+    val unique = LinkedHashMap<String, PocketModels.TurnNode>(turns.size)
+    var hasDup = false
+    for (node in turns) {
+        val key = node.id.ifEmpty { "${node.turnIndex}:${node.role}:${node.createdAt}" }
+        if (unique.containsKey(key)) {
+            hasDup = true
+            unique.remove(key)
+        }
+        unique[key] = node
+    }
+    return if (hasDup) unique.values.toList() else turns
+}
+
 internal class TurnStreamProjection(
-    private val allTurns: List<PocketModels.TurnNode>,
+    rawTurns: List<PocketModels.TurnNode>,
     tailActive: Boolean,
     expandedMainIds: Set<String> = emptySet()
 ) {
+    private val allTurns: List<PocketModels.TurnNode> = deduplicateTurnNodes(rawTurns)
     val hierarchy = TurnHierarchy.build(allTurns.map { it.toHierarchyMessage() }, tailActive)
     private val byId = allTurns.associateBy { it.id }
     private val hostIds = buildMap {

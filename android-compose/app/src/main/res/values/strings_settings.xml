@@ -72,6 +72,10 @@
     <string name="settings_completion_alerts">Completion Alerts</string>
     <string name="settings_bg_live_sync">Background Live Sync</string>
     <string name="settings_bg_live_sync_sub">Keep syncing via a silent status bar notice while PC is busy; auto-exits when idle</string>
+    <string name="settings_bg_primary_interval">Primary PC background poll interval</string>
+    <string name="settings_bg_secondary_interval">Secondary PC watch interval</string>
+    <string name="settings_interval_seconds">%1$ds</string>
+    <string name="settings_interval_minutes">%1$dm</string>
     <string name="settings_bg_battery_opt">Battery Policy</string>
     <string name="settings_bg_battery_unrestricted">Unrestricted</string>
     <string name="settings_bg_battery_recommend">Set unrestricted</string>

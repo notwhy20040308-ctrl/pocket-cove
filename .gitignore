@@ -41,3 +41,5 @@ outputs/
 Thumbs.db
 tmp-run-progress/
 .tmp/
+__pycache__/
+*.pyc

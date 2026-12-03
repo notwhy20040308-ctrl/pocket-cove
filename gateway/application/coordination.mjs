@@ -283,27 +283,46 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       await visiblePinTarget(peer);
       return pins.commit(key, input);
     },
-    async listPage(agent, limit, query, projectId, { offset = 0, q = "" } = {}) {
+    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs } = {}) {
       const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
       const { sessions, state } = await projectDirectory(agent, fetchLimit, query);
-      const matched = sessions.filter(row =>
+      const baseMatched = sessions.filter(row =>
         (projectId === undefined || row.projectId === projectId) && (!q || matchesSessionQuery(row, q)))
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
           (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
           b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      let matched = baseMatched;
+      let olderCount = 0;
+      if (updatedAfterMs && !q) {
+        matched = [];
+        for (const row of baseMatched) {
+          const ts = Date.parse(row.updatedAt);
+          const keep = row.pinned || running(row) || !Number.isFinite(ts) || ts >= updatedAfterMs;
+          if (keep) matched.push(row);
+          else olderCount++;
+        }
+      }
       const total = matched.length;
-      const visible = matched.slice(offset, offset + limit);
-      const active = visible.filter(running);
+      const sliced = matched.slice(offset, offset + limit);
+      const active = sliced.filter(running);
       for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async session => {
         const { platform, id } = resolvePeer(session.id);
         Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
       }));
+      const visible = (hotAfterMs && !q) ? sliced.map(row => {
+        const ts = Date.parse(row.updatedAt);
+        if (row.pinned || running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
+        const { preview: _p, cleanedFirstPrompt: _cfp, goal: _g, pastGoals: _pg, ...slim } = row;
+        return { ...slim, preview: "", loadTier: "warm" };
+      }) : sliced;
       return {
         sessions: visible,
         total,
         offset,
         limit,
-        hasMore: offset + visible.length < total,
+        hasMore: offset + visible.length < total || olderCount > 0,
+        ...(olderCount > 0 ? { olderCount } : {}),
+        ...(updatedAfterMs ? { updatedAfterMs } : {}),
         ...(q ? { query: q } : {}),
         projectRevision: state?.projectRevision,
         partial: true,
@@ -311,21 +330,40 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       };
     },
     async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
-    async runtimeListPage(agent, limit, query, { offset = 0, q = "" } = {}) {
+    async runtimeListPage(agent, limit, query, { offset = 0, q = "", updatedAfterMs, hotAfterMs } = {}) {
       const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
       const rows = (await readSessions(agent, fetchLimit, query))
         .filter(row => !row.archived && !hidden?.has(row.id))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       const described = await Promise.all(rows.map(session => describeSession(session, registry.parse(session.id)?.id, false, false)));
-      const matched = q ? described.filter(row => matchesSessionQuery(row, q)) : described;
+      const baseMatched = q ? described.filter(row => matchesSessionQuery(row, q)) : described;
+      let matched = baseMatched;
+      let olderCount = 0;
+      if (updatedAfterMs && !q) {
+        matched = [];
+        for (const row of baseMatched) {
+          const ts = Date.parse(row.updatedAt);
+          const keep = running(row) || !Number.isFinite(ts) || ts >= updatedAfterMs;
+          if (keep) matched.push(row);
+          else olderCount++;
+        }
+      }
       const total = matched.length;
-      const sessions = matched.slice(offset, offset + limit);
+      const sliced = matched.slice(offset, offset + limit);
+      const sessions = (hotAfterMs && !q) ? sliced.map(row => {
+        const ts = Date.parse(row.updatedAt);
+        if (running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
+        const { preview: _p, cleanedFirstPrompt: _cfp, goal: _g, pastGoals: _pg, ...slim } = row;
+        return { ...slim, preview: "", loadTier: "warm" };
+      }) : sliced;
       return {
         sessions,
         total,
         offset,
         limit,
-        hasMore: offset + sessions.length < total,
+        hasMore: offset + sessions.length < total || olderCount > 0,
+        ...(olderCount > 0 ? { olderCount } : {}),
+        ...(updatedAfterMs ? { updatedAfterMs } : {}),
         ...(q ? { query: q } : {}),
       };
     },

@@ -31,6 +31,47 @@ import { incompleteMediaSource, nativeUserImageSlots } from "../../contracts/ric
 const statusBudget = 128 * 1024;
 const listingWindowMs = 800;
 
+export function collapseRolledBackMessages(messages, offsets) {
+  if (!Array.isArray(messages) || messages.length <= 1) return { messages, offsets };
+  const out = [];
+  const outOffsets = Array.isArray(offsets) ? [] : undefined;
+  const seenNonNumeric = new Map();
+  const stepNum = id => {
+    const m = /^ag-(\d+)$/.exec(id ?? "");
+    return m ? Number(m[1]) : null;
+  };
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    const step = stepNum(msg?.id);
+    if (step !== null) {
+      // Append-only transcript.jsonl retains pre-rollback turns; when step_index repeats or
+      // moves backwards, drop superseded dead-branch messages with step >= current step.
+      for (let j = out.length - 1; j >= 0; j--) {
+        const prevStep = stepNum(out[j]?.id);
+        if (prevStep !== null && prevStep >= step) {
+          out.splice(j, 1);
+          outOffsets?.splice(j, 1);
+        }
+      }
+      out.push(msg);
+      if (outOffsets) outOffsets.push(offsets[i]);
+    } else {
+      const id = msg?.id;
+      if (id && seenNonNumeric.has(id)) {
+        const idx = out.findIndex(item => item?.id === id);
+        if (idx >= 0) {
+          out.splice(idx, 1);
+          outOffsets?.splice(idx, 1);
+        }
+      }
+      if (id) seenNonNumeric.set(id, true);
+      out.push(msg);
+      if (outOffsets) outOffsets.push(offsets[i]);
+    }
+  }
+  return { messages: out, offsets: outOffsets };
+}
+
 function transcriptStatus(record) {
   const planner = record?.source === "MODEL" && record.type === "PLANNER_RESPONSE";
   if (planner && (record.tool_calls?.length || needsFullToolCalls(record))) return "running";
@@ -410,6 +451,9 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           fileBefore, limit, budget, { captureOffsets: budget === undefined,
             mediaPage: budget === undefined ? (info, start) => mediaRecord.page(row.file, info, start) : undefined });
       } finally { questions?.close(); }
+      const collapsed = collapseRolledBackMessages(parsed.messages, parsed.messageOffsets);
+      parsed.messages = collapsed.messages;
+      if (collapsed.offsets) parsed.messageOffsets = collapsed.offsets;
     } else {
       parsed = nativeHistory(row.database, id, { before, limit, userBody: antigravityUserBody, child });
     }

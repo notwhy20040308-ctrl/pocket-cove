@@ -8,6 +8,9 @@ import { field, wire } from "./sqlite-fallback.mjs";
 // The IDE commits Steps to conversations/<cascade>.db independently of its JSONL export.
 const input = 14, planner = 15, failure = 17;
 const finished = terminalQuestionStatuses;
+// For message steps (14/15/17), status 5 marks compacted/CLEARED historical steps,
+// whereas for ask_question steps (132) status 5 is still waiting for user input.
+const finishedMessage = `${terminalQuestionStatuses},5`;
 const terminalStatuses = new Set(finished.split(",").map(Number));
 const messageTypes = [input, planner, failure].join(",");
 const maxStepBytes = 4 * 1024 * 1024;
@@ -91,7 +94,7 @@ export function nativeHistory(file, id, { before, after, limit = 50, userBody, c
   return history(file, id, db => {
     // Never advance a resume cursor past a planner row that is still being written.
     const end = db?.prepare(`SELECT coalesce((SELECT min(idx) FROM steps WHERE step_type IN (${messageTypes})
-      AND status NOT IN (${finished})),max(idx)+1,0) AS n FROM steps`).get().n ?? 0;
+      AND status NOT IN (${finishedMessage})),max(idx)+1,0) AS n FROM steps`).get().n ?? 0;
     const cursor = before ?? after;
     const tracked = new Set();
     let pos = end;

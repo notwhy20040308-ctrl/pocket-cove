@@ -30,12 +30,22 @@ export function catalogueRoutes({ gatewayId, coordination, accountReaders, telem
       const limit = number(url.searchParams, "limit", 60, 300);
       const offset = offsetParam(url.searchParams, "offset", 0, 10000);
       const q = searchQuery(url.searchParams, { required: false, maxLength: 200 });
+      const parseEpochMs = (param) => {
+        const raw = url.searchParams.get(param);
+        if (raw === null || raw === "") return undefined;
+        if (!/^\d{1,15}$/.test(raw)) throw new HttpError(400, "INVALID_WINDOW", "时间窗口参数有误");
+        const val = Number(raw);
+        if (!Number.isSafeInteger(val) || val < 0) throw new HttpError(400, "INVALID_WINDOW", "时间窗口参数有误");
+        return val > 0 ? val : undefined;
+      };
+      const updatedAfterMs = q ? undefined : parseEpochMs("updatedAfterMs");
+      const hotAfterMs = q ? undefined : parseEpochMs("hotAfterMs");
       const query = { includeSubagents: url.searchParams.get("includeSubagents") === "true",
         includeExec: url.searchParams.get("includeExec") === "true",
         parentSessionId: url.searchParams.get("parentSessionId") ?? undefined };
       const filter = url.searchParams.get("projectId");
-      const page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q })
-        : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q });
+      const page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
+        : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs });
       json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...page }, { validator: true });
       return true;
     }

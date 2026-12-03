@@ -379,7 +379,7 @@ public final class PocketStreamClient {
         java.util.List<String> activeRepairTokens = repairFromTokens == null
                 ? java.util.Collections.emptyList()
                 : new ArrayList<>(repairFromTokens);
-        int backoffMs = 1500;
+        int backoffMs = 1200;
         boolean connectedOnce = false;
         java.util.Set<String> attempted = new java.util.HashSet<>();
         try {
@@ -395,16 +395,16 @@ public final class PocketStreamClient {
                     attempted.clear();
                     ep = routes.get(0);
                 }
-                attempted.add(ep.channel + ep.baseUrl);
                 HttpURLConnection conn = null;
                 BufferedReader reader = null;
                 long started = android.os.SystemClock.elapsedRealtime();
                 int httpStatus = 0;
+                boolean establishedInThisAttempt = false;
                 try {
                     String releaseChannel = store.get("release_channel", "stable");
                     String path = pendingEndpoint == null ? buildStreamPath(encodedSessionId, lastEventId, activeRepairTokens, releaseChannel)
                             : "/api/pending-interactions/stream";
-                    conn = PocketHttp.open(context, store, ep, path, "GET", 6000, 35000);
+                    conn = PocketHttp.open(context, store, ep, path, "GET", 6000, 45000);
                     activeHandle.attachConnection(conn);
                     if (activeHandle.isClosed()) {
                         break;
@@ -449,9 +449,11 @@ public final class PocketStreamClient {
                     PocketDiagnostics.record(context, "sse", "stream", ep.channel, isReconnect ? "resume" : "connected",
                             android.os.SystemClock.elapsedRealtime() - started, code, "");
                     connectedOnce = true;
+                    establishedInThisAttempt = true;
+                    // Keep attempted empty while healthy so a transient drop retries this working route first
+                    // instead of skipping LAN and stalling on unreachable fallback routes.
                     attempted.clear();
-                    attempted.add(ep.channel + ep.baseUrl);
-                    backoffMs = 1500;
+                    backoffMs = 1200;
                     listener.onConnected(isReconnect, eventSourceId, ep.channel);
                     if (activeHandle.isClosed()) {
                         break;
@@ -520,7 +522,10 @@ public final class PocketStreamClient {
                     if (!activeHandle.isClosed()) {
                         PocketDiagnostics.record(context, "sse", "stream", ep.channel, "failure",
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, PocketHttp.diagnosticFailure(e));
-                        listener.onStatus("连接中断，正在重连…");
+                        if (!establishedInThisAttempt) {
+                            attempted.add(ep.channel + ep.baseUrl);
+                            listener.onStatus("连接中断，正在重连…");
+                        }
                     }
                 } finally {
                     activeHandle.detachConnection(conn, reader);
@@ -534,12 +539,17 @@ public final class PocketStreamClient {
                 }
                 // A global feed must re-verify its scoped snapshot before changing routes.
                 if (activeHandle.isClosed() || pendingEndpoint != null) break;
+                // If an established stream just dropped (gateway reload or Wi-Fi DTIM blip),
+                // retry the same healthy route immediately after 350ms without flashing a false disconnect banner.
+                int sleepMs = establishedInThisAttempt ? 350 : backoffMs;
                 try {
-                    Thread.sleep(backoffMs);
+                    Thread.sleep(sleepMs);
                 } catch (InterruptedException ie) {
                     break;
                 }
-                backoffMs = Math.min(backoffMs * 2, 12000);
+                if (!establishedInThisAttempt) {
+                    backoffMs = Math.min(backoffMs * 2, 6000);
+                }
             }
         } finally {
             activeHandle.clearThread(currentThread);

@@ -943,6 +943,17 @@ internal class SessionHistoryController(
                     }
                     history.cursorManager.recordHealthyEvent()
                     maybeRecoverOnline()
+                    if (state.value.streamCursorNotice != StreamCursorNoticeKind.NONE) {
+                        val connectedText = appContext.localizedString(R.string.chat_stream_connected)
+                        state.update {
+                            if (!isStreamCurrent()) return@update it
+                            it.copy(
+                                chatStatusExtra = connectedText,
+                                streamCursorStatus = connectedText,
+                                streamCursorNotice = StreamCursorNoticeKind.NONE
+                            )
+                        }
+                    }
                     if (id.isNotEmpty()) {
                         val effectiveSource = synchronized(this@SessionHistoryController) {
                             history.latestEventId = id

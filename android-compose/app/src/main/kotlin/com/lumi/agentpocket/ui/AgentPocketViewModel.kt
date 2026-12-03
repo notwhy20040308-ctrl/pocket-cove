@@ -135,6 +135,71 @@ internal fun persistentRichMediaRoot(noBackupFilesDir: File, cacheDir: File): Fi
 class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     private val appContext = app.applicationContext
     val store = PocketStore(appContext)
+    internal val hosts = PairedHostRegistry(appContext)
+    private val _hostIndex = MutableStateFlow(hosts.index())
+    internal val hostIndex: StateFlow<HostIndex> = _hostIndex.asStateFlow()
+
+    internal suspend fun pairHost(payload: AgentPocketPairingPayload): String {
+        initReady.await()
+        val id = withContext(Dispatchers.IO) { hosts.pair(payload) }
+        _hostIndex.value = hosts.index()
+        leaveHost()
+        return id
+    }
+
+    internal fun updateHostIdentity(hostId: String, shortLabel: String, alias: String) {
+        _hostIndex.value = hosts.updateIdentity(hostId, shortLabel, alias)
+    }
+
+    internal fun setHostLiveWatch(hostId: String, enabled: Boolean) {
+        _hostIndex.value = hosts.setLiveWatch(hostId, enabled)
+    }
+
+    internal fun updateHostSyncWindows(hostId: String, hotDays: Int, warmDays: Int) {
+        _hostIndex.value = hosts.updateSyncWindows(hostId, hotDays, warmDays)
+        if (hostId == store.hostId) {
+            directory.resetProgressiveWindowAndRefresh()
+        }
+    }
+
+    internal fun removeHost(hostId: String): Boolean {
+        val wasActive = hostId == store.hostId
+        if (wasActive) leaveHost()
+        _hostIndex.value = hosts.remove(hostId)
+        return wasActive
+    }
+
+    internal fun syncActiveHostSummary(
+        online: Boolean,
+        rttMs: Long,
+        runningCount: Int,
+        pendingCount: Int,
+        gatewayId: String = ""
+    ) {
+        val current = _hostIndex.value.activeEntry()
+        if (current.hostId != store.hostId) return
+        val gw = gatewayId.ifBlank { PocketHttp.knownGatewayId(store, PocketHttp.activeEndpoint(store)) }
+        if (current.online == online &&
+            (rttMs < 0L || current.lastRttMs == rttMs) &&
+            current.runningCount == runningCount &&
+            current.pendingCount == pendingCount &&
+            (gw.isEmpty() || current.gatewayId == gw)
+        ) return
+        _hostIndex.value = hosts.observeSummary(
+            id = store.hostId,
+            online = online,
+            rttMs = rttMs,
+            runningCount = runningCount,
+            pendingCount = pendingCount,
+            gatewayId = gw
+        )
+    }
+
+    internal fun leaveHost() {
+        explicitPairingTriggered.set(true)
+        directory.bumpConnectionGeneration()
+        stopStream()
+    }
     private val appearanceMirror = runCatching {
         appContext.getSharedPreferences(APPEARANCE_MIRROR_PREFS, Context.MODE_PRIVATE)
     }.getOrNull()

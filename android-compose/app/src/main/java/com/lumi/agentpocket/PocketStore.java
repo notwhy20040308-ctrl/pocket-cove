@@ -50,8 +50,15 @@ public final class PocketStore extends SQLiteOpenHelper {
         return Math.max(0L, nowMs - normalized * DAY_MS);
     }
 
+    final String hostId;
+
     PocketStore(Context context) {
-        super(context, "agent-pocket.sqlite3", null, SCHEMA_VERSION);
+        this(context, PairedHostRegistry.activeId(context));
+    }
+
+    PocketStore(Context context, String hostId) {
+        super(context, PairedHostRegistry.database(hostId), null, SCHEMA_VERSION);
+        this.hostId = hostId;
         setWriteAheadLoggingEnabled(true);
     }
 

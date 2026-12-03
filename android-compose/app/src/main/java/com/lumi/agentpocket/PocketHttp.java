@@ -34,7 +34,7 @@ public final class PocketHttp {
     private static final long ROUTE_COOLDOWN_MS = 60_000L;
     private static final java.util.concurrent.ConcurrentHashMap<String, Long> ROUTE_COOLDOWN_UNTIL_MS =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private static volatile SSLSocketFactory cachedMtlsFactory;
+    private static final java.util.Map<String, SSLSocketFactory> mtlsByHost = new java.util.HashMap<>();
     public static volatile long lastRttMs = -1;
     private static final java.util.Map<PocketStore, String> PREFERRED_LAN =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -218,21 +218,25 @@ public final class PocketHttp {
 
     public static String activeAppKey(PocketStore store) {
         String runtime = store == null ? "" : store.get(STORE_KEY_APP_KEY, "");
-        return resolveAppKey(runtime, BuildConfigLocal.APP_KEY);
+        return resolveAppKey(runtime, store == null || "default".equals(store.hostId) ? BuildConfigLocal.APP_KEY : "");
     }
 
     public static synchronized void invalidateMtlsCache() {
-        cachedMtlsFactory = null;
+        mtlsByHost.clear();
+    }
+
+    private static File credentialFile(Context context, String hostId, String name) {
+        return new File(context.getFilesDir(), "default".equals(hostId) ? name : hostId + "-" + name);
     }
 
     public static boolean hasImportedMtlsCert(Context context) {
         if (context == null) return false;
-        File file = new File(context.getFilesDir(), IMPORTED_MTLS_CERT_FILE);
+        File file = credentialFile(context, PairedHostRegistry.activeId(context), IMPORTED_MTLS_CERT_FILE);
         return file.isFile() && file.length() > 0L;
     }
 
     public static boolean hasBuiltInMtlsCert(Context context) {
-        if (context == null) return false;
+        if (context == null || !"default".equals(PairedHostRegistry.activeId(context))) return false;
         try (InputStream ignored = context.getAssets().open("client.p12")) {
             return true;
         } catch (Exception ignored) {
@@ -264,8 +268,9 @@ public final class PocketHttp {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
         }
-        File target = new File(dir, IMPORTED_MTLS_CERT_FILE);
-        File tmp = new File(dir, IMPORTED_MTLS_CERT_FILE + ".tmp");
+        String targetHostId = store != null ? store.hostId : PairedHostRegistry.activeId(context);
+        File target = credentialFile(context, targetHostId, IMPORTED_MTLS_CERT_FILE);
+        File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(p12Bytes);
             out.getFD().sync();
@@ -287,7 +292,8 @@ public final class PocketHttp {
 
     public static void clearImportedMtlsCert(Context context, PocketStore store) {
         if (context != null) {
-            File target = new File(context.getFilesDir(), IMPORTED_MTLS_CERT_FILE);
+            String targetHostId = store != null ? store.hostId : PairedHostRegistry.activeId(context);
+            File target = credentialFile(context, targetHostId, IMPORTED_MTLS_CERT_FILE);
             if (target.exists()) {
                 //noinspection ResultOfMethodCallIgnored
                 target.delete();
@@ -300,14 +306,15 @@ public final class PocketHttp {
     }
 
     public static synchronized SSLSocketFactory mtlsSocketFactory(Context context) throws Exception {
-        if (cachedMtlsFactory != null) return cachedMtlsFactory;
         return mtlsSocketFactory(context, new PocketStore(context));
     }
 
     public static synchronized SSLSocketFactory mtlsSocketFactory(Context context, PocketStore store) throws Exception {
-        if (cachedMtlsFactory != null) return cachedMtlsFactory;
+        String hostId = store != null ? store.hostId : PairedHostRegistry.activeId(context);
+        SSLSocketFactory cached = mtlsByHost.get(hostId);
+        if (cached != null) return cached;
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        File imported = new File(context.getFilesDir(), IMPORTED_MTLS_CERT_FILE);
+        File imported = credentialFile(context, hostId, IMPORTED_MTLS_CERT_FILE);
         char[] pass;
         if (imported.isFile() && imported.length() > 0L) {
             String storedPass = store != null ? store.get(STORE_KEY_MTLS_P12_PASS, "") : "";
@@ -315,28 +322,31 @@ public final class PocketHttp {
             try (InputStream in = new FileInputStream(imported)) {
                 ks.load(in, pass);
             }
-        } else {
+        } else if ("default".equals(hostId)) {
             String builtInPass = BuildConfigLocal.P12_PASSWORD == null ? "" : BuildConfigLocal.P12_PASSWORD;
             pass = builtInPass.toCharArray();
             try (InputStream in = context.getAssets().open("client.p12")) {
                 ks.load(in, pass);
             }
+        } else {
+            throw new IOException("No mTLS client certificate configured for host " + hostId);
         }
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, pass);
 
-        TrustManager[] trustManagers = buildTrustManagers(context);
+        TrustManager[] trustManagers = buildTrustManagers(context, hostId);
 
         SSLContext sc = SSLContext.getInstance("TLS");
         sc.init(kmf.getKeyManagers(), trustManagers, new SecureRandom());
-        cachedMtlsFactory = sc.getSocketFactory();
-        return cachedMtlsFactory;
+        SSLSocketFactory factory = sc.getSocketFactory();
+        mtlsByHost.put(hostId, factory);
+        return factory;
     }
 
-    private static TrustManager[] buildTrustManagers(Context context) throws Exception {
+    private static TrustManager[] buildTrustManagers(Context context, String hostId) throws Exception {
         TrustManagerFactory defaultTmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         defaultTmf.init((KeyStore) null);
-        File customCaFile = new File(context.getFilesDir(), IMPORTED_MTLS_CA_FILE);
+        File customCaFile = credentialFile(context, hostId, IMPORTED_MTLS_CA_FILE);
         if (!customCaFile.isFile() || customCaFile.length() <= 0L) {
             return defaultTmf.getTrustManagers();
         }
@@ -425,11 +435,13 @@ public final class PocketHttp {
         String mode = store.get("net_mode", "auto");
         String pub = cleanUrl(store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL));
         String lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String tailscale = cleanUrl(store.get("tailscale_base", ""));
         String relay = cleanUrl(store.get("relay_base", ""));
         ArrayList<Endpoint> out = new ArrayList<>();
 
         if ("lan".equals(mode)) {
             if (!lan.isEmpty()) out.add(new Endpoint(lan, "lan"));
+            if (!tailscale.isEmpty() && !tailscale.equals(lan)) out.add(new Endpoint(tailscale, "lan"));
             return out;
         }
         if ("public".equals(mode)) {
@@ -456,7 +468,8 @@ public final class PocketHttp {
         }
         if (!pub.isEmpty() && !pub.equals(lastGood)) out.add(new Endpoint(pub, "direct_mtls"));
         if (!lan.isEmpty() && !lan.equals(lastGood) && !lan.equals(preferredLan)) out.add(new Endpoint(lan, "lan"));
-        if (isEmulator()) {
+        if (!tailscale.isEmpty() && !tailscale.equals(lastGood) && !tailscale.equals(lan)) out.add(new Endpoint(tailscale, "lan"));
+        if (isEmulator() && "default".equals(store.hostId)) {
             String emuHost = "http://10.0.2.2:8899";
             if (!emuHost.equals(lastGood) && !emuHost.equals(lan)) out.add(new Endpoint(emuHost, "lan"));
         }

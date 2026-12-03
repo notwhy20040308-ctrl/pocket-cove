@@ -468,6 +468,80 @@ internal fun PaperSettingsPage(
             )
             if (bgLiveSync.enabled) {
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_bg_primary_interval),
+                        fontSize = 12.sp,
+                        color = inkMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        LiveSyncPolicy.PRIMARY_PRESETS_SEC.forEach { sec ->
+                            val selected = bgLiveSync.primaryIntervalSec == sec
+                            val label = if (sec >= 60 && sec % 60 == 0) {
+                                stringResource(R.string.settings_interval_minutes, sec / 60)
+                            } else {
+                                stringResource(R.string.settings_interval_seconds, sec)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) stamp else rule.copy(alpha = if (night) 0.25f else 0.35f))
+                                    .clickable { bgLiveSync.onSelectPrimaryInterval(sec) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else ink
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_bg_secondary_interval),
+                        fontSize = 12.sp,
+                        color = inkMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        LiveSyncPolicy.SECONDARY_PRESETS_SEC.forEach { sec ->
+                            val selected = bgLiveSync.secondaryIntervalSec == sec
+                            val label = if (sec >= 60 && sec % 60 == 0) {
+                                stringResource(R.string.settings_interval_minutes, sec / 60)
+                            } else {
+                                stringResource(R.string.settings_interval_seconds, sec)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) stamp else rule.copy(alpha = if (night) 0.25f else 0.35f))
+                                    .clickable { bgLiveSync.onSelectSecondaryInterval(sec) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else ink
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
                 PaperSettingsActionRow(
                     title = stringResource(R.string.settings_bg_battery_opt),
                     value = stringResource(

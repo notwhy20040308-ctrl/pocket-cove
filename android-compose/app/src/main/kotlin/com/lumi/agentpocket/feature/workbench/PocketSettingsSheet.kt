@@ -1272,6 +1272,80 @@ internal fun PocketSettingsSheet(
             )
             if (bgLiveSync.enabled) {
                 SettingsHairline(glassEdge, night)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_bg_primary_interval),
+                        fontSize = 12.sp,
+                        color = inkSub
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        LiveSyncPolicy.PRIMARY_PRESETS_SEC.forEach { sec ->
+                            val selected = bgLiveSync.primaryIntervalSec == sec
+                            val label = if (sec >= 60 && sec % 60 == 0) {
+                                stringResource(R.string.settings_interval_minutes, sec / 60)
+                            } else {
+                                stringResource(R.string.settings_interval_seconds, sec)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) accent else inkSub.copy(alpha = if (night) 0.16f else 0.08f))
+                                    .clickable { bgLiveSync.onSelectPrimaryInterval(sec) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else inkMain
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_bg_secondary_interval),
+                        fontSize = 12.sp,
+                        color = inkSub
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        LiveSyncPolicy.SECONDARY_PRESETS_SEC.forEach { sec ->
+                            val selected = bgLiveSync.secondaryIntervalSec == sec
+                            val label = if (sec >= 60 && sec % 60 == 0) {
+                                stringResource(R.string.settings_interval_minutes, sec / 60)
+                            } else {
+                                stringResource(R.string.settings_interval_seconds, sec)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) accent else inkSub.copy(alpha = if (night) 0.16f else 0.08f))
+                                    .clickable { bgLiveSync.onSelectSecondaryInterval(sec) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else inkMain
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsHairline(glassEdge, night)
                 SettingsActionRow(
                     title = stringResource(R.string.settings_bg_battery_opt),
                     value = stringResource(

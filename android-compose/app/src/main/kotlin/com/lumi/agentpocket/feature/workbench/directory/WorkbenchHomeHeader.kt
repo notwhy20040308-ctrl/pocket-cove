@@ -4,7 +4,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -263,6 +267,22 @@ internal fun WorkbenchHomeHeader(
     }
     val tinyStatus = HomeHeaderMetrics.localizedTinyStatus(fixtureScenario, offline, rttMs, offlineDemoMode)
     val linkStatusDesc = stringResource(R.string.home_cd_link_status)
+    val hostHub = LocalHostHubController.current
+    val haptic = LocalHapticFeedback.current
+    val activeHost = hostHub.index.activeEntry()
+    val showHostSlot = hostHub.wired && (hostHub.index.hosts.size > 1 || activeHost.shortLabel.isNotBlank())
+    val slotBadgeText = activeHost.displayShortBadge()
+    val otherAttention = if (hostHub.wired) hostHub.index.otherHostsAttentionCount() else 0
+    val otherPending = if (hostHub.wired) hostHub.index.otherHostsPendingCount() else 0
+    val onMastheadClick: () -> Unit = {
+        if (hostHub.wired) hostHub.onOpenDeviceHub() else onOpenTelemetry()
+    }
+    val onMastheadLongClick: (() -> Unit)? = if (hostHub.wired && hostHub.index.hosts.size >= 2) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            hostHub.onQuickSwitchHost()
+        }
+    } else null
 
     Row(
         modifier = Modifier
@@ -276,18 +296,19 @@ internal fun WorkbenchHomeHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            @OptIn(ExperimentalFoundationApi::class)
             val mastheadMod = if (paper) {
                 Modifier
                     .height(HomeHeaderMetrics.mastheadHeight)
                     .journalCard(night = night, cornerRadius = 7.dp, stackedShadow = false)
                     .semantics { contentDescription = linkStatusDesc }
-                    .clickable(onClick = onOpenTelemetry)
+                    .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
             } else {
                 Modifier
                     .height(HomeHeaderMetrics.mastheadHeight)
                     .liquidGlass(shape = ContinuousCapsule, night = night, style = LiquidGlassStyle.DOCK, elevation = 6.dp)
                     .semantics { contentDescription = linkStatusDesc }
-                    .clickable(onClick = onOpenTelemetry)
+                    .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
             }
             Box(modifier = mastheadMod, contentAlignment = Alignment.CenterStart) {
                 Row(
@@ -307,6 +328,41 @@ internal fun WorkbenchHomeHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (showHostSlot) {
+                        Spacer(Modifier.width(5.dp))
+                        val slotShape = if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule
+                        Box(
+                            modifier = Modifier
+                                .clip(slotShape)
+                                .background(accent.copy(alpha = if (night) 0.24f else 0.14f))
+                                .padding(horizontal = 5.5.dp, vertical = 1.5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = slotBadgeText,
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                    color = accent
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (otherAttention > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        val alertCol = if (otherPending > 0) {
+                            if (paper) JournalPaper.warn(night) else DreamColors.Warn
+                        } else accent
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(alertCol)
+                        )
+                    }
                     if (tinyStatus.isNotEmpty()) {
                         val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
                         val warnInk = if (paper) JournalPaper.warn(night) else DreamColors.Warn

@@ -1,0 +1,51 @@
+<resources>
+    <string name="groups_host_default">My computer</string>
+    <string name="groups_host_online">Online</string>
+    <string name="groups_host_offline">Offline</string>
+    <string name="groups_computers">Paired computers</string>
+    <string name="groups_current">Current</string>
+    <string name="groups_remove">Remove</string>
+    <string name="groups_alias">Computer name</string>
+    <string name="groups_rename">Save</string>
+    <string name="groups_connection">Connection settings</string>
+    <string name="groups_scan">Scan to pair</string>
+    <string name="groups_pair">Pair computer</string>
+    <string name="groups_confirm_pair">Pair and switch</string>
+    <string name="groups_bad_link">Invalid pairing link. Scan the code again.</string>
+    <string name="groups_cancel">Cancel</string>
+    <string name="groups_need_url">The pairing link needs a computer address.</string>
+    <string name="groups_need_key">Scan a code that includes a pairing key.</string>
+    <string name="groups_paste">Paste pairing link</string>
+    <string name="device_hub_title">Device Hub</string>
+    <string name="device_hub_subtitle">%1$d hosts · isolated local DB &amp; routes</string>
+    <string name="device_hub_scan_add">Scan</string>
+    <string name="device_hub_online">Online</string>
+    <string name="device_hub_offline">Offline / standby</string>
+    <string name="device_hub_running_count"> · Running %1$d</string>
+    <string name="device_hub_pending_count"> · Pending %1$d</string>
+    <string name="device_hub_window_summary"> · %1$dd hot / %2$dd warm</string>
+    <string name="device_hub_live_watch">Background watch</string>
+    <string name="device_hub_action_identity">Name &amp; window</string>
+    <string name="device_hub_action_diag">Diagnostics</string>
+    <string name="device_hub_action_route">Connection</string>
+    <string name="device_hub_action_unbind">Unbind</string>
+    <string name="device_hub_long_press_hint">Tip: Long-press the top-left brand badge to switch to the next computer instantly.</string>
+    <string name="device_hub_add_second_title">Add a second computer (e.g. work PC)</string>
+    <string name="device_hub_add_second_desc">Isolated local DB; loads 21d warm index &amp; 7d hot layer progressively</string>
+    <string name="device_hub_edit_title">Edit device identity &amp; window</string>
+    <string name="device_hub_short_label">Short slot badge (top-left, blank = #%1$d)</string>
+    <string name="device_hub_short_placeholder">e.g. #%1$d / H / W</string>
+    <string name="device_hub_alias_label">Custom alias (hub &amp; notifications)</string>
+    <string name="device_hub_alias_placeholder">e.g. Home PC / Work PC</string>
+    <string name="device_hub_window_label">Default window:</string>
+    <string name="device_hub_window_days">%1$dd</string>
+    <string name="device_hub_unique_id">Unique ID: host=%1$s · gw=%2$s</string>
+    <string name="device_hub_gw_pending">pending</string>
+    <string name="device_hub_unbind_title">Unbind and wipe local cache?</string>
+    <string name="device_hub_unbind_body">Removes "%1$s · %2$s" and deletes its isolated SQLite DB and local cache on this phone. Files on the PC are untouched.</string>
+    <string name="device_hub_unbind_confirm">Unbind</string>
+    <string name="device_hub_switching">Switching to %1$s · %2$s</string>
+    <string name="device_hub_pair_short_label">Short slot badge (optional, e.g. H / W)</string>
+    <string name="device_hub_pair_alias_label">Custom alias (hub &amp; notifications)</string>
+    <string name="device_hub_pair_window_hint">Creates an isolated local DB and loads recent 21d sessions progressively (7d hot, 8-21d index, older on demand).</string>
+</resources>

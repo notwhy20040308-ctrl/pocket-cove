@@ -72,6 +72,10 @@
     <string name="settings_completion_alerts">完成提醒</string>
     <string name="settings_bg_live_sync">后台实时同步（PC 忙时挂载）</string>
     <string name="settings_bg_live_sync_sub">PC 运行或待审批时挂静默状态条持续收流，空闲后自动退出</string>
+    <string name="settings_bg_primary_interval">当前主机后台轮询间隔</string>
+    <string name="settings_bg_secondary_interval">多机后台盯梢间隔</string>
+    <string name="settings_interval_seconds">%1$d 秒</string>
+    <string name="settings_interval_minutes">%1$d 分钟</string>
     <string name="settings_bg_battery_opt">省电策略</string>
     <string name="settings_bg_battery_unrestricted">已无限制</string>
     <string name="settings_bg_battery_recommend">建议设为无限制</string>

@@ -105,6 +105,26 @@ internal class WorkbenchDirectoryController(
 ) {
     private var directoryRefreshJob: Job? = null
     private var loadMoreSessionsJob: Job? = null
+    @Volatile private var coldHistoryExpanded: Boolean = false
+
+    fun resetProgressiveWindowAndRefresh() {
+        coldHistoryExpanded = false
+        store.put("etag_sessions", "")
+        refreshDirectory(includeTimeline = true)
+    }
+
+    private fun buildProgressiveSessionWindowQuery(): String {
+        if (coldHistoryExpanded) return ""
+        val entry = PairedHostRegistry(appContext).index().hosts
+            .firstOrNull { it.hostId == store.hostId } ?: return ""
+        val warmDays = entry.warmWindowDays.coerceIn(1, 365)
+        val hotDays = entry.hotWindowDays.coerceIn(1, warmDays)
+        // Align to the start of the current hour so ETag 304 caching stays warm across polls.
+        val hourBucketMs = (System.currentTimeMillis() / 3_600_000L) * 3_600_000L
+        val warmAfterMs = (hourBucketMs - warmDays * 86_400_000L).coerceAtLeast(1L)
+        val hotAfterMs = (hourBucketMs - hotDays * 86_400_000L).coerceAtLeast(warmAfterMs)
+        return "&updatedAfterMs=$warmAfterMs&hotAfterMs=$hotAfterMs"
+    }
     private var sessionSearchJob: Job? = null
     private var lastDirectoryAccountsMs = 0L
     private val connectionGeneration = AtomicLong(1L)
@@ -695,8 +715,9 @@ internal class WorkbenchDirectoryController(
                 val refreshLimit = SessionDirectoryPaging.resolveRefreshLimit(rawSessions.length())
                 withDirectoryReads(
                     sessions = {
+                        val windowQuery = buildProgressiveSessionWindowQuery()
                         val etag = if (rawSessions.length() > 0 && refreshLimit == HOME_SESSIONS_INITIAL_LIMIT) store.get("etag_sessions", "") else ""
-                        PocketHttp.requestWithEtag(appContext, store, "/api/agents/sessions?agent=all&limit=$refreshLimit&offset=0", etag)
+                        PocketHttp.requestWithEtag(appContext, store, "/api/agents/sessions?agent=all&limit=$refreshLimit&offset=0$windowQuery", etag)
                     },
                     timeline = {
                         if (readProjects) {
@@ -991,14 +1012,21 @@ internal class WorkbenchDirectoryController(
         }
         loadMoreSessionsJob?.cancel()
         val connGen = currentConnectionGeneration()
+        val expandingIntoCold = !coldHistoryExpanded
+        if (expandingIntoCold) {
+            coldHistoryExpanded = true
+        }
         state.update { it.copy(loadingMoreSessions = true) }
         loadMoreSessionsJob = scope.launch(Dispatchers.IO) {
             try {
+                // When expanding beyond the 21-day warm window, fetch full list cleanly without updatedAfterMs.
+                val effectiveOffset = if (expandingIntoCold) 0 else offset
+                val effectiveLimit = if (expandingIntoCold) (offset + nextLimit).coerceAtMost(HOME_SESSIONS_MAX_LOADED) else nextLimit
                 val res = PocketHttp.request(
                     appContext,
                     store,
                     "GET",
-                    "/api/agents/sessions?agent=all&limit=$nextLimit&offset=$offset",
+                    "/api/agents/sessions?agent=all&limit=$effectiveLimit&offset=$effectiveOffset",
                     null
                 )
                 if (connGen != currentConnectionGeneration()) return@launch

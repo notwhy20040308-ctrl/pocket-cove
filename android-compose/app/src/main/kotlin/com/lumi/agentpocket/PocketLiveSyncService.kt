@@ -21,7 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class BackgroundLiveSyncController(
     val enabled: Boolean = true,
     val batteryUnrestricted: Boolean = false,
+    val primaryIntervalSec: Int = LiveSyncPolicy.DEFAULT_PRIMARY_POLL_SEC,
+    val secondaryIntervalSec: Int = LiveSyncPolicy.DEFAULT_SECONDARY_POLL_SEC,
     val onToggle: (Boolean) -> Unit = {},
+    val onSelectPrimaryInterval: (Int) -> Unit = {},
+    val onSelectSecondaryInterval: (Int) -> Unit = {},
     val onRequestBatteryUnrestricted: () -> Unit = {}
 )
 
@@ -30,14 +34,27 @@ internal val LocalBackgroundLiveSyncController = staticCompositionLocalOf { Back
 /**
  * Pure JVM-testable state machine governing on-demand background sync lifetime.
  * Keeps the foreground service active only while PC has active turns or pending approvals/questions,
- * with a bounded idle grace window before auto-exiting.
+ * with configurable & dynamic polling cadences and a bounded idle grace window before auto-exiting.
  */
 internal object LiveSyncPolicy {
-    const val ACTIVE_POLL_INTERVAL_MS = 4_000L
-    const val GRACE_POLL_INTERVAL_MS = 10_000L
-    const val ERROR_POLL_INTERVAL_MS = 10_000L
-    const val IDLE_GRACE_MS = 120_000L
+    const val DEFAULT_PRIMARY_POLL_SEC = 30
+    const val DEFAULT_SECONDARY_POLL_SEC = 60
+    const val MIN_PRIMARY_POLL_SEC = 10
+    const val MAX_PRIMARY_POLL_SEC = 300
+    const val MIN_SECONDARY_POLL_SEC = 30
+    const val MAX_SECONDARY_POLL_SEC = 600
+    val PRIMARY_PRESETS_SEC = listOf(15, 30, 60, 120)
+    val SECONDARY_PRESETS_SEC = listOf(30, 60, 180, 300)
+
+    const val ACTIVE_POLL_INTERVAL_MS = DEFAULT_PRIMARY_POLL_SEC * 1_000L
+    const val SECONDARY_HOST_POLL_INTERVAL_MS = DEFAULT_SECONDARY_POLL_SEC * 1_000L
+    const val GRACE_POLL_INTERVAL_MS = 45_000L
+    const val ERROR_POLL_INTERVAL_MS = 30_000L
+    const val IDLE_GRACE_MS = 180_000L
     const val MAX_CONSECUTIVE_ERRORS = 12
+
+    fun clampPrimarySec(sec: Int): Int = sec.coerceIn(MIN_PRIMARY_POLL_SEC, MAX_PRIMARY_POLL_SEC)
+    fun clampSecondarySec(sec: Int): Int = sec.coerceIn(MIN_SECONDARY_POLL_SEC, MAX_SECONDARY_POLL_SEC)
 
     enum class Mode {
         ACTIVE,
@@ -80,8 +97,12 @@ internal object LiveSyncPolicy {
         activeCount: Int,
         pendingCount: Int,
         nowMs: Long,
-        networkError: Boolean
+        networkError: Boolean,
+        activePollIntervalMs: Long = ACTIVE_POLL_INTERVAL_MS,
+        gracePollIntervalMs: Long = GRACE_POLL_INTERVAL_MS
     ): TickDecision {
+        val safeActiveInterval = activePollIntervalMs.coerceIn(MIN_PRIMARY_POLL_SEC * 1_000L, MAX_PRIMARY_POLL_SEC * 1_000L)
+        val safeGraceInterval = gracePollIntervalMs.coerceAtLeast(safeActiveInterval)
         if (networkError) {
             val errs = state.consecutiveErrors + 1
             if (errs >= MAX_CONSECUTIVE_ERRORS) {
@@ -105,7 +126,7 @@ internal object LiveSyncPolicy {
                     lastActiveCount = safeActive,
                     lastPendingCount = safePending
                 ),
-                nextDelayMs = ACTIVE_POLL_INTERVAL_MS,
+                nextDelayMs = safeActiveInterval,
                 mode = Mode.ACTIVE,
                 activeCount = safeActive,
                 pendingCount = safePending
@@ -122,7 +143,7 @@ internal object LiveSyncPolicy {
                 lastActiveCount = 0,
                 lastPendingCount = 0
             ),
-            nextDelayMs = GRACE_POLL_INTERVAL_MS,
+            nextDelayMs = safeGraceInterval,
             mode = Mode.IDLE_GRACE,
             activeCount = 0,
             pendingCount = 0
@@ -132,6 +153,10 @@ internal object LiveSyncPolicy {
 
 internal object PocketLiveSync {
     private const val PREF_KEY = "background_live_sync_enabled"
+    private const val PREF_PRIMARY_SEC = "live_sync_primary_poll_sec"
+    private const val PREF_SECONDARY_SEC = "live_sync_secondary_poll_sec"
+    private const val PREF_REMOTE_PRIMARY_SEC = "live_sync_remote_primary_poll_sec"
+    private const val PREF_REMOTE_SECONDARY_SEC = "live_sync_remote_secondary_poll_sec"
     const val ACTION_START = "com.pocketcove.app.action.LIVE_SYNC_START"
     const val ACTION_STOP = "com.pocketcove.app.action.LIVE_SYNC_STOP"
     const val EXTRA_ACTIVE_COUNT = "extra_active_count"
@@ -142,6 +167,35 @@ internal object PocketLiveSync {
     fun setEnabled(context: Context, store: PocketStore, enable: Boolean) {
         store.put(PREF_KEY, if (enable) "1" else "0")
         if (!enable) stop(context)
+    }
+
+    fun primaryIntervalSec(store: PocketStore): Int {
+        val local = store.get(PREF_PRIMARY_SEC, "").toIntOrNull()
+        val remote = store.get(PREF_REMOTE_PRIMARY_SEC, "").toIntOrNull()
+        return LiveSyncPolicy.clampPrimarySec(local ?: remote ?: LiveSyncPolicy.DEFAULT_PRIMARY_POLL_SEC)
+    }
+
+    fun setPrimaryIntervalSec(store: PocketStore, sec: Int) {
+        store.put(PREF_PRIMARY_SEC, LiveSyncPolicy.clampPrimarySec(sec).toString())
+    }
+
+    fun secondaryIntervalSec(store: PocketStore): Int {
+        val local = store.get(PREF_SECONDARY_SEC, "").toIntOrNull()
+        val remote = store.get(PREF_REMOTE_SECONDARY_SEC, "").toIntOrNull()
+        return LiveSyncPolicy.clampSecondarySec(local ?: remote ?: LiveSyncPolicy.DEFAULT_SECONDARY_POLL_SEC)
+    }
+
+    fun setSecondaryIntervalSec(store: PocketStore, sec: Int) {
+        store.put(PREF_SECONDARY_SEC, LiveSyncPolicy.clampSecondarySec(sec).toString())
+    }
+
+    fun applyRemoteDefaults(store: PocketStore, primarySec: Int?, secondarySec: Int?) {
+        if (primarySec != null && primarySec > 0) {
+            store.put(PREF_REMOTE_PRIMARY_SEC, LiveSyncPolicy.clampPrimarySec(primarySec).toString())
+        }
+        if (secondarySec != null && secondarySec > 0) {
+            store.put(PREF_REMOTE_SECONDARY_SEC, LiveSyncPolicy.clampSecondarySec(secondarySec).toString())
+        }
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
@@ -353,7 +407,9 @@ class PocketLiveSyncService : Service() {
                     lastActiveCount = initActive,
                     lastPendingCount = initPending
                 )
-                var pendingEndpoint: PendingEndpoint? = null
+                val pendingEndpoints = mutableMapOf<String, PendingEndpoint>()
+                val lastSecondaryPollMs = mutableMapOf<String, Long>()
+                val registry = PairedHostRegistry(applicationContext)
                 val pm = getSystemService(PowerManager::class.java)
                 val wakeLock = runCatching {
                     pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketCove:LiveSyncTick")?.apply {
@@ -363,54 +419,99 @@ class PocketLiveSyncService : Service() {
 
                 AppLogManager.log("live_sync", "loop_started initActive=$initActive initPending=$initPending")
                 try {
-                    PocketStore(applicationContext).use { store ->
-                        val pendingNotif = PendingNotifications(applicationContext, store)
+                    PocketStore(applicationContext).use { activeStore ->
+                        val activePendingNotif = PendingNotifications(applicationContext, activeStore)
                         while (running.get() && !Thread.currentThread().isInterrupted) {
-                            if (TaskNotifications.appInForeground || !PocketLiveSync.enabled(store)) {
+                            if (TaskNotifications.appInForeground || !PocketLiveSync.enabled(activeStore)) {
                                 break
                             }
                             runCatching { wakeLock?.acquire(15_000L) }
                             val tickDecision = try {
-                                val sessionSummary = TaskNotifications.pollForLiveSync(
-                                    context = applicationContext,
-                                    store = store,
-                                    lastKnownActiveCount = loopState.lastActiveCount,
-                                    stillActive = { running.get() && !TaskNotifications.appInForeground }
-                                )
-                                var pendingCount = loopState.lastPendingCount
-                                var pendingError = false
-                                if (running.get() && !TaskNotifications.appInForeground) {
-                                    runCatching {
-                                        val ep = pendingEndpoint ?: PhonePendingTransport(applicationContext, store).connect().also {
-                                            pendingEndpoint = it
-                                        }
-                                        val page = ep.page(null)
-                                        val cards = page.rows.associateBy { it.interactionId }
-                                        pendingCount = cards.size
-                                        pendingNotif.reconcile(
-                                            PendingInteractionsState(
-                                                scopeId = ep.scopeId,
-                                                data = PendingProjection(
-                                                    feedId = page.feed,
-                                                    seq = page.seq,
-                                                    cards = cards
-                                                ),
-                                                access = ep.access,
-                                                ready = true
-                                            )
+                                val hostIdx = registry.index()
+                                val watchedHosts = hostIdx.hosts.filter { it.hostId == activeStore.hostId || it.liveWatch }
+                                var totalActive = 0
+                                var totalPending = 0
+                                var anySuccess = false
+
+                                val primaryIntervalMs = PocketLiveSync.primaryIntervalSec(activeStore) * 1_000L
+                                val secondaryIntervalMs = PocketLiveSync.secondaryIntervalSec(activeStore) * 1_000L
+                                for (entry in watchedHosts) {
+                                    if (!running.get() || TaskNotifications.appInForeground) break
+                                    val isPrimary = entry.hostId == activeStore.hostId
+                                    val pollHost: (PocketStore, PendingNotifications) -> Unit = { hostStore, hostPendingNotif ->
+                                        val sessionSummary = TaskNotifications.pollForLiveSync(
+                                            context = applicationContext,
+                                            store = hostStore,
+                                            lastKnownActiveCount = if (isPrimary) loopState.lastActiveCount else entry.runningCount,
+                                            stillActive = { running.get() && !TaskNotifications.appInForeground }
                                         )
-                                    }.onFailure {
-                                        pendingEndpoint = null
-                                        pendingError = true
+                                        var hostPendingCount = if (isPrimary) loopState.lastPendingCount else entry.pendingCount
+                                        var pendingError = false
+                                        if (running.get() && !TaskNotifications.appInForeground) {
+                                            runCatching {
+                                                val ep = pendingEndpoints[entry.hostId]
+                                                    ?: PhonePendingTransport(applicationContext, hostStore).connect().also {
+                                                        pendingEndpoints[entry.hostId] = it
+                                                    }
+                                                val page = ep.page(null)
+                                                val cards = page.rows.associateBy { it.interactionId }
+                                                hostPendingCount = cards.size
+                                                hostPendingNotif.reconcile(
+                                                    PendingInteractionsState(
+                                                        scopeId = ep.scopeId,
+                                                        data = PendingProjection(
+                                                            feedId = page.feed,
+                                                            seq = page.seq,
+                                                            cards = cards
+                                                        ),
+                                                        access = ep.access,
+                                                        ready = true
+                                                    )
+                                                )
+                                            }.onFailure {
+                                                pendingEndpoints.remove(entry.hostId)
+                                                pendingError = true
+                                            }
+                                        }
+                                        val hostOk = !sessionSummary.networkError || !pendingError
+                                        if (hostOk) anySuccess = true
+                                        totalActive += sessionSummary.activeSessions.coerceAtLeast(0)
+                                        totalPending += hostPendingCount.coerceAtLeast(0)
+                                        registry.observeSummary(
+                                            id = entry.hostId,
+                                            online = hostOk,
+                                            runningCount = sessionSummary.activeSessions,
+                                            pendingCount = hostPendingCount
+                                        )
+                                    }
+                                    if (isPrimary) {
+                                        pollHost(activeStore, activePendingNotif)
+                                    } else {
+                                        val nowTick = System.currentTimeMillis()
+                                        val prevPoll = lastSecondaryPollMs[entry.hostId] ?: 0L
+                                        if (nowTick - prevPoll >= secondaryIntervalMs) {
+                                            lastSecondaryPollMs[entry.hostId] = nowTick
+                                            runCatching {
+                                                PocketStore(applicationContext, entry.hostId).use { secStore ->
+                                                    pollHost(secStore, PendingNotifications(applicationContext, secStore))
+                                                }
+                                            }
+                                        } else {
+                                            if (entry.online) anySuccess = true
+                                            totalActive += entry.runningCount.coerceAtLeast(0)
+                                            totalPending += entry.pendingCount.coerceAtLeast(0)
+                                        }
                                     }
                                 }
-                                val netErr = sessionSummary.networkError && pendingError
+                                val netErr = !anySuccess
                                 LiveSyncPolicy.evaluateTick(
                                     state = loopState,
-                                    activeCount = sessionSummary.activeSessions,
-                                    pendingCount = pendingCount,
+                                    activeCount = totalActive,
+                                    pendingCount = totalPending,
                                     nowMs = System.currentTimeMillis(),
-                                    networkError = netErr
+                                    networkError = netErr,
+                                    activePollIntervalMs = primaryIntervalMs,
+                                    gracePollIntervalMs = maxOf(primaryIntervalMs, LiveSyncPolicy.GRACE_POLL_INTERVAL_MS)
                                 )
                             } finally {
                                 runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
@@ -419,7 +520,7 @@ class PocketLiveSyncService : Service() {
                             when (tickDecision) {
                                 is LiveSyncPolicy.TickDecision.Stop -> {
                                     AppLogManager.log("live_sync", "loop_stop reason=${tickDecision.reason}")
-                                    TaskNotifications.reconcileJob(applicationContext, store)
+                                    TaskNotifications.reconcileJob(applicationContext, activeStore)
                                     break
                                 }
                                 is LiveSyncPolicy.TickDecision.Continue -> {

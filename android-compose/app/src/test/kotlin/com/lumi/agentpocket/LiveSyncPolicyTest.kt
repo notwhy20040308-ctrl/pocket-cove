@@ -111,6 +111,7 @@ class LiveSyncPolicyTest {
         assertEquals(LiveSyncPolicy.GRACE_POLL_INTERVAL_MS, d1.nextDelayMs)
         assertEquals(t0, d1.nextState.idleSinceMs)
 
+        // Still inside grace window
         val d2 = LiveSyncPolicy.evaluateTick(
             d1.nextState,
             activeCount = 0,
@@ -120,6 +121,7 @@ class LiveSyncPolicyTest {
         ) as LiveSyncPolicy.TickDecision.Continue
         assertEquals(LiveSyncPolicy.Mode.IDLE_GRACE, d2.mode)
 
+        // Reaches grace threshold -> clean Stop
         val d3 = LiveSyncPolicy.evaluateTick(
             d2.nextState,
             activeCount = 0,
@@ -143,5 +145,26 @@ class LiveSyncPolicyTest {
         val finalDec = LiveSyncPolicy.evaluateTick(state, activeCount = 0, pendingCount = 0, nowMs = 999_000L, networkError = true)
             as LiveSyncPolicy.TickDecision.Stop
         assertEquals("unreachable", finalDec.reason)
+    }
+
+    @Test
+    fun dynamicConfiguredPollIntervalsAreHonoredAndClamped() {
+        assertEquals(10, LiveSyncPolicy.clampPrimarySec(2))
+        assertEquals(120, LiveSyncPolicy.clampPrimarySec(120))
+        assertEquals(300, LiveSyncPolicy.clampPrimarySec(999))
+        assertEquals(30, LiveSyncPolicy.clampSecondarySec(5))
+        assertEquals(180, LiveSyncPolicy.clampSecondarySec(180))
+        assertEquals(600, LiveSyncPolicy.clampSecondarySec(1200))
+
+        val dec = LiveSyncPolicy.evaluateTick(
+            state = LiveSyncPolicy.LoopState(),
+            activeCount = 1,
+            pendingCount = 0,
+            nowMs = 1_000L,
+            networkError = false,
+            activePollIntervalMs = 60_000L,
+            gracePollIntervalMs = 90_000L
+        ) as LiveSyncPolicy.TickDecision.Continue
+        assertEquals(60_000L, dec.nextDelayMs)
     }
 }

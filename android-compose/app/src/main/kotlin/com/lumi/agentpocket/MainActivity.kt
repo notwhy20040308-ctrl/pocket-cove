@@ -295,11 +295,66 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var showTelemetry by remember { mutableStateOf(false) }
+            var showDeviceHub by remember { mutableStateOf(false) }
+            var pendingHostPairUri by remember { mutableStateOf<String?>(null) }
+            var pairingNewHost by remember { mutableStateOf(false) }
             var showConnection by remember { mutableStateOf(false) }
             var showFixtures by remember { mutableStateOf(false) }
             var showAppUpdate by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
             var showQrScanner by remember { mutableStateOf(false) }
+            val hostIndex by vm.hostIndex.collectAsState()
+            val pendingInteractionsState by vm.pendingInteractions.state.collectAsState()
+            val pendingCardsCount = pendingInteractionsState.data.cards.size
+            val activeRunningCount = remember(state.sessions, state.activeSession) {
+                val fromList = state.sessions.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
+                if (fromList == 0 && state.activeSession?.status?.lowercase() in TaskNotificationTracker.ACTIVE_STATES) 1 else fromList
+            }
+            LaunchedEffect(state.connMeta.online, state.rttMs, activeRunningCount, pendingCardsCount, state.offlineDemoMode) {
+                if (!state.offlineDemoMode) {
+                    vm.syncActiveHostSummary(
+                        online = state.connMeta.online,
+                        rttMs = state.rttMs,
+                        runningCount = activeRunningCount,
+                        pendingCount = pendingCardsCount
+                    )
+                }
+            }
+            val switchToHost: (String) -> Unit = { targetId ->
+                if (targetId != vm.store.hostId) {
+                    val target = hostIndex.hosts.firstOrNull { it.hostId == targetId }
+                    vm.leaveHost()
+                    vm.hosts.select(targetId)
+                    if (target != null) {
+                        vm.showToast(latestLocalizedContext.getString(R.string.device_hub_switching, target.displayShortBadge(), target.displayTitle()))
+                    }
+                    restartForHost()
+                }
+            }
+            val hostHubController = remember(hostIndex, vm) {
+                HostHubController(
+                    wired = true,
+                    index = hostIndex,
+                    onOpenDeviceHub = { showDeviceHub = true },
+                    onQuickSwitchHost = {
+                        hostIndex.nextHostAfterActive()?.let { next -> switchToHost(next.hostId) }
+                    },
+                    onSelectHost = switchToHost,
+                    onUpdateIdentity = vm::updateHostIdentity,
+                    onToggleLiveWatch = vm::setHostLiveWatch,
+                    onUpdateSyncWindows = vm::updateHostSyncWindows,
+                    onRemoveHost = { removeId ->
+                        val activeRemoved = vm.removeHost(removeId)
+                        if (activeRemoved) restartForHost()
+                    },
+                    onOpenScanPair = {
+                        pairingNewHost = true
+                        showQrScanner = true
+                    },
+                    onOpenDiagnostics = { showTelemetry = true },
+                    onOpenConnectionSettings = { showConnection = true }
+                )
+            }
             var showAntigravityPermissionsSheet by remember { mutableStateOf(false) }
             var settingsDestination by rememberSaveable { mutableStateOf(SettingsDestination.Overview) }
             LaunchedEffect(showSettings) {
@@ -387,6 +442,8 @@ class MainActivity : ComponentActivity() {
             var reminders by remember { mutableStateOf(TaskNotifications.enabled(vm.store)) }
             var canNotify by remember { mutableStateOf(TaskNotifications.allowed(ctx)) }
             var backgroundLiveSync by remember { mutableStateOf(PocketLiveSync.enabled(vm.store)) }
+            var liveSyncPrimarySec by remember { mutableIntStateOf(PocketLiveSync.primaryIntervalSec(vm.store)) }
+            var liveSyncSecondarySec by remember { mutableIntStateOf(PocketLiveSync.secondaryIntervalSec(vm.store)) }
             var batteryUnrestricted by remember { mutableStateOf(PocketLiveSync.isBatteryOptimizationIgnored(ctx)) }
             var persistedHomeTab by remember {
                 mutableIntStateOf(
@@ -410,10 +467,12 @@ class MainActivity : ComponentActivity() {
                 canNotify = TaskNotifications.allowed(ctx)
                 if (granted && canNotify) changeReminders(true)
             }
-            val backgroundLiveSyncController = remember(backgroundLiveSync, batteryUnrestricted, canNotify) {
+            val backgroundLiveSyncController = remember(backgroundLiveSync, liveSyncPrimarySec, liveSyncSecondarySec, batteryUnrestricted, canNotify) {
                 BackgroundLiveSyncController(
                     enabled = backgroundLiveSync,
                     batteryUnrestricted = batteryUnrestricted,
+                    primaryIntervalSec = liveSyncPrimarySec,
+                    secondaryIntervalSec = liveSyncSecondarySec,
                     onToggle = { enabled ->
                         if (enabled && !TaskNotifications.allowed(ctx)) {
                             if (Build.VERSION.SDK_INT >= 33 &&
@@ -426,6 +485,14 @@ class MainActivity : ComponentActivity() {
                         }
                         PocketLiveSync.setEnabled(ctx, vm.store, enabled)
                         backgroundLiveSync = enabled
+                    },
+                    onSelectPrimaryInterval = { sec ->
+                        PocketLiveSync.setPrimaryIntervalSec(vm.store, sec)
+                        liveSyncPrimarySec = PocketLiveSync.primaryIntervalSec(vm.store)
+                    },
+                    onSelectSecondaryInterval = { sec ->
+                        PocketLiveSync.setSecondaryIntervalSec(vm.store, sec)
+                        liveSyncSecondarySec = PocketLiveSync.secondaryIntervalSec(vm.store)
                     },
                     onRequestBatteryUnrestricted = {
                         PocketLiveSync.openBatteryOptimizationSettings(ctx)
@@ -765,6 +832,7 @@ class MainActivity : ComponentActivity() {
                 }
                 AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
                     CompositionLocalProvider(
+                        LocalHostHubController provides hostHubController,
                         LocalSessionPin provides vm::setSessionPin,
                         LocalProjectActions provides ProjectActions(
                             available = state.projectEditingSupported,
@@ -989,6 +1057,30 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { showArchitecture = false }
                             )
                         }
+                        if (showDeviceHub) {
+                            DeviceHubSheet(
+                                night = night,
+                                palette = palette,
+                                activeOnline = state.connMeta.online,
+                                activeRttMs = state.rttMs,
+                                activeRunningCount = activeRunningCount,
+                                activePendingCount = pendingCardsCount,
+                                hostHub = hostHubController,
+                                onDismiss = { showDeviceHub = false }
+                            )
+                        }
+                        pendingHostPairUri?.let { rawUri ->
+                            PairHostSheet(
+                                uri = rawUri,
+                                vm = vm,
+                                state = state,
+                                onDismiss = { pendingHostPairUri = null },
+                                onPaired = {
+                                    pendingHostPairUri = null
+                                    restartForHost()
+                                }
+                            )
+                        }
                         if (showTelemetry) {
                             TelemetryDialog(
                                 state = state,
@@ -1210,16 +1302,31 @@ class MainActivity : ComponentActivity() {
             if (showQrScanner) {
                 PairingQrScannerOverlay(
                     onScannedPairingUri = { rawUri ->
+                        val asNewHost = pairingNewHost
+                        pairingNewHost = false
                         showQrScanner = false
                         showSettings = false
-                        pendingPairingUri = rawUri
+                        if (asNewHost) {
+                            pendingHostPairUri = rawUri
+                        } else {
+                            pendingPairingUri = rawUri
+                        }
                     },
                     onFallbackPaste = {
+                        val asNewHost = pairingNewHost
+                        pairingNewHost = false
                         showQrScanner = false
-                        settingsDestination = SettingsDestination.Connection
-                        showSettings = true
+                        if (asNewHost) {
+                            pendingHostPairUri = ""
+                        } else {
+                            settingsDestination = SettingsDestination.Connection
+                            showSettings = true
+                        }
                     },
-                    onDismiss = { showQrScanner = false }
+                    onDismiss = {
+                        pairingNewHost = false
+                        showQrScanner = false
+                    }
                 )
             }
             if (showAntigravityPermissionsSheet) {
@@ -1251,6 +1358,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun restartForHost() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    }
+
     override fun onResume() {
         PocketLiveSync.stop(applicationContext)
         vm.setAppForeground(true)
@@ -1276,6 +1387,14 @@ class MainActivity : ComponentActivity() {
 
     private fun receiveNotification(intent: Intent?) {
         if (intent?.action == "$packageName.TASK_COMPLETED") {
+            val hostId = intent.getStringExtra("pairedHostId") ?: HostIndex.DEFAULT
+            if (hostId != vm.store.hostId) {
+                if (vm.hosts.index().hosts.none { it.hostId == hostId }) return
+                vm.leaveHost()
+                vm.hosts.select(hostId)
+                startActivity(Intent(intent).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                return
+            }
             sessionFromNotification = intent.getStringExtra(TaskNotifications.SESSION_EXTRA)?.takeIf { it.isNotBlank() }
         }
     }
@@ -1306,10 +1425,11 @@ class MainActivity : ComponentActivity() {
             }
             val pendingCount = vm.pendingInteractions.state.value.data.cards.size
             val hasRecentSubmission = TaskNotifications.hasTrackedActiveOrRecent(vm.store)
+            val hasWatchedSecondaryHost = vm.hosts.index().hosts.any { it.hostId != vm.store.hostId && it.liveWatch }
             if (LiveSyncPolicy.shouldStartOnBackground(
                     enabled = PocketLiveSync.enabled(vm.store),
                     notificationsAllowed = TaskNotifications.allowed(this),
-                    hasActiveSession = activeCount > 0,
+                    hasActiveSession = activeCount > 0 || hasWatchedSecondaryHost,
                     hasPendingInteractions = pendingCount > 0,
                     hasRecentSubmission = hasRecentSubmission,
                     offlineDemo = ui.offlineDemoMode

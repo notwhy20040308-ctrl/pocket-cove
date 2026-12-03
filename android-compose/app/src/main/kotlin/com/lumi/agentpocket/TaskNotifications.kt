@@ -271,7 +271,7 @@ internal object TaskNotifications {
             val viewingThisChat = appInForeground && alert.sessionId == activeForegroundSessionId
             if (viewingThisChat) continue
             if (canPushSystem) {
-                showSessionAlert(context, alert)
+                showSessionAlert(context, store.hostId, alert)
             }
             if (appInForeground) {
                 onInAppComplete?.invoke(alert)
@@ -312,6 +312,7 @@ internal object TaskNotifications {
         }
         showSessionAlert(
             context,
+            store.hostId,
             TaskNotificationTracker.CompletedAlert(
                 sessionId = session.id,
                 agent = session.agent,
@@ -334,7 +335,7 @@ internal object TaskNotifications {
             .put("title", context.localizedString(R.string.task_notify_test_title))
             .put("detail", context.localizedString(R.string.task_notify_test_detail))
             .put("sessionId", "")
-        show(context, "test", entry)
+        show(context, PairedHostRegistry.activeId(context), "test", entry)
         return true
     }
 
@@ -437,7 +438,7 @@ internal object TaskNotifications {
                     val entry = entries.optJSONObject(i) ?: return
                     val next = entry.optLong("cursor")
                     if (next <= cursor || enabledAt(store) != enabledAt || !allowed(context) || !stillActive()) return
-                    if (entry.optLong("createdAtMs") >= enabledAt) show(context, feed, entry)
+                    if (entry.optLong("createdAtMs") >= enabledAt) show(context, store.hostId, feed, entry)
                     cursor = next
                     store.put("task_notification_cursor:$feed", cursor.toString())
                 }
@@ -448,7 +449,7 @@ internal object TaskNotifications {
         }
     }
 
-    private fun showSessionAlert(context: Context, alert: TaskNotificationTracker.CompletedAlert) {
+    private fun showSessionAlert(context: Context, hostId: String, alert: TaskNotificationTracker.CompletedAlert) {
         ensureChannel(context)
         val agentName = DreamColors.agentLabel(alert.agent).ifBlank { context.localizedString(R.string.app_name) }
         val heading = context.localizedString(
@@ -466,18 +467,19 @@ internal object TaskNotifications {
             .put("title", heading)
             .put("detail", detail)
             .put("sessionId", alert.sessionId)
-        show(context, "session:${alert.sessionId}", entry)
+        show(context, hostId, "session:${alert.sessionId}", entry)
     }
 
-    private fun show(context: Context, feed: String, entry: JSONObject) {
+    private fun show(context: Context, hostId: String, feed: String, entry: JSONObject) {
         ensureChannel(context)
-        val tag = "$feed:${entry.optLong("cursor")}"
+        val tag = "$hostId:$feed:${entry.optLong("cursor")}"
         val session = entry.optString("sessionId")
         val intent = Intent(context, MainActivity::class.java)
             .setAction("${context.packageName}.TASK_COMPLETED")
             .setData(Uri.parse("agent-pocket://notification/$tag"))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(SESSION_EXTRA, session)
+            .putExtra("pairedHostId", hostId)
         val reqCode = (tag.hashCode() and 0x7fffffff)
         val open = PendingIntent.getActivity(context, reqCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val publicVersion = Notification.Builder(context, CHANNEL)
