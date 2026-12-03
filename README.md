@@ -118,10 +118,20 @@ Unlike **Codex** and **Antigravity** (ready out of the box), the built-in AI Stu
 pocket-cove/
 ├── gateway/               # Node.js 22 local gateway (HTTP/SSE, contracts, Codex & Antigravity adapters, /setup UI)
 ├── android-compose/       # Jetpack Compose dual-skin Android client (Liquid Glass & Paper Journal)
+├── skills/                # Companion Agent Skills (Engineering Hub SOP, Doc-Code Sync, Dual-Skin UI Charter)
+├── scripts/               # Drift guard (doc_drift_check.py) & OSS hygiene tooling
 ├── config/                # Example configuration templates (zero secrets)
 ├── docs/                  # Protocol schema, design language, interaction inventory, architecture notes
 └── tests/                 # Node.js unit & contract test suite
 ```
+
+### Companion Agent Skills (`skills/`)
+
+Install or point your coding agent (**Codex**, **Antigravity**, **Claude Code**) to the bundled open-source SOP skills:
+
+- **[`skills/pocket-cove-workbench`](skills/pocket-cove-workbench/SKILL.md)** — Engineering Hub SOP for separated Issues (`ISS-*`) & Ideas (`IDEA-*`), L1/L2/L3 Batch release trains, and guard-header `/api/workbench/*` workflows.
+- **[`skills/doc-code-sync`](skills/doc-code-sync/SKILL.md)** — Declarative symbol-level code-to-doc drift detection powered by [`scripts/doc_drift_check.py`](scripts/doc_drift_check.py) (reusable in any Git repo).
+- **[`skills/pocket-cove-ui-craft`](skills/pocket-cove-ui-craft/SKILL.md)** — Liquid Glass 5-tier optical system & Paper Journal stationery guardrails for UI contributors.
 
 ### Running Tests
 
