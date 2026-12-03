@@ -22,11 +22,28 @@ def decoded(text):
 def serialized(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
-def signed(private, value):
+def ecdsa_hash(key):
     from cryptography.hazmat.primitives import hashes
+    size = getattr(key, "key_size", 256)
+    if size >= 384:
+        return hashes.SHA384()
+    if size >= 256:
+        return hashes.SHA256()
+    raise ValueError(f"Unsupported EC key size: {size}")
+
+def signed(private, value):
     from cryptography.hazmat.primitives.asymmetric import ec
     payload = serialized(value)
-    return {"payload": encoded(payload), "signature": encoded(private.sign(payload, ec.ECDSA(hashes.SHA256())))}
+    return {"payload": encoded(payload), "signature": encoded(private.sign(payload, ec.ECDSA(ecdsa_hash(private))))}
+
+def verify_envelope(public, envelope):
+    from cryptography.hazmat.primitives.asymmetric import ec
+    payload = decoded(envelope["payload"])
+    public.verify(decoded(envelope["signature"]), payload, ec.ECDSA(ecdsa_hash(public)))
+    return json.loads(payload)
+
+def root_key_lines(raw_text):
+    return [line.strip() for line in raw_text.splitlines() if line.strip()]
 
 def release_directory(base, channel):
     if channel == "stable":
@@ -37,14 +54,11 @@ def release_directory(base, channel):
 
 
 def load_key(directory, channel="stable"):
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
     leaf = serialization.load_pem_private_key((directory / "publisher.pem").read_bytes(), password=None)
     root = serialization.load_der_public_key(decoded((directory / "root.txt").read_text().strip()))
     envelope = json.loads((directory / "grant.json").read_text(encoding="utf-8"))
-    payload = decoded(envelope["payload"])
-    root.verify(decoded(envelope["signature"]), payload, ec.ECDSA(hashes.SHA256()))
-    grant = json.loads(payload)
+    grant = verify_envelope(root, envelope)
     key = encoded(leaf.public_key().public_bytes(serialization.Encoding.DER,
                                                  serialization.PublicFormat.SubjectPublicKeyInfo))
     expires = datetime.fromisoformat(grant["expiresAt"]).timestamp()
@@ -80,8 +94,11 @@ def make_offer(directory, target_path, record, signer_directory, base_count, wri
         path = "assets/agent-pocket-update-root.txt"
         if channel == "dev" and path not in apk.namelist():
             raise ValueError("Dev APK lacks its update trust root")
-        if path in apk.namelist() and apk.read(path).strip() != (signer_directory / "root.txt").read_bytes().strip():
-            raise ValueError("APK trust root differs from the publisher grant")
+        if path in apk.namelist():
+            apk_roots = set(root_key_lines(apk.read(path).decode("ascii")))
+            signer_root = (signer_directory / "root.txt").read_text(encoding="ascii").strip()
+            if signer_root not in apk_roots:
+                raise ValueError("APK trust root differs from the publisher grant")
     version = record["versionCode"]
     if not constraints["firstVersion"] <= version <= constraints["lastVersion"]:
         raise ValueError("Target version is outside the publisher grant")
@@ -125,14 +142,16 @@ def main():
     parser.add_argument("--first-version", type=int)
     parser.add_argument("--last-version", type=int)
     parser.add_argument("--expires-at")
-    parser.add_argument("--new-key", type=Path, help="Create a private P-256 key in an existing protected directory")
+    parser.add_argument("--new-key", type=Path, help="Create a private EC key (default P-384) in an existing protected directory")
+    parser.add_argument("--curve", choices=("p384", "p256"), default="p384", help="Elliptic curve for --new-key (default: p384)")
     args = parser.parse_args()
     if args.new_key is not None:
         if any(value is not None for value in (args.root_private, args.publisher, args.first_version, args.last_version, args.expires_at)):
             parser.error("Create keys separately from issuing publisher grants")
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import ec
-        key = ec.generate_private_key(ec.SECP256R1())
+        curve = ec.SECP384R1() if args.curve == "p384" else ec.SECP256R1()
+        key = ec.generate_private_key(curve)
         with args.new_key.open("xb") as file:
             file.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                          serialization.NoEncryption()))

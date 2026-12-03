@@ -285,7 +285,7 @@ internal fun WorkbenchHomeHeader(
             } else {
                 Modifier
                     .height(HomeHeaderMetrics.mastheadHeight)
-                    .liquidGlass(shape = ContinuousCapsule, night = night, tint = dotCol, style = LiquidGlassStyle.DOCK, elevation = 6.dp)
+                    .liquidGlass(shape = ContinuousCapsule, night = night, style = LiquidGlassStyle.DOCK, elevation = 6.dp)
                     .semantics { contentDescription = linkStatusDesc }
                     .clickable(onClick = onOpenTelemetry)
             }

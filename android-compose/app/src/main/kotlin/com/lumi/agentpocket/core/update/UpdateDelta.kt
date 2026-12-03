@@ -12,6 +12,7 @@ import java.io.RandomAccessFile
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.time.OffsetDateTime
 import java.util.Base64
@@ -32,19 +33,42 @@ object UpdateDelta {
     private fun publicKey(value: String): PublicKey = KeyFactory.getInstance("EC")
         .generatePublic(X509EncodedKeySpec(decode(value.trim(), 256)))
 
+    internal fun ecdsaAlgorithmFor(key: PublicKey): String {
+        val bits = (key as? ECPublicKey)?.params?.order?.bitLength() ?: 0
+        return when {
+            bits >= 384 -> "SHA384withECDSA"
+            bits >= 256 -> "SHA256withECDSA"
+            else -> throw IllegalArgumentException("Unsupported EC key size: $bits")
+        }
+    }
+
     private fun verified(key: PublicKey, envelope: JSONObject, maxLength: Int): JSONObject {
         val data = decode(envelope.getString("payload"), maxLength)
-        val signature = decode(envelope.getString("signature"), 160)
-        val verifier = Signature.getInstance("SHA256withECDSA")
+        val signature = decode(envelope.getString("signature"), 220)
+        val verifier = Signature.getInstance(ecdsaAlgorithmFor(key))
         verifier.initVerify(key)
         verifier.update(data)
         require(verifier.verify(signature))
         return JSONObject(data.toString(Charsets.UTF_8))
     }
 
+    private fun verifiedWithAnyRoot(roots: String, envelope: JSONObject, maxLength: Int): JSONObject {
+        val keys = roots.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+        require(keys.isNotEmpty())
+        var lastError: Throwable? = null
+        for (rawKey in keys) {
+            try {
+                return verified(publicKey(rawKey), envelope, maxLength)
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalArgumentException("Signature verification failed")
+    }
+
     fun offer(context: Context, json: JSONObject, release: AppUpdater.ReleaseManifest, baseVersion: Long): Offer? =
         runCatching {
-            val root = context.assets.open("agent-pocket-update-root.txt").bufferedReader().use { it.readLine().orEmpty().trim() }
+            val root = context.assets.open("agent-pocket-update-root.txt").bufferedReader().use { it.readText() }
             if (root.isBlank()) return@runCatching null
             offer(root, json, release, baseVersion, System.currentTimeMillis())
         }.getOrNull()
@@ -52,7 +76,7 @@ object UpdateDelta {
     fun offer(root: String, json: JSONObject, release: AppUpdater.ReleaseManifest, baseVersion: Long, nowMs: Long): Offer? =
         runCatching {
             val offer = json.getJSONObject("signedUpdate")
-            val grant = verified(publicKey(root), offer.getJSONObject("grant"), 2048)
+            val grant = verifiedWithAnyRoot(root, offer.getJSONObject("grant"), 2048)
             require(grant.getInt("schema") == 1 && grant.getString("packageName") == release.packageName)
             require(grant.getString("channel") == release.channel)
             require(release.versionCode in grant.getLong("firstVersion")..grant.getLong("lastVersion"))

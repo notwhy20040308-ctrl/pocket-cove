@@ -26,12 +26,22 @@ public final class PocketRelay {
         final PrivateKey privateKey;
         final String publicKeyB64;
         final String deviceId;
+        final String signatureAlgorithm;
 
-        CachedIdentity(PrivateKey privateKey, String publicKeyB64, String deviceId) {
+        CachedIdentity(PrivateKey privateKey, String publicKeyB64, String deviceId, String signatureAlgorithm) {
             this.privateKey = privateKey;
             this.publicKeyB64 = publicKeyB64;
             this.deviceId = deviceId;
+            this.signatureAlgorithm = signatureAlgorithm;
         }
+    }
+
+    static String signatureAlgorithmForKey(java.security.PublicKey key) {
+        if (key instanceof java.security.interfaces.ECPublicKey) {
+            int bits = ((java.security.interfaces.ECPublicKey) key).getParams().getOrder().bitLength();
+            if (bits >= 384) return "SHA384withECDSA";
+        }
+        return "SHA256withECDSA";
     }
 
     private static final ConcurrentHashMap<String, CachedIdentity> IDENTITY_CACHE = new ConcurrentHashMap<>();
@@ -92,11 +102,13 @@ public final class PocketRelay {
                 generator.generateKeyPair();
             }
             KeyStore.PrivateKeyEntry entry = (KeyStore.PrivateKeyEntry) keys.getEntry(alias, null);
-            byte[] publicBytes = entry.getCertificate().getPublicKey().getEncoded();
+            java.security.PublicKey publicKey = entry.getCertificate().getPublicKey();
+            byte[] publicBytes = publicKey.getEncoded();
             CachedIdentity created = new CachedIdentity(
                     entry.getPrivateKey(),
                     b64(publicBytes),
-                    hexSha256(publicBytes).substring(0, 32)
+                    hexSha256(publicBytes).substring(0, 32),
+                    signatureAlgorithmForKey(publicKey)
             );
             IDENTITY_CACHE.put(node, created);
             return created;
@@ -181,14 +193,14 @@ public final class PocketRelay {
                 hexSha256(body == null ? EMPTY : body));
         byte[] sigBytes;
         try {
-            Signature signer = Signature.getInstance("SHA256withECDSA");
+            Signature signer = Signature.getInstance(id.signatureAlgorithm);
             signer.initSign(id.privateKey);
             signer.update(input.getBytes(UTF_8));
             sigBytes = signer.sign();
         } catch (Exception firstError) {
             IDENTITY_CACHE.remove(node);
             CachedIdentity refreshed = identity(node);
-            Signature retrySigner = Signature.getInstance("SHA256withECDSA");
+            Signature retrySigner = Signature.getInstance(refreshed.signatureAlgorithm);
             retrySigner.initSign(refreshed.privateKey);
             retrySigner.update(input.getBytes(UTF_8));
             sigBytes = retrySigner.sign();

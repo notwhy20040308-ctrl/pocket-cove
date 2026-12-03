@@ -353,16 +353,32 @@ object UiConfigStore {
 
     private fun verified(key: PublicKey, envelope: JSONObject, maxLength: Int): JSONObject {
         val data = decode(envelope.getString("payload"), maxLength)
-        val signature = decode(envelope.getString("signature"), 160)
-        val verifier = Signature.getInstance("SHA256withECDSA")
+        val signature = decode(envelope.getString("signature"), 220)
+        val verifier = Signature.getInstance(UpdateDelta.ecdsaAlgorithmFor(key))
         verifier.initVerify(key)
         verifier.update(data)
         require(verifier.verify(signature))
         return JSONObject(data.toString(Charsets.UTF_8))
     }
 
+    private fun verifiedWithAnyRoot(roots: String, envelope: JSONObject, maxLength: Int): JSONObject {
+        val keys = roots.lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+        require(keys.isNotEmpty())
+        var lastError: Throwable? = null
+        for (rawKey in keys) {
+            try {
+                return verified(publicKey(rawKey), envelope, maxLength)
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalArgumentException("Signature verification failed")
+    }
+
     fun readEmbeddedRootKey(context: Context): String = runCatching {
-        context.assets.open("agent-pocket-update-root.txt").bufferedReader().use { it.readLine().orEmpty().trim() }
+        context.assets.open("agent-pocket-update-root.txt").bufferedReader().use {
+            it.readText().lineSequence().map(String::trim).filter(String::isNotEmpty).joinToString("\n")
+        }
     }.getOrDefault("")
 
     fun rootKeyFingerprint(rootPublicKey: String): String =
@@ -407,7 +423,7 @@ object UiConfigStore {
         expectedPackageName: String = "com.lumi.agentpocket"
     ): UiConfigVerificationResult {
         val grant = runCatching {
-            verified(publicKey(rootPublicKey), envelope.getJSONObject("grant"), 2048)
+            verifiedWithAnyRoot(rootPublicKey, envelope.getJSONObject("grant"), 2048)
         }.getOrElse {
             return UiConfigVerificationResult.Rejected("INVALID_SIGNATURE", "发布授权签名校验失败")
         }

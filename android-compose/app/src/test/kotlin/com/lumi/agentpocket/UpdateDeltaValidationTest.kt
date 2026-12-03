@@ -1,11 +1,17 @@
 package com.lumi.agentpocket
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 
 class UpdateDeltaValidationTest {
     private fun fixture(): File {
@@ -74,5 +80,122 @@ class UpdateDeltaValidationTest {
             }
         }
         return sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    @Test
+    fun verifiesP384AndLegacyP256OffersAndUiConfigAcrossDualRootTrustRing() {
+        fun genKey(curve: String) = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec(curve))
+        }.generateKeyPair()
+        fun b64u(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        fun signJson(priv: PrivateKey, algo: String, payload: JSONObject): JSONObject {
+            val raw = payload.toString().toByteArray(Charsets.UTF_8)
+            val sig = Signature.getInstance(algo).apply {
+                initSign(priv)
+                update(raw)
+            }.sign()
+            return JSONObject().put("payload", b64u(raw)).put("signature", b64u(sig))
+        }
+
+        val root256 = genKey("secp256r1")
+        val pub256 = genKey("secp256r1")
+        val root384 = genKey("secp384r1")
+        val pub384 = genKey("secp384r1")
+        val untrusted384 = genKey("secp384r1")
+
+        assertEquals("SHA256withECDSA", UpdateDelta.ecdsaAlgorithmFor(root256.public))
+        assertEquals("SHA384withECDSA", UpdateDelta.ecdsaAlgorithmFor(root384.public))
+        assertEquals("SHA256withECDSA", PocketRelay.signatureAlgorithmForKey(root256.public))
+        assertEquals("SHA384withECDSA", PocketRelay.signatureAlgorithmForKey(root384.public))
+
+        val dualRoots = b64u(root256.public.encoded) + "\n" + b64u(root384.public.encoded) + "\n"
+        val nowMs = 1_796_270_000_000L
+        val releaseManifest = AppUpdater.ReleaseManifest(
+            packageName = "com.pocketcove.app",
+            channel = "stable",
+            versionCode = 11L,
+            versionName = "0.1.9",
+            sha256 = "a".repeat(64),
+            signerSha256 = "b".repeat(64),
+            bytes = 12_345_678L,
+            publishedAt = "2026-12-03T04:00:00+00:00",
+            downloadPath = "/api/app/updates/11/apk",
+        )
+        val deltaSha = "c".repeat(64)
+        val baseSha = "d".repeat(64)
+        val descriptor = JSONObject()
+            .put("schema", 1)
+            .put("packageName", releaseManifest.packageName)
+            .put("channel", releaseManifest.channel)
+            .put("versionCode", releaseManifest.versionCode)
+            .put("versionName", releaseManifest.versionName)
+            .put("sha256", releaseManifest.sha256)
+            .put("signerSha256", releaseManifest.signerSha256)
+            .put("bytes", releaseManifest.bytes)
+            .put("publishedAt", releaseManifest.publishedAt)
+            .put("downloadPath", releaseManifest.downloadPath)
+            .put("deltas", JSONArray().put(
+                JSONObject()
+                    .put("format", "bsdiff40-v1")
+                    .put("baseVersionCode", 10L)
+                    .put("baseSha256", baseSha)
+                    .put("bytes", 500_000L)
+                    .put("sha256", deltaSha)
+                    .put("downloadPath", "/api/app/updates/11/delta/$deltaSha")
+            ))
+
+        val grant384 = signJson(
+            root384.private, "SHA384withECDSA",
+            JSONObject()
+                .put("schema", 1).put("packageName", "com.pocketcove.app").put("channel", "stable")
+                .put("publicKey", b64u(pub384.public.encoded))
+                .put("firstVersion", 10L).put("lastVersion", 99999L).put("expiresAt", "2028-12-03T00:00:00+08:00")
+        )
+        val offer384Json = JSONObject().put(
+            "signedUpdate",
+            JSONObject().put("grant", grant384).put("release", signJson(pub384.private, "SHA384withECDSA", descriptor))
+        )
+        val verified384 = UpdateDelta.offer(dualRoots, offer384Json, releaseManifest, 10L, nowMs)
+        assertNotNull("P-384 offer must verify against dual-root ring", verified384)
+        assertEquals(deltaSha, verified384?.delta?.sha256)
+
+        val grant256 = signJson(
+            root256.private, "SHA256withECDSA",
+            JSONObject()
+                .put("schema", 1).put("packageName", "com.pocketcove.app").put("channel", "stable")
+                .put("publicKey", b64u(pub256.public.encoded))
+                .put("firstVersion", 1L).put("lastVersion", 99999L).put("expiresAt", "2028-12-03T00:00:00+08:00")
+        )
+        val offer256Json = JSONObject().put(
+            "signedUpdate",
+            JSONObject().put("grant", grant256).put("release", signJson(pub256.private, "SHA256withECDSA", descriptor))
+        )
+        assertNotNull("Legacy P-256 offer must still verify during transition", UpdateDelta.offer(dualRoots, offer256Json, releaseManifest, 10L, nowMs))
+
+        val badGrant = signJson(
+            untrusted384.private, "SHA384withECDSA",
+            JSONObject()
+                .put("schema", 1).put("packageName", "com.pocketcove.app").put("channel", "stable")
+                .put("publicKey", b64u(pub384.public.encoded))
+                .put("firstVersion", 10L).put("lastVersion", 99999L).put("expiresAt", "2028-12-03T00:00:00+08:00")
+        )
+        val badOfferJson = JSONObject().put(
+            "signedUpdate",
+            JSONObject().put("grant", badGrant).put("release", signJson(pub384.private, "SHA384withECDSA", descriptor))
+        )
+        assertNull("Untrusted P-384 root must be rejected", UpdateDelta.offer(dualRoots, badOfferJson, releaseManifest, 10L, nowMs))
+
+        val uiCfgPayload = JSONObject()
+            .put("schema", 1).put("packageName", "com.pocketcove.app").put("channel", "stable")
+            .put("revision", 5L).put("publishedAt", "2026-12-03T04:00:00+00:00")
+            .put("strings", JSONObject()).put("glass", JSONObject()).put("flags", JSONObject())
+        val uiEnv = JSONObject()
+            .put("schema", 1).put("revision", 5L).put("publishedAt", "2026-12-03T04:00:00+00:00")
+            .put("grant", grant384)
+            .put("config", signJson(pub384.private, "SHA384withECDSA", uiCfgPayload))
+        val uiResult = UiConfigStore.verifyEnvelope(
+            dualRoots, uiEnv, minRevision = 0L, nowMs = nowMs, expectedPackageName = "com.pocketcove.app"
+        )
+        assertTrue("P-384 UI config envelope must verify cleanly: $uiResult", uiResult is UiConfigVerificationResult.Verified)
     }
 }
