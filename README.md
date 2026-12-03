@@ -22,14 +22,26 @@
 - **Local-First & Zero-Cloud Security**
   Your code, sessions, and API keys stay strictly on your own machine. Pair over private LAN or Tailscale in 30 seconds by scanning a QR code with the built-in open-source CameraX + ZXing scanner (zero GMS / zero cloud relay).
 
+## Live Motion Showcase
+
 <table>
   <tr>
-    <th width="62%">Liquid Glass × Paper Journal (Same Session, Live Switch)</th>
-    <th width="38%">Interactive Approvals, Goals &amp; Queue</th>
+    <th width="25%">Liquid Glass</th>
+    <th width="25%">Paper Journal</th>
+    <th width="25%">Edge Handle &amp; Hub</th>
+    <th width="25%">Approvals &amp; Queue</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/assets/dual-skin-chat-compare.png" alt="Liquid Glass vs Paper Journal chat comparison" width="100%" /></td>
-    <td align="center"><img src="docs/assets/core-interaction-demo.gif" alt="Pocket Cove live approval and queue interaction GIF" width="260" /></td>
+    <td align="center"><img src="docs/assets/liquid-glass-motion.gif" alt="Liquid Glass GPU backdrop refraction motion" width="210" /></td>
+    <td align="center"><img src="docs/assets/paper-journal-motion.gif" alt="Paper Journal warm stationery reading motion" width="210" /></td>
+    <td align="center"><img src="docs/assets/edge-hub-motion.gif" alt="Frosted Edge Handle pulling out Engineering Hub" width="210" /></td>
+    <td align="center"><img src="docs/assets/core-interaction-demo.gif" alt="Interactive approvals, goals, and message queue" width="210" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Real-time backdrop refraction</sub></td>
+    <td align="center"><sub>Same session, cotton-paper skin</sub></td>
+    <td align="center"><sub>Swipe-out Hub &amp; quick capture</sub></td>
+    <td align="center"><sub>Tool approvals &amp; follow-up queue</sub></td>
   </tr>
 </table>
 
@@ -78,7 +90,7 @@ Then enter `http://127.0.0.1:8899` and your `appKey` in **Pocket Cove → Settin
 - First run generates `~/.agent-pocket/gateway.json` (`0600`) with a cryptographically random `appKey` (never commit `gateway.json`).
 - Android permits plaintext `http://` strictly for verified private LAN / Tailscale / loopback addresses and hard-blocks public `http://` (public endpoints require HTTPS / optional `.p12` mTLS).
 - Local `/setup` web UI is loopback-only, protected by per-boot `#token=` authentication, strict Host/Origin guards, and zero external dependencies (uses Node 22 built-in `node:sqlite` and `node:test`).
-- Signed `bsdiff4` delta OTA updates verify ECDSA publisher grants against an embedded release trust root.
+- Signed `bsdiff4` delta OTA updates verify ECDSA P-384 / P-256 publisher grants against an embedded release trust root.
 
 </details>
 
