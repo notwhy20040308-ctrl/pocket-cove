@@ -446,6 +446,7 @@ internal fun PaperSettingsPage(
         }
 
         PaperSettingsSection(label = stringResource(R.string.settings_paper_section_alerts_dev), night = night) {
+            val bgLiveSync = LocalBackgroundLiveSyncController.current
             PaperSettingsToggleRow(
                 title = stringResource(R.string.settings_completion_alerts),
                 subtitle = null,
@@ -455,6 +456,36 @@ internal fun PaperSettingsPage(
                 stamp = stamp,
                 onCheckedChange = onTaskNotifications
             )
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
+            PaperSettingsToggleRow(
+                title = stringResource(R.string.settings_bg_live_sync),
+                subtitle = stringResource(R.string.settings_bg_live_sync_sub),
+                checked = bgLiveSync.enabled,
+                ink = ink,
+                inkMuted = inkMuted,
+                stamp = stamp,
+                onCheckedChange = bgLiveSync.onToggle
+            )
+            if (bgLiveSync.enabled) {
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
+                PaperSettingsActionRow(
+                    title = stringResource(R.string.settings_bg_battery_opt),
+                    value = stringResource(
+                        if (bgLiveSync.batteryUnrestricted) R.string.settings_bg_battery_unrestricted
+                        else R.string.settings_bg_battery_recommend
+                    ),
+                    ink = ink,
+                    inkMuted = if (bgLiveSync.batteryUnrestricted) DreamColors.Live else DreamColors.Warn,
+                    onClick = bgLiveSync.onRequestBatteryUnrestricted
+                ) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        null,
+                        tint = if (bgLiveSync.batteryUnrestricted) DreamColors.Live else DreamColors.Warn,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
             if (!systemAllowsNotifications) {
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.8.dp, color = rule)
                 PaperSettingsActionRow(

@@ -272,6 +272,16 @@ class MainActivity : ComponentActivity() {
             var archiveTarget by remember { mutableStateOf<PocketModels.SessionItem?>(null) }
             var reminders by remember { mutableStateOf(TaskNotifications.enabled(vm.store)) }
             var canNotify by remember { mutableStateOf(TaskNotifications.allowed(ctx)) }
+            var backgroundLiveSync by remember { mutableStateOf(PocketLiveSync.enabled(vm.store)) }
+            var batteryUnrestricted by remember { mutableStateOf(PocketLiveSync.isBatteryOptimizationIgnored(ctx)) }
+            var persistedHomeTab by remember {
+                mutableIntStateOf(
+                    HomeSessionsTab.fromIndex(
+                        vm.store.get("home_session_deck_tab_index", "").trim().toIntOrNull()
+                            ?: HomeSessionsTab.DEFAULT_INDEX
+                    ).pageIndex
+                )
+            }
             val homeState = rememberSaveableStateHolder()
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             fun changeReminders(enabled: Boolean) {
@@ -285,6 +295,38 @@ class MainActivity : ComponentActivity() {
             val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 canNotify = TaskNotifications.allowed(ctx)
                 if (granted && canNotify) changeReminders(true)
+            }
+            val backgroundLiveSyncController = remember(backgroundLiveSync, batteryUnrestricted, canNotify) {
+                BackgroundLiveSyncController(
+                    enabled = backgroundLiveSync,
+                    batteryUnrestricted = batteryUnrestricted,
+                    onToggle = { enabled ->
+                        if (enabled && !TaskNotifications.allowed(ctx)) {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                            ) {
+                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                openSystemNotifications()
+                            }
+                        }
+                        PocketLiveSync.setEnabled(ctx, vm.store, enabled)
+                        backgroundLiveSync = enabled
+                    },
+                    onRequestBatteryUnrestricted = {
+                        PocketLiveSync.openBatteryOptimizationSettings(ctx)
+                    }
+                )
+            }
+            val homeSessionsTabController = remember(persistedHomeTab) {
+                HomeSessionsTabController(
+                    selectedTabIndex = persistedHomeTab,
+                    onSelectTab = { idx ->
+                        val clamped = HomeSessionsTab.fromIndex(idx).pageIndex
+                        if (persistedHomeTab != clamped) persistedHomeTab = clamped
+                        vm.store.put("home_session_deck_tab_index", clamped.toString())
+                    }
+                )
             }
             DisposableEffect(lifecycle) {
                 var pendingNetworkRecovery = false
@@ -306,6 +348,8 @@ class MainActivity : ComponentActivity() {
                             AppLogManager.onForeground()
                             AppLogManager.log("lifecycle", "ON_RESUME")
                             canNotify = TaskNotifications.allowed(ctx)
+                            backgroundLiveSync = PocketLiveSync.enabled(vm.store)
+                            batteryUnrestricted = PocketLiveSync.isBatteryOptimizationIgnored(ctx)
                             TaskNotifications.reconcileJob(ctx, vm.store)
                             val recovered = pendingNetworkRecovery
                             pendingNetworkRecovery = false
@@ -747,6 +791,7 @@ class MainActivity : ComponentActivity() {
                         LocalAppLanguageController provides appLanguageController,
                         LocalEngineeringHubController provides engineeringHubController,
                         LocalFullscreenModeController provides fullscreenModeController,
+                        LocalHomeSessionsTabController provides homeSessionsTabController,
                         LocalSessionNavigationController provides remember(state.sessionBackStackDepth) {
                             SessionNavigationController(
                                 backStackDepth = state.sessionBackStackDepth,
@@ -1074,6 +1119,7 @@ class MainActivity : ComponentActivity() {
                         LocalAppLanguageController provides appLanguageController,
                         LocalEngineeringHubController provides engineeringHubController,
                         LocalFullscreenModeController provides fullscreenModeController,
+                        LocalBackgroundLiveSyncController provides backgroundLiveSyncController,
                         LocalOpenAboutLicenses provides { settingsDestination = SettingsDestination.About }
                     ) {
                         AdaptiveThemeBottomSheet(
@@ -1181,6 +1227,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() {
+        PocketLiveSync.stop(applicationContext)
         vm.setAppForeground(true)
         super.onResume()
         applyFullscreenStatusBar(fullscreenImmersiveEnabled)
@@ -1222,4 +1269,43 @@ class MainActivity : ComponentActivity() {
         vm.stopStream()
         super.onPause()
     }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            val ui = vm.state.value
+            val activeFromList = ui.sessions.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
+            val activeCount = if (activeFromList == 0 && ui.activeSession?.status?.lowercase() in TaskNotificationTracker.ACTIVE_STATES) {
+                1
+            } else {
+                activeFromList
+            }
+            val pendingCount = vm.pendingInteractions.state.value.data.cards.size
+            val hasRecentSubmission = TaskNotifications.hasTrackedActiveOrRecent(vm.store)
+            if (LiveSyncPolicy.shouldStartOnBackground(
+                    enabled = PocketLiveSync.enabled(vm.store),
+                    notificationsAllowed = TaskNotifications.allowed(this),
+                    hasActiveSession = activeCount > 0,
+                    hasPendingInteractions = pendingCount > 0,
+                    hasRecentSubmission = hasRecentSubmission,
+                    offlineDemo = ui.offlineDemoMode
+                )
+            ) {
+                PocketLiveSync.start(
+                    applicationContext,
+                    activeCount = activeCount.coerceAtLeast(if (hasRecentSubmission) 1 else 0),
+                    pendingCount = pendingCount
+                )
+            }
+        }
+        super.onStop()
+    }
 }
+
+@androidx.compose.runtime.Immutable
+internal data class HomeSessionsTabController(
+    val selectedTabIndex: Int = HomeSessionsTab.DEFAULT_INDEX,
+    val onSelectTab: (Int) -> Unit = {}
+)
+
+internal val LocalHomeSessionsTabController =
+    androidx.compose.runtime.staticCompositionLocalOf { HomeSessionsTabController() }

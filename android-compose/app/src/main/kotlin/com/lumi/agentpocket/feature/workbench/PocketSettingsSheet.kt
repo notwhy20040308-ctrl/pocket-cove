@@ -1252,6 +1252,7 @@ internal fun PocketSettingsSheet(
         }
 
         SettingsCardGroup(night = night, glassEdge = glassEdge) {
+            val bgLiveSync = LocalBackgroundLiveSyncController.current
             SettingsToggleRow(
                 title = stringResource(R.string.settings_completion_alerts),
                 checked = taskNotifications,
@@ -1259,6 +1260,38 @@ internal fun PocketSettingsSheet(
                 inkMain = inkMain,
                 onCheckedChange = onTaskNotifications
             )
+            SettingsHairline(glassEdge, night)
+            SettingsToggleRow(
+                title = stringResource(R.string.settings_bg_live_sync),
+                subtitle = stringResource(R.string.settings_bg_live_sync_sub),
+                checked = bgLiveSync.enabled,
+                icon = { Icon(Icons.Rounded.Refresh, null, tint = accent, modifier = Modifier.size(18.dp)) },
+                inkMain = inkMain,
+                inkSub = inkSub,
+                onCheckedChange = bgLiveSync.onToggle
+            )
+            if (bgLiveSync.enabled) {
+                SettingsHairline(glassEdge, night)
+                SettingsActionRow(
+                    title = stringResource(R.string.settings_bg_battery_opt),
+                    value = stringResource(
+                        if (bgLiveSync.batteryUnrestricted) R.string.settings_bg_battery_unrestricted
+                        else R.string.settings_bg_battery_recommend
+                    ),
+                    valueColor = if (bgLiveSync.batteryUnrestricted) DreamColors.Live else DreamColors.Warn,
+                    icon = {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            null,
+                            tint = if (bgLiveSync.batteryUnrestricted) DreamColors.Live else DreamColors.Warn,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    inkMain = inkMain,
+                    inkSub = inkSub,
+                    onClick = bgLiveSync.onRequestBatteryUnrestricted
+                )
+            }
             if (!systemAllowsNotifications) {
                 SettingsHairline(glassEdge, night)
                 SettingsActionRow(

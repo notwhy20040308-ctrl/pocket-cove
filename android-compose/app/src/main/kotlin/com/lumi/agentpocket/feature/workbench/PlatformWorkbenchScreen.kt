@@ -75,7 +75,11 @@ internal fun PlatformWorkbenchScreen(
 ) {
     var route by rememberSaveable { mutableStateOf("home") }
     LaunchedEffect(route) { onSubrouteChanged(route != "home") }
-    var homeSessionsTab by rememberSaveable { mutableIntStateOf(HomeSessionsTab.DEFAULT_INDEX) }
+    val persistedTabController = LocalHomeSessionsTabController.current
+    var homeSessionsTab by rememberSaveable { mutableIntStateOf(persistedTabController.selectedTabIndex) }
+    LaunchedEffect(persistedTabController.selectedTabIndex) {
+        homeSessionsTab = persistedTabController.selectedTabIndex
+    }
     var grouping by rememberSaveable { mutableStateOf(RecentGrouping.TIME) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.sessionSearchQuery) {
@@ -382,7 +386,10 @@ internal fun PlatformWorkbenchScreen(
                                                             offline = offline,
                                                             loading = loading,
                                                             selectedTabIndex = homeSessionsTab,
-                                                            onSelectTab = { homeSessionsTab = it },
+                                                            onSelectTab = {
+                                                                homeSessionsTab = it
+                                                                persistedTabController.onSelectTab(it)
+                                                            },
                                                             night = night,
                                                             palette = palette,
                                                             onOpenSession = onOpenSession,

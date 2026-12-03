@@ -70,6 +70,22 @@
 
     <!-- Cache, notifications & developer -->
     <string name="settings_completion_alerts">Completion Alerts</string>
+    <string name="settings_bg_live_sync">Background Live Sync</string>
+    <string name="settings_bg_live_sync_sub">Keep syncing via a silent status bar notice while PC is busy; auto-exits when idle</string>
+    <string name="settings_bg_battery_opt">Battery Policy</string>
+    <string name="settings_bg_battery_unrestricted">Unrestricted</string>
+    <string name="settings_bg_battery_recommend">Set unrestricted</string>
+    <string name="live_sync_channel_name">Background Live Sync</string>
+    <string name="live_sync_channel_desc">Silent status notice shown only while your PC has active agent tasks or pending approvals</string>
+    <string name="live_sync_notif_title_active">PC running %1$d task(s) · Live syncing</string>
+    <string name="live_sync_notif_title_pending">PC awaiting %1$d approval(s) · Live syncing</string>
+    <string name="live_sync_notif_title_both">PC: %1$d running · %2$d awaiting you</string>
+    <string name="live_sync_notif_title_generic">Syncing with PC in background</string>
+    <string name="live_sync_notif_title_idle">PC tasks finished · Standby</string>
+    <string name="live_sync_notif_text_active">Receiving updates seamlessly; disappears automatically once PC is idle</string>
+    <string name="live_sync_notif_text_idle">Exiting background sync automatically shortly</string>
+    <string name="live_sync_notif_action_stop">Stop</string>
+    <string name="chat_pending_notification_title">Action required in Pocket Cove</string>
     <string name="settings_system_notif_perm">Notification Permission</string>
     <string name="settings_not_enabled">Off</string>
     <string name="settings_test_completion_alert">Test Completion Alert</string>

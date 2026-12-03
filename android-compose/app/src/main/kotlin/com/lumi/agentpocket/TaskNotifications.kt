@@ -216,6 +216,25 @@ internal object TaskNotifications {
         }
     }
 
+    fun hasTrackedActiveOrRecent(store: PocketStore, nowMs: Long = System.currentTimeMillis()): Boolean {
+        synchronized(trackerLock) {
+            val raw = store.get(TRACKED_SESSIONS, "").trim()
+            if (raw.isEmpty()) return false
+            return runCatching {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val entry = obj.optJSONObject(keys.next()) ?: continue
+                    val trackedAt = entry.optLong("trackedAtMs", 0L)
+                    if (trackedAt <= 0L || nowMs - trackedAt <= 6L * 60L * 60L * 1000L) {
+                        return@runCatching true
+                    }
+                }
+                false
+            }.getOrDefault(false)
+        }
+    }
+
     /**
      * Observes latest session list and automatically fires completion notifications when any previously
      * running/submitted session transitions to idle/error (excluding the currently viewed foreground chat).
@@ -317,6 +336,56 @@ internal object TaskNotifications {
             .put("sessionId", "")
         show(context, "test", entry)
         return true
+    }
+
+    internal data class LiveSyncPollSummary(
+        val activeSessions: Int,
+        val networkError: Boolean
+    )
+
+    fun pollForLiveSync(
+        context: Context,
+        store: PocketStore,
+        lastKnownActiveCount: Int,
+        stillActive: () -> Boolean = { true }
+    ): LiveSyncPollSummary {
+        if (!polling.tryLock()) {
+            return LiveSyncPollSummary(activeSessions = lastKnownActiveCount, networkError = false)
+        }
+        try {
+            val enabledAt = enabledAt(store)
+            if (enabledAt > 0 && allowed(context) && stillActive()) {
+                pollGatewayFeed(context, store, enabledAt, stillActive)
+            }
+            if (!stillActive()) {
+                return LiveSyncPollSummary(activeSessions = lastKnownActiveCount, networkError = false)
+            }
+            val cachedEtag = store.get("etag_live_sync_sessions", "")
+            val resp = PocketHttp.requestWithEtag(
+                context,
+                store,
+                "/api/agents/sessions?agent=all&limit=40",
+                cachedEtag
+            )
+            if (resp.notModified) {
+                return LiveSyncPollSummary(activeSessions = lastKnownActiveCount, networkError = false)
+            }
+            val body = resp.body
+                ?: return LiveSyncPollSummary(activeSessions = lastKnownActiveCount, networkError = true)
+            if (resp.etag.isNotEmpty()) store.put("etag_live_sync_sessions", resp.etag)
+            val arr = body.optJSONArray("sessions") ?: JSONArray()
+            val parsed = ArrayList<PocketModels.SessionItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { parsed.add(PocketModels.parseSession(it, store)) }
+            }
+            observeSessions(context, store, parsed, activeForegroundSessionId = null)
+            val activeNow = parsed.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
+            return LiveSyncPollSummary(activeSessions = activeNow, networkError = false)
+        } catch (_: Exception) {
+            return LiveSyncPollSummary(activeSessions = lastKnownActiveCount, networkError = true)
+        } finally {
+            polling.unlock()
+        }
     }
 
     fun poll(context: Context, store: PocketStore, stillActive: () -> Boolean = { true }) {

@@ -70,6 +70,22 @@
 
     <!-- Cache, notifications & developer -->
     <string name="settings_completion_alerts">完成提醒</string>
+    <string name="settings_bg_live_sync">后台实时同步（PC 忙时挂载）</string>
+    <string name="settings_bg_live_sync_sub">PC 运行或待审批时挂静默状态条持续收流，空闲后自动退出</string>
+    <string name="settings_bg_battery_opt">省电策略</string>
+    <string name="settings_bg_battery_unrestricted">已无限制</string>
+    <string name="settings_bg_battery_recommend">建议设为无限制</string>
+    <string name="live_sync_channel_name">后台实时同步状态</string>
+    <string name="live_sync_channel_desc">仅在 PC 存在运行中任务或待审批卡片时显示的静默折叠状态条</string>
+    <string name="live_sync_notif_title_active">PC 正在运行 %1$d 个任务 · 实时同步</string>
+    <string name="live_sync_notif_title_pending">PC 有 %1$d 项待你处理 · 实时同步</string>
+    <string name="live_sync_notif_title_both">PC 运行 %1$d 项 · 待处理 %2$d 项</string>
+    <string name="live_sync_notif_title_generic">正在与 PC 保持后台同步</string>
+    <string name="live_sync_notif_title_idle">PC 任务已完成 · 即将退出后台</string>
+    <string name="live_sync_notif_text_active">实时接收消息与审批提醒，PC 空闲后自动关闭</string>
+    <string name="live_sync_notif_text_idle">短暂待机后自动收起并退出后台同步</string>
+    <string name="live_sync_notif_action_stop">停止</string>
+    <string name="chat_pending_notification_title">Pocket Cove 有待处理操作</string>
     <string name="settings_system_notif_perm">系统通知权限</string>
     <string name="settings_not_enabled">未开启</string>
     <string name="settings_test_completion_alert">测试完成提醒</string>
