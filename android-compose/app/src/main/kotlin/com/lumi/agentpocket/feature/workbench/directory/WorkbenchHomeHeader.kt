@@ -262,8 +262,9 @@ internal fun WorkbenchHomeHeader(
     val accent = tokens.accent
     val dotCol = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> accent
-        !offline -> DreamColors.Live
-        else -> DreamColors.Warn
+        offline -> DreamColors.Warn
+        rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> DreamColors.Warn
+        else -> DreamColors.Live
     }
     val tinyStatus = HomeHeaderMetrics.localizedTinyStatus(fixtureScenario, offline, rttMs, offlineDemoMode)
     val linkStatusDesc = stringResource(R.string.home_cd_link_status)
@@ -313,13 +314,13 @@ internal fun WorkbenchHomeHeader(
             Box(modifier = mastheadMod, contentAlignment = Alignment.CenterStart) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = if (showHostSlot) 10.dp else 12.dp)
+                    modifier = Modifier.padding(horizontal = 11.dp)
                 ) {
                     Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotCol))
-                    Spacer(Modifier.width(if (showHostSlot) 5.5.dp else 6.5.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(if (paper) R.string.home_brand_paper else R.string.app_name),
-                        fontSize = if (showHostSlot) 13.5.sp else 14.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp,
                         color = inkMain,
@@ -329,13 +330,13 @@ internal fun WorkbenchHomeHeader(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (showHostSlot) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         val slotShape = if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule
                         Box(
                             modifier = Modifier
                                 .clip(slotShape)
                                 .background(accent.copy(alpha = if (night) 0.24f else 0.14f))
-                                .padding(horizontal = 5.5.dp, vertical = 1.5.dp),
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -363,12 +364,10 @@ internal fun WorkbenchHomeHeader(
                                 .background(alertCol)
                         )
                     }
+                    // When the host slot badge is visible, keep the top capsule airy so the brand name never truncates:
+                    // the status dot already conveys live/slow/offline health (exact RTT lives inside Device Hub).
                     val showCompactTinyStatus = tinyStatus.isNotEmpty() && (
-                        !showHostSlot ||
-                            offline ||
-                            offlineDemoMode ||
-                            rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS ||
-                            slotBadgeText.length <= 2
+                        !showHostSlot || offlineDemoMode
                         )
                     if (showCompactTinyStatus) {
                         val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
@@ -407,15 +406,15 @@ internal fun WorkbenchHomeHeader(
         WorkbenchOrbButton(desc = stringResource(R.string.home_cd_search_sessions), night = night, paper = paper, onClick = onToggleSearch) {
             Icon(Icons.Rounded.Search, null, tint = if (searchActive) accent else inkMain, modifier = Modifier.size(16.dp))
         }
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         WorkbenchOrbButton(desc = stringResource(R.string.home_cd_new_session), night = night, paper = paper, onClick = onOpenCreateSession) {
             Icon(Icons.Rounded.Add, null, tint = accent, modifier = Modifier.size(17.dp))
         }
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         WorkbenchOrbButton(desc = stringResource(R.string.home_cd_toggle_theme), night = night, paper = paper, onClick = onToggleNight) {
             DayNightLineIcon(nightMode = night, tint = inkMain, size = 15.5.dp)
         }
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         Box {
             WorkbenchOrbButton(desc = stringResource(R.string.common_settings), night = night, paper = paper, onClick = onOpenSettings) {
                 Icon(Icons.Rounded.Settings, null, tint = inkSub, modifier = Modifier.size(15.5.dp))
