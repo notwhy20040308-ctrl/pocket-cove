@@ -246,7 +246,7 @@ class P14EdgeNeonErgonomicsTest {
         }
 
         // 5. Static contracts across SidebarHandle, EdgeArcDock, ProjectIdeasEdge
-        val dockSrc = readSource("core/designsystem/sidebar/EdgeArcDock.kt")
+        val dockSrc = edgeArcSourcePaths.joinToString("\n", transform = ::readSource)
         val handleSrc = readSource("core/designsystem/sidebar/SidebarHandle.kt")
         val edgeSrc = readSource("feature/workbench/ideas/ProjectIdeasEdge.kt")
         val forbiddenSkinToken = "LocalPaperJournal" + ".current"

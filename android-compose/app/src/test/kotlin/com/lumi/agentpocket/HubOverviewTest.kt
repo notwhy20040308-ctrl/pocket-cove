@@ -5,9 +5,31 @@ import com.lumi.agentpocket.BacklogModels.IdeaItem
 import com.lumi.agentpocket.BacklogModels.IdeaStage
 import com.lumi.agentpocket.BacklogModels.IssueItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class HubOverviewTest {
+    @Test fun warmOverviewSurvivesFreshCopiesAndTracksChangesWithinEachScope() {
+        val cache = HubOverviewCache()
+        val issue = IssueItem("ISS-1", "a", "Install")
+        val other = issue.copy(project = "b", title = "Other")
+        val all = BacklogModels.ProjectHubState(issues = listOf(issue, other))
+        val scoped = all.copy(issues = listOf(issue))
+        val global = cache.resolve(null, all)
+        val prepared = cache.resolve("a", scoped)
+        assertSame(prepared, cache.resolve("a", scoped.copy(issues = listOf(issue.copy()), loading = true)))
+        assertSame(global, cache.resolve(null, all))
+
+        val changed = scoped.copy(issues = listOf(issue.copy(title = "Fixed", status = "closed")))
+        val refreshed = cache.resolve("a", changed)
+        assertEquals(1, refreshed.delivered)
+        assertEquals(0, refreshed.waitingIssues.size)
+        val swapped = cache.resolve("b", all.copy(issues = listOf(other)))
+        assertEquals(listOf(other), swapped.waitingIssues)
+        assertEquals(1, cache.resolve("a", changed).delivered)
+        assertSame(global, cache.resolve(null, all))
+    }
+
     private fun idea(status: String, promoted: String? = null) =
         IdeaItem(status, "p", status, status = status, promotedTo = promoted)
 

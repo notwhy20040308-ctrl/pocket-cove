@@ -25,6 +25,7 @@ android-compose/app/src/main/assets/agent-pocket-update-root.txt
 # Android / Gradle build outputs & machine-local settings
 android-compose/local.properties
 android-compose/.gradle/
+android-compose/.kotlin/
 android-compose/build/
 android-compose/app/build/
 *.apk

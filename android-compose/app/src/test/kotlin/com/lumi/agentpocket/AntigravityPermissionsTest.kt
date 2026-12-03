@@ -427,7 +427,7 @@ class AntigravityPermissionsTest {
         assertTrue(mainActivity.contains("AntigravityPermissionsSheet("))
 
         val hubSheet = stripComments(readMainSource("feature/workbench/ProjectHubSheet.kt"))
-        assertTrue("ISS-267: ProjectHubKeepAliveOverlay must memoize filtered hub by projectHub and initialProject", hubSheet.contains("remember(rawState.projectHub, initialProject)"))
+        assertTrue("The visit's project and its current alias directory must participate in scope filtering", hubSheet.contains("remember(rawState.projectHub, rawState.projects, visitProject)"))
         assertTrue("ISS-267: ProjectHubSheet must defer initial auto-refresh past entrance animation", hubSheet.contains("delay(320L)"))
         assertTrue("ISS-267: ProjectHubSheet must memoize effectiveMissions", hubSheet.contains("remember(hub) { hub.effectiveMissions() }"))
     }

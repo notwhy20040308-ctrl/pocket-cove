@@ -67,7 +67,6 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.R
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 internal enum class HubPage(val tabIndex: Int, @StringRes val labelRes: Int) {
@@ -210,6 +209,20 @@ internal class ProjectHubKeepAliveSessionStore(
     fun snapshotFor(hubKey: String): HubVisitSnapshot? = snapshots[hubKey]
 }
 
+private data class HubSheetState(
+    val projectHub: BacklogModels.ProjectHubState,
+    val activeSession: PocketModels.SessionItem?,
+    val sessions: List<PocketModels.SessionItem>,
+    val nightMode: Boolean,
+    val themePalette: String,
+)
+
+@Composable
+private fun rememberHubSheetState(state: AgentPocketUiState, hub: BacklogModels.ProjectHubState) =
+    remember(hub, state.activeSession, state.sessions, state.nightMode, state.themePalette) {
+        HubSheetState(hub, state.activeSession, state.sessions, state.nightMode, state.themePalette)
+    }
+
 private data class PendingHaltRequest(
     val mission: BacklogModels.MissionItem,
     val member: BacklogModels.MissionMemberItem
@@ -230,19 +243,23 @@ private sealed interface PendingCoordinatorHandoff {
     }
 }
 
+internal data class HubOverlayVisit(
+    val visible: Boolean,
+    val openNonce: Int,
+    val hubKey: String,
+    val retainedVisits: Set<String>,
+    val initialTab: Int,
+    val initialProject: String?,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectHubKeepAliveOverlay(
-    visible: Boolean,
-    openNonce: Int,
-    hubKey: String,
-    retainedVisits: Set<String>,
-    stateFlow: StateFlow<AgentPocketUiState>,
+    currentVisit: () -> HubOverlayVisit,
+    rawState: AgentPocketUiState,
+    overviewCache: HubOverviewCache,
     store: PocketStore,
-    initialTab: Int = 0,
-    initialProject: String? = null,
     onRefresh: () -> Unit,
-    onAutoRefresh: () -> Unit = onRefresh,
     onUploadIssueAttachment: (Uri, Boolean, (Int) -> Unit, (PendingAttachmentItem?, String?) -> Unit) -> Unit,
     onUpdateIssueDraft: (BacklogModels.IssueDraft) -> Unit,
     onClearIssueDraft: () -> Unit,
@@ -264,6 +281,7 @@ internal fun ProjectHubKeepAliveOverlay(
     onJumpToSession: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val (visible, openNonce, hubKey, retainedVisits, initialTab, initialProject) = currentVisit()
     // Keep navigation stack, SaveableStateHolder scroll anchors, and visit store alive across
     // open/close cycles while ceasing composition & state collection completely once exit finishes.
     val pages = rememberSaveableStateHolder()
@@ -280,12 +298,12 @@ internal fun ProjectHubKeepAliveOverlay(
         return
     }
 
-    val rawState by stateFlow.collectAsState()
-    val filteredHub = remember(rawState.projectHub, initialProject) {
-        if (initialProject.isNullOrBlank()) rawState.projectHub
-        else rawState.forHubDrawerProject(initialProject).projectHub
+    // The visit owns its project through the final exit frame, including after its handoff is pruned.
+    val visitProject = remember(hubKey) { initialProject }
+    val filteredHub = remember(rawState.projectHub, rawState.projects, visitProject) {
+        if (visitProject.isNullOrBlank()) rawState.projectHub
+        else rawState.hubForDrawerProject(visitProject)
     }
-    val hubState = if (filteredHub === rawState.projectHub) rawState else rawState.copy(projectHub = filteredHub)
 
     ProjectHubHost(
         inWindowKeepAlive = true,
@@ -298,12 +316,13 @@ internal fun ProjectHubKeepAliveOverlay(
         onKeepAliveExitFinished = {
             if (!visible) keepMountedDuringExit = false
         },
-        state = hubState,
+        state = rememberHubSheetState(rawState, filteredHub),
+        overviewCache = overviewCache,
         store = store,
         initialTab = initialTab,
-        initialProject = initialProject,
+        initialProject = visitProject,
         onRefresh = onRefresh,
-        onAutoRefresh = onAutoRefresh,
+        onAutoRefresh = null,
         onUploadIssueAttachment = onUploadIssueAttachment,
         onUpdateIssueDraft = onUpdateIssueDraft,
         onClearIssueDraft = onClearIssueDraft,
@@ -363,7 +382,8 @@ internal fun ProjectHubSheet(
         openNonce = 0,
         hubKey = "",
         retainedVisits = emptySet(),
-        state = state,
+        state = rememberHubSheetState(state, state.projectHub),
+        overviewCache = remember { HubOverviewCache() },
         store = store,
         initialTab = initialTab,
         initialProject = initialProject,
@@ -403,12 +423,13 @@ private fun ProjectHubHost(
     externalPages: SaveableStateHolder? = null,
     externalVisitStore: ProjectHubKeepAliveSessionStore? = null,
     onKeepAliveExitFinished: () -> Unit = {},
-    state: AgentPocketUiState,
+    state: HubSheetState,
+    overviewCache: HubOverviewCache,
     store: PocketStore,
     initialTab: Int,
     initialProject: String?,
     onRefresh: () -> Unit,
-    onAutoRefresh: () -> Unit,
+    onAutoRefresh: (() -> Unit)?,
     onUploadIssueAttachment: (Uri, Boolean, (Int) -> Unit, (PendingAttachmentItem?, String?) -> Unit) -> Unit,
     onUpdateIssueDraft: (BacklogModels.IssueDraft) -> Unit,
     onClearIssueDraft: () -> Unit,
@@ -431,22 +452,8 @@ private fun ProjectHubHost(
     onDismiss: () -> Unit
 ) {
     val hub = state.projectHub
-    val hubSettings = com.lumi.agentpocket.core.theme.LocalEngineeringHubController.current
-    val canWrite = state.offlineDemoMode || hubSettings.checked
-    val localLabel = stringResource(R.string.hub_local_project)
-    val localProjects = remember(hubSettings.localLedger, state.projects, hub.issues, hub.ideas, initialProject, localLabel) {
-        if (hubSettings.localLedger) buildList {
-            add("local" to localLabel)
-            initialProject?.takeIf { it.isNotBlank() }?.let { add(it to it) }
-            state.projects.forEach { if (!it.id.isNullOrBlank()) add(it.id to it.name.orEmpty().ifBlank { it.id }) }
-            (hub.issues.map { it.project } + hub.ideas.map { it.project }).filter(String::isNotBlank).forEach { add(it to it) }
-        }.distinctBy { it.first } else null
-    }
     val summary = remember(hub) { hub.summary() }
     val effectiveMissions = remember(hub) { hub.effectiveMissions() }
-    val hubOverview = remember(hub.issues, hub.ideas, hub.batches) {
-        BacklogModels.hubOverview(hub.issues, hub.ideas, hub.batches)
-    }
     val night = state.nightMode
     val palette = state.themePalette
     val theme = rememberAdaptiveSheetTokens(night, palette)
@@ -540,10 +547,12 @@ private fun ProjectHubHost(
     }
 
     LaunchedEffect(currentPage) { showCreateMenu = false }
-    LaunchedEffect(visible, openNonce) {
-        if (!visible) return@LaunchedEffect
-        delay(320L)
-        onAutoRefresh()
+    if (onAutoRefresh != null) {
+        LaunchedEffect(visible, openNonce) {
+            if (!visible) return@LaunchedEffect
+            delay(320L)
+            onAutoRefresh()
+        }
     }
 
     val requestIssueHandoff: (BacklogModels.IssueItem) -> Unit = { issue ->
@@ -735,7 +744,7 @@ private fun ProjectHubHost(
                 // Right-side primary capture CTA + Close (decluttered: no permanent refresh circle button)
                 val ctaColor = if (paper) JournalPaper.margin(night) else accent
                 val ctaShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-                if (canWrite) when (currentPage) {
+                when (currentPage) {
                     HubPage.Overview -> {
                         val hasIssueDraft = hub.issueDraft.hasContent()
                         val hasIdeaDraft = hub.ideaDraft.hasContent()
@@ -826,7 +835,6 @@ private fun ProjectHubHost(
                 JournalEditorialRule(night = night)
             }
 
-            if (!canWrite) Text(stringResource(R.string.hub_cached_status), color = inkSub, modifier = Modifier.padding(12.dp))
             SectionSyncErrorBanner(
                 selectedTab = currentPage.tabIndex,
                 sectionErrors = hub.sectionErrors,
@@ -850,7 +858,6 @@ private fun ProjectHubHost(
                     onEdit = { editingIssue = it },
                     onDiscuss = requestIssueHandoff,
                     workingRow = working,
-                    writable = canWrite,
                     position = pos
                 )
             }
@@ -858,7 +865,7 @@ private fun ProjectHubHost(
                 IdeaCard(
                     idea, store, idea.id in hub.pendingIdeaStatusUpdates, night, theme,
                     { previewAttachment = it }, onUpdateIdeaStatus, { editingIdea = it }, requestIdeaHandoff, onPromoteIdeaToIssue,
-                    position = pos, detail = detail, writable = canWrite,
+                    position = pos, detail = detail,
                     expanded = (idea.hubKey in openedIdeas).takeIf { currentPage == HubPage.Ideas },
                     onExpandedChange = { open ->
                         if (currentPage == HubPage.Ideas) {
@@ -901,7 +908,9 @@ private fun ProjectHubHost(
                 pages.SaveableStateProvider(page.tabIndex) {
                     when (page) {
                         HubPage.Overview -> HubOverviewSection(
-                            overview = hubOverview,
+                            overview = remember(initialProject, hub.issues, hub.ideas, hub.batches) {
+                                overviewCache.resolve(initialProject, hub)
+                            },
                             summary = summary,
                             night = night,
                             theme = theme,
@@ -1032,11 +1041,9 @@ private fun ProjectHubHost(
         )
     }
 
-    if (canWrite && showCreateIssue) {
+    if (showCreateIssue) {
         QuickCaptureIssueSheet(
             draft = hub.issueDraft,
-            localProjects = localProjects,
-            initialProject = initialProject,
             store = store,
             night = night,
             palette = palette,
@@ -1053,11 +1060,9 @@ private fun ProjectHubHost(
         )
     }
 
-    if (canWrite && showCreateIdea) {
+    if (showCreateIdea) {
         QuickCaptureIdeaSheet(
             draft = hub.ideaDraft,
-            localProjects = localProjects,
-            initialProject = initialProject,
             store = store,
             night = night,
             palette = palette,
@@ -1074,7 +1079,7 @@ private fun ProjectHubHost(
         )
     }
 
-    editingIssue?.takeIf { canWrite }?.let { targetIssue ->
+    editingIssue?.let { targetIssue ->
         EditIssueSheet(
             issue = targetIssue,
             store = store,
@@ -1090,7 +1095,7 @@ private fun ProjectHubHost(
         )
     }
 
-    editingIdea?.takeIf { canWrite }?.let { targetIdea ->
+    editingIdea?.let { targetIdea ->
         EditIdeaSheet(
             idea = targetIdea,
             store = store,
@@ -1188,37 +1193,25 @@ private fun ProjectHubInWindowSheetContainer(
     val keyboardController = LocalSoftwareKeyboardController.current
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val latestOnExitFinished by rememberUpdatedState(onExitFinished)
-    val offsetPx = remember { Animatable(4000f) }
+    // A cold open shows the actual header and rows on the first frame; exit and drag still travel the full height.
+    val entryFraction = 0.18f
+    val hiddenFraction = remember { Animatable(if (reduceMotion) 0f else entryFraction) }
+    var entering by remember { mutableStateOf(visible && !reduceMotion) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
-    var hasMeasured by remember { mutableStateOf(false) }
 
     LaunchedEffect(visible) {
         if (visible) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
-    }
-
-    LaunchedEffect(visible, hasMeasured) {
-        if (!hasMeasured) {
-            if (!visible) latestOnExitFinished()
-            return@LaunchedEffect
-        }
         if (visible) {
-            if (offsetPx.value > sheetHeightPx) {
-                offsetPx.snapTo(sheetHeightPx)
-            }
-            offsetPx.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = if (reduceMotion) 80 else 220,
-                    easing = FastOutSlowInEasing
-                )
-            )
+            if (reduceMotion) hiddenFraction.snapTo(0f)
+            else hiddenFraction.animateTo(0f, panelEntryAnimation)
+            entering = false
         } else {
-            val target = if (sheetHeightPx > 1f) sheetHeightPx else 4000f
-            offsetPx.animateTo(
-                targetValue = target,
+            entering = false
+            hiddenFraction.animateTo(
+                targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = if (reduceMotion) 70 else 190,
                     easing = FastOutSlowInEasing
@@ -1228,7 +1221,7 @@ private fun ProjectHubInWindowSheetContainer(
         }
     }
 
-    val isInteractive = visible && hasMeasured
+    val isInteractive = visible
     val maxScrimAlpha = if (paper) {
         if (night) 0.54f else 0.28f
     } else {
@@ -1238,20 +1231,20 @@ private fun ProjectHubInWindowSheetContainer(
 
     fun snapOffset(next: Float) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            offsetPx.snapTo(next)
+            if (sheetHeightPx > 1f) hiddenFraction.snapTo((next / sheetHeightPx).coerceIn(0f, 1f))
         }
     }
 
     fun settleAfterDrag(velocityY: Float) {
         val h = sheetHeightPx
         if (!visible || h <= 1f) return
-        if (velocityY > 1100f || offsetPx.value > h * 0.24f) {
+        if (velocityY > 1100f || hiddenFraction.value > 0.24f) {
             latestOnDismiss()
         } else {
             scope.launch {
-                offsetPx.animateTo(
+                hiddenFraction.animateTo(
                     targetValue = 0f,
-                    initialVelocity = velocityY,
+                    initialVelocity = velocityY / h,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow
@@ -1263,16 +1256,16 @@ private fun ProjectHubInWindowSheetContainer(
 
     val handleDragState = rememberDraggableState { delta ->
         if (!visible || sheetHeightPx <= 1f) return@rememberDraggableState
-        val next = (offsetPx.value + delta).coerceIn(0f, sheetHeightPx)
+        val next = (hiddenFraction.value * sheetHeightPx + delta).coerceIn(0f, sheetHeightPx)
         snapOffset(next)
     }
 
-    val sheetNestedScroll = remember {
+    val sheetNestedScroll = remember(visible) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!visible || sheetHeightPx <= 1f || source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
-                val cur = offsetPx.value
+                val cur = hiddenFraction.value * sheetHeightPx
                 if (cur > 0.5f && dy != 0f) {
                     val next = (cur + dy).coerceIn(0f, sheetHeightPx)
                     val consumed = next - cur
@@ -1286,7 +1279,7 @@ private fun ProjectHubInWindowSheetContainer(
                 if (!visible || sheetHeightPx <= 1f || source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
                 if (dy > 0f) {
-                    val cur = offsetPx.value
+                    val cur = hiddenFraction.value * sheetHeightPx
                     val next = (cur + dy).coerceIn(0f, sheetHeightPx)
                     val consumedY = next - cur
                     snapOffset(next)
@@ -1297,7 +1290,7 @@ private fun ProjectHubInWindowSheetContainer(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (!visible || sheetHeightPx <= 1f) return Velocity.Zero
-                if (offsetPx.value > 0.5f) {
+                if (hiddenFraction.value * sheetHeightPx > 0.5f) {
                     settleAfterDrag(available.y)
                     return Velocity(0f, available.y)
                 }
@@ -1306,7 +1299,7 @@ private fun ProjectHubInWindowSheetContainer(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (!visible || sheetHeightPx <= 1f) return Velocity.Zero
-                if (offsetPx.value > 0.5f) {
+                if (hiddenFraction.value * sheetHeightPx > 0.5f) {
                     settleAfterDrag(available.y)
                     return Velocity(0f, available.y)
                 }
@@ -1328,33 +1321,27 @@ private fun ProjectHubInWindowSheetContainer(
                 }
             )
     ) {
-        if (hasMeasured) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val h = sheetHeightPx
-                        val progress = if (h > 1f) {
-                            (1f - (offsetPx.value / h)).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        alpha = maxScrimAlpha * progress
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val hidden = hiddenFraction.value
+                    val tint = if (entering) enteringPanelTint(1f - hidden / entryFraction) else 1f
+                    alpha = maxScrimAlpha * (1f - hidden).coerceIn(0f, 1f) * tint
+                }
+                .background(scrimColor)
+                .then(
+                    if (isInteractive) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { latestOnDismiss() }
+                        )
+                    } else {
+                        Modifier
                     }
-                    .background(scrimColor)
-                    .then(
-                        if (isInteractive) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { latestOnDismiss() }
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-            )
-        }
+                )
+        )
 
         Box(
             modifier = Modifier
@@ -1364,24 +1351,11 @@ private fun ProjectHubInWindowSheetContainer(
                 .padding(top = 12.dp)
                 .then(if (visible) Modifier.imePadding() else Modifier)
                 .nestedScroll(sheetNestedScroll)
-                .onSizeChanged { sz ->
-                    if (sz.height > 1) {
-                        val measuredH = sz.height.toFloat()
-                        sheetHeightPx = measuredH
-                        if (!hasMeasured) {
-                            snapOffset(measuredH)
-                            hasMeasured = true
-                        }
-                    }
-                }
+                .onSizeChanged { sheetHeightPx = it.height.toFloat() }
                 .graphicsLayer {
-                    if (!hasMeasured) {
-                        alpha = 0f
-                        translationY = 4000f
-                    } else {
-                        alpha = 1f
-                        translationY = offsetPx.value.coerceAtLeast(0f)
-                    }
+                    val hidden = hiddenFraction.value.coerceIn(0f, 1f)
+                    translationY = size.height * hidden
+                    alpha = if (entering) enteringPanelContentAlpha(1f - hidden / entryFraction) else 1f
                 }
                 .then(
                     if (isInteractive) {

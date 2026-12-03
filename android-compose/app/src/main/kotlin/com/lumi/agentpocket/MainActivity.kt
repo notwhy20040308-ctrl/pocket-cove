@@ -66,6 +66,7 @@ import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import com.lumi.agentpocket.core.theme.SessionNavigationController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -77,6 +78,115 @@ internal data class AppLanguageController(
 )
 
 internal val LocalAppLanguageController = compositionLocalOf { AppLanguageController() }
+
+@Composable
+private fun WorkspacePollingEffects(
+    vm: AgentPocketViewModel,
+    state: AgentPocketUiState,
+    lifecycle: Lifecycle,
+    availabilityChecked: Boolean,
+    hubVisible: () -> Boolean,
+    currentOpenNonce: () -> Int,
+) {
+    val workbenchVisible = state.activeSession == null
+    val showProjectHub = hubVisible()
+    val hubOpenNonce = currentOpenNonce()
+    val hubOpenLatest by rememberUpdatedState(showProjectHub)
+    val homeDirectoryPollActive = AdaptivePollingPolicy.shouldPollHomeDirectory(
+        workbenchVisible = workbenchVisible,
+        projectHubOpen = showProjectHub
+    )
+    LaunchedEffect(lifecycle, workbenchVisible, state.releaseChannel) {
+        if (workbenchVisible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var unchangedStreak = 0
+            val initialChanged = vm.checkUiConfigForHome(source = "home_enter")
+            unchangedStreak = if (initialChanged) 0 else 1
+            while (true) {
+                delay(UiReleaseManager.nextHomeCheckBackoffMs(unchangedStreak))
+                if (!hubOpenLatest) {
+                    val changed = vm.checkUiConfigForHome(source = "home_backoff")
+                    unchangedStreak = if (changed) 0 else (unchangedStreak + 1)
+                }
+            }
+        }
+    }
+    LaunchedEffect(lifecycle, homeDirectoryPollActive) {
+        if (homeDirectoryPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Refresh immediately when returning to Home or resuming; pause while Engineering Hub is open.
+            vm.refreshSessionsAndTimeline()
+            var lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
+            var unchangedStreak = 0
+            while (true) {
+                val liveSessions = vm.state.value.sessions
+                val activeNow = AdaptivePollingPolicy.hasActiveSession(liveSessions)
+                val pollMs = AdaptivePollingPolicy.nextHomeDirectoryDelayMs(
+                    workbenchVisible = true,
+                    projectHubOpen = false,
+                    hasActiveSession = activeNow,
+                    consecutiveUnchangedPolls = unchangedStreak
+                ) ?: break
+                val changedDuringWait = withTimeoutOrNull(pollMs) {
+                    vm.state.first { nextState ->
+                        AdaptivePollingPolicy.directoryFingerprint(nextState.sessions) != lastFingerprint
+                    }
+                }
+                if (changedDuringWait != null) {
+                    lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(changedDuringWait.sessions)
+                    unchangedStreak = 0
+                    continue
+                }
+                vm.refreshWorkbenchStatus()
+                val currentFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
+                unchangedStreak = AdaptivePollingPolicy.nextUnchangedStreak(
+                    previousFingerprint = lastFingerprint,
+                    currentFingerprint = currentFingerprint,
+                    currentStreak = unchangedStreak
+                )
+                lastFingerprint = currentFingerprint
+            }
+        }
+    }
+    LaunchedEffect(lifecycle, showProjectHub, hubOpenNonce, state.releaseChannel) {
+        if (showProjectHub) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(320L)
+            val hub = vm.state.value.projectHub
+            vm.refreshProjectHub(
+                silent = hub.issues.isNotEmpty() || hub.ideas.isNotEmpty() ||
+                    hub.missions.isNotEmpty() || hub.batches.isNotEmpty()
+            )
+            var hubUiUnchangedStreak = 0
+            val initialChanged = vm.checkUiConfigForHome(source = "hub_enter")
+            hubUiUnchangedStreak = if (initialChanged) 0 else 1
+            var elapsedSinceUiCheckMs = 0L
+            while (true) {
+                val hubDelayMs = AdaptivePollingPolicy.nextEngineeringHubDelayMs()
+                delay(hubDelayMs)
+                vm.refreshProjectHub(silent = true)
+                elapsedSinceUiCheckMs += hubDelayMs
+                if (elapsedSinceUiCheckMs >= UiReleaseManager.nextHomeCheckBackoffMs(hubUiUnchangedStreak)) {
+                    elapsedSinceUiCheckMs = 0L
+                    val changed = vm.checkUiConfigForHome(source = "hub_poll")
+                    hubUiUnchangedStreak = if (changed) 0 else (hubUiUnchangedStreak + 1)
+                }
+            }
+        }
+    }
+    val activeSessionId = state.activeSession?.id
+    LaunchedEffect(lifecycle, activeSessionId, state.releaseChannel) {
+        if (!activeSessionId.isNullOrBlank()) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.checkUiConfigForHome(source = "chat_enter")
+        }
+    }
+    val homeBacklogPollActive = homeDirectoryPollActive && availabilityChecked
+    LaunchedEffect(lifecycle, homeBacklogPollActive) {
+        if (homeBacklogPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(18_000L)
+                vm.refreshProjectHubIfStale(minIntervalMs = 15_000L, silent = true)
+            }
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private val vm: AgentPocketViewModel by viewModels()
@@ -211,29 +321,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            // Unified idle background data pre-warm for Engineering Hub (coordinator cache, projections & ART classes).
-            LaunchedEffect(engineeringHubEnabled) {
-                if (engineeringHubEnabled) {
-                    delay(650L)
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                            ProjectCoordinatorStore.readAll(vm.store)
-                            val hubSnapshot = vm.state.value.projectHub
-                            hubSnapshot.summary()
-                            BacklogModels.hubOverview(hubSnapshot.issues, hubSnapshot.ideas, hubSnapshot.batches)
-                            arrayOf(
-                                HubPage::class.java,
-                                HubBackStack::class.java,
-                                BacklogModels.HubOverview::class.java,
-                                BacklogHubProjections::class.java,
-                                ProjectCoordinatorStore::class.java,
-                                HubCardActionPolicy::class.java
-                            )
+            val effectiveHubEnabled = engineeringHubEnabled || state.offlineDemoMode
+            val hubOverviewCache = remember { HubOverviewCache() }
+            val backlog = state.projectHub
+            LaunchedEffect(effectiveHubEnabled, backlog.issues, backlog.ideas, backlog.batches, state.activeSession?.id, state.projects) {
+                if (!effectiveHubEnabled) return@LaunchedEffect
+                delay(650L)
+                withContext(Dispatchers.Default) {
+                    try {
+                        ProjectCoordinatorStore.readAll(vm.store)
+                        val snapshot = vm.state.value
+                        val session = snapshot.activeSession
+                        if (session == null) {
+                            hubOverviewCache.resolve(null, snapshot.projectHub)
+                        } else {
+                            val project = IdeaPanelPreferences(vm.store).recentProjects(session.id).firstOrNull()
+                                ?: ProjectCoordinatorStore.normalizeProjectKey(session.projectId)
+                            hubOverviewCache.resolve(project, snapshot.hubForDrawerProject(project))
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        AppLogManager.log("hub", "Overview prewarm failed: ${failure.javaClass.simpleName}")
                     }
                 }
             }
-            val effectiveHubEnabled = engineeringHubEnabled || state.offlineDemoMode
             val engineeringHubController = EngineeringHubController(
                 enabled = effectiveHubEnabled,
                 checked = state.offlineDemoMode || availability.checked,
@@ -257,16 +369,18 @@ class MainActivity : ComponentActivity() {
                 projectHubTab = tab
             }
             var handoffError by remember { mutableStateOf<String?>(null) }
-            val hubPages = rememberSaveableStateHolder()
-            val retainedVisits = state.handoffDrafts.values.mapTo(mutableSetOf()) { it.origin.hubKey }
-            if (projectHubTab != null) retainedVisits.add(hubKey)
-            LaunchedEffect(retainedVisits) {
-                if (hubProjects.keys.any { it !in retainedVisits }) {
-                    hubProjects = HashMap(hubProjects.filterKeys { it in retainedVisits })
-                }
+            val handoffVisits = remember(state.handoffDrafts) {
+                state.handoffDrafts.values.mapTo(mutableSetOf()) { it.origin.hubKey }
             }
-            retainedVisits.forEach { visit ->
-                key(visit) { DisposableEffect(Unit) { onDispose { hubPages.removeState(visit) } } }
+            val retainedVisits = remember(handoffVisits) {
+                derivedStateOf { if (projectHubTab == null) handoffVisits else handoffVisits + hubKey }
+            }
+            LaunchedEffect(retainedVisits) {
+                snapshotFlow { retainedVisits.value }.collect { retained ->
+                    if (hubProjects.keys.any { it !in retained }) {
+                        hubProjects = HashMap(hubProjects.filterKeys { it in retained })
+                    }
+                }
             }
             var createSessionPlatform by remember { mutableStateOf<String?>(null) }
             var archiveTarget by remember { mutableStateOf<PocketModels.SessionItem?>(null) }
@@ -406,99 +520,14 @@ class MainActivity : ComponentActivity() {
                     if (state.activeSession?.id != it.id) vm.openChat(it)
                 }
             }
-            val workbenchVisible = state.activeSession == null
-            val showProjectHub = projectHubTab != null
-            val hubOpenLatest by rememberUpdatedState(showProjectHub)
-            val homeDirectoryPollActive = AdaptivePollingPolicy.shouldPollHomeDirectory(
-                workbenchVisible = workbenchVisible,
-                projectHubOpen = showProjectHub
+            WorkspacePollingEffects(
+                vm = vm,
+                state = state,
+                lifecycle = lifecycle,
+                availabilityChecked = availability.checked,
+                hubVisible = { projectHubTab != null },
+                currentOpenNonce = { hubOpenNonce },
             )
-            LaunchedEffect(lifecycle, workbenchVisible, state.releaseChannel) {
-                if (workbenchVisible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    var unchangedStreak = 0
-                    val initialChanged = vm.checkUiConfigForHome(source = "home_enter")
-                    unchangedStreak = if (initialChanged) 0 else 1
-                    while (true) {
-                        delay(UiReleaseManager.nextHomeCheckBackoffMs(unchangedStreak))
-                        if (!hubOpenLatest) {
-                            val changed = vm.checkUiConfigForHome(source = "home_backoff")
-                            unchangedStreak = if (changed) 0 else (unchangedStreak + 1)
-                        }
-                    }
-                }
-            }
-            LaunchedEffect(lifecycle, homeDirectoryPollActive) {
-                if (homeDirectoryPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    // Refresh immediately when returning to Home or resuming; pause while Engineering Hub is open.
-                    vm.refreshSessionsAndTimeline()
-                    var lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
-                    var unchangedStreak = 0
-                    while (true) {
-                        val liveSessions = vm.state.value.sessions
-                        val activeNow = AdaptivePollingPolicy.hasActiveSession(liveSessions)
-                        val pollMs = AdaptivePollingPolicy.nextHomeDirectoryDelayMs(
-                            workbenchVisible = true,
-                            projectHubOpen = false,
-                            hasActiveSession = activeNow,
-                            consecutiveUnchangedPolls = unchangedStreak
-                        ) ?: break
-                        val changedDuringWait = withTimeoutOrNull(pollMs) {
-                            vm.state.first { nextState ->
-                                AdaptivePollingPolicy.directoryFingerprint(nextState.sessions) != lastFingerprint
-                            }
-                        }
-                        if (changedDuringWait != null) {
-                            lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(changedDuringWait.sessions)
-                            unchangedStreak = 0
-                            continue
-                        }
-                        vm.refreshWorkbenchStatus()
-                        val currentFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
-                        unchangedStreak = AdaptivePollingPolicy.nextUnchangedStreak(
-                            previousFingerprint = lastFingerprint,
-                            currentFingerprint = currentFingerprint,
-                            currentStreak = unchangedStreak
-                        )
-                        lastFingerprint = currentFingerprint
-                    }
-                }
-            }
-            LaunchedEffect(lifecycle, showProjectHub, state.releaseChannel) {
-                if (showProjectHub) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    delay(320L)
-                    vm.refreshProjectHub(silent = true)
-                    var hubUiUnchangedStreak = 0
-                    val initialChanged = vm.checkUiConfigForHome(source = "hub_enter")
-                    hubUiUnchangedStreak = if (initialChanged) 0 else 1
-                    var elapsedSinceUiCheckMs = 0L
-                    while (true) {
-                        val hubDelayMs = AdaptivePollingPolicy.nextEngineeringHubDelayMs()
-                        delay(hubDelayMs)
-                        vm.refreshProjectHub(silent = true)
-                        elapsedSinceUiCheckMs += hubDelayMs
-                        if (elapsedSinceUiCheckMs >= UiReleaseManager.nextHomeCheckBackoffMs(hubUiUnchangedStreak)) {
-                            elapsedSinceUiCheckMs = 0L
-                            val changed = vm.checkUiConfigForHome(source = "hub_poll")
-                            hubUiUnchangedStreak = if (changed) 0 else (hubUiUnchangedStreak + 1)
-                        }
-                    }
-                }
-            }
-            val activeSessionId = state.activeSession?.id
-            LaunchedEffect(lifecycle, activeSessionId, state.releaseChannel) {
-                if (!activeSessionId.isNullOrBlank()) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    vm.checkUiConfigForHome(source = "chat_enter")
-                }
-            }
-            val homeBacklogPollActive = homeDirectoryPollActive && availability.checked
-            LaunchedEffect(lifecycle, homeBacklogPollActive) {
-                if (homeBacklogPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        delay(18_000L)
-                        vm.refreshProjectHubIfStale(minIntervalMs = 15_000L, silent = true)
-                    }
-                }
-            }
 
             LaunchedEffect(state.nightMode) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -1047,25 +1076,21 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         if (effectiveHubEnabled) androidx.compose.runtime.key(availability.gatewayId, availability.mode, state.offlineDemoMode) {
-                            val activeHubTab = projectHubTab ?: lastHubTab
-                            val project = if (projectHubTab != null) hubProjects[hubKey] else null
                             ProjectHubKeepAliveOverlay(
-                                visible = projectHubTab != null,
-                                openNonce = hubOpenNonce,
-                                hubKey = hubKey,
-                                retainedVisits = retainedVisits,
-                                stateFlow = vm.state,
-                                store = vm.store,
-                                initialTab = activeHubTab,
-                                initialProject = project,
-                                onRefresh = { vm.refreshProjectHub(silent = false) },
-                                onAutoRefresh = {
-                                    val hubSnap = vm.state.value.projectHub
-                                    val hasCachedHubData = hubSnap.issues.isNotEmpty() ||
-                                        hubSnap.ideas.isNotEmpty() ||
-                                        hubSnap.missions.isNotEmpty()
-                                    vm.refreshProjectHub(silent = hasCachedHubData)
+                                currentVisit = {
+                                    HubOverlayVisit(
+                                        visible = projectHubTab != null,
+                                        openNonce = hubOpenNonce,
+                                        hubKey = hubKey,
+                                        retainedVisits = retainedVisits.value,
+                                        initialTab = projectHubTab ?: lastHubTab,
+                                        initialProject = hubProjects[hubKey],
+                                    )
                                 },
+                                rawState = state,
+                                overviewCache = hubOverviewCache,
+                                store = vm.store,
+                                onRefresh = { vm.refreshProjectHub(silent = false) },
                                 onUploadIssueAttachment = vm::uploadIssueAttachment,
                                 onUpdateIssueDraft = vm::updateIssueDraft,
                                 onClearIssueDraft = vm::clearIssueDraft,
@@ -1074,7 +1099,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateIssueStatus = vm::updateIssueStatus,
                                 onUpdateIssue = vm::updateIssue,
                                 onDiscussIssue = { issue ->
-                                    val origin = HandoffOrigin(hubKey, activeHubTab, vm.state.value.activeSession?.id)
+                                    val origin = HandoffOrigin(hubKey, lastHubTab, vm.state.value.activeSession?.id)
                                     handoffError = vm.discussIssue(issue, origin)
                                     if (handoffError == null) projectHubTab = null
                                 },
@@ -1085,7 +1110,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateIdeaStatus = vm::updateIdeaStatus,
                                 onUpdateIdea = vm::updateIdea,
                                 onDiscussIdea = { idea ->
-                                    val origin = HandoffOrigin(hubKey, activeHubTab, vm.state.value.activeSession?.id)
+                                    val origin = HandoffOrigin(hubKey, lastHubTab, vm.state.value.activeSession?.id)
                                     handoffError = vm.discussIdea(idea, origin)
                                     if (handoffError == null) projectHubTab = null
                                 },

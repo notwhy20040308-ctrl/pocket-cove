@@ -28,7 +28,7 @@ internal class ChatContinuity {
     val openedReaderRequest = mutableStateOf<ReaderSheetRequest?>(null)
     val ideaPanelRequested = mutableStateOf(false)
     val edgeArcActive = mutableStateOf(false)
-    val edgeArcStageEngaged = mutableStateOf(false)
+    val edgeArcStage = mutableStateOf(EdgeArcStage.RESTING)
     val composerFocused = mutableStateOf(false)
     val quickCaptureActive = mutableStateOf(false)
     val quickCaptureFocused = mutableStateOf(false)

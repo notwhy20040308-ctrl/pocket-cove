@@ -217,6 +217,87 @@ internal fun resolveGoalInspectorVisualSpec(
     )
 }
 
+@Composable
+internal fun ChatGoalInspectorHost(
+    state: ChatProjection,
+    snapshot: ChatPortSnapshot,
+    continuity: ChatContinuity,
+    onSend: (String, String) -> Boolean,
+    onStop: () -> Unit,
+    onPauseAndEditLastInput: (String?, String, (String) -> Unit) -> Unit,
+    onUpdateDraft: (String) -> Unit,
+) {
+    if (!continuity.showGoalInspectorSheet.value) return
+    val session = snapshot.session
+    val slashController = LocalSlashController.current
+    val slashReceipts = slashController?.receipts?.values.orEmpty()
+    val goalCardState = resolveGoalTaskCardState(
+        sessionId = session.id,
+        chatStatus = state.chatStatus,
+        sessionStatus = state.activeSession?.status,
+        streamCursorNotice = state.streamCursorNotice,
+        runProgress = state.runProgress,
+        planSteps = state.planSteps,
+        receiptGroups = slashReceipts,
+        sessionSubagentCounts = snapshot.subagents,
+        sessionGoal = state.sessionGoal
+    )
+    val canStopNow = state.connMeta.online &&
+        (state.chatStatus in setOf("running", "streaming", "waiting") || state.runProgress?.status == "running")
+    val canPauseEditNow = canStopNow && session.writable
+    val canStartGoalNow = state.connMeta.online && session.writable && !state.sending
+    val startDisabledReason = when {
+        !state.connMeta.online -> GoalStartDisabledReason.OFFLINE
+        !session.writable -> GoalStartDisabledReason.READ_ONLY
+        else -> GoalStartDisabledReason.NONE
+    }
+    GoalInspectorSheet(
+        sessionId = session.id,
+        cardState = goalCardState,
+        runProgress = state.runProgress ?: state.lastCompletedRunProgress,
+        planSteps = state.planSteps,
+        night = state.nightMode,
+        palette = state.themePalette,
+        pastGoals = state.sessionPastGoals,
+        sessionGoal = state.sessionGoal,
+        canStartGoal = canStartGoalNow,
+        startDisabledReason = startDisabledReason,
+        onStartGoal = { rawObjective ->
+            val objective = extractGoalCommandObjective(rawObjective) ?: return@GoalInspectorSheet false
+            val dispatchedViaSlash = slashController?.tryRunGoalCommand(session.id, objective) == true
+            if (dispatchedViaSlash) {
+                true
+            } else {
+                val cmd = formatGoalSlashCommand(objective) ?: return@GoalInspectorSheet false
+                onSend(cmd, snapshot.effectiveSendMode.wireMode)
+            }
+        },
+        goalStartedAt = state.sessionGoal?.startedAt,
+        canStopAndEdit = canPauseEditNow,
+        onStopAndEdit = if (canPauseEditNow) {
+            {
+                val latestUserText = state.mapData.turns.lastOrNull {
+                    it.role == "user" && it.fullText.isNotBlank()
+                }?.fullText.orEmpty()
+                onPauseAndEditLastInput(null, latestUserText) { restoredText ->
+                    continuity.composerBanner.value = ComposerBanner(
+                        sessionId = session.id,
+                        kind = ComposerBannerKind.RE_EDIT,
+                        turn = PocketModels.TurnNode().apply {
+                            role = "user"
+                            fullText = restoredText
+                            status = "cancelled"
+                        }
+                    )
+                    onUpdateDraft(restoredText)
+                }
+            }
+        } else null,
+        onStopGoal = if (canStopNow) onStop else null,
+        onDismiss = { continuity.showGoalInspectorSheet.value = false }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GoalInspectorSheet(
@@ -248,8 +329,10 @@ internal fun GoalInspectorSheet(
     val actionShape: Shape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
 
     val isGoalActive = cardState.active
-    val steps = remember(runProgress?.steps, planSteps) { progressSteps(runProgress, planSteps) }
-    val subagents = remember(runProgress?.subagents) { runProgress?.subagents.orEmpty() }
+    val steps = remember(isGoalActive, runProgress?.steps, planSteps) {
+        if (isGoalActive) progressSteps(runProgress, planSteps) else emptyList()
+    }
+    val subagents = runProgress?.subagents.orEmpty()
     val resolvedPastGoals = remember(isGoalActive, sessionGoal, runProgress, pastGoals) {
         resolveGoalInspectorPastGoals(
             activeGoalMode = isGoalActive,
@@ -262,19 +345,6 @@ internal fun GoalInspectorSheet(
 
     var draftGoalText by rememberSaveable(sessionId) { mutableStateOf("") }
     var pastSectionExpanded by rememberSaveable(sessionId) { mutableStateOf(false) }
-
-    var nowMs by remember(sessionId) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isGoalActive, cardState.isRunning, turnStartedAt) {
-        if ((cardState.isRunning || isGoalActive) && !turnStartedAt.isNullOrBlank()) {
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                delay(1_000L)
-            }
-        }
-    }
-    val elapsedCompact = if (isGoalActive && !turnStartedAt.isNullOrBlank()) {
-        RunProgressModels.formatElapsedMmSs(turnStartedAt, nowMs)
-    } else ""
 
     val statusText = when {
         !isGoalActive -> stringResource(R.string.goal_status_inactive)
@@ -294,15 +364,18 @@ internal fun GoalInspectorSheet(
     val closeDesc = stringResource(R.string.goal_inspector_close_desc)
     val headerMarkColor = if (isGoalActive) visual.accentColor else theme.inkSub
 
-    AdaptiveThemeBottomSheet(
+    ChatInspectorBottomSheet(
         onDismissRequest = onDismiss,
         night = night,
         palette = palette,
-        glassPreset = GlassSheetPreset.DENSE_READER
+        entry = ChatInspectorEntry.Goal
     ) {
         val scrollState = rememberScrollState()
         val showRail by remember(scrollState) {
-            derivedStateOf { ScrollStateFastScrollMath.shouldShow(scrollState.maxValue) }
+            derivedStateOf {
+                val overflow = scrollState.maxValue
+                overflow != Int.MAX_VALUE && ScrollStateFastScrollMath.shouldShow(overflow)
+            }
         }
         Box(
             modifier = Modifier
@@ -375,22 +448,8 @@ internal fun GoalInspectorSheet(
                                     softWrap = false
                                 )
                             }
-                            if (elapsedCompact.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(pillShape)
-                                        .background(visual.insetBg)
-                                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.goal_inspector_elapsed_prefix, elapsedCompact),
-                                        fontSize = 10.5.sp,
-                                        color = theme.inkSub,
-                                        style = TabularNumStyle,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                            if (isGoalActive && !turnStartedAt.isNullOrBlank()) {
+                                GoalInspectorElapsedBadge(turnStartedAt, pillShape, visual.insetBg, theme.inkSub)
                             }
                         }
                     }
@@ -990,17 +1049,48 @@ internal fun GoalInspectorSheet(
                     }
                 }
             }
-            ScrollStateFastScroller(
-                scrollState = scrollState,
-                description = stringResource(
-                    R.string.common_fast_scroll_named,
-                    sheetTitle
-                ),
-                paper = paper,
-                night = night,
-                secondary = theme.inkSub,
-                accent = visual.accentColor,
-                modifier = Modifier.matchParentSize()
+            if (showRail) {
+                ScrollStateFastScroller(
+                    scrollState = scrollState,
+                    description = stringResource(
+                        R.string.common_fast_scroll_named,
+                        sheetTitle
+                    ),
+                    paper = paper,
+                    night = night,
+                    secondary = theme.inkSub,
+                    accent = visual.accentColor,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoalInspectorElapsedBadge(turnStartedAt: String, pillShape: Shape, background: Color, ink: Color) {
+    var nowMs by remember(turnStartedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(turnStartedAt) {
+        while (true) {
+            delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val elapsedCompact = RunProgressModels.formatElapsedMmSs(turnStartedAt, nowMs)
+    if (elapsedCompact.isNotBlank()) {
+        Box(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(background)
+                .padding(horizontal = 7.dp, vertical = 2.5.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.goal_inspector_elapsed_prefix, elapsedCompact),
+                fontSize = 10.5.sp,
+                color = ink,
+                style = TabularNumStyle,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

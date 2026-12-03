@@ -79,7 +79,7 @@ class EdgeArcDockTest {
         assertTrue(edgeSrc.contains("EDGE_HANDLE_HIT_WIDTH_DP"))
         assertTrue(edgeSrc.contains("EDGE_HANDLE_HIT_HEIGHT_DP"))
         assertTrue(edgeSrc.contains("LaunchedEffect(state.edgeHandleLeft)"))
-        assertTrue(edgeSrc.contains("overlayState.pressing || overlayState.active || overlayState.verticalSliding"))
+        assertTrue(edgeSrc.contains("continuity.edgeArcActive.value = next.isEngaged"))
         assertTrue(edgeSrc.contains("pressing = overlayState.pressing"))
         assertFalse("P-1JK must keep handle visible beside open sticky note", edgeSrc.contains("showHandle && !captureOpen"))
         assertTrue(
@@ -137,7 +137,7 @@ class EdgeArcDockTest {
         assertEquals(0.22f, EDGE_REPOSITION_TRACK_ALPHA, 0.001f)
 
         // Static contract: zero drawArc / drawLine / legacy multi-slot arc menu / cross-side drag
-        val dockSrc = readSource("core/designsystem/sidebar/EdgeArcDock.kt")
+        val dockSrc = edgeArcSourcePaths.joinToString("\n", transform = ::readSource)
         assertFalse("EdgeArcDock must purge cheap drawArc progress spinner", dockSrc.contains("drawArc("))
         assertFalse("EdgeArcDock must purge cheap drawLine tether sticks", dockSrc.contains("drawLine("))
         assertFalse("EdgeArcDock must not instantly vanish on release", dockSrc.contains("if (!state.active) return"))
@@ -150,9 +150,9 @@ class EdgeArcDockTest {
 
         val archipelagoSrc = readSource("feature/map/ArchipelagoChatScreen.kt")
         val journalSrc = readSource("feature/journal/JournalChatScreen.kt")
-        assertTrue(archipelagoSrc.contains("continuity.edgeArcStageEngaged"))
+        assertTrue(archipelagoSrc.contains("continuity.edgeArcStage"))
         assertTrue(archipelagoSrc.contains(".edgeArcStageBackdrop("))
-        assertTrue(journalSrc.contains("continuity.edgeArcStageEngaged"))
+        assertTrue(journalSrc.contains("continuity.edgeArcStage"))
         assertTrue(journalSrc.contains(".edgeArcStageBackdrop("))
 
         val handleSrc = readSource("core/designsystem/sidebar/SidebarHandle.kt")
@@ -165,6 +165,19 @@ class EdgeArcDockTest {
         assertTrue(edgeHandleBody.contains("HapticFeedbackType.LongPress"))
         assertFalse("P-1JK single-axis lock removes mid-hold vertical escape", edgeHandleBody.contains("shouldTransitionHoldCueToVerticalSlide("))
         assertTrue(edgeHandleBody.contains("runSameSideVerticalHeightDrag("))
+    }
+
+    @Test
+    fun destinationTakesTheReleaseFrameOnlyWhenOpeningAPanel() {
+        assertTrue(EdgeArcOverlayState(pressing = true).isEngaged)
+        assertTrue(EdgeArcOverlayState(active = true).isEngaged)
+        assertTrue(EdgeArcOverlayState(verticalSliding = true).isEngaged)
+        assertFalse(EdgeArcOverlayState(exitReason = EdgeArcExitReason.OPENED_PANEL).isEngaged)
+        assertEquals(EdgeArcStage.ENGAGED, EdgeArcOverlayState(active = true).stage)
+        assertEquals(EdgeArcStage.PANEL_HANDOFF, EdgeArcOverlayState(exitReason = EdgeArcExitReason.OPENED_PANEL).stage)
+        for (reason in listOf(EdgeArcExitReason.NONE, EdgeArcExitReason.CANCELLED, EdgeArcExitReason.TRIGGERED)) {
+            assertEquals(EdgeArcStage.RESTING, EdgeArcOverlayState(exitReason = reason).stage)
+        }
     }
 
     @Test
@@ -463,16 +476,14 @@ class EdgeArcDockTest {
             GlassProbe.testTrace = prev
         }
 
-        val dockSrc = readSource("core/designsystem/sidebar/EdgeArcDock.kt")
+        val dockSrc = edgeArcSourcePaths.joinToString("\n", transform = ::readSource)
         val handleSrc = readSource("core/designsystem/sidebar/SidebarHandle.kt")
         val captureSrc = readSource("feature/workbench/ideas/QuickIdeaCaptureCard.kt")
         val edgeSrc = readSource("feature/workbench/ideas/ProjectIdeasEdge.kt")
         val forbiddenSkinToken = "LocalPaperJournal" + ".current"
         val glassCall = Regex("""\b(liquidGlass\w*|drawBackdrop|GlassProbe\.hit)\s*\(""")
 
-        val paperPillBody = dockSrc
-            .substringAfter("private fun PaperEdgeArcPill(")
-            .substringBefore("private fun EdgeHubPillContent(")
+        val paperPillBody = readSource("core/designsystem/sidebar/EdgeArcPaperPill.kt")
         assertFalse("PaperEdgeArcPill must stay glass-free", glassCall.containsMatchIn(paperPillBody))
 
         assertFalse("EdgeArcDock must not contain $forbiddenSkinToken", dockSrc.contains(forbiddenSkinToken))

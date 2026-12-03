@@ -6,6 +6,9 @@ package com.lumi.agentpocket
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -23,6 +26,41 @@ internal fun shouldAnimateSheetEntrance(
     hasEntered: Boolean = false,
     alreadyShown: Boolean = false
 ): Boolean = animateEntrance && !hasEntered && !alreadyShown
+
+// A short entrance starts near the resting anchor so the sheet is usable on its first draw.
+internal fun sheetEntranceOffsetPx(heightPx: Float, restingPx: Float, travelPx: Float?): Float =
+    if (travelPx == null) heightPx else restingPx + travelPx.coerceIn(0f, (heightPx - restingPx) * 0.25f)
+
+internal enum class ChatInspectorEntry(val travel: Dp) { Message(40.dp), Goal(84.dp) }
+
+internal const val PANEL_ENTRY_MILLIS = 390
+internal val panelEntryEasing = CubicBezierEasing(0.18f, 0.94f, 0.26f, 1.0f)
+internal val panelEntryAnimation = tween<Float>(PANEL_ENTRY_MILLIS, easing = panelEntryEasing)
+
+// Drive tint and movement from the same frame clock. A short entry starts on screen,
+// so the backdrop would otherwise appear almost fully dimmed before the panel moves.
+internal fun enteringPanelTint(progress: Float): Float = 0.35f + 0.65f * progress.coerceIn(0f, 1f)
+
+internal fun enteringPanelContentAlpha(progress: Float): Float = 0.72f + 0.28f * progress.coerceIn(0f, 1f)
+
+@Composable
+internal fun ChatInspectorBottomSheet(
+    onDismissRequest: () -> Unit,
+    night: Boolean,
+    palette: String,
+    entry: ChatInspectorEntry = ChatInspectorEntry.Message,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    AdaptiveThemeBottomSheet(
+        onDismissRequest = onDismissRequest,
+        night = night,
+        palette = palette,
+        animateEntrance = !LocalReduceMotion.current,
+        entranceTravel = entry.travel,
+        windowBlur = entry != ChatInspectorEntry.Message,
+        content = content
+    )
+}
 
 /**
  * Theme-aware bottom sheet dispatcher:
@@ -43,6 +81,8 @@ internal fun AdaptiveThemeBottomSheet(
     animateEntrance: Boolean = true,
     glassPreset: GlassSheetPreset = GlassSheetPreset.DENSE_READER,
     glassContainerColor: Color = Color.Unspecified,
+    entranceTravel: Dp? = null,
+    windowBlur: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     var hasEntered by remember { mutableStateOf(false) }
@@ -69,6 +109,7 @@ internal fun AdaptiveThemeBottomSheet(
             interceptBackPress = interceptBackPress,
             onBackPress = onBackPress,
             animateEntrance = effectiveAnimateEntrance,
+            entranceTravel = entranceTravel,
             content = wrappedContent
         )
     } else {
@@ -81,7 +122,9 @@ internal fun AdaptiveThemeBottomSheet(
             peekFraction = peekFraction,
             fullBleedTop = fullBleedTop,
             animateEntrance = effectiveAnimateEntrance,
+            entranceTravel = entranceTravel,
             preset = glassPreset,
+            windowBlur = windowBlur,
             containerColor = glassContainerColor,
             content = wrappedContent
         )

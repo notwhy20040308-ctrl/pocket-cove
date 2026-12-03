@@ -32,10 +32,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -59,6 +61,7 @@ internal fun JournalBottomSheet(
     interceptBackPress: Boolean = false,
     onBackPress: (() -> Unit)? = null,
     animateEntrance: Boolean = true,
+    entranceTravel: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -66,9 +69,12 @@ internal fun JournalBottomSheet(
     val latestInterceptBack by rememberUpdatedState(interceptBackPress)
     val latestOnBackPress by rememberUpdatedState(onBackPress)
     val animateEntranceOnMount = remember { animateEntrance }
+    val entranceTravelPx = with(LocalDensity.current) { entranceTravel?.toPx() }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
     var offsetPx by remember { mutableFloatStateOf(if (animateEntranceOnMount) Float.NaN else 0f) }
     var awaitingFirstDraw by remember { mutableStateOf(false) }
+    var entryTint by remember { mutableFloatStateOf(1f) }
+    var entryAlpha by remember { mutableFloatStateOf(1f) }
     var closing by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
@@ -76,6 +82,7 @@ internal fun JournalBottomSheet(
         target: Float,
         initialVelocity: Float = 0f,
         waitForFirstDraw: Boolean = false,
+        shortEntry: Boolean = false,
         onFinished: (() -> Unit)? = null
     ) {
         settleJob?.cancel()
@@ -83,6 +90,10 @@ internal fun JournalBottomSheet(
         val start = if (offsetPx.isNaN()) maxH else offsetPx.coerceIn(0f, maxH)
         val clampedTarget = target.coerceIn(0f, maxH)
         awaitingFirstDraw = waitForFirstDraw
+        if (shortEntry) {
+            entryTint = enteringPanelTint(0f)
+            entryAlpha = enteringPanelContentAlpha(0f)
+        }
         settleJob = scope.launch {
             try {
                 val effectiveMaxH: Float
@@ -110,14 +121,25 @@ internal fun JournalBottomSheet(
                     initialVelocity = initialVelocity,
                     animationSpec = if (onFinished != null) {
                         tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    } else if (shortEntry) {
+                        panelEntryAnimation
                     } else {
                         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
                     }
                 ) { value, _ ->
                     val currentMax = if (sheetHeightPx > 1f) sheetHeightPx else effectiveMaxH
                     offsetPx = value.coerceIn(0f, currentMax)
+                    if (shortEntry && effectiveStart > effectiveTarget) {
+                        val p = (effectiveStart - value) / (effectiveStart - effectiveTarget)
+                        entryTint = enteringPanelTint(p)
+                        entryAlpha = enteringPanelContentAlpha(p)
+                    }
                 }
             } finally {
+                if (shortEntry) {
+                    entryTint = 1f
+                    entryAlpha = 1f
+                }
                 if (waitForFirstDraw) awaitingFirstDraw = false
                 onFinished?.invoke()
             }
@@ -218,8 +240,10 @@ internal fun JournalBottomSheet(
     ) {
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
-            dialogWindow?.setDimAmount(0f)
-            dialogWindow?.setWindowAnimations(0)
+            if (dialogWindow != null) {
+                if (dialogWindow.attributes.dimAmount != 0f) dialogWindow.setDimAmount(0f)
+                if (dialogWindow.attributes.windowAnimations != 0) dialogWindow.setWindowAnimations(0)
+            }
         }
         ProvideAppLanguageLocals {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -232,7 +256,7 @@ internal fun JournalBottomSheet(
                             !animateEntranceOnMount -> 1f
                             else -> 0f
                         }
-                        alpha = maxScrimAlpha * fraction
+                        alpha = maxScrimAlpha * fraction * entryTint
                     }
                     .background(Color(0xFF14110E))
                     .clickable(
@@ -265,8 +289,9 @@ internal fun JournalBottomSheet(
                             sheetHeightPx = h
                             if (firstMeasure) {
                                 if (animateEntranceOnMount) {
-                                    offsetPx = h
-                                    animateOffsetTo(0f, 0f, waitForFirstDraw = true)
+                                    val resting = 0f
+                                    offsetPx = sheetEntranceOffsetPx(h, resting, entranceTravelPx)
+                                    animateOffsetTo(resting, waitForFirstDraw = entranceTravelPx == null, shortEntry = entranceTravelPx != null)
                                 } else {
                                     offsetPx = 0f
                                 }
@@ -283,7 +308,7 @@ internal fun JournalBottomSheet(
                                 alpha = 0f
                                 translationY = 4000f
                             } else {
-                                alpha = 1f
+                                alpha = entryAlpha
                                 translationY = offsetPx
                             }
                         }

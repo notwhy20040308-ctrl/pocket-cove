@@ -177,7 +177,7 @@ internal fun supportsBuiltInProjectIdeas(channel: ReleaseChannel, hostVersionCod
 private fun BacklogModels.ProjectHubState.drawerProjectKeys(): Set<String> = sequenceOf(
     ideas.asSequence().map { it.project }, issues.asSequence().map { it.project },
     batches.asSequence().map { it.project }, missions.asSequence().map { it.project }
-).flatten().filter(String::isNotBlank).map(ProjectCoordinatorStore::normalizeProjectKey).toSet()
+).flatten().filter(String::isNotBlank).distinct().map(ProjectCoordinatorStore::normalizeProjectKey).toSet()
 
 internal fun hubDrawerProjectKey(
     raw: String, names: Map<String, String>, knownProjects: Set<String>, fallbackName: String = ""
@@ -190,10 +190,14 @@ internal fun hubDrawerProjectKey(
     return ProjectCoordinatorStore.normalizeProjectKey(name)
 }
 
-internal fun AgentPocketUiState.forHubDrawerProject(project: String): AgentPocketUiState {
+internal fun AgentPocketUiState.hubForDrawerProject(project: String): BacklogModels.ProjectHubState {
     val names = projects.associate { it.id.lowercase() to it.name }
     val knownProjects = projectHub.drawerProjectKeys()
-    return copy(projectHub = projectHub.forDrawerProject(project) { hubDrawerProjectKey(it, names, knownProjects) })
+    val projectKeys = mutableMapOf<String, String?>()
+    return projectHub.forDrawerProject(project) { raw ->
+        if (raw !in projectKeys) projectKeys[raw] = hubDrawerProjectKey(raw, names, knownProjects)
+        projectKeys[raw]
+    }
 }
 
 @Composable

@@ -292,9 +292,9 @@ internal object BacklogIssueParser {
         return 0L
     }
 
-    private fun compareIssueTimeDesc(a: IssueItem, b: IssueItem): Int {
-        val aMs = effectiveIssueTimeMs(a)
-        val bMs = effectiveIssueTimeMs(b)
+    private fun compareIssueTimeDesc(a: IssueItem, b: IssueItem, times: MutableMap<IssueItem, Long>): Int {
+        val aMs = times.getOrPut(a) { effectiveIssueTimeMs(a) }
+        val bMs = times.getOrPut(b) { effectiveIssueTimeMs(b) }
         if (aMs != bMs) return bMs.compareTo(aMs)
         if (aMs == 0L) {
             val rawCmp = effectiveIssueTimeRaw(b).compareTo(effectiveIssueTimeRaw(a))
@@ -315,10 +315,11 @@ internal object BacklogIssueParser {
             "closed" -> issues.filter { !it.isActiveWork() }
             else -> issues
         }
+        val times = java.util.IdentityHashMap<IssueItem, Long>()
         val comparator = when (sortMode) {
             HubIssueSortMode.NUMBER_DESC -> Comparator<IssueItem> { a, b ->
                 val byId = compareIssueIdDesc(a.id, b.id)
-                if (byId != 0) byId else compareIssueTimeDesc(a, b)
+                if (byId != 0) byId else compareIssueTimeDesc(a, b, times)
             }
             HubIssueSortMode.RECENT -> Comparator<IssueItem> { a, b ->
                 val byAcceptance = b.isPendingAcceptance().compareTo(a.isPendingAcceptance())
@@ -330,7 +331,7 @@ internal object BacklogIssueParser {
                     val bySeverity = a.severityRank().compareTo(b.severityRank())
                     if (bySeverity != 0) return@Comparator bySeverity
                 }
-                val byTime = compareIssueTimeDesc(a, b)
+                val byTime = compareIssueTimeDesc(a, b, times)
                 if (byTime != 0) byTime else compareIssueIdDesc(a.id, b.id)
             }
         }

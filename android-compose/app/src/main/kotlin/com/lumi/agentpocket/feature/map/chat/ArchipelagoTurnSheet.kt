@@ -51,11 +51,10 @@ internal fun ArchipelagoTurnSheet(
     var openedAttachment by continuity.openedAttachment
 
     inspectedTurn?.let { node ->
-        StableGlassBottomSheet(
+        ChatInspectorBottomSheet(
             onDismissRequest = { inspectedTurn = null },
             night = night,
-            palette = palette,
-            contentColor = inkMain
+            palette = palette
         ) {
             Column(
                 modifier = Modifier
@@ -128,9 +127,9 @@ internal fun ArchipelagoTurnSheet(
                 val qaRecord = remember(node.id, node.kind, node.meta, node.raw) {
                     parseQuestionAnswerRecord(node)
                 }
-                val copyText = remember(qaRecord, node.fullText) {
-                    if (qaRecord != null) formatQuestionAnswerCopyText(qaRecord, node.fullText) else node.fullText
-                }
+                val hasCopyText = node.fullText.isNotBlank() || qaRecord?.let {
+                    it.items.isNotEmpty() || it.title.isNotBlank()
+                } == true
                 val turnMeta = remember(node.id, node.meta, node.raw) {
                     parseTurnMeta(node.meta ?: node.raw?.optJSONObject("meta"))
                 }
@@ -140,7 +139,7 @@ internal fun ArchipelagoTurnSheet(
                 val canViewProcess = node.canViewProcess()
                 val activeTucks = continuity.messageTucks
                 val canTuckTurn = activeTucks != null && node.id.isNotBlank()
-                if (copyText.isNotBlank() || canViewProcess || canAiStudioTurnActions || canTuckTurn) {
+                if (hasCopyText || canViewProcess || canAiStudioTurnActions || canTuckTurn) {
                     Spacer(Modifier.height(10.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -185,11 +184,12 @@ internal fun ArchipelagoTurnSheet(
                                 }
                             }
                         }
-                        if (copyText.isNotBlank()) {
+                        if (hasCopyText) {
                             val copiedToast = stringResource(R.string.chat_toast_copied_body)
                             FilledTonalButton(
                                 onClick = {
                                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    val copyText = qaRecord?.let { formatQuestionAnswerCopyText(it, node.fullText) } ?: node.fullText
                                     cm?.setPrimaryClip(ClipData.newPlainText("turn", copyText))
                                     onToast(copiedToast)
                                 },
@@ -218,7 +218,7 @@ internal fun ArchipelagoTurnSheet(
                                 Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        if (session.writable && copyText.isNotBlank()) {
+                        if (session.writable && hasCopyText) {
                             OutlinedButton(
                                 onClick = {
                                     startQuote(node)

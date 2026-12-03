@@ -185,10 +185,7 @@ class OpusReviewPolishTest {
         }
 
         // Static check: LiquidGlassEdgeArcPill no longer hardcodes harsh 1.5.dp / 0.88f white frame
-        val dockSrc = readSource("core/designsystem/sidebar/EdgeArcDock.kt")
-        val glassPillBody = dockSrc
-            .substringAfter("private fun LiquidGlassEdgeArcPill(")
-            .substringBefore("private fun PaperEdgeArcPill(")
+        val glassPillBody = readSource("core/designsystem/sidebar/EdgeArcGlassPill.kt")
         assertFalse("LiquidGlassEdgeArcPill must not use harsh 1.5.dp white frame", glassPillBody.contains("1.5.dp"))
         assertFalse("LiquidGlassEdgeArcPill must not use harsh 0.88f alpha", glassPillBody.contains("0.88f"))
         assertTrue(glassPillBody.contains("spec.activeBorderWidthDp.dp"))

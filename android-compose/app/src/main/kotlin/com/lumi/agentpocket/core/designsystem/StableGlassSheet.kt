@@ -204,6 +204,8 @@ fun StableGlassBottomSheet(
     preset: GlassSheetPreset = GlassSheetPreset.DENSE_READER,
     frostedBackdrop: Backdrop? = null,
     containerColor: Color = Color.Unspecified,
+    entranceTravel: Dp? = null,
+    windowBlur: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (TRACE_GLASS) GlassProbe.hit("StableGlassBottomSheet")
@@ -214,9 +216,12 @@ fun StableGlassBottomSheet(
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
     val animateEntranceOnMount = remember { animateEntrance }
+    val entranceTravelPx = with(LocalDensity.current) { entranceTravel?.toPx() }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
     var offsetPx by remember { mutableFloatStateOf(if (animateEntranceOnMount) Float.NaN else 0f) }
     var awaitingFirstDraw by remember { mutableStateOf(false) }
+    var entryTint by remember { mutableFloatStateOf(1f) }
+    var entryAlpha by remember { mutableFloatStateOf(1f) }
     var closing by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
@@ -229,6 +234,7 @@ fun StableGlassBottomSheet(
         target: Float,
         initialVelocity: Float = 0f,
         waitForFirstDraw: Boolean = false,
+        shortEntry: Boolean = false,
         onFinished: (() -> Unit)? = null
     ) {
         settleJob?.cancel()
@@ -236,6 +242,10 @@ fun StableGlassBottomSheet(
         val start = if (offsetPx.isNaN()) maxH else offsetPx.coerceIn(0f, maxH)
         val clampedTarget = target.coerceIn(0f, maxH)
         awaitingFirstDraw = waitForFirstDraw
+        if (shortEntry) {
+            entryTint = enteringPanelTint(0f)
+            entryAlpha = enteringPanelContentAlpha(0f)
+        }
         settleJob = scope.launch {
             try {
                 val effectiveMaxH: Float
@@ -263,14 +273,25 @@ fun StableGlassBottomSheet(
                     initialVelocity = initialVelocity,
                     animationSpec = if (onFinished != null) {
                         tween(durationMillis = 210, easing = FastOutSlowInEasing)
+                    } else if (shortEntry) {
+                        panelEntryAnimation
                     } else {
                         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
                     }
                 ) { value, _ ->
                     val currentMax = if (sheetHeightPx > 1f) sheetHeightPx else effectiveMaxH
                     offsetPx = value.coerceIn(0f, currentMax)
+                    if (shortEntry && effectiveStart > effectiveTarget) {
+                        val p = (effectiveStart - value) / (effectiveStart - effectiveTarget)
+                        entryTint = enteringPanelTint(p)
+                        entryAlpha = enteringPanelContentAlpha(p)
+                    }
                 }
             } finally {
+                if (shortEntry) {
+                    entryTint = 1f
+                    entryAlpha = 1f
+                }
                 if (waitForFirstDraw) awaitingFirstDraw = false
                 onFinished?.invoke()
             }
@@ -392,8 +413,8 @@ fun StableGlassBottomSheet(
 
     val accent = DreamColors.themeAccent(palette, night)
     val sheetContext = LocalContext.current
-    val hasHardwareWindowBlur = remember(sheetContext) {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    val hasHardwareWindowBlur = remember(sheetContext, windowBlur) {
+        windowBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             runCatching {
                 sheetContext.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled != false
             }.getOrDefault(true)
@@ -410,7 +431,7 @@ fun StableGlassBottomSheet(
                             animateEntranceOnMount -> 0f
                             else -> 1f
                         }
-                        alpha = maxScrimAlpha * fraction.coerceIn(0f, 1f)
+                        alpha = maxScrimAlpha * fraction.coerceIn(0f, 1f) * entryTint
                     }
                     .background(Color.Black)
                     .clickable(
@@ -442,8 +463,9 @@ fun StableGlassBottomSheet(
                         sheetHeightPx = h
                         if (firstMeasure) {
                             if (animateEntranceOnMount) {
-                                offsetPx = h
-                                animateOffsetTo(peekOffsetFor(h), 0f, waitForFirstDraw = true)
+                                val resting = peekOffsetFor(h)
+                                offsetPx = sheetEntranceOffsetPx(h, resting, entranceTravelPx)
+                                animateOffsetTo(resting, waitForFirstDraw = entranceTravelPx == null, shortEntry = entranceTravelPx != null)
                             } else {
                                 offsetPx = peekOffsetFor(h)
                             }
@@ -462,7 +484,7 @@ fun StableGlassBottomSheet(
                             alpha = 0f
                             translationY = 4000f
                         } else {
-                            alpha = 1f
+                            alpha = entryAlpha
                             translationY = offsetPx
                         }
                     }
@@ -556,13 +578,18 @@ fun StableGlassBottomSheet(
         ) {
             val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
             SideEffect {
-                dialogWindow?.setDimAmount(0f)
-                dialogWindow?.setWindowAnimations(0)
-                if (hasHardwareWindowBlur && dialogWindow != null) {
-                    runCatching {
-                        dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                        dialogWindow.attributes = dialogWindow.attributes.apply {
-                            blurBehindRadius = blurPx
+                if (dialogWindow != null) {
+                    if (dialogWindow.attributes.dimAmount != 0f) dialogWindow.setDimAmount(0f)
+                    if (dialogWindow.attributes.windowAnimations != 0) dialogWindow.setWindowAnimations(0)
+                    if (hasHardwareWindowBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            val attrs = dialogWindow.attributes
+                            val flag = WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                            if ((attrs.flags and flag) == 0 || attrs.blurBehindRadius != blurPx) {
+                                attrs.flags = attrs.flags or flag
+                                attrs.blurBehindRadius = blurPx
+                                dialogWindow.attributes = attrs
+                            }
                         }
                     }
                 }

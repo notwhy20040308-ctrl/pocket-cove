@@ -477,7 +477,7 @@ internal fun EdgeArcHandle(
                                 if (pullState.armed) {
                                     overlayCb(
                                         EdgeArcOverlayState(
-                                            exitReason = EdgeArcExitReason.TRIGGERED,
+                                            exitReason = EdgeArcExitReason.OPENED_PANEL,
                                             transitionSeq = ++transitionSeq,
                                             dualEntriesAvailable = dualEntries,
                                             goalModeActive = activeGoalMode,

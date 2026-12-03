@@ -179,7 +179,7 @@ private fun JournalTurnInspectSheet(
     val canAiStudioTurnActions = isAiStudioSession && writable && online && remoteTurnIndex >= 0 &&
         !WorkbenchModels.isPendingSend(node.status)
 
-    JournalBottomSheet(onDismissRequest = onDismiss, night = night, palette = palette) {
+    ChatInspectorBottomSheet(onDismissRequest = onDismiss, night = night, palette = palette) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

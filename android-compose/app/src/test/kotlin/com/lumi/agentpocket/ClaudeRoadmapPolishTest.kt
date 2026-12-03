@@ -44,7 +44,7 @@ class ClaudeRoadmapPolishTest {
 
         // Modifier.edgeArcStageBackdrop returns unchanged modifier when reduceMotion == true
         val baseMod: Modifier = Modifier
-        assertSame(baseMod, baseMod.edgeArcStageBackdrop(stageProgress = 1f, reduceMotion = true))
+        assertSame(baseMod, baseMod.edgeArcStageBackdrop(androidx.compose.runtime.mutableStateOf(EdgeArcStage.ENGAGED), reduceMotion = true))
 
         // SubagentClusterIcon light flow stays static and phase-independent under reduceMotion
         val primaryAt0 = resolveSubagentLightFlow(

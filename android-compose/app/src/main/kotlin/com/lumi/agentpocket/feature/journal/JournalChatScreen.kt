@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -256,11 +255,6 @@ internal fun JournalChatScreen(
         label = "journalStreamBottomPad",
     )
 
-    val edgeArcStageProgress by animateFloatAsState(
-        targetValue = if (continuity.edgeArcStageEngaged.value) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(durationMillis = 80, easing = FastOutSlowInEasing) else spring(dampingRatio = 0.82f, stiffness = 420f),
-        label = "journalEdgeArcStageProgress",
-    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         JournalBackdrop(night)
@@ -268,7 +262,7 @@ internal fun JournalChatScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .edgeArcStageBackdrop(edgeArcStageProgress, reduceMotion = reduceMotion)
+                .edgeArcStageBackdrop(continuity.edgeArcStage, reduceMotion = reduceMotion)
         ) {
             JournalMessageStream(
                 onOpenOutline = { continuity.openOutline(onFetchOutline) },
@@ -561,75 +555,15 @@ internal fun JournalChatScreen(
         )
     }
 
-    if (continuity.showGoalInspectorSheet.value) {
-        val slashController = LocalSlashController.current
-        val slashReceipts = slashController?.receipts?.values.orEmpty()
-        val goalCardState = resolveGoalTaskCardState(
-            sessionId = session.id,
-            chatStatus = state.chatStatus,
-            sessionStatus = state.activeSession?.status,
-            streamCursorNotice = state.streamCursorNotice,
-            runProgress = state.runProgress,
-            planSteps = state.planSteps,
-            receiptGroups = slashReceipts,
-            sessionSubagentCounts = snapshot.subagents,
-            sessionGoal = state.sessionGoal
-        )
-        val canStopNow = state.connMeta.online &&
-            (state.chatStatus in setOf("running", "streaming", "waiting") || state.runProgress?.status == "running")
-        val canPauseEditNow = canStopNow && session.writable
-        val canStartGoalNow = state.connMeta.online && session.writable && !state.sending
-        val startDisabledReason = when {
-            !state.connMeta.online -> GoalStartDisabledReason.OFFLINE
-            !session.writable -> GoalStartDisabledReason.READ_ONLY
-            else -> GoalStartDisabledReason.NONE
-        }
-        val latestUserText = remember(state.mapData.turns) {
-            state.mapData.turns.lastOrNull { it.role == "user" && it.fullText.isNotBlank() }?.fullText.orEmpty()
-        }
-        GoalInspectorSheet(
-            sessionId = session.id,
-            cardState = goalCardState,
-            runProgress = state.runProgress ?: state.lastCompletedRunProgress,
-            planSteps = state.planSteps,
-            night = night,
-            palette = palette,
-            pastGoals = state.sessionPastGoals,
-            sessionGoal = state.sessionGoal,
-            canStartGoal = canStartGoalNow,
-            startDisabledReason = startDisabledReason,
-            onStartGoal = { rawObjective ->
-                val objective = extractGoalCommandObjective(rawObjective) ?: return@GoalInspectorSheet false
-                val dispatchedViaSlash = slashController?.tryRunGoalCommand(session.id, objective) == true
-                if (dispatchedViaSlash) {
-                    true
-                } else {
-                    val cmd = formatGoalSlashCommand(objective) ?: return@GoalInspectorSheet false
-                    onSend(cmd, snapshot.effectiveSendMode.wireMode)
-                }
-            },
-            goalStartedAt = state.sessionGoal?.startedAt,
-            canStopAndEdit = canPauseEditNow,
-            onStopAndEdit = if (canPauseEditNow) {
-                {
-                    onPauseAndEditLastInput(null, latestUserText) { restoredText ->
-                        continuity.composerBanner.value = ComposerBanner(
-                            sessionId = session.id,
-                            kind = ComposerBannerKind.RE_EDIT,
-                            turn = PocketModels.TurnNode().apply {
-                                role = "user"
-                                fullText = restoredText
-                                status = "cancelled"
-                            }
-                        )
-                        onUpdateDraft(restoredText)
-                    }
-                }
-            } else null,
-            onStopGoal = if (canStopNow) onStop else null,
-            onDismiss = { continuity.showGoalInspectorSheet.value = false }
-        )
-    }
+    ChatGoalInspectorHost(
+        state = state,
+        snapshot = snapshot,
+        continuity = continuity,
+        onSend = onSend,
+        onStop = onStop,
+        onPauseAndEditLastInput = onPauseAndEditLastInput,
+        onUpdateDraft = onUpdateDraft,
+    )
 
     JournalRunProgressSheet(
         state = state,

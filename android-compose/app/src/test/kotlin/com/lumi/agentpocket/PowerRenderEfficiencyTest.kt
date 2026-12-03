@@ -52,10 +52,9 @@ class PowerRenderEfficiencyTest {
         assertTrue(earBody.contains("neonRimBrush"))
         assertTrue(earBody.contains("coreRibbonBrush"))
 
-        val dockSrc = stripComments(readSource("core/designsystem/sidebar/EdgeArcDock.kt"))
-        val phaseHelperBody = dockSrc
+        val dockSrc = stripComments(edgeArcSourcePaths.joinToString("\n", transform = ::readSource))
+        val phaseHelperBody = stripComments(readSource("core/designsystem/sidebar/EdgeArcNeon.kt"))
             .substringAfter("internal fun rememberEdgeNeonFlowPhase(")
-            .substringBefore("internal data class EdgeArcStageVisualSpec(")
 
         val earlyReturnIdx = phaseHelperBody.indexOf("if (!enabled || reduceMotion) return EDGE_NEON_STATIC_PHASE")
         val infiniteTransitionIdx = phaseHelperBody.indexOf("rememberInfiniteTransition(")

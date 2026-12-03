@@ -202,11 +202,6 @@ private fun EdgeArcCaptureLayer(
         pendingDraftText = prefs.captureDraft(activeSessionId, project)
     }
 
-    LaunchedEffect(overlayState.pressing, overlayState.active, overlayState.verticalSliding) {
-        continuity.edgeArcActive.value = overlayState.pressing || overlayState.active || overlayState.verticalSliding
-        continuity.edgeArcStageEngaged.value = overlayState.active
-    }
-
     LaunchedEffect(document, captureOpen) {
         if (document != null && captureOpen) {
             withFrameNanos { }
@@ -268,7 +263,7 @@ private fun EdgeArcCaptureLayer(
         onDispose {
             continuity.ideaPanelRequested.value = false
             continuity.edgeArcActive.value = false
-            continuity.edgeArcStageEngaged.value = false
+            continuity.edgeArcStage.value = EdgeArcStage.RESTING
             continuity.quickCaptureActive.value = false
             continuity.quickCaptureFocused.value = false
         }
@@ -344,7 +339,7 @@ private fun EdgeArcCaptureLayer(
             )
         }
 
-        // Keep mounted continuously so EdgeArcDockOverlay runs its 160ms exit animation cleanly before idling.
+        // A cancelled gesture animates back. A panel handoff releases the overlay immediately.
         EdgeArcDockOverlay(
             state = overlayState,
             viewportWidthPx = viewportWidthPx,
@@ -408,7 +403,11 @@ private fun EdgeArcCaptureLayer(
                     captureOpen = false
                     continuity.showGoalInspectorSheet.value = true
                 },
-                onOverlayChange = { overlayState = it },
+                onOverlayChange = { next ->
+                    overlayState = next
+                    continuity.edgeArcActive.value = next.isEngaged
+                    continuity.edgeArcStage.value = next.stage
+                },
                 onMove = { side, fraction ->
                     position = SidebarPosition(side, fraction)
                     coroutineScope.launch { heightAnim.snapTo(fraction) }

@@ -28,6 +28,26 @@ class GoalLifecycleAndRoundBreakdownTest {
     private fun stripComments(src: String): String =
         src.replace(Regex("""/\*[\s\S]*?\*/|//[^\n]*"""), "")
 
+    @Test
+    fun shortSheetEntranceStartsNearItsAnchorAndStandardSheetsStartOffscreen() {
+        assertEquals(900f, sheetEntranceOffsetPx(900f, 0f, null), 0.001f)
+        assertEquals(48f, sheetEntranceOffsetPx(900f, 0f, 48f), 0.001f)
+        assertEquals(348f, sheetEntranceOffsetPx(900f, 300f, 48f), 0.001f)
+        assertEquals(10f, sheetEntranceOffsetPx(40f, 0f, 48f), 0.001f)
+    }
+
+    @Test
+    fun chatPanelStartsVisibleAndBackdropGraduallyReachesItsRestingTint() {
+        assertTrue(ChatInspectorEntry.Goal.travel > ChatInspectorEntry.Message.travel)
+        assertTrue(PANEL_ENTRY_MILLIS >= 360)
+        assertEquals(0.35f, enteringPanelTint(-0.2f), 0.001f)
+        assertEquals(0.675f, enteringPanelTint(0.5f), 0.001f)
+        assertEquals(1f, enteringPanelTint(1.2f), 0.001f)
+        assertEquals(0.72f, enteringPanelContentAlpha(-0.2f), 0.001f)
+        assertEquals(0.86f, enteringPanelContentAlpha(0.5f), 0.001f)
+        assertEquals(1f, enteringPanelContentAlpha(1.2f), 0.001f)
+    }
+
     // ── P-1PY: Server-Authoritative /goal Lifecycle ───────────────────────────────────────────
 
     @Test

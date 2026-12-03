@@ -1,0 +1,195 @@
+@file:JvmName("EdgeArcDockKt")
+@file:JvmMultifileClass
+
+package com.lumi.agentpocket
+
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+
+internal data class EdgeArcGoalPillVisualSpec(
+    val paper: Boolean,
+    val goalModeActive: Boolean,
+    val armed: Boolean,
+    val useActiveGoalAccent: Boolean,
+    val surfaceFill: Color,
+    val borderColor: Color,
+    val borderWidthDp: Float,
+    val iconColor: Color,
+    val labelColor: Color,
+    val haloPrimaryColor: Color,
+    val haloSecondaryColor: Color,
+)
+
+/**
+ * Pure dual-skin visual token resolver for the peer "View Goal" arc pill (P-1QC):
+ * - When [goalModeActive] is true: highlights with warm amber (Archipelago) / vermilion seal (Paper).
+ * - When [goalModeActive] is false: restrained neutral glass (Archipelago) / warm ink-on-paper border (Paper),
+ *   equal in tier with Hub while clearly distinct from the active Goal treatment.
+ * - Strictly 0 [GlassProbe] hits in Paper Journal mode.
+ */
+internal fun resolveEdgeArcGoalPillVisualSpec(
+    paper: Boolean,
+    night: Boolean,
+    palette: String,
+    goalModeActive: Boolean,
+    armed: Boolean,
+    neonSpec: EdgeNeonSpectrumSpec = resolveEdgeNeonSpectrumSpec(night = night, paper = paper, palette = palette),
+): EdgeArcGoalPillVisualSpec {
+    if (paper) {
+        val ink = JournalPaper.ink(night)
+        val inkMuted = JournalPaper.inkMuted(night)
+        val onSeal = JournalPaper.onSeal(night)
+        val noteBg = JournalPaper.note(night)
+        val activeTone = if (goalModeActive) JournalPaper.margin(night) else JournalPaper.stamp(palette, night)
+        return if (armed) {
+            EdgeArcGoalPillVisualSpec(
+                paper = true,
+                goalModeActive = goalModeActive,
+                armed = true,
+                useActiveGoalAccent = goalModeActive,
+                surfaceFill = activeTone,
+                borderColor = lerp(activeTone, onSeal, 0.36f).copy(alpha = 0.84f),
+                borderWidthDp = 1.1f,
+                iconColor = onSeal,
+                labelColor = onSeal,
+                haloPrimaryColor = Color.Transparent,
+                haloSecondaryColor = Color.Transparent,
+            )
+        } else {
+            EdgeArcGoalPillVisualSpec(
+                paper = true,
+                goalModeActive = goalModeActive,
+                armed = false,
+                useActiveGoalAccent = goalModeActive,
+                surfaceFill = noteBg,
+                borderColor = if (goalModeActive) {
+                    JournalPaper.margin(night).copy(alpha = if (night) 0.66f else 0.58f)
+                } else {
+                    JournalPaper.noteEdge(night)
+                },
+                borderWidthDp = 1.0f,
+                iconColor = if (goalModeActive) JournalPaper.margin(night) else inkMuted,
+                labelColor = ink,
+                haloPrimaryColor = Color.Transparent,
+                haloSecondaryColor = Color.Transparent,
+            )
+        }
+    }
+    val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
+    val inkMain = DreamColors.inkPrimary(night, palette)
+    val goalAmber = if (night) Color(0xFFFFC46B) else Color(0xFFD97B1E)
+    val amberInk = if (night) Color(0xFF1A1205) else Color.White
+    return if (goalModeActive) {
+        if (armed) {
+            EdgeArcGoalPillVisualSpec(
+                paper = false,
+                goalModeActive = true,
+                armed = true,
+                useActiveGoalAccent = true,
+                surfaceFill = goalAmber.copy(alpha = if (night) 0.90f else 0.92f),
+                borderColor = spec.activeBorderColor,
+                borderWidthDp = spec.activeBorderWidthDp,
+                iconColor = amberInk,
+                labelColor = amberInk,
+                haloPrimaryColor = goalAmber,
+                haloSecondaryColor = goalAmber.copy(alpha = 0.7f),
+            )
+        } else {
+            EdgeArcGoalPillVisualSpec(
+                paper = false,
+                goalModeActive = true,
+                armed = false,
+                useActiveGoalAccent = true,
+                surfaceFill = spec.surfaceCore,
+                borderColor = goalAmber.copy(alpha = if (night) 0.50f else 0.42f),
+                borderWidthDp = 0.9f,
+                iconColor = goalAmber,
+                labelColor = inkMain.copy(alpha = 0.94f),
+                haloPrimaryColor = Color.Transparent,
+                haloSecondaryColor = Color.Transparent,
+            )
+        }
+    } else {
+        if (armed) {
+            EdgeArcGoalPillVisualSpec(
+                paper = false,
+                goalModeActive = false,
+                armed = true,
+                useActiveGoalAccent = false,
+                surfaceFill = spec.activeFill,
+                borderColor = spec.activeBorderColor,
+                borderWidthDp = spec.activeBorderWidthDp,
+                iconColor = spec.activeInk,
+                labelColor = spec.activeInk,
+                haloPrimaryColor = neonSpec.primaryColor,
+                haloSecondaryColor = neonSpec.secondaryColor,
+            )
+        } else {
+            EdgeArcGoalPillVisualSpec(
+                paper = false,
+                goalModeActive = false,
+                armed = false,
+                useActiveGoalAccent = false,
+                surfaceFill = spec.surfaceCore,
+                borderColor = if (night) Color.White.copy(alpha = 0.18f) else inkMain.copy(alpha = 0.14f),
+                borderWidthDp = 0.75f,
+                iconColor = inkMain.copy(alpha = if (night) 0.78f else 0.70f),
+                labelColor = inkMain.copy(alpha = 0.88f),
+                haloPrimaryColor = Color.Transparent,
+                haloSecondaryColor = Color.Transparent,
+            )
+        }
+    }
+}
+
+internal data class EdgeHandleGoalPerimeterSpec(
+    val paper: Boolean,
+    val sweepColors: List<Color>,
+    val staticBorderColor: Color,
+    val outerAmbientGlowColor: Color,
+    val strokeWidthDp: Float,
+)
+
+/**
+ * Pure dual-skin token resolver for the P-1Q1 flowing peripheral Goal rim on the edge handle:
+ * - Liquid Glass: rotating warm amber-gold sweep gradient + subtle peripheral ambient aura (zero center dot).
+ * - Paper Journal: flowing vermilion [JournalPaper.margin] ink perimeter stroke, strictly 0 neon halo / 0 GlassProbe.
+ */
+internal fun resolveEdgeHandleGoalPerimeterSpec(
+    paper: Boolean,
+    night: Boolean,
+): EdgeHandleGoalPerimeterSpec {
+    if (paper) {
+        val seal = JournalPaper.margin(night)
+        return EdgeHandleGoalPerimeterSpec(
+            paper = true,
+            sweepColors = listOf(
+                seal.copy(alpha = 0.20f),
+                seal.copy(alpha = 0.56f),
+                seal.copy(alpha = 0.96f),
+                seal.copy(alpha = 0.44f),
+                seal.copy(alpha = 0.20f),
+            ),
+            staticBorderColor = seal.copy(alpha = if (night) 0.78f else 0.72f),
+            outerAmbientGlowColor = Color.Transparent,
+            strokeWidthDp = 1.4f,
+        )
+    }
+    val amber = if (night) Color(0xFFFFC46B) else Color(0xFFE88B2B)
+    val crest = if (night) Color(0xFFFFF1D6) else Color(0xFFFFE0A3)
+    return EdgeHandleGoalPerimeterSpec(
+        paper = false,
+        sweepColors = listOf(
+            amber.copy(alpha = 0.12f),
+            amber.copy(alpha = 0.42f),
+            crest.copy(alpha = 0.96f),
+            amber.copy(alpha = 0.88f),
+            amber.copy(alpha = 0.24f),
+            amber.copy(alpha = 0.12f),
+        ),
+        staticBorderColor = amber.copy(alpha = if (night) 0.62f else 0.50f),
+        outerAmbientGlowColor = amber.copy(alpha = if (night) 0.24f else 0.16f),
+        strokeWidthDp = 1.5f,
+    )
+}
