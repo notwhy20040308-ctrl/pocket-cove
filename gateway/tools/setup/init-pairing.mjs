@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { isUsableAppKey } from "../../contracts/app-key.mjs";
 import { assertSupportedNodeVersion } from "../../shared/node-version.mjs";
 import { renderQrUnicode } from "./qr-terminal.mjs";
+import { detectTailscaleEnvironment } from "./tailscale-env.mjs";
 
 export { isUsableAppKey };
 
@@ -56,7 +57,8 @@ export function classifyNetworkInterfaces(ifaces = networkInterfaces()) {
   return {
     tailscale,
     lan,
-    preferredIp: lanPhysical[0] ?? tailscale[0] ?? lanVirtual[0] ?? "127.0.0.1",
+    // Tailscale first so Wi-Fi + 5G + cross-network pairing works out of the box, then physical LAN.
+    preferredIp: tailscale[0] ?? lanPhysical[0] ?? lanVirtual[0] ?? "127.0.0.1",
   };
 }
 
@@ -76,18 +78,35 @@ export function detectLocalAgents(home = homedir()) {
 /**
  * Builds the standard `agentpocket://pair?v=1&...` URI consumed by Android deep-link & Quick Pair UI.
  */
-export function buildPairingUri({ lanUrl = "", publicUrl = "", appKey = "", mode = "", hostLabel = "" }) {
+export function buildPairingUri({
+  lanUrl = "",
+  tailscaleUrl = "",
+  publicUrl = "",
+  appKey = "",
+  mode = "",
+  hostLabel = "",
+  gatewayId = "",
+}) {
   const params = new URLSearchParams();
   params.set("v", "1");
   const cleanLan = lanUrl.trim().replace(/\/+$/, "");
+  const cleanTs = tailscaleUrl.trim().replace(/\/+$/, "");
   const cleanPub = publicUrl.trim().replace(/\/+$/, "");
   if (cleanLan) params.set("lan", cleanLan);
+  if (cleanTs) params.set("ts", cleanTs);
   if (cleanPub) params.set("pub", cleanPub);
   if (appKey.trim()) params.set("key", appKey.trim());
-  const effectiveMode = mode || (cleanLan && cleanPub ? "auto" : cleanLan ? "lan" : cleanPub ? "public" : "auto");
+  const effectiveMode = mode || (
+    cleanLan && cleanPub ? "auto"
+      : (cleanLan || cleanTs) ? "lan"
+        : cleanPub ? "public"
+          : "auto"
+  );
   params.set("mode", effectiveMode);
   const cleanHost = hostLabel.trim().slice(0, 48);
   if (cleanHost) params.set("host", cleanHost);
+  const cleanGid = String(gatewayId ?? "").trim().slice(0, 64);
+  if (cleanGid) params.set("gid", cleanGid);
   return `agentpocket://pair?${params.toString()}`;
 }
 
@@ -192,17 +211,24 @@ export async function initGatewayConfig({
   }
 
   const loopbackUrl = `http://127.0.0.1:${effectivePort}`;
-  const lanCandidates = [
-    ...net.lan.map(ip => `http://${ip}:${effectivePort}`),
-    ...net.tailscale.map(ip => `http://${ip}:${effectivePort}`),
-  ];
+  const tailscaleUrls = net.tailscale.map(ip => `http://${ip}:${effectivePort}`);
+  const lanUrls = net.lan.map(ip => `http://${ip}:${effectivePort}`);
+  const tailscaleEnv = detectTailscaleEnvironment({ ifaces });
+  // Prefer Tailscale first for seamless Wi-Fi + 5G pairing, while listening on 0.0.0.0 (LAN + Tailscale).
+  const routeCandidates = [...tailscaleUrls, ...lanUrls];
   const runtimeHost = process.env.AGENT_POCKET_HOST ?? host;
   const primaryLanUrl = nextConfig.lanHost ? `http://${nextConfig.lanHost}:${effectivePort}`
-    : runtimeHost === "0.0.0.0" || runtimeHost === "::" ? (lanCandidates[0] ?? loopbackUrl)
+    : runtimeHost === "0.0.0.0" || runtimeHost === "::" ? (routeCandidates[0] ?? loopbackUrl)
     : `http://${runtimeHost.includes(":") ? "[" + runtimeHost + "]" : runtimeHost}:${effectivePort}`;
+  const qrLanUrl = nextConfig.lanHost ? `http://${nextConfig.lanHost}:${effectivePort}`
+    : (runtimeHost === "0.0.0.0" || runtimeHost === "::")
+      ? (lanUrls[0] ?? tailscaleUrls[0] ?? loopbackUrl)
+      : primaryLanUrl;
+  const qrTailscaleUrl = (runtimeHost === "0.0.0.0" || runtimeHost === "::") ? (tailscaleUrls[0] ?? "") : "";
 
   const pairingUri = buildPairingUri({
-    lanUrl: primaryLanUrl,
+    lanUrl: qrLanUrl,
+    tailscaleUrl: qrTailscaleUrl,
     publicUrl,
     appKey,
     hostLabel,
@@ -216,14 +242,15 @@ export async function initGatewayConfig({
     port: effectivePort,
     appKey,
     loopbackUrl,
-    lanUrls: net.lan.map(ip => `http://${ip}:${effectivePort}`),
-    tailscaleUrls: net.tailscale.map(ip => `http://${ip}:${effectivePort}`),
+    lanUrls,
+    tailscaleUrls,
+    tailscale: tailscaleEnv,
     primaryLanUrl,
     publicUrl: publicUrl.trim(),
     pairingUri,
     agents: detectLocalAgents(home),
     firewallCommand: host !== "127.0.0.1" && platform() === "win32"
-      ? `netsh advfirewall firewall add rule name="AgentPocket Gateway ${effectivePort}" dir=in action=allow protocol=TCP localport=${effectivePort}`
+      ? `netsh advfirewall firewall add rule name="Pocket Cove Gateway ${effectivePort}" dir=in action=allow protocol=TCP localport=${effectivePort}`
       : null,
   };
 }
@@ -274,7 +301,7 @@ async function main() {
     console.log(renderQrUnicode(result.pairingUri));
     return;
   }
-  console.log("\n=== Pocket Cove Local Gateway Setup (Zero Cloud Relay) ===");
+  console.log("\n=== Pocket Cove (掌湾) Local Gateway Setup (Zero Cloud Relay) ===");
   console.log(`Config:      ${result.configPath} (${result.created ? "created" : result.wroteFile ? "updated" : "read-only"})`);
   console.log(`Bind:        ${result.host}:${result.port}`);
   if (result.host === "0.0.0.0") {
@@ -282,7 +309,14 @@ async function main() {
   }
   console.log(`Local AI:    Codex=${result.agents.codex ? "detected" : "not found"}, Antigravity=${result.agents.antigravity ? "detected" : "not found"}`);
   if (result.lanUrls.length > 0) console.log(`LAN URL(s):  ${result.lanUrls.join(", ")}`);
-  if (result.tailscaleUrls.length > 0) console.log(`Tailscale:   ${result.tailscaleUrls.join(", ")}`);
+  if (result.tailscaleUrls.length > 0) {
+    console.log(`Tailscale:   ${result.tailscaleUrls.join(", ")} (ready — Wi-Fi + 5G dual-route enabled)`);
+  } else if (result.tailscale?.status === "installed_offline") {
+    console.log("Tailscale:   installed but offline — open Tailscale and sign in for effortless 5G / company-PC access.");
+  } else if (result.tailscale) {
+    console.log(`Tailscale:   not installed (recommended for 5G & multi-PC access)`);
+    console.log(`             Install: ${result.tailscale.installCommand}  or  ${result.tailscale.downloadUrl}`);
+  }
   console.log(`USB Loopback:${result.loopbackUrl}  (adb reverse tcp:${result.port} tcp:${result.port})`);
   if (result.firewallCommand) {
     console.log(`\nWindows Firewall (run once as Admin if LAN phone cannot reach port ${result.port}):`);
@@ -306,7 +340,7 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(err => {
-    console.error("Pocket Cove init failed:", err.message);
+    console.error("Pocket Cove (掌湾) init failed:", err.message);
     process.exitCode = 1;
   });
 }

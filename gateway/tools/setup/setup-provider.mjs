@@ -5,9 +5,10 @@ import { promisify } from "node:util";
 import { readConfig } from "../../config.mjs";
 import { buildPairingUri, classifyNetworkInterfaces, generateAppKey } from "./init-pairing.mjs";
 import { encodeQrMatrix } from "./qr-terminal.mjs";
-import { desktopEntry } from "./desktop-entry.mjs";
 import { runSentinel } from "../upstream-sentinel.mjs";
+import { desktopEntry } from "./desktop-entry.mjs";
 import { historyInventory, safeRuleName } from "./firewall-history.mjs";
+import { detectTailscaleEnvironment } from "./tailscale-env.mjs";
 
 // Detailed local observation used only by the authenticated setup history.
 export const firewallInventory = Symbol("firewallInventory");
@@ -362,8 +363,10 @@ export function buildSetupPairing({
   address,
   port,
   appKey,
+  tailscaleUrl = "",
   publicUrl = "",
   hostLabel = hostname(),
+  gatewayId = "",
 }) {
   const cleanAddress = String(address ?? "").trim();
   if (!isSafeSetupAddress(cleanAddress)) {
@@ -373,14 +376,17 @@ export function buildSetupPairing({
     ? `[${cleanAddress}]`
     : cleanAddress;
   const lanUrl = `http://${hostPart}:${port}`;
+  const effectiveTsUrl = tailscaleUrl || (isTailscaleIpv4(cleanAddress) ? lanUrl : "");
   const pairUri = buildPairingUri({
     lanUrl,
+    tailscaleUrl: effectiveTsUrl,
     publicUrl,
     appKey,
     hostLabel,
+    gatewayId,
   });
   const svg = renderQrSvg(pairUri);
-  return { address: cleanAddress, lanUrl, pairUri, svg };
+  return { address: cleanAddress, lanUrl, tailscaleUrl: effectiveTsUrl, pairUri, svg };
 }
 
 function mapSentinelStatus(status) {
@@ -851,4 +857,5 @@ export const defaultSetupProvider = Object.freeze({
   runDiagnostics: runSetupDiagnostics,
   inspectFirewall: inspectFirewallStatus,
   applyFirewall: applyFirewallAction,
+  inspectTailscale: detectTailscaleEnvironment,
 });

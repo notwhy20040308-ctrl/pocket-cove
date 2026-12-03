@@ -63,6 +63,15 @@ export function renderSetupScript() {
       fwElevationTitle: "需要管理员权限",
       fwElevationHint: "按 Win 键搜索「命令提示符」，右键选「以管理员身份运行」后执行：",
       fwCopyAdminCmd: "复制命令",
+      tsTitle: "Tailscale 异地/5G 组网",
+      tsTagReady: "已就绪 · {ip}",
+      tsTagOffline: "已安装 · 未连接",
+      tsTagMissing: "推荐安装",
+      tsHintReady: "已自动作为默认跨网线路并写入配对码，手机在 5G 或公司/家里均可免公网直连。",
+      tsHintOffline: "检测到本机已安装 Tailscale 但尚未连接。打开 Tailscale 登录连接后点右上角刷新，即可自动启用。",
+      tsHintMissing: "安装 Tailscale（免费个人版）后，手机切 5G 或连接公司电脑均无需路由器映射或云中继，直接稳定直连：",
+      tsCopyInstall: "复制安装命令",
+      tsDownload: "官网下载",
       healthTitle: "本机服务",
       runDiag: "自检",
       runningDiag: "自检中...",
@@ -173,6 +182,15 @@ export function renderSetupScript() {
       fwElevationTitle: "Admin Privileges Required",
       fwElevationHint: "Press Win, search “Command Prompt”, right-click “Run as administrator”, and run:",
       fwCopyAdminCmd: "Copy Command",
+      tsTitle: "Tailscale Mesh (5G / Multi-PC)",
+      tsTagReady: "Ready · {ip}",
+      tsTagOffline: "Installed · Offline",
+      tsTagMissing: "Recommended",
+      tsHintReady: "Auto-selected for QR pairing so your phone stays connected across Wi-Fi, 5G, and office PCs with zero port forwarding.",
+      tsHintOffline: "Tailscale is installed on this PC but not connected. Launch Tailscale, sign in, and click Refresh to enable it automatically.",
+      tsHintMissing: "Install Tailscale (free personal tier) for seamless 5G and multi-PC connections with no router setup or cloud relay:",
+      tsCopyInstall: "Copy Install Cmd",
+      tsDownload: "Download",
       healthTitle: "Local Services",
       runDiag: "Diagnose",
       runningDiag: "Checking...",
@@ -1215,6 +1233,56 @@ export function renderSetupScript() {
     void fetchFirewallHistoryPage({ append: false });
   }
 
+  function renderTailscaleRow() {
+    const ts = state?.tailscale;
+    const tile = $("tsTile");
+    if (!ts || !tile) {
+      if (tile) tile.classList.add("hidden");
+      return;
+    }
+    tile.classList.remove("hidden");
+    $("tsTitle").textContent = t("tsTitle");
+    const dot = $("tsDot");
+    const tag = $("tsStatusTag");
+    const copyBtn = $("tsCopyCmdBtn");
+    const dlLink = $("tsDownloadLink");
+    const hintSheet = $("tsHintSheet");
+    const hintBody = $("tsHintBody");
+    const cmdBox = $("tsInstallCmd");
+
+    if (ts.status === "connected") {
+      dot.className = "dot ready";
+      tag.className = "tag ready";
+      tag.textContent = t("tsTagReady", { ip: ts.primaryIp || "100.x" });
+      copyBtn.classList.add("hidden");
+      dlLink.classList.add("hidden");
+      hintSheet.classList.add("hidden");
+      cmdBox.classList.add("hidden");
+    } else if (ts.status === "installed_offline") {
+      dot.className = "dot warn";
+      tag.className = "tag warn";
+      tag.textContent = t("tsTagOffline");
+      copyBtn.classList.add("hidden");
+      dlLink.classList.add("hidden");
+      hintBody.textContent = t("tsHintOffline");
+      cmdBox.classList.add("hidden");
+      hintSheet.classList.remove("hidden");
+    } else {
+      dot.className = "dot neutral";
+      tag.className = "tag neutral";
+      tag.textContent = t("tsTagMissing");
+      copyBtn.textContent = t("tsCopyInstall");
+      copyBtn.classList.toggle("hidden", !ts.installCommand);
+      dlLink.textContent = t("tsDownload");
+      dlLink.href = ts.downloadUrl || "https://tailscale.com/download";
+      dlLink.classList.remove("hidden");
+      hintBody.textContent = t("tsHintMissing");
+      cmdBox.textContent = ts.installCommand || "";
+      cmdBox.classList.toggle("hidden", !ts.installCommand);
+      hintSheet.classList.remove("hidden");
+    }
+  }
+
   function renderAll() {
     applyStaticText();
     if (!state) return;
@@ -1239,6 +1307,7 @@ export function renderSetupScript() {
     mountSafeSvg($("qrSlot"), state.pairing?.svg || "");
     renderKeyDisplay();
     renderFirewallRow();
+    renderTailscaleRow();
     renderAdapters();
     renderDiagnostics();
     renderConfigForm();
@@ -1430,6 +1499,7 @@ export function renderSetupScript() {
 
   $("copyUriBtn").addEventListener("click", () => void copyText(currentPairUri, $("copyUriLbl")));
   $("copyKeyBtn").addEventListener("click", () => void copyText(currentAppKey, $("copyKeyBtn")));
+  $("tsCopyCmdBtn").addEventListener("click", () => void copyText($("tsInstallCmd").textContent, $("tsCopyCmdBtn")));
   $("fwCopyAdminCmdBtn").addEventListener("click", () => void copyText($("fwElevationCmd").textContent, $("fwCopyAdminCmdBtn")));
   $("toggleKeyBtn").addEventListener("click", () => {
     keyRevealed = !keyRevealed;

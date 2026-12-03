@@ -246,9 +246,6 @@ export function createSetupApiHandler({
         }));
       }
     }
-    for (const ext of extensions) {
-      if (ext.setupService) list.push(await ext.setupService());
-    }
     const probes = extensions.flatMap((ext) => ext.healthProbes ?? []);
     for (const [key, probe] of probes) {
       const isApm = key === "apm";
@@ -290,10 +287,15 @@ export function createSetupApiHandler({
         lanHost: config?.lanHost,
         port: livePort,
       });
+      const tailscale = typeof setupProvider.inspectTailscale === "function"
+        ? setupProvider.inspectTailscale({ ...(ifaces !== undefined ? { ifaces } : {}) })
+        : null;
+      const tsAddr = addresses.find((a) => a.kind === "tailscale")?.url || (tailscale?.primaryIp ? `http://${tailscale.primaryIp}:${livePort}` : "");
       const pairing = setupProvider.buildPairing({
         address: defaultAddress,
         port: livePort,
         appKey: config?.appKey ?? "",
+        tailscaleUrl: tsAddr,
         hostLabel,
       });
       const adapters = await collectAdapters(rawDisk);
@@ -311,6 +313,7 @@ export function createSetupApiHandler({
         hostLabel,
         addresses,
         defaultAddress,
+        tailscale,
         pairing: {
           appKeyMasked: maskSecret(config?.appKey ?? ""),
           appKey: config?.appKey ?? "",
@@ -332,7 +335,7 @@ export function createSetupApiHandler({
 
     if (path === "/__agent_pocket/setup/qr") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 获取配对二维码");
-      const { defaultAddress } = setupProvider.enumerateAddresses({
+      const { addresses, defaultAddress } = setupProvider.enumerateAddresses({
         ...(ifaces !== undefined ? { ifaces } : {}),
         bindHost: config?.host ?? "127.0.0.1",
         lanHost: config?.lanHost,
@@ -342,10 +345,14 @@ export function createSetupApiHandler({
       if (!setupProvider.isSafeAddress(requested)) {
         throw new HttpError(400, "INVALID_ADDRESS", "无效的配对地址");
       }
+      const tsAddr = requested === "127.0.0.1" || requested === "::1"
+        ? ""
+        : (addresses.find((a) => a.kind === "tailscale")?.url || "");
       const pairing = setupProvider.buildPairing({
         address: requested,
         port: livePort,
         appKey: config?.appKey ?? "",
+        tailscaleUrl: tsAddr,
         hostLabel,
       });
       json(res, 200, {

@@ -240,6 +240,25 @@ ${SETUP_PAGE_CSS}
             <div id="fwToast" class="banner hidden"></div>
           </div>
 
+          <!-- 2.5 TAILSCALE ENVIRONMENT & INSTALL RECOMMENDATION -->
+          <div class="tile hidden" id="tsTile">
+            <div class="tile-row">
+              <div class="tile-left">
+                <span class="dot neutral" id="tsDot"></span>
+                <span class="tile-title" id="tsTitle">Tailscale</span>
+                <span class="tag neutral" id="tsStatusTag"></span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="mini hidden" id="tsCopyCmdBtn"></button>
+                <a class="mini primary hidden" id="tsDownloadLink" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;"></a>
+              </div>
+            </div>
+            <div class="sheet hidden" id="tsHintSheet" style="margin-top:8px;">
+              <p class="sheet-body" id="tsHintBody"></p>
+              <div class="mono-code hidden" id="tsInstallCmd"></div>
+            </div>
+          </div>
+
           <!-- 3. LOCAL SERVICES & QUICK DIAGNOSTICS -->
           <div class="tile">
             <div class="tile-row">

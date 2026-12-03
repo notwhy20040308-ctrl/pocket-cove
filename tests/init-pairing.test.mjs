@@ -16,9 +16,9 @@ import {
 const execFileAsync = promisify(execFile);
 
 test("QR encoder produces valid finder patterns, dark module, and scannable half-block output across versions", () => {
-  const shortUri = "agentpocket://pair?v=1&lan=http%3A%2F%2F192.168.50.10%3A8899&key=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789&mode=lan";
+  const shortUri = "agentpocket://pair?v=1&lan=http%3A%2F%2F192.168.99.6%3A8899&key=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789&mode=lan";
   const longUri = buildPairingUri({
-    lanUrl: "http://192.168.50.10:8899",
+    lanUrl: "http://192.168.99.6:8899",
     publicUrl: "https://pocket.example.internal:9443",
     appKey: "0123456789abcdef0123456789abcdef0123456789a",
     hostLabel: "WINDOWS-WORKSTATION-MAIN",
@@ -46,7 +46,7 @@ test("QR encoder produces valid finder patterns, dark module, and scannable half
   }
 });
 
-test("classifyNetworkInterfaces prioritizes physical LAN and Tailscale over WSL/Hyper-V virtual adapters", () => {
+test("classifyNetworkInterfaces prioritizes Tailscale first, then physical LAN over WSL/Hyper-V virtual adapters", () => {
   const result = classifyNetworkInterfaces({
     "vEthernet (WSL)": [{ address: "172.24.128.1", family: "IPv4", internal: false }],
     "Tailscale": [{ address: "100.88.12.34", family: "IPv4", internal: false }],
@@ -58,7 +58,7 @@ test("classifyNetworkInterfaces prioritizes physical LAN and Tailscale over WSL/
   });
   assert.deepEqual(result.tailscale, ["100.88.12.34"]);
   assert.deepEqual(result.lan, ["192.168.1.42", "172.24.128.1"]);
-  assert.equal(result.preferredIp, "192.168.1.42");
+  assert.equal(result.preferredIp, "100.88.12.34");
 });
 
 test("initGatewayConfig creates valid gateway.json, preserves existing appKey, and supports rotate/print-only", async () => {
@@ -69,20 +69,27 @@ test("initGatewayConfig creates valid gateway.json, preserves existing appKey, a
     "Tailscale": [{ address: "100.101.2.3", family: "IPv4", internal: false }],
   };
   try {
-    // 1. Fresh creation
+    // 1. Fresh creation: binds 0.0.0.0 (LAN + Tailscale), prefers Tailscale as primary route, and embeds both lan & ts in QR
     const first = await initGatewayConfig({ configPath: cfgPath, ifaces: mockIfaces, hostLabel: "DEV-PC" });
     assert.equal(first.created, true);
     assert.equal(first.wroteFile, true);
     assert.equal(first.host, "0.0.0.0");
     assert.equal(first.port, 8899);
     assert.ok(isUsableAppKey(first.appKey));
-    assert.equal(first.primaryLanUrl, "http://192.168.50.10:8899");
+    assert.equal(first.primaryLanUrl, "http://100.101.2.3:8899");
+    assert.equal(first.tailscale.status, "connected");
+    assert.equal(first.tailscale.primaryIp, "100.101.2.3");
     assert.match(first.pairingUri, /^agentpocket:\/\/pair\?v=1&/);
     const parsedUri = new URL(first.pairingUri);
     assert.equal(parsedUri.searchParams.get("lan"), "http://192.168.50.10:8899");
+    assert.equal(parsedUri.searchParams.get("ts"), "http://100.101.2.3:8899");
     assert.equal(parsedUri.searchParams.get("key"), first.appKey);
+    // Managed gateways can bind their primary listener to loopback and expose
+    // a separate LAN listener. The phone must receive the latter.
     const managedPath = join(dir, "managed.json");
-    await writeFile(managedPath, JSON.stringify({ host: "127.0.0.1", port: 8899, lanHost: "192.168.50.10", appKey: first.appKey }));
+    await writeFile(managedPath, JSON.stringify({
+      host: "127.0.0.1", port: 8899, lanHost: "192.168.50.10", appKey: first.appKey,
+    }));
     const managed = await initGatewayConfig({ configPath: managedPath, printOnly: true, ifaces: mockIfaces });
     assert.equal(new URL(managed.pairingUri).searchParams.get("lan"), "http://192.168.50.10:8899");
     assert.equal(parsedUri.searchParams.get("mode"), "lan");

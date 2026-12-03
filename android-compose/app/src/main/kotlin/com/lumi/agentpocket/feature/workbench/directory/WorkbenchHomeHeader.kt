@@ -313,15 +313,15 @@ internal fun WorkbenchHomeHeader(
             Box(modifier = mastheadMod, contentAlignment = Alignment.CenterStart) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    modifier = Modifier.padding(horizontal = if (showHostSlot) 10.dp else 12.dp)
                 ) {
                     Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotCol))
-                    Spacer(Modifier.width(6.5.dp))
+                    Spacer(Modifier.width(if (showHostSlot) 5.5.dp else 6.5.dp))
                     Text(
                         text = stringResource(if (paper) R.string.home_brand_paper else R.string.app_name),
-                        fontSize = 14.5.sp,
+                        fontSize = if (showHostSlot) 13.5.sp else 14.5.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.15).sp,
+                        letterSpacing = (-0.2).sp,
                         color = inkMain,
                         maxLines = 1,
                         softWrap = false,
@@ -363,7 +363,14 @@ internal fun WorkbenchHomeHeader(
                                 .background(alertCol)
                         )
                     }
-                    if (tinyStatus.isNotEmpty()) {
+                    val showCompactTinyStatus = tinyStatus.isNotEmpty() && (
+                        !showHostSlot ||
+                            offline ||
+                            offlineDemoMode ||
+                            rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS ||
+                            slotBadgeText.length <= 2
+                        )
+                    if (showCompactTinyStatus) {
                         val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
                         val warnInk = if (paper) JournalPaper.warn(night) else DreamColors.Warn
                         val statusInk = when {
@@ -371,12 +378,12 @@ internal fun WorkbenchHomeHeader(
                             offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> accent
                             else -> inkSub
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         Box(
                             modifier = Modifier
                                 .clip(if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule)
                                 .background(statusInk.copy(alpha = if (night) 0.20f else 0.12f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .padding(horizontal = 5.5.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -389,8 +396,7 @@ internal fun WorkbenchHomeHeader(
                                     textAlign = TextAlign.Center
                                 ),
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
                     }

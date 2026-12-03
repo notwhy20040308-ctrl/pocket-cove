@@ -294,7 +294,14 @@ export function formatPairingOutput(setup, health, { showQr = true, alreadyRunni
   if (health?.version) lines.push(`Version:     ${health.version}`);
   lines.push(`Local AI:    Codex=${setup.agents.codex ? "detected" : "not found"}, Antigravity=${setup.agents.antigravity ? "detected" : "not found"}`);
   if (setup.lanUrls.length > 0) lines.push(`LAN URL(s):  ${setup.lanUrls.join(", ")}`);
-  if (setup.tailscaleUrls.length > 0) lines.push(`Tailscale:   ${setup.tailscaleUrls.join(", ")}`);
+  if (setup.tailscaleUrls.length > 0) {
+    lines.push(`Tailscale:   ${setup.tailscaleUrls.join(", ")} (ready — Wi-Fi + 5G dual-route enabled)`);
+  } else if (setup.tailscale?.status === "installed_offline") {
+    lines.push("Tailscale:   installed but offline — open Tailscale and sign in for 5G / multi-PC access.");
+  } else if (setup.tailscale) {
+    lines.push(`Tailscale:   not installed (recommended for 5G & multi-PC access)`);
+    lines.push(`             Install: ${setup.tailscale.installCommand}  or  ${setup.tailscale.downloadUrl}`);
+  }
   lines.push(`Loopback:    ${setup.loopbackUrl}`);
   lines.push(`Local Config UI: ${setupUrl || buildSetupUiUrl(setup.port)}`);
   if (setup.firewallCommand) {

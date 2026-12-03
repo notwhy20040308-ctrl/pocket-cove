@@ -1,12 +1,16 @@
 package com.lumi.agentpocket
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -73,6 +77,22 @@ internal fun JournalEditorialMasthead(
         else -> stringResource(R.string.status_online)
     }
     val linkStatusDesc = stringResource(R.string.home_cd_link_status)
+    val hostHub = LocalHostHubController.current
+    val haptic = LocalHapticFeedback.current
+    val activeHost = hostHub.index.activeEntry()
+    val showHostSlot = hostHub.wired && (hostHub.index.hosts.size > 1 || activeHost.shortLabel.isNotBlank())
+    val slotBadgeText = activeHost.displayShortBadge()
+    val otherAttention = if (hostHub.wired) hostHub.index.otherHostsAttentionCount() else 0
+    val otherPending = if (hostHub.wired) hostHub.index.otherHostsPendingCount() else 0
+    val onMastheadClick: () -> Unit = {
+        if (hostHub.wired) hostHub.onOpenDeviceHub() else onOpenTelemetry()
+    }
+    val onMastheadLongClick: (() -> Unit)? = if (hostHub.wired && hostHub.index.hosts.size >= 2) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            hostHub.onQuickSwitchHost()
+        }
+    } else null
 
     Row(
         modifier = Modifier
@@ -80,11 +100,12 @@ internal fun JournalEditorialMasthead(
             .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        @OptIn(ExperimentalFoundationApi::class)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .semantics { contentDescription = linkStatusDesc }
-                .paperStampAction(dotCol, onOpenTelemetry)
+                .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -101,6 +122,33 @@ internal fun JournalEditorialMasthead(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (showHostSlot) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(stamp.copy(alpha = if (night) 0.24f else 0.14f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = slotBadgeText,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = stamp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                if (otherAttention > 0) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.5.dp)
+                            .clip(CircleShape)
+                            .background(if (otherPending > 0) JournalPaper.warn(night) else stamp)
+                    )
+                }
             }
             Spacer(Modifier.height(1.dp))
             Text(
