@@ -192,7 +192,9 @@ internal fun WorkbenchQuotaEnvironmentStrip(
         else -> null
     }
 
-    if (nonPermEnvChips.isEmpty() && permissionChipLabel == null && alerts.isEmpty() && reroutedBadgeText.isEmpty()) {
+    val visibleAlerts = remember(alerts) { filterHeaderBannerAlerts(alerts) }
+
+    if (nonPermEnvChips.isEmpty() && permissionChipLabel == null && visibleAlerts.isEmpty() && reroutedBadgeText.isEmpty()) {
         return
     }
 
@@ -221,7 +223,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                 )
             }
         }
-        alerts.forEach { alert ->
+        visibleAlerts.forEach { alert ->
             val col = if (alert.severity == "danger") dangerInk else warnInk
             Box(
                 contentAlignment = Alignment.Center,

@@ -205,6 +205,40 @@ internal fun TopBarSecondaryStatusBadges(
     }
 }
 
+internal data class TopBarContextAlertDotSpec(
+    val showDot: Boolean,
+    val isDanger: Boolean,
+)
+
+/**
+ * Resolves whether the top-bar context percentage pill (`○ 58%`) shows an alert dot.
+ * Only genuinely actionable context occupancy pressure (`>= 80%` warn / `>= 90%` danger, non-stale)
+ * lights up the dot so the user can `/compact` or start a new session; unactionable telemetry
+ * anomalies (e.g. `cache_drop`, `model_rerouted`) or sub-80% states never show a dot.
+ */
+internal fun resolveTopBarContextAlertDot(
+    ctxHasData: Boolean,
+    ctxPct: Double?,
+    ctxColor: Color,
+    ctxElevated: Boolean,
+    hasAnyAlert: Boolean,
+    hasDangerAlert: Boolean,
+    warnColor: Color,
+    dangerColor: Color,
+    compactPadIsland: Boolean = false,
+): TopBarContextAlertDotSpec {
+    if (compactPadIsland || !ctxHasData || ctxPct == null) {
+        return TopBarContextAlertDotSpec(showDot = false, isDanger = false)
+    }
+    if (ctxPct >= CONTEXT_DANGER_THRESHOLD_PCT && (ctxElevated || ctxColor == dangerColor || hasDangerAlert)) {
+        return TopBarContextAlertDotSpec(showDot = true, isDanger = true)
+    }
+    if (ctxPct >= CONTEXT_WARN_THRESHOLD_PCT && (ctxColor == warnColor || ctxColor == dangerColor || hasAnyAlert)) {
+        return TopBarContextAlertDotSpec(showDot = true, isDanger = hasDangerAlert || ctxColor == dangerColor)
+    }
+    return TopBarContextAlertDotSpec(showDot = false, isDanger = false)
+}
+
 @Composable
 internal fun TopBarContextStatusPill(
     ctxHasData: Boolean,
@@ -341,8 +375,19 @@ internal fun TopBarContextStatusPill(
                 )
             }
         }
-        if (!compactPadIsland && hasAnyAlert) {
-            val alertColor = if (hasDangerAlert) tokens.danger else tokens.warn
+        val alertDot = resolveTopBarContextAlertDot(
+            ctxHasData = ctxHasData,
+            ctxPct = ctxPct,
+            ctxColor = ctxColor,
+            ctxElevated = ctxElevated,
+            hasAnyAlert = hasAnyAlert,
+            hasDangerAlert = hasDangerAlert,
+            warnColor = tokens.warn,
+            dangerColor = tokens.danger,
+            compactPadIsland = compactPadIsland,
+        )
+        if (alertDot.showDot) {
+            val alertColor = if (alertDot.isDanger) tokens.danger else tokens.warn
             Box(
                 modifier = Modifier
                     .size(5.dp)

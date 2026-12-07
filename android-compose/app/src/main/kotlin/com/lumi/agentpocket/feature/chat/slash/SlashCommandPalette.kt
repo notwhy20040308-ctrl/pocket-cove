@@ -419,7 +419,11 @@ internal fun SlashActionStrip(
     val provider = LocalPocketSurfaceProvider.current
     val skinTokens = LocalPocketSkinTokens.current
     val stripMod = with(provider) {
-        Modifier.cardSurface(tokens = skinTokens, note = false, accentEdge = null, stackedShadow = false)
+        Modifier.floatingOverlaySurface(
+            tokens = skinTokens,
+            tint = Color.Unspecified,
+            shape = skinTokens.cardShape,
+        )
     }
     Row(
         Modifier
@@ -521,11 +525,10 @@ internal fun GoalModeStatusStrip(
         resolveGoalModeStripVisualSpec(tokens = skinTokens)
     }
     val surfaceMod = with(provider) {
-        Modifier.cardSurface(
+        Modifier.floatingOverlaySurface(
             tokens = skinTokens,
-            note = true,
-            accentEdge = visual.beaconColor,
-            stackedShadow = false
+            tint = visual.beaconColor,
+            shape = skinTokens.cardShape,
         )
     }
     val titleText = stringResource(

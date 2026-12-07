@@ -286,8 +286,8 @@ internal fun Modifier.unifiedGlassSurfaceV2(
             else -> 4.0.dp
         }
         val liveSurfaceCore = when {
-            level == UnifiedGlassLevel.MODAL -> lerp(Color.White, recipe.backdropBaseMid, 0.24f).copy(alpha = 0.44f)
-            else -> lerp(Color.White, recipe.backdropBaseMid, 0.24f).copy(alpha = opticalPreset.dayCoreAlpha.coerceAtMost(maxVeil))
+            level == UnifiedGlassLevel.MODAL -> lerp(Color.White, recipe.backdropBaseMid, opticalPreset.dayCoreBackdropMix).copy(alpha = 0.44f)
+            else -> lerp(Color.White, recipe.backdropBaseMid, opticalPreset.dayCoreBackdropMix).copy(alpha = opticalPreset.dayCoreAlpha.coerceAtMost(maxVeil))
         }
         return baseWithBackdrop.dayGlassSurface(
             shape = fastShape,
@@ -297,6 +297,8 @@ internal fun Modifier.unifiedGlassSurfaceV2(
             bevel = bevelDp,
             maxLiveVeilAlpha = maxVeil,
             reducedBevelBands = true,
+            rimPeakAlpha = opticalPreset.rimPeakAlpha,
+            sheenAlpha = opticalPreset.sheenAlpha,
         )
     }
 
@@ -310,8 +312,12 @@ internal fun Modifier.unifiedGlassSurfaceV2(
     val midBase = if (accentMix > 0f) lerp(recipe.bodyMid, accent, accentMix * 0.8f) else recipe.bodyMid
     val botBase = if (accentMix > 0f) lerp(recipe.bodyBottom, accent, accentMix) else recipe.bodyBottom
     val rimColor = if (hasExplicitAccent && emphasized) lerp(recipe.rimColor, accent, 0.30f) else recipe.rimColor
-    val sheenAlpha = if (level == UnifiedGlassLevel.MODAL) 0.075f else 0.085f
-    val rimPeakAlpha = if (level == UnifiedGlassLevel.MODAL) 0.48f else 0.54f
+    val sheenAlpha = opticalPreset.sheenAlpha
+    val rimPeakAlpha = if (uiConfig.rimPeakAlpha != null) {
+        opticalPreset.rimPeakAlpha
+    } else {
+        (opticalPreset.rimPeakAlpha * 0.85f).coerceIn(0.32f, 0.62f)
+    }
     val bevelDp = when {
         isTablet && level == UnifiedGlassLevel.MODAL -> 7.4.dp
         isTablet -> 5.8.dp

@@ -2,7 +2,13 @@ package com.lumi.agentpocket
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 import kotlin.math.ceil
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -165,22 +171,51 @@ class ChatScrollGpuContractTest {
         val nightBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = false)
         val nightOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = true)
 
-        // Spatial-frequency separation: 15-16dp blur + pre-blur contrast compression melts 16sp dark
-        // text strokes while keeping natural silk hue (saturation <= 1.25f) and live lens refraction.
-        assertTrue(dayBar.blurDp >= 15f)
-        assertTrue(dayBar.contrast in 0.64f..0.72f)
-        assertTrue(dayBar.saturation <= 1.25f)
-        assertTrue(dayBar.dayCoreAlpha in 0.13f..0.17f)
-        assertTrue(dayBar.lensAmountDp >= 18f)
+        // Day CHROME (Top Bar, Bottom Composer): crisp crystal clarity without gray fog, razor-sharp bar text.
+        assertEquals(13.5f, dayBar.blurDp, 0.001f)
+        assertEquals(13f, dayBar.lensHeightDp, 0.001f)
+        assertEquals(21f, dayBar.lensAmountDp, 0.001f)
+        assertEquals(0.055f, dayBar.brightness, 0.001f)
+        assertEquals(0.82f, dayBar.contrast, 0.001f)
+        assertEquals(1.32f, dayBar.saturation, 0.001f)
+        assertEquals(0.115f, dayBar.dayCoreAlpha, 0.001f)
+        assertEquals(0.22f, dayBar.dayMaxVeilAlpha, 0.001f)
+        assertEquals(0.24f, dayBar.dayCoreBackdropMix, 0.001f)
+        assertFalse(dayBar.chromaticAberration)
+        assertFalse(dayBar.depthEffect)
 
-        assertTrue(dayOverlay.blurDp >= dayBar.blurDp)
-        assertTrue(dayOverlay.contrast <= dayBar.contrast)
-        assertTrue(dayOverlay.dayCoreAlpha in 0.15f..0.20f)
-        assertTrue(nightBar.blurDp >= 14f)
-        assertTrue(nightOverlay.blurDp >= nightBar.blurDp)
-        assertTrue(nightBar.contrast <= 0.82f)
+        // Day overTextOverlay CHROME (Floating Jump Pill, Slash Strip, Goal Strip): dissolves black prose + jewel prism edge.
+        assertEquals(15.5f, dayOverlay.blurDp, 0.001f)
+        assertEquals(12f, dayOverlay.lensHeightDp, 0.001f)
+        assertEquals(20f, dayOverlay.lensAmountDp, 0.001f)
+        assertEquals(0.075f, dayOverlay.brightness, 0.001f)
+        assertEquals(0.76f, dayOverlay.contrast, 0.001f)
+        assertEquals(1.30f, dayOverlay.saturation, 0.001f)
+        assertEquals(0.145f, dayOverlay.dayCoreAlpha, 0.001f)
+        assertEquals(0.26f, dayOverlay.dayMaxVeilAlpha, 0.001f)
+        assertEquals(0.26f, dayOverlay.dayCoreBackdropMix, 0.001f)
+        assertTrue(dayOverlay.chromaticAberration)
+        assertFalse(dayOverlay.depthEffect)
 
-        // Hot-reload overrides via UiRemoteConfig reshape glass optics live with zero APK rebuild.
+        // Night CHROME & overTextOverlay: deeper crystal clarity with crisp cool-crystal specular rim.
+        assertEquals(13f, nightBar.blurDp, 0.001f)
+        assertEquals(0.015f, nightBar.brightness, 0.001f)
+        assertEquals(0.88f, nightBar.contrast, 0.001f)
+        assertEquals(1.34f, nightBar.saturation, 0.001f)
+        assertEquals(0.34f, nightBar.nightTopAlpha, 0.001f)
+        assertEquals(0.22f, nightBar.nightMidAlpha, 0.001f)
+        assertEquals(0.30f, nightBar.nightBotAlpha, 0.001f)
+        assertFalse(nightBar.chromaticAberration)
+        assertFalse(nightBar.depthEffect)
+
+        assertEquals(15f, nightOverlay.blurDp, 0.001f)
+        assertEquals(0.015f, nightOverlay.brightness, 0.001f)
+        assertEquals(0.84f, nightOverlay.contrast, 0.001f)
+        assertEquals(1.34f, nightOverlay.saturation, 0.001f)
+        assertTrue(nightOverlay.chromaticAberration)
+        assertFalse(nightOverlay.depthEffect)
+
+        // Hot-reload overrides via UiRemoteConfig reshape full glass optics live with zero APK rebuild.
         val hotConfig = UiRemoteConfig(
             dayBlurDp = 10.5f,
             dayBrightness = 0.03f,
@@ -188,13 +223,20 @@ class ChatScrollGpuContractTest {
             daySaturation = 1.20f,
             dayCoreAlpha = 0.09f,
             dayLensAmountDp = 22f,
-            overlayBlurDp = 15.5f,
-            overlayContrast = 0.68f,
+            dayLensHeightDp = 15f,
+            overlayBlurDp = 16.5f,
+            overlayBrightness = 0.08f,
+            overlayContrast = 0.72f,
             overlayCoreAlpha = 0.16f,
+            overlayLensHeightDp = 11f,
             nightBlurDp = 11f,
             nightContrast = 0.94f,
             nightSaturation = 1.24f,
             nightCoreAlpha = 0.18f,
+            chromaticAberration = true,
+            depthEffect = true,
+            rimPeakAlpha = 0.78f,
+            sheenAlpha = 0.32f,
         )
         val hotDayBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = false, uiConfig = hotConfig)
         val hotDayOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = true, uiConfig = hotConfig)
@@ -206,11 +248,116 @@ class ChatScrollGpuContractTest {
         assertEquals(1.20f, hotDayBar.saturation, 0.001f)
         assertEquals(0.09f, hotDayBar.dayCoreAlpha, 0.001f)
         assertEquals(22f, hotDayBar.lensAmountDp, 0.001f)
-        assertEquals(15.5f, hotDayOverlay.blurDp, 0.001f)
-        assertEquals(0.68f, hotDayOverlay.contrast, 0.001f)
+        assertEquals(15f, hotDayBar.lensHeightDp, 0.001f)
+        assertTrue(hotDayBar.chromaticAberration)
+        assertTrue(hotDayBar.depthEffect)
+        assertEquals(0.78f, hotDayBar.rimPeakAlpha, 0.001f)
+        assertEquals(0.32f, hotDayBar.sheenAlpha, 0.001f)
+
+        assertEquals(16.5f, hotDayOverlay.blurDp, 0.001f)
+        assertEquals(0.08f, hotDayOverlay.brightness, 0.001f)
+        assertEquals(0.72f, hotDayOverlay.contrast, 0.001f)
         assertEquals(0.16f, hotDayOverlay.dayCoreAlpha, 0.001f)
+        assertEquals(11f, hotDayOverlay.lensHeightDp, 0.001f)
+        assertEquals(0.78f, hotDayOverlay.rimPeakAlpha, 0.001f)
+        assertEquals(0.32f, hotDayOverlay.sheenAlpha, 0.001f)
+
         assertEquals(11f, hotNightBar.blurDp, 0.001f)
         assertEquals(0.94f, hotNightBar.contrast, 0.001f)
         assertEquals(0.18f, hotNightBar.nightMidAlpha, 0.001f)
+        assertTrue(hotNightBar.chromaticAberration)
+        assertTrue(hotNightBar.depthEffect)
+
+        // Explicit chromaticAberration=false overrides overlay default true; extreme values clamp safely.
+        val clampedConfig = UiRemoteConfig(
+            dayBlurDp = 99f,
+            dayLensHeightDp = 99f,
+            overlayLensHeightDp = -4f,
+            dayContrast = 0.05f,
+            nightContrast = 0.10f,
+            nightCoreAlpha = 0.99f,
+            chromaticAberration = false,
+            depthEffect = false,
+            rimPeakAlpha = 2.5f,
+            sheenAlpha = -0.3f,
+        )
+        val clampedDayBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = false, uiConfig = clampedConfig)
+        val clampedDayOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = true, uiConfig = clampedConfig)
+        val clampedNightBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = false, uiConfig = clampedConfig)
+
+        assertEquals(24f, clampedDayBar.blurDp, 0.001f)
+        assertEquals(28f, clampedDayBar.lensHeightDp, 0.001f)
+        assertEquals(0.40f, clampedDayBar.contrast, 0.001f)
+        assertEquals(1.0f, clampedDayBar.rimPeakAlpha, 0.001f)
+        assertEquals(0.0f, clampedDayBar.sheenAlpha, 0.001f)
+        assertEquals(2f, clampedDayOverlay.lensHeightDp, 0.001f)
+        assertFalse(clampedDayOverlay.chromaticAberration)
+        assertEquals(0.50f, clampedNightBar.contrast, 0.001f)
+        assertEquals(0.65f, clampedNightBar.nightMidAlpha, 0.001f)
+    }
+
+    @Test
+    fun uiConfigStoreParsesAndClampsNewGlassOpticalHotReloadFieldsFromSignedJson() {
+        fun b64(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        fun genKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        fun signObj(pair: KeyPair, obj: JSONObject): JSONObject {
+            val payloadBytes = obj.toString().toByteArray(Charsets.UTF_8)
+            val sig = Signature.getInstance("SHA256withECDSA").apply {
+                initSign(pair.private)
+                update(payloadBytes)
+            }.sign()
+            return JSONObject().put("payload", b64(payloadBytes)).put("signature", b64(sig))
+        }
+
+        val root = genKeyPair()
+        val leaf = genKeyPair()
+        val grant = signObj(
+            root,
+            JSONObject()
+                .put("schema", 1)
+                .put("packageName", "com.lumi.agentpocket")
+                .put("channel", "dev")
+                .put("publicKey", b64(leaf.public.encoded))
+                .put("firstVersion", 1)
+                .put("lastVersion", 999999)
+                .put("expiresAt", "2099-01-01T00:00:00Z"),
+        )
+        val glass = JSONObject()
+            .put("dayLensHeightDp", 14.5)
+            .put("overlayLensHeightDp", 1.0)
+            .put("chromaticAberration", true)
+            .put("depthEffect", false)
+            .put("rimPeakAlpha", 1.8)
+            .put("sheenAlpha", -0.2)
+        val descriptor = JSONObject()
+            .put("schema", 1)
+            .put("packageName", "com.lumi.agentpocket")
+            .put("channel", "dev")
+            .put("revision", 7L)
+            .put("publishedAt", "2026-12-07T12:00:00Z")
+            .put("strings", JSONObject())
+            .put("glass", glass)
+            .put("flags", JSONObject())
+        val envelope = JSONObject()
+            .put("schema", 1)
+            .put("revision", 7L)
+            .put("publishedAt", "2026-12-07T12:00:00Z")
+            .put("grant", grant)
+            .put("config", signObj(leaf, descriptor))
+
+        val verified = UiConfigStore.verifyEnvelope(
+            rootPublicKey = b64(root.public.encoded),
+            envelope = envelope,
+            expectedChannel = "dev",
+        ) as UiConfigVerificationResult.Verified
+
+        assertEquals(14.5f, verified.config.dayLensHeightDp!!, 0.001f)
+        assertEquals(2f, verified.config.overlayLensHeightDp!!, 0.001f)
+        assertEquals(true, verified.config.chromaticAberration)
+        assertEquals(false, verified.config.depthEffect)
+        assertEquals(1.0f, verified.config.rimPeakAlpha!!, 0.001f)
+        assertEquals(0.0f, verified.config.sheenAlpha!!, 0.001f)
     }
 }

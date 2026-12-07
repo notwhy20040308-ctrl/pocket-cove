@@ -508,6 +508,73 @@ def collect_feature_ui_blind_spots() -> dict[str, int]:
     return counts
 
 
+def _extract_kotlin_function_body(code: str, fn_name: str) -> str | None:
+    """Extract the brace-balanced body of `fun <fn_name>(...) { ... }` from comment-stripped Kotlin."""
+    m = re.search(rf"\bfun\s+{re.escape(fn_name)}\s*\(", code)
+    if not m:
+        return None
+    # Skip balanced parameter list `(...)` before searching for opening `{`.
+    idx = m.end() - 1
+    paren_depth = 0
+    while idx < len(code):
+        ch = code[idx]
+        if ch == "(":
+            paren_depth += 1
+        elif ch == ")":
+            paren_depth -= 1
+            if paren_depth == 0:
+                idx += 1
+                break
+        idx += 1
+    brace_start = code.find("{", idx)
+    if brace_start < 0:
+        return None
+    depth = 0
+    for i in range(brace_start, len(code)):
+        ch = code[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return code[brace_start : i + 1]
+    return None
+
+
+def check_floating_composer_overlays() -> list[str]:
+    """Guard floating overlays above the chat composer against zero-blur cardSurface or raw .background leaks."""
+    errors: list[str] = []
+    app_pkg_root = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
+    guarded_overlays: tuple[tuple[str, str, bool], ...] = (
+        ("feature/chat/slash/SlashCommandPalette.kt", "SlashActionStrip", True),
+        ("feature/chat/slash/SlashCommandPalette.kt", "GoalModeStatusStrip", False),
+        ("ui/HandoffDraftAccessory.kt", "HandoffDraftAccessory", True),
+    )
+    for rel_path, fn_name, forbid_raw_background in guarded_overlays:
+        kt = app_pkg_root / rel_path
+        if not kt.is_file():
+            errors.append(f"Floating overlay guard target missing: {rel_path}")
+            continue
+        code = strip_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
+        body = _extract_kotlin_function_body(code, fn_name)
+        if body is None:
+            errors.append(f"Floating overlay guard could not locate fun {fn_name} in {rel_path}")
+            continue
+        if not re.search(r"\bfloatingOverlaySurface\s*\(", body):
+            errors.append(
+                f"Floating composer overlay {fn_name} in {rel_path} must use floatingOverlaySurface(...) for live blur"
+            )
+        if re.search(r"\bcardSurface\s*\(", body):
+            errors.append(
+                f"Floating composer overlay {fn_name} in {rel_path} must not regress to zero-blur cardSurface(...)"
+            )
+        if forbid_raw_background and re.search(r"\.\s*background\s*\(", body):
+            errors.append(
+                f"Floating composer overlay {fn_name} in {rel_path} must not use raw .background(...) container fill"
+            )
+    return errors
+
+
 def check_feature_ui_watermarks(counts: dict[str, int]) -> list[str]:
     """Enforce high-water-mark ceilings on feature/+ui/ decoupling blind spots so nothing can regress."""
     checks = (
@@ -686,6 +753,7 @@ def main() -> int:
     errors.extend(mod_errors)
     errors.extend(check_app_ui_layer_isolation())
     errors.extend(check_strict_decoupled_files())
+    errors.extend(check_floating_composer_overlays())
     blind_spots = collect_feature_ui_blind_spots()
     errors.extend(check_feature_ui_watermarks(blind_spots))
     report_app_debt(blind_spots)

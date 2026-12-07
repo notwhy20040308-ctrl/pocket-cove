@@ -178,6 +178,12 @@ data class UiRemoteConfig(
     val nightContrast: Float? = null,
     val nightSaturation: Float? = null,
     val nightCoreAlpha: Float? = null,
+    val dayLensHeightDp: Float? = null,
+    val overlayLensHeightDp: Float? = null,
+    val chromaticAberration: Boolean? = null,
+    val depthEffect: Boolean? = null,
+    val rimPeakAlpha: Float? = null,
+    val sheenAlpha: Float? = null,
     // Layout & presentation toggles
     val collapseSubagentSessions: Boolean = true,
     val collapseAccountPanelByDefault: Boolean = true,
@@ -610,6 +616,11 @@ object UiConfigStore {
             return if (v.isNaN() || v.isInfinite()) null else v.coerceIn(minV, maxV)
         }
 
+        fun optBool(key: String): Boolean? {
+            if (glass == null || !glass.has(key) || glass.isNull(key)) return null
+            return glass.opt(key) as? Boolean
+        }
+
         fun col(key: String): Long? {
             if (colors == null || !colors.has(key) || colors.isNull(key)) return null
             return parseHexColorOrNull(colors.opt(key) as? String)
@@ -662,6 +673,12 @@ object UiConfigStore {
             nightContrast = optFlt("nightContrast", 0.50f, 1.40f),
             nightSaturation = optFlt("nightSaturation", 0.50f, 1.80f),
             nightCoreAlpha = optFlt("nightCoreAlpha", 0.05f, 0.65f),
+            dayLensHeightDp = optFlt("dayLensHeightDp", 2f, 28f),
+            overlayLensHeightDp = optFlt("overlayLensHeightDp", 2f, 28f),
+            chromaticAberration = optBool("chromaticAberration"),
+            depthEffect = optBool("depthEffect"),
+            rimPeakAlpha = optFlt("rimPeakAlpha", 0.0f, 1.0f),
+            sheenAlpha = optFlt("sheenAlpha", 0.0f, 1.0f),
             collapseSubagentSessions = flags?.optBoolean("collapseSubagentSessions", defaults.collapseSubagentSessions)
                 ?: defaults.collapseSubagentSessions,
             collapseAccountPanelByDefault = flags?.optBoolean("collapseAccountPanelByDefault", defaults.collapseAccountPanelByDefault)

@@ -1,15 +1,12 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,14 +49,24 @@ internal fun HandoffDraftAccessory(
     val pending = state.handoffDrafts[sessionId] ?: return
     if (state.activeSession?.id != sessionId) return
     val tokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
     val colors = handoffColors(tokens)
     val enabled = sessionId !in state.sendingOperations && state.activeDraft.pendingOperationId == null
     var picking by rememberSaveable(pending.origin.hubKey, sessionId) { mutableStateOf(false) }
+    val surfaceMod = with(provider) {
+        Modifier.floatingOverlaySurface(
+            tokens = tokens,
+            tint = Color.Unspecified,
+            shape = tokens.cardShape,
+        )
+    }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
-            .clip(RoundedCornerShape(if (tokens.floatingChrome) 10.dp else 4.dp))
-            .background(colors.fill).padding(start = 10.dp, end = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp)
+            .then(surfaceMod)
+            .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(

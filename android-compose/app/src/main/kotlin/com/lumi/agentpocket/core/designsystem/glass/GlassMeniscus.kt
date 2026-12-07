@@ -27,7 +27,7 @@ internal fun absorptionAlpha(opticalDepth: Float): Float = 1f - exp(-opticalDept
 
 // Neutral cool silver-slate fallback when no explicit theme tint is supplied (zero teal/green cast).
 internal val NEUTRAL_DAY_GLASS_PIGMENT = Color(0xFF7B8591)
-internal val NEUTRAL_DAY_GLASS_EDGE = Color(0xFF565E69)
+internal val NEUTRAL_DAY_GLASS_EDGE = Color(0xFF6B7785)
 
 internal fun resolveDayGlassPigment(tint: Color): Color =
     if (tint == Color.Unspecified || tint.alpha <= 0.01f) NEUTRAL_DAY_GLASS_PIGMENT
@@ -35,8 +35,9 @@ internal fun resolveDayGlassPigment(tint: Color): Color =
 
 /**
  * Derives the Beer-Lambert bevel absorption edge color strictly along [tint]'s own hue
- * (slight chromatic saturation lift + ~0.46x proportional luminance darkening, NEVER mixing
- * teal/green). Untinted glass falls back to neutral cool silver-slate.
+ * (slight chromatic saturation lift + ~0.54x proportional luminance attenuation so curved
+ * edges stay refined and luminous rather than muddy gray, NEVER mixing teal/green).
+ * Untinted glass falls back to neutral cool silver-slate.
  */
 internal fun resolveDayGlassEdgeColor(tint: Color): Color {
     val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
@@ -47,7 +48,7 @@ internal fun resolveDayGlassEdgeColor(tint: Color): Color {
     val rSat = (luma + (base.red - luma) * satBoost).coerceIn(0f, 1f)
     val gSat = (luma + (base.green - luma) * satBoost).coerceIn(0f, 1f)
     val bSat = (luma + (base.blue - luma) * satBoost).coerceIn(0f, 1f)
-    val scale = 0.46f
+    val scale = 0.54f
     return Color(
         red = (rSat * scale).coerceIn(0f, 1f),
         green = (gSat * scale).coerceIn(0f, 1f),
@@ -88,6 +89,8 @@ internal fun Modifier.dayGlassSurface(
     highDetailStaticTexture: Boolean = false,
     maxLiveVeilAlpha: Float = 0.44f,
     reducedBevelBands: Boolean = false,
+    rimPeakAlpha: Float? = null,
+    sheenAlpha: Float? = null,
 ): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
@@ -153,12 +156,13 @@ internal fun Modifier.dayGlassSurface(
 
     val bevelPx = bevel.toPx().coerceAtMost(size.minDimension * 0.12f)
     val bands = if (reducedBevelBands) 3 else 6
-    val depth = if (active) 0.42f else 0.28f
+    val depth = if (active) 0.30f else 0.19f
+    val meniscusEdge = lerp(edge, pigment, 0.26f)
     val strokes = if (lightweight) null else Array(bands) { index -> Stroke(2f * bevelPx * (bands - index) / bands) }
     val absorption = if (lightweight) null else Array(bands) { index ->
         // Quadratic path through the curved bevel, integrated from the core outwards.
         val delta = (2 * index + 1).toFloat() / (bands * bands)
-        edge.copy(alpha = absorptionAlpha(depth * delta))
+        meniscusEdge.copy(alpha = absorptionAlpha(depth * delta))
     }
     val lightweightRimStroke = if (lightweight) Stroke(2f * 0.85.dp.toPx()) else null
     val lightweightRimBrush = if (lightweight) {
@@ -173,23 +177,38 @@ internal fun Modifier.dayGlassSurface(
     // Project the light in normalized surface coordinates, even on long, narrow docks.
     val normal = Offset(1f / size.width.coerceAtLeast(1f), 1f / size.height.coerceAtLeast(1f))
     val lightAxis = normal * (2f / normal.getDistanceSquared())
+    val peakRim = (rimPeakAlpha ?: 0.98f).coerceIn(0f, 1f)
     val reflection = Brush.linearGradient(
-        0f to Color.White.copy(alpha = 0.58f),
-        0.16f to Color.White.copy(alpha = 0.96f),
-        0.45f to Color.Transparent,
-        0.67f to Color.Transparent,
-        1f to Color.White.copy(alpha = 0.64f),
+        0.00f to Color.White.copy(alpha = (0.86f * peakRim).coerceIn(0f, 1f)),
+        0.14f to Color.White.copy(alpha = peakRim),
+        0.34f to Color.White.copy(alpha = (0.14f * peakRim).coerceIn(0f, 1f)),
+        0.48f to Color.Transparent,
+        0.68f to Color.Transparent,
+        0.86f to Color.White.copy(alpha = (0.24f * peakRim).coerceIn(0f, 1f)),
+        1.00f to Color.White.copy(alpha = (0.78f * peakRim).coerceIn(0f, 1f)),
         start = Offset.Zero, end = lightAxis
     )
+    val glintShoulderBrush = if (!lightweight && peakRim > 0.01f) {
+        Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = (0.34f * peakRim).coerceIn(0f, 1f)),
+            0.18f to Color.White.copy(alpha = (0.22f * peakRim).coerceIn(0f, 1f)),
+            0.42f to Color.Transparent,
+            0.74f to Color.Transparent,
+            1.00f to Color.White.copy(alpha = (0.26f * peakRim).coerceIn(0f, 1f)),
+            start = Offset.Zero, end = lightAxis
+        )
+    } else null
+    val peakSheen = (sheenAlpha ?: 0.26f).coerceIn(0f, 1f)
     val skylight = Brush.linearGradient(
-        0f to Color.White.copy(alpha = 0.24f),
-        0.36f to Color.White.copy(alpha = 0.06f),
-        0.64f to Color.Transparent,
-        1f to pigment.copy(alpha = if (hasTint) 0.085f else 0.03f),
+        0.00f to Color.White.copy(alpha = peakSheen),
+        0.30f to Color.White.copy(alpha = peakSheen * 0.28f),
+        0.58f to Color.Transparent,
+        1.00f to lerp(Color.White, pigment, 0.35f).copy(alpha = if (hasTint) 0.08f else 0.04f),
         start = Offset.Zero, end = lightAxis
     )
     // The caller clips the outer half of each stroke to the original continuous curve.
-    val glint = Stroke(2f * 0.85.dp.toPx())
+    val glintShoulder = if (glintShoulderBrush != null) Stroke(2f * 1.85.dp.toPx()) else null
+    val glint = Stroke(2f * 0.90.dp.toPx())
     val refinedStatic = lightweight && highDetailStaticTexture
     val refinedTopOuterBrush = if (refinedStatic) {
         Brush.verticalGradient(
@@ -233,6 +252,9 @@ internal fun Modifier.dayGlassSurface(
             val fullStrokes = strokes!!
             val fullAbsorption = absorption!!
             for (i in fullStrokes.indices) drawOutline(outline, fullAbsorption[i], style = fullStrokes[i])
+            if (glintShoulderBrush != null && glintShoulder != null) {
+                drawOutline(outline, glintShoulderBrush, style = glintShoulder)
+            }
         }
         drawOutline(outline, reflection, style = glint)
     }
@@ -295,12 +317,13 @@ internal fun Modifier.nightCurvedGlassSurface(
     val bevelPx = bevel.toPx()
         .coerceAtLeast(2.0.dp.toPx())
         .coerceAtMost(minOf(dimCapPx, cornerCapPx))
+    val crystalRim = lerp(rimColor, Color(0xFFE6F3FF), 0.35f)
     val primaryRimBrush = Brush.linearGradient(
-        0.00f to rimColor.copy(alpha = rimPeakAlpha),
-        0.16f to rimColor.copy(alpha = rimPeakAlpha * 0.42f),
-        0.48f to Color.White.copy(alpha = 0.05f),
-        0.80f to rimColor.copy(alpha = rimPeakAlpha * 0.30f),
-        1.00f to rimColor.copy(alpha = rimPeakAlpha * 0.68f),
+        0.00f to crystalRim.copy(alpha = rimPeakAlpha),
+        0.16f to crystalRim.copy(alpha = rimPeakAlpha * 0.46f),
+        0.48f to Color.White.copy(alpha = 0.055f),
+        0.80f to crystalRim.copy(alpha = rimPeakAlpha * 0.34f),
+        1.00f to crystalRim.copy(alpha = rimPeakAlpha * 0.74f),
         start = Offset.Zero,
         end = lightAxis,
     )

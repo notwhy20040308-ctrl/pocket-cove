@@ -42,11 +42,23 @@ internal fun selectFreshestSessionContext(
     }
 }
 
+private val UNACTIONABLE_TELEMETRY_ALERT_CODES = setOf(
+    "cache_drop",
+)
+
+internal fun isUnactionableTelemetryAlert(alert: SessionTelemetryModels.TelemetryAlert): Boolean =
+    alert.code.trim().lowercase(java.util.Locale.ROOT) in UNACTIONABLE_TELEMETRY_ALERT_CODES
+
+internal fun filterHeaderBannerAlerts(
+    alerts: List<SessionTelemetryModels.TelemetryAlert>,
+): List<SessionTelemetryModels.TelemetryAlert> = alerts.filterNot(::isUnactionableTelemetryAlert)
+
 /**
  * Single source of truth for session alerts shared across the chat top bar and telemetry sheet.
  * Prevents stale disk-cached `telemetry.alerts` (e.g. a past `turn_aborted`) from overriding a
- * newer live `sessionContext` snapshot whose alerts have already cleared, and keeps
- * `near_compaction` consistent with the unified 80% occupancy warning threshold.
+ * newer live `sessionContext` snapshot whose alerts have already cleared, suppresses unactionable
+ * cache-hit drops (`cache_drop`), and keeps `near_compaction` consistent with the unified 80%
+ * occupancy warning threshold.
  */
 internal fun selectFreshestSessionAlerts(
     telemetry: SessionTelemetryModels.SessionTelemetrySnapshot?,
@@ -62,7 +74,8 @@ internal fun selectFreshestSessionAlerts(
     if (activeCtx?.status == WorkbenchModels.ObservationStatus.STALE) return emptyList()
     val pct = activeCtx?.occupancyPercent()
     return rawAlerts.filterNot { alert ->
-        alert.code == "near_compaction" && pct != null && pct < CONTEXT_WARN_THRESHOLD_PCT
+        isUnactionableTelemetryAlert(alert) ||
+            (alert.code.equals("near_compaction", ignoreCase = true) && pct != null && pct < CONTEXT_WARN_THRESHOLD_PCT)
     }
 }
 
