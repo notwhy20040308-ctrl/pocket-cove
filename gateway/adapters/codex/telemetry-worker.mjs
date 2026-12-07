@@ -9,7 +9,7 @@ import { consume, finishLargeRecord, largeRecordHeader, parseRecord, parserVersi
 
 const db = new DatabaseSync(workerData.cacheFile);
 const timings = requestTiming(workerData);
-db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=1000");
+db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=1000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
 db.exec([
   "CREATE TABLE IF NOT EXISTS codex_cursors(session_id TEXT PRIMARY KEY, file_identity TEXT, byte_offset INTEGER, sampled_size INTEGER, state_json TEXT)",
   "CREATE TABLE IF NOT EXISTS codex_steps(session_id TEXT, seq INTEGER, response_id TEXT, turn_id TEXT, payload TEXT, PRIMARY KEY(session_id,response_id))",

@@ -99,6 +99,10 @@ export function questionPort({ config, sessions, has, views, owner, executionTai
   if (config?.pendingInteractions?.enabled !== true || !(config.connectionFile || config.daemonDirectory)) return;
   const writeEnabled = config.pendingInteractions.readOnly === false;
   let offset = 0;
+  // Skip redundant 48-step executionTail RPCs for sessions whose summary is strictly IDLE
+  // with unchanged owner & stepCount, with a bounded 30s recheck TTL and immediate reset on disconnect.
+  const cleanIdleStamps = new Map();
+  const cleanIdleTtlMs = 30_000;
   async function scan(resident, session) {
     const summary = resident.summaries[session];
     const { steps } = await executionTail(resident.connection, session, summary, 48);
@@ -115,12 +119,34 @@ export function questionPort({ config, sessions, has, views, owner, executionTai
     const ids = [...active].sort();
     const batch = ids.slice(offset, offset + 4);
     offset = offset + 4 < ids.length ? offset + 4 : 0;
-    const tracked = [...new Set([...known.map(b => b.session), ...batch])];
+    const knownSessions = new Set(known.map(b => b.session));
+    const tracked = [...new Set([...knownSessions, ...batch])];
     const rows = [];
+    const now = Date.now();
     await Promise.all(tracked.map(async id => {
       const source = owner(all, id);
-      if (source) {
-        try { rows.push(...await scan(source, id)); } catch { /* Keep the prior binding stale. */ }
+      if (!source) {
+        cleanIdleStamps.delete(id);
+        return;
+      }
+      const summary = source.summaries?.[id];
+      const strictlyIdle = summary?.status === "CASCADE_RUN_STATUS_IDLE";
+      const idleStamp = strictlyIdle && !knownSessions.has(id)
+        ? `${ownerId(source.connection)}:${summary.status}:${summary.stepCount ?? ""}:${summary.lastModifiedTime ?? ""}`
+        : null;
+      const saved = idleStamp ? cleanIdleStamps.get(id) : undefined;
+      if (idleStamp && saved?.stamp === idleStamp && now - saved.checkedAt < cleanIdleTtlMs) return;
+      try {
+        const scanned = await scan(source, id);
+        rows.push(...scanned);
+        if (idleStamp && !scanned.some(r => r.item)) {
+          cleanIdleStamps.set(id, { stamp: idleStamp, checkedAt: now });
+          if (cleanIdleStamps.size > 128) cleanIdleStamps.delete(cleanIdleStamps.keys().next().value);
+        } else {
+          cleanIdleStamps.delete(id);
+        }
+      } catch {
+        cleanIdleStamps.delete(id);
       }
     }));
     for (const binding of known) {

@@ -35,7 +35,7 @@ export function codexDatabaseSource(config) {
   function read() {
     if (!db) {
       db = new DatabaseSync(join(config.codexHome, "state_5.sqlite"), { readOnly: true });
-      db.exec("PRAGMA busy_timeout=75");
+      db.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
     }
     return db;
   }

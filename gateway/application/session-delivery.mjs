@@ -14,6 +14,7 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
   }
   const timer = setInterval(() => {
     if (Date.now() < retryAt) return;
+    if (observers.size === 0 && recoveries.size === 0 && sends.hasDueWork && !sends.hasDueWork()) return;
     try {
       const prepared = holdSessionWrites ? [] : sends.pendingRecovery(4);
       for (const entry of prepared) {
@@ -21,12 +22,13 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
         if (recoveries.has(clientOpId)) continue;
         const job = Promise.resolve().then(() => coordination.peer(sessionId).send(entry)).catch(error => {
           if (error?.code !== "QUEUE_BUSY") sends.failRecovery(sessionId, clientOpId, error);
-        }).catch(storageFailure).finally(() => recoveries.delete(clientOpId));
+        }).catch(storageFailure).finally(() => { recoveries.delete(clientOpId); sends.touchWake?.(); });
         recoveries.set(clientOpId, job);
       }
       const available = 4 - observers.size;
       if (!available) return;
-      for (const { operationId, sessionId } of sends.takeDue(available, activeIds)) {
+      const dueItems = sends.takeDue(available, activeIds);
+      for (const { operationId, sessionId } of dueItems) {
         activeIds.add(operationId);
         const job = Promise.resolve().then(async () => {
           const fact = await coordination.peer(sessionId).observe(operationId, { wakeQueue: true });
@@ -37,8 +39,12 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
           activeIds.delete(operationId);
           observers.delete(operationId);
           sends.settleUnconfirmed(sessionId, operationId);
+          sends.touchWake?.();
         }).catch(storageFailure);
         observers.set(operationId, job);
+      }
+      if (!prepared.length && !dueItems.length && observers.size === 0 && recoveries.size === 0) {
+        sends.scheduleIdleWake?.();
       }
     } catch (error) { storageFailure(error); }
   }, 250);

@@ -87,6 +87,128 @@ async function codexTail(file, limit) {
   } finally { await handle.close(); }
 }
 
+const workFactSources = new WeakMap();
+let nextWorkFactSourceId = 1;
+const workFactCache = new Map();
+
+function workFactSourceKey(file) {
+  if (typeof file === "string") return "p:" + file;
+  if (file && typeof file === "object") {
+    let id = workFactSources.get(file);
+    if (!id) {
+      id = "o:" + (nextWorkFactSourceId++);
+      workFactSources.set(file, id);
+    }
+    return id;
+  }
+  return "u:" + String(file);
+}
+
+async function readHandleRange(handle, start, length) {
+  if (length <= 0) return Buffer.alloc(0);
+  const buffer = Buffer.allocUnsafe(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await handle.read(buffer, offset, length - offset, start + offset);
+    if (!bytesRead) break;
+    offset += bytesRead;
+  }
+  return offset === length ? buffer : buffer.subarray(0, offset);
+}
+
+function cloneWorkFact(fact) {
+  return fact ? { ...fact } : undefined;
+}
+
+function createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop) {
+  const receipt = (inputId, turnId) => ({
+    operationId, sessionId, nativeRef: inputId, inputId, state: "applied",
+    ...(typeof turnId === "string" && turnId ? { nativeTurn: turnId, turnId } : {}),
+  });
+  const state = {
+    fact: expectedInput && expectedTurn ? receipt(expectedInput, expectedTurn) : undefined,
+    turnId: undefined,
+    targetFinished: false,
+    ambiguous: false,
+  };
+  function feedLine(line) {
+    if (!line || (!line.includes(reference) && !line.includes('"task_started"') &&
+        !line.includes('"task_complete"') && !line.includes('"turn_aborted"'))) return;
+    let parsed;
+    try { parsed = JSON.parse(line); } catch { return; }
+    const item = parsed.payload;
+    if (parsed.type === "event_msg" && item?.type === "task_started") state.turnId = item.turn_id;
+    if (parsed.type === "response_item" && (item?.role === "user" || (fromDesktop && item?.role === "developer"))) {
+      const text = item.content?.filter(({ type }, index, parts) => type === "input_text" && !codexImageWrapper(parts, index))
+        .map(({ text }) => text).join("\n");
+      const matched = fromDesktop ? (text ?? "").split("\n").findIndex((entry) => pocketNotice.test(entry + "\n")) : -1;
+      const body = matched >= 0 ? text.split("\n").slice(matched).join("\n") : originalInput(text ?? "");
+      const marker = pocketNotice.exec(body);
+      if (marker?.[1] === reference && typeof item.id === "string") {
+        const metadata = item.internal_chat_message_metadata_passthrough;
+        const nativeTurn = metadata?.turn_id ?? state.turnId;
+        if ((!expectedTurn || nativeTurn === expectedTurn) && (!expectedInput || item.id === expectedInput)) {
+          if (state.fact && state.fact.inputId !== item.id) {
+            state.ambiguous = true;
+          } else if (state.fact?.state !== "completed") {
+            state.fact = {
+              ...receipt(item.id, nativeTurn),
+              observedText: fromDesktop ? body.slice(marker[0].length).split("\n【协作正文结束】", 1)[0] : body.slice(marker[0].length),
+              mayAppendLineEnding: true,
+              ...(nativeDesktop && item.role === "user" && metadata?.turn_id &&
+                  Array.isArray(metadata.content_item_metadata) &&
+                  metadata.content_item_metadata.some((part) => part?.provenance?.type === "user")
+                ? { desktopInput: true } : {}),
+            };
+          }
+        }
+      }
+    }
+    if (parsed.type !== "event_msg" || !["task_complete", "turn_aborted"].includes(item?.type)) return;
+    if (offer && item.turn_id === offer.turn) state.targetFinished = true;
+    if (state.fact?.turnId && item.turn_id === state.fact.turnId) {
+      state.fact.state = "completed";
+      state.fact.turnOutcome = item.type === "task_complete" ? "completed" : "interrupted";
+      if (item.type === "task_complete" && typeof item.last_agent_message === "string") {
+        state.fact.result = item.last_agent_message;
+      }
+    }
+    if (item.turn_id === state.turnId) state.turnId = undefined;
+  }
+  function result() {
+    if (state.ambiguous) return undefined;
+    if (state.fact) return cloneWorkFact(state.fact);
+    if (state.targetFinished) return { operationId, sessionId, state: offer.claimed ? "unconfirmed" : "missed" };
+    return undefined;
+  }
+  return { state, feedLine, result };
+}
+
+function sliceBufferLines(buf, dropLeadingPartial) {
+  const firstNl = buf.indexOf(10);
+  if (firstNl === -1) {
+    return {
+      leadingPartial: dropLeadingPartial ? buf.toString("utf8") : "",
+      lines: [],
+      trailingPartial: dropLeadingPartial ? "" : buf.toString("utf8"),
+      committedBytes: 0,
+    };
+  }
+  const lastNl = buf.lastIndexOf(10);
+  const leadingPartial = dropLeadingPartial ? buf.subarray(0, firstNl).toString("utf8") : "";
+  const bodyStart = dropLeadingPartial ? firstNl + 1 : 0;
+  const body = lastNl >= bodyStart ? buf.subarray(bodyStart, lastNl).toString("utf8") : "";
+  const lines = bodyStart <= lastNl ? body.split("\n") : [];
+  const trailingPartial = lastNl + 1 < buf.length ? buf.subarray(lastNl + 1).toString("utf8") : "";
+  return { leadingPartial, lines, trailingPartial, committedBytes: lastNl + 1 };
+}
+
+function anchorSlice(buf, committedBytes) {
+  if (committedBytes <= 0) return Buffer.alloc(0);
+  const len = Math.min(64, committedBytes);
+  return Buffer.from(buf.subarray(committedBytes - len, committedBytes));
+}
+
 const staleExecRunningMs = 3 * 60 * 1000;
 const staleExecRunning = at => Date.now() - at > staleExecRunningMs;
 
@@ -147,76 +269,110 @@ function codexBoundaryRecord(row) {
 }
 
 export async function codexWorkFact(file, id, operationId, reference, offer, nativeDesktop, late, observation = {}) {
+  if (!reference) return;
   const sessionId = "codex:" + id;
   const expectedTurn = observation.turnId ?? offer?.turn;
   const expectedInput = observation.inputId;
   const fromDesktop = operationId.startsWith("pocket-desktop-");
-  const receipt = (inputId, turnId) => ({
-    operationId, sessionId, nativeRef: inputId, inputId, state: "applied",
-    ...(typeof turnId === "string" && turnId ? { nativeTurn: turnId, turnId } : {}),
-  });
-  async function scan(limit) {
-    if (!reference) return;
-    // The ledger already confirmed this exact input. A long rollout may have pushed it out of this window.
-    let fact = expectedInput && expectedTurn ? receipt(expectedInput, expectedTurn) : undefined;
-    let turnId;
-    let targetFinished = false;
-    let ambiguous = false;
-    for (const line of await codexTail(file, limit)) {
-      if (!line.includes(reference) && !line.includes('"task_started"') &&
-          !line.includes('"task_complete"') && !line.includes('"turn_aborted"')) continue;
-      let parsed;
-      try { parsed = JSON.parse(line); } catch { continue; }
-      const item = parsed.payload;
-      if (parsed.type === "event_msg" && item?.type === "task_started") turnId = item.turn_id;
-      if (parsed.type === "response_item" && (item?.role === "user" || (fromDesktop && item?.role === "developer"))) {
-        const text = item.content?.filter(({ type }, index, parts) => type === "input_text" && !codexImageWrapper(parts, index))
-          .map(({ text }) => text).join("\n");
-        const matched = fromDesktop ? (text ?? "").split("\n").findIndex((line) => pocketNotice.test(line + "\n")) : -1;
-        const body = matched >= 0 ? text.split("\n").slice(matched).join("\n") : originalInput(text ?? "");
-        const marker = pocketNotice.exec(body);
-        if (marker?.[1] !== reference || typeof item.id !== "string") continue;
-        const metadata = item.internal_chat_message_metadata_passthrough;
-        const nativeTurn = metadata?.turn_id ?? turnId;
-        if (expectedTurn && nativeTurn !== expectedTurn) continue;
-        if (expectedInput && item.id !== expectedInput) continue;
-        if (fact && fact.inputId !== item.id) {
-          ambiguous = true;
-          continue;
-        }
-        if (fact?.state !== "completed") {
-          fact = {
-            ...receipt(item.id, nativeTurn),
-            observedText: fromDesktop ? body.slice(marker[0].length).split("\n【协作正文结束】", 1)[0] : body.slice(marker[0].length),
-            mayAppendLineEnding: true,
-            ...(nativeDesktop && item.role === "user" && metadata?.turn_id &&
-                Array.isArray(metadata.content_item_metadata) &&
-                metadata.content_item_metadata.some((part) => part?.provenance?.type === "user")
-              ? { desktopInput: true } : {}),
-          };
-        }
-      }
-      if (parsed.type !== "event_msg" || !["task_complete", "turn_aborted"].includes(item?.type)) continue;
-      if (offer && item.turn_id === offer.turn) targetFinished = true;
-      if (fact?.turnId && item.turn_id === fact.turnId) {
-        fact.state = "completed";
-        fact.turnOutcome = item.type === "task_complete" ? "completed" : "interrupted";
-        if (item.type === "task_complete" && typeof item.last_agent_message === "string") {
-          fact.result = item.last_agent_message;
-        }
-      }
-      if (item.turn_id === turnId) turnId = undefined;
+  const deepLimit = (nativeDesktop || expectedTurn) ? 24 * 1024 * 1024 : late ? 8 * 1024 * 1024 : 0;
+  const cacheKey = JSON.stringify([
+    workFactSourceKey(file), id, operationId, reference,
+    expectedTurn ?? "", expectedInput ?? "", offer?.turn ?? "", offer?.claimed ? 1 : 0,
+    nativeDesktop ? 1 : 0, deepLimit,
+  ]);
+  const handle = await openLog(file);
+  try {
+    const info = await handle.stat({ bigint: true }).catch(() => handle.stat());
+    const size = Number(info?.size ?? 0);
+    const identity = `${info?.dev ?? ""}:${info?.ino ?? ""}:${info?.birthtimeNs ?? info?.birthtimeMs ?? ""}`;
+    const mtimeKey = String(info?.mtimeNs ?? info?.mtimeMs ?? "");
+    const cached = workFactCache.get(cacheKey);
+    if (cached && cached.identity === identity && cached.size === size && cached.mtimeKey === mtimeKey) {
+      workFactCache.delete(cacheKey);
+      workFactCache.set(cacheKey, cached);
+      return cloneWorkFact(cached.result);
     }
-    if (ambiguous) return;
-    if (fact) return fact;
-    if (targetFinished) return { operationId, sessionId, state: offer.claimed ? "unconfirmed" : "missed" };
-  }
+    const saveCache = (entry) => {
+      workFactCache.delete(cacheKey);
+      workFactCache.set(cacheKey, entry);
+      if (workFactCache.size > 64) workFactCache.delete(workFactCache.keys().next().value);
+      return cloneWorkFact(entry.result);
+    };
+    if (cached && cached.identity === identity && size > cached.size && cached.scanner && cached.nextOffset <= size) {
+      const anchor = cached.tailAnchor ?? Buffer.alloc(0);
+      const readStart = Math.max(0, cached.nextOffset - anchor.length);
+      const checkLen = cached.nextOffset - readStart;
+      const deltaBuf = await readHandleRange(handle, readStart, size - readStart);
+      const anchorOk = checkLen === anchor.length && deltaBuf.subarray(0, checkLen).equals(anchor);
+      if (anchorOk) {
+        const freshBuf = deltaBuf.subarray(checkLen);
+        const { lines, trailingPartial, committedBytes } = sliceBufferLines(freshBuf, false);
+        const committedEnd = cached.nextOffset + committedBytes;
+        const nextAnchor = committedBytes > 0 ? anchorSlice(deltaBuf, checkLen + committedBytes) : anchor;
+        for (const line of lines) cached.scanner.feedLine(line);
+        let result = cached.scanner.result();
+        if (!result && trailingPartial) {
+          const probe = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+          Object.assign(probe.state, {
+            fact: cached.scanner.state.fact ? { ...cached.scanner.state.fact } : undefined,
+            turnId: cached.scanner.state.turnId,
+            targetFinished: cached.scanner.state.targetFinished,
+            ambiguous: cached.scanner.state.ambiguous,
+          });
+          probe.feedLine(trailingPartial);
+          result = probe.result();
+        }
+        return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor: nextAnchor, scanner: cached.scanner, result });
+      }
+    }
+    const recentLimit = 1024 * 1024;
+    const tailStart = Math.max(0, size - recentLimit);
+    const tailBuf = await readHandleRange(handle, tailStart, size - tailStart);
+    const tailParts = sliceBufferLines(tailBuf, tailStart > 0);
+    const committedEnd = tailStart + tailParts.committedBytes;
+    const tailAnchor = anchorSlice(tailBuf, tailParts.committedBytes);
 
-  const recent = await scan(1024 * 1024);
-  // A long turn can write many megabytes between its input and completion.
-  if (recent || offer) return recent;
-  if (nativeDesktop || expectedTurn) return scan(24 * 1024 * 1024);
-  if (late) return scan(8 * 1024 * 1024);
+    const tailScanner = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+    for (const line of tailParts.lines) tailScanner.feedLine(line);
+    let tailResult = tailScanner.result();
+    if (!tailResult && tailParts.trailingPartial) {
+      const probe = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+      Object.assign(probe.state, {
+        fact: tailScanner.state.fact ? { ...tailScanner.state.fact } : undefined,
+        turnId: tailScanner.state.turnId,
+        targetFinished: tailScanner.state.targetFinished,
+        ambiguous: tailScanner.state.ambiguous,
+      });
+      probe.feedLine(tailParts.trailingPartial);
+      tailResult = probe.result();
+    }
+    if (tailResult || offer || !deepLimit || tailStart === 0) {
+      return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor, scanner: tailScanner, result: tailResult });
+    }
+
+    const deepStart = Math.max(0, size - deepLimit);
+    const earlierBuf = await readHandleRange(handle, deepStart, tailStart - deepStart);
+    const earlierParts = sliceBufferLines(earlierBuf, deepStart > 0);
+    const joinedBoundary = earlierParts.trailingPartial + tailParts.leadingPartial;
+
+    const deepScanner = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+    for (const line of earlierParts.lines) deepScanner.feedLine(line);
+    if (joinedBoundary) deepScanner.feedLine(joinedBoundary);
+    for (const line of tailParts.lines) deepScanner.feedLine(line);
+    let deepResult = deepScanner.result();
+    if (!deepResult && tailParts.trailingPartial) {
+      const probe = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+      Object.assign(probe.state, {
+        fact: deepScanner.state.fact ? { ...deepScanner.state.fact } : undefined,
+        turnId: deepScanner.state.turnId,
+        targetFinished: deepScanner.state.targetFinished,
+        ambiguous: deepScanner.state.ambiguous,
+      });
+      probe.feedLine(tailParts.trailingPartial);
+      deepResult = probe.result();
+    }
+    return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor, scanner: deepScanner, result: deepResult });
+  } finally { await handle.close(); }
 }
 
 const codexCalls = new Set(["function_call", "custom_tool_call"]);
@@ -570,11 +726,17 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
           return { last, cursor: delta.next };
         }
       }
-      // Scan only native round boundaries, including cold histories whose tail contains only tool activity.
-      const first = await logPage(reader, scope, codexBoundaryRecord, null, 1);
+      // Scan only native round boundaries; start with a bounded 256 KB tail read and cap cold/stale
+      // directory listings instead of walking multi-dozen-MB rollouts back to byte 0.
+      const tailBudget = 256 * 1024;
+      const first = await logPage(reader, scope, codexBoundaryRecord, null, 1, tailBudget);
       let page = first;
-      while (!page.messages.length && page.nextBefore) {
-        page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1);
+      const isColdStale = lightweight && staleRunning(mtimeMs);
+      let extraHops = 0;
+      const maxColdHops = isColdStale ? 1 : 16;
+      while (!page.messages.length && page.nextBefore && extraHops < maxColdHops) {
+        extraHops++;
+        page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, isColdStale ? 512 * 1024 : undefined);
       }
       const last = page.messages.at(-1);
       return { last, cursor: first.latestEventId };

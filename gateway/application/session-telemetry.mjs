@@ -158,7 +158,8 @@ export function sessionTelemetry(registry, hidden) {
       const value = { view, observedAt: originalTime, projections: same ? hit?.value.projections ?? new Map() : new Map() };
       cache.delete(sessionId);
       if (cache.size >= 24) cache.delete(cache.keys().next().value);
-      cache.set(sessionId, { value, until: Date.now() + 400 });
+      const ttlMs = value.view?.indexing ? 400 : 1500;
+      cache.set(sessionId, { value, until: Date.now() + ttlMs });
       return value;
     }).finally(() => inFlight.delete(sessionId));
     inFlight.set(sessionId, work);

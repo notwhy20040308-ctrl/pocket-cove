@@ -16,7 +16,25 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
   const cacheFile = join(config.stateDir, "codex-turn-usage.sqlite");
   const pending = new Map();
   const retries = new Map();
-  let active, reader, worker, closed = false;
+  const exitingWorkers = new Set();
+  let active, reader, worker, workerIdleTimer, closed = false;
+
+  function clearWorkerIdle() {
+    if (workerIdleTimer) { clearTimeout(workerIdleTimer); workerIdleTimer = undefined; }
+  }
+  function scheduleWorkerIdle() {
+    clearWorkerIdle();
+    if (!worker || active || pending.size || closed) return;
+    workerIdleTimer = setTimeout(() => {
+      workerIdleTimer = undefined;
+      if (!worker || active || pending.size || closed) return;
+      const idle = worker;
+      worker = undefined;
+      exitingWorkers.add(idle);
+      void idle.terminate().finally(() => exitingWorkers.delete(idle));
+    }, 60_000);
+    workerIdleTimer.unref();
+  }
 
   function schedule(job) {
     if (closed || active?.id === job.id || pending.has(job.id) || (retries.get(job.id) ?? 0) > Date.now()) return;
@@ -26,25 +44,36 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
   }
 
   function advance() {
-    if (closed || active || !pending.size) return;
+    if (closed || active) return;
+    if (!pending.size) { scheduleWorkerIdle(); return; }
+    clearWorkerIdle();
     const [key, job] = pending.entries().next().value;
     pending.delete(key);
     active = job;
     if (!worker) {
-      worker = new Worker(new URL("./turn-usage-worker.mjs", import.meta.url), { workerData: { cacheFile } });
-      worker.unref();
-      worker.on("message", result => {
+      const currentWorker = new Worker(new URL("./turn-usage-worker.mjs", import.meta.url), { workerData: { cacheFile } });
+      worker = currentWorker;
+      currentWorker.unref();
+      currentWorker.on("message", result => {
+        if (worker !== currentWorker) return;
         const current = active;
         active = undefined;
-        if (result.failed) {
-          retries.set(current.id, Date.now() + 3000);
-          if (retries.size > 64) retries.delete(retries.keys().next().value);
-          console.warn("Codex turn usage index unavailable", result.failed);
-        } else if (!result.complete) pending.set(current.id, current);
+        if (current) {
+          if (result.failed) {
+            retries.set(current.id, Date.now() + 3000);
+            if (retries.size > 64) retries.delete(retries.keys().next().value);
+            console.warn("Codex turn usage index unavailable", result.failed);
+          } else if (!result.complete) pending.set(current.id, current);
+        }
         advance();
       });
-      worker.on("error", error => console.warn("Codex turn usage worker unavailable", error.code ?? error.name));
-      worker.on("exit", () => {
+      currentWorker.on("error", error => {
+        if (worker !== currentWorker) return;
+        console.warn("Codex turn usage worker unavailable", error.code ?? error.name);
+      });
+      currentWorker.on("exit", () => {
+        exitingWorkers.delete(currentWorker);
+        if (worker !== currentWorker) return;
         if (active) retries.set(active.id, Date.now() + 3000);
         active = worker = undefined;
         advance();
@@ -54,7 +83,13 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
   }
 
   function index() {
-    try { return reader ??= new DatabaseSync(cacheFile, { readOnly: true }); }
+    try {
+      if (!reader) {
+        reader = new DatabaseSync(cacheFile, { readOnly: true });
+        reader.exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
+      }
+      return reader;
+    }
     catch { return undefined; }
   }
 
@@ -179,8 +214,11 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
     },
     async close() {
       closed = true;
+      clearWorkerIdle();
       pending.clear();
-      await worker?.terminate();
+      const closing = [...exitingWorkers, ...(worker ? [worker] : [])];
+      worker = undefined;
+      await Promise.allSettled(closing.map(item => item.terminate()));
       reader?.close();
     },
   };

@@ -9,6 +9,7 @@ import { buildRoundRows, initialRoundState, readRoundRecord } from "./turn-usage
 import { createRoundTables, rolloutAnchor, roundParserVersion, roundSource, sourceChanged } from "./turn-usage-store.mjs";
 
 const db = new DatabaseSync(workerData.cacheFile);
+db.exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
 createRoundTables(db);
 const put = db.prepare("INSERT INTO rounds_facts VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET turn_id=excluded.turn_id,epoch_id=excluded.epoch_id,payload=excluded.payload");
 const find = db.prepare("SELECT payload FROM rounds_facts WHERE session_id=? AND event_id=?");

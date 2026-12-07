@@ -90,7 +90,24 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
   const retries = new Map();
   const memo = new Map();
   const tails = new Map();
-  let source, index, worker, active, closed = false;
+  const exitingWorkers = new Set();
+  let source, index, worker, workerIdleTimer, active, closed = false;
+  function clearWorkerIdle() {
+    if (workerIdleTimer) { clearTimeout(workerIdleTimer); workerIdleTimer = undefined; }
+  }
+  function scheduleWorkerIdle() {
+    clearWorkerIdle();
+    if (!worker || active || queue.size || closed) return;
+    workerIdleTimer = setTimeout(() => {
+      workerIdleTimer = undefined;
+      if (!worker || active || queue.size || closed) return;
+      const idle = worker;
+      worker = undefined;
+      exitingWorkers.add(idle);
+      void idle.terminate().finally(() => exitingWorkers.delete(idle));
+    }, 60_000);
+    workerIdleTimer.unref();
+  }
   function schedule(job, repeat = false) {
     if (closed || (retries.get(job.id) ?? 0) > Date.now()) return;
     const existing = active?.job.id === job.id ? active : queue.get(job.id);
@@ -110,14 +127,18 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
   }
 
   function advance() {
-    if (closed || active || !queue.size) return;
+    if (closed || active) return;
+    if (!queue.size) { scheduleWorkerIdle(); return; }
+    clearWorkerIdle();
     const [key, entry] = queue.entries().next().value;
     queue.delete(key);
     active = entry;
     if (!worker) {
-      worker = new Worker(new URL("./telemetry-worker.mjs", import.meta.url), {
+      const currentWorker = new Worker(new URL("./telemetry-worker.mjs", import.meta.url), {
         workerData: { cacheFile, stateDir: config.stateDir, codexHome: config.codexHome } });
-      worker.on("message", result => {
+      worker = currentWorker;
+      currentWorker.on("message", result => {
+        if (worker !== currentWorker) return;
         const done = active;
         active = undefined;
         if (result.failed) noteFailure(result.id);
@@ -125,14 +146,19 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
         advance();
         if (done?.repeat && !result.complete) schedule(done.job, true);
       });
-      worker.on("error", () => { if (active) noteFailure(active.job.id); });
-      worker.on("exit", () => {
+      currentWorker.on("error", () => {
+        if (worker !== currentWorker) return;
+        if (active) noteFailure(active.job.id);
+      });
+      currentWorker.on("exit", () => {
+        exitingWorkers.delete(currentWorker);
+        if (worker !== currentWorker) return;
         worker = undefined;
         active?.resolve({ complete: false, failed: true });
         active = undefined;
         advance();
       });
-      worker.unref();
+      currentWorker.unref();
     }
     worker.postMessage(entry.job);
   }
@@ -141,7 +167,13 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     if (retries.size > 24) retries.delete(retries.keys().next().value);
   }
   function readIndex() {
-    try { return index ??= new DatabaseSync(cacheFile, { readOnly: true }); }
+    try {
+      if (!index) {
+        index = new DatabaseSync(cacheFile, { readOnly: true });
+        index.exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
+      }
+      return index;
+    }
     catch { return undefined; }
   }
   function cursorFor(id) {
@@ -552,11 +584,14 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
 
   async function close() {
     closed = true;
+    clearWorkerIdle();
     for (const entry of queue.values()) entry.resolve({ complete: false, failed: true });
     queue.clear();
     live?.close();
     requests.close();
-    await worker?.terminate();
+    const closing = [...exitingWorkers, ...(worker ? [worker] : [])];
+    worker = undefined;
+    await Promise.allSettled(closing.map(item => item.terminate()));
     index?.close();
     if (!sourcePort) database.close();
   }
