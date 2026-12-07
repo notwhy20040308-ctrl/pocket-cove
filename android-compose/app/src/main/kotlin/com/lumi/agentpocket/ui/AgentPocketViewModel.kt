@@ -25,6 +25,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal const val APPEARANCE_MIRROR_PREFS = "pocket_appearance_mirror"
 
@@ -1059,6 +1060,7 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun loadMessagesAround(messageId: String, onLoaded: (Boolean) -> Unit = {}) = history.loadMessagesAround(messageId, onLoaded)
     fun fetchSessionMapAndLatest(sid: String) = history.fetchSessionMapAndLatest(sid)
+    fun refreshSessionSendState(sid: String) = history.refreshSessionSendState(sid)
     fun loadOlderMessages() = history.loadOlderMessages()
     fun searchSessionMessages(query: String, forceImmediate: Boolean = false) = history.searchSessionMessages(query, forceImmediate)
     fun setAppForeground(foreground: Boolean) {
@@ -1142,41 +1144,209 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     }
     private var preferredRouteProbe: kotlinx.coroutines.Job? = null
     private var lastPreferredRouteProbeMs = -45_000L
+    private val probeGeneration = AtomicLong(0L)
 
-    fun preferFasterConnection(networkRecovered: Boolean = false) {
+    private data class AutoRouteProbeOutcome(
+        val previous: PocketHttp.Endpoint?,
+        val current: PocketHttp.Endpoint?,
+        val switchedToFaster: Boolean,
+        val sameGateway: Boolean,
+        val healthy: Boolean,
+        val reportedChannel: String?,
+        val observedRttMs: Long,
+    )
+
+    private fun applyProbeConnectionState(
+        connected: Boolean,
+        reportedChannel: String?,
+        activeEndpointChannel: String?,
+        observedRttMs: Long,
+    ) {
+        val nowObservedAt = PocketModels.nowIsoUtc()
+        _state.update { st ->
+            if (st.offlineDemoMode || st.fixtureScenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) st
+            else {
+                val update = resolveReconnectMetaUpdate(
+                    connected = connected,
+                    reportedChannel = reportedChannel,
+                    activeEndpointChannel = activeEndpointChannel,
+                    previousVia = st.connMeta.via,
+                    observedRttMs = observedRttMs,
+                    previousRttMs = st.rttMs,
+                    observedAt = nowObservedAt,
+                )
+                st.copy(
+                    connMeta = PocketModels.ConnectionMeta().apply {
+                        this.via = update.via
+                        this.observedAt = update.observedAt
+                        this.online = update.online
+                        this.stale = update.stale
+                    },
+                    rttMs = update.rttMs,
+                )
+            }
+        }
+    }
+
+    fun preferFasterConnection(
+        networkRecovered: Boolean = false,
+        fromForegroundResume: Boolean = false,
+    ) {
         if (!appInForeground) return
         viewModelScope.launch {
             if (!appInForeground) return@launch
+            val snap = _state.value
+            if (snap.offlineDemoMode || snap.fixtureScenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) {
+                return@launch
+            }
+            val curConn = snap.connMeta
+            val currentlyOffline = !curConn.online || curConn.stale
+            val degradedRtt = snap.rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
+            val needsAuthoritativeCheck = shouldTriggerAuthoritativeAutoRecovery(
+                networkRecovered = networkRecovered,
+                currentlyOffline = currentlyOffline,
+                rttMs = snap.rttMs,
+                fromForegroundResume = fromForegroundResume,
+            )
             val now = android.os.SystemClock.elapsedRealtime()
-            if (preferredRouteProbe?.isActive == true ||
-                (!networkRecovered && now - lastPreferredRouteProbeMs < 45_000L)) return@launch
+            val minIntervalMs = if (needsAuthoritativeCheck) 2_500L else 45_000L
+            if (!networkRecovered && (preferredRouteProbe?.isActive == true ||
+                    now - lastPreferredRouteProbeMs < minIntervalMs)) {
+                return@launch
+            }
+            if (networkRecovered && preferredRouteProbe?.isActive == true) {
+                preferredRouteProbe?.cancel()
+            }
             lastPreferredRouteProbeMs = now
+            val gen = probeGeneration.incrementAndGet()
+            if (needsAuthoritativeCheck) {
+                PocketHttp.clearRouteCooldowns()
+                PocketHttp.markForegroundResumed()
+                AppLogManager.log(
+                    "net_conn",
+                    "preferFasterConnection trigger recovered=$networkRecovered resume=$fromForegroundResume offline=$currentlyOffline degradedRtt=$degradedRtt via=${curConn.via}"
+                )
+            }
             preferredRouteProbe = viewModelScope.launch {
                 if (!appInForeground) return@launch
-                if (withContext(Dispatchers.IO) { PocketHttp.probeAndPreferFasterEndpoint(appContext, store) }) {
-                    if (!appInForeground) return@launch
-                    history.onConnectionChanged()
+                val probeOutcome = withContext(Dispatchers.IO) {
+                    val prevEp = PocketHttp.activeEndpoint(store)
+                    val beforeGw = PocketHttp.knownGatewayId(store, prevEp)
+                    val switchedToFaster = PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
+                    val ping = if (!switchedToFaster && needsAuthoritativeCheck) {
+                        PocketHttp.pingAnyHealthyEndpoint(appContext, store)
+                    } else null
+                    val curEp = PocketHttp.activeEndpoint(store)
+                    val afterGw = PocketHttp.knownGatewayId(store, curEp)
+                    val healthy = switchedToFaster || (ping?.ok == true)
+                    val rttMs = when {
+                        ping?.ok == true && ping.rttMs > 0L -> ping.rttMs
+                        healthy -> PocketHttp.effectiveNetworkRttMs()
+                        else -> -1L
+                    }
+                    AutoRouteProbeOutcome(
+                        previous = prevEp,
+                        current = curEp,
+                        switchedToFaster = switchedToFaster,
+                        sameGateway = beforeGw.isNotEmpty() && beforeGw == afterGw,
+                        healthy = healthy,
+                        reportedChannel = ping?.channel?.takeIf { it.isNotBlank() } ?: curEp?.channel,
+                        observedRttMs = rttMs,
+                    )
+                }
+                if (!appInForeground || probeGeneration.get() != gen) return@launch
+                val routeChanged = probeOutcome.previous?.channel != probeOutcome.current?.channel ||
+                    probeOutcome.previous?.baseUrl != probeOutcome.current?.baseUrl
+                if (probeOutcome.healthy) {
+                    val resolvedVia = probeOutcome.reportedChannel?.takeIf { it.isNotBlank() }
+                        ?: store.get("last_good_channel", "").takeIf { it.isNotBlank() }
+                        ?: _state.value.connMeta.via
+                    applyProbeConnectionState(
+                        connected = true,
+                        reportedChannel = resolvedVia,
+                        activeEndpointChannel = probeOutcome.current?.channel,
+                        observedRttMs = probeOutcome.observedRttMs,
+                    )
+                    AppLogManager.log(
+                        "net_conn",
+                        "auto_route_recovered via=$resolvedVia rtt=${probeOutcome.observedRttMs}ms switched=${probeOutcome.switchedToFaster} routeChanged=$routeChanged"
+                    )
+                }
+                val activeSessionId = _state.value.activeSession?.id
+                if (probeOutcome.switchedToFaster || routeChanged) {
+                    if (shouldReconnectActiveChatAfterProbe(
+                            activeSessionId = activeSessionId,
+                            forceReconnect = networkRecovered && routeChanged,
+                            previousChannel = probeOutcome.previous?.channel,
+                            previousBaseUrl = probeOutcome.previous?.baseUrl,
+                            currentChannel = probeOutcome.current?.channel,
+                            currentBaseUrl = probeOutcome.current?.baseUrl,
+                            hasFreshChatStream = directory.hasFreshChatStream(activeSessionId),
+                        ) && (!probeOutcome.sameGateway || routeChanged || !directory.hasFreshChatStream(activeSessionId))
+                    ) {
+                        history.onConnectionChanged()
+                    }
                     directory.refreshDirectory(includeTimeline = true)
+                } else if (needsAuthoritativeCheck) {
+                    directory.refreshDirectory(includeTimeline = true)
+                    if (activeSessionId != null && (!directory.hasFreshChatStream(activeSessionId) || currentlyOffline || networkRecovered)) {
+                        history.resumeStreamIfActive()
+                    }
                 }
             }
         }
     }
 
     fun probeHealth(onResult: (ConnectionProbe) -> Unit) {
+        val gen = probeGeneration.incrementAndGet()
         viewModelScope.launch {
             preferredRouteProbe?.join()
-            val (previous, report, current) = withContext(Dispatchers.IO) {
+            val (previous, report, current, observedRtt) = withContext(Dispatchers.IO) {
+                PocketHttp.clearRouteCooldowns()
                 val prev = PocketHttp.activeEndpoint(store)
                 PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
+                val startedMs = android.os.SystemClock.elapsedRealtime()
                 val rep = PocketHttp.probeHealth(appContext, store)
+                val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedMs).coerceAtLeast(1L)
                 val cur = PocketHttp.activeEndpoint(store)
-                Triple(prev, rep, cur)
+                val rttMs = if (rep.isConnected()) {
+                    PocketHttp.effectiveNetworkRttMs().takeIf { it > 0L } ?: elapsedMs
+                } else -1L
+                listOf(prev, rep, cur, rttMs)
             }
-            if (previous?.channel != current?.channel || previous?.baseUrl != current?.baseUrl) {
-                history.onConnectionChanged()
+            @Suppress("UNCHECKED_CAST")
+            val prevEp = previous as PocketHttp.Endpoint?
+            val healthRep = report as ConnectionProbe
+            val curEp = current as PocketHttp.Endpoint?
+            val rttMs = observedRtt as Long
+            if (probeGeneration.get() == gen) {
+                if (healthRep.isConnected()) {
+                    val resolvedVia = curEp?.channel?.takeIf { it.isNotBlank() }
+                        ?: store.get("last_good_channel", "").takeIf { it.isNotBlank() }
+                        ?: _state.value.connMeta.via
+                    applyProbeConnectionState(
+                        connected = true,
+                        reportedChannel = resolvedVia,
+                        activeEndpointChannel = curEp?.channel,
+                        observedRttMs = rttMs,
+                    )
+                }
+                val activeSessionId = _state.value.activeSession?.id
+                if (shouldReconnectActiveChatAfterProbe(
+                        activeSessionId = activeSessionId,
+                        forceReconnect = false,
+                        previousChannel = prevEp?.channel,
+                        previousBaseUrl = prevEp?.baseUrl,
+                        currentChannel = curEp?.channel,
+                        currentBaseUrl = curEp?.baseUrl,
+                        hasFreshChatStream = directory.hasFreshChatStream(activeSessionId),
+                    )
+                ) {
+                    history.onConnectionChanged()
+                }
+                directory.refreshDirectory(includeTimeline = true)
             }
-            directory.refreshDirectory(includeTimeline = true)
-            onResult(report)
+            onResult(healthRep)
         }
     }
 
@@ -1884,3 +2054,59 @@ class AgentPocketViewModel(app: Application) : AndroidViewModel(app) {
     fun setArchitectureAudience(audience: ArchitectureModels.Audience) = architecture.setAudience(audience)
     fun selectArchitectureSection(sectionId: String) = architecture.selectSection(sectionId)
 }
+
+internal data class ReconnectMetaUpdate(
+    val online: Boolean,
+    val stale: Boolean,
+    val via: String,
+    val observedAt: String,
+    val rttMs: Long,
+)
+
+internal fun resolveReconnectMetaUpdate(
+    connected: Boolean,
+    reportedChannel: String?,
+    activeEndpointChannel: String?,
+    previousVia: String,
+    observedRttMs: Long,
+    previousRttMs: Long,
+    observedAt: String,
+): ReconnectMetaUpdate {
+    val resolvedVia = reportedChannel?.trim().orEmpty()
+        .ifBlank { activeEndpointChannel?.trim().orEmpty() }
+        .ifBlank { previousVia.trim() }
+        .ifBlank { "lan" }
+    val resolvedRttMs = if (connected && observedRttMs > 0L) observedRttMs else previousRttMs
+    return ReconnectMetaUpdate(
+        online = connected,
+        stale = !connected,
+        via = resolvedVia,
+        observedAt = observedAt,
+        rttMs = resolvedRttMs,
+    )
+}
+
+internal fun shouldReconnectActiveChatAfterProbe(
+    activeSessionId: String?,
+    forceReconnect: Boolean,
+    previousChannel: String?,
+    previousBaseUrl: String?,
+    currentChannel: String?,
+    currentBaseUrl: String?,
+    hasFreshChatStream: Boolean,
+): Boolean {
+    val routeChanged = previousChannel != currentChannel || previousBaseUrl != currentBaseUrl
+    if (routeChanged) return true
+    if (activeSessionId.isNullOrBlank()) return false
+    return forceReconnect || !hasFreshChatStream
+}
+
+internal fun shouldTriggerAuthoritativeAutoRecovery(
+    networkRecovered: Boolean,
+    currentlyOffline: Boolean,
+    rttMs: Long,
+    fromForegroundResume: Boolean,
+): Boolean = networkRecovered ||
+    currentlyOffline ||
+    fromForegroundResume ||
+    rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS

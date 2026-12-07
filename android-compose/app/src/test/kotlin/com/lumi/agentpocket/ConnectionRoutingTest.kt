@@ -64,4 +64,35 @@ class ConnectionRoutingTest {
         assertEquals(saved.copy(mode = "lan"), draft.accepted(saved))
         assertEquals("http://192.168.8.2:8899", saved.copy(lanBase = " http://192.168.8.2:8899/ ").accepted(saved).lanBase)
     }
+
+    @Test
+    fun healthyHomeLanDisplacesTailscaleEvenWhenLastGoodChannelWasLan() {
+        val ts = "http://100.66.0.2:8899"
+        val map = mutableMapOf(
+            "net_mode" to "auto",
+            "lan_base" to lan,
+            "tailscale_base" to ts,
+            "last_good_base" to ts,
+            "last_good_channel" to "lan"
+        )
+        val promoted = PocketHttp.probeAndPreferFasterEndpoint(
+            map,
+            { k, d -> map[k] ?: d },
+            { k, v -> map[k] = v }
+        ) { ep ->
+            assertEquals(lan, ep.baseUrl)
+            assertEquals("lan", ep.channel)
+            true
+        }
+        assertTrue("Home LAN must displace Tailscale even though both use channel='lan'", promoted)
+        assertEquals(lan, map["last_good_base"])
+        assertEquals("lan", map["last_good_channel"])
+        assertFalse(
+            "Once already on home LAN, probe should not re-run",
+            PocketHttp.probeAndPreferFasterEndpoint(map, { k, d -> map[k] ?: d }, { k, v -> map[k] = v }) {
+                fail("Should not re-probe when already on home LAN")
+                false
+            }
+        )
+    }
 }

@@ -807,7 +807,7 @@
     <string name="chat_goal_card_action_collapse">Collapse</string>
     <string name="chat_goal_card_focus_label">Focus · %1$s</string>
     <string name="chat_stream_connected">Connected live</string>
-    <string name="chat_stream_reconnecting">Connection interrupted · reconnecting…</string>
+    <string name="chat_stream_reconnecting">Reconnecting live updates…</string>
     <string name="chat_stream_route_reconnecting">Route switched · reconnecting…</string>
     <string name="chat_stream_event_source_syncing">Event source changed · syncing latest history</string>
     <string name="chat_stream_cursor_reset_syncing">Cursor reset · syncing latest history</string>

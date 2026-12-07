@@ -75,10 +75,24 @@ internal class SessionSendReceipts(
                     if (canPromote != null) pending.put("canPromote", canPromote)
                     store.upsertOperation(operationId, sid, status, pending)
                 }
-                history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
-                    message.put("receiptState", status).put("status", status)
-                    if (parsed.queueDisposition.isNotBlank()) message.put("queueDisposition", parsed.queueDisposition)
-                    if (reference.isNotBlank()) message.put("reference", reference)
+                if (pending != null && status in setOf("applied", "completed")) {
+                    val realId = firstNonBlankField(opObj, "messageId", receipt, "messageId").ifBlank { "local-$operationId" }
+                    history.reconcileSendResponse(
+                        opId = operationId,
+                        sid = sid,
+                        realId = realId,
+                        rState = status,
+                        serverRef = reference,
+                        optimistic = pending,
+                        chatStatusAtSend = state.value.chatStatus
+                    )
+                    history.persistActiveMessagesCache(sid)
+                } else {
+                    history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
+                        message.put("receiptState", status).put("status", status)
+                        if (parsed.queueDisposition.isNotBlank()) message.put("queueDisposition", parsed.queueDisposition)
+                        if (reference.isNotBlank()) message.put("reference", reference)
+                    }
                 }
                 drafts.settleDraft(sid, operationId, status)
                 if (pending != null && status in setOf("rejected", "cancelled")) drafts.restoreSubmittedAttachments(sid, pending)

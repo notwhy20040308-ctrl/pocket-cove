@@ -32,12 +32,97 @@ public final class PocketHttp {
     static final int CONNECT_TIMEOUT_MS = 5500;
     static final int LAN_CONNECT_TIMEOUT_MS = 1600;
     private static final long ROUTE_COOLDOWN_MS = 60_000L;
+    private static final long LAN_ROUTE_COOLDOWN_MS = 15_000L;
     private static final java.util.concurrent.ConcurrentHashMap<String, Long> ROUTE_COOLDOWN_UNTIL_MS =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, SSLSocketFactory> mtlsByHost = new java.util.HashMap<>();
     public static volatile long lastRttMs = -1;
+    public static volatile long lastNetworkRttMs = -1;
+    public static volatile long lastNetworkRttAtMs = 0;
     private static final java.util.Map<PocketStore, String> PREFERRED_LAN =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    public static final class PingResult {
+        public final boolean ok;
+        public final String routeKind;
+        public final String channel;
+        public final String baseUrl;
+        public final long rttMs;
+        public final String gatewayVersion;
+        public final String error;
+
+        PingResult(boolean ok, String routeKind, String channel, String baseUrl, long rttMs, String gatewayVersion, String error) {
+            this.ok = ok;
+            this.routeKind = routeKind;
+            this.channel = channel;
+            this.baseUrl = baseUrl;
+            this.rttMs = rttMs;
+            this.gatewayVersion = gatewayVersion;
+            this.error = error;
+        }
+    }
+
+    public static long effectiveNetworkRttMs() {
+        long net = lastNetworkRttMs;
+        return net > 0 ? net : lastRttMs;
+    }
+
+    private static boolean isLightweightRttPath(String path) {
+        if (path == null) return false;
+        return path.equals("/api/health")
+                || path.startsWith("/api/health?")
+                || path.startsWith("/api/app/updates/current");
+    }
+
+    static void recordObservedRtt(String path, long rttMs, boolean notModified) {
+        long clamped = Math.max(1L, rttMs);
+        lastRttMs = clamped;
+        boolean lightweight = isLightweightRttPath(path);
+        if (lightweight || notModified) {
+            lastNetworkRttMs = clamped;
+            lastNetworkRttAtMs = System.currentTimeMillis();
+        } else if (clamped < 1500L) {
+            // Any fast 200 OK proves the active link is healthy and clears a stale >=1500ms wake/switch spike.
+            lastNetworkRttMs = clamped;
+            lastNetworkRttAtMs = System.currentTimeMillis();
+        }
+    }
+
+    public static String displayRouteKind(Endpoint ep, PocketStore store) {
+        if (ep == null || ep.channel == null) return "none";
+        if ("relay".equals(ep.channel)) return "relay";
+        if ("direct_mtls".equals(ep.channel)) return "direct_mtls";
+        if ("lan".equals(ep.channel)) {
+            String base = cleanUrl(ep.baseUrl);
+            String tail = store != null ? cleanUrl(store.get("tailscale_base", "")) : "";
+            if (!tail.isEmpty() && base.equals(tail)) return "tailscale";
+            try {
+                String host = URI.create(base).getHost();
+                if (host != null) {
+                    String lower = host.trim().toLowerCase(java.util.Locale.ROOT);
+                    if (lower.startsWith("[") && lower.endsWith("]") && lower.length() > 2) {
+                        lower = lower.substring(1, lower.length() - 1);
+                    }
+                    if (lower.endsWith(".ts.net") || lower.startsWith("fd7a:115c:a1e0:")) return "tailscale";
+                    int[] octets = parseStrictIpv4Octets(lower);
+                    if (octets != null && octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127) {
+                        return "tailscale";
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            return "lan";
+        }
+        return ep.channel;
+    }
+
+    public static void clearRouteCooldowns() {
+        ROUTE_COOLDOWN_UNTIL_MS.clear();
+    }
+
+    public static void markForegroundResumed() {
+        clearRouteCooldowns();
+    }
 
     static int connectTimeoutFor(Endpoint ep) {
         if (ep == null || !"lan".equals(ep.channel)) return CONNECT_TIMEOUT_MS;
@@ -89,7 +174,8 @@ public final class PocketHttp {
 
     private static void markRouteFailed(Endpoint ep) {
         if (ep != null) {
-            ROUTE_COOLDOWN_UNTIL_MS.put(routeKey(ep), System.currentTimeMillis() + ROUTE_COOLDOWN_MS);
+            long cooldown = "lan".equals(ep.channel) ? LAN_ROUTE_COOLDOWN_MS : ROUTE_COOLDOWN_MS;
+            ROUTE_COOLDOWN_UNTIL_MS.put(routeKey(ep), System.currentTimeMillis() + cooldown);
         }
     }
 
@@ -134,6 +220,7 @@ public final class PocketHttp {
         public final boolean retryable;
         public String routeSummary = "";
         private boolean earlierRouteFailed;
+        RequestStage beforeRequest;
 
         public ApiError(int status, JSONObject detail) {
             this(status, detail, false, "");
@@ -185,6 +272,26 @@ public final class PocketHttp {
             return ch + ":" + label;
         }
         return ch + ":" + diagnosticFailure(error);
+    }
+
+    public enum RequestStage { PROBE, PREPARE, AUTHENTICATE, CONNECT, NO_ENDPOINT }
+
+    /** The requested operation never began on any attempted route. */
+    public static final class RequestNotForwarded extends IOException {
+        public final RequestStage stage;
+        public String routeSummary = "";
+
+        RequestNotForwarded(RequestStage stage, Exception cause) {
+            super(cause.getMessage(), cause);
+            this.stage = stage;
+        }
+    }
+
+    public static boolean wasNotForwarded(Exception error) {
+        if (error instanceof RequestNotForwarded) return true;
+        if (!(error instanceof ApiError)) return false;
+        ApiError api = (ApiError) error;
+        return !api.earlierRouteFailed && api.beforeRequest != null;
     }
 
     public static boolean wasDefinitelyRejected(ApiError error) {
@@ -758,7 +865,7 @@ public final class PocketHttp {
             try {
                 ConditionalResult res = requestOnceWithEtag(context, store, ep, path, ifNoneMatch);
                 markRouteHealthy(ep);
-                lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
+                recordObservedRtt(path, System.currentTimeMillis() - t0, res.notModified);
                 rememberSuccessfulRoute(store, eps.get(0), ep);
                 return res;
             } catch (ApiError apiErr) {
@@ -855,7 +962,7 @@ public final class PocketHttp {
             try {
                 ConditionalBytesResult res = requestOnceBytesWithEtag(context, store, ep, path, ifNoneMatch, maxBytes);
                 markRouteHealthy(ep);
-                lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
+                recordObservedRtt(path, System.currentTimeMillis() - t0, res.notModified);
                 rememberSuccessfulRoute(store, eps.get(0), ep);
                 return res;
             } catch (ApiError apiErr) {
@@ -945,13 +1052,88 @@ public final class PocketHttp {
         return buf.toByteArray();
     }
 
+    public static PingResult pingActiveEndpoint(Context context, PocketStore store) {
+        Endpoint ep = activeEndpoint(store);
+        if (ep == null) {
+            return new PingResult(false, "none", "", "", -1, "", "未配置网关地址");
+        }
+        return pingSingleEndpoint(context, store, ep, connectTimeoutFor(ep), 3500);
+    }
+
+    public static PingResult pingAnyHealthyEndpoint(Context context, PocketStore store) {
+        ArrayList<Endpoint> candidates = candidateEndpoints(store);
+        if (candidates.isEmpty()) {
+            return new PingResult(false, "none", "", "", -1, "", "未配置网关地址");
+        }
+        Endpoint first = candidates.get(0);
+        PingResult lastFailure = null;
+        for (Endpoint ep : candidates) {
+            boolean isLan = "lan".equals(ep.channel);
+            int connectTimeoutMs = isLan ? Math.min(connectTimeoutFor(ep), 1600) : Math.min(connectTimeoutFor(ep), 5000);
+            int readTimeoutMs = isLan ? 2600 : 6000;
+            int maxAttempts = isLan ? 1 : 2;
+            PingResult res = null;
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                res = pingSingleEndpoint(context, store, ep, connectTimeoutMs, readTimeoutMs);
+                if (res.ok) {
+                    rememberSuccessfulRoute(store, first, ep);
+                    if (isLan && ep.baseUrl.equals(cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL)))) {
+                        PREFERRED_LAN.put(store, ep.baseUrl);
+                    }
+                    return res;
+                }
+                if (attempt + 1 < maxAttempts) {
+                    markForegroundResumed();
+                    try {
+                        Thread.sleep(160L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            markRouteFailed(ep);
+            lastFailure = res;
+        }
+        return lastFailure != null ? lastFailure : new PingResult(false, "none", "", "", -1, "", "所有通道均不可达");
+    }
+
+    private static PingResult pingSingleEndpoint(
+            Context context, PocketStore store, Endpoint ep, int connectMs, int readMs) {
+        String kind = displayRouteKind(ep, store);
+        long started = android.os.SystemClock.elapsedRealtime();
+        HttpURLConnection conn = null;
+        try {
+            conn = open(context, store, ep, "/api/health", "GET", connectMs, readMs);
+            conn.setRequestProperty("Connection", "close");
+            conn.setUseCaches(false);
+            int code = conn.getResponseCode();
+            long elapsed = Math.max(1L, android.os.SystemClock.elapsedRealtime() - started);
+            if (code == 200) {
+                JSONObject health = readJsonResponse(conn, ep.channel);
+                if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) {
+                    return new PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "网关健康响应无效");
+                }
+                observeGateway(store, ep, "/api/health", conn, health);
+                markRouteHealthy(ep);
+                lastNetworkRttMs = elapsed;
+                lastNetworkRttAtMs = System.currentTimeMillis();
+                lastRttMs = elapsed;
+                return new PingResult(true, kind, ep.channel, ep.baseUrl, elapsed, health.optString("version", ""), "");
+            }
+            return new PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "HTTP " + code);
+        } catch (Exception err) {
+            long elapsed = Math.max(1L, android.os.SystemClock.elapsedRealtime() - started);
+            return new PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", diagnosticFailure(err));
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     public static boolean probeAndPreferFasterEndpoint(Context context, PocketStore store) {
-        return probeAndPreferFasterEndpoint(store, store::get, (key, value) -> {
-            store.put(key, value);
-            if ("last_good_channel".equals(key)) PREFERRED_LAN.put(store, store.get("last_good_base", ""));
-        }, ep -> {
+        LanHealthProbe probe = ep -> {
             long started = android.os.SystemClock.elapsedRealtime();
-            HttpURLConnection conn = open(context, store, ep, "/api/health", "GET", 800, 800);
+            HttpURLConnection conn = open(context, store, ep, "/api/health", "GET", 1400, 1400);
             try {
                 if (conn.getResponseCode() != 200) return false;
                 JSONObject health;
@@ -962,12 +1144,41 @@ public final class PocketHttp {
                 if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) return false;
                 observeGateway(store, ep, "/api/health", conn, health);
                 markRouteHealthy(ep);
-                lastRttMs = Math.max(1, android.os.SystemClock.elapsedRealtime() - started);
+                long probeRtt = Math.max(1, android.os.SystemClock.elapsedRealtime() - started);
+                lastRttMs = probeRtt;
+                lastNetworkRttMs = probeRtt;
+                lastNetworkRttAtMs = System.currentTimeMillis();
                 return true;
             } finally {
                 conn.disconnect();
             }
-        });
+        };
+        if (probeAndPreferFasterEndpoint(store, store::get, (key, value) -> {
+            store.put(key, value);
+            if ("last_good_channel".equals(key)) PREFERRED_LAN.put(store, store.get("last_good_base", ""));
+        }, probe)) {
+            return true;
+        }
+        final String tail;
+        synchronized (store) {
+            tail = cleanUrl(store.get("tailscale_base", ""));
+            if (!"auto".equals(store.get("net_mode", "auto")) || tail.isEmpty()
+                    || "lan".equals(store.get("last_good_channel", ""))) return false;
+        }
+        try {
+            if (!probe.isHealthy(new Endpoint(tail, "lan"))) return false;
+        } catch (Exception unreachable) {
+            return false;
+        }
+        synchronized (store) {
+            if (!"auto".equals(store.get("net_mode", "auto"))
+                    || !tail.equals(cleanUrl(store.get("tailscale_base", "")))
+                    || "lan".equals(store.get("last_good_channel", ""))) return false;
+            store.put("last_good_base", tail);
+            store.put("last_good_channel", "lan");
+            PREFERRED_LAN.put(store, tail);
+        }
+        return true;
     }
 
     @FunctionalInterface
@@ -981,8 +1192,9 @@ public final class PocketHttp {
         final String lan;
         synchronized (lock) {
             lan = cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL));
+            String lastGood = cleanUrl(read.apply("last_good_base", ""));
             if (!"auto".equals(read.apply("net_mode", "auto")) || lan.isEmpty()
-                    || "lan".equals(read.apply("last_good_channel", ""))) return false;
+                    || (lan.equals(lastGood) && "lan".equals(read.apply("last_good_channel", "")))) return false;
         }
         try {
             if (!probe.isHealthy(new Endpoint(lan, "lan"))) return false;
@@ -990,9 +1202,10 @@ public final class PocketHttp {
             return false;
         }
         synchronized (lock) {
+            String lastGood = cleanUrl(read.apply("last_good_base", ""));
             if (!"auto".equals(read.apply("net_mode", "auto"))
                     || !lan.equals(cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL)))
-                    || "lan".equals(read.apply("last_good_channel", ""))) return false;
+                    || (lan.equals(lastGood) && "lan".equals(read.apply("last_good_channel", "")))) return false;
             write.accept("last_good_base", lan);
             write.accept("last_good_channel", "lan");
         }
@@ -1032,7 +1245,11 @@ public final class PocketHttp {
     private static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
                                               String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts) throws Exception {
         ArrayList<Endpoint> eps = candidateEndpoints(store);
-        if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
+        boolean read = "GET".equals(method);
+        if (eps.isEmpty()) {
+            Exception missing = new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
+            throw read ? missing : new RequestNotForwarded(RequestStage.NO_ENDPOINT, missing);
+        }
         Exception lastErr = null;
         ArrayList<String> routeTrace = new ArrayList<>();
         for (Endpoint ep : eps) {
@@ -1040,29 +1257,58 @@ public final class PocketHttp {
             try {
                 JSONObject res = requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts);
                 markRouteHealthy(ep);
-                lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
+                recordObservedRtt(path, System.currentTimeMillis() - t0, res == null);
                 rememberSuccessfulRoute(store, eps.get(0), ep);
                 return res;
             } catch (ApiError apiErr) {
                 markRouteHealthy(ep);
                 lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
-                apiErr.earlierRouteFailed = lastErr != null;
+                if (read && lastErr != null) apiErr.earlierRouteFailed = true;
                 if (!routeTrace.isEmpty() && apiErr.routeSummary.isEmpty()) {
                     apiErr.routeSummary = String.join(" -> ", routeTrace);
                 }
-                if (apiErr.status < 500 && !("GET".equals(method) && "RELAY_ROUTE".equals(apiErr.code))) throw apiErr;
+                if (!read) {
+                    if (apiErr.status >= 500 && !wasNotForwarded(apiErr)) attachReceipt(context, store, ep, body, apiErr);
+                    throw apiErr;
+                }
+                if (apiErr.status < 500 && !"RELAY_ROUTE".equals(apiErr.code)) throw apiErr;
                 routeTrace.add(routeStepSummary(ep, apiErr));
                 lastErr = apiErr;
             } catch (Exception netErr) {
                 markRouteFailed(ep);
                 routeTrace.add(routeStepSummary(ep, netErr));
+                if (!read && !(netErr instanceof RequestNotForwarded)) {
+                    ApiError uncertain = new ApiError(503, new JSONObject()
+                            .put("code", "DELIVERY_UNCERTAIN")
+                            .put("message", "发送结果未确认")
+                            .put("receiptState", "uncertain"), true, ep.channel);
+                    uncertain.initCause(netErr);
+                    if (!routeTrace.isEmpty()) uncertain.routeSummary = String.join(" -> ", routeTrace);
+                    attachReceipt(context, store, ep, body, uncertain);
+                    throw uncertain;
+                }
                 lastErr = netErr;
             }
         }
         if (lastErr instanceof ApiError && !routeTrace.isEmpty() && ((ApiError) lastErr).routeSummary.isEmpty()) {
             ((ApiError) lastErr).routeSummary = String.join(" -> ", routeTrace);
+        } else if (lastErr instanceof RequestNotForwarded && !routeTrace.isEmpty()) {
+            ((RequestNotForwarded) lastErr).routeSummary = String.join(" -> ", routeTrace);
         }
         throw lastErr != null ? lastErr : new IOException("无法连接电脑网关");
+    }
+
+    private static void attachReceipt(Context context, PocketStore store, Endpoint ep, JSONObject body, ApiError failure) {
+        String operationId = PocketRelay.extractPostOperationId(body);
+        if (operationId.isEmpty()) return;
+        try {
+            failure.detail.put("operationId", operationId);
+            JSONObject reply = requestOnce(context, store, ep,
+                    "/api/operations/" + URLEncoder.encode(operationId, "UTF-8"), "GET", null);
+            failure.detail.put("operationReceipt", reply);
+        } catch (Exception lookupFailed) {
+            failure.addSuppressed(lookupFailed);
+        }
     }
 
     public static JSONObject requestOnce(Context context, PocketStore store, Endpoint ep, String path, String method, JSONObject body) throws Exception {
@@ -1117,7 +1363,14 @@ public final class PocketHttp {
         int probeStatus = 0;
         try {
             int readTimeoutMs = ("POST".equals(method) && "/api/agents/sessions".equals(path)) ? 25000 : 14000;
-            conn = open(context, store, ep, path, method, connectTimeoutFor(ep), readTimeoutMs, body, bytes);
+            try {
+                conn = open(context, store, ep, path, method, connectTimeoutFor(ep), readTimeoutMs, body, bytes);
+            } catch (Exception openErr) {
+                if (!"GET".equals(method) && !(openErr instanceof ApiError) && !(openErr instanceof RequestNotForwarded)) {
+                    throw new RequestNotForwarded(RequestStage.PREPARE, openErr);
+                }
+                throw openErr;
+            }
             conn.setRequestProperty("Accept", "application/json");
             if (expectedGatewayId != null) conn.setRequestProperty("X-Pocket-Expected-Gateway-Id", expectedGatewayId);
             if (expectedMode != null) conn.setRequestProperty("X-Pocket-Expected-Hub-Mode", expectedMode);
@@ -1129,6 +1382,13 @@ public final class PocketHttp {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 conn.setFixedLengthStreamingMode(bytes.length);
+                if (!"GET".equals(method)) {
+                    try {
+                        conn.connect();
+                    } catch (Exception connectErr) {
+                        throw new RequestNotForwarded(RequestStage.CONNECT, connectErr);
+                    }
+                }
                 try (OutputStream out = conn.getOutputStream()) {
                     out.write(bytes);
                 }

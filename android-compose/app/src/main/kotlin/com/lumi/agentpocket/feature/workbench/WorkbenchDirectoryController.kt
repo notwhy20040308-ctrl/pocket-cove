@@ -128,6 +128,7 @@ internal class WorkbenchDirectoryController(
     private var sessionSearchJob: Job? = null
     private var lastDirectoryAccountsMs = 0L
     private val connectionGeneration = AtomicLong(1L)
+    @Volatile private var chatStreamEvidence: ChatStreamConnectionEvidence? = null
     private val directoryEpoch = ConnectionEpochGuard(connectionGeneration)
     @Volatile var accountConnectionGeneration: Int = 0
         private set
@@ -148,6 +149,15 @@ internal class WorkbenchDirectoryController(
     )
 
     fun currentConnectionGeneration(): Long = directoryEpoch.currentGeneration()
+
+    internal fun recordChatStreamActivity(sessionId: String, generation: Long, elapsedMs: Long) {
+        chatStreamEvidence = ChatStreamConnectionEvidence(sessionId, generation, elapsedMs)
+    }
+
+    internal fun hasFreshChatStream(sessionId: String?): Boolean =
+        chatStreamEvidence?.isFresh(
+            sessionId, currentConnectionGeneration(), android.os.SystemClock.elapsedRealtime()
+        ) == true
 
     fun bumpConnectionGeneration(): Long {
         val generation = directoryEpoch.bumpGeneration()
@@ -834,6 +844,12 @@ internal class WorkbenchDirectoryController(
             )
             cm = PocketModels.parseConnection(res, PocketHttp.activeBase(store))
         }
+        val freshChatStream = hasFreshChatStream(state.value.activeSession?.id)
+        val needsHealthRead = sessResp == null || !cm.online || cm.stale
+        val gatewayHealth = if (directoryEpoch.isCurrent(reqToken) &&
+            shouldRunDirectoryHealthProbe(needsHealthRead, state.value.connMeta, freshChatStream)
+        ) PocketHttp.pingAnyHealthyEndpoint(appContext, store) else null
+        val resolvedCm = resolveDirectoryConnection(cm, state.value.connMeta, freshChatStream, gatewayHealth)
 
         var tl: JSONObject? = null
         var tlOk = false
@@ -863,15 +879,15 @@ internal class WorkbenchDirectoryController(
         val parsedChanges = if (tlOk) parseSharedChanges(serverTimeline) else current.sharedChanges
         val parsedSchedules = if (tlOk) parsePlatformSchedules(serverTimeline) else current.platformSchedules
         val via = appContext.localizedString(
-            when (cm.via) {
+            when (resolvedCm.via) {
                 "relay_cache" -> R.string.dir_via_relay_cache
                 "relay" -> R.string.dir_via_relay
                 "direct_mtls" -> R.string.dir_via_direct_mtls
                 else -> R.string.dir_via_lan
             }
         )
-        val stale = if (cm.stale && cm.observedAt.isNotEmpty()) {
-            appContext.localizedString(R.string.dir_status_observed_suffix, PocketModels.shortTime(cm.observedAt))
+        val stale = if (resolvedCm.stale && resolvedCm.observedAt.isNotEmpty()) {
+            appContext.localizedString(R.string.dir_status_observed_suffix, PocketModels.shortTime(resolvedCm.observedAt))
         } else ""
         val scenario = state.value.fixtureScenario
         val wasOffline = !state.value.connMeta.online || state.value.connMeta.stale
@@ -886,8 +902,10 @@ internal class WorkbenchDirectoryController(
                 projectEditingSupported = catalogue?.optBoolean("apmAvailable", true) == true && !projectWritesUnavailable,
                 sharedChanges = if (parsedChanges.isNotEmpty()) parsedChanges else if (scenario != WorkbenchModels.FixtureScenario.LIVE) WorkbenchModels.fixtureSharedChanges() else emptyList(),
                 platformSchedules = if (parsedSchedules.isNotEmpty()) parsedSchedules else if (scenario != WorkbenchModels.FixtureScenario.LIVE) WorkbenchModels.fixturePlatformSchedules() else emptyList(),
-                connMeta = if (scenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) it.connMeta else cm,
-                rttMs = PocketHttp.lastRttMs,
+                connMeta = if (scenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE ||
+                    (sessResp == null && hasFreshChatStream(it.activeSession?.id))
+                ) it.connMeta else resolvedCm,
+                rttMs = PocketHttp.effectiveNetworkRttMs(),
                 serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null,
                 directoryAccounts = if (sessResp == null) it.directoryAccounts.mapValues { (_, quota) ->
                     quota.copy(status = WorkbenchModels.ObservationStatus.STALE)
@@ -1595,4 +1613,47 @@ internal fun mergeDirectoryPins(cached: JSONArray, remote: JSONArray): JSONArray
         }
     }
     return if (changed) JSONArray(current.values.toList()) else null
+}
+
+internal data class ChatStreamConnectionEvidence(
+    val sessionId: String,
+    val generation: Long,
+    val activityElapsedMs: Long
+) {
+    fun isFresh(activeSessionId: String?, currentGeneration: Long, nowElapsedMs: Long): Boolean =
+        sessionId == activeSessionId && generation == currentGeneration &&
+            nowElapsedMs - activityElapsedMs in 0 until PocketStreamClient.READ_TIMEOUT_MS.toLong()
+}
+
+internal fun shouldRunDirectoryHealthProbe(
+    needsHealthRead: Boolean,
+    current: PocketModels.ConnectionMeta,
+    hasFreshChatStream: Boolean
+): Boolean = needsHealthRead && !(hasFreshChatStream && current.online && !current.stale)
+
+internal fun resolveDirectoryConnection(
+    directory: PocketModels.ConnectionMeta,
+    current: PocketModels.ConnectionMeta,
+    liveChat: Boolean,
+    health: PocketHttp.PingResult?
+): PocketModels.ConnectionMeta {
+    if (directory.online && !directory.stale) return directory
+    if (health?.ok == true) {
+        return PocketModels.ConnectionMeta().apply {
+            online = true
+            stale = false
+            via = health.channel.ifBlank { current.via }
+            observedAt = PocketModels.nowIsoUtc()
+        }
+    }
+    if (liveChat) {
+        if (current.online && !current.stale) return current
+        return PocketModels.ConnectionMeta().apply {
+            online = true
+            stale = false
+            via = current.via.ifBlank { directory.via }.ifBlank { "lan" }
+            observedAt = PocketModels.nowIsoUtc()
+        }
+    }
+    return directory
 }

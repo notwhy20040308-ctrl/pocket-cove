@@ -807,7 +807,7 @@
     <string name="chat_goal_card_action_collapse">收起</string>
     <string name="chat_goal_card_focus_label">聚焦 · %1$s</string>
     <string name="chat_stream_connected">已实时连接</string>
-    <string name="chat_stream_reconnecting">连接中断，正在重连…</string>
+    <string name="chat_stream_reconnecting">实时更新重连中…</string>
     <string name="chat_stream_route_reconnecting">连接已切换 · 正在重连…</string>
     <string name="chat_stream_event_source_syncing">事件源变化 · 正在对齐最新历史</string>
     <string name="chat_stream_cursor_reset_syncing">游标重置 · 正在对齐最新历史</string>

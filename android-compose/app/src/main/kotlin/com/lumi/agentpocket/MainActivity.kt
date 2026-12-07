@@ -7,7 +7,9 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -511,6 +513,7 @@ class MainActivity : ComponentActivity() {
             }
             DisposableEffect(lifecycle) {
                 var pendingNetworkRecovery = false
+                var lastStoppedAtMs = 0L
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_START -> {
@@ -520,6 +523,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Lifecycle.Event.ON_STOP -> {
                             TaskNotifications.appInForeground = false
+                            lastStoppedAtMs = SystemClock.elapsedRealtime()
                             AppLogManager.onBackground()
                             AppLogManager.log("lifecycle", "ON_STOP")
                             vm.cancelUiConfigMountAttempt()
@@ -534,7 +538,15 @@ class MainActivity : ComponentActivity() {
                             TaskNotifications.reconcileJob(ctx, vm.store)
                             val recovered = pendingNetworkRecovery
                             pendingNetworkRecovery = false
-                            vm.preferFasterConnection(networkRecovered = recovered)
+                            val bgDurationMs = if (lastStoppedAtMs > 0L) {
+                                (SystemClock.elapsedRealtime() - lastStoppedAtMs).coerceAtLeast(0L)
+                            } else 0L
+                            lastStoppedAtMs = 0L
+                            val longBackgroundResume = bgDurationMs >= LONG_BACKGROUND_RECOVER_MS
+                            vm.preferFasterConnection(
+                                networkRecovered = recovered,
+                                fromForegroundResume = longBackgroundResume,
+                            )
                             vm.fetchUiConfig(source = "resume")
                         }
                         Lifecycle.Event.ON_PAUSE -> {
@@ -545,21 +557,46 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val connectivity = ctx.getSystemService(ConnectivityManager::class.java)
+                val initialNetwork = connectivity?.activeNetwork
+                val initialCaps = initialNetwork?.let { runCatching { connectivity.getNetworkCapabilities(it) }.getOrNull() }
                 val networkObserver = object : ConnectivityManager.NetworkCallback() {
-                    private var available = connectivity?.activeNetwork
+                    private var available = initialNetwork
+                    private var transportMask: Int = computeNetworkTransportMask(initialCaps)
+
+                    private fun notifyNetworkChanged() {
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            vm.preferFasterConnection(networkRecovered = true)
+                        } else {
+                            pendingNetworkRecovery = true
+                        }
+                    }
+
                     override fun onAvailable(network: Network) {
-                        if (available != network) {
+                        val nextMask = runCatching {
+                            computeNetworkTransportMask(connectivity?.getNetworkCapabilities(network))
+                        }.getOrDefault(transportMask)
+                        if (available != network || (nextMask != 0 && nextMask != transportMask)) {
                             available = network
-                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                vm.preferFasterConnection(networkRecovered = true)
-                            } else {
-                                pendingNetworkRecovery = true
-                            }
+                            if (nextMask != 0) transportMask = nextMask
+                            notifyNetworkChanged()
+                        }
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        val nextMask = computeNetworkTransportMask(networkCapabilities)
+                        if (available != network || nextMask != transportMask) {
+                            available = network
+                            transportMask = nextMask
+                            notifyNetworkChanged()
                         }
                     }
 
                     override fun onLost(network: Network) {
-                        if (available == network) available = null
+                        if (available == network) {
+                            available = null
+                            transportMask = 0
+                        }
+                        pendingNetworkRecovery = true
                     }
                 }
                 val observingNetwork = runCatching {
@@ -1454,3 +1491,29 @@ internal data class HomeSessionsTabController(
 
 internal val LocalHomeSessionsTabController =
     androidx.compose.runtime.staticCompositionLocalOf { HomeSessionsTabController() }
+
+private const val LONG_BACKGROUND_RECOVER_MS = 8_000L
+
+internal fun computeNetworkTransportMask(caps: NetworkCapabilities?): Int {
+    if (caps == null) return 0
+    return computeTransportMaskFromFlags(
+        hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+        hasCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+        hasVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        hasEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+    )
+}
+
+internal fun computeTransportMaskFromFlags(
+    hasWifi: Boolean,
+    hasCellular: Boolean,
+    hasVpn: Boolean,
+    hasEthernet: Boolean,
+): Int {
+    var mask = 0
+    if (hasWifi) mask = mask or 1
+    if (hasCellular) mask = mask or 2
+    if (hasVpn) mask = mask or 4
+    if (hasEthernet) mask = mask or 8
+    return mask
+}

@@ -22,7 +22,7 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
             is PocketIntent.Send -> return vm.submitThemeMessage(intent.text, intent.mode, intent.operationId)
             is PocketIntent.UpdateDraft -> vm.updateActiveDraft(intent.text)
             PocketIntent.ClearSteerConflict -> vm.clearSteerConflict()
-            PocketIntent.RefreshSession -> vm.state.value.activeSession?.id?.let { vm.fetchSessionMapAndLatest(it) }
+            PocketIntent.RefreshSession -> vm.state.value.activeSession?.id?.let { vm.refreshSessionSendState(it) }
             is PocketIntent.CancelQueuedOp -> vm.cancelQueuedOperation(intent.id)
             is PocketIntent.PromoteQueuedOp -> vm.promoteQueuedOperation(intent.item)
             is PocketIntent.CancelQueuedOnly -> vm.cancelQueuedOnly(intent.item)

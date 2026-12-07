@@ -68,6 +68,23 @@ class HomeHeaderAndAttachmentPreviewTest {
             HomeHeaderMetrics.formatTinyStatus(WorkbenchModels.FixtureScenario.entries.first { it != live }, offline = false, rttMs = 0L)
         )
         assertTrue(samples.all { it.length <= 5 })
+
+        PocketHttp.lastRttMs = -1L
+        PocketHttp.lastNetworkRttMs = -1L
+        PocketHttp.recordObservedRtt("/api/health", 48L, false)
+        assertEquals(48L, PocketHttp.effectiveNetworkRttMs())
+        // A slow 4.7s directory scan must NOT overwrite network link RTT with 4700ms
+        PocketHttp.recordObservedRtt("/api/agents/sessions?limit=30", 4_700L, false)
+        assertEquals(48L, PocketHttp.effectiveNetworkRttMs())
+        // A transient >=1500ms wake/switch spike on health/304 MUST clear on the next fast healthy 200 OK
+        PocketHttp.recordObservedRtt("/api/health", 2_150L, false)
+        assertEquals(2_150L, PocketHttp.effectiveNetworkRttMs())
+        PocketHttp.recordObservedRtt("/api/agents/sessions?limit=30", 360L, false)
+        assertEquals(360L, PocketHttp.effectiveNetworkRttMs())
+        // Tailscale CGNAT and *.ts.net endpoints are distinguished from Home LAN
+        assertEquals("tailscale", PocketHttp.displayRouteKind(PocketHttp.Endpoint("http://100.101.20.5:8899", "lan"), null))
+        assertEquals("tailscale", PocketHttp.displayRouteKind(PocketHttp.Endpoint("https://pc.tail1234.ts.net", "lan"), null))
+        assertEquals("lan", PocketHttp.displayRouteKind(PocketHttp.Endpoint("http://192.168.1.10:8899", "lan"), null))
     }
 
     @Test

@@ -374,21 +374,18 @@ internal class SessionMessageSubmission(
                 return@launch
             }
 
-            try {
-                val encoded = URLEncoder.encode(sid, "UTF-8")
-                val body = JSONObject().put("text", text).put("operationId", opId).put("clientOpId", opId)
-                body.put("mode", mode)
-                if (mode == "steer" && controls.expectedTurnId.isNotEmpty()) {
-                    body.put("expectedTurnId", controls.expectedTurnId)
-                }
-                if (attIds.length() > 0) body.put("attachments", attIds)
-                val res = PocketHttp.request(appContext, store, "POST", "/api/agents/sessions/$encoded/messages", body)
+            fun applyGatewayReceiptResponse(res: JSONObject) {
                 val opObj = res.optJSONObject("operation") ?: res
-                val realId = firstNonBlankField(opObj, "messageId", res, "messageId").ifBlank { "local-$opId" }
+                val effectiveOpId = firstNonBlankField(opObj, "operationId", res, "operationId").ifBlank { opId }
+                if (effectiveOpId != opId) {
+                    optimistic.put("operationId", effectiveOpId)
+                    runCatching { store.upsertOperation(opId, sid, "completed", optimistic) }
+                }
+                val realId = firstNonBlankField(opObj, "messageId", res, "messageId").ifBlank { "local-$effectiveOpId" }
                 val rState = firstNonBlankField(opObj, "receiptState", opObj, "state", res, "receiptState", res, "state")
                     .ifBlank { if (res.optBoolean("queued", true)) "queued" else "accepted" }
                 val serverRef = firstNonBlankField(opObj, "reference", res, "reference")
-                val displayRef = WorkbenchModels.formatDisplayRef(serverRef, opId)
+                val displayRef = WorkbenchModels.formatDisplayRef(serverRef, effectiveOpId)
                 val waitReason = firstNonBlankField(opObj, "waitReason", res, "waitReason")
                 val waitingAhead = firstNonBlankField(opObj, "waitingAhead", res, "waitingAhead")
                 val reasonCode = firstNonBlankField(opObj, "reasonCode", res, "reasonCode")
@@ -407,7 +404,10 @@ internal class SessionMessageSubmission(
                     waitReason = waitReason,
                     reasonCode = reasonCode
                 )
-                val movedToTray = history.reconcileSendResponse(opId, sid, realId, rState, serverRef, optimistic, chatStatusAtSend)
+                val movedToTray = history.reconcileSendResponse(effectiveOpId, sid, realId, rState, serverRef, optimistic, chatStatusAtSend)
+                if (effectiveOpId != opId) {
+                    history.removeLocalOptimisticOperation(opId, sid)
+                }
                 drafts.settleDraft(sid, opId, rState)
                 if (rState == "rejected") drafts.restoreSubmittedAttachments(sid, optimistic)
                 val nextStatusExtra = when {
@@ -424,7 +424,56 @@ internal class SessionMessageSubmission(
                         mapData = if (isActive) history.buildMapData(sid) else it.mapData
                     )
                 }
+            }
+
+            fun settleNotForwardedSubmission(toastText: String?) {
+                optimistic.put("status", "rejected")
+                optimistic.put("receiptState", "rejected")
+                runCatching { store.upsertOperation(opId, sid, "rejected", optimistic) }
+                val removed = history.removeLocalOptimisticOperation(opId, sid)
+                if (removed) history.persistActiveMessagesCache(sid)
+                drafts.settleDraft(sid, opId, "rejected")
+                drafts.restoreSubmittedAttachments(sid, optimistic)
+                state.update {
+                    val nextSending = it.sendingOperations - sid
+                    if (it.activeSession?.id != sid) {
+                        it.copy(sendingOperations = nextSending)
+                    } else {
+                        it.copy(
+                            sendingOperations = nextSending,
+                            mapData = history.buildMapData(sid)
+                        )
+                    }
+                }
+                if (toastText != null) showToast(toastText)
+            }
+
+            try {
+                val encoded = URLEncoder.encode(sid, "UTF-8")
+                val body = JSONObject().put("text", text).put("operationId", opId).put("clientOpId", opId)
+                body.put("mode", mode)
+                if (mode == "steer" && controls.expectedTurnId.isNotEmpty()) {
+                    body.put("expectedTurnId", controls.expectedTurnId)
+                }
+                if (attIds.length() > 0) body.put("attachments", attIds)
+                val res = PocketHttp.request(appContext, store, "POST", "/api/agents/sessions/$encoded/messages", body)
+                applyGatewayReceiptResponse(res)
             } catch (ae: PocketHttp.ApiError) {
+                val attachedReceipt = ae.detail.optJSONObject("operationReceipt")
+                val attachedParsed = attachedReceipt?.let {
+                    SessionSendController.parseOperationReceipt(it, fallbackState = "uncertain")
+                }
+                if (attachedReceipt != null && attachedParsed != null &&
+                    (attachedParsed.sessionId.isBlank() || attachedParsed.sessionId == sid) &&
+                    attachedParsed.state in setOf("queued", "accepted", "applied", "completed", "rejected", "cancelled")
+                ) {
+                    applyGatewayReceiptResponse(attachedReceipt)
+                    return@launch
+                }
+                if (PocketHttp.wasNotForwarded(ae)) {
+                    settleNotForwardedSubmission("发送未发出（$shortRef），草稿已保留")
+                    return@launch
+                }
                 val isTurnConflict = isTurnConflictError(mode, ae)
                 val isStartUnconfirmed = isUncertainSubmissionError(ae)
                 val terminal = PocketHttp.wasDefinitelyRejected(ae)
@@ -448,19 +497,24 @@ internal class SessionMessageSubmission(
                     } else {
                         it.copy(
                             sendingOperations = nextSending,
-                            steerConflict = if (isTurnConflict) "目标轮次已变化（409），已保留草稿，请刷新后再选择即时（插队）或等待。" else it.steerConflict,
+                            steerConflict = if (isTurnConflict) "目标轮次已变化，草稿已保留。请确认发送方式后再发。" else it.steerConflict,
                             mapData = history.buildMapData(sid)
                         )
                     }
                 }
+                if (isTurnConflict) history.refreshSessionSendState(sid)
                 val toastMessage = when {
-                    isTurnConflict -> "轮次已变化（$shortRef），已保留草稿，请刷新状态"
+                    isTurnConflict -> "轮次已变化（$shortRef），草稿已保留"
                     isStartUnconfirmed -> null
                     st == "rejected" -> "已拒绝（$shortRef）：${ae.message}"
                     else -> "网络波动（$shortRef），已标为「结果待核对」"
                 }
                 if (toastMessage != null) showToast(toastMessage)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (PocketHttp.wasNotForwarded(error)) {
+                    settleNotForwardedSubmission("发送未发出（$shortRef），草稿已保留")
+                    return@launch
+                }
                 optimistic.put("status", "uncertain")
                 optimistic.put("receiptState", "uncertain")
                 runCatching { store.upsertOperation(opId, sid, "uncertain", optimistic) }

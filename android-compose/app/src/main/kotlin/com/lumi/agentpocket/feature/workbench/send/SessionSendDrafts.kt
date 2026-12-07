@@ -273,9 +273,14 @@ internal class SessionSendDrafts(
         }
         writeDraftToStore(loadDraft(sid))
         if (pending != null) restoreSubmittedAttachments(sid, pending)
-        history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
-            if (message.optString("id").startsWith("local-") || message.optString("id").startsWith("pending-")) {
-                message.put("receiptState", "uncertain").put("status", "uncertain")
+        val removedLocal = history.removeLocalOptimisticOperation(operationId, sid)
+        if (removedLocal) {
+            history.persistActiveMessagesCache(sid)
+        } else {
+            history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
+                if (message.optString("id").startsWith("local-") || message.optString("id").startsWith("pending-")) {
+                    message.put("receiptState", "uncertain").put("status", "uncertain")
+                }
             }
         }
         state.update {

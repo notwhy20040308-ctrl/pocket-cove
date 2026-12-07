@@ -104,6 +104,18 @@ internal class SessionHistoryController(
         history.writeActiveMessagesSnapshot(snapshot)
     }
 
+    @Synchronized
+    fun removeLocalOptimisticOperation(operationId: String, sid: String): Boolean {
+        if (operationId.isBlank() || state.value.activeSession?.id != sid) return false
+        val before = history.activeMessages.size
+        history.activeMessages.removeAll { m ->
+            val mid = m.optString("id", "")
+            m.optString("operationId") == operationId &&
+                (mid.startsWith("local-") || mid.startsWith("pending-"))
+        }
+        return history.activeMessages.size != before
+    }
+
     fun openChat(session: PocketModels.SessionItem) {
         val curState = state.value
         val prevSid = curState.activeSession?.id
@@ -436,6 +448,10 @@ internal class SessionHistoryController(
             if (!ready && sameChat()) showToast("暂时找不到这条消息")
             onLoaded(ready)
         }
+    }
+
+    fun refreshSessionSendState(sid: String) {
+        history.rereadSessionCapabilities(sid, directory.currentConnectionGeneration(), history.chatGeneration.get())
     }
 
     fun fetchSessionMapAndLatest(sid: String) {
@@ -972,9 +988,16 @@ internal class SessionHistoryController(
                     onHttpStatusReset(200, newLatestId, "")
                 }
 
+                override fun onActivity(elapsedRealtimeMs: Long, channel: String) {
+                    if (!isStreamCurrent() || accountGeneration != directory.accountConnectionGeneration) return
+                    directory.recordChatStreamActivity(sid, expectedConnGen, elapsedRealtimeMs)
+                    maybeRecoverOnline()
+                }
+
                 override fun onStatus(statusText: String) {
                     if (!isStreamCurrent() || accountGeneration != directory.accountConnectionGeneration) return
                     val isConnected = statusText == SSE_CONNECTED_STATUS
+                    val noticeKind = classifyStreamStatusNotice(statusText)
                     val displayStatus = if (isConnected) {
                         appContext.localizedString(R.string.chat_stream_connected)
                     } else if (statusText == SSE_RECONNECTING_STATUS) {
@@ -982,7 +1005,6 @@ internal class SessionHistoryController(
                     } else {
                         statusText
                     }
-                    val noticeKind = if (isConnected) StreamCursorNoticeKind.NONE else StreamCursorNoticeKind.RECONNECTING
                     state.update {
                         if (!isStreamCurrent()) return@update it
                         it.copy(
@@ -1069,8 +1091,27 @@ internal class SessionHistoryController(
         internal fun hasLoadedAnchor(messages: List<JSONObject>, messageId: String): Boolean =
             messageId.isNotBlank() && messages.any { it.optString("id") == messageId }
 
+        internal fun shouldShowReconnectingBeforeResumeProbe(
+            isOfflineOrStale: Boolean,
+            hasStreamNotice: Boolean,
+        ): Boolean = isOfflineOrStale || hasStreamNotice
+
+        internal fun classifyStreamStatusNotice(statusText: String): StreamCursorNoticeKind {
+            val trimmed = statusText.trim()
+            if (trimmed.isEmpty() || trimmed == SSE_CONNECTED_STATUS) {
+                return StreamCursorNoticeKind.NONE
+            }
+            if (trimmed == SSE_RECONNECTING_STATUS ||
+                trimmed.contains("重连") ||
+                trimmed.contains("reconnect", ignoreCase = true)
+            ) {
+                return StreamCursorNoticeKind.RECONNECTING
+            }
+            return StreamCursorNoticeKind.NONE
+        }
+
         internal const val SSE_CONNECTED_STATUS = "已实时连接"
-        internal const val SSE_RECONNECTING_STATUS = "连接中断，正在重连…"
+        internal const val SSE_RECONNECTING_STATUS = "实时更新重连中…"
         internal const val RUN_PROGRESS_CACHE_MAX_ENTRIES = 24
         internal const val RUN_PROGRESS_CACHE_MAX_AGE_MS = 30L * 60L * 1000L
 

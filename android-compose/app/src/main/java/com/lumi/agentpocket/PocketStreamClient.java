@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * event-source reporting, and HTTP 410 / cursorExpired recovery.
  */
 public final class PocketStreamClient {
+    public static final int READ_TIMEOUT_MS = 26_000;
     public static final AtomicInteger sseReconnects = new AtomicInteger(0);
 
     public interface SseListener {
@@ -32,6 +33,7 @@ public final class PocketStreamClient {
         void onError(String message);
 
         default void onGatewayObserved(String gatewayId, PocketHttp.Endpoint endpoint) {}
+        default void onActivity(long elapsedRealtimeMs, String channel) {}
 
         /**
          * Called whenever an SSE stream establishes an HTTP 200 connection.
@@ -75,6 +77,7 @@ public final class PocketStreamClient {
         private BufferedReader activeReader;
         private Thread activeThread;
         private volatile boolean closed;
+        private volatile long lastActivityElapsedMs;
 
         public StreamHandle() {
             this(new AtomicBoolean(false));
@@ -90,6 +93,16 @@ public final class PocketStreamClient {
 
         public boolean isClosed() {
             return closed || stopFlag.get();
+        }
+
+        public void markActivity(long elapsedRealtimeMs) {
+            lastActivityElapsedMs = elapsedRealtimeMs;
+        }
+
+        public long lastActivityAgeMs(long nowElapsedRealtimeMs) {
+            long last = lastActivityElapsedMs;
+            if (last <= 0L) return Long.MAX_VALUE;
+            return Math.max(0L, nowElapsedRealtimeMs - last);
         }
 
         void bindThread(Thread thread) {
@@ -369,6 +382,15 @@ public final class PocketStreamClient {
                 java.util.Objects.requireNonNull(endpoint));
     }
 
+    private static String routeKey(PocketHttp.Endpoint endpoint) {
+        return endpoint.channel + "|" + endpoint.baseUrl;
+    }
+
+    private static JSONObject tryParseFrame(String body) {
+        try { return new JSONObject(body); }
+        catch (org.json.JSONException invalidFrame) { return null; }
+    }
+
     private static void stream(Context context, PocketStore store, String encodedSessionId, String initialEventId,
                                java.util.List<String> repairFromTokens, StreamHandle handle, SseListener listener,
                                PocketHttp.Endpoint pendingEndpoint) {
@@ -379,9 +401,9 @@ public final class PocketStreamClient {
         java.util.List<String> activeRepairTokens = repairFromTokens == null
                 ? java.util.Collections.emptyList()
                 : new ArrayList<>(repairFromTokens);
-        int backoffMs = 1200;
+        StreamRouteRecovery recovery = new StreamRouteRecovery();
+        String routeError = "";
         boolean connectedOnce = false;
-        java.util.Set<String> attempted = new java.util.HashSet<>();
         try {
             while (!activeHandle.isClosed()) {
                 java.util.List<PocketHttp.Endpoint> routes = pendingEndpoint == null ? PocketHttp.candidateEndpoints(store)
@@ -390,21 +412,27 @@ public final class PocketStreamClient {
                     listener.onError("尚未配置服务地址");
                     return;
                 }
-                PocketHttp.Endpoint ep = routes.stream().filter(e -> !attempted.contains(e.channel + e.baseUrl)).findFirst().orElse(null);
+                PocketHttp.Endpoint ep = routes.stream().filter(e -> recovery.eligible(routeKey(e))).findFirst().orElse(null);
                 if (ep == null) {
-                    attempted.clear();
-                    ep = routes.get(0);
+                    recovery.nextRound();
+                    ep = routes.stream().filter(e -> !recovery.rejected(routeKey(e))).findFirst().orElse(null);
+                    if (ep == null) {
+                        listener.onError(routeError);
+                        return;
+                    }
                 }
+                String route = routeKey(ep);
                 HttpURLConnection conn = null;
                 BufferedReader reader = null;
                 long started = android.os.SystemClock.elapsedRealtime();
                 int httpStatus = 0;
-                boolean establishedInThisAttempt = false;
+                boolean sustained = false;
+                long firstActivityMs = -1;
                 try {
                     String releaseChannel = store.get("release_channel", "stable");
                     String path = pendingEndpoint == null ? buildStreamPath(encodedSessionId, lastEventId, activeRepairTokens, releaseChannel)
                             : "/api/pending-interactions/stream";
-                    conn = PocketHttp.open(context, store, ep, path, "GET", 6000, 45000);
+                    conn = PocketHttp.open(context, store, ep, path, "GET", PocketHttp.connectTimeoutFor(ep), READ_TIMEOUT_MS);
                     activeHandle.attachConnection(conn);
                     if (activeHandle.isClosed()) {
                         break;
@@ -420,8 +448,10 @@ public final class PocketStreamClient {
                     String headerGatewayId = PocketHttp.cleanGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id"));
                     String gatewayId = headerGatewayId;
                     if (code == 200 || code == 410) {
-                        store.put("last_good_base", ep.baseUrl);
-                        store.put("last_good_channel", ep.channel);
+                        if (code == 410) {
+                            store.put("last_good_base", ep.baseUrl);
+                            store.put("last_good_channel", ep.channel);
+                        }
                         if (gatewayId.isEmpty()) gatewayId = PocketHttp.knownGatewayId(store, ep);
                         else PocketHttp.rememberGatewayId(store, ep, gatewayId);
                         listener.onGatewayObserved(gatewayId, ep);
@@ -433,7 +463,7 @@ public final class PocketStreamClient {
                         String resetLatestId = errBody != null ? errBody.optString("latestEventId", "").trim() : "";
                         String bodySource = errBody != null ? errBody.optString("eventSourceId", "").trim() : "";
                         String resolvedSource = !bodySource.isEmpty() ? bodySource : eventSourceId;
-                        attempted.clear();
+                        recovery.nextRound();
                         lastEventId = resetLatestId;
                         boolean handled = listener.onHttpStatusReset(410, resetLatestId, resolvedSource);
                         if (handled || activeHandle.isClosed()) {
@@ -442,23 +472,17 @@ public final class PocketStreamClient {
                         continue;
                     }
                     if (code != 200) {
+                        if (code == 401 || code == 403 || code == 404) {
+                            routeError = "流连接被拒绝 (HTTP " + code + ")";
+                            if (pendingEndpoint != null) {
+                                listener.onError(routeError);
+                                return;
+                            }
+                            recovery.reject(route);
+                            continue;
+                        }
                         throw new IOException("流连接状态 " + code);
                     }
-                    boolean isReconnect = connectedOnce;
-                    if (isReconnect) sseReconnects.incrementAndGet();
-                    PocketDiagnostics.record(context, "sse", "stream", ep.channel, isReconnect ? "resume" : "connected",
-                            android.os.SystemClock.elapsedRealtime() - started, code, "");
-                    connectedOnce = true;
-                    establishedInThisAttempt = true;
-                    // Keep attempted empty while healthy so a transient drop retries this working route first
-                    // instead of skipping LAN and stalling on unreachable fallback routes.
-                    attempted.clear();
-                    backoffMs = 1200;
-                    listener.onConnected(isReconnect, eventSourceId, ep.channel);
-                    if (activeHandle.isClosed()) {
-                        break;
-                    }
-                    listener.onStatus("已实时连接");
                     reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
                     activeHandle.attachReader(reader);
                     String line;
@@ -466,12 +490,33 @@ public final class PocketStreamClient {
                     String evId = "";
                     StringBuilder dataBuf = new StringBuilder();
                     while (!activeHandle.isClosed() && (line = reader.readLine()) != null) {
+                        JSONObject payload = line.isEmpty() && dataBuf.length() > 0 ? tryParseFrame(dataBuf.toString()) : null;
+                        if (line.isEmpty() && dataBuf.length() > 0 && payload == null && pendingEndpoint != null) {
+                            throw new IOException("Invalid event stream frame");
+                        }
+                        if (payload != null || line.startsWith(":")) {
+                            long now = android.os.SystemClock.elapsedRealtime();
+                            activeHandle.markActivity(now);
+                            if (firstActivityMs < 0) {
+                                firstActivityMs = now;
+                                store.put("last_good_base", ep.baseUrl);
+                                store.put("last_good_channel", ep.channel);
+                                if (connectedOnce) sseReconnects.incrementAndGet();
+                                PocketDiagnostics.record(context, "sse", "stream", ep.channel, connectedOnce ? "resume" : "connected",
+                                        now - started, code, "");
+                                listener.onConnected(connectedOnce, eventSourceId, ep.channel);
+                                if (activeHandle.isClosed()) break;
+                                connectedOnce = true;
+                                listener.onStatus("已实时连接");
+                            } else if (now - firstActivityMs >= 15_000L) {
+                                sustained = true;
+                            }
+                            listener.onActivity(now, ep.channel);
+                        }
                         if (line.isEmpty()) {
-                            if (dataBuf.length() > 0) {
-                                String raw = dataBuf.toString();
+                            if (payload != null) {
                                 if (!evId.isEmpty()) lastEventId = evId;
                                 try {
-                                    JSONObject payload = new JSONObject(raw);
                                     if (headerGatewayId.isEmpty() && "status".equals(evType)) {
                                         String statusId = PocketHttp.responseGatewayId(null, payload);
                                         if (!statusId.isEmpty() && !statusId.equals(gatewayId)) {
@@ -522,9 +567,15 @@ public final class PocketStreamClient {
                     if (!activeHandle.isClosed()) {
                         PocketDiagnostics.record(context, "sse", "stream", ep.channel, "failure",
                                 android.os.SystemClock.elapsedRealtime() - started, httpStatus, PocketHttp.diagnosticFailure(e));
-                        if (!establishedInThisAttempt) {
-                            attempted.add(ep.channel + ep.baseUrl);
-                            listener.onStatus("连接中断，正在重连…");
+                        if (e instanceof java.net.ProtocolException || (e instanceof PocketHttp.ApiError &&
+                                java.util.Arrays.asList(400, 401, 403, 404).contains(((PocketHttp.ApiError) e).status))) {
+                            if (pendingEndpoint != null) {
+                                listener.onError(e.getMessage());
+                                return;
+                            }
+                            routeError = e.getMessage();
+                            recovery.reject(route);
+                            continue;
                         }
                     }
                 } finally {
@@ -539,20 +590,17 @@ public final class PocketStreamClient {
                 }
                 // A global feed must re-verify its scoped snapshot before changing routes.
                 if (activeHandle.isClosed() || pendingEndpoint != null) break;
-                // If an established stream just dropped (gateway reload or Wi-Fi DTIM blip),
-                // retry the same healthy route immediately after 350ms without flashing a false disconnect banner.
-                int sleepMs = establishedInThisAttempt ? 350 : backoffMs;
+                int sleepMs = recovery.retryDelay(route, sustained);
+                if (!recovery.eligible(route)) listener.onStatus("实时更新重连中…");
                 try {
                     Thread.sleep(sleepMs);
                 } catch (InterruptedException ie) {
                     break;
                 }
-                if (!establishedInThisAttempt) {
-                    backoffMs = Math.min(backoffMs * 2, 6000);
-                }
             }
         } finally {
             activeHandle.clearThread(currentThread);
+            activeHandle.close();
         }
     }
 }
