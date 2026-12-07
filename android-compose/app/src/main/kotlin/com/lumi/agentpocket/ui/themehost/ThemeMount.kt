@@ -50,6 +50,7 @@ internal fun ThemeMount(
     val latestUiSurfaceProvider = rememberUpdatedState(LocalUiSurfaceProvider.current)
     val latestUiSkinTokens = rememberUpdatedState(LocalUiSkinTokens.current)
     val latestUiWidgetSlots = rememberUpdatedState(LocalUiWidgetSlots.current)
+    val latestUiConfig = rememberUpdatedState(LocalUiConfig.current)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -72,6 +73,7 @@ internal fun ThemeMount(
                             LocalUiSurfaceProvider provides latestUiSurfaceProvider.value,
                             LocalUiSkinTokens provides latestUiSkinTokens.value,
                             LocalUiWidgetSlots provides latestUiWidgetSlots.value,
+                            LocalUiConfig provides latestUiConfig.value,
                         ) {
                             latestContent.value()
                         }

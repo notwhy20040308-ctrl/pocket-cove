@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -222,14 +223,9 @@ internal const val CONTEXT_WARN_THRESHOLD_PCT = 80.0
 internal const val CONTEXT_DANGER_THRESHOLD_PCT = 90.0
 
 /**
- * Semantic color budget tier for the chat top bar context usage indicator (ISS-239 / P-2Q9):
- * - [NEUTRAL]: `< 80%` — neutral secondary ink, zero colored ring/border, zero colored fill.
- * - [STALE_TEXT]: expired telemetry — text-only hint (`旧 xx%`), zero colored fill.
- * - [WARN_TEXT]: `80%..90%` — warning text/ring only, zero elevated pill fill.
- * - [DANGER_ELEVATED]: `>= 90%` — danger text/ring + restrained elevated tinted fill/border.
- *
- * Unrelated session alerts (e.g. cache drop / reroute / past abort) are surfaced via their own
- * indicator dot and never dye the context occupancy ring/percentage yellow when occupancy is < 80%.
+ * Semantic color budget tier for the chat top bar context usage indicator (v3.1 Phase 2a):
+ * Under default [UiVisualPolicy.contextNeutralOnly] = true, context occupancy is strictly
+ * informational neutral monochrome ink with zero amber/red tint and zero elevated alarm capsule.
  */
 internal enum class ContextBudgetTier {
     NEUTRAL,
@@ -249,8 +245,10 @@ internal fun resolveContextBudgetTier(
     pct: Double?,
     stale: Boolean,
     @Suppress("UNUSED_PARAMETER") hasAnyAlert: Boolean = false,
+    visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
 ): ContextBudgetTier = when {
     stale -> ContextBudgetTier.STALE_TEXT
+    visualPolicy.contextNeutralOnly -> ContextBudgetTier.NEUTRAL
     pct != null && pct >= CONTEXT_DANGER_THRESHOLD_PCT -> ContextBudgetTier.DANGER_ELEVATED
     pct != null && pct >= CONTEXT_WARN_THRESHOLD_PCT -> ContextBudgetTier.WARN_TEXT
     else -> ContextBudgetTier.NEUTRAL
@@ -261,15 +259,14 @@ internal fun resolveContextBudgetSpec(
     stale: Boolean,
     hasAnyAlert: Boolean = false,
     tokens: PocketSkinTokens,
+    visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
 ): ContextBudgetSpec {
-    val tier = resolveContextBudgetTier(pct = pct, stale = stale, hasAnyAlert = hasAnyAlert)
+    val tier = resolveContextBudgetTier(pct = pct, stale = stale, hasAnyAlert = hasAnyAlert, visualPolicy = visualPolicy)
     val neutralInk = if (tokens.floatingChrome) {
         tokens.inkPrimary.copy(alpha = 0.84f)
     } else {
         tokens.inkSecondary
     }
-    val warnInk = tokens.warn
-    val dangerInk = tokens.danger
     return when (tier) {
         ContextBudgetTier.NEUTRAL,
         ContextBudgetTier.STALE_TEXT -> ContextBudgetSpec(
@@ -281,14 +278,14 @@ internal fun resolveContextBudgetSpec(
         ContextBudgetTier.WARN_TEXT -> ContextBudgetSpec(
             tier = tier,
             elevatedFill = false,
-            textColor = warnInk,
-            ringColor = warnInk,
+            textColor = tokens.warn,
+            ringColor = tokens.warn,
         )
         ContextBudgetTier.DANGER_ELEVATED -> ContextBudgetSpec(
             tier = tier,
             elevatedFill = true,
-            textColor = dangerInk,
-            ringColor = dangerInk,
+            textColor = tokens.danger,
+            ringColor = tokens.danger,
         )
     }
 }
@@ -300,11 +297,13 @@ internal fun resolveContextBudgetSpec(
     night: Boolean,
     palette: String,
     paper: Boolean,
+    visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
 ): ContextBudgetSpec = resolveContextBudgetSpec(
     pct = pct,
     stale = stale,
     hasAnyAlert = hasAnyAlert,
     tokens = resolveTopBarCompatSkinTokens(useEditorialSkin = paper, night = night, palette = palette),
+    visualPolicy = visualPolicy,
 )
 
 /**

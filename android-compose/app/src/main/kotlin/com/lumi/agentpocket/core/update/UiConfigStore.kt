@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import android.content.Context
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -122,6 +123,23 @@ data class UiThemeFileRef(
 }
 
 /**
+ * Per-skin day/night color overrides parsed from `layout.skinTokenOverrides.<skinId>.<day|night>`
+ * (v3.1 B0). Real skin IDs: `"liquid_glass"`, `"paper_journal"`, `"brushed_metal"`.
+ */
+data class UiSkinTokenColorOverrides(
+    val inkPrimary: Long? = null,
+    val inkSecondary: Long? = null,
+    val accent: Long? = null,
+    val cardBg: Long? = null,
+    val insetBg: Long? = null,
+    val divider: Long? = null,
+) {
+    val isEmpty: Boolean
+        get() = inkPrimary == null && inkSecondary == null && accent == null &&
+            cardBg == null && insetBg == null && divider == null
+}
+
+/**
  * Hot-reloadable signed UI configuration pushed from the gateway (`GET /api/app/ui-config`,
  * embedded in `GET /api/app/updates/current`, and live-broadcast over SSE `event: uiConfig`).
  *
@@ -150,6 +168,9 @@ data class UiRemoteConfig(
     // Signed content-addressed theme file pointer (ISS-175 / P-151)
     val themeFile: UiThemeFileRef? = null,
     val hasInvalidThemeFile: Boolean = false,
+    // Hot-reloadable visual policy & per-skin token overrides (v3.1 B0, stored inside `layout` so canonical SHA covers them)
+    val visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
+    val skinTokenOverrides: Map<String, UiSkinTokenColorOverrides> = emptyMap(),
     // Copy / terminology overrides
     val sendModeQueue: String = "等待",
     val sendModeSteer: String = "即时",
@@ -212,6 +233,9 @@ data class UiRemoteConfig(
     fun glassQuotaLongColor(night: Boolean, fallback: Color): Color =
         (if (night) quotaGlass7dNight else quotaGlass7dDay)?.let(::Color) ?: fallback
 
+    fun skinColorOverrides(skinId: String, night: Boolean): UiSkinTokenColorOverrides? =
+        skinTokenOverrides["${skinId.trim().lowercase(Locale.ROOT)}:${if (night) "night" else "day"}"]
+
     companion object {
         const val BUILTIN_UI_VERSION = "builtin"
     }
@@ -244,7 +268,9 @@ sealed class UiConfigVerificationResult {
 
 object UiConfigStore {
     const val SUPPORTED_LAYOUT_SCHEMA: Int = 1
-    val HOST_CAPABILITIES: Set<String> = setOf("home_layout_v1", "ui_release_v1", "project_ideas_edge_v1", "theme_file_v1")
+    val SUPPORTED_OVERRIDE_SKIN_IDS: Set<String> = setOf("liquid_glass", "paper_journal", "brushed_metal")
+    val LEGACY_HOST_CAPABILITIES: Set<String> = setOf("home_layout_v1", "ui_release_v1", "project_ideas_edge_v1", "theme_file_v1")
+    val HOST_CAPABILITIES: Set<String> = LEGACY_HOST_CAPABILITIES + setOf(UiVisualPolicy.CAPABILITY_ID, "skin_brushed_metal")
     val REGISTERED_HOME_COMPONENTS: Set<String> = HomeLayoutSection.entries.map { it.wireId }.toSet() + ChatEdgeSlots.COMPONENT.lowercase(Locale.ROOT)
 
     private val b64 = Regex("[a-zA-Z0-9_-]+")
@@ -629,6 +655,8 @@ object UiConfigStore {
         val themeFileParse = UiThemeFileRef.parseField(layoutObj)
         val parsedThemeFile = (themeFileParse as? UiThemeFileRef.ParseResult.Valid)?.ref
         val hasInvalidThemeFile = themeFileParse is UiThemeFileRef.ParseResult.Invalid
+        val parsedVisualPolicy = parseVisualPolicy(layoutObj?.optJSONObject("visualPolicy"))
+        val parsedSkinTokenOverrides = parseSkinTokenOverrides(layoutObj?.optJSONObject("skinTokenOverrides"))
 
         val parsed = UiRemoteConfig(
             revision = rev,
@@ -647,6 +675,8 @@ object UiConfigStore {
             edgeSlots = ChatEdgeSlots.decode(layoutObj, registeredComponents),
             themeFile = parsedThemeFile,
             hasInvalidThemeFile = hasInvalidThemeFile,
+            visualPolicy = parsedVisualPolicy,
+            skinTokenOverrides = parsedSkinTokenOverrides,
             sendModeQueue = str("sendModeQueue", defaults.sendModeQueue),
             sendModeSteer = str("sendModeSteer", defaults.sendModeSteer),
             queueHint = str("queueHint", defaults.queueHint),
@@ -697,6 +727,51 @@ object UiConfigStore {
             rawEnvelopeJson = envelope.toString(),
             channel = cfgChannel
         )
+    }
+
+    private fun parseVisualPolicy(raw: JSONObject?): UiVisualPolicy {
+        if (raw == null) return UiVisualPolicy.DEFAULT
+        val defaults = UiVisualPolicy.DEFAULT
+        val suppressedRaw = readStringSet(raw.optJSONArray("suppressedAlertCodes"))
+        val suppressed = if (raw.has("suppressedAlertCodes") && !raw.isNull("suppressedAlertCodes")) {
+            suppressedRaw.map { it.lowercase(Locale.ROOT) }.toSet()
+        } else {
+            defaults.suppressedAlertCodes
+        }
+        val maxAccents = if (raw.has("maxAccentRolesPerSheet") && !raw.isNull("maxAccentRolesPerSheet")) {
+            raw.optInt("maxAccentRolesPerSheet", defaults.maxAccentRolesPerSheet).coerceIn(0, 2)
+        } else {
+            defaults.maxAccentRolesPerSheet
+        }
+        return UiVisualPolicy(
+            contextNeutralOnly = raw.optBoolean("contextNeutralOnly", defaults.contextNeutralOnly),
+            monochromeTelemetryMetrics = raw.optBoolean("monochromeTelemetryMetrics", defaults.monochromeTelemetryMetrics),
+            suppressedAlertCodes = suppressed,
+            maxAccentRolesPerSheet = maxAccents,
+        )
+    }
+
+    private fun parseSkinTokenOverrides(raw: JSONObject?): Map<String, UiSkinTokenColorOverrides> {
+        if (raw == null) return emptyMap()
+        val out = LinkedHashMap<String, UiSkinTokenColorOverrides>()
+        for (skinId in SUPPORTED_OVERRIDE_SKIN_IDS) {
+            val skinObj = raw.optJSONObject(skinId) ?: continue
+            for (mode in listOf("day", "night")) {
+                val modeObj = skinObj.optJSONObject(mode) ?: continue
+                val parsed = UiSkinTokenColorOverrides(
+                    inkPrimary = parseHexColorOrNull(modeObj.opt("inkPrimary") as? String),
+                    inkSecondary = parseHexColorOrNull(modeObj.opt("inkSecondary") as? String),
+                    accent = parseHexColorOrNull(modeObj.opt("accent") as? String),
+                    cardBg = parseHexColorOrNull(modeObj.opt("cardBg") as? String),
+                    insetBg = parseHexColorOrNull(modeObj.opt("insetBg") as? String),
+                    divider = parseHexColorOrNull(modeObj.opt("divider") as? String),
+                )
+                if (!parsed.isEmpty) {
+                    out["$skinId:$mode"] = parsed
+                }
+            }
+        }
+        return out
     }
 
     private fun readStringList(array: JSONArray?): List<String>? {

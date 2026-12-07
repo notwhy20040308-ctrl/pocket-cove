@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiColorBudgetPolicy
+import com.lumi.agentpocket.ui.contract.tokens.UiStatusTone
 
 /**
  * Pure, skin-agnostic UI components compiled strictly against `:core:ui-contract`.
@@ -126,6 +128,52 @@ public fun PocketToggleControlRow(
                 uncheckedThumbColor = tokens.colors.inkSecondary,
                 uncheckedTrackColor = tokens.colors.insetBg,
             ),
+        )
+    }
+}
+
+/**
+ * Semantic status chip bound strictly to [UiStatusTone] (v3.1 B0).
+ * Informational labels (live sync, permissions, cache hit, metadata) use [UiStatusTone.NEUTRAL];
+ * active tab/selection uses [UiStatusTone.SELECTED_ACCENT]; actionable failures use [UiStatusTone.ACTIONABLE_ERROR].
+ */
+@Composable
+public fun PocketStatusChip(
+    label: String,
+    tone: UiStatusTone,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val selected = tone == UiStatusTone.SELECTED_ACCENT
+    val ink = UiColorBudgetPolicy.resolveStatusInk(tone, tokens)
+    val chipTint = when (tone) {
+        UiStatusTone.NEUTRAL -> tokens.colors.inkSecondary
+        UiStatusTone.SELECTED_ACCENT -> tokens.colors.accent
+        UiStatusTone.ACTIONABLE_ERROR -> tokens.colors.danger
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 30.dp)
+            .clip(tokens.shapes.chip)
+            .let { mod ->
+                with(provider) {
+                    mod.chipSurface(tokens = tokens, tint = chipTint, selected = selected)
+                }
+            }
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontFamily = tokens.typography.metaFont,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

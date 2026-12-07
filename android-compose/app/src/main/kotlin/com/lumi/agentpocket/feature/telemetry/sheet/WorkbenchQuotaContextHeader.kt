@@ -192,7 +192,8 @@ internal fun WorkbenchQuotaEnvironmentStrip(
         else -> null
     }
 
-    val visibleAlerts = remember(alerts) { filterHeaderBannerAlerts(alerts) }
+    val visualPolicy = LocalUiConfig.current.visualPolicy
+    val visibleAlerts = remember(alerts, visualPolicy) { filterHeaderBannerAlerts(alerts, visualPolicy) }
 
     if (nonPermEnvChips.isEmpty() && permissionChipLabel == null && visibleAlerts.isEmpty() && reroutedBadgeText.isEmpty()) {
         return
@@ -275,8 +276,8 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .clip(pillShape)
-                        .background(accent.copy(alpha = if (night) 0.18f else 0.10f))
-                        .border(0.85.dp, accent.copy(alpha = if (night) 0.44f else 0.32f), pillShape)
+                        .background(theme.insetBg)
+                        .border(0.75.dp, hubContainerBorderColor(night, theme), pillShape)
                         .semantics { contentDescription = permDesc }
                         .clickable(role = Role.Button) {
                             if (isAntigravity) onOpenAntigravityPermissions()
@@ -288,8 +289,8 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                         text = permissionChipLabel,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent,
+                        fontWeight = FontWeight.Medium,
+                        color = theme.inkMain,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -297,8 +298,8 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                         text = "›",
                         fontSize = 12.sp,
                         lineHeight = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accent.copy(alpha = 0.85f),
+                        fontWeight = FontWeight.SemiBold,
+                        color = inkSub,
                         maxLines = 1,
                         softWrap = false
                     )

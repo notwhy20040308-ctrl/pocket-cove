@@ -69,22 +69,22 @@ internal fun resolveTelemetryTokenColors(
         night -> accent.copy(alpha = 0.28f)
         else -> accent.copy(alpha = 0.22f)
     }
-    val cachedDot = tokens.live
-    val uncachedDot = tokens.warn
-    val outputDot = if (!floating) Color(0xFF6E5A9E) else Color(0xFF9B6EF3)
+    val cachedDot = inkMain.copy(alpha = if (night) 0.72f else 0.68f)
+    val uncachedDot = inkSub.copy(alpha = if (night) 0.56f else 0.50f)
+    val outputDot = inkSub.copy(alpha = if (night) 0.34f else 0.30f)
     return TelemetryTokenColors(
         cachedDot = cachedDot,
-        cachedInk = telemetryMetricInk(cachedDot, secondarySurface, inkMain),
+        cachedInk = inkMain,
         uncachedDot = uncachedDot,
-        uncachedInk = telemetryMetricInk(uncachedDot, secondarySurface, inkMain),
-        totalInputDot = accent,
+        uncachedInk = inkMain,
+        totalInputDot = inkMain,
         totalInputInk = inkMain,
         outputDot = outputDot,
         outputInk = inkMain,
         secondaryBg = secondaryBg,
         secondaryBorder = border,
-        primaryBg = primaryBg,
-        primaryBorder = primaryBorder,
+        primaryBg = secondaryBg,
+        primaryBorder = border,
         labelInk = inkSub,
         subInk = inkSub.copy(alpha = if (!floating) 0.92f else 0.88f)
     )
@@ -452,21 +452,16 @@ internal fun SessionTelemetryTokenUsageCard(
                     }
                     if (primaryCachePct != null) {
                         Spacer(Modifier.width(8.dp))
-                        val cTier = SessionTelemetryModels.classifyCacheTier(primaryCachePct)
-                        val cCol = telemetryMetricInk(
-                            tierColor(cTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger),
-                            theme.cardBg.copy(alpha = 1f),
-                            inkMain
-                        )
                         Surface(
                             shape = pillShape,
-                            color = cCol.copy(alpha = if (night) 0.20f else 0.13f)
+                            color = theme.insetBg,
+                            modifier = Modifier.border(0.7.dp, hubContainerBorderColor(night, theme), pillShape)
                         ) {
                             Text(
                                 text = stringResource(R.string.telemetry_tok_hit_pill, String.format(Locale.US, "%.1f%%", primaryCachePct)),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = cCol,
+                                fontWeight = FontWeight.SemiBold,
+                                color = inkMain,
                                 style = TabularNumStyle,
                                 maxLines = 1,
                                 softWrap = false,

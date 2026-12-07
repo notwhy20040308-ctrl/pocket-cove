@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiColorBudgetPolicy
+import com.lumi.agentpocket.ui.contract.tokens.UiMetricTone
 
 /**
  * Skin-agnostic section header with [title], optional [subtitle], and [trailing] action slot.
@@ -79,9 +81,75 @@ public fun PocketSectionHeader(
 }
 
 /**
- * Skin-driven KPI / metric tile backed by [LocalUiSurfaceProvider.cardSurface] and
- * [LocalUiSkinTokens.typography] (`titleFont` + `metaFont`).
+ * Semantic KPI / metric tile backed by [LocalUiSurfaceProvider.cardSurface] and
+ * [UiColorBudgetPolicy] (v3.1 B0). Metric values bind strictly to semantic [UiMetricTone]
+ * roles instead of arbitrary tints so telemetry and recap sheets stay calm monochrome ink.
  */
+@Composable
+public fun PocketMetricTile(
+    label: String,
+    value: String,
+    tone: UiMetricTone,
+    delta: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val valueColor = UiColorBudgetPolicy.resolveMetricColor(tone, tokens)
+    val tileMod = with(provider) {
+        modifier
+            .cardSurface(
+                tokens = tokens,
+                elevated = false,
+                accentEdge = null,
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    }
+
+    Column(
+        modifier = tileMod,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontFamily = tokens.typography.metaFont,
+            fontWeight = FontWeight.Medium,
+            color = tokens.colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            fontSize = 20.sp,
+            fontFamily = tokens.typography.titleFont,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!delta.isNullOrBlank()) {
+            Text(
+                text = delta,
+                fontSize = 11.sp,
+                fontFamily = tokens.typography.metaFont,
+                fontWeight = FontWeight.Medium,
+                color = tokens.colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Legacy arbitrary-accent metric tile kept only while Phase 2 migrates callers to [UiMetricTone].
+ */
+@Deprecated(
+    message = "Use semantic PocketMetricTile(label, value, tone = UiMetricTone.NEUTRAL_PRIMARY) instead of arbitrary accent color.",
+)
 @Composable
 public fun PocketMetricTile(
     label: String,

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.data.PocketNeutralProgressBar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -43,6 +44,7 @@ internal fun SessionTelemetryKpiCard(
     night: Boolean,
     palette: String
 ) {
+    val visualPolicy = LocalUiConfig.current.visualPolicy
     val theme = rememberAdaptiveSheetTokens(night, palette)
     val inkMain = theme.inkMain
     val inkSub = theme.inkSub
@@ -74,10 +76,14 @@ internal fun SessionTelemetryKpiCard(
         // ── Card 1: 上下文窗口占用与本轮构成 ──────────────────────────────────────────
         val occ = activeCtx.occupancyPercent()
         if (occ != null) {
-            val occCol = when {
-                occ >= CONTEXT_DANGER_THRESHOLD_PCT -> theme.danger
-                occ >= CONTEXT_WARN_THRESHOLD_PCT -> theme.warn
-                else -> accent
+            val occCol = if (visualPolicy.contextNeutralOnly) {
+                inkMain
+            } else {
+                when {
+                    occ >= CONTEXT_DANGER_THRESHOLD_PCT -> theme.danger
+                    occ >= CONTEXT_WARN_THRESHOLD_PCT -> theme.warn
+                    else -> accent
+                }
             }
             val occNum = activeCtx.occupiedTokens ?: activeCtx.inputTokens
             val winNum = activeCtx.contextWindowTokens
@@ -150,39 +156,18 @@ internal fun SessionTelemetryKpiCard(
                         )
                     }
 
-                    // Visual progress bar with optional compaction threshold tick
+                    // Visual progress bar via unified `:core:ui-components` PocketNeutralProgressBar
                     val fillRatio = (occ / 100.0).toFloat().coerceIn(0f, 1f)
                     val compactTick = if (winNum != null && winNum > 0L && activeCtx.compactionLimitTokens != null && activeCtx.compactionLimitTokens < winNum) {
                         (activeCtx.compactionLimitTokens.toFloat() / winNum.toFloat()).coerceIn(0.05f, 0.98f)
                     } else null
-                    val trackCol = inkSub.copy(alpha = 0.15f)
-                    val tickCol = theme.warn.copy(alpha = 0.90f)
                     val ctxProgressCd = stringResource(R.string.telemetry_ctx_progress_cd)
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.5.dp)
-                            .semantics { contentDescription = ctxProgressCd }
-                    ) {
-                        val r = CornerRadius(size.height / 2f, size.height / 2f)
-                        drawRoundRect(color = trackCol, cornerRadius = r)
-                        if (fillRatio > 0f) {
-                            drawRoundRect(
-                                color = occCol,
-                                size = Size((size.width * fillRatio).coerceAtLeast(size.height), size.height),
-                                cornerRadius = r
-                            )
-                        }
-                        if (compactTick != null) {
-                            val x = size.width * compactTick
-                            drawLine(
-                                color = tickCol,
-                                start = Offset(x, 0f),
-                                end = Offset(x, size.height),
-                                strokeWidth = 2.dp.toPx()
-                            )
-                        }
-                    }
+                    PocketNeutralProgressBar(
+                        fraction = fillRatio,
+                        thresholdFraction = compactTick,
+                        height = 8.5.dp,
+                        description = ctxProgressCd,
+                    )
 
                     // Latest-turn breakdown strip in canonical 4-token order
                     val inputLatest = activeCtx.inputTokens
@@ -212,7 +197,7 @@ internal fun SessionTelemetryKpiCard(
                                 Text(
                                     text = stringResource(R.string.telemetry_compaction_threshold, WorkbenchModels.formatTokensCompact(compactLimit)),
                                     fontSize = 10.5.sp,
-                                    color = theme.warn.copy(alpha = 0.88f),
+                                    color = inkSub,
                                     style = TabularNumStyle
                                 )
                             }
@@ -308,7 +293,7 @@ internal fun SessionTelemetryKpiCard(
                                 value = SessionTelemetryModels.formatSpeedTps(mainSpeed),
                                 subtitle = sub,
                                 dotColor = null,
-                                valueColor = telemetryMetricInk(tierColor(sTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger), theme.cardBg.copy(alpha = 1f), inkMain),
+                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(sTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger, monochrome = false), theme.cardBg.copy(alpha = 1f), inkMain),
                                 night = night,
                                 theme = theme,
                                 modifier = Modifier.weight(1f)
@@ -319,7 +304,7 @@ internal fun SessionTelemetryKpiCard(
                                 value = stringResource(R.string.telemetry_perf_chars_per_sec, String.format(Locale.US, "%.0f", activeCtx.charsPerSec)),
                                 subtitle = stringResource(R.string.telemetry_perf_client_measured),
                                 dotColor = null,
-                                valueColor = accent,
+                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else accent,
                                 night = night,
                                 theme = theme,
                                 modifier = Modifier.weight(1f)
@@ -342,7 +327,7 @@ internal fun SessionTelemetryKpiCard(
                                 value = SessionTelemetryModels.formatDurationMs(mainTtft),
                                 subtitle = sub,
                                 dotColor = null,
-                                valueColor = telemetryMetricInk(tierColor(tTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger), theme.cardBg.copy(alpha = 1f), inkMain),
+                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(tTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger, monochrome = false), theme.cardBg.copy(alpha = 1f), inkMain),
                                 night = night,
                                 theme = theme,
                                 modifier = Modifier.weight(1f)
@@ -397,9 +382,9 @@ internal fun SessionTelemetryKpiCard(
                         if (calls != null) {
                             Text(
                                 text = stringResource(R.string.telemetry_calls_total_badge, calls.total),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = inkSub,
                                 style = TabularNumStyle,
                                 maxLines = 1,
                                 softWrap = false
@@ -488,7 +473,7 @@ internal fun SessionTelemetryKpiCard(
                                             Text(
                                                 text = stringResource(R.string.telemetry_rerouted_space, reroutedResp),
                                                 fontSize = 10.5.sp,
-                                                color = theme.warn,
+                                                color = inkSub,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -535,7 +520,7 @@ internal fun SessionTelemetryKpiCard(
 private fun CallBreakdownChip(
     label: String,
     value: String,
-    tint: Color,
+    @Suppress("UNUSED_PARAMETER") tint: Color,
     night: Boolean,
     theme: AdaptiveSheetTokens
 ) {
@@ -549,7 +534,6 @@ private fun CallBreakdownChip(
             .border(0.7.dp, hubContainerBorderColor(night, theme), chipShape)
             .padding(horizontal = 9.5.dp, vertical = 5.dp)
     ) {
-        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(tint))
         Text(text = label, fontSize = 11.sp, color = theme.inkSub, maxLines = 1, softWrap = false)
         Text(
             text = value,

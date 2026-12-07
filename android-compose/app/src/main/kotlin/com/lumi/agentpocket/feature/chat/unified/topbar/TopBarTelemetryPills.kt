@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 
 @Composable
 internal fun TopBarModelSelectorPill(
@@ -211,10 +212,8 @@ internal data class TopBarContextAlertDotSpec(
 )
 
 /**
- * Resolves whether the top-bar context percentage pill (`○ 58%`) shows an alert dot.
- * Only genuinely actionable context occupancy pressure (`>= 80%` warn / `>= 90%` danger, non-stale)
- * lights up the dot so the user can `/compact` or start a new session; unactionable telemetry
- * anomalies (e.g. `cache_drop`, `model_rerouted`) or sub-80% states never show a dot.
+ * Resolves whether the top-bar context percentage pill (`○ 100%`) shows an alert dot (v3.1 Phase 2a).
+ * Under default [UiVisualPolicy.contextNeutralOnly] = true, never displays an amber/red alarm dot.
  */
 internal fun resolveTopBarContextAlertDot(
     ctxHasData: Boolean,
@@ -226,8 +225,9 @@ internal fun resolveTopBarContextAlertDot(
     warnColor: Color,
     dangerColor: Color,
     compactPadIsland: Boolean = false,
+    visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
 ): TopBarContextAlertDotSpec {
-    if (compactPadIsland || !ctxHasData || ctxPct == null) {
+    if (visualPolicy.contextNeutralOnly || compactPadIsland || !ctxHasData || ctxPct == null) {
         return TopBarContextAlertDotSpec(showDot = false, isDanger = false)
     }
     if (ctxPct >= CONTEXT_DANGER_THRESHOLD_PCT && (ctxElevated || ctxColor == dangerColor || hasDangerAlert)) {
@@ -375,6 +375,7 @@ internal fun TopBarContextStatusPill(
                 )
             }
         }
+        val visualPolicy = LocalUiConfig.current.visualPolicy
         val alertDot = resolveTopBarContextAlertDot(
             ctxHasData = ctxHasData,
             ctxPct = ctxPct,
@@ -385,6 +386,7 @@ internal fun TopBarContextStatusPill(
             warnColor = tokens.warn,
             dangerColor = tokens.danger,
             compactPadIsland = compactPadIsland,
+            visualPolicy = visualPolicy,
         )
         if (alertDot.showDot) {
             val alertColor = if (alertDot.isDanger) tokens.danger else tokens.warn

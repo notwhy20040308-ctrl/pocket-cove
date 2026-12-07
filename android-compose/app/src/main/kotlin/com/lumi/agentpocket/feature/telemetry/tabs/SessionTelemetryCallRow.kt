@@ -52,12 +52,12 @@ internal fun CompactExpandableStepRow(
     val durationDisplay = resolveCallRowDurationDisplay(step.durationMs, step.turnDurationMs)
     val cacheTier = SessionTelemetryModels.classifyCacheTier(step.cacheHitPct)
     val isCompaction = step.purpose == "compaction"
-    val indexTint = metricInk(if (isCompaction) theme.warn else accent)
+    val indexTint = inkSub
     val purposeTag = localizedStepPurposeBadgeLabel(step.purpose)
     val statusTag = localizedStepStatusBadgeLabel(step.status)
     val badgeShape = theme.badgeShape
     val detailShape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 12.dp else 6.dp)
-    val expandedTint = if (expanded) accent.copy(alpha = if (night) 0.055f else 0.032f) else Color.Transparent
+    val expandedTint = if (expanded) inkSub.copy(alpha = if (night) 0.08f else 0.045f) else Color.Transparent
 
     Column(
         modifier = Modifier
@@ -98,11 +98,10 @@ internal fun CompactExpandableStepRow(
                     )
                 }
                 localizedSubagentStepBadge(step)?.let { label ->
-                    StepMicroTag(label, metricInk(accent), night, badgeShape)
+                    StepMicroTag(label, inkSub, night, badgeShape)
                 }
                 if (purposeTag.isNotEmpty()) {
-                    val pTint = if (isCompaction) theme.warn else inkSub
-                    StepMicroTag(label = purposeTag, tint = metricInk(pTint), night = night, shape = badgeShape)
+                    StepMicroTag(label = purposeTag, tint = inkSub, night = night, shape = badgeShape)
                 }
                 if (statusTag.isNotEmpty()) {
                     val sTint = when (step.status.lowercase(Locale.ROOT)) {
@@ -330,10 +329,10 @@ internal fun CompactExpandableStepRow(
                     val stepUncached = step.freshInputTokens
                         ?: step.cachedInputTokens?.let { (step.promptTokens - it).coerceAtLeast(0L) }
                     step.cachedInputTokens?.let {
-                        StepDetailDatum(stringResource(R.string.telemetry_tok_cached), WorkbenchModels.formatTokensCompact(it), inkSub, metricInk(theme.live))
+                        StepDetailDatum(stringResource(R.string.telemetry_tok_cached), WorkbenchModels.formatTokensCompact(it), inkSub, inkMain)
                     }
                     stepUncached?.let {
-                        StepDetailDatum(stringResource(R.string.telemetry_tok_uncached), WorkbenchModels.formatTokensCompact(it), inkSub, metricInk(theme.warn))
+                        StepDetailDatum(stringResource(R.string.telemetry_tok_uncached), WorkbenchModels.formatTokensCompact(it), inkSub, inkMain)
                     }
                     StepDetailDatum(stringResource(R.string.telemetry_tok_total_input), WorkbenchModels.formatTokensCompact(step.promptTokens), inkSub, inkMain)
                     StepDetailDatum(stringResource(R.string.telemetry_tok_output), WorkbenchModels.formatTokensCompact(step.outputTokens), inkSub, inkMain)

@@ -46,12 +46,20 @@ internal fun tierColor(
     live: Color = Color(0xFF1E9B72),
     warn: Color = Color(0xFFD9822B),
     danger: Color = Color(0xFFD94A54),
-): Color = when (tier) {
-    SessionTelemetryModels.MetricTier.GOOD -> live
-    SessionTelemetryModels.MetricTier.INFO -> accent
-    SessionTelemetryModels.MetricTier.WARN -> warn
-    SessionTelemetryModels.MetricTier.DANGER -> danger
-    SessionTelemetryModels.MetricTier.MUTED -> inkMain.copy(alpha = 0.88f).takeIf { it != Color.Transparent } ?: inkSub
+    monochrome: Boolean = true,
+): Color = if (monochrome) {
+    when (tier) {
+        SessionTelemetryModels.MetricTier.MUTED -> inkMain.copy(alpha = 0.88f).takeIf { it != Color.Transparent } ?: inkSub
+        else -> inkMain
+    }
+} else {
+    when (tier) {
+        SessionTelemetryModels.MetricTier.GOOD -> live
+        SessionTelemetryModels.MetricTier.INFO -> accent
+        SessionTelemetryModels.MetricTier.WARN -> warn
+        SessionTelemetryModels.MetricTier.DANGER -> danger
+        SessionTelemetryModels.MetricTier.MUTED -> inkMain.copy(alpha = 0.88f).takeIf { it != Color.Transparent } ?: inkSub
+    }
 }
 
 internal fun bucketColor(key: String, accent: Color): Color = when (key) {
@@ -383,11 +391,9 @@ internal fun TelemetryObservationBadge(
     night: Boolean,
     theme: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, LocalThemePalette.current)
 ) {
-    val col = when (status) {
-        WorkbenchModels.ObservationStatus.AVAILABLE -> theme.live
-        WorkbenchModels.ObservationStatus.STALE -> theme.warn
-        WorkbenchModels.ObservationStatus.UNAVAILABLE -> theme.danger
-        WorkbenchModels.ObservationStatus.UNSUPPORTED -> theme.inkSub
+    val textCol = when (status) {
+        WorkbenchModels.ObservationStatus.UNAVAILABLE -> theme.inkMain
+        else -> theme.inkSub
     }
     val label = when (status) {
         WorkbenchModels.ObservationStatus.AVAILABLE -> stringResource(R.string.telemetry_obs_live)
@@ -403,14 +409,15 @@ internal fun TelemetryObservationBadge(
     Box(
         modifier = Modifier
             .clip(badgeShape)
-            .background(col.copy(alpha = if (night) 0.20f else 0.12f))
+            .background(theme.insetBg)
+            .border(0.7.dp, hubContainerBorderColor(night, theme), badgeShape)
             .padding(horizontal = 7.5.dp, vertical = 2.5.dp)
     ) {
         Text(
             text = label,
             fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = col,
+            fontWeight = FontWeight.Medium,
+            color = textCol,
             style = TabularNumStyle,
             maxLines = 1,
             softWrap = false

@@ -70,8 +70,9 @@ internal fun UnifiedTelemetryStrip(
     val ms = state.modelSettings
     val ctx = state.sessionContext
     val telemetry = state.sessionTelemetry
+    val visualPolicy = LocalUiConfig.current.visualPolicy
     val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
-    val alerts = selectFreshestSessionAlerts(telemetry, ctx)
+    val alerts = selectFreshestSessionAlerts(telemetry, ctx, visualPolicy)
     val renderer = remember(session.agent) { PlatformRendererRegistry.resolve(session.agent) }
     val isSecondary = session.isSecondarySession()
     val secondarySessionRunning = isSecondary && isChatSessionRunning(
@@ -158,6 +159,7 @@ internal fun UnifiedTelemetryStrip(
         night = night,
         palette = palette,
         paper = !tokens.floatingChrome,
+        visualPolicy = visualPolicy,
     )
     val ctxColor = ctxBudget.textColor
     val ctxRingColor = ctxBudget.ringColor

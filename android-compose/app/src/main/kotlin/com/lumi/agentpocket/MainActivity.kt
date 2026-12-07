@@ -486,15 +486,21 @@ class MainActivity : ComponentActivity() {
                 rememberUiSurfaceProviderAdapter(surfaceProvider)
             }
             val directPluginUiTokens = if (customUiPlugin != null) {
-                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette) {
-                    uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
+                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256) {
+                    applyHotReloadUiSkinOverrides(
+                        uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette),
+                        chrome.uiConfig,
+                    )
                 }
             } else {
                 null
             }
-            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette) {
+            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256) {
                 directPluginUiTokens?.toPocketSkinTokens()
-                    ?: surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
+                    ?: applyHotReloadPocketSkinOverrides(
+                        surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette),
+                        chrome.uiConfig,
+                    )
             }
             val perfCaptureEnabled by PerformanceDiagnosticsRecorder.captureEnabledFlow.collectAsStateWithLifecycle()
             val frameMonitor = remember(displayPrefs.showFpsOverlay || perfCaptureEnabled) {
@@ -535,6 +541,7 @@ class MainActivity : ComponentActivity() {
             val forceReconnect = remember(vm) { { vm.forceReconnectAndRefresh() } }
             val reconnecting by vm.reconnecting.collectAsState()
             CompositionLocalProvider(
+                LocalUiConfig provides chrome.uiConfig,
                 LocalPerformanceCaptureEnabled provides perfCaptureEnabled,
                 LocalPocketFrameMonitor provides frameMonitor,
                 LocalDecorativeClock provides rememberPocketDecorativeClock(),
@@ -660,10 +667,15 @@ class MainActivity : ComponentActivity() {
                 PocketAntigravityPermissionsHost(
                     chrome.nightMode, chrome.themePalette, skin, appLanguageController, engineeringHubController, fullscreenModeController
                 ) {
-                    AntigravityPermissionsSheet(
-                        night = chrome.nightMode, palette = chrome.themePalette,
-                        onPermissionsUpdated = { handleAntigravityPermissionsUpdated(vm, vm.state.value) },
-                        onToast = vm::showToast, onDismiss = { overlays.showAntigravityPermissionsSheet = false }
+                    RenderPermissionsPanelPlugin(
+                        binding = PermissionsPanelBinding(
+                            night = chrome.nightMode,
+                            palette = chrome.themePalette,
+                            onPermissionsUpdated = { handleAntigravityPermissionsUpdated(vm, vm.state.value) },
+                            onToast = vm::showToast,
+                            onDismiss = { overlays.showAntigravityPermissionsSheet = false },
+                        ),
+                        gatewayId = vm.state.value.connMeta.via,
                     )
                 }
             }

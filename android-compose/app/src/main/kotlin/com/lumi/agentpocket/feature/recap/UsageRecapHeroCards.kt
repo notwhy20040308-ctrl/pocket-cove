@@ -92,13 +92,13 @@ internal fun RecapPeriodControlCard(
                     )
                 }
                 Row(
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
                 ) {
                     Text(
                         text = recap.label.ifBlank { recap.key },
-                        fontSize = 12.5.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.inkMain,
                         style = tnum,
@@ -107,13 +107,22 @@ internal fun RecapPeriodControlCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     val isArchived = recap.status == "archived"
-                    HubStatusBadge(
-                        label = stringResource(if (isArchived) R.string.recap_badge_archived else R.string.recap_badge_live),
-                        color = if (isArchived) theme.live else theme.accent,
-                        accented = true,
-                        theme = theme,
-                        night = night
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(theme.badgeShape)
+                            .background(theme.insetBg)
+                            .border(0.7.dp, hubContainerBorderColor(night, theme), theme.badgeShape)
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            text = stringResource(if (isArchived) R.string.recap_badge_archived else R.string.recap_badge_live),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = theme.inkSub,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 Box(
                     contentAlignment = Alignment.Center,
@@ -197,28 +206,48 @@ internal fun RecapHeroCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = summary.title,
-                    fontSize = 17.5.sp,
+                    fontSize = 17.sp,
                     lineHeight = 22.sp,
                     fontFamily = headingFont,
                     fontWeight = FontWeight.Bold,
                     color = theme.inkMain,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
-                if (summary.badge.isNotBlank()) HubStatusBadge(summary.badge, tint, true, theme, night)
-                Spacer(Modifier.weight(1f))
                 UsageRecapModels.formatDelta(summary.deltaRequestsPct)?.let { delta ->
-                    val up = (summary.deltaRequestsPct ?: 0.0) >= 0.0
-                    val deltaColor = if (up) theme.live else theme.warn
                     val pillShape = theme.badgeShape
-                    Box(Modifier.clip(pillShape).background(deltaColor.copy(alpha = if (night) 0.18f else 0.11f)).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                        Text(delta, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = deltaColor, style = tnum, maxLines = 1, softWrap = false)
+                    Box(
+                        Modifier
+                            .clip(pillShape)
+                            .background(theme.insetBg)
+                            .border(0.7.dp, hubContainerBorderColor(night, theme), pillShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(delta, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = theme.inkMain, style = tnum, maxLines = 1, softWrap = false)
                     }
+                }
+            }
+            if (summary.badge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(theme.badgeShape)
+                        .background(theme.insetBg)
+                        .border(0.7.dp, hubContainerBorderColor(night, theme), theme.badgeShape)
+                        .padding(horizontal = 7.5.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = summary.badge,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = theme.inkSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             if (cleanedOneLiner.isNotBlank()) {
@@ -279,11 +308,26 @@ internal fun RecapTokenBreakdownCard(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(stringResource(R.string.recap_token_composition), fontSize = 13.5.sp, fontFamily = headingFont, fontWeight = FontWeight.Bold, color = theme.inkMain)
-                Text(UsageRecapModels.formatCompact(breakdown.totalTokens), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = tint, style = tnum, maxLines = 1)
+                Text(UsageRecapModels.formatCompact(breakdown.totalTokens), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = theme.inkMain, style = tnum, maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 breakdown.cacheHitRate?.let { hit ->
-                    val badgeColor = if (hit >= 0.65) theme.live else RecapPalette.tokenColor(RecapTokenSegmentKind.CACHED_INPUT, theme.skinTokens)
-                    HubStatusBadge(stringResource(R.string.recap_cache_badge, UsageRecapModels.formatPercent(hit)), badgeColor, true, theme, night)
+                    Box(
+                        modifier = Modifier
+                            .clip(theme.badgeShape)
+                            .background(theme.insetBg)
+                            .border(0.7.dp, hubContainerBorderColor(night, theme), theme.badgeShape)
+                            .padding(horizontal = 7.5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.recap_cache_badge, UsageRecapModels.formatPercent(hit)),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.inkMain,
+                            style = tnum,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
             RecapStackedBar(segments = barSegments, heightDp = 8f)

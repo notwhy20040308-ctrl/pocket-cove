@@ -319,31 +319,34 @@ internal fun PocketAppDialogsHost(
         )
     }
     if (overlays.heatmapSheet.first) {
-        UsageHeatmapSheet(
-            snapshot = state.usageHeatmap,
-            loading = state.usageHeatmapLoading,
-            error = state.usageHeatmapError,
-            recap = state.usageRecap,
-            recapPeriod = state.usageRecapPeriod,
-            recapLoading = state.usageRecapLoading,
-            recapError = state.usageRecapError,
-            recapUnsupported = state.usageRecapUnsupported,
-            initialAgent = overlays.heatmapSheet.second,
-            night = night,
-            palette = palette,
-            onRefresh = { vm.fetchUsageHeatmap(28) },
-            onFetchRecap = { period, key, refresh -> vm.fetchUsageRecap(period, key, refresh) },
-            onOpenSession = { sid ->
-                overlays.heatmapSheet = false to null
-                vm.findSessionItem(sid)?.let { target ->
-                    val reading = if (vm.state.value.activeSession != null) {
-                        continuity.capture()
-                        continuity.reading
-                    } else null
-                    onOpenHeatmapSession(target, reading)
-                } ?: vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_session_not_found))
-            },
-            onDismiss = { overlays.heatmapSheet = false to null }
+        RenderRecapPanelPlugin(
+            binding = RecapPanelBinding(
+                snapshot = state.usageHeatmap,
+                loading = state.usageHeatmapLoading,
+                error = state.usageHeatmapError,
+                recap = state.usageRecap,
+                recapPeriod = state.usageRecapPeriod,
+                recapLoading = state.usageRecapLoading,
+                recapError = state.usageRecapError,
+                recapUnsupported = state.usageRecapUnsupported,
+                initialAgent = overlays.heatmapSheet.second,
+                night = night,
+                palette = palette,
+                onRefresh = { vm.fetchUsageHeatmap(28) },
+                onFetchRecap = { period, key, refresh -> vm.fetchUsageRecap(period, key, refresh) },
+                onOpenSession = { sid ->
+                    overlays.heatmapSheet = false to null
+                    vm.findSessionItem(sid)?.let { target ->
+                        val reading = if (vm.state.value.activeSession != null) {
+                            continuity.capture()
+                            continuity.reading
+                        } else null
+                        onOpenHeatmapSession(target, reading)
+                    } ?: vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_session_not_found))
+                },
+                onDismiss = { overlays.heatmapSheet = false to null },
+            ),
+            gatewayId = state.connMeta.via,
         )
     }
     overlays.handoffError?.let { message ->

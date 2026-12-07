@@ -39,79 +39,35 @@ class ChatColorBudgetTest {
     }
 
     @Test
-    fun contextBudgetThresholdsEnforceNeutralUnder80WarnText80To90DangerElevated90PlusAndStaleTextOnly() {
+    fun contextBudgetStaysStrictlyNeutralUnderDefaultVisualPolicyAndHonorsHotReloadPolicyToggle() {
         assertEquals(80.0, CONTEXT_WARN_THRESHOLD_PCT, 0.0001)
         assertEquals(90.0, CONTEXT_DANGER_THRESHOLD_PCT, 0.0001)
 
-        // Pure tier resolver truth table
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = null, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 68.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 71.0, stale = false, hasAnyAlert = true))
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 79.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 79.9, stale = false, hasAnyAlert = true))
+        // Default visualPolicy (contextNeutralOnly = true): live occupancy is always strictly NEUTRAL; stale stays STALE_TEXT.
+        for (pct in listOf(null, 68.0, 79.0, 80.0, 85.0, 90.0, 92.0, 100.0)) {
+            assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = pct, stale = false, hasAnyAlert = false))
+            assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = pct, stale = false, hasAnyAlert = true))
+            assertEquals(ContextBudgetTier.STALE_TEXT, resolveContextBudgetTier(pct = pct, stale = true, hasAnyAlert = true))
+        }
 
-        assertEquals(ContextBudgetTier.WARN_TEXT, resolveContextBudgetTier(pct = 80.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.WARN_TEXT, resolveContextBudgetTier(pct = 85.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.WARN_TEXT, resolveContextBudgetTier(pct = 89.9, stale = false, hasAnyAlert = false))
-
-        assertEquals(ContextBudgetTier.DANGER_ELEVATED, resolveContextBudgetTier(pct = 90.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.DANGER_ELEVATED, resolveContextBudgetTier(pct = 92.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.DANGER_ELEVATED, resolveContextBudgetTier(pct = 100.0, stale = false, hasAnyAlert = false))
-
-        assertEquals(ContextBudgetTier.STALE_TEXT, resolveContextBudgetTier(pct = 68.0, stale = true, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.STALE_TEXT, resolveContextBudgetTier(pct = 85.0, stale = true, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.STALE_TEXT, resolveContextBudgetTier(pct = 92.0, stale = true, hasAnyAlert = true))
-
-        // Verify both Liquid Glass & Paper Journal across all themes
+        // Verify both Liquid Glass & Paper Journal across all themes under default policy: zero amber/red, zero colored fill.
         for (paper in listOf(false, true)) {
             for ((palette, night) in fourThemes) {
                 val expectedNeutral = if (paper) JournalPaper.inkMuted(night) else DreamColors.chatSecondary(night, palette)
-                val expectedWarn = if (paper) JournalPaper.warn(night) else DreamColors.Warn
-                val expectedDanger = if (paper) JournalPaper.margin(night) else DreamColors.Danger
 
-                // 79%: strictly neutral, zero warn/danger, zero elevated fill or border
-                val under80 = resolveContextBudgetSpec(79.0, stale = false, hasAnyAlert = false, night = night, palette = palette, paper = paper)
-                assertEquals(ContextBudgetTier.NEUTRAL, under80.tier)
-                assertFalse("79% must not elevate pill background (paper=$paper, $palette, night=$night)", under80.elevatedFill)
-                assertEquals(expectedNeutral, under80.textColor)
-                assertEquals(expectedNeutral, under80.ringColor)
-                val under80Surface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, under80.elevatedFill, under80.textColor)
-                assertEquals(Color.Transparent, under80Surface.contextContainerFill)
-                assertEquals(0f, under80Surface.contextBorderWidthDp, 0.001f)
+                for (pct in listOf(50.0, 79.0, 80.0, 85.0, 90.0, 92.0, 100.0)) {
+                    val live = resolveContextBudgetSpec(pct, stale = false, hasAnyAlert = true, night = night, palette = palette, paper = paper)
+                    assertEquals(ContextBudgetTier.NEUTRAL, live.tier)
+                    assertFalse("$pct% must never elevate colored pill fill (paper=$paper, $palette, night=$night)", live.elevatedFill)
+                    assertEquals(expectedNeutral, live.textColor)
+                    assertEquals(expectedNeutral, live.ringColor)
+                    val surface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, live.elevatedFill, live.textColor)
+                    assertEquals(Color.Transparent, surface.contextContainerFill)
+                    assertEquals(0f, surface.contextBorderWidthDp, 0.001f)
 
-                // 80% & 85%: warn text/ring only, strictly NO elevated colored pill background
-                for (pct in listOf(80.0, 85.0)) {
-                    val warn = resolveContextBudgetSpec(pct, stale = false, hasAnyAlert = false, night = night, palette = palette, paper = paper)
-                    assertEquals(ContextBudgetTier.WARN_TEXT, warn.tier)
-                    assertFalse("$pct% must NOT elevate colored pill background (paper=$paper, $palette, night=$night)", warn.elevatedFill)
-                    assertEquals(expectedWarn, warn.textColor)
-                    assertEquals(expectedWarn, warn.ringColor)
-                    val warnSurface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, warn.elevatedFill, warn.textColor)
-                    assertEquals(Color.Transparent, warnSurface.contextContainerFill)
-                    assertEquals(0f, warnSurface.contextBorderWidthDp, 0.001f)
-                }
-
-                // 90% & 92%: danger + elevated tinted pill fill
-                for (pct in listOf(90.0, 92.0)) {
-                    val danger = resolveContextBudgetSpec(pct, stale = false, hasAnyAlert = false, night = night, palette = palette, paper = paper)
-                    assertEquals(ContextBudgetTier.DANGER_ELEVATED, danger.tier)
-                    assertTrue("$pct% must elevate danger pill fill (paper=$paper, $palette, night=$night)", danger.elevatedFill)
-                    assertEquals(expectedDanger, danger.textColor)
-                    assertEquals(expectedDanger, danger.ringColor)
-                    val dangerSurface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, danger.elevatedFill, danger.textColor)
-                    assertTrue("Danger pill fill must be visible", dangerSurface.contextContainerFill.alpha in 0.07f..0.16f)
-                    if (paper) {
-                        assertTrue("Paper danger pill keeps hairline border", dangerSurface.contextBorderWidthDp > 0f)
-                    } else {
-                        assertEquals(0f, dangerSurface.contextBorderWidthDp, 0.001f)
-                    }
-                }
-
-                // STALE: text-only hint, strictly NO elevated fill
-                for (pct in listOf(68.0, 85.0, 92.0)) {
                     val staleSpec = resolveContextBudgetSpec(pct, stale = true, hasAnyAlert = true, night = night, palette = palette, paper = paper)
                     assertEquals(ContextBudgetTier.STALE_TEXT, staleSpec.tier)
-                    assertFalse("STALE ($pct%) must NEVER elevate colored pill fill", staleSpec.elevatedFill)
+                    assertFalse("STALE ($pct%) must never elevate colored pill fill", staleSpec.elevatedFill)
                     assertEquals(expectedNeutral, staleSpec.textColor)
                     val staleSurface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, staleSpec.elevatedFill, staleSpec.textColor)
                     assertEquals(Color.Transparent, staleSurface.contextContainerFill)
@@ -140,8 +96,8 @@ class ChatColorBudgetTest {
                 assertEquals(FontWeight.ExtraBold, subagentText.activeFontWeight)
                 assertEquals(ink.copy(alpha = 1f), subagentText.activeColor)
 
-                // Count colored-fill capsules across all 3 zones of top bar 2nd row
-                for ((pct, expectedMaxFilled) in listOf(68.0 to 0, 85.0 to 0, 92.0 to 1)) {
+                // Count colored-fill capsules across all 3 zones of top bar 2nd row: always 0 under neutral policy
+                for (pct in listOf(68.0, 85.0, 92.0, 100.0)) {
                     val ctxBudget = resolveContextBudgetSpec(pct, stale = false, hasAnyAlert = false, night = night, palette = palette, paper = paper)
                     val stripSurface = resolveChatTopSummaryStripSurfaceSpec(night, palette, paper, ctxBudget.elevatedFill, ctxBudget.textColor)
                     val coloredFillCapsules = listOf(
@@ -151,10 +107,9 @@ class ChatColorBudgetTest {
                     ).count { it.alpha > 0f }
                     assertEquals(
                         "Top bar 2nd row colored-fill capsules at $pct% (paper=$paper, $palette, night=$night)",
-                        expectedMaxFilled,
+                        0,
                         coloredFillCapsules
                     )
-                    assertTrue("At most ONE colored-fill capsule allowed in top bar 2nd row", coloredFillCapsules <= 1)
                 }
             }
         }

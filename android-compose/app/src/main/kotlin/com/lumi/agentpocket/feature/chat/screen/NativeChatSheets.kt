@@ -286,21 +286,24 @@ private fun NativeChatModelSheets(controller: ChatScreenController) {
         )
     }
 
-    // Unified Model, Thinking Effort, Account Quota & Session Context Sheet
+    // Unified Model, Thinking Effort, Account Quota & Session Context Sheet via Feature Panel Plugin
     if (showModelSettingsSheet) {
-        UnifiedModelQuotaContextSheet(
-            state = state,
-            hasModelSettings = controller.snapshot.hasModelSettings,
-            night = night,
-            palette = palette,
-            onFetchModelSettings = inspect::fetchModelSettings,
-            onSaveModelSettings = inspect::saveModelSettings,
-            onRefreshStatus = controller.actions.queue::refreshStatus,
-            onFetchSessionTelemetry = inspect::fetchSessionTelemetry,
-            onLoadMoreTelemetrySteps = inspect::loadMoreTelemetrySteps,
-            onSelectFixtureScenario = inspect::selectFixtureScenario,
-            onToast = controller.actions.shell::toast,
-            onDismiss = { showModelSettingsSheet = false }
+        RenderTelemetryPanelPlugin(
+            binding = TelemetryPanelBinding(
+                state = state,
+                hasModelSettings = controller.snapshot.hasModelSettings,
+                night = night,
+                palette = palette,
+                onFetchModelSettings = inspect::fetchModelSettings,
+                onSaveModelSettings = inspect::saveModelSettings,
+                onRefreshStatus = controller.actions.queue::refreshStatus,
+                onFetchSessionTelemetry = inspect::fetchSessionTelemetry,
+                onLoadMoreTelemetrySteps = inspect::loadMoreTelemetrySteps,
+                onSelectFixtureScenario = inspect::selectFixtureScenario,
+                onToast = controller.actions.shell::toast,
+                onDismiss = { showModelSettingsSheet = false },
+            ),
+            gatewayId = state.connMeta.via,
         )
     }
 }
