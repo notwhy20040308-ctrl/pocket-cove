@@ -49,6 +49,35 @@ test("SSE retains initial running queue support and publishes capability-only ch
   assert.deepEqual(running.map(frame => frame.sendModes.wait.queueBehavior), ["direct_native", "wait_turn_end", "direct_native"]);
 });
 
+test("SSE keeps a waiting new-turn route through a status-less batch and revokes it at a foreground turn", async () => {
+  const response = new SocketResponse(false);
+  const capabilities = ["send", "steer"];
+  const offer = { wireMode: "steer", supported: true, available: true, target: "new_turn" };
+  const batches = [
+    { status: "waiting", idleQueueStart: true, currentTurnId: null },
+    {},
+    { status: "running", currentTurnId: "foreground", idleQueueStart: false },
+    { status: "idle", currentTurnId: null, idleQueueStart: true, immediateIdle: false },
+  ];
+  await stream(null, response, {
+    initialState: "idle", after: "start", writable: true, capabilities, interval: 1,
+    initialSendModes: projectSendModes(true, capabilities, "idle", null, { idleQueueStart: true }),
+    change() {
+      const batch = batches.shift();
+      if (!batch) response.destroy();
+      return { events: [], next: "start", ...batch };
+    },
+  });
+  const frames = response.writes.join("").split("\n\n").filter(frame => frame.startsWith("event: status\n"))
+    .map(frame => JSON.parse(frame.split("\ndata: ")[1]));
+  assert(frames.some(frame => frame.status === "waiting"));
+  for (const frame of frames.filter(frame => frame.status === "waiting")) {
+    assert.deepEqual(frame.sendModes.immediate, offer);
+  }
+  assert.equal(frames.find(frame => frame.status === "running").sendModes.immediate.expectedTurnId, "foreground");
+  assert.deepEqual(frames.at(-1).sendModes.immediate, offer);
+});
+
 test("backpressure deadline drops one stuck client while 16 peers receive updates", {timeout:3000}, async () => {
   const slow = new SocketResponse(true);
   const fast = Array.from({length:16},()=>new SocketResponse(false));

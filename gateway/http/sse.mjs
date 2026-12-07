@@ -1,4 +1,5 @@
 import timers from "node:timers/promises";
+import { queuedStartState } from "../contracts/session-commands.mjs";
 import { projectSendModes } from "../application/send-modes.mjs";
 
 const eventPacket = (type, value, id) =>
@@ -306,7 +307,7 @@ export async function stream(req, res, opts) {
         const steerConfigured = batch.steerConfigured ?? batch.steerSupported ?? initialSendModes?.immediate.supported;
         const steerOwnerOffline = batch.steerOwnerOffline === true;
         const immediateIdle = batch.immediateIdle === true;
-        idleQueueStart = batch.idleQueueStart ?? (nextState === "idle" && idleQueueStart);
+        idleQueueStart = batch.idleQueueStart ?? (nextState === state && queuedStartState(nextState, currentTurnId) && idleQueueStart);
         if (metrics && nextState === "running" && !turn) {
           turn = { started:readStart, chunks:0, chars:0, last:readStart };
         }
@@ -397,7 +398,7 @@ export async function stream(req, res, opts) {
           if (canInterrupt) actions.push("interruptTurn");
           if (canCancel) actions.push("cancelQueued");
           const sendModes = projectSendModes(nextWritable, actions, nextState, currentTurnId, {
-            immediate: steerConfigured, steerOwnerOffline, immediateIdle, idleQueueStart, backgroundActive: extensions?.backgroundActive,
+            immediate: steerConfigured, steerOwnerOffline, immediateIdle, idleQueueStart,
             acceptsRunningQueue: nextRunningQueue,
           });
           buffer += packet("status", { status: nextState, writable: nextWritable, gatewayId: opts.gatewayId, ...(detail ? { detail } : {}), sendModes, extensions, capabilities: actions,

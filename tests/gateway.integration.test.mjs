@@ -2636,8 +2636,14 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
     }
     finished = true;
     const idleFrame = frame => frame.event === "status" && frame.data.status === "idle";
+    const isFinalDraft = frame => frame.event === "message" && frame.data.id === draft.data.id && frame.data.status === "final";
+    let earlyFinal;
     if (delayed || transientFailure) {
-      assert.equal((await readUntil(idleFrame)).data.currentTurnId, null);
+      const idle = await readUntil(frame => {
+        if (transientFailure && isFinalDraft(frame)) earlyFinal = frame;
+        return idleFrame(frame);
+      });
+      assert.equal(idle.data.currentTurnId, null);
       if (reconnect) {
         sse.close();
         sse = await subscribe(f.fetcher, path(session, "stream"), initial.latestEventId);
@@ -2645,9 +2651,9 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
       }
       delayNative.resolve();
     }
-    const final = await readUntil(frame => {
+    const final = earlyFinal ?? await readUntil(frame => {
       if (!delayed && !transientFailure) assert.ok(!idleFrame(frame), "the final text must precede idle");
-      return frame.event === "message" && frame.data.id === draft.data.id && frame.data.status === "final";
+      return isFinalDraft(frame);
     });
     assert.equal(final.data.text, full);
     if (!compactCursor) assert.equal(final.id, undefined);

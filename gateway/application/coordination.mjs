@@ -15,6 +15,7 @@ function deliveryInput(text, items, fallback, images) {
 }
 import { HttpError } from "../shared/common.mjs";
 import { buildProgress, progressPulse, running } from "./run-progress.mjs";
+import { queuedStartState } from "../contracts/session-commands.mjs";
 import { projectSendModes } from "./send-modes.mjs";
 import { workspaceKey } from "../shared/workspace-path.mjs";
 import { matchesSessionFamily, sessionFamily } from "../contracts/session-family.mjs";
@@ -47,14 +48,17 @@ async function idleForQueuedDelivery(platform, id, prepared, facts) {
     if (nativeQueue && !waitForTurn) return false;
     throw error;
   }
-  const busy = session.currentTurnId || ["running", "waiting", "streaming", "in_progress"].includes(session.status);
+  const queueStart = queuedStartState(session.status, session.currentTurnId) &&
+    (session.status === "idle" || session.idleQueueStart === true);
+  const busy = session.currentTurnId || ["running", "streaming", "in_progress"].includes(session.status) ||
+    (session.status === "waiting" && !queueStart);
   if (busy && (waitForTurn || !(prepared?.acceptsRunningQueue ?? await runningQueueSupport(platform, id, session)))) {
     throw new HttpError(409, "WAITING_FOR_ACTIVE_TURN", "已排队，等待当前轮结束");
   }
-  if (waitForTurn && session.status !== "idle") {
+  if (waitForTurn && !queueStart) {
     throw new HttpError(503, "WAITING_FOR_NATIVE_OWNER", "等待原会话确认轮次状态");
   }
-  return session.status === "idle" && !session.currentTurnId;
+  return queueStart;
 }
 
 function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs) {
@@ -413,7 +417,8 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         if (session.currentTurnId || ["running", "streaming", "in_progress"].includes(session.status)) {
           throw new HttpError(409, "TURN_CHANGED", "原会话已开始新一轮，请刷新后选择发送方式");
         }
-        if (session.sendModes.immediate.target !== "new_turn") throw unavailable();
+        const immediate = session.sendModes.immediate;
+        if (!immediate.available || immediate.target !== "new_turn") throw unavailable();
         return raw;
       }
       return {

@@ -1,4 +1,5 @@
 import { questionAnswerLookup } from "./question-answer.mjs";
+import { queuedStartState } from "../../contracts/session-commands.mjs";
 import { assignmentMessage, processMessage, stepCaption, subagentAssignments } from "./subagent-dispatch.mjs";
 import { constants } from "node:fs";
 import { access, readdir, stat } from "node:fs/promises";
@@ -420,7 +421,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         canInterruptTurn: Boolean(!archived && status === "running" && currentTurnId),
       } : {}),
       ...(config.antigravityUsageSnapshot !== null ? { accountRef: "antigravity:local", sessionContext: true } : {}),
-      idleQueueStart: !killed && status === "idle" && !currentTurnId,
+      idleQueueStart: !killed && queuedStartState(status, currentTurnId),
       currentTurnId, lastEventAt: state?.at > row.updatedAt ? state.at : row.updatedAt,
     };
   }
@@ -506,7 +507,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const session = await project(id, row.updatedAt, { ...parsed, status }, row.file);
     return { ...parsed, status, unexportedMessages, session: {
       ...session, extensions: statusExtensions(session, extensions), writable: session.writable && !hidden?.has(row.scope),
-      idleQueueStart: !killed && status === "idle" && !currentTurnId,
+      idleQueueStart: !killed && queuedStartState(status, currentTurnId),
       ...(goal ? { goal } : {}),
       ...(pastGoals?.length ? { pastGoals } : {}),
       ...(extensions?.backgroundActive ? { runHeadline: "后台任务进行中" } : {}),
@@ -669,12 +670,13 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
             probed = await native.probeState(id, { includeTurn: true });
           }
         }
-        const status = state?.status ?? live.status ?? probed?.status;
+        const status = state?.status ?? live.status ?? probed?.status ?? (started ? "running" : undefined);
         const turnId = state && status !== "running" ? null : live.turnId ?? probed?.currentTurnId ?? null;
         const idleConfirmed = live.idleConfirmed || probed?.idleConfirmed === true;
         if (state) recordDirectoryStatus(id, status);
         return { ...result, ...family, status, currentTurnId: turnId, extensions: statusExtensions(family, state?.extensions ?? live.extensions ?? probed?.extensions),
-          acceptsRunningQueue: false, steerSupported: useNative(id), idleQueueStart: (state ? status === "idle" : (idleConfirmed || status === "idle")) && !turnId,
+          acceptsRunningQueue: false, steerSupported: useNative(id),
+          ...(status ? { idleQueueStart: queuedStartState(status, turnId) } : {}),
           immediateIdle: idleConfirmed && !turnId, canInterruptTurn: status === "running" && Boolean(turnId),
           ...(live.terminalTurnId ? { turnEnded: true, terminalTurnId: live.terminalTurnId, terminalMessages: live.terminalMessages } : {}) };
       }
@@ -742,7 +744,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         const status = state?.status ?? (observed && displayedStatus(observed, row.updatedAt));
         recordDirectoryStatus(id, status);
         return { ...result, status, steerSupported: false, extensions: statusExtensions(family),
-          ...(status ? { idleQueueStart: status === "idle" } : {}) };
+          ...(status ? { idleQueueStart: queuedStartState(status) } : {}) };
       }
       const started = result.events.some(event => !event.correction && event.message?.role === "user" && event.message.kind !== "question_answer");
       const live = await native.pollExecution(id, started);
@@ -762,7 +764,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           terminalMessages: live.terminalMessages } : {}),
         steerSupported: true, immediateIdle: idleConfirmed && !turnId,
         canInterruptTurn: Boolean(status === "running" && turnId),
-        ...(status ? { idleQueueStart: status === "idle" && !turnId } : {}) };
+        ...(status ? { idleQueueStart: queuedStartState(status, turnId) } : {}) };
     },
     async progress(id, session) {
       const row = await get(id);

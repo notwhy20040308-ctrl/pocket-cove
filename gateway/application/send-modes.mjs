@@ -1,3 +1,5 @@
+import { queuedStartState } from "../contracts/session-commands.mjs";
+
 export function supportsQueuePromotion({ capabilities, sendModes }) {
   return capabilities.includes("steer") || sendModes.immediate.target === "new_turn";
 }
@@ -9,7 +11,7 @@ export function projectSendModes(writable, capabilities, status, turnId, {
   const wait = capabilities.includes("send");
   const running = ["running", "streaming", "in_progress"].includes(status);
   const ready = writable && immediate && capabilities.includes("steer") && running && typeof turnId === "string" && turnId.length > 0;
-  const idle = status === "idle" && !turnId;
+  const idle = queuedStartState(status, turnId) || (!turnId && status === "error" && immediateIdle);
   const queueStart = writable && wait && idle && idleQueueStart;
   const start = writable && wait && idle && (immediate && immediateIdle || queueStart);
   return {

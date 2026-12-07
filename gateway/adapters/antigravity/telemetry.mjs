@@ -260,6 +260,8 @@ function combine(main, children, complete, hasAgentLinks) {
 
 export function antigravityTelemetry(config, trajectories = antigravityTrajectorySource(config), ownerFor = () => activityOwner(), familiesFor = () => undefined, permissions = undefined, readModelLabels = undefined) {
   const memo = new Map();
+  const pendingNative = new Map();
+  const nativeSnapshots = new Map();
   const readCache = () => trajectories.read(trajectories.telemetryFile, maxCache);
   const readTurnUsage = antigravityTurnUsage(trajectories, ownerFor, (id, entries) => {
     const families = familiesFor();
@@ -288,7 +290,32 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     }
     let native;
     if (!fresh && file?.isFile()) {
-      try { native = readAgySqlite(await trajectories.resolveNative(id), id); }
+      try {
+        const version = JSON.stringify([id, stamp(file), stamp(wal)]);
+        const saved = nativeSnapshots.get(id);
+        if (saved?.version === version) {
+          nativeSnapshots.delete(id);
+          nativeSnapshots.set(id, saved);
+          native = saved.native;
+        } else {
+          let reading = pendingNative.get(version);
+          if (!reading) {
+            reading = Promise.resolve(trajectories.resolveNative(id)).then(path => readAgySqlite(path, id))
+              .then(async snapshot => {
+                if (!snapshot || snapshot.steps.length > 16_384) return snapshot;
+                const [after, afterWal] = await trajectories.nativeStats(id);
+                if (stamp(after) === stamp(file) && stamp(afterWal) === stamp(wal)) {
+                  nativeSnapshots.delete(id);
+                  nativeSnapshots.set(id, { version, native: snapshot });
+                  if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
+                }
+                return snapshot;
+              }).finally(() => pendingNative.delete(version));
+            pendingNative.set(version, reading);
+          }
+          native = await reading;
+        }
+      }
       catch { /* Cached measurements can outlive a busy or replaced WAL. */ }
     }
     const useNative = Boolean(native?.steps.length || native?.compactionCount || (native && includeEmpty && !valid));

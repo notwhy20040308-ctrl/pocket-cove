@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { codexDatabaseSource } from "./database-source.mjs";
 import { codexHistoryBases } from "./history-base.mjs";
 import { mediaRecords } from "../history/media-record.mjs";
-import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
+import { HttpError, clip, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
 import { firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor } from "../history/log-feed.mjs";
 import { cleanTitle } from "../history/session-titles.mjs";
 import { codexActivityDetail, codexActivityDiff } from "../history/activity-detail.mjs";
@@ -472,6 +472,26 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       steerOwnerOffline, immediateIdle, idleQueueStart: status === "idle" && !turn && (managed || bridge.has(id) || await queueReady()),
     };
   }
+  const directoryTails = new Map();
+  async function directoryTail(file, id) {
+    const reader = data.rolloutReader(file);
+    const { stamp, info } = await reader.inspect();
+    const version = stamp + ":" + info.ctimeMs;
+    let tail = directoryTails.get(id);
+    if (tail?.file !== file || tail.version !== version) {
+      const result = logPage(reader, "codex:" + id, codexRecord, null, 4, 128 * 1024)
+        .then(page => ({ status: page.status, preview: clip(page.messages.at(-1)?.text ?? "", 120) }))
+        .catch(error => {
+          if (directoryTails.get(id) === tail) directoryTails.delete(id);
+          throw error;
+        });
+      tail = { file, version, result };
+    }
+    directoryTails.delete(id);
+    directoryTails.set(id, tail);
+    if (directoryTails.size > 512) directoryTails.delete(directoryTails.keys().next().value);
+    return tail.result;
+  }
   const coalesceDiff = createInFlightCoalescer();
   async function readActivity(row, activityId, options) {
     const query = { ...options, threadId: row.id };
@@ -674,9 +694,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
             turn = await sessionTurn(row, file);
             if (turn.status !== "running") return;
           }
-          const result = file ? await logPage(data.rolloutReader(file), "codex:" + row.id, codexRecord, null, 4, 128 * 1024)
-            .catch(() => undefined) : undefined;
-          const preview = families.has(row.id) && result?.messages.at(-1)?.text;
+          const result = file ? await directoryTail(file, row.id).catch(() => undefined) : undefined;
+          const preview = families.has(row.id) && result?.preview;
           return project(row, sessionTitles.get(row.id), file, { writable: result ? undefined : false,
             status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
         }));

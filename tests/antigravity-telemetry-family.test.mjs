@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -102,4 +102,31 @@ test("the compact relay envelope keeps the overview and per-agent totals with a 
   assert.equal(result.agentsTotalCount??result.agents.length,151);
   assert.ok(result.agents.length>100&&Buffer.byteLength(JSON.stringify(result))<24000);
   assert.equal(result.agents[1].outputTokens,800);
+});
+
+test("unrelated usage monitor rewrites do not reread the same native trajectory", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "agy-unchanged-native-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "trajectory.db");
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE trajectory_meta(cascade_id); INSERT INTO trajectory_meta VALUES('root');"
+    + "CREATE TABLE steps(idx,step_type,status,metadata); CREATE TABLE gen_metadata(idx,data)");
+  const add = db.prepare("INSERT INTO steps VALUES(?,?,?,?)");
+  const gen = db.prepare("INSERT INTO gen_metadata VALUES(?,?)");
+  const usage = pack(field(2,8),field(3,19),field(5,200),field(9,2),field(10,17));
+  add.run(1,15,3,pack(field(1,field(1,1800000000)),field(9,usage)));
+  gen.run(1,pack(field(1,field(4,usage)),field(2,1)));
+  db.close();
+  let snapshotVersion = 0, nativeReads = 0;
+  const read = antigravityTelemetry({}, {
+    telemetryFile: "snapshot",
+    read: async () => ({ entries: { root: { steps: [row(1,8,200,19,1000)] } }, info: { mtimeMs: ++snapshotVersion } }),
+    nativeStats: async () => [await stat(path)],
+    resolveNative: () => { nativeReads++; return path; },
+  });
+  for (let i = 0; i < 3; i++) assert.equal((await read("root")).source, "antigravity.sqlite");
+  assert.equal(nativeReads, 1);
+  await utimes(path, 1800001000, 1800001000);
+  assert.equal((await read("root")).source, "antigravity.sqlite");
+  assert.equal(nativeReads, 2);
 });

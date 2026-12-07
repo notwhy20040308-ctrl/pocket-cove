@@ -48,6 +48,38 @@ test("a temporary Codex owner read failure or unknown turn keeps the gateway hea
   assert.deepEqual(delivered, ["after the foreground"]);
 });
 
+test("waiting with a queue start dispatches an immediate new turn once and checks for a competing turn", async (t) => {
+  const store = operations(":memory:", Date.now);
+  t.after(() => store.close());
+  const deliveries = [];
+  let turnId = null, startDuringPreparation = false, idleQueueStart = true;
+  const peer = deliveryFixture(store, {
+    describe: () => ({ agent: "antigravity", id: "antigravity:test", updatedAt: new Date().toISOString(),
+      writable: true, status: "waiting", currentTurnId: turnId, idleQueueStart, steerSupported: true }),
+    validateSend() {
+      if (startDuringPreparation) turnId = "new-foreground";
+    },
+    send(_id, _text, op) {
+      deliveries.push(op);
+      return { applied: true, turnId: "started-by-phone" };
+    },
+  }).peer("antigravity:test");
+  const send = operationId => peer.steer({ operationId, expectedTurnId: null, text: "Start now" });
+  const receipt = await send("waiting-immediate");
+  assert.equal(receipt.receiptState, "applied");
+  assert.equal((await send("waiting-immediate")).reference, receipt.reference);
+  assert.deepEqual(deliveries, ["waiting-immediate"]);
+
+  const queued = await peer.enqueue({ clientOpId: "waiting-queue", text: "Continue now" });
+  assert.equal(queued.receiptState, "applied");
+  idleQueueStart = false;
+  await assert.rejects(send("waiting-unknown"), { code: "STEER_UNAVAILABLE" });
+  idleQueueStart = true;
+  startDuringPreparation = true;
+  await assert.rejects(send("waiting-raced"), { code: "TURN_CHANGED" });
+  assert.deepEqual(deliveries, ["waiting-immediate", "waiting-queue"]);
+});
+
 test("recovery rejects an expired attachment once and wakes its deferred successor", async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let now = 0;

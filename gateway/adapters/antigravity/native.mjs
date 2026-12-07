@@ -484,10 +484,11 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
 
   async function recentState(id, { includeTurn = false, fresh = false } = {}) {
     if (!has(id)) return {};
-    const summary = owner(await summarySnapshot(fresh ? 0 : undefined), id)?.summaries?.[id];
+    const views = await summarySnapshot(fresh ? 0 : undefined);
+    const summary = owner(views, id)?.summaries?.[id];
     const view = observedState(id, summary);
     if (view.status !== "running") return view;
-    const execution = await recentExecution(id, false, fresh);
+    const execution = await recentExecution(id, false, fresh, views);
     if (execution?.backgroundWaiting && execution.stepCount === Number(summary.stepCount)) {
       return { status: "idle", idleConfirmed: true, extensions: execution.extensions, currentTurnId: null };
     }
@@ -689,20 +690,30 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
     });
   }
 
-  async function currentExecution(connection, id, supplied) {
+  async function currentExecution(connection, id, supplied, includeMessages = true, previous) {
     const summaries = supplied ?? await trajectories(connection);
     const summary = summaries && Object.hasOwn(summaries, id) ? summaries[id] : null;
     const observed = observedState(id, summary);
     if (observed.status !== "running") return null;
     const stepCount = Number(summary.stepCount);
-    const { steps, stepOffset } = await executionTail(connection, id, summary, observed.backgroundCandidate ? 16 : 8);
+    const count = observed.backgroundCandidate ? 16 : 8;
+    const hint = previous?.summaryStepCount === stepCount && previous.observedStepCount > stepCount
+      ? previous.observedStepCount : stepCount;
+    let tail = await executionTail(connection, id, { stepCount: hint }, count);
+    if (!tail.steps.length && hint !== stepCount) tail = await executionTail(connection, id, summary, count);
+    const { steps, stepOffset } = tail;
+    const observedStepCount = stepOffset + steps.length;
     const activeTurnId = latestExecution(steps);
     if (!activeTurnId) return null;
-    if (foregroundFinished(steps, activeTurnId, stepOffset + steps.length === stepCount, observed.backgroundCandidate)) {
+    if (foregroundFinished(steps, activeTurnId, observedStepCount === stepCount, observed.backgroundCandidate)) {
       return { activeTurnId: null, backgroundWaiting: true, stepCount, messages: [],
         extensions: { foregroundStatus: "idle", ...(observed.backgroundCandidate ? { backgroundActive: true } : {}) } };
     }
-    return { activeTurnId, messages: plannerMessages({ steps, stepOffset }, activeTurnId) };
+    const messages = includeMessages ? plannerMessages(tail, activeTurnId) : [];
+    return { activeTurnId, summaryStepCount: stepCount, observedStepCount,
+      replySteps: messages.map(message => Number(message.id.slice(3))),
+      // The steps can already be final while an earlier inventory still says the turn is running.
+      messages: observedStepCount === stepCount ? messages : messages.filter(message => message.status !== "final") };
   }
 
   async function activeTurn(id) {
@@ -743,7 +754,7 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
     return null;
   }
 
-  function recentExecution(id, streaming = false, fresh = false) {
+  function recentExecution(id, streaming = false, fresh = false, inventory) {
     if (!has(id)) return null;
     let cached = turnSnapshots.get(id);
     const delay = !streaming ? 800 : cached?.last?.activeTurnId ? 175 : 250;
@@ -753,16 +764,31 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
         terminalMessages: cached?.terminalMessageExpires > Date.now() ? cached.terminalMessages : undefined,
         terminalMessageExpires: cached?.terminalMessageExpires,
         unobserved: cached?.unobserved, ownerPort: cached?.ownerPort, observedAt: cached?.observedAt,
-        value: summarySnapshot(streaming ? delay : undefined).then(async (views) => {
+        // Keep native step reads responsive while discovery uses the shared inventory cadence.
+        value: (inventory ? Promise.resolve(inventory) : summarySnapshot(fresh ? 0 : undefined)).then(async (views) => {
           const view = owner(views, id);
-          const summary = view?.summaries?.[id];
-          const observed = observedState(id, summary);
+          let summary = view?.summaries?.[id];
+          let observed = observedState(id, summary);
           if (turnSnapshots.get(id) !== pending) return null;
           if (!observed.status) {
             const former = views.find(({ connection }) => connection.httpPort === pending.ownerPort);
             return expireObservation(pending, Boolean(former?.summaries && !Object.hasOwn(former.summaries, id)));
           }
-          const execution = observed.status === "running" ? await currentExecution(view.connection, id, view.summaries) : null;
+          let execution;
+          if (observed.status === "running") {
+            try {
+              const previous = pending.ownerPort === view.connection.httpPort ? pending.last : undefined;
+              execution = await currentExecution(view.connection, id, view.summaries, true, previous);
+            } catch (error) {
+              if (!streaming || !pending.last?.activeTurnId || turnSnapshots.get(id) !== pending) throw error;
+              // When the summary predates a slow final write, check the native state before expiring the live turn.
+              const recovered = owner(await summarySnapshot(0), id);
+              if (recovered?.connection.httpPort !== view.connection.httpPort) throw error;
+              summary = recovered.summaries?.[id];
+              observed = observedState(id, summary);
+              if (!observed.idleConfirmed) throw error;
+            }
+          }
           if (turnSnapshots.get(id) !== pending) return null;
           if (observed.idleConfirmed || execution?.backgroundWaiting) {
             const previous = pending.last?.activeTurnId
@@ -784,7 +810,7 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
           }
           if (execution?.activeTurnId) {
             const earlier = pending.last?.activeTurnId === execution.activeTurnId ? pending.last.replySteps ?? [] : [];
-            execution.replySteps = [...new Set([...earlier, ...execution.messages.map(message => Number(message.id.slice(3)))])].slice(-trackedReplyLimit);
+            execution.replySteps = [...new Set([...earlier, ...execution.replySteps])].slice(-trackedReplyLimit);
             const reported = new Set(pending.last?.activeTurnId === execution.activeTurnId ? pending.last.finalReplyIds : []);
             const finalReplies = execution.messages.filter(message => message.status === "final" && !reported.has(message.id));
             rememberReplies(id, finalReplies);
