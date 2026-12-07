@@ -1,3 +1,4 @@
+import { attachmentSummaries } from "../storage/attachments.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMedia } from "../application/rich-media.mjs";
 import { documentPreview } from "../application/document-preview.mjs";
@@ -19,6 +20,11 @@ import { modelSettingsPatch } from "../contracts/model-settings.mjs";
 import { validateSlashInput } from "../application/slash-commands.mjs";
 import { attachmentDownload, matchSessionPath, mediaDownload, releaseChannel, requestLimit } from "../contracts/mobile-routes.mjs";
 
+function withReceiptIdentity(message, history) {
+  const id = message.role === "user" && history.operationIds.get(message.reference);
+  return id && !message.operationId ? { ...message, operationId: id } : message;
+}
+
 export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden }) {
   const media = richMedia({ gatewayId, appKey: config.appKey, rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
@@ -31,15 +37,26 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
   shutdown.addEventListener("abort", media.close, { once: true });
   const documents = documentPreview({ config, coordination, hidden });
   shutdown.addEventListener("abort", documents.close, { once: true });
-  async function pendingSnapshot(key, session) {
+  async function pendingSnapshot(key, session, history = {}) {
     const target = registry.parse(key);
     const adapter = target?.platform.session;
     const nativeInputs = adapter?.queuedInputs && sends.hasReleasedQueue(key) ? await adapter.queuedInputs(target.id) : [];
-    return sends.pendingSnapshot(key, nativeInputs, {
+    const snapshot = sends.pendingSnapshot(key, nativeInputs, {
       writable: !config.holdSessionWrites,
       hasCancelNative: Boolean(adapter?.cancelNativeQueued),
       canSteer: supportsQueuePromotion(session),
+      projectHistory: adapter?.historyDeliveryReferences === true,
+      ...history,
     });
+    snapshot.pendingOperations = snapshot.pendingOperations.map(({ attachmentIds, ...pending }) => {
+      if (!attachmentIds?.length) return pending;
+      try { return { ...pending, attachments: attachmentSummaries(files.resolve(attachmentIds, key)) }; }
+      catch (error) {
+        if (error.status !== 404) throw error;
+        return pending;
+      }
+    });
+    return snapshot;
   }
 
   async function turnTools(key, messageId, runtime) {
@@ -272,6 +289,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         json(res, 200, { ok: true, sessionId: key, messageId, ...await turnTools(key, messageId, runtime) });
         return;
       }
+      const readStartedAt = Date.now();
       const page = await peer.page(url.searchParams.get("before"), number(url.searchParams, "limit", 20, 50), pageOptions);
       const { session, nextBefore, latestEventId } = page;
       const messages = [];
@@ -306,8 +324,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         for (const message of delivered) messages.push(runtime ? message : await media.project(key, session, message, { delivery: true }));
         if (delivered.length) messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       }
-      const pending = !url.searchParams.has("before") ? await pendingSnapshot(key, session) : undefined;
-      json(res, 200, { ok: true, session, messages, nextBefore, latestEventId, progress, ...copies(pending) });
+      const visibleHistory = sends.confirmHistory(key, page.messages);
+      const pending = !url.searchParams.has("before") ? await pendingSnapshot(key, session, { readStartedAt, visibleHistory }) : undefined;
+      json(res, 200, { ok: true, session, messages: messages.map(m => withReceiptIdentity(m, visibleHistory)), nextBefore, latestEventId, progress, ...copies(pending) });
     } else if (req.method === "GET" && action === "messages/search") {
       const q = searchQuery(url.searchParams, { required: true, maxLength: 200 });
       const limit = number(url.searchParams, "limit", 30, 50);
@@ -420,11 +439,13 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           gatewayId,
           signal: lifetime.signal, after: resume, initialState, initialTurnId: snapshot.session.currentTurnId, initialProgress, initialReplies,
           unexportedMessages: snapshot.unexportedMessages, copies,
-          project: runtime ? undefined : async (m, options) => {
+          project: async (m, options) => {
+            const history = sends.confirmHistory(key, [m]);
+            if (runtime) return withReceiptIdentity(m, history);
             const projected = await media.project(key, snapshot.session, m,
               { ...options, workspace: snapshot.mediaWorkspace, signal: lifetime.signal });
             const documentRefs = documents.projectRefs(key, snapshot.session, m, snapshot.mediaWorkspace, options);
-            return documentRefs.length ? { ...projected, documentRefs } : projected;
+            return withReceiptIdentity(documentRefs.length ? { ...projected, documentRefs } : projected, history);
           },
           initialExtensions: snapshot.session.extensions, slashCatalog: snapshot.session.slashCatalog,
           progress: (status, currentTurnId, live, extensions, goal) => readWithin(() => peer.progress({

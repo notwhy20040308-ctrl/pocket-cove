@@ -65,6 +65,9 @@ test("coalesced dispatch keeps every raw input, receipt and native turn across r
   assert.deepEqual(headers.map(h => h[2]), refs);
   for (const [i, h] of headers.entries()) assert.ok(message.slice(h.index + h[0].length + 1).startsWith(raw[i]));
   assert.deepEqual(q.store.pendingSnapshot(session).pendingOperations, []);
+  const pending = () => q.store.pendingSnapshot(session, [], { projectHistory: true }).pendingOperations;
+  assert.deepEqual(pending().map(row => [row.operationId, row.createdAt, row.receiptState, row.text]),
+    ids.map((id, i) => [id, q.store.get(id).createdAt, "applied", raw[i]]));
   for (const id of ids) assert.equal(q.store.get(id).receiptState, "applied");
   await q.reopen();
   const due = q.store.takeDue(4);
@@ -81,6 +84,14 @@ test("coalesced dispatch keeps every raw input, receipt and native turn across r
   }
   assert.equal(q.calls.length, 1);
   assert.deepEqual(q.store.pendingSnapshot(session).pendingOperations, []);
+  assert.deepEqual(pending().map(row => row.operationId), ids);
+  const echo = { role: "user", reference: refs[0] };
+  q.store.confirmHistory("fixture:other", [echo]);
+  assert.deepEqual(pending().map(row => row.operationId), ids);
+  const visibleHistory = q.store.confirmHistory(session, [echo]);
+  assert.deepEqual(q.store.pendingSnapshot(session, [], { projectHistory: true, visibleHistory }).pendingOperations, []);
+  await q.reopen();
+  assert.deepEqual(pending(), []);
 });
 
 test("attachments, slash, model, isolated and UTF-8 size split FIFO runs", async t => {
@@ -132,6 +143,47 @@ test("withdrawal before claim wins independently, dispatch never sends recalled 
   assert.ok(!q.calls[0].text.includes("withdraw"));
   assert.equal(q.store.get("withdraw").reasonCode, "QUEUE_CLEARED");
   assert.equal(q.store.get("c").coalescedBatchId, "a");
+  assert.deepEqual(q.store.pendingSnapshot(session, [], { projectHistory: true }).pendingOperations.map(row => row.operationId),
+    ["a", "c"]);
+});
+
+test("ISS-319 pending history never resurrects failed, interrupted or expired sends", async t => {
+  let now = Date.now();
+  const store = operations(":memory:", () => now);
+  t.after(() => store.close());
+  const submit = id => store.send(session, id, id, async () => {}, async () => ({ applied: true, turnId: "turn-" + id }),
+    { mode: "steer", expectedText: id, canReconcile: true });
+  const pending = options => store.pendingSnapshot(session, [], { projectHistory: true, ...options }).pendingOperations;
+  for (const id of ["failed", "interrupted", "expired", "racing-read"]) await submit(id);
+  store.observe("failed", { sessionId: session, operationId: "failed", state: "completed", turnId: "turn-failed",
+    turnOutcome: "error", reasonCode: "NATIVE_TURN_FAILED" });
+  store.observe("interrupted", { sessionId: session, operationId: "interrupted", state: "completed", turnId: "turn-interrupted",
+    turnOutcome: "interrupted" });
+  assert.deepEqual(pending().map(row => row.operationId), ["expired", "racing-read"]);
+  const readStartedAt = now++;
+  store.confirmHistory(session, [{ role: "user", reference: store.get("racing-read").reference }]);
+  assert.deepEqual(pending({ readStartedAt }).map(row => row.operationId), ["expired", "racing-read"]);
+  assert.deepEqual(pending().map(row => row.operationId), ["expired"]);
+  now += 121_000;
+  assert.deepEqual(pending(), []);
+  assert.equal(store.get("expired").receiptState, "applied");
+});
+
+test("ISS-319 an unexported burst preserves existing queued controls", async t => {
+  const q = queue(t);
+  for (let index = 0; index < 12; index++) {
+    const id = "unexported-" + index;
+    await q.store.send(session, id, id, async () => {}, async () => ({ applied: true, turnId: "turn-" + id }),
+      { mode: "steer", expectedText: id, canReconcile: true });
+  }
+  await q.send("newly-queued");
+  const snapshot = q.store.pendingSnapshot(session, [], { projectHistory: true });
+  assert.equal(snapshot.pendingOperationsTruncated, true);
+  assert.equal(snapshot.pendingOperations.length, 12);
+  assert.equal(snapshot.pendingOperations[0].operationId, "newly-queued");
+  assert(snapshot.pendingOperations[0].canCancel);
+  assert.deepEqual(snapshot.pendingOperations.slice(1).map(row => row.operationId),
+    Array.from({ length: 11 }, (_, index) => "unexported-" + index));
 });
 
 test("a lost native reply settles the whole batch from one later observation without resending", async t => {

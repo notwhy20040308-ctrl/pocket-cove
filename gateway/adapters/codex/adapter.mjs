@@ -285,6 +285,7 @@ function codexRecord(record, offset, decorate, threadId) {
     message: {
       ...message(String(item.id ?? "codex-" + offset), item.role, media?.text ?? text,
         iso(record.timestamp), item.status === "in_progress" ? "streaming" : "final", codexMessageMeta(item)),
+      ...(reference ? { reference } : {}),
       ...(!isUser && ((item.status && !["completed", "final"].includes(item.status)) ||
         (item.phase && item.phase !== "final_answer") || item.content.some(p => p?.type !== "output_text"))
         ? { [incompleteMediaSource]: true } : {}),
@@ -690,6 +691,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (directoryQuery && row.source === "exec" && !directoryQuery.includeExec && session.status !== "running") return;
       return session;
     },
+    historyDeliveryReferences: true,
     messageReferences: codexSessionReferences(get, titles, publicSession),
     async mediaSource(id, messageId, signal) {
       const row = await get(id, true);

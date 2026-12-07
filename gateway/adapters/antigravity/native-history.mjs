@@ -59,12 +59,15 @@ function readMessage(row, id, userBody, subagent) {
   const stamp = child(row.metadata, 1);
   const seconds = stamp && field(stamp, 1), nanos = stamp && field(stamp, 2);
   const createdAt = iso(typeof seconds === "bigint" ? Number(seconds) * 1000 + Number(nanos ?? 0n) / 1e6 : undefined);
-  let text, role, meta;
+  let text, role, meta, reference;
   if (type === 101 && row.idx === 0) return assignmentMessage(subagent?.dispatch, createdAt);
   if (type === input) {
     const content = child(raw, 19);
     const response = string(content, 2) || string(child(content, 3), 1);
-    text = userBody({ content: response }).replace(/^\[来自手机 AgentPocket · P-[0-9A-Z]+\]\n/, "");
+    const body = userBody({ content: response });
+    const marker = /^\[来自手机 AgentPocket · (P-[0-9A-Z]+)\]\r?\n/.exec(body);
+    reference = marker?.[1];
+    text = marker ? body.slice(marker[0].length) : body;
     role = "user";
   } else if (type === planner) {
     const response = child(raw, 20);
@@ -86,7 +89,8 @@ function readMessage(row, id, userBody, subagent) {
     role = "system";
   }
   if (!text.trim()) return;
-  return { ...message("ag-" + row.idx, role, text, createdAt, "final", meta), ...(type === failure ? { kind: "notice" } : {}) };
+  return { ...message("ag-" + row.idx, role, text, createdAt, "final", meta),
+    ...(reference ? { reference } : {}), ...(type === failure ? { kind: "notice" } : {}) };
 }
 
 export function nativeHistory(file, id, { before, after, limit = 50, userBody, child: subagent, includeQuestions = true, validateOnly = false } = {}) {

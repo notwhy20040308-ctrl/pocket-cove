@@ -825,7 +825,7 @@ test("Codex sends accepted progress notices once across separate polls, history 
 });
 
 
-test("Antigravity native planner text streams on one message before the transcript is final", { timeout: 15000 }, async (t) => {
+test("ISS-319 Antigravity keeps an applied send visible while native planner text streams", { timeout: 15000 }, async (t) => {
   const root = await mkdtemp(join(evidenceRoot, "ag-stream-"));
   const connectionFile = join(root, "hub.json");
   let content = "开始读回 ";
@@ -910,6 +910,7 @@ test("Antigravity native planner text streams on one message before the transcri
   const picture = (await pic.json()).attachment;
   const followUp = { operationId: "active-agy-attachment", mode: "steer", expectedTurnId: nativeTurn,
     text: "Follow this checklist", attachments: [attachment.id, picture.id] };
+  let reference;
   for (let retry = 0; retry < 2; retry++) {
     const sent = await f.fetcher(path(session), { method: "POST", body: JSON.stringify(followUp) });
     assert.equal(sent.status, 202);
@@ -917,9 +918,26 @@ test("Antigravity native planner text streams on one message before the transcri
     assert.equal(receipt.operationId, followUp.operationId);
     assert.equal(receipt.receiptState, "applied");
     assert.equal(receipt.turnId, nativeTurn);
+    reference ??= receipt.reference;
+    assert.equal(receipt.reference, reference);
   }
-  const { pendingOperations } = await (await f.fetcher(path(session))).json();
-  assert.ok(!pendingOperations.some(item => item.operationId === followUp.operationId));
+  const afterReceipt = performance.now();
+  const pendingPage = await (await f.fetcher(path(session))).json();
+  const readMs = Math.round(performance.now() - afterReceipt);
+  assert(!pendingPage.messages.some(message => message.text === followUp.text));
+  const pending = pendingPage.pendingOperations.find(item => item.operationId === followUp.operationId);
+  assert(pending, "applied input must survive history reload before native export");
+  assert.deepEqual([pending.receiptState, pending.requestedMode, pending.reference, pending.text, pending.canCancel],
+    ["applied", "steer", reference, followUp.text, false]);
+  assert.deepEqual(pending.attachments.map(item => item.id), followUp.attachments);
+  assert(pending.attachments.every(item => !item.localPath));
+  const reopened = await (await f.fetcher(path(session) + "?limit=1")).json();
+  assert.deepEqual(reopened.pendingOperations.find(item => item.operationId === followUp.operationId), pending);
+  const statusWhilePending = await (await f.fetcher(path(session, "status"))).json();
+  assert.deepEqual(statusWhilePending.pendingOperations.find(item => item.operationId === followUp.operationId), pending);
+  const otherSession = await (await f.fetcher(path("codex:" + id))).json();
+  assert(!otherSession.pendingOperations.some(item => item.operationId === followUp.operationId));
+  t.diagnostic("Applied before transcript: GET " + readMs + " ms, native rows 0, pending rows 1");
   assert.equal(steers.length, 1);
   assert.equal(steers[0].cascadeId, agId);
   assert.equal(steers[0].deliveryStrategy, "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION");
@@ -955,13 +973,26 @@ test("Antigravity native planner text streams on one message before the transcri
   t.diagnostic("Antigravity terminal ms: " + Math.round(terminal.received - endedAt));
   await appendFile(f.agLog, jsonl([{ step_index: 12, type: "USER_INPUT", status: "DONE", source: "USER_EXPLICIT",
     content: steers[0].items[0].text, created_at: at(17) }]));
+  const nativeUser = (await sse.next("message")).data;
+  assert.deepEqual([nativeUser.role, nativeUser.reference, nativeUser.text], ["user", reference, followUp.text]);
   const archive = await (await f.fetcher(path(session))).json();
+  assert(!archive.pendingOperations.some(item => item.operationId === followUp.operationId));
   const saved = archive.messages.find(message => message.text === followUp.text);
+  assert.equal(archive.messages.filter(message => message.reference === reference).length, 1);
+  assert.equal(saved.id, nativeUser.id);
   assert.deepEqual(saved?.attachments.map(item => item.id), [attachment.id, picture.id]);
   assert.equal(archive.session.status, "idle");
   assert.equal(archive.session.currentTurnId, null);
   assert.deepEqual(archive.session.sendModes.immediate, { wireMode: "steer", supported: true, available: true, target: "new_turn" });
   assert.equal(archive.messages.filter((item) => item.id === first.id).length, 1);
+  await appendFile(f.agLog, jsonl([{ step_index: 13, type: "PLANNER_RESPONSE", status: "DONE", source: "MODEL",
+    content: "Later native reply", created_at: at(18) }]));
+  sse.close();
+  await f.close();
+  await f.start({ antigravityAgentApi: { connectionFile, sessions: [agId] } });
+  const narrow = await (await f.fetcher(path(session) + "?limit=1")).json();
+  assert.equal(narrow.messages[0].text, "Later native reply");
+  assert(!narrow.pendingOperations.some(item => item.operationId === followUp.operationId));
 });
 
 test("a waiting dispatch cannot stall same-turn steering, and old applied receipts stop polling", async (t) => {
@@ -1057,6 +1088,8 @@ test("Codex mobile send keeps one dispatch and reflects the original desktop rep
   assert.equal((await receipt()).receiptState,"applied");
   const recent=await (await f.fetcher(path(name)+"?limit=1")).json();
   assert.equal(recent.messages[0].text,text+"\n");
+  assert.equal(recent.messages[0].reference,replies[0].reference);
+  assert(!recent.pendingOperations.some(item => item.operationId === "mobile-op"));
   await appendFile(f.codexLog,jsonl([complete("desktop-mobile","The original desktop reply")]));
   for(let i=0;i<55 && (await receipt()).receiptState!=="completed";i++){
     await new Promise((resolve)=>setTimeout(resolve,80));
@@ -2865,4 +2898,25 @@ test("pre-upgrade explicit interrupt receipts replay across both aliases", async
     body:JSON.stringify({...input, clearQueue:true})});
   assert.equal(conflicting.status,409);
   assert.equal((await conflicting.json()).code,"OP_CONFLICT");
+});
+
+test("history and live native echoes recover the phone operation ID after a lost POST response", { timeout: 12000 }, async t => {
+  const f = await fixture(t);
+  const session = "codex:" + id;
+  const ledger = operations(join(f.root, "gateway", "operations.sqlite"));
+  t.after(() => ledger.close());
+  const opId = "phone-request-unique", text = "same body";
+  const receipt = await ledger.send(session, opId, text, async () => {}, async () => ({ ticket: "native-1" }));
+  const history = async () => (await f.fetcher(path(session))).json();
+  const stream = await subscribe(f.fetcher, path(session, "stream"), (await history()).latestEventId);
+  t.after(stream.close);
+  await appendFile(f.codexLog, jsonl([
+    row("user", "【AgentPocket " + receipt.reference + "】\n" + text, "with-ref", 45),
+    row("user", text, "without-ref", 46),
+  ]));
+  const nativeEcho = (await stream.next("message")).data;
+  assert.equal(nativeEcho.operationId, opId);
+  const page = await history();
+  assert.equal(page.messages.find(m => m.id === "with-ref").operationId, opId);
+  assert.equal(page.messages.find(m => m.id === "without-ref").operationId, undefined);
 });

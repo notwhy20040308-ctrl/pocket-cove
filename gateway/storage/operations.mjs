@@ -6,6 +6,7 @@ import { batchText, queueBatches } from "./queue-batch.mjs";
 const day = 24 * 60 * 60 * 1000;
 const hour = 60 * 60 * 1000;
 const queueConfirmationWindowMs = 180_000;
+const historyProjectionWindowMs = 120_000;
 const lateReceiptIntervalMs = 60_000;
 const preparedWaitReasons = new Set(["PROJECT_STATE_UNAVAILABLE", "WAITING_FOR_ACTIVE_TURN",
   "WAITING_FOR_QUEUE_HEAD", "WAITING_FOR_NATIVE_OWNER"]);
@@ -40,6 +41,7 @@ function open(file, clock) {
       for (const [name, type] of [["operation_id", "TEXT"], ["session_id", "TEXT"], ["updated", "INTEGER"], ["outcome", "TEXT"], ["reference", "TEXT"], ["work", "TEXT"], ["next_check", "INTEGER"], ["checks", "INTEGER"], ["phase", "TEXT"], ["prepared_text", "TEXT"], ["attachment_ids", "TEXT"], ["expected_text_hash", "TEXT"], ["dispatch_mode", "TEXT"], ["model_profile", "TEXT"], ["input_text", "TEXT"], ["wait_reason", "TEXT"], ["waiting_ahead", "TEXT"], ["submitted_at", "INTEGER"], ["observation_offset", "INTEGER"], ["late_check", "INTEGER"], ["admission_id", "TEXT"], ["input_id", "TEXT"], ["turn_id", "TEXT"], ["queue_disposition", "TEXT"], ["next_observation_at", "INTEGER"], ["native_target", "TEXT"], ["coalesced_batch_id", "TEXT"], ["isolated", "INTEGER"]]) {
         if (!columns.has(name)) db.exec("ALTER TABLE operations ADD COLUMN " + name + " " + type);
       }
+      if (!columns.has("history_visible_at")) db.exec("ALTER TABLE operations ADD COLUMN history_visible_at INTEGER");
       db.exec("CREATE TABLE IF NOT EXISTS operation_serial (id INTEGER PRIMARY KEY CHECK (id=1), value INTEGER NOT NULL)");
       db.exec("INSERT OR IGNORE INTO operation_serial VALUES(1,0)");
       db.exec("CREATE UNIQUE INDEX IF NOT EXISTS operations_reference ON operations(reference)");
@@ -129,6 +131,9 @@ export function operations(file, clock = Date.now) {
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
   const read = db.prepare("SELECT * FROM operations WHERE key=?");
   const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
+  const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=?1
+    WHERE session_id=?2 AND history_visible_at IS NULL
+      AND (key=?3 OR coalesced_batch_id=?4)`);
   const nextReference = db.prepare("UPDATE operation_serial SET value=value+1 WHERE id=1 RETURNING value");
   const allocate = () => "P-" + nextReference.get().value.toString(36).toUpperCase();
   const due = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
@@ -218,11 +223,16 @@ export function operations(file, clock = Date.now) {
     AND wait_reason='${lateReceiptReason}' AND queue_disposition='released'`;
   const hasReleasedQueue = db.prepare(`SELECT 1 FROM operations WHERE session_id=? AND ${releasedQueue} LIMIT 1`);
   const pendingRows = db.prepare(`SELECT *, (${cancelableNative}) AS cancelable_native,
+    (?4 IS NOT NULL AND submitted_at IS NOT NULL AND updated>=?4 AND
+      (outcome='applied' OR (outcome='completed' AND coalesce(json_extract(receipt,'$.turnOutcome'),'completed')='completed'))) AS awaiting_history,
     (${releasedQueue} AND reference IN (SELECT value FROM json_each(?1))) AS native_pending
-    FROM operations WHERE session_id=?2 AND (native_pending OR (
+    FROM operations WHERE session_id=?2 AND (history_visible_at IS NULL OR (?5 IS NOT NULL AND history_visible_at>=?5))
+      AND (native_pending OR awaiting_history OR (
       (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NOT '${lateReceiptReason}'))
       AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?3)))
-    ORDER BY (outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
+      AND NOT (coalesce(reference,'') IN (SELECT value FROM json_each(?6)) OR
+        coalesce(coalesced_batch_id,'') IN (SELECT value FROM json_each(?7)))
+    ORDER BY awaiting_history,(outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
   const usingAttachment = db.prepare(`SELECT 1 FROM operations,json_each(operations.attachment_ids)
     WHERE (phase IN ('prepared','dispatching') OR outcome IN ('queued','applied','uncertain')) AND value=? LIMIT 1`);
   const pending = new Map();
@@ -532,7 +542,23 @@ export function operations(file, clock = Date.now) {
         JSON.parse(row?.receipt ?? "{}").lateObservation === true;
     },
     hasReleasedQueue(session) { return Boolean(hasReleasedQueue.get(session)); },
-    pendingSnapshot(session, nativeInputs = [], { writable = true, hasCancelNative = false, canSteer = false } = {}) {
+    confirmHistory(session, messages) {
+      // The persisted native reference retires every member of the same delivered input.
+      const references = [], batches = [];
+      const operationIds = new Map();
+      for (const message of messages) {
+        if (message.role !== "user" || !message.reference) continue;
+        const row = byReference.get(message.reference);
+        if (row?.session_id !== session || row.submitted_at == null) continue;
+        references.push(row.reference);
+        if (row.coalesced_batch_id) batches.push(row.coalesced_batch_id);
+        else if (row.operation_id) operationIds.set(row.reference, row.operation_id);
+        if (row.history_visible_at == null) confirmHistory.run(clock(), session, row.key, row.coalesced_batch_id);
+      }
+      return { references, batches, operationIds };
+    },
+    pendingSnapshot(session, nativeInputs = [], { writable = true, hasCancelNative = false, canSteer = false,
+        projectHistory = false, readStartedAt = null, visibleHistory } = {}) {
       const confirmed = [];
       for (const { reference, text } of nativeInputs) {
         const row = byReference.get(reference);
@@ -542,14 +568,21 @@ export function operations(file, clock = Date.now) {
           else confirmed.push(reference);
         }
       }
-      const rows = pendingRows.all(JSON.stringify(confirmed), session, clock() - day);
+      // A concurrent reader can first observe the echo after this page's native read began.
+      // Keep that operation on this page unless this page contains the echo too.
+      const rows = pendingRows.all(JSON.stringify(confirmed), session, clock() - day,
+        projectHistory ? clock() - historyProjectionWindowMs : null, readStartedAt,
+        JSON.stringify(visibleHistory?.references ?? []), JSON.stringify(visibleHistory?.batches ?? []));
       const pendingOperations = rows.slice(0,12).map(row => {
         const view = receiptView(row, stateOfAttempt(row));
         const original = row.input_text ?? row.prepared_text;
         const text = typeof original === "string" ? original.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") : undefined;
         const canCancel = writable && row.dispatch_mode === "queue" &&
           (row.phase === "prepared" || Boolean(hasCancelNative && row.cancelable_native));
-        return { id: view.operationId, operationId: view.operationId, reference: view.reference, receiptState:row.native_pending ? "queued" : view.receiptState,
+        return { id: view.operationId, operationId: view.operationId, reference: view.reference,
+          receiptState: row.awaiting_history ? "applied" : row.native_pending ? "queued" : view.receiptState,
+          requestedMode: view.requestedMode,
+          ...(row.awaiting_history && row.attachment_ids ? { attachmentIds: JSON.parse(row.attachment_ids) } : {}),
           canCancel, canPromote: canCancel && canSteer && Boolean(recallInput(row)),
           waitReason:row.native_pending ? undefined : view.waitReason, waitingAhead:view.waitingAhead, text, ...(text !== undefined && text.length < original.length ? {textTruncated:true} : {}),
           createdAt:new Date(row.created).toISOString() };

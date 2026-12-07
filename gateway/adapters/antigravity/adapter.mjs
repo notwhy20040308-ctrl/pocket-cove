@@ -106,6 +106,7 @@ function antigravityRecord(record, offset, decorate, child) {
     return {
       message: {
         ...message("ag-" + record.step_index, "user", media?.text ?? pocket.text, iso(record.created_at)),
+        reference: pocket.reference,
         ...(media ? { attachments: media.attachments } : {}),
         ...(nativeImages.length ? { [nativeUserImageSlots]: nativeImages } : {}),
       }, status: "running"
@@ -577,6 +578,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       return [...ids].map(id => "antigravity:" + id);
     },
     list, listSubagents: list, page, describe, directoryMember: describe, acceptsRunningQueue,
+    historyDeliveryReferences: true,
     async mediaSource(id, messageId, signal) {
       const row = await get(id, true);
       const session = { id:row.scope, nativeId:id, agent:"antigravity", workspace:titles.workspace(id), archived:Boolean(hidden?.has(row.scope)) };
