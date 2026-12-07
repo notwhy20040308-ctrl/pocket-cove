@@ -188,6 +188,16 @@ internal fun UnifiedHomeScreen(
         }
     }
 
+    val navigationCoveredState = androidx.compose.runtime.rememberUpdatedState(navigationCovered)
+    val fallbackHomeTopHeightPx = with(density) { headerPadTopDp.roundToPx() }
+    val bottomDockHeightPx = with(density) { (navBottomDp + 64.dp).roundToPx() }
+    val readHomeTopFadeHeightPx: () -> Int = remember(fallbackHomeTopHeightPx) {
+        { headerHeightPx.takeIf { it > 0 } ?: fallbackHomeTopHeightPx }
+    }
+    val readHomeBottomFadeHeightPx: () -> Int = remember(bottomDockHeightPx) {
+        { if (navigationCoveredState.value) 0 else bottomDockHeightPx }
+    }
+
     provider.ViewportBackdropHost(
         tokens = tokens,
         captureContent = true,
@@ -196,9 +206,13 @@ internal fun UnifiedHomeScreen(
             val packSurfaceMod = with(provider) {
                 Modifier
                     .fillMaxSize()
-                    .statusFadeMask(
-                        statusTopDp = statusTopDp,
-                        enabled = applyStatusFadeMask,
+                    .chromeContentFadeMask(
+                        statusTopDp = if (applyStatusFadeMask) statusTopDp else 0.dp,
+                        topEnabled = true,
+                        navBottomDp = navBottomDp,
+                        bottomEnabled = !navigationCovered,
+                        topChromeHeightPx = readHomeTopFadeHeightPx,
+                        bottomChromeHeightPx = readHomeBottomFadeHeightPx,
                     )
             }
             HomeDirectoryPackSurface(

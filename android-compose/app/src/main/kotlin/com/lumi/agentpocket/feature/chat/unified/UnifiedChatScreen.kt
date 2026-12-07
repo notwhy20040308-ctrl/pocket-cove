@@ -403,6 +403,28 @@ internal fun UnifiedChatScreen(
     }
 
     val latestLayerCOverlay = androidx.compose.runtime.rememberUpdatedState(layerCOverlay)
+    val topEdgeCompactState = androidx.compose.runtime.rememberUpdatedState(topEdgeCompact)
+    val bottomEdgeCompactState = androidx.compose.runtime.rememberUpdatedState(bottomEdgeCompact)
+    val fallbackTopChromeHeightPx = with(density) { (effectiveStatusTopDp + 96.dp).roundToPx() }
+    val fallbackBottomChromeHeightPx = with(density) { (navBottomDp + 116.dp).roundToPx() }
+    val readTopChromeFadeHeightPx: () -> Int = remember(fallbackTopChromeHeightPx) {
+        {
+            if (topEdgeCompactState.value) {
+                0
+            } else {
+                maxOf(topBarOuterHeightPx, topBarMeasuredHeightPx).takeIf { it > 0 } ?: fallbackTopChromeHeightPx
+            }
+        }
+    }
+    val readBottomChromeFadeHeightPx: () -> Int = remember(fallbackBottomChromeHeightPx) {
+        {
+            if (bottomEdgeCompactState.value) {
+                0
+            } else {
+                maxOf(composerOuterHeightPx, composerMeasuredHeightPx).takeIf { it > 0 } ?: fallbackBottomChromeHeightPx
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         val viewportLayers: UnifiedStreamLayers = remember(
@@ -412,6 +434,9 @@ internal fun UnifiedChatScreen(
             state.useMapMode,
             applyStatusFadeMask,
             statusTopDp,
+            navBottomDp,
+            readTopChromeFadeHeightPx,
+            readBottomChromeFadeHeightPx,
             continuity,
             reduceMotion,
         ) {
@@ -431,9 +456,13 @@ internal fun UnifiedChatScreen(
                                     .fillMaxSize()
                                     .then(
                                         with(provider) {
-                                            Modifier.statusFadeMask(
-                                                statusTopDp = statusTopDp,
-                                                enabled = !state.useMapMode && applyStatusFadeMask,
+                                            Modifier.chromeContentFadeMask(
+                                                statusTopDp = if (applyStatusFadeMask) statusTopDp else 0.dp,
+                                                topEnabled = !state.useMapMode,
+                                                navBottomDp = navBottomDp,
+                                                bottomEnabled = !state.useMapMode,
+                                                topChromeHeightPx = readTopChromeFadeHeightPx,
+                                                bottomChromeHeightPx = readBottomChromeFadeHeightPx,
                                             )
                                         },
                                     )

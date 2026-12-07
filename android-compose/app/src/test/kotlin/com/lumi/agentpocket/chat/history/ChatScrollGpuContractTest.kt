@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,5 +68,149 @@ class ChatScrollGpuContractTest {
         assertTrue(shouldCaptureJumpPillBackdrop(true, false, true))
         assertTrue(shouldCaptureJumpPillBackdrop(false, false, true))
         assertFalse(shouldCaptureJumpPillBackdrop(false, false, false))
+    }
+
+    @Test
+    fun dualEdgeChromeDissolveClearsOnlyOuterGapsSoCardsStillRefractBehindGlassBars() {
+        val height = 2400f
+        val topExpanded = requireNotNull(
+            ProgressiveScrollEdgeMath.resolveTopChromeContentFade(
+                heightPx = height,
+                statusTopPx = 100f,
+                topChromeBottomPx = 360f,
+                topGapExtraPx = 12f,
+                topGapFeatherPx = 18f,
+                statusOnlyFadePx = 24f,
+            ),
+        )
+        // Clears strictly status bar + narrow top air gap, finishing well inside top rim so cards
+        // remain 100% opaque behind the Top Bar and visible reading prose below is never faded.
+        assertEquals(112f, topExpanded.clearEndPx, 0.01f)
+        assertEquals(130f, topExpanded.opaqueEndPx, 0.01f)
+        assertTrue(topExpanded.opaqueEndPx < 360f * 0.55f)
+        assertEquals(130f, topExpanded.drawHeightPx, 0.01f)
+
+        // Tucked top bar falls back to tight status-bar dissolve; fullscreen + tucked bypasses completely.
+        val topTucked = requireNotNull(
+            ProgressiveScrollEdgeMath.resolveTopChromeContentFade(
+                heightPx = height,
+                statusTopPx = 100f,
+                topChromeBottomPx = 0f,
+                topGapExtraPx = 12f,
+                topGapFeatherPx = 18f,
+                statusOnlyFadePx = 24f,
+            ),
+        )
+        assertEquals(100f, topTucked.clearEndPx, 0.01f)
+        assertEquals(124f, topTucked.opaqueEndPx, 0.01f)
+        assertNull(
+            ProgressiveScrollEdgeMath.resolveTopChromeContentFade(
+                heightPx = height,
+                statusTopPx = 0f,
+                topChromeBottomPx = 0f,
+                topGapExtraPx = 12f,
+                topGapFeatherPx = 18f,
+                statusOnlyFadePx = 24f,
+            ),
+        )
+
+        // Bottom composer clears strictly the narrow gesture gap beneath the composer pill,
+        // keeping cards 100% opaque behind the composer and prose above it razor-sharp.
+        val botExpanded = requireNotNull(
+            ProgressiveScrollEdgeMath.resolveBottomChromeContentFade(
+                heightPx = height,
+                navBottomPx = 60f,
+                bottomChromeHeightPx = 380f,
+                bottomGapExtraPx = 18f,
+                bottomGapFeatherPx = 24f,
+                navOnlyFadePx = 24f,
+            ),
+        )
+        assertEquals(78f, botExpanded.clearEndPx, 0.01f)
+        assertEquals(102f, botExpanded.opaqueEndPx, 0.01f)
+        assertTrue(botExpanded.opaqueEndPx < 380f * 0.55f)
+        assertEquals(102f, botExpanded.drawHeightPx, 0.01f)
+
+        // Both disabled bypasses offscreen compositing completely; stable readers preserve modifier equality.
+        val base = Modifier
+        assertSame(
+            base,
+            base.chromeEdgeContentFadeMask(statusTopDp = 28.dp, topEnabled = false, bottomEnabled = false),
+        )
+        val topReader = { 360 }
+        val botReader = { 380 }
+        val m1 = base.chromeEdgeContentFadeMask(
+            statusTopDp = 28.dp,
+            topEnabled = true,
+            navBottomDp = 20.dp,
+            bottomEnabled = true,
+            topChromeHeightPx = topReader,
+            bottomChromeHeightPx = botReader,
+        )
+        val m2 = base.chromeEdgeContentFadeMask(
+            statusTopDp = 28.dp,
+            topEnabled = true,
+            navBottomDp = 20.dp,
+            bottomEnabled = true,
+            topChromeHeightPx = topReader,
+            bottomChromeHeightPx = botReader,
+        )
+        assertEquals(m1, m2)
+    }
+
+    @Test
+    fun crystalGlassPresetsDissolveHighFrequencyInkWhilePreservingRefractionAndNaturalHue() {
+        val dayBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = false)
+        val dayOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = true)
+        val nightBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = false)
+        val nightOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = true)
+
+        // Spatial-frequency separation: 15-16dp blur + pre-blur contrast compression melts 16sp dark
+        // text strokes while keeping natural silk hue (saturation <= 1.25f) and live lens refraction.
+        assertTrue(dayBar.blurDp >= 15f)
+        assertTrue(dayBar.contrast in 0.64f..0.72f)
+        assertTrue(dayBar.saturation <= 1.25f)
+        assertTrue(dayBar.dayCoreAlpha in 0.13f..0.17f)
+        assertTrue(dayBar.lensAmountDp >= 18f)
+
+        assertTrue(dayOverlay.blurDp >= dayBar.blurDp)
+        assertTrue(dayOverlay.contrast <= dayBar.contrast)
+        assertTrue(dayOverlay.dayCoreAlpha in 0.15f..0.20f)
+        assertTrue(nightBar.blurDp >= 14f)
+        assertTrue(nightOverlay.blurDp >= nightBar.blurDp)
+        assertTrue(nightBar.contrast <= 0.82f)
+
+        // Hot-reload overrides via UiRemoteConfig reshape glass optics live with zero APK rebuild.
+        val hotConfig = UiRemoteConfig(
+            dayBlurDp = 10.5f,
+            dayBrightness = 0.03f,
+            dayContrast = 0.92f,
+            daySaturation = 1.20f,
+            dayCoreAlpha = 0.09f,
+            dayLensAmountDp = 22f,
+            overlayBlurDp = 15.5f,
+            overlayContrast = 0.68f,
+            overlayCoreAlpha = 0.16f,
+            nightBlurDp = 11f,
+            nightContrast = 0.94f,
+            nightSaturation = 1.24f,
+            nightCoreAlpha = 0.18f,
+        )
+        val hotDayBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = false, uiConfig = hotConfig)
+        val hotDayOverlay = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = false, overTextOverlay = true, uiConfig = hotConfig)
+        val hotNightBar = resolveGlassChromeOpticalPreset(UnifiedGlassLevel.CHROME, night = true, overTextOverlay = false, uiConfig = hotConfig)
+
+        assertEquals(10.5f, hotDayBar.blurDp, 0.001f)
+        assertEquals(0.03f, hotDayBar.brightness, 0.001f)
+        assertEquals(0.92f, hotDayBar.contrast, 0.001f)
+        assertEquals(1.20f, hotDayBar.saturation, 0.001f)
+        assertEquals(0.09f, hotDayBar.dayCoreAlpha, 0.001f)
+        assertEquals(22f, hotDayBar.lensAmountDp, 0.001f)
+        assertEquals(15.5f, hotDayOverlay.blurDp, 0.001f)
+        assertEquals(0.68f, hotDayOverlay.contrast, 0.001f)
+        assertEquals(0.16f, hotDayOverlay.dayCoreAlpha, 0.001f)
+        assertEquals(11f, hotNightBar.blurDp, 0.001f)
+        assertEquals(0.94f, hotNightBar.contrast, 0.001f)
+        assertEquals(0.18f, hotNightBar.nightMidAlpha, 0.001f)
     }
 }

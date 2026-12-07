@@ -329,7 +329,7 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
                 compact = compact,
                 night = night,
                 palette = palette,
-                useLightweightFeather = !canCaptureGlassBackdrop(),
+                useLightweightFeather = Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
             )
         }
     }
@@ -352,11 +352,31 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
     }
 
     override fun Modifier.statusFadeMask(statusTopDp: Dp, enabled: Boolean): Modifier =
-        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             this.statusBarContentFadeMask(statusTopDp)
         } else {
             this
         }
+
+    override fun Modifier.chromeContentFadeMask(
+        statusTopDp: Dp,
+        topEnabled: Boolean,
+        navBottomDp: Dp,
+        bottomEnabled: Boolean,
+        topChromeHeightPx: () -> Int,
+        bottomChromeHeightPx: () -> Int,
+    ): Modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (topEnabled || bottomEnabled)) {
+        this.chromeEdgeContentFadeMask(
+            statusTopDp = statusTopDp,
+            topEnabled = topEnabled,
+            navBottomDp = navBottomDp,
+            bottomEnabled = bottomEnabled,
+            topChromeHeightPx = topChromeHeightPx,
+            bottomChromeHeightPx = bottomChromeHeightPx,
+        )
+    } else {
+        this
+    }
 
     @Composable
     override fun Modifier.topChromeSurface(
@@ -532,6 +552,7 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
         palette = tokens.palette,
         accent = tint,
         fallbackCornerDp = 20.dp,
+        overTextOverlay = true,
     )
 
     @Composable

@@ -262,9 +262,9 @@ vec2 roundedBoxNormal(vec2 p, vec2 halfSize, float radius, float exponent) {
 }
 
 vec3 toneShapeGlass(vec3 rgb, float isDay) {
-    float contrast = mix(0.96, 0.94, isDay);
-    float brightness = mix(0.015, 0.025, isDay);
-    float sat = mix(1.06, 1.18, isDay);
+    float contrast = mix(0.82, 0.72, isDay);
+    float brightness = mix(0.01, 0.075, isDay);
+    float sat = mix(1.16, 1.22, isDay);
     vec3 toned = (rgb - vec3(0.5)) * contrast + vec3(0.5 + brightness);
     float tonedLuma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
     return mix(vec3(tonedLuma), toned, sat);

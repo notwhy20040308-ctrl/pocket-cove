@@ -64,6 +64,144 @@ internal enum class UnifiedGlassLevel {
     MODAL,
 }
 
+/**
+ * Deterministic crystal optical preset for [unifiedGlassSurface] live-backdrop glass (P-2U4):
+ * - Regular `CHROME` (Top Bar / Bottom Composer): sits over Layer-B progressive chrome dissolve,
+ *   allowing crystal-clear contrast (`0.96f`), calm non-glare brightness (`0.02f`), natural
+ *   saturation (`1.22f`), thin milky veil (`0.095f`), and richer curved bezel lens refraction (`19dp`).
+ * - `overTextOverlay` `CHROME` (`FloatingJumpPill`, compact mid-stream pills): floats directly over
+ *   opaque body text where Layer B cannot be masked, so it applies wider optical frost dispersion
+ *   (`16dp` blur) + pre-blur contrast compression (`0.66f`, brightness `+0.09f`) to dissolve dark
+ *   ink strokes into smooth luminous silk without turning opaque.
+ */
+internal data class GlassChromeOpticalPreset(
+    val blurDp: Float,
+    val lensHeightDp: Float,
+    val lensAmountDp: Float,
+    val brightness: Float,
+    val contrast: Float,
+    val saturation: Float,
+    val dayCoreAlpha: Float,
+    val dayMaxVeilAlpha: Float,
+    val dayCoreBackdropMix: Float,
+    val nightTopAlpha: Float,
+    val nightMidAlpha: Float,
+    val nightBotAlpha: Float,
+)
+
+internal fun resolveGlassChromeOpticalPreset(
+    level: UnifiedGlassLevel,
+    night: Boolean,
+    overTextOverlay: Boolean,
+    uiConfig: UiRemoteConfig = UiRemoteConfig(),
+): GlassChromeOpticalPreset {
+    val base = when (level) {
+        UnifiedGlassLevel.MODAL -> GlassChromeOpticalPreset(
+            blurDp = 14f,
+            lensHeightDp = 10f,
+            lensAmountDp = 14f,
+            brightness = if (night) 0.03f else 0.04f,
+            contrast = if (night) 0.92f else 0.88f,
+            saturation = if (night) 1.26f else 1.22f,
+            dayCoreAlpha = 0.38f,
+            dayMaxVeilAlpha = 0.48f,
+            dayCoreBackdropMix = 0.32f,
+            nightTopAlpha = 0.60f,
+            nightMidAlpha = 0.50f,
+            nightBotAlpha = 0.58f,
+        )
+        UnifiedGlassLevel.CHROME, UnifiedGlassLevel.SURFACE -> if (overTextOverlay) {
+            GlassChromeOpticalPreset(
+                blurDp = 16f,
+                lensHeightDp = 12f,
+                lensAmountDp = 20f,
+                brightness = if (night) 0.02f else 0.09f,
+                contrast = if (night) 0.78f else 0.66f,
+                saturation = if (night) 1.26f else 1.24f,
+                dayCoreAlpha = 0.17f,
+                dayMaxVeilAlpha = 0.25f,
+                dayCoreBackdropMix = 0.30f,
+                nightTopAlpha = 0.38f,
+                nightMidAlpha = 0.26f,
+                nightBotAlpha = 0.34f,
+            )
+        } else {
+            // Real-device A/B proven spatial-frequency separation (P-2U7):
+            // Keep Layer B at 100% behind floating bars so card boundaries, bubbles, and aurora refract
+            // richly through the curved glass lens, while 15dp blur + pre-blur dark-ink contrast compression
+            // (0.68f, brightness +0.08f) dissolves 16sp black character strokes into clean luminous silk.
+            GlassChromeOpticalPreset(
+                blurDp = if (night) 14f else 15f,
+                lensHeightDp = 12f,
+                lensAmountDp = 19f,
+                brightness = if (night) 0.01f else 0.08f,
+                contrast = if (night) 0.80f else 0.68f,
+                saturation = if (night) 1.26f else 1.24f,
+                dayCoreAlpha = 0.15f,
+                dayMaxVeilAlpha = 0.24f,
+                dayCoreBackdropMix = 0.30f,
+                nightTopAlpha = 0.36f,
+                nightMidAlpha = 0.24f,
+                nightBotAlpha = 0.32f,
+            )
+        }
+    }
+    if (level == UnifiedGlassLevel.MODAL) {
+        return base.copy(
+            blurDp = (base.blurDp * uiConfig.blurScale).coerceIn(4f, 24f),
+            lensAmountDp = (base.lensAmountDp * uiConfig.refractionScale).coerceIn(0f, 32f),
+        )
+    }
+    val resolvedBlur = when {
+        night && uiConfig.nightBlurDp != null -> uiConfig.nightBlurDp
+        !night && overTextOverlay && uiConfig.overlayBlurDp != null -> uiConfig.overlayBlurDp
+        !night && uiConfig.dayBlurDp != null -> uiConfig.dayBlurDp
+        else -> (base.blurDp * uiConfig.blurScale).coerceIn(4f, 24f)
+    }
+    val resolvedLensAmount = when {
+        !night && uiConfig.dayLensAmountDp != null -> uiConfig.dayLensAmountDp
+        else -> (base.lensAmountDp * uiConfig.refractionScale).coerceIn(0f, 32f)
+    }
+    val resolvedBrightness = when {
+        !night && overTextOverlay && uiConfig.overlayBrightness != null -> uiConfig.overlayBrightness
+        !night && uiConfig.dayBrightness != null -> uiConfig.dayBrightness
+        else -> base.brightness
+    }
+    val resolvedContrast = when {
+        night && uiConfig.nightContrast != null -> uiConfig.nightContrast
+        !night && overTextOverlay && uiConfig.overlayContrast != null -> uiConfig.overlayContrast
+        !night && uiConfig.dayContrast != null -> uiConfig.dayContrast
+        else -> base.contrast
+    }
+    val resolvedSaturation = when {
+        night && uiConfig.nightSaturation != null -> uiConfig.nightSaturation
+        !night && uiConfig.daySaturation != null -> uiConfig.daySaturation
+        else -> base.saturation
+    }
+    val resolvedDayCore = when {
+        overTextOverlay && uiConfig.overlayCoreAlpha != null -> uiConfig.overlayCoreAlpha
+        uiConfig.dayCoreAlpha != null -> uiConfig.dayCoreAlpha
+        else -> base.dayCoreAlpha
+    }
+    val resolvedDayMaxVeil = maxOf(base.dayMaxVeilAlpha, (resolvedDayCore + 0.08f).coerceAtMost(0.52f))
+    val nightCoreOverride = uiConfig.nightCoreAlpha
+    val nightTop = if (nightCoreOverride != null) (nightCoreOverride + 0.10f).coerceIn(0.08f, 0.75f) else base.nightTopAlpha
+    val nightMid = nightCoreOverride ?: base.nightMidAlpha
+    val nightBot = if (nightCoreOverride != null) (nightCoreOverride + 0.06f).coerceIn(0.06f, 0.72f) else base.nightBotAlpha
+    return base.copy(
+        blurDp = resolvedBlur,
+        lensAmountDp = resolvedLensAmount,
+        brightness = resolvedBrightness,
+        contrast = resolvedContrast,
+        saturation = resolvedSaturation,
+        dayCoreAlpha = resolvedDayCore,
+        dayMaxVeilAlpha = resolvedDayMaxVeil,
+        nightTopAlpha = nightTop,
+        nightMidAlpha = nightMid,
+        nightBotAlpha = nightBot,
+    )
+}
+
 internal fun Modifier.exteriorDropShadow(
     shape: Shape,
     blurDp: Dp,
@@ -111,6 +249,7 @@ internal fun Modifier.unifiedGlassSurface(
     hasWindowBlurBehind: Boolean = false,
     fallbackCornerDp: Dp = 20.dp,
     restingRootPositionOverride: (() -> Offset?)? = null,
+    overTextOverlay: Boolean = false,
 ): Modifier {
     if (!isGlassRenderingEnabled()) return this
     val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
@@ -156,10 +295,19 @@ internal fun Modifier.unifiedGlassSurface(
     val hasKyantLive = liveKyantBackdrop != null
     val hasLiveFrost = hasKyantLive || downsampledBackdrop != null
     val hasAnyBlur = hasLiveFrost || (level == UnifiedGlassLevel.MODAL && hasWindowBlurBehind)
+    val uiConfig = LocalUiConfig.current
+    val opticalPreset = remember(level, night, overTextOverlay, uiConfig) {
+        resolveGlassChromeOpticalPreset(
+            level = level,
+            night = night,
+            overTextOverlay = overTextOverlay,
+            uiConfig = uiConfig,
+        )
+    }
 
     // Sculpted Crystal Glass optical hierarchy (120Hz-safe, zero reading-glasses warp, zero opaque color cards):
     // - SURFACE: translucent cut-crystal glass cards with Beer-Lambert curved edge meniscus + 45°/225° specular rim (zero blur cost).
-    // - CHROME: fast 8-10dp Kyant crystal refraction (bezel-only lens, depthEffect=false) for crisp 120fps bars.
+    // - CHROME: crystal refraction bars (over Layer-B edge dissolve) or over-text dispersion pills (`overTextOverlay = true`).
     // - MODAL: elevated satin-crystal frost for sheets, overflow menus, and dialogs.
     val (topA, midA, botA) = when (level) {
         UnifiedGlassLevel.SURFACE -> if (night) {
@@ -168,15 +316,15 @@ internal fun Modifier.unifiedGlassSurface(
             Triple(0.46f, 0.28f, 0.38f)
         }
         UnifiedGlassLevel.CHROME -> when {
-            hasLiveFrost && night -> Triple(0.36f, 0.22f, 0.30f)
-            hasLiveFrost && !night -> Triple(0.30f, 0.22f, 0.28f)
+            hasLiveFrost && night -> Triple(opticalPreset.nightTopAlpha, opticalPreset.nightMidAlpha, opticalPreset.nightBotAlpha)
+            hasLiveFrost && !night -> if (overTextOverlay) Triple(0.28f, 0.20f, 0.26f) else Triple(0.22f, 0.15f, 0.20f)
             // No live in-window blur available (e.g. Smooth-First / outside BackdropHost):
             // high-density crystal veil prevents sharp underlying text from bleeding through.
             night -> Triple(0.95f, 0.92f, 0.95f)
             else -> Triple(0.96f, 0.94f, 0.96f)
         }
         UnifiedGlassLevel.MODAL -> when {
-            hasLiveFrost && night -> Triple(0.60f, 0.50f, 0.58f)
+            hasLiveFrost && night -> Triple(opticalPreset.nightTopAlpha, opticalPreset.nightMidAlpha, opticalPreset.nightBotAlpha)
             hasLiveFrost && !night -> Triple(0.54f, 0.44f, 0.52f)
             // Separate-window dialogs/sheets/popups without in-window GPU blur: NEVER trust OEM
             // FLAG_BLUR_BEHIND (HarmonyOS/HyperOS often ignores it while reporting enabled) — lock
@@ -226,12 +374,9 @@ internal fun Modifier.unifiedGlassSurface(
     // - `.clip(fastShape)` follows `.drawBackdrop(...)` so the soft outer shadow lifts the pill cleanly.
     if (liveKyantBackdrop != null) {
         val dayMeniscus = !night
-        val blurDp = when (level) {
-            UnifiedGlassLevel.MODAL -> 14.dp
-            else -> if (night) 10.dp else 10.dp
-        }
-        val lensHeightDp = if (level == UnifiedGlassLevel.MODAL) 10.dp else 11.dp
-        val lensAmountDp = if (level == UnifiedGlassLevel.MODAL) 14.dp else 16.dp
+        val blurDp = opticalPreset.blurDp.dp
+        val lensHeightDp = opticalPreset.lensHeightDp.dp
+        val lensAmountDp = opticalPreset.lensAmountDp.dp
         val bodyBrush = remember(topBase, midBase, botBase, topA, midA, botA) {
             Brush.verticalGradient(
                 0.00f to topBase.copy(alpha = topA),
@@ -282,21 +427,11 @@ internal fun Modifier.unifiedGlassSurface(
                 backdrop = liveKyantBackdrop,
                 shape = { fastShape },
                 effects = {
-                    if (dayMeniscus) {
-                        // Lift dark text shadows gently before blur while preserving underlying silk hue
-                        // so blurred prose melts smoothly without harsh grey smudges or chalky center/bezel split.
-                        colorControls(
-                            brightness = 0.06f,
-                            contrast = 0.84f,
-                            saturation = 1.24f,
-                        )
-                    } else {
-                        colorControls(
-                            brightness = 0.03f,
-                            contrast = 0.92f,
-                            saturation = 1.28f,
-                        )
-                    }
+                    colorControls(
+                        brightness = opticalPreset.brightness,
+                        contrast = opticalPreset.contrast,
+                        saturation = opticalPreset.saturation,
+                    )
                     blur(blurDp.toPx())
                     val safeRefractHeight = minOf(lensHeightDp.toPx(), size.minDimension * 0.38f).coerceAtLeast(1f)
                     lens(
@@ -325,6 +460,7 @@ internal fun Modifier.unifiedGlassSurface(
                 emphasized = emphasized,
                 veilLiftDelta = 0f,
                 isTablet = isTablet,
+                opticalPreset = opticalPreset,
             )
         } else {
             baseBackdrop
@@ -342,6 +478,7 @@ internal fun Modifier.unifiedGlassSurface(
             emphasized = emphasized,
             fallbackCornerDp = fallbackCornerDp,
             restingRootPositionOverride = restingRootPositionOverride,
+            overTextOverlay = overTextOverlay,
         )
     }
 
@@ -539,7 +676,7 @@ internal fun Modifier.unifiedGlassSurface(
         }
     return when {
         useSharedDayCrystalOverlay -> {
-            // +0.05f harmonized veil matches Phone's AGSL colorControls(brightness=+0.06) shadow lift
+            // +0.02f harmonized veil matches Phone's calm colorControls(brightness=+0.02) lift
             // without adding a second RenderEffect pass on API 31 Adreno 650.
             basePathB.applySharedDayCrystalFinish(
                 level = level,
@@ -547,8 +684,9 @@ internal fun Modifier.unifiedGlassSurface(
                 backdropBaseMid = recipe.backdropBaseMid,
                 meniscusTint = surfaceMeniscusTint,
                 emphasized = emphasized,
-                veilLiftDelta = 0.05f,
+                veilLiftDelta = 0.02f,
                 isTablet = isTablet,
+                opticalPreset = opticalPreset,
             )
         }
         useCurvedNightOverlay -> {
@@ -585,20 +723,19 @@ private fun Modifier.applySharedDayCrystalFinish(
     emphasized: Boolean,
     veilLiftDelta: Float,
     isTablet: Boolean = false,
+    opticalPreset: GlassChromeOpticalPreset = resolveGlassChromeOpticalPreset(level = level, night = false, overTextOverlay = false),
 ): Modifier {
-    val maxVeil = (if (level == UnifiedGlassLevel.MODAL) 0.48f else 0.24f) + veilLiftDelta
+    val maxVeil = (opticalPreset.dayMaxVeilAlpha + veilLiftDelta).coerceAtMost(0.56f)
     val bevelDp = when {
         isTablet && level == UnifiedGlassLevel.MODAL -> 7.4.dp
         isTablet -> 5.8.dp
         level == UnifiedGlassLevel.MODAL -> 4.6.dp
         else -> 4.0.dp
     }
-    val harmonizedCrystal = lerp(Color.White, backdropBaseMid, 0.45f)
-    val liveSurfaceCore = if (level == UnifiedGlassLevel.MODAL) {
-        lerp(Color.White, backdropBaseMid, 0.32f).copy(alpha = (0.38f + veilLiftDelta).coerceAtMost(maxVeil))
-    } else {
-        harmonizedCrystal.copy(alpha = (0.14f + veilLiftDelta).coerceAtMost(maxVeil))
-    }
+    val harmonizedCrystal = lerp(Color.White, backdropBaseMid, opticalPreset.dayCoreBackdropMix)
+    val liveSurfaceCore = harmonizedCrystal.copy(
+        alpha = (opticalPreset.dayCoreAlpha + veilLiftDelta).coerceAtMost(maxVeil),
+    )
     return this.dayGlassSurface(
         shape = shape,
         tint = meniscusTint,

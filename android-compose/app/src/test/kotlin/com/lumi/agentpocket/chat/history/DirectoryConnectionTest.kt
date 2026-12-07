@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -48,7 +49,7 @@ class DirectoryConnectionTest {
     }
 
     @Test
-    fun idleStatusCannotUseCachedSteerTargetButStillAllowsQueue() {
+    fun idleStatusClearsStaleSteerTurnIdAndRoutesViaNewTurnQueue() {
         val modes = WorkbenchModels.SendModesSnapshot(
             wait = WorkbenchModels.SendModeState("queue", supported = true, available = true),
             immediate = WorkbenchModels.SendModeState("steer", supported = true, available = true, expectedTurnId = "old")
@@ -57,7 +58,10 @@ class DirectoryConnectionTest {
             capabilities = listOf("send", "steer"), writable = true, online = true,
             chatStatus = "idle", currentTurnId = "old", sendModes = modes
         )
-        assertFalse(controls.canSteer)
         assertTrue(controls.canQueue)
+        assertTrue(controls.canSteer)
+        assertTrue(controls.immediateStartsNewTurn)
+        assertEquals("", controls.expectedTurnId)
+        assertEquals("queue", resolveEffectiveSendWirePayload("steer", controls, modes).wireMode)
     }
 }

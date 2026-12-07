@@ -157,13 +157,27 @@ data class UiRemoteConfig(
     val steerIdleHint: String = "回复进行时可使用即时（插队）",
     val steerActiveHint: String = "让接下来的回复即时接住新输入",
     val steerTextOnlyHint: String = "即时（插队）支持文字消息",
-    // Liquid Glass & dark micro-glow optical parameters
+    // Liquid Glass & dark micro-glow optical parameters (hot-reloaded live via LocalUiConfig, zero APK rebuild)
     val nightCardAlpha: Float = 0.46f,
     val nightDockAlpha: Float = 0.36f,
     val nightHighlightAlpha: Float = 0.64f,
     val nightGlowScale: Float = 1.0f,
     val blurScale: Float = 1.0f,
     val refractionScale: Float = 1.0f,
+    val dayBlurDp: Float? = null,
+    val dayBrightness: Float? = null,
+    val dayContrast: Float? = null,
+    val daySaturation: Float? = null,
+    val dayCoreAlpha: Float? = null,
+    val dayLensAmountDp: Float? = null,
+    val overlayBlurDp: Float? = null,
+    val overlayBrightness: Float? = null,
+    val overlayContrast: Float? = null,
+    val overlayCoreAlpha: Float? = null,
+    val nightBlurDp: Float? = null,
+    val nightContrast: Float? = null,
+    val nightSaturation: Float? = null,
+    val nightCoreAlpha: Float? = null,
     // Layout & presentation toggles
     val collapseSubagentSessions: Boolean = true,
     val collapseAccountPanelByDefault: Boolean = true,
@@ -590,6 +604,12 @@ object UiConfigStore {
             return if (v.isNaN() || v.isInfinite()) fallback else v.coerceIn(minV, maxV)
         }
 
+        fun optFlt(key: String, minV: Float, maxV: Float): Float? {
+            if (glass == null || !glass.has(key) || glass.isNull(key)) return null
+            val v = glass.optDouble(key, Double.NaN).toFloat()
+            return if (v.isNaN() || v.isInfinite()) null else v.coerceIn(minV, maxV)
+        }
+
         fun col(key: String): Long? {
             if (colors == null || !colors.has(key) || colors.isNull(key)) return null
             return parseHexColorOrNull(colors.opt(key) as? String)
@@ -628,6 +648,20 @@ object UiConfigStore {
             nightGlowScale = flt("nightGlowScale", defaults.nightGlowScale, 0.25f, 2.0f),
             blurScale = flt("blurScale", defaults.blurScale, 0.35f, 2.0f),
             refractionScale = flt("refractionScale", defaults.refractionScale, 0.35f, 2.0f),
+            dayBlurDp = optFlt("dayBlurDp", 4f, 24f),
+            dayBrightness = optFlt("dayBrightness", -0.20f, 0.30f),
+            dayContrast = optFlt("dayContrast", 0.40f, 1.40f),
+            daySaturation = optFlt("daySaturation", 0.50f, 1.80f),
+            dayCoreAlpha = optFlt("dayCoreAlpha", 0.0f, 0.45f),
+            dayLensAmountDp = optFlt("dayLensAmountDp", 0f, 32f),
+            overlayBlurDp = optFlt("overlayBlurDp", 4f, 24f),
+            overlayBrightness = optFlt("overlayBrightness", -0.20f, 0.30f),
+            overlayContrast = optFlt("overlayContrast", 0.40f, 1.40f),
+            overlayCoreAlpha = optFlt("overlayCoreAlpha", 0.0f, 0.45f),
+            nightBlurDp = optFlt("nightBlurDp", 4f, 24f),
+            nightContrast = optFlt("nightContrast", 0.50f, 1.40f),
+            nightSaturation = optFlt("nightSaturation", 0.50f, 1.80f),
+            nightCoreAlpha = optFlt("nightCoreAlpha", 0.05f, 0.65f),
             collapseSubagentSessions = flags?.optBoolean("collapseSubagentSessions", defaults.collapseSubagentSessions)
                 ?: defaults.collapseSubagentSessions,
             collapseAccountPanelByDefault = flags?.optBoolean("collapseAccountPanelByDefault", defaults.collapseAccountPanelByDefault)

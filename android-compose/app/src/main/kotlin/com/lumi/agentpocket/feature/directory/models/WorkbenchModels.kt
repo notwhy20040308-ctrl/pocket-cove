@@ -472,10 +472,11 @@ object WorkbenchModels {
             // Supported immediate mode is always pre-selectable unless read-only or offline
             canSelectSteer = online && immMode.supported && !immReadOnly
             val confirmedIdleState = !running && !hasLiveRunProgress && st in setOf("idle", "completed", "done")
+            val waitingWakeupState = !running && !hasLiveRunProgress && st == "waiting"
             val terminalStoppedState = !running && !hasLiveRunProgress && st in setOf("error", "failed", "stopped", "cancelled")
             val authoritativeNewTurn = immMode.available && immMode.target == "new_turn"
             startsTurn = authoritativeNewTurn
-            turnId = if (startsTurn || confirmedIdleState || terminalStoppedState) {
+            turnId = if (startsTurn || confirmedIdleState || waitingWakeupState || terminalStoppedState) {
                 ""
             } else {
                 immMode.expectedTurnId?.trim().orEmpty().ifBlank { currentTurnId?.trim().orEmpty() }
@@ -484,15 +485,23 @@ object WorkbenchModels {
             // TURN_SYNCING lock when no live turn is actually running (ISS-357); submission routes via queue.
             val postSilentCommandReady = lastMessageIsSilentControl && !hasLiveRunProgress && turnId.isEmpty() &&
                 canQueue && (immMode.reasonCode == "TURN_SYNCING" || st == "unknown" || (running && turnId.isEmpty()))
-            if (postSilentCommandReady) {
+            // Whenever no reply is running (idle / waiting / completed / stopped) and normal queue send
+            // is available, Instant (⚡) starts a new turn / wakes the session immediately via queue
+            // instead of greying out the Send button with "有回复时可即时发送" (P-2UH/P-2UJ).
+            val nonRunningQueueStart = online && !immReadOnly && immMode.supported && canQueue &&
+                !running && !hasLiveRunProgress && turnId.isEmpty() &&
+                immMode.reasonCode != "OWNER_OFFLINE" &&
+                (confirmedIdleState || waitingWakeupState || terminalStoppedState || immMode.reasonCode == "TURN_IDLE")
+            if (postSilentCommandReady || nonRunningQueueStart) {
                 startsTurn = true
             }
             val turnSyncedViaProgress = immMode.supported && !startsTurn && running && turnId.isNotEmpty() &&
                 (immMode.reasonCode == "TURN_SYNCING" || immMode.reasonCode == "TURN_IDLE")
             canSteer = online && !immReadOnly && (
-                (immMode.available && (if (startsTurn) st == "idle" || confirmedIdleState else running && turnId.isNotEmpty())) ||
+                (immMode.available && (if (startsTurn) !running else running && turnId.isNotEmpty())) ||
                     turnSyncedViaProgress ||
-                    postSilentCommandReady
+                    postSilentCommandReady ||
+                    nonRunningQueueStart
                 )
             // Running subagents or sessions already pushing live progress without an independent steerable turnId
             // are NOT "syncing current turn" — avoid false orange TURN_SYNCING alarm (ISS-213).
@@ -503,6 +512,7 @@ object WorkbenchModels {
                 !online -> "离线，保留草稿" to R.string.home_card_send_reason_offline
                 immReadOnly -> "当前会话为只读" to R.string.home_card_send_reason_readonly
                 !immMode.supported -> "此会话暂不支持即时（插队）" to R.string.home_card_send_reason_steer_unsupported
+                canSteer && startsTurn && st == "waiting" -> "后台任务待唤醒，发送后立即排入处理" to R.string.home_card_send_reason_waiting_wakeup
                 canSteer && startsTurn -> "立即开始回复" to R.string.home_card_send_reason_steer_new_turn
                 canSteer -> "让接下来的回复即时接住新输入" to R.string.home_card_send_reason_steer_active
                 immMode.reasonCode == "OWNER_OFFLINE" -> "桌面即时连接暂不可用，可用「等待」发送" to R.string.home_card_send_reason_owner_offline
@@ -532,21 +542,24 @@ object WorkbenchModels {
             queueReasonRes = qRes
             steerDeclared = liveSteerAvailable || "steer" in caps
             val legacyInactiveOrStopped = !running && !hasLiveRunProgress &&
-                st in setOf("idle", "completed", "done", "error", "failed", "stopped", "cancelled")
+                st in setOf("idle", "waiting", "completed", "done", "error", "failed", "stopped", "cancelled")
             turnId = if (legacyInactiveOrStopped) "" else currentTurnId?.trim().orEmpty()
             canSelectSteer = writable && online && steerDeclared
             val postSilentCommandReady = lastMessageIsSilentControl && !hasLiveRunProgress && turnId.isEmpty() &&
                 canQueue && (st == "unknown" || running)
-            if (postSilentCommandReady) {
+            val nonRunningQueueStart = canSelectSteer && canQueue && legacyInactiveOrStopped && turnId.isEmpty()
+            if (postSilentCommandReady || nonRunningQueueStart) {
                 startsTurn = true
             }
-            canSteer = canSelectSteer && ((running && turnId.isNotEmpty()) || postSilentCommandReady)
-            val activeWithoutSteerTurn = turnId.isEmpty() && (hasLiveRunProgress || (isSecondarySession && running))
+            canSteer = canSelectSteer && ((running && turnId.isNotEmpty()) || postSilentCommandReady || nonRunningQueueStart)
+            val activeWithoutSteerTurn = !startsTurn && turnId.isEmpty() && (hasLiveRunProgress || (isSecondarySession && running))
             suppressSteerHint = online && writable && steerDeclared && !canSteer && activeWithoutSteerTurn
             val (sReason, sRes) = when {
                 !online -> "离线，保留草稿" to R.string.home_card_send_reason_offline
                 !writable -> "当前会话为只读" to R.string.home_card_send_reason_readonly
                 !steerDeclared -> "此会话暂不支持即时（插队）" to R.string.home_card_send_reason_steer_unsupported
+                canSteer && startsTurn && st == "waiting" -> "后台任务待唤醒，发送后立即排入处理" to R.string.home_card_send_reason_waiting_wakeup
+                canSteer && startsTurn -> "立即开始回复" to R.string.home_card_send_reason_steer_new_turn
                 activeWithoutSteerTurn -> "当前回复完成后发送" to R.string.home_card_send_reason_after_current_reply
                 st == "unknown" -> "正在同步当前轮" to R.string.home_card_send_reason_turn_syncing
                 !running -> "有回复时可即时发送" to R.string.home_card_send_reason_steer_when_replying

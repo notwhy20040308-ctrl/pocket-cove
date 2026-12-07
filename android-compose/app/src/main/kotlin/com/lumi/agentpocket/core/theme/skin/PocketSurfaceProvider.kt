@@ -80,6 +80,15 @@ internal interface PocketSurfaceProvider {
 
     fun Modifier.statusFadeMask(statusTopDp: Dp, enabled: Boolean): Modifier
 
+    fun Modifier.chromeContentFadeMask(
+        statusTopDp: Dp,
+        topEnabled: Boolean,
+        navBottomDp: Dp = 0.dp,
+        bottomEnabled: Boolean = false,
+        topChromeHeightPx: () -> Int = { 0 },
+        bottomChromeHeightPx: () -> Int = { 0 },
+    ): Modifier = statusFadeMask(statusTopDp = statusTopDp, enabled = topEnabled)
+
     @Composable
     fun Modifier.topChromeSurface(
         tokens: PocketSkinTokens,

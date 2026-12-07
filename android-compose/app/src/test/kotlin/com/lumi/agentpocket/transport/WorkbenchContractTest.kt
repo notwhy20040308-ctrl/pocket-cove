@@ -212,12 +212,14 @@ class WorkbenchContractTest {
         assertTrue(activeFull.canCancelQueued)
         assertEquals("turn-42", activeFull.expectedTurnId)
 
-        // Idle -> steer is declared, NOT enabled (must never silently queue when steer clicked!)
+        // Idle -> steer stays enabled to start a new turn immediately via safe queue fallback (P-2UH)
         val idleFull = WorkbenchModels.resolveSendControls(fullCaps, writable = true, online = true, chatStatus = "idle", currentTurnId = "")
         assertTrue(idleFull.canQueue)
         assertTrue(idleFull.steerDeclared)
         assertTrue(idleFull.canSelectSteer)
-        assertFalse(idleFull.canSteer)
+        assertTrue(idleFull.canSteer)
+        assertTrue(idleFull.immediateStartsNewTurn)
+        assertEquals("", idleFull.expectedTurnId)
         assertFalse(idleFull.canInterruptTurn)
 
         // Queue-only platform -> steer not declared

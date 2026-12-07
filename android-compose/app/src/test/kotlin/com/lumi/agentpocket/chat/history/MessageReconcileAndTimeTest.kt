@@ -384,7 +384,7 @@ class MessageReconcileAndTimeTest {
 
     @Test
     fun p3jSendModesContractHandlesSupportedAvailableReasonsAndLegacyFallback() {
-        // 1. Supported immediate mode while TURN_IDLE: pre-selectable, not yet sendable, crisp Chinese copy
+        // 1. Supported immediate mode while TURN_IDLE & writable queue available: starts new turn via queue instead of locking Send button (P-2UH)
         val idleModes = WorkbenchModels.parseSendModes(
             JSONObject()
                 .put("wait", JSONObject().put("wireMode", "queue").put("supported", true).put("available", true))
@@ -400,8 +400,10 @@ class MessageReconcileAndTimeTest {
         )
         assertTrue(idleCtrl.canQueue)
         assertTrue(idleCtrl.canSelectSteer)
-        assertFalse(idleCtrl.canSteer)
-        assertEquals("有回复时可即时发送", idleCtrl.steerReason)
+        assertTrue(idleCtrl.canSteer)
+        assertTrue(idleCtrl.immediateStartsNewTurn)
+        assertEquals("立即开始回复", idleCtrl.steerReason)
+        assertEquals("queue", resolveEffectiveSendWirePayload("steer", idleCtrl, idleModes).wireMode)
 
         // 2. TURN_SYNCING while active: pre-selectable, displays syncing hint
         val syncModes = WorkbenchModels.parseSendModes(
@@ -488,8 +490,8 @@ class MessageReconcileAndTimeTest {
         assertFalse(syncedLiveCtrl.steerReason.contains("正在同步当前轮"))
         assertFalse(WorkbenchModels.shouldShowComposerSteerHint(WorkbenchModels.SendActionKind.STEER, syncedLiveCtrl, online = true))
 
-        // 7. P-2OJ / P-2OM: Confirmed idle session with stale TURN_SYNCING must NEVER show "正在同步当前轮"
-        // and must NOT fabricate unauthorized immediate target = "new_turn" (gateway/application/send-modes.mjs).
+        // 7. P-2OJ / P-2UH: Confirmed idle session with stale TURN_SYNCING clears stale turnId,
+        // never shows "正在同步当前轮", and starts a new turn via safe queue wire fallback (never forging steer).
         val idleStaleCtrl = WorkbenchModels.resolveSendControls(
             capabilities = listOf("read", "send", "steer"),
             writable = true,
@@ -500,11 +502,12 @@ class MessageReconcileAndTimeTest {
             hasLiveRunProgress = false,
         )
         assertTrue(idleStaleCtrl.canQueue)
-        assertFalse(idleStaleCtrl.canSteer)
-        assertFalse(idleStaleCtrl.immediateStartsNewTurn)
+        assertTrue(idleStaleCtrl.canSteer)
+        assertTrue(idleStaleCtrl.immediateStartsNewTurn)
         assertEquals("", idleStaleCtrl.expectedTurnId)
         assertFalse(idleStaleCtrl.steerReason.contains("正在同步当前轮"))
-        assertEquals("有回复时可即时发送", idleStaleCtrl.steerReason)
+        assertEquals("立即开始回复", idleStaleCtrl.steerReason)
+        assertEquals("queue", resolveEffectiveSendWirePayload("steer", idleStaleCtrl, syncModes).wireMode)
 
         val reconciledIdle = reconcileSendModesWithLiveTurn(
             sendModes = syncModes,
@@ -662,7 +665,7 @@ class MessageReconcileAndTimeTest {
         assertNull(idleContradictoryOutcome.state.liveSendModes?.immediate?.expectedTurnId)
         assertFalse(idleContradictoryOutcome.state.liveSendModes?.immediate?.available == true)
 
-        // 5. Terminal error / stopped hides "正在同步当前轮" pill without fabricating unauthorized immediate new_turn
+        // 5. Terminal error / stopped hides "正在同步当前轮" and allows starting a new turn via safe queue fallback (P-2UH)
         for (terminalStatus in listOf("error", "failed", "stopped", "cancelled")) {
             val terminalWithSyncing = WorkbenchModels.resolveSendControls(
                 capabilities = listOf("read", "send", "steer"),
@@ -673,11 +676,12 @@ class MessageReconcileAndTimeTest {
                 sendModes = freshTurnSyncing,
                 hasLiveRunProgress = false,
             )
-            assertFalse("Status $terminalStatus must not authorize steer", terminalWithSyncing.canSteer)
-            assertFalse("Status $terminalStatus must not fabricate new_turn", terminalWithSyncing.immediateStartsNewTurn)
+            assertTrue("Status $terminalStatus allows starting a new turn when queue is writable", terminalWithSyncing.canSteer)
+            assertTrue("Status $terminalStatus starts a new turn via safe queue fallback", terminalWithSyncing.immediateStartsNewTurn)
             assertEquals("", terminalWithSyncing.expectedTurnId)
             assertFalse("Status $terminalStatus must not show 正在同步当前轮", terminalWithSyncing.steerReason.contains("正在同步当前轮"))
-            assertEquals("有回复时可即时发送", terminalWithSyncing.steerReason)
+            assertEquals("立即开始回复", terminalWithSyncing.steerReason)
+            assertEquals("queue", resolveEffectiveSendWirePayload("steer", terminalWithSyncing, freshTurnSyncing).wireMode)
 
             val terminalWithTurnIdle = WorkbenchModels.resolveSendControls(
                 capabilities = listOf("read", "send", "steer"),
@@ -688,9 +692,10 @@ class MessageReconcileAndTimeTest {
                 sendModes = freshTurnIdle,
                 hasLiveRunProgress = false,
             )
-            assertFalse(terminalWithTurnIdle.canSteer)
-            assertFalse(terminalWithTurnIdle.immediateStartsNewTurn)
-            assertEquals("有回复时可即时发送", terminalWithTurnIdle.steerReason)
+            assertTrue(terminalWithTurnIdle.canSteer)
+            assertTrue(terminalWithTurnIdle.immediateStartsNewTurn)
+            assertEquals("立即开始回复", terminalWithTurnIdle.steerReason)
+            assertEquals("queue", resolveEffectiveSendWirePayload("steer", terminalWithTurnIdle, freshTurnIdle).wireMode)
         }
 
         // 6. Explicit fresh sendModes from gateway is respected as authoritative

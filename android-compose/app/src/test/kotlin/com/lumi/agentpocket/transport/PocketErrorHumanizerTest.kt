@@ -4,6 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -311,8 +312,17 @@ class PocketErrorHumanizerTest {
         )
         assertTrue(waitingControls.canQueue)
         assertEquals("后台任务待唤醒，发送后立即排入处理", waitingControls.queueReason)
-        assertFalse(waitingControls.canSteer)
-        assertEquals("有回复时可即时发送", waitingControls.steerReason)
+        assertTrue(waitingControls.canSteer)
+        assertTrue(waitingControls.immediateStartsNewTurn)
+        assertEquals("", waitingControls.expectedTurnId)
+        assertEquals("后台任务待唤醒，发送后立即排入处理", waitingControls.steerReason)
+        val wirePayload = resolveEffectiveSendWirePayload(
+            requestedMode = "steer",
+            controls = waitingControls,
+            sendModes = parsed,
+        )
+        assertEquals("queue", wirePayload.wireMode)
+        assertNull(wirePayload.expectedTurnId)
 
         // Also works when waiting without explicit sendModes snapshot
         val legacyWaiting = WorkbenchModels.resolveSendControls(

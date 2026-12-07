@@ -32,11 +32,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.DreamColors
+import com.lumi.agentpocket.LocalUiConfig
 import com.lumi.agentpocket.UnifiedGlassLevel
 import com.lumi.agentpocket.dayGlassSurface
 import com.lumi.agentpocket.exteriorDropShadow
 import com.lumi.agentpocket.nightCurvedGlassSurface
 import com.lumi.agentpocket.resolveFastGlassShape
+import com.lumi.agentpocket.resolveGlassChromeOpticalPreset
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -65,6 +67,7 @@ internal fun Modifier.unifiedGlassSurfaceV2(
     emphasized: Boolean = false,
     fallbackCornerDp: Dp,
     restingRootPositionOverride: (() -> Offset?)? = null,
+    overTextOverlay: Boolean = false,
 ): Modifier {
     val islandId = remember { "isl-${nextIslandSeq.incrementAndGet()}" }
     val fastShape = remember(shape, fallbackCornerDp) { resolveFastGlassShape(shape, fallbackCornerDp) }
@@ -255,9 +258,18 @@ internal fun Modifier.unifiedGlassSurfaceV2(
         }
         .clip(fastShape)
 
-    // Unified Phone-identical optical surface finish:
-    // - Day: exact same 6-band Beer-Lambert meniscus + sky-harmonized crystal veil + 45°/225° specular glint.
+    // Unified Phone-identical optical surface finish (hot-reloaded live via LocalUiConfig):
+    // - Day: exact same Beer-Lambert meniscus + sky-harmonized crystal veil + 45°/225° specular glint.
     // - Night: exact same deep smoked-sapphire vertical glaze + subtle top sheen + razor 45°/225° silver-ice rim.
+    val uiConfig = LocalUiConfig.current
+    val opticalPreset = remember(level, night, overTextOverlay, uiConfig) {
+        resolveGlassChromeOpticalPreset(
+            level = level,
+            night = night,
+            overTextOverlay = overTextOverlay,
+            uiConfig = uiConfig,
+        )
+    }
     if (!night) {
         val meniscusTint = if (hasExplicitAccent) {
             accent
@@ -266,17 +278,16 @@ internal fun Modifier.unifiedGlassSurfaceV2(
         } else {
             recipe.accent
         }
-        val maxVeil = if (level == UnifiedGlassLevel.MODAL) 0.56f else 0.16f
+        val maxVeil = if (level == UnifiedGlassLevel.MODAL) 0.56f else opticalPreset.dayMaxVeilAlpha
         val bevelDp = when {
             isTablet && level == UnifiedGlassLevel.MODAL -> 5.4.dp
             isTablet -> 4.2.dp
             level == UnifiedGlassLevel.MODAL -> 4.6.dp
             else -> 4.0.dp
         }
-        val liveSurfaceCore = if (level == UnifiedGlassLevel.MODAL) {
-            lerp(Color.White, recipe.backdropBaseMid, 0.24f).copy(alpha = 0.44f)
-        } else {
-            lerp(Color.White, recipe.backdropBaseMid, 0.22f).copy(alpha = 0.10f)
+        val liveSurfaceCore = when {
+            level == UnifiedGlassLevel.MODAL -> lerp(Color.White, recipe.backdropBaseMid, 0.24f).copy(alpha = 0.44f)
+            else -> lerp(Color.White, recipe.backdropBaseMid, 0.24f).copy(alpha = opticalPreset.dayCoreAlpha.coerceAtMost(maxVeil))
         }
         return baseWithBackdrop.dayGlassSurface(
             shape = fastShape,
@@ -289,11 +300,11 @@ internal fun Modifier.unifiedGlassSurfaceV2(
         )
     }
 
-    val (topA, midA, botA) = if (level == UnifiedGlassLevel.MODAL) {
-        Triple(0.58f, 0.48f, 0.54f)
-    } else {
-        Triple(0.36f, 0.22f, 0.30f)
-    }
+    val (topA, midA, botA) = Triple(
+        opticalPreset.nightTopAlpha,
+        opticalPreset.nightMidAlpha,
+        opticalPreset.nightBotAlpha,
+    )
     val accentMix = if (hasExplicitAccent && emphasized) 0.14f else 0f
     val topBase = if (accentMix > 0f) lerp(recipe.bodyTop, accent, accentMix) else recipe.bodyTop
     val midBase = if (accentMix > 0f) lerp(recipe.bodyMid, accent, accentMix * 0.8f) else recipe.bodyMid
