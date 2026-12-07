@@ -135,6 +135,9 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
     record("event_msg", event("task_complete", "two", { duration_ms: 2000, time_to_first_token_ms: 800 }), 6),
     record("compacted", { replacement_history: ["x".repeat(17 * 1024 * 1024)], compaction_response_id: "unmeasured",
       latest_token_usage_record: usage("r-two", "two", 420, 100) }, 7),
+    record("event_msg", event("token_count", "two", { info: {
+      model_context_window: 2000, last_token_usage: { input_tokens: 0, output_tokens: 0, total_tokens: 201 },
+    } }), 7),
   ].join(""));
   await writeFile(child, record("event_msg", event("task_started", "child"), 3) +
     record("token_usage_record", usage("child-r", "child", 10, 30), 4) +
@@ -222,6 +225,9 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
   assert.deepEqual(done.calls, { total: 3, main: 2, subagent: 1, compaction: 0 });
   assert.equal(done.compactionCount, 1);
   assert.equal(done.lastCompactedAt, at(7));
+  assert.equal(done.occupiedTokens, 201);
+  assert.equal(done.usedPercent, 10.1);
+  assert.equal(done.inputTokens, 420);
   assert.equal(done.performance.avgTokPerSec, 70);
   assert.equal(done.performance.speedSamples, 1);
   const primary = await detail("codex:p", "&include=overview&agentScope=main");

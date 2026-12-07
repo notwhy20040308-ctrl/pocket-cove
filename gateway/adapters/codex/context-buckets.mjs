@@ -18,6 +18,7 @@ function allocate(parts, weights, budget, remainder) {
 }
 
 export function resetContext(state) {
+  delete state.postCompactOccupied;
   delete state.composition;
   delete state.inputs;
   delete state.generated;

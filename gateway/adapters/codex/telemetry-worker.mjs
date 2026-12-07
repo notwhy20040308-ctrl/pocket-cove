@@ -5,7 +5,7 @@ import { rolloutIdentity } from "./rollout-source.mjs";
 import { countVisibleText } from "./local-token-count.mjs";
 import { readCompactionProjection } from "./compaction-projection.mjs";
 import { requestTiming } from "./request-timing.mjs";
-import { consume, finishLargeRecord, largeRecordHeader, parseRecord, parserVersion } from "./telemetry-records.mjs";
+import { consume, finishLargeRecord, largeRecordHeader, parseRecord, parserVersion, telemetryRevision } from "./telemetry-records.mjs";
 
 const db = new DatabaseSync(workerData.cacheFile);
 const timings = requestTiming(workerData);
@@ -48,8 +48,8 @@ async function advance({ id, file, identity, model, effort }) {
     if (rolloutIdentity(stat) !== identity) return { complete: false, failed: true };
     const prior = cursor.get(id);
     const previous = prior && JSON.parse(prior.state_json);
-    const reset = !prior || prior.file_identity !== identity || prior.byte_offset > stat.size || previous.version !== parserVersion;
-    const state = reset ? { model, effort, version: parserVersion } : previous;
+    const reset = !prior || prior.file_identity !== identity || prior.byte_offset > stat.size || previous.version !== parserVersion || previous.revision !== telemetryRevision;
+    const state = reset ? { model, effort, version: parserVersion, revision: telemetryRevision } : previous;
     let offset = reset ? 0 : prior.byte_offset;
     let readAt = offset;
     let records = [];

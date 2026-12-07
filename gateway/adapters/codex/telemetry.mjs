@@ -13,7 +13,7 @@ import { continuationCompactions } from "./continuation-compactions.mjs";
 import { accumulator, addRangeSample, addTiming, aggregate, callRangeBounds, finishRangeBucket, finite, label, measurement, rangeBucketAccumulator, round1, time } from "../../application/telemetry-metrics.mjs";
 import { liveTelemetry } from "./live-telemetry.mjs";
 import { requestTiming } from "./request-timing.mjs";
-import { basis, compactionTail, consume, latestUsage, parseRecord, parserVersion } from "./telemetry-records.mjs";
+import { basis, compactionTail, consume, latestUsage, parseRecord, parserVersion, telemetryRevision } from "./telemetry-records.mjs";
 
 const tailSize = 512 * 1024;
 const ignore = () => {};
@@ -217,6 +217,7 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     const previous = cursorFor(id);
     const indexedState = previous && JSON.parse(previous.state_json);
     const usableIndex = previous?.file_identity === identity && indexedState.version === parserVersion &&
+      indexedState.revision === telemetryRevision &&
       previous.byte_offset <= info.size && previous.sampled_size <= info.size;
     const indexedCurrent = usableIndex && previous.sampled_size === info.size;
     const aggregateView = usableIndex ? indexed(id, identity, previous.byte_offset, indexedState) : undefined;
@@ -262,7 +263,7 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       observedAt: time(info.mtimeMs), source: "codex.rollout", inputBasis: basis,
       indexing: !indexedCurrent || undefined, latest: observedUsage,
       window: state.window, modelId: state.model ?? label(row.model), effort: state.effort ?? label(row.reasoning_effort),
-      occupied: observedUsage?.promptTokens,
+      occupied: state.compactedBaseline ? state.postCompactOccupied : observedUsage?.promptTokens,
       groups, bucketScope: "session", bucketBasis: indexedCurrent ? "provider_usage_rollout_o200k_base" : "provider_usage_and_rollout_events",
       bucketStatus: groups ? "available" : "unavailable", costStatus: "unavailable",
       ...(aggregateView?.summary ?? {
@@ -507,8 +508,9 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       const { info, identity } = snapshot;
       identities.set(row.id, identity);
       const prior = cursorFor(row.id);
+      const state = prior && JSON.parse(prior.state_json);
       if (prior?.file_identity === identity && prior.sampled_size === info.size
-        && JSON.parse(prior.state_json).version === parserVersion) continue;
+        && state.version === parserVersion && state.revision === telemetryRevision) continue;
       let pass;
       do {
         const timeout = end - performance.now();

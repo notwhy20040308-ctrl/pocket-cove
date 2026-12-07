@@ -6,6 +6,7 @@ import { toolResult } from "../history/tool-display.mjs";
 import { count, finite, label, measurement, time, tokens } from "../../application/telemetry-metrics.mjs";
 
 export const parserVersion = 9;
+export const telemetryRevision = 1;
 export const basis = "includes_cache_read";
 const toolTypes = new Set(["function_call", "custom_tool_call", "web_search_call", "local_shell_call", "mcp_tool_call", "image_generation_call", "sandbox_command"]);
 const recordTypes = new Set(["session_meta", "token_usage_record", "turn_context", "event_msg", "response_item", "compacted"]);
@@ -157,7 +158,11 @@ export function consume(record, state, output, offset) {
       const fields = usageFields(raw.info.last_token_usage);
       // The native client emits an empty usage snapshot when it opens a new context window.
       // Retain the replacement history until the first measured request in that window.
-      if (state.compactedBaseline && fields.promptTokens === 0 && !fields.outputTokens) return;
+      if (state.compactedBaseline && fields.promptTokens === 0 && !fields.outputTokens) {
+        const occupied = count(raw.info.last_token_usage.total_tokens);
+        if (occupied !== undefined) state.postCompactOccupied = occupied;
+        return;
+      }
       const total = count(raw.info.total_token_usage?.total_tokens);
       const changed = (use) => !use || ["promptTokens", "outputTokens", "cachedInputTokens", "thinkingTokens"]
         .some(key => use[key] !== fields[key]);
