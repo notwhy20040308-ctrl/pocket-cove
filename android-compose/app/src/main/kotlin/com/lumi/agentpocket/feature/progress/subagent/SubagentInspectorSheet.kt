@@ -96,6 +96,14 @@ internal class SubagentInspectorState(
     var error by mutableStateOf<String?>(null)
     var filterMode by mutableStateOf("all") // all | running
     var selectedSub by mutableStateOf<PocketModels.SessionItem?>(null)
+
+    fun handleBackPress(): Boolean {
+        if (selectedSub != null) {
+            selectedSub = null
+            return true
+        }
+        return false
+    }
 }
 
 @Composable
@@ -196,6 +204,8 @@ internal fun SubagentInspectorSheet(
         night = night,
         palette = palette,
         cornerRadius = 28.dp,
+        interceptBackPress = state.selectedSub != null,
+        onBackPress = { state.handleBackPress() },
         glassPreset = GlassSheetPreset.DENSE_READER
     ) {
         SubagentInspectorContent(
@@ -236,6 +246,11 @@ internal fun SubagentInspectorContent(
 ) {
     val tokens = rememberAdaptiveSheetTokens(night, palette)
     val inspecting = state.selectedSub
+    if (embeddedInDock) {
+        androidx.activity.compose.BackHandler(enabled = inspecting != null) {
+            state.handleBackPress()
+        }
+    }
     if (inspecting == null) {
         SubagentListPanel(
             items = state.items,
@@ -261,7 +276,7 @@ internal fun SubagentInspectorContent(
             night = night,
             palette = palette,
             tokens = tokens,
-            onBack = { state.selectedSub = null },
+            onBack = { state.handleBackPress() },
             onOpenAsChat = { onOpenAsChat(inspecting) },
             onToast = onToast,
             onDismiss = onDismiss,
