@@ -74,9 +74,9 @@ internal fun UnifiedModelQuotaContextSheet(
     val ms = state.modelSettings
     val ctx = state.sessionContext
     val telemetry = state.sessionTelemetry
-    val activeCtx = telemetry?.overview ?: ctx
+    val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
     val environment = telemetry?.environment ?: activeCtx?.environment
-    val alerts = (telemetry?.alerts.orEmpty()).ifEmpty { activeCtx?.alerts.orEmpty() }
+    val alerts = selectFreshestSessionAlerts(telemetry, ctx)
     val activeChanges = state.runProgress?.changes ?: state.lastCompletedRunProgress?.changes
 
     val theme = rememberAdaptiveSheetTokens(night, palette)

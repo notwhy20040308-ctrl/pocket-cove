@@ -1413,7 +1413,17 @@ internal class WorkbenchDirectoryController(
                     if (hasRealPayload) {
                         state.update {
                             if (connGen == currentConnectionGeneration() && it.activeSession?.id == sid) {
-                                it.copy(sessionContext = parsed)
+                                val nextTelemetry = it.sessionTelemetry
+                                    ?.takeIf { t -> t.sessionId == sid }
+                                    ?.let { t ->
+                                        val freshest = selectFreshestSessionContext(t.overview, parsed) ?: parsed
+                                        if (freshest !== t.overview) t.copy(overview = freshest, alerts = freshest.alerts) else t
+                                    }
+                                    ?: it.sessionTelemetry
+                                it.copy(
+                                    sessionContext = selectFreshestSessionContext(it.sessionContext, parsed) ?: parsed,
+                                    sessionTelemetry = nextTelemetry
+                                )
                             } else it
                         }
                     }

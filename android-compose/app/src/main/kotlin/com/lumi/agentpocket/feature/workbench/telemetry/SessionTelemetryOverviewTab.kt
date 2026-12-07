@@ -51,7 +51,7 @@ internal fun SessionTelemetryKpiCard(
     val accent = theme.accent
     val dividerCol = hubDividerColor(night, theme)
     val pillShape = if (theme.paper) RoundedCornerShape(5.dp) else ContinuousCapsule
-    val activeCtx = telemetry?.overview ?: ctx
+    val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
 
     if (activeCtx == null || activeCtx.status == WorkbenchModels.ObservationStatus.UNSUPPORTED) {
         HubGroupCard(night = night, theme = theme) {
@@ -77,8 +77,8 @@ internal fun SessionTelemetryKpiCard(
         val occ = activeCtx.occupancyPercent()
         if (occ != null) {
             val occCol = when {
-                occ >= 85.0 -> DreamColors.Danger
-                occ >= 65.0 -> DreamColors.Warn
+                occ >= CONTEXT_DANGER_THRESHOLD_PCT -> DreamColors.Danger
+                occ >= CONTEXT_WARN_THRESHOLD_PCT -> DreamColors.Warn
                 else -> accent
             }
             val occNum = activeCtx.occupiedTokens ?: activeCtx.inputTokens

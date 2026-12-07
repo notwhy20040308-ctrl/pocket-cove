@@ -13,6 +13,8 @@ internal class SessionStreamEventProcessor(
     private val streamScopeId: () -> String,
     private val isStreamCurrent: () -> Boolean
 ) {
+    private var lastAssistantContextSyncAtMs = 0L
+
     fun process(eventType: String, payload: JSONObject) {
         with(history) {
             when (eventType) {
@@ -134,7 +136,15 @@ internal class SessionStreamEventProcessor(
                     val parsed = WorkbenchModels.parseSessionContext(payload)
                     state.update {
                         if (!isStreamCurrent()) return@update it
-                        it.copy(sessionContext = parsed)
+                        val nextCtx = selectFreshestSessionContext(it.sessionContext, parsed) ?: parsed
+                        val nextTelemetry = it.sessionTelemetry
+                            ?.takeIf { t -> t.sessionId == sid }
+                            ?.let { t ->
+                                val freshest = selectFreshestSessionContext(t.overview, nextCtx) ?: nextCtx
+                                if (freshest !== t.overview) t.copy(overview = freshest, alerts = freshest.alerts) else t
+                            }
+                            ?: it.sessionTelemetry
+                        it.copy(sessionContext = nextCtx, sessionTelemetry = nextTelemetry)
                     }
                 }
                 "account", "rateLimits" -> {
@@ -221,6 +231,18 @@ internal class SessionStreamEventProcessor(
         }
         if (hasRemainingLocalPendingUser || (isFormalUser && state.value.queuedOperations.isNotEmpty())) {
             reconcilePendingOpsWithServerAuthoritative(sid, expectedConnGen, expectedChatGen)
+        }
+        val isFormalAssistant = !incomingSig.isLocalOptimistic &&
+            payload.optString("role") == "assistant" &&
+            payload.optString("status") != "streaming"
+        if (isFormalAssistant && isStreamCurrent()) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastAssistantContextSyncAtMs >= 2_500L) {
+                lastAssistantContextSyncAtMs = nowMs
+                state.value.activeSession?.takeIf { it.id == sid }?.let { activeSess ->
+                    directory.fetchCandidateStatusIfCapable(activeSess)
+                }
+            }
         }
     }
 
@@ -344,6 +366,7 @@ internal class SessionStreamEventProcessor(
                 scheduleIdleTailReconcile(sid, expectedConnGen, expectedChatGen)
                 directory.refreshDirectory(includeTimeline = false)
                 state.value.activeSession?.let { activeSess ->
+                    directory.fetchCandidateStatusIfCapable(activeSess)
                     val latestPreview = synchronized(controller) {
                         activeMessages.lastOrNull { it.optString("role") == "assistant" }
                             ?.optString("text", "")?.trim().orEmpty()

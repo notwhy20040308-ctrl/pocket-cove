@@ -55,8 +55,9 @@ class ChatColorBudgetTest {
         // Pure tier resolver truth table
         assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = null, stale = false, hasAnyAlert = false))
         assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 68.0, stale = false, hasAnyAlert = false))
+        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 71.0, stale = false, hasAnyAlert = true))
         assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 79.0, stale = false, hasAnyAlert = false))
-        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 79.9, stale = false, hasAnyAlert = false))
+        assertEquals(ContextBudgetTier.NEUTRAL, resolveContextBudgetTier(pct = 79.9, stale = false, hasAnyAlert = true))
 
         assertEquals(ContextBudgetTier.WARN_TEXT, resolveContextBudgetTier(pct = 80.0, stale = false, hasAnyAlert = false))
         assertEquals(ContextBudgetTier.WARN_TEXT, resolveContextBudgetTier(pct = 85.0, stale = false, hasAnyAlert = false))

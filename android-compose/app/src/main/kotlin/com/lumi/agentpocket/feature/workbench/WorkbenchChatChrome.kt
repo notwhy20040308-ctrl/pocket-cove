@@ -59,8 +59,8 @@ internal fun ChatTopSummaryStrip(
     val ms = state.modelSettings
     val ctx = state.sessionContext
     val telemetry = state.sessionTelemetry
-    val activeCtx = telemetry?.overview ?: ctx
-    val alerts = (telemetry?.alerts.orEmpty()).ifEmpty { activeCtx?.alerts.orEmpty() }
+    val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
+    val alerts = selectFreshestSessionAlerts(telemetry, ctx)
     val renderer = remember(state.activeSession?.agent) { PlatformRendererRegistry.resolve(state.activeSession?.agent) }
     val isSecondary = state.activeSession?.isSecondarySession() == true
     val secondarySessionRunning = isSecondary && isChatSessionRunning(

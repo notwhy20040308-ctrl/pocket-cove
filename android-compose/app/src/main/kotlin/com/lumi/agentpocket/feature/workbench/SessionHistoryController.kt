@@ -343,11 +343,12 @@ internal class SessionHistoryController(
             if (!history.restoreCachedHistory(session, sessionIsActive, isOnline, ::isOpenStillCurrent)) return@launch
 
             if (!isOpenStillCurrent()) return@launch
-            history.fetchSessionMapAndLatestInternal(session.id, openConnGen, openChatGen)
+            // High-priority parallel sync: kick off context/quota & model settings before waiting on full message history.
+            directory.fetchCandidateStatusIfCapable(session)
             if (SessionCapabilities.supportsModelSettings(session.capabilities)) {
                 aux.fetchModelSettings(session.id)
             }
-            directory.fetchCandidateStatusIfCapable(session)
+            history.fetchSessionMapAndLatestInternal(session.id, openConnGen, openChatGen)
         }
     }
 

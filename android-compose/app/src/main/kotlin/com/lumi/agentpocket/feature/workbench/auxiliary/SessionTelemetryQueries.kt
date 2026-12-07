@@ -19,6 +19,53 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 
+internal fun selectFreshestSessionContext(
+    first: WorkbenchModels.SessionContextSnapshot?,
+    second: WorkbenchModels.SessionContextSnapshot?
+): WorkbenchModels.SessionContextSnapshot? {
+    if (first == null) return second
+    if (second == null) return first
+    if (first.status == WorkbenchModels.ObservationStatus.UNAVAILABLE &&
+        second.status != WorkbenchModels.ObservationStatus.UNAVAILABLE
+    ) return second
+    if (second.status == WorkbenchModels.ObservationStatus.UNAVAILABLE &&
+        first.status != WorkbenchModels.ObservationStatus.UNAVAILABLE
+    ) return first
+    val t1 = first.observedAt.trim()
+    val t2 = second.observedAt.trim()
+    return when {
+        t2.isNotEmpty() && t1.isEmpty() -> second
+        t1.isNotEmpty() && t2.isEmpty() -> first
+        t2.isNotEmpty() && t1.isNotEmpty() && t2 >= t1 -> second
+        t2.isNotEmpty() && t1.isNotEmpty() -> first
+        else -> second
+    }
+}
+
+/**
+ * Single source of truth for session alerts shared across the chat top bar and telemetry sheet.
+ * Prevents stale disk-cached `telemetry.alerts` (e.g. a past `turn_aborted`) from overriding a
+ * newer live `sessionContext` snapshot whose alerts have already cleared, and keeps
+ * `near_compaction` consistent with the unified 80% occupancy warning threshold.
+ */
+internal fun selectFreshestSessionAlerts(
+    telemetry: SessionTelemetryModels.SessionTelemetrySnapshot?,
+    ctx: WorkbenchModels.SessionContextSnapshot?,
+): List<SessionTelemetryModels.TelemetryAlert> {
+    val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
+    val rawAlerts = when {
+        activeCtx == null -> telemetry?.alerts.orEmpty()
+        telemetry?.overview != null && activeCtx === telemetry.overview ->
+            telemetry.alerts.ifEmpty { activeCtx.alerts }
+        else -> activeCtx.alerts
+    }
+    if (activeCtx?.status == WorkbenchModels.ObservationStatus.STALE) return emptyList()
+    val pct = activeCtx?.occupancyPercent()
+    return rawAlerts.filterNot { alert ->
+        alert.code == "near_compaction" && pct != null && pct < CONTEXT_WARN_THRESHOLD_PCT
+    }
+}
+
 internal class SessionTelemetryQueries(
     private val appContext: Context,
     private val store: PocketStore,
@@ -41,21 +88,33 @@ internal class SessionTelemetryQueries(
 
     init {
         scope.launch {
-            state.map { it.activeSession?.id to it.sessionTelemetryAgentScope }
+            state.map { Triple(it.activeSession?.id, it.sessionTelemetryAgentScope, it.connMeta.online) }
                 .distinctUntilChanged()
-                .collectLatest { (sid, agentScope) ->
+                .collectLatest { (sid, agentScope, online) ->
                     if (sid == null || sid.startsWith("fixture:")) return@collectLatest
                     val key = "$sid::$agentScope"
-                    if (cache[key]?.let { it.snapshot != null || it.headBusy } == true) return@collectLatest
-                    val epoch = disk.generation
-                    val saved = withContext(Dispatchers.IO) { disk.read(key) } ?: return@collectLatest
-                    if (epoch != disk.generation) return@collectLatest
-                    val entry = cache.getOrPut(key) { Entry() }
-                    if (entry.snapshot == null) {
-                        entry.snapshot = saved
-                        publish(sid, agentScope, entry)
+                    if (cache[key]?.let { it.snapshot != null || it.headBusy } != true) {
+                        val epoch = disk.generation
+                        val saved = withContext(Dispatchers.IO) { disk.read(key) }
+                        if (saved != null && epoch == disk.generation) {
+                            val entry = cache.getOrPut(key) { Entry() }
+                            if (entry.snapshot == null) {
+                                entry.snapshot = saved
+                                publish(sid, agentScope, entry)
+                            }
+                            trim()
+                        }
                     }
-                    trim()
+                    // High-priority background sync on open so context occupancy is fresh without tapping the card.
+                    if (online && !WorkbenchFixtures.isOfflineDemoSessionId(sid)) {
+                        val active = state.value.activeSession
+                        if (active != null && active.id == sid &&
+                            (SessionCapabilities.supportsSessionTelemetry(active.capabilities) ||
+                                active.agent in setOf("codex", "antigravity", "lumi"))
+                        ) {
+                            fetchHead(agentScope, forceRefresh = false)
+                        }
+                    }
                 }
         }
     }
@@ -243,8 +302,20 @@ internal class SessionTelemetryQueries(
     }
 
     private fun publish(sid: String, agentScope: String, entry: Entry) = updateVisible(sid, agentScope) {
-        it.copy(sessionTelemetry = entry.snapshot, sessionContext = entry.snapshot?.overview ?: it.sessionContext,
-            sessionTelemetryLoading = entry.headBusy, sessionTelemetryLoadingMore = entry.pageBusy)
+        val freshestOverview = selectFreshestSessionContext(entry.snapshot?.overview, it.sessionContext)
+        val mergedTelemetry = entry.snapshot?.let { snap ->
+            if (freshestOverview != null && freshestOverview !== snap.overview) {
+                snap.copy(overview = freshestOverview, alerts = freshestOverview.alerts)
+            } else {
+                snap
+            }
+        }
+        it.copy(
+            sessionTelemetry = mergedTelemetry,
+            sessionContext = freshestOverview ?: it.sessionContext,
+            sessionTelemetryLoading = entry.headBusy,
+            sessionTelemetryLoadingMore = entry.pageBusy
+        )
     }
 
     private fun updateVisible(sid: String, agentScope: String, change: (AgentPocketUiState) -> AgentPocketUiState) {

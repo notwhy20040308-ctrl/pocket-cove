@@ -53,8 +53,8 @@ internal fun JournalTelemetryRuleBar(
     onOpenPermissions: (() -> Unit)? = null,
     onOpenGoalStatus: (() -> Unit)? = null
 ) {
-    val activeCtx = telemetry?.overview ?: sessionContext
-    val alerts = (telemetry?.alerts.orEmpty()).ifEmpty { activeCtx?.alerts.orEmpty() }
+    val activeCtx = selectFreshestSessionContext(telemetry?.overview, sessionContext)
+    val alerts = selectFreshestSessionAlerts(telemetry, sessionContext)
     val renderer = remember(session.agent) { PlatformRendererRegistry.resolve(session.agent) }
     val isSecondary = session.isSecondarySession()
     val secondarySessionRunning = isSecondary && isChatSessionRunning(

@@ -214,11 +214,14 @@ internal const val CONTEXT_WARN_THRESHOLD_PCT = 80.0
 internal const val CONTEXT_DANGER_THRESHOLD_PCT = 90.0
 
 /**
- * Semantic color budget tier for the chat top bar context usage indicator (ISS-239):
+ * Semantic color budget tier for the chat top bar context usage indicator (ISS-239 / P-2Q9):
  * - [NEUTRAL]: `< 80%` — neutral secondary ink, zero colored ring/border, zero colored fill.
  * - [STALE_TEXT]: expired telemetry — text-only hint (`旧 xx%`), zero colored fill.
- * - [WARN_TEXT]: `80%..90%` (or non-danger alert) — warning text/ring only, zero elevated pill fill.
+ * - [WARN_TEXT]: `80%..90%` — warning text/ring only, zero elevated pill fill.
  * - [DANGER_ELEVATED]: `>= 90%` — danger text/ring + restrained elevated tinted fill/border.
+ *
+ * Unrelated session alerts (e.g. cache drop / reroute / past abort) are surfaced via their own
+ * indicator dot and never dye the context occupancy ring/percentage yellow when occupancy is < 80%.
  */
 internal enum class ContextBudgetTier {
     NEUTRAL,
@@ -237,12 +240,11 @@ internal data class ContextBudgetSpec(
 internal fun resolveContextBudgetTier(
     pct: Double?,
     stale: Boolean,
-    hasAnyAlert: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") hasAnyAlert: Boolean = false,
 ): ContextBudgetTier = when {
     stale -> ContextBudgetTier.STALE_TEXT
     pct != null && pct >= CONTEXT_DANGER_THRESHOLD_PCT -> ContextBudgetTier.DANGER_ELEVATED
     pct != null && pct >= CONTEXT_WARN_THRESHOLD_PCT -> ContextBudgetTier.WARN_TEXT
-    hasAnyAlert -> ContextBudgetTier.WARN_TEXT
     else -> ContextBudgetTier.NEUTRAL
 }
 
