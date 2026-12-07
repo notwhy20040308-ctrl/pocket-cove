@@ -51,12 +51,111 @@ object RunProgressModels {
         return true
     }
 
+    private val antigravityAnchorPattern = Regex("""^ag-\d+$""")
+
+    private fun isSyntheticClientMessageId(id: String): Boolean {
+        val trimmed = id.trim()
+        return trimmed.isEmpty() ||
+            trimmed.startsWith("local-") ||
+            trimmed.startsWith("pending-") ||
+            trimmed.startsWith("delivery-") ||
+            trimmed.startsWith("stream-")
+    }
+
+    internal fun isCompleteTurnActivities(
+        activities: List<LiveToolActivity>,
+        observedActivityCount: Int?
+    ): Boolean {
+        if (observedActivityCount == null || observedActivityCount <= 0) return false
+        if (activities.size != observedActivityCount) return false
+        return activities.indices.all { idx -> activities[idx].activityOrdinal == idx + 1 }
+    }
+
+    internal fun resolveRunProgressTraceMessageId(
+        turns: List<PocketModels.TurnNode>,
+        snapshot: RunProgressSnapshot?,
+        active: Boolean
+    ): String? {
+        val platform = snapshot?.platform.orEmpty().lowercase(Locale.ROOT)
+        val turnId = snapshot?.turnId?.trim().orEmpty()
+        if (platform == "antigravity" && antigravityAnchorPattern.matches(turnId)) {
+            return turnId
+        }
+        val lastUserIdx = turns.indexOfLast { it.role == "user" }
+        if (lastUserIdx >= 0) {
+            val lastUser = turns[lastUserIdx]
+            if (isSyntheticClientMessageId(lastUser.id)) {
+                return if (active) null else turns.lastOrNull { it.canViewProcess() }?.id
+            }
+            val assistantAfterUser = turns.subList(lastUserIdx + 1, turns.size)
+                .lastOrNull { it.role == "assistant" && !isSyntheticClientMessageId(it.id) }
+            if (assistantAfterUser != null) return assistantAfterUser.id
+            return lastUser.id
+        }
+        return turns.lastOrNull { it.canViewProcess() }?.id
+            ?: turns.lastOrNull { it.role == "assistant" && !isSyntheticClientMessageId(it.id) }?.id
+            ?: if (antigravityAnchorPattern.matches(turnId)) turnId else null
+    }
+
+    internal fun mergeFullTurnWithLiveActivities(
+        fetched: TurnProcessDetail,
+        live: List<LiveToolActivity>,
+        active: Boolean
+    ): List<LiveToolActivity>? {
+        if (fetched.readFailed || fetched.tools.isEmpty()) return null
+        if (active && fetched.complete && live.isNotEmpty() && fetched.tools.none { f -> live.any { it.id == f.id } }) {
+            return null
+        }
+        val merged = LinkedHashMap<String, LiveToolActivity>(fetched.tools.size + live.size)
+        for (tool in fetched.tools) {
+            if (tool.id.isNotBlank()) merged[tool.id] = tool
+        }
+        if (merged.isEmpty()) return null
+        val isRecorded = fetched.availability == TurnToolAvailability.Recorded
+        var nextSequentialOrdinal = if (isRecorded) {
+            merged.values.mapNotNull { it.activityOrdinal }.maxOrNull()?.let { it + 1 }
+                ?: (merged.size + 1)
+        } else null
+        for (liveItem in live) {
+            if (liveItem.id.isBlank()) continue
+            val prev = merged[liveItem.id]
+            if (prev != null) {
+                merged[liveItem.id] = prev.copy(
+                    name = liveItem.name.ifBlank { prev.name },
+                    state = activityStateAfterReplay(prev.state, liveItem.state),
+                    summary = liveItem.summary.ifBlank { prev.summary },
+                    detailSummary = liveItem.detailSummary.ifBlank { prev.detailSummary },
+                    toolKind = liveItem.toolKind.ifBlank { prev.toolKind },
+                    target = liveItem.target.ifBlank { prev.target },
+                    detailAvailable = liveItem.detailAvailable || prev.detailAvailable,
+                    exitCode = liveItem.exitCode ?: prev.exitCode,
+                    durationMs = liveItem.durationMs ?: prev.durationMs,
+                    isSubagent = liveItem.isSubagent || prev.isSubagent,
+                    subagentRole = liveItem.subagentRole ?: prev.subagentRole,
+                    activityOrdinal = prev.activityOrdinal ?: liveItem.activityOrdinal
+                )
+            } else {
+                val resolvedOrdinal = liveItem.activityOrdinal ?: nextSequentialOrdinal?.also { nextSequentialOrdinal = it + 1 }
+                if (resolvedOrdinal != null && nextSequentialOrdinal != null && resolvedOrdinal >= nextSequentialOrdinal!!) {
+                    nextSequentialOrdinal = resolvedOrdinal + 1
+                }
+                merged[liveItem.id] = liveItem.copy(activityOrdinal = resolvedOrdinal)
+            }
+        }
+        val values = merged.values.toList()
+        return if (values.all { it.activityOrdinal != null }) {
+            values.sortedBy { it.activityOrdinal }
+        } else {
+            values
+        }
+    }
+
     private fun mergeActivitiesPreserveOrder(
         existing: List<LiveToolActivity>,
         incoming: List<LiveToolActivity>
     ): List<LiveToolActivity> {
         if (incoming.isEmpty()) return existing
-        if (existing.isEmpty()) return incoming.takeLast(48)
+        if (existing.isEmpty()) return incoming
         val merged = LinkedHashMap<String, LiveToolActivity>(existing.size + incoming.size)
         for (a in existing) merged[a.id] = a
         for (a in incoming) {
@@ -71,11 +170,17 @@ object RunProgressModels {
                     target = a.target.ifBlank { prev.target },
                     detailAvailable = a.detailAvailable || prev.detailAvailable,
                     exitCode = a.exitCode ?: prev.exitCode,
-                    durationMs = a.durationMs ?: prev.durationMs
+                    durationMs = a.durationMs ?: prev.durationMs,
+                    activityOrdinal = a.activityOrdinal ?: prev.activityOrdinal
                 )
             } else a
         }
-        return merged.values.toList().takeLast(48)
+        val values = merged.values.toList()
+        return if (values.all { it.activityOrdinal != null }) {
+            values.sortedBy { it.activityOrdinal }
+        } else {
+            values
+        }
     }
 
     private val rolePattern = Regex("""[\p{L}\p{N} _.\-]{1,48}""")
@@ -356,6 +461,7 @@ object RunProgressModels {
         val steps: List<RunStepItem> = emptyList(),
         val subagents: List<RunSubagentItem> = emptyList(),
         val activities: List<LiveToolActivity> = emptyList(),
+        val observedActivityCount: Int? = null,
         val changes: RunChanges? = null,
         val sessionId: String = "",
         val hasGoalField: Boolean = false
@@ -653,6 +759,7 @@ object RunProgressModels {
             }
             obj.put("subagents", arr)
         }
+        snapshot.observedActivityCount?.takeIf { it > 0 }?.let { obj.put("observedActivityCount", it) }
         if (snapshot.activities.isNotEmpty()) {
             val arr = org.json.JSONArray()
             snapshot.activities.forEach { act ->
@@ -661,6 +768,7 @@ object RunProgressModels {
                     .put("title", act.name)
                     .put("state", act.state)
                     .put("summary", act.summary)
+                act.activityOrdinal?.takeIf { it > 0 }?.let { ao.put("activityOrdinal", it) }
                 act.durationMs?.let { ao.put("durationMs", it) }
                 if (act.detailSummary.isNotBlank()) ao.put("detailSummary", act.detailSummary)
                 if (act.toolKind.isNotBlank()) ao.put("toolKind", act.toolKind)
@@ -806,13 +914,27 @@ object RunProgressModels {
                     exitCode = optInt(typed, "exitCode"),
                     isSubagent = child,
                     subagentRole = if (!child) null else if ("subagentRole" in typed) shortRole(optStr(typed, "subagentRole")) else previous?.subagentRole,
-                    detailAvailable = typed["detailAvailable"] == true && !optStr(typed, "id").isNullOrBlank()
+                    detailAvailable = typed["detailAvailable"] == true && !optStr(typed, "id").isNullOrBlank(),
+                    activityOrdinal = optInt(typed, "activityOrdinal")?.takeIf { it > 0 } ?: previous?.activityOrdinal
                 )
-            }.takeLast(48)
+            }
         } else emptyList()
         val activities = if (keepExisting) {
             mergeActivitiesPreserveOrder(existing!!.activities, parsedActivities)
         } else parsedActivities
+        val parsedObservedActivityCount = optInt(raw, "observedActivityCount")?.takeIf { it > 0 }
+        val maxKnownOrdinal = activities.mapNotNull { it.activityOrdinal }.maxOrNull()
+        val observedActivityCount = when {
+            keepExisting -> listOfNotNull(
+                existing?.observedActivityCount?.takeIf { it > 0 },
+                parsedObservedActivityCount,
+                if (existing?.observedActivityCount != null || parsedObservedActivityCount != null) maxKnownOrdinal else null
+            ).maxOrNull()
+            else -> listOfNotNull(
+                parsedObservedActivityCount,
+                if (parsedObservedActivityCount != null) maxKnownOrdinal else null
+            ).maxOrNull()
+        }
 
         val parsedChanges = if (raw.containsKey("changes")) {
             val cRaw = optSubMap(raw, "changes")
@@ -868,6 +990,7 @@ object RunProgressModels {
             steps = steps,
             subagents = subagents,
             activities = activities,
+            observedActivityCount = observedActivityCount,
             changes = changes,
             hasGoalField = goalField.present
         )
@@ -899,11 +1022,18 @@ object RunProgressModels {
     ): RunProgressSnapshot {
         val nowIso = PocketModels.nowIsoUtc()
         val base = existing ?: RunProgressSnapshot(platform = platform, turnStartedAt = nowIso)
+        val merged = mergeActivitiesPreserveOrder(base.activities, activities)
+        val maxOrdinal = merged.mapNotNull { it.activityOrdinal }.maxOrNull()
+        val observed = listOfNotNull(
+            base.observedActivityCount?.takeIf { it > 0 },
+            if (base.observedActivityCount != null) maxOrdinal else null
+        ).maxOrNull()
         return base.copy(
             platform = base.platform.ifBlank { platform },
             turnStartedAt = base.turnStartedAt.ifBlank { nowIso },
             lastEventAt = nowIso,
-            activities = activities.takeLast(48)
+            activities = merged,
+            observedActivityCount = observed
         )
     }
 
@@ -927,10 +1057,11 @@ object RunProgressModels {
                     RunStepItem("s4", "跑通单元测试与 Release 编译", "pending")
                 ),
                 activities = listOf(
-                    LiveToolActivity("ag-1", "读取文件 SessionHistoryController.kt", "returned", "已定位 cursor == null 节点", 120L),
-                    LiveToolActivity("ag-2", "修改文件 WorkbenchRunProgress.kt", "returned", "接入本地计时与变动速览", 340L),
-                    LiveToolActivity("ag-3", "运行 Android 构建或测试", "running", ":app:testDebugUnitTest", null)
+                    LiveToolActivity("ag-1", "读取文件 SessionHistoryController.kt", "returned", "已定位 cursor == null 节点", 120L, activityOrdinal = 1),
+                    LiveToolActivity("ag-2", "修改文件 WorkbenchRunProgress.kt", "returned", "接入本地计时与变动速览", 340L, activityOrdinal = 2),
+                    LiveToolActivity("ag-3", "运行 Android 构建或测试", "running", ":app:testDebugUnitTest", null, activityOrdinal = 3)
                 ),
+                observedActivityCount = 3,
                 changes = RunChanges(
                     files = listOf(
                         ChangedFileItem("android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/RunProgressModels.kt", "RunProgressModels.kt", "edit", 2),
@@ -966,11 +1097,12 @@ object RunProgressModels {
                     RunSubagentItem("sub-1", "独立审查员", "running", "复核缓存失效与中继帧上限", startIso)
                 ),
                 activities = listOf(
-                    LiveToolActivity("cx-1", "定位真实 Codex 压缩记录大小和失联子线程引用边界", "returned", "执行成功 · 发现 2 条已归档子线程", 2410L),
-                    LiveToolActivity("cx-2", "回读真实四平台、独立索引计数和最终分桶守恒校验", "returned", "执行成功 · 误差 0 token", 3180L),
-                    LiveToolActivity("cx-3", "调用 wait 等待独立审查子会话返回", "returned", "已收到审查结论", 14200L),
-                    LiveToolActivity("cx-4", "复跑最终候选并独立对账真实 Codex 源文件与中继回包", "running", "tests/session-telemetry.relay.test.mjs", null)
+                    LiveToolActivity("cx-1", "定位真实 Codex 压缩记录大小和失联子线程引用边界", "returned", "执行成功 · 发现 2 条已归档子线程", 2410L, activityOrdinal = 1),
+                    LiveToolActivity("cx-2", "回读真实四平台、独立索引计数和最终分桶守恒校验", "returned", "执行成功 · 误差 0 token", 3180L, activityOrdinal = 2),
+                    LiveToolActivity("cx-3", "调用 wait 等待独立审查子会话返回", "returned", "已收到审查结论", 14200L, activityOrdinal = 3),
+                    LiveToolActivity("cx-4", "复跑最终候选并独立对账真实 Codex 源文件与中继回包", "running", "tests/session-telemetry.relay.test.mjs", null, activityOrdinal = 4)
                 ),
+                observedActivityCount = 4,
                 changes = RunChanges(
                     files = listOf(
                         ChangedFileItem("gateway/application/session-telemetry.mjs", "session-telemetry.mjs", "edit", 3),

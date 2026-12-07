@@ -266,4 +266,281 @@ class RunProgressContractTest {
         assertTrue(nextTurn.steps.isEmpty())
         assertTrue(nextTurn.activities.isEmpty())
     }
+
+    @Test
+    fun crossing48PreservesAllLiveActivitiesObservedCountAndOrdinals() {
+        fun frame(range: IntRange, observed: Int): Map<String, Any?> = mapOf(
+            "schemaVersion" to 2,
+            "sessionId" to "codex:long-turn",
+            "platform" to "codex",
+            "turnId" to "turn-long",
+            "status" to "running",
+            "turnStartedAt" to "2026-12-07T08:00:00.000Z",
+            "observedActivityCount" to observed,
+            "activities" to range.map { ord ->
+                mapOf(
+                    "id" to "call-$ord",
+                    "activityOrdinal" to ord,
+                    "title" to "Step $ord",
+                    "state" to if (ord == observed) "running" else "returned",
+                    "toolKind" to "read",
+                    "target" to "File$ord.kt"
+                )
+            }
+        )
+
+        val first40 = RunProgressModels.parseProgressMap(frame(1..40, 40), "codex")
+        assertEquals(40, first40.activities.size)
+        assertEquals(40, first40.observedActivityCount)
+        assertTrue(RunProgressModels.isCompleteTurnActivities(first40.activities, first40.observedActivityCount))
+
+        // Compact sliding window #21..#60 crosses 48 without truncating #1..#20
+        val reached60 = RunProgressModels.parseProgressMap(frame(21..60, 60), "codex", existing = first40)
+        assertEquals(60, reached60.activities.size)
+        assertEquals(60, reached60.observedActivityCount)
+        assertEquals(1, reached60.activities.first().activityOrdinal)
+        assertEquals(60, reached60.activities.last().activityOrdinal)
+        assertTrue(RunProgressModels.isCompleteTurnActivities(reached60.activities, reached60.observedActivityCount))
+
+        val completeMeta = resolveActivityWindowMeta(reached60.activities, reached60.observedActivityCount, hasCompleteTurnSource = false)
+        assertEquals(ActivityCountAuthority.COMPLETE_TURN, completeMeta.authority)
+        assertEquals(60, completeMeta.knownTotalCount)
+        assertTrue(completeMeta.hasAbsoluteOrdinals)
+
+        // Gap on reconnect (#136..#175): observed total is 175, local set is incomplete -> triggers full-turn fetch
+        val afterGap = RunProgressModels.parseProgressMap(frame(136..175, 175), "codex", existing = reached60)
+        assertEquals(100, afterGap.activities.size)
+        assertEquals(175, afterGap.observedActivityCount)
+        assertFalse(RunProgressModels.isCompleteTurnActivities(afterGap.activities, afterGap.observedActivityCount))
+
+        val gapMeta = resolveActivityWindowMeta(afterGap.activities, afterGap.observedActivityCount, hasCompleteTurnSource = false)
+        assertEquals(ActivityCountAuthority.OBSERVED_WINDOW, gapMeta.authority)
+        assertEquals(175, gapMeta.knownTotalCount)
+        assertTrue(gapMeta.hasAbsoluteOrdinals)
+
+        val preview = resolveLiveToolPreviewWindow(
+            effectiveTools = afterGap.activities,
+            maxVisible = 3,
+            observedActivityCount = afterGap.observedActivityCount,
+            allowImplicitOrdinals = false
+        )
+        assertEquals(175, preview.knownTotalSteps)
+        assertEquals(173, preview.startStep)
+        assertEquals(175, preview.endStep)
+        assertEquals(listOf(173, 174, 175), preview.steps.map { it.absoluteOrdinal })
+    }
+
+    @Test
+    fun unanchoredWindowDoesNotClaimTotalCountOrFabricateOrdinals() {
+        val raw = mapOf<String, Any?>(
+            "schemaVersion" to 2,
+            "sessionId" to "codex:mid-join",
+            "platform" to "codex",
+            "turnId" to "turn-mid",
+            "status" to "running",
+            "activities" to (1..40).map { i ->
+                mapOf(
+                    "id" to "tail-$i",
+                    "title" to "Read file $i",
+                    "state" to "returned",
+                    "toolKind" to "read",
+                    "target" to "Tail$i.kt"
+                )
+            }
+        )
+        val parsed = RunProgressModels.parseProgressMap(raw, "codex")
+        assertNull(parsed.observedActivityCount)
+        assertEquals(40, parsed.activities.size)
+        assertTrue(parsed.activities.all { it.activityOrdinal == null })
+
+        val meta = resolveActivityWindowMeta(parsed.activities, parsed.observedActivityCount, hasCompleteTurnSource = false)
+        assertEquals(ActivityCountAuthority.RECENT_WINDOW_ONLY, meta.authority)
+        assertNull(meta.knownTotalCount)
+        assertFalse(meta.hasAbsoluteOrdinals)
+
+        val preview = resolveLiveToolPreviewWindow(
+            effectiveTools = parsed.activities,
+            maxVisible = 3,
+            observedActivityCount = parsed.observedActivityCount,
+            allowImplicitOrdinals = false
+        )
+        assertNull(preview.knownTotalSteps)
+        assertFalse(preview.hasAbsoluteOrdinals)
+        assertEquals(40, preview.windowCount)
+        assertTrue(preview.steps.all { it.absoluteOrdinal == null })
+
+        val groups = buildChronologicalActivityGroups(parsed.activities, allowImplicitOrdinals = false)
+        assertEquals(1, groups.size)
+        assertFalse(groups.single().hasAbsoluteOrdinals)
+    }
+
+    @Test
+    fun reconnectPreservesNativeIdsAndOrdinalsAndTurnSwitchResetsCleanly() {
+        val initial = RunProgressModels.parseProgressMap(
+            mapOf(
+                "schemaVersion" to 2,
+                "sessionId" to "antigravity:s1",
+                "platform" to "antigravity",
+                "turnId" to "ag-100",
+                "status" to "running",
+                "observedActivityCount" to 52,
+                "activities" to (13..52).map { ord ->
+                    mapOf(
+                        "id" to "ag-call-$ord",
+                        "activityOrdinal" to ord,
+                        "title" to "Tool $ord",
+                        "state" to "returned",
+                        "durationMs" to 250L
+                    )
+                }
+            ),
+            "antigravity"
+        )
+
+        // Sparse reconnect + stale replay trying to regress returned -> running must keep state, ordinal, count
+        val replayed = RunProgressModels.parseProgressMap(
+            mapOf(
+                "schemaVersion" to 2,
+                "sessionId" to "antigravity:s1",
+                "platform" to "antigravity",
+                "turnId" to "ag-100",
+                "status" to "running",
+                "activities" to listOf(
+                    mapOf("id" to "ag-call-52", "title" to "Tool 52", "state" to "running")
+                )
+            ),
+            "antigravity",
+            existing = initial
+        )
+        assertEquals(52, replayed.observedActivityCount)
+        val act52 = replayed.activities.last()
+        assertEquals("ag-call-52", act52.id)
+        assertEquals("returned", act52.state)
+        assertEquals(52, act52.activityOrdinal)
+        assertEquals(250L, act52.durationMs)
+
+        // JSON persistence round-trip preserves observedActivityCount and activityOrdinal
+        val roundTripped = RunProgressModels.parseProgressJson(RunProgressModels.toJson(replayed))
+        assertEquals(52, roundTripped.observedActivityCount)
+        assertEquals(13, roundTripped.activities.first().activityOrdinal)
+        assertEquals(52, roundTripped.activities.last().activityOrdinal)
+
+        // Switching to a new turn wipes prior turn's count and activities
+        val nextTurn = RunProgressModels.parseProgressMap(
+            mapOf(
+                "schemaVersion" to 2,
+                "sessionId" to "antigravity:s1",
+                "platform" to "antigravity",
+                "turnId" to "ag-200",
+                "status" to "running",
+                "activities" to listOf(
+                    mapOf("id" to "ag-next-1", "activityOrdinal" to 1, "title" to "Fresh", "state" to "running")
+                ),
+                "observedActivityCount" to 1
+            ),
+            "antigravity",
+            existing = roundTripped
+        )
+        assertEquals(1, nextTurn.observedActivityCount)
+        assertEquals(listOf("ag-next-1"), nextTurn.activities.map { it.id })
+        assertEquals(listOf(1), nextTurn.activities.map { it.activityOrdinal })
+    }
+
+    @Test
+    fun fullTurnToolsParseAlignByNativeIdRespectPartialAndResolveAnchor() {
+        val toolsArray = org.json.JSONArray()
+        for (i in 1..175) {
+            toolsArray.put(
+                JSONObject()
+                    .put("id", "native-$i")
+                    .put("title", "Read $i")
+                    .put("status", "returned")
+                    .put("toolKind", "read")
+                    .put("target", "Src$i.kt")
+                    .put("durationMs", 50L)
+            )
+        }
+        val recordedJson = JSONObject()
+            .put("sessionId", "codex:s-full")
+            .put("messageId", "msg-user-1")
+            .put("availability", "recorded")
+            .put("complete", false)
+            .put("tools", toolsArray)
+        val recordedDetail = turnProcessDetail("codex:s-full", "msg-user-1", recordedJson)
+        assertEquals(175, recordedDetail.tools.size)
+        assertEquals(1, recordedDetail.tools.first().activityOrdinal)
+        assertEquals(175, recordedDetail.tools.last().activityOrdinal)
+        assertEquals("read", recordedDetail.tools.first().toolKind)
+
+        // Align fetched 175 tools with live tail (#136..#175 + newly arrived #176) by stable native ID
+        val liveTail = (136..176).map { i ->
+            LiveToolActivity(
+                id = "native-$i",
+                name = "Read $i",
+                state = if (i == 176) "running" else "returned",
+                activityOrdinal = i
+            )
+        }
+        val aligned = RunProgressModels.mergeFullTurnWithLiveActivities(recordedDetail, liveTail, active = true)
+        assertNotNull(aligned)
+        assertEquals(176, aligned!!.size)
+        assertEquals((1..176).toList(), aligned.map { it.activityOrdinal })
+        assertEquals("running", aligned.last().state)
+
+        // Partial view=tools response must NOT fabricate #1..#N ordinals
+        val partialJson = JSONObject()
+            .put("sessionId", "antigravity:s-part")
+            .put("messageId", "ag-50")
+            .put("availability", "partial")
+            .put("complete", false)
+            .put("tools", org.json.JSONArray().put(JSONObject().put("id", "p-1").put("title", "Run").put("status", "returned")))
+        val partialDetail = turnProcessDetail("antigravity:s-part", "ag-50", partialJson)
+        assertEquals(TurnToolAvailability.Partial, partialDetail.availability)
+        assertNull(partialDetail.tools.single().activityOrdinal)
+
+        // Cross-turn guard rejects stale completed previous turn when active live IDs do not overlap
+        val staleCompleted = TurnProcessDetail(
+            text = "",
+            tools = listOf(LiveToolActivity("old-turn-1", "Old", "returned", activityOrdinal = 1)),
+            complete = true,
+            availability = TurnToolAvailability.Recorded
+        )
+        assertNull(
+            RunProgressModels.mergeFullTurnWithLiveActivities(
+                fetched = staleCompleted,
+                live = listOf(LiveToolActivity("new-turn-1", "New", "running", activityOrdinal = 1)),
+                active = true
+            )
+        )
+
+        // Anchor resolution: AG active turn uses turnId; Codex uses formal user/assistant id and skips local optimistic
+        val agSnap = RunProgressModels.RunProgressSnapshot(platform = "antigravity", turnId = "ag-320")
+        assertEquals("ag-320", RunProgressModels.resolveRunProgressTraceMessageId(emptyList(), agSnap, active = true))
+
+        val codexTurns = PocketModels.buildMapFromServer(
+            "codex:s-full",
+            JSONObject(
+                """{"turns":[
+                    {"id":"u-1","role":"user","status":"final","text":"old"},
+                    {"id":"a-1","role":"assistant","status":"final","text":"done"},
+                    {"id":"u-2","role":"user","status":"final","text":"running now"}
+                ]}"""
+            )
+        ).turns
+        val codexSnap = RunProgressModels.RunProgressSnapshot(platform = "codex", turnId = "turn-uuid-2")
+        assertEquals("u-2", RunProgressModels.resolveRunProgressTraceMessageId(codexTurns, codexSnap, active = true))
+
+        val optimisticTurns = PocketModels.buildMapFromServer(
+            "codex:s-full",
+            JSONObject(
+                """{"turns":[
+                    {"id":"u-1","role":"user","status":"final","text":"old"},
+                    {"id":"a-1","role":"assistant","status":"final","text":"done"},
+                    {"id":"u-2","role":"user","status":"final","text":"running now"},
+                    {"id":"local-op-3","role":"user","status":"sending","text":"sending"}
+                ]}"""
+            )
+        ).turns
+        assertNull(RunProgressModels.resolveRunProgressTraceMessageId(optimisticTurns, codexSnap, active = true))
+    }
 }

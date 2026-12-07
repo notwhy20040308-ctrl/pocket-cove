@@ -26,17 +26,30 @@ internal data class LiveToolPreviewWindow(
     val totalSteps: Int,
     val startStep: Int,
     val endStep: Int,
-    val steps: List<IndexedActivityStep>
+    val steps: List<IndexedActivityStep>,
+    val knownTotalSteps: Int? = totalSteps.takeIf { it > 0 },
+    val hasAbsoluteOrdinals: Boolean = true,
+    val windowCount: Int = totalSteps
 )
 
 internal fun resolveLiveToolPreviewWindow(
     effectiveTools: List<LiveToolActivity>,
-    maxVisible: Int = 3
+    maxVisible: Int = 3,
+    observedActivityCount: Int? = null,
+    allowImplicitOrdinals: Boolean = true
 ): LiveToolPreviewWindow {
     if (effectiveTools.isEmpty()) {
-        return LiveToolPreviewWindow(0, 0, 0, emptyList())
+        return LiveToolPreviewWindow(
+            totalSteps = 0,
+            startStep = 0,
+            endStep = 0,
+            steps = emptyList(),
+            knownTotalSteps = observedActivityCount?.takeIf { it > 0 },
+            hasAbsoluteOrdinals = allowImplicitOrdinals,
+            windowCount = 0
+        )
     }
-    val allSteps = buildChronologicalSteps(effectiveTools)
+    val allSteps = buildChronologicalSteps(effectiveTools, allowImplicitOrdinals = allowImplicitOrdinals)
     val startIdx = (allSteps.size - maxVisible.coerceAtLeast(1)).coerceAtLeast(0)
     val window = allSteps.drop(startIdx).mapIndexed { localIdx, step ->
         step.copy(
@@ -44,11 +57,21 @@ internal fun resolveLiveToolPreviewWindow(
             isLast = localIdx == (allSteps.size - startIdx - 1)
         )
     }
+    val windowMeta = resolveActivityWindowMeta(
+        activities = effectiveTools,
+        observedActivityCount = observedActivityCount,
+        hasCompleteTurnSource = allowImplicitOrdinals && observedActivityCount == null &&
+            effectiveTools.none { it.activityOrdinal != null }
+    )
+    val resolvedTotal = windowMeta.knownTotalCount ?: allSteps.size
     return LiveToolPreviewWindow(
-        totalSteps = allSteps.size,
+        totalSteps = resolvedTotal,
         startStep = window.first().stepNumber,
         endStep = window.last().stepNumber,
-        steps = window
+        steps = window,
+        knownTotalSteps = windowMeta.knownTotalCount,
+        hasAbsoluteOrdinals = windowMeta.hasAbsoluteOrdinals,
+        windowCount = allSteps.size
     )
 }
 
@@ -67,7 +90,8 @@ internal fun RunProgressActivityPreview(
     glassEdge: Color,
     onOpenFullSheet: () -> Unit,
     paper: Boolean = false,
-    palette: String = "mint"
+    palette: String = "mint",
+    observedActivityCount: Int? = null
 ) {
     val cardBg = if (paper) JournalPaper.note(night) else DreamColors.glassCard(night)
     val cardBorder = if (paper) JournalPaper.rule(night) else glassEdge
@@ -160,13 +184,23 @@ internal fun RunProgressActivityPreview(
 
     // E. Recent 3 Tool Activities in chronological downward order (#1 -> #3 / #5 -> #7; active frontier at bottom)
     if (effectiveTools.isNotEmpty()) {
-        val window = remember(effectiveTools) { resolveLiveToolPreviewWindow(effectiveTools, maxVisible = 3) }
+        val window = remember(effectiveTools, observedActivityCount) {
+            resolveLiveToolPreviewWindow(
+                effectiveTools = effectiveTools,
+                maxVisible = 3,
+                observedActivityCount = observedActivityCount,
+                allowImplicitOrdinals = false
+            )
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             ChronologicalProcessHeader(
-                totalSteps = window.totalSteps,
+                totalSteps = window.windowCount,
                 muted = inkSub,
-                windowRange = window.startStep..window.endStep,
-                modifier = Modifier.padding(bottom = 5.dp)
+                windowRange = if (window.hasAbsoluteOrdinals) window.startStep..window.endStep else null,
+                modifier = Modifier.padding(bottom = 5.dp),
+                knownTotalSteps = window.knownTotalSteps,
+                hasAbsoluteOrdinals = window.hasAbsoluteOrdinals,
+                visibleSubwindowCount = window.steps.size
             )
             window.steps.forEach { step ->
                 val t = step.activity
@@ -208,7 +242,7 @@ internal fun RunProgressActivityPreview(
                         .padding(top = 2.dp, bottom = if (step.isLast) 1.dp else 5.dp)
                 ) {
                     TimelineStepBadge(
-                        stepLabel = step.stepNumber.toString(),
+                        stepLabel = step.absoluteOrdinal?.toString() ?: "\u2022",
                         visualState = visualState,
                         colors = nodeColors,
                         nodeSize = 18.dp

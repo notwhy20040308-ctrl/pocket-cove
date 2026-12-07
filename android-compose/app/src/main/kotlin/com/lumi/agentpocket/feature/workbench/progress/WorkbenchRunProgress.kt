@@ -515,6 +515,13 @@ fun StreamingProgressBar(
                         }
                     }
 
+                    val activityWindowMeta = remember(effectiveTools, runProgress?.observedActivityCount) {
+                        resolveActivityWindowMeta(
+                            activities = effectiveTools,
+                            observedActivityCount = runProgress?.observedActivityCount,
+                            hasCompleteTurnSource = false
+                        )
+                    }
                     RunProgressActivityPreview(
                         effectiveSteps = effectiveSteps,
                         subagents = subagents,
@@ -528,11 +535,13 @@ fun StreamingProgressBar(
                         glassEdge = glassEdge,
                         onOpenFullSheet = onOpenFullSheet,
                         paper = paper,
-                        palette = palette
+                        palette = palette,
+                        observedActivityCount = runProgress?.observedActivityCount
                     )
 
-                    if (effectiveTools.size > 3 || goal != null || changes != null) {
+                    if (effectiveTools.size > 3 || (activityWindowMeta.knownTotalCount ?: 0) > 3 || goal != null || changes != null) {
                         val footerShape = if (paper) RoundedCornerShape(5.dp) else ContinuousCapsule
+                        val knownTotal = activityWindowMeta.knownTotalCount
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
@@ -545,10 +554,13 @@ fun StreamingProgressBar(
                                 .padding(vertical = 5.dp)
                         ) {
                             Text(
-                                text = if (effectiveTools.size > 3) {
-                                    stringResource(R.string.chat_progress_view_all_activities, effectiveTools.size)
-                                } else {
-                                    stringResource(R.string.chat_progress_view_full_detail)
+                                text = when {
+                                    knownTotal != null && knownTotal > 3 ->
+                                        stringResource(R.string.chat_progress_view_all_activities, knownTotal)
+                                    effectiveTools.size > 3 ->
+                                        stringResource(R.string.chat_progress_view_recent_activities, effectiveTools.size)
+                                    else ->
+                                        stringResource(R.string.chat_progress_view_full_detail)
                                 },
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,

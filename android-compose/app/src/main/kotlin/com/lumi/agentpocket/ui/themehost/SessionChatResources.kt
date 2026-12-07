@@ -1,6 +1,8 @@
 package com.lumi.agentpocket
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 
 internal val LocalToolChatResources = androidx.compose.runtime.staticCompositionLocalOf<SessionChatResources?> { null }
@@ -64,6 +66,10 @@ internal class SessionChatResources(
 
     override fun markBubbleSideTuckHintShown() {
         store.put(MessageSideTuckHintSpec.STORE_KEY, "1")
+    }
+
+    override suspend fun visibleTurnTools(messageId: String): TurnProcessDetail = withContext(Dispatchers.IO) {
+        fetchTurnProcessDetail(ctx, store, parentSessionId, messageId)
     }
     @Volatile private var loadedChildren: Map<String, PocketModels.SessionItem> = emptyMap()
     fun child(id: String) = loadedChildren[id]

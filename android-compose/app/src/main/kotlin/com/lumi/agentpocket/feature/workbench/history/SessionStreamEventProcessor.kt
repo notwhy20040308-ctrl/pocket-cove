@@ -57,6 +57,9 @@ internal class SessionStreamEventProcessor(
                             val previous = tools[toolId]
                             val child = item.optBoolean("isSubagent", previous?.isSubagent ?: false)
                             val dur = if (item.has("durationMs") && !item.isNull("durationMs")) item.optLong("durationMs") else tools[toolId]?.durationMs
+                            val ordinal = if (item.has("activityOrdinal") && !item.isNull("activityOrdinal")) {
+                                item.optInt("activityOrdinal").takeIf { it > 0 } ?: previous?.activityOrdinal
+                            } else previous?.activityOrdinal
                             tools[toolId] = LiveToolActivity(
                                 id = toolId,
                                 name = item.optString("title").ifBlank { tools[toolId]?.name ?: item.optString("name", "工具") },
@@ -69,15 +72,16 @@ internal class SessionStreamEventProcessor(
                                 isSubagent = child,
                                 subagentRole = if (!child) null else if (item.has("subagentRole")) RunProgressModels.shortRole(item.optString("subagentRole")) else previous?.subagentRole,
                                 detailAvailable = item.optBoolean("detailAvailable", previous?.detailAvailable ?: false),
-                                durationMs = dur
+                                durationMs = dur,
+                                activityOrdinal = ordinal
                             )
                         }
-                        val mergedTools = tools.values.toList().takeLast(48)
+                        val mergedTools = tools.values.toList()
                         val platform = current.activeSession?.agent.orEmpty()
                         val updatedProgress = RunProgressModels.mergeLegacyActivities(current.runProgress, platform, mergedTools).copy(sessionId = sid)
                         progressCache.saveRunProgressCache(sid, updatedProgress)
                         current.copy(
-                            liveTools = mergedTools,
+                            liveTools = updatedProgress.activities,
                             runProgress = updatedProgress
                         )
                     }

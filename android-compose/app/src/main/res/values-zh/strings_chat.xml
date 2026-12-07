@@ -649,6 +649,10 @@
     <string name="chat_process_chronological_header">按执行顺序 · 共 %1$d 步</string>
     <string name="chat_process_chronological_header_one">按执行顺序 · 共 1 步</string>
     <string name="chat_process_live_window_header">步骤 #%1$d → #%2$d · 共 %3$d 步</string>
+    <string name="chat_process_recent_window_header">最近 %1$d 条活动</string>
+    <string name="chat_process_recent_window_header_one">最近 1 条活动</string>
+    <string name="chat_process_recent_subwindow_header">最近 %1$d 条（当前窗口 %2$d 条）</string>
+    <string name="chat_process_observed_recent_header">最近 %1$d 条 · 共 %2$d 步</string>
     <string name="chat_tool_status_running">运行中</string>
     <string name="chat_tool_status_returned">已返回</string>
     <string name="chat_tool_status_scheduled">已调度</string>
@@ -696,7 +700,11 @@
     <string name="chat_progress_need_permission_prefix">"需权限确认 · "</string>
     <string name="chat_progress_need_confirm_prefix">"待你确认 · "</string>
     <string name="chat_progress_view_all_activities">查看全部 %1$d 条活动与完整详情 ↗</string>
+    <string name="chat_progress_view_recent_activities">查看最近 %1$d 条与完整详情 ↗</string>
     <string name="chat_progress_view_full_detail">查看完整进度详情 ↗</string>
+    <string name="chat_progress_loading_full_turn">正在读取整轮活动…</string>
+    <string name="chat_progress_recent_pill">最近 %1$d</string>
+    <string name="chat_progress_partial_hint">仅恢复部分工具记录</string>
     <string name="chat_progress_copied_label">已复制%1$s</string>
     <string name="chat_progress_sheet_title">执行进度</string>
     <string name="chat_progress_status_running_elapsed">运行中 %1$s</string>

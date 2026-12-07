@@ -649,6 +649,10 @@
     <string name="chat_process_chronological_header">Chronological · %1$d steps</string>
     <string name="chat_process_chronological_header_one">Chronological · 1 step</string>
     <string name="chat_process_live_window_header">Steps #%1$d → #%2$d · %3$d total</string>
+    <string name="chat_process_recent_window_header">Recent %1$d activities</string>
+    <string name="chat_process_recent_window_header_one">Recent 1 activity</string>
+    <string name="chat_process_recent_subwindow_header">Latest %1$d of %2$d recent</string>
+    <string name="chat_process_observed_recent_header">Recent %1$d · %2$d total</string>
     <string name="chat_tool_status_running">Running</string>
     <string name="chat_tool_status_returned">Done</string>
     <string name="chat_tool_status_scheduled">Queued</string>
@@ -696,7 +700,11 @@
     <string name="chat_progress_need_permission_prefix">"Permission required · "</string>
     <string name="chat_progress_need_confirm_prefix">"Confirmation needed · "</string>
     <string name="chat_progress_view_all_activities">View all %1$d activities &amp; details ↗</string>
+    <string name="chat_progress_view_recent_activities">View recent %1$d &amp; full turn ↗</string>
     <string name="chat_progress_view_full_detail">View full progress details ↗</string>
+    <string name="chat_progress_loading_full_turn">Loading full turn activities…</string>
+    <string name="chat_progress_recent_pill">Recent %1$d</string>
+    <string name="chat_progress_partial_hint">Showing partial tool records</string>
     <string name="chat_progress_copied_label">Copied %1$s</string>
     <string name="chat_progress_sheet_title">Run Progress</string>
     <string name="chat_progress_status_running_elapsed">Running %1$s</string>

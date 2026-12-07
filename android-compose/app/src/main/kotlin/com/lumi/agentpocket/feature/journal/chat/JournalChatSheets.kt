@@ -26,10 +26,19 @@ internal fun JournalRunProgressSheet(
     val palette = state.themePalette
     var showRunProgressSheet by continuity.showRunProgressSheet
     if (showRunProgressSheet) {
+        val progressSnapshot = state.runProgress ?: state.lastCompletedRunProgress
+        val progressActive = state.chatStatus in setOf("running", "waiting", "streaming")
+        val turnAnchorMessageId = remember(state.mapData.turns, progressSnapshot?.turnId, progressSnapshot?.platform, progressActive) {
+            RunProgressModels.resolveRunProgressTraceMessageId(
+                turns = state.mapData.turns,
+                snapshot = progressSnapshot,
+                active = progressActive
+            )
+        }
         RunProgressDetailSheet(
             platform = session.agent,
             chatStatus = state.chatStatus,
-            snapshot = state.runProgress ?: state.lastCompletedRunProgress,
+            snapshot = progressSnapshot,
             liveTools = state.liveTools,
             planSteps = state.planSteps,
             night = night,
@@ -46,7 +55,8 @@ internal fun JournalRunProgressSheet(
                     added = child.added,
                     removed = child.removed
                 )
-            }
+            },
+            turnAnchorMessageId = turnAnchorMessageId
         )
     }
 }

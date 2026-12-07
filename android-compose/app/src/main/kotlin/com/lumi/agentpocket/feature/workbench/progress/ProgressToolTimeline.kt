@@ -63,11 +63,68 @@ internal enum class TimelineStepVisualState {
     PENDING
 }
 
+internal enum class ActivityCountAuthority {
+    COMPLETE_TURN,
+    OBSERVED_WINDOW,
+    RECENT_WINDOW_ONLY
+}
+
+internal data class ActivityWindowMeta(
+    val visibleCount: Int,
+    val knownTotalCount: Int?,
+    val authority: ActivityCountAuthority,
+    val hasAbsoluteOrdinals: Boolean
+)
+
+internal fun resolveActivityWindowMeta(
+    activities: List<LiveToolActivity>,
+    observedActivityCount: Int? = null,
+    hasCompleteTurnSource: Boolean = false
+): ActivityWindowMeta {
+    val validObserved = observedActivityCount?.takeIf { it > 0 }
+    if (activities.isEmpty()) {
+        return ActivityWindowMeta(
+            visibleCount = 0,
+            knownTotalCount = validObserved,
+            authority = if (hasCompleteTurnSource) ActivityCountAuthority.COMPLETE_TURN else ActivityCountAuthority.RECENT_WINDOW_ONLY,
+            hasAbsoluteOrdinals = hasCompleteTurnSource
+        )
+    }
+    val allHaveOrdinals = activities.all { it.activityOrdinal != null && it.activityOrdinal > 0 }
+    val maxOrdinal = activities.mapNotNull { it.activityOrdinal?.takeIf { o -> o > 0 } }.maxOrNull()
+    if (hasCompleteTurnSource) {
+        val total = listOfNotNull(validObserved, maxOrdinal, activities.size).maxOrNull() ?: activities.size
+        return ActivityWindowMeta(
+            visibleCount = activities.size,
+            knownTotalCount = total,
+            authority = ActivityCountAuthority.COMPLETE_TURN,
+            hasAbsoluteOrdinals = true
+        )
+    }
+    if (validObserved != null && allHaveOrdinals) {
+        val total = maxOf(validObserved, maxOrdinal ?: activities.size)
+        val complete = RunProgressModels.isCompleteTurnActivities(activities, total)
+        return ActivityWindowMeta(
+            visibleCount = activities.size,
+            knownTotalCount = total,
+            authority = if (complete) ActivityCountAuthority.COMPLETE_TURN else ActivityCountAuthority.OBSERVED_WINDOW,
+            hasAbsoluteOrdinals = true
+        )
+    }
+    return ActivityWindowMeta(
+        visibleCount = activities.size,
+        knownTotalCount = null,
+        authority = ActivityCountAuthority.RECENT_WINDOW_ONLY,
+        hasAbsoluteOrdinals = allHaveOrdinals
+    )
+}
+
 internal data class IndexedActivityStep(
     val stepNumber: Int,
     val isFirst: Boolean,
     val isLast: Boolean,
-    val activity: LiveToolActivity
+    val activity: LiveToolActivity,
+    val absoluteOrdinal: Int? = stepNumber.takeIf { it > 0 }
 )
 
 internal data class ChronologicalActivityGroup(
@@ -75,7 +132,8 @@ internal data class ChronologicalActivityGroup(
     val endStep: Int,
     val isFirst: Boolean,
     val isLast: Boolean,
-    val rows: List<LiveToolActivity>
+    val rows: List<LiveToolActivity>,
+    val hasAbsoluteOrdinals: Boolean = true
 )
 
 internal data class TimelineNodeColors(
@@ -103,30 +161,41 @@ internal fun resolveTimelineStepVisualState(
     }
 }
 
-internal fun buildChronologicalSteps(activities: List<LiveToolActivity>): List<IndexedActivityStep> =
+internal fun buildChronologicalSteps(
+    activities: List<LiveToolActivity>,
+    allowImplicitOrdinals: Boolean = true
+): List<IndexedActivityStep> =
     activities.mapIndexed { index, activity ->
+        val ordinal = activity.activityOrdinal?.takeIf { it > 0 } ?: if (allowImplicitOrdinals) index + 1 else null
         IndexedActivityStep(
-            stepNumber = index + 1,
+            stepNumber = ordinal ?: (index + 1),
             isFirst = index == 0,
             isLast = index == activities.lastIndex,
-            activity = activity
+            activity = activity,
+            absoluteOrdinal = ordinal
         )
     }
 
-internal fun buildChronologicalActivityGroups(activities: List<LiveToolActivity>): List<ChronologicalActivityGroup> {
+internal fun buildChronologicalActivityGroups(
+    activities: List<LiveToolActivity>,
+    allowImplicitOrdinals: Boolean = true
+): List<ChronologicalActivityGroup> {
     if (activities.isEmpty()) return emptyList()
     val rawGroups = groupToolActivities(activities)
     var cursor = 1
     return rawGroups.mapIndexed { idx, group ->
-        val start = cursor
-        val end = cursor + group.rows.size - 1
-        cursor = end + 1
+        val explicitOrdinals = group.rows.all { it.activityOrdinal != null && it.activityOrdinal > 0 }
+        val hasAbsolute = allowImplicitOrdinals || explicitOrdinals
+        val start = if (explicitOrdinals) group.rows.first().activityOrdinal!! else cursor
+        val end = if (explicitOrdinals) group.rows.last().activityOrdinal!! else cursor + group.rows.size - 1
+        cursor += group.rows.size
         ChronologicalActivityGroup(
             startStep = start,
             endStep = end,
             isFirst = idx == 0,
             isLast = idx == rawGroups.lastIndex,
-            rows = group.rows
+            rows = group.rows,
+            hasAbsoluteOrdinals = hasAbsolute
         )
     }
 }
@@ -281,14 +350,25 @@ internal fun ChronologicalProcessHeader(
     totalSteps: Int,
     muted: Color,
     windowRange: IntRange? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    knownTotalSteps: Int? = totalSteps,
+    hasAbsoluteOrdinals: Boolean = true,
+    visibleSubwindowCount: Int? = null
 ) {
     if (totalSteps <= 0) return
     val label = when {
-        windowRange != null && (windowRange.first > 1 || windowRange.last < totalSteps) ->
-            stringResource(R.string.chat_process_live_window_header, windowRange.first, windowRange.last, totalSteps)
-        totalSteps == 1 -> stringResource(R.string.chat_process_chronological_header_one)
-        else -> stringResource(R.string.chat_process_chronological_header, totalSteps)
+        knownTotalSteps != null && hasAbsoluteOrdinals -> when {
+            windowRange != null && (windowRange.first > 1 || windowRange.last < knownTotalSteps) ->
+                stringResource(R.string.chat_process_live_window_header, windowRange.first, windowRange.last, knownTotalSteps)
+            totalSteps < knownTotalSteps ->
+                stringResource(R.string.chat_process_observed_recent_header, totalSteps, knownTotalSteps)
+            knownTotalSteps == 1 -> stringResource(R.string.chat_process_chronological_header_one)
+            else -> stringResource(R.string.chat_process_chronological_header, knownTotalSteps)
+        }
+        visibleSubwindowCount != null && visibleSubwindowCount in 1 until totalSteps ->
+            stringResource(R.string.chat_process_recent_subwindow_header, visibleSubwindowCount, totalSteps)
+        totalSteps == 1 -> stringResource(R.string.chat_process_recent_window_header_one)
+        else -> stringResource(R.string.chat_process_recent_window_header, totalSteps)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -551,7 +631,7 @@ private fun TimelineGroupSummaryRow(
             .padding(top = 3.dp, bottom = 5.dp)
     ) {
         TimelineStepBadge(
-            stepLabel = "${group.startStep}–${group.endStep}",
+            stepLabel = if (group.hasAbsoluteOrdinals) "${group.startStep}–${group.endStep}" else "×${group.rows.size}",
             visualState = TimelineStepVisualState.COMPLETED,
             colors = groupColors
         )
@@ -569,7 +649,11 @@ private fun TimelineGroupSummaryRow(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "#${group.startStep}–#${group.endStep} · ${localizedGroupLabel(group.rows)}",
+                    text = if (group.hasAbsoluteOrdinals) {
+                        "#${group.startStep}–#${group.endStep} · ${localizedGroupLabel(group.rows)}"
+                    } else {
+                        localizedGroupLabel(group.rows)
+                    },
                     color = ink,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.5.sp,
@@ -605,7 +689,11 @@ internal fun LazyListScope.progressToolTimelineItems(
     night: Boolean,
     palette: String,
     paper: Boolean,
-    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)?
+    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)?,
+    knownTotalSteps: Int? = totalSteps,
+    hasAbsoluteOrdinals: Boolean = true,
+    loadingFullTurn: Boolean = false,
+    partialHint: Boolean = false
 ) {
     val cornerRadius = if (paper) 6.dp else 18.dp
     val topShape = if (paper) {
@@ -644,6 +732,11 @@ internal fun LazyListScope.progressToolTimelineItems(
                 .padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            val pillText = when {
+                knownTotalSteps == null -> stringResource(R.string.chat_progress_recent_pill, totalSteps)
+                totalSteps < knownTotalSteps -> "$totalSteps / $knownTotalSteps"
+                else -> "$knownTotalSteps"
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.chat_progress_tool_activities),
@@ -659,7 +752,7 @@ internal fun LazyListScope.progressToolTimelineItems(
                         .padding(horizontal = 7.5.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "$totalSteps",
+                        text = pillText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = muted,
@@ -669,8 +762,25 @@ internal fun LazyListScope.progressToolTimelineItems(
             }
             ChronologicalProcessHeader(
                 totalSteps = totalSteps,
-                muted = muted
+                muted = muted,
+                knownTotalSteps = knownTotalSteps,
+                hasAbsoluteOrdinals = hasAbsoluteOrdinals
             )
+            if (loadingFullTurn) {
+                Text(
+                    text = stringResource(R.string.chat_progress_loading_full_turn),
+                    fontSize = 10.5.sp,
+                    color = muted,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            } else if (partialHint) {
+                Text(
+                    text = stringResource(R.string.chat_progress_partial_hint),
+                    fontSize = 10.5.sp,
+                    color = muted,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
             HorizontalDivider(
                 color = dividerColor,
                 thickness = 0.6.dp,
@@ -711,7 +821,9 @@ internal fun LazyListScope.progressToolTimelineItems(
         }
         if (isOpen) {
             group.rows.forEachIndexed { localIdx, row ->
-                val stepNumber = group.startStep + localIdx
+                val stepNumber = if (group.hasAbsoluteOrdinals) {
+                    row.activityOrdinal ?: (group.startStep + localIdx)
+                } else null
                 val rowIsFirst = group.rows.size == 1 && group.isFirst
                 val rowIsLast = group.isLast && localIdx == group.rows.lastIndex
                 item(key = "${sessionId}:act:${row.id}") {
@@ -736,6 +848,7 @@ internal fun LazyListScope.progressToolTimelineItems(
                             palette = palette,
                             historical = false,
                             stepNumber = stepNumber,
+                            showTimelineRail = true,
                             isFirst = rowIsFirst,
                             isLast = rowIsLast,
                             paper = paper,
@@ -783,15 +896,24 @@ internal fun ProgressToolTimeline(
     night: Boolean,
     palette: String,
     paper: Boolean = false,
-    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null
+    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null,
+    observedActivityCount: Int? = null,
+    hasCompleteTurnSource: Boolean = false
 ) {
-    val groups = remember(activities) { buildChronologicalActivityGroups(activities) }
+    val windowMeta = remember(activities, observedActivityCount, hasCompleteTurnSource) {
+        resolveActivityWindowMeta(activities, observedActivityCount, hasCompleteTurnSource)
+    }
+    val groups = remember(activities, hasCompleteTurnSource) {
+        buildChronologicalActivityGroups(activities, allowImplicitOrdinals = hasCompleteTurnSource)
+    }
     key(sessionId, turnId) {
         Column(modifier = Modifier.fillMaxWidth()) {
             ChronologicalProcessHeader(
                 totalSteps = activities.size,
                 muted = muted,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(bottom = 8.dp),
+                knownTotalSteps = windowMeta.knownTotalCount,
+                hasAbsoluteOrdinals = windowMeta.hasAbsoluteOrdinals
             )
             groups.forEach { group ->
                 key(group.rows.first().id, group.rows.size > 1) {
@@ -810,7 +932,9 @@ internal fun ProgressToolTimeline(
                     }
                     if (open || group.rows.size == 1) {
                         group.rows.forEachIndexed { localIdx, row ->
-                            val stepNumber = group.startStep + localIdx
+                            val stepNumber = if (group.hasAbsoluteOrdinals) {
+                                row.activityOrdinal ?: (group.startStep + localIdx)
+                            } else null
                             val rowIsFirst = group.rows.size == 1 && group.isFirst
                             val rowIsLast = group.isLast && localIdx == group.rows.lastIndex
                             key(row.id) {
@@ -823,6 +947,7 @@ internal fun ProgressToolTimeline(
                                     palette = palette,
                                     historical = false,
                                     stepNumber = stepNumber,
+                                    showTimelineRail = true,
                                     isFirst = rowIsFirst,
                                     isLast = rowIsLast,
                                     paper = paper,
@@ -847,6 +972,7 @@ internal fun ToolActivityRow(
     palette: String,
     historical: Boolean = false,
     stepNumber: Int? = null,
+    showTimelineRail: Boolean = stepNumber != null,
     isFirst: Boolean = true,
     isLast: Boolean = true,
     paper: Boolean = false,
@@ -1068,7 +1194,7 @@ internal fun ToolActivityRow(
         }
     }
 
-    if (stepNumber != null) {
+    if (showTimelineRail) {
         Row(
             verticalAlignment = Alignment.Top,
             modifier = Modifier
@@ -1082,7 +1208,7 @@ internal fun ToolActivityRow(
                 .padding(top = 5.dp, bottom = if (isLast) 2.dp else 8.dp)
         ) {
             TimelineStepBadge(
-                stepLabel = stepNumber.toString(),
+                stepLabel = stepNumber?.toString() ?: "\u2022",
                 visualState = visualState,
                 colors = nodeColors
             )

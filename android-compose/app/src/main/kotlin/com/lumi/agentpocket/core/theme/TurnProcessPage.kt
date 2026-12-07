@@ -94,9 +94,13 @@ internal fun TurnProcessContent(
     paper: Boolean = false,
     onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null
 ) {
-    val tools = state.detail?.tools.orEmpty()
-    val indexedSteps = remember(tools) { buildChronologicalSteps(tools) }
-    val text = state.detail?.text ?: loading
+    val detail = state.detail
+    val tools = detail?.tools.orEmpty()
+    val allowImplicitOrdinals = detail?.availability != TurnToolAvailability.Partial
+    val indexedSteps = remember(tools, allowImplicitOrdinals) {
+        buildChronologicalSteps(tools, allowImplicitOrdinals = allowImplicitOrdinals)
+    }
+    val text = detail?.text ?: loading
     val listState = rememberLazyListState()
     val accent = if (paper) JournalPaper.stamp(state.palette, state.night) else DreamColors.themeAccent(state.palette, state.night)
     val processTitle = stringResource(R.string.chat_paper_turn_process_title)
@@ -112,11 +116,14 @@ internal fun TurnProcessContent(
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (indexedSteps.isNotEmpty()) {
+                val hasAbsoluteOrdinals = indexedSteps.all { it.absoluteOrdinal != null }
                 item(key = "chronological_header") {
                     ChronologicalProcessHeader(
                         totalSteps = indexedSteps.size,
                         muted = muted,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        knownTotalSteps = if (hasAbsoluteOrdinals) indexedSteps.size else null,
+                        hasAbsoluteOrdinals = hasAbsoluteOrdinals
                     )
                 }
             }
@@ -132,7 +139,8 @@ internal fun TurnProcessContent(
                     night = state.night,
                     palette = state.palette,
                     historical = true,
-                    stepNumber = step.stepNumber,
+                    stepNumber = step.absoluteOrdinal,
+                    showTimelineRail = true,
                     isFirst = step.isFirst,
                     isLast = step.isLast,
                     paper = paper,
@@ -159,7 +167,7 @@ internal fun TurnProcessContent(
                     val step = indexedSteps.getOrNull(idx - stepOffset)
                     if (step != null) {
                         FastScrollPreview(
-                            position = "#${step.stepNumber}",
+                            position = step.absoluteOrdinal?.let { "#$it" } ?: "\u2022",
                             title = step.activity.summary.ifBlank { step.activity.name.ifBlank { processTitle } }
                         )
                     } else {

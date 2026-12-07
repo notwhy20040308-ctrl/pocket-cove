@@ -18,4 +18,6 @@ internal interface ChatResources {
     fun unpinRichMedia(ref: PocketModels.RichMediaRef, variant: RichMediaVariant) {}
     fun hasShownBubbleSideTuckHint(): Boolean = true
     fun markBubbleSideTuckHintShown() {}
+    suspend fun visibleTurnTools(messageId: String): TurnProcessDetail =
+        TurnProcessDetail(text = "", tools = emptyList(), complete = false, availability = TurnToolAvailability.Unavailable, readFailed = true)
 }

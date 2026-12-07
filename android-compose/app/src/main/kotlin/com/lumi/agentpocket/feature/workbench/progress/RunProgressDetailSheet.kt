@@ -48,7 +48,8 @@ internal fun RunProgressDetailSheet(
     palette: String,
     onToast: (String) -> Unit,
     onDismiss: () -> Unit,
-    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null
+    onOpenFileDiff: ((String, ToolActivityChild) -> Unit)? = null,
+    turnAnchorMessageId: String? = null
 ) {
     val ctx = LocalContext.current
     val tokens = rememberAdaptiveSheetTokens(night, palette)
@@ -78,15 +79,66 @@ internal fun RunProgressDetailSheet(
     val steps = remember(snapshot?.steps, planSteps) {
         progressSteps(snapshot, planSteps)
     }
-    val activities = remember(snapshot?.activities, liveTools) {
+    val liveActivities = remember(snapshot?.activities, liveTools) {
         progressActivities(snapshot, liveTools)
-    }
-    val activityGroups = remember(activities) {
-        buildChronologicalActivityGroups(activities)
     }
     val sessionId = snapshot?.sessionId?.takeIf(String::isNotBlank)
         ?: LocalToolChatResources.current?.parentSessionId.orEmpty()
     val turnKey = "${sessionId}|${snapshot?.turnId.orEmpty()}"
+    val resources = LocalToolChatResources.current?.takeIf { it.parentSessionId == sessionId }
+    val liveAlreadyComplete = remember(liveActivities, snapshot?.observedActivityCount) {
+        RunProgressModels.isCompleteTurnActivities(liveActivities, snapshot?.observedActivityCount)
+    }
+    var fetchedTurnDetail by remember(turnKey, turnAnchorMessageId) { mutableStateOf<TurnProcessDetail?>(null) }
+    var loadingFullTurn by remember(turnKey, turnAnchorMessageId) { mutableStateOf(false) }
+    LaunchedEffect(sessionId, turnKey, turnAnchorMessageId, liveAlreadyComplete, resources, platform) {
+        if (liveAlreadyComplete) {
+            loadingFullTurn = false
+            return@LaunchedEffect
+        }
+        val anchorId = turnAnchorMessageId?.takeIf(String::isNotBlank)
+        val normalizedPlatform = platform.trim().lowercase(java.util.Locale.ROOT)
+        if (resources == null || anchorId == null || normalizedPlatform == "lumi") {
+            loadingFullTurn = false
+            return@LaunchedEffect
+        }
+        loadingFullTurn = true
+        val detail = try {
+            resources.visibleTurnTools(anchorId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        fetchedTurnDetail = detail
+        loadingFullTurn = false
+    }
+    val activities = remember(fetchedTurnDetail, liveActivities, active) {
+        val fetched = fetchedTurnDetail
+        if (fetched != null) {
+            RunProgressModels.mergeFullTurnWithLiveActivities(fetched, liveActivities, active) ?: liveActivities
+        } else {
+            liveActivities
+        }
+    }
+    val hasCompleteTurnSource = remember(liveAlreadyComplete, fetchedTurnDetail, activities) {
+        liveAlreadyComplete || (
+            fetchedTurnDetail != null &&
+                !fetchedTurnDetail!!.readFailed &&
+                fetchedTurnDetail!!.availability == TurnToolAvailability.Recorded &&
+                activities.isNotEmpty()
+            )
+    }
+    val activityWindowMeta = remember(activities, snapshot?.observedActivityCount, hasCompleteTurnSource) {
+        resolveActivityWindowMeta(
+            activities = activities,
+            observedActivityCount = snapshot?.observedActivityCount,
+            hasCompleteTurnSource = hasCompleteTurnSource
+        )
+    }
+    val activityGroups = remember(activities, hasCompleteTurnSource) {
+        buildChronologicalActivityGroups(activities, allowImplicitOrdinals = hasCompleteTurnSource)
+    }
     var expandedGroupKeys by remember(turnKey) { mutableStateOf(emptySet<String>()) }
 
     val goal = snapshot?.goal
@@ -107,7 +159,7 @@ internal fun RunProgressDetailSheet(
 
     val compoundPreviews = remember(
         approval, goal, focus, steps.size, changes, subagents.size,
-        activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
+        activities, activityWindowMeta, activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
         stepsSectionTitle, subagentsSectionTitle, toolActivitiesTitle, changesChipTitle
     ) {
         buildList {
@@ -119,22 +171,30 @@ internal fun RunProgressDetailSheet(
             if (changes != null) add(FastScrollPreview("±", changesChipTitle))
             if (subagents.isNotEmpty()) add(FastScrollPreview("${subagents.size}", subagentsSectionTitle))
             if (activities.isNotEmpty()) {
-                add(FastScrollPreview("${activities.size}", toolActivitiesTitle))
+                val sectionBadge = activityWindowMeta.knownTotalCount?.toString() ?: "${activities.size}"
+                add(FastScrollPreview(sectionBadge, toolActivitiesTitle))
                 activityGroups.forEach { group ->
                     val groupKey = "${sessionId}:grp:${group.rows.first().id}"
                     val isOpen = group.rows.size == 1 || groupKey in expandedGroupKeys
                     if (group.rows.size > 1) {
-                        add(FastScrollPreview("#${group.startStep}–${group.endStep}", toolActivitiesTitle))
+                        val grpPos = if (group.hasAbsoluteOrdinals) "#${group.startStep}–${group.endStep}" else "×${group.rows.size}"
+                        add(FastScrollPreview(grpPos, toolActivitiesTitle))
                     }
                     if (isOpen) {
                         group.rows.forEachIndexed { localIdx, row ->
-                            val stepNo = group.startStep + localIdx
+                            val pos = if (group.hasAbsoluteOrdinals) {
+                                "#${row.activityOrdinal ?: (group.startStep + localIdx)}"
+                            } else "\u2022"
                             val rowTitle = row.detailSummary.ifBlank { row.name.ifBlank { toolActivitiesTitle } }
-                            add(FastScrollPreview("#$stepNo", rowTitle))
+                            add(FastScrollPreview(pos, rowTitle))
                         }
                     }
                 }
-                add(FastScrollPreview("#${activities.size}", toolActivitiesTitle))
+                val tailPos = if (activityWindowMeta.hasAbsoluteOrdinals) {
+                    val lastOrd = activities.lastOrNull()?.activityOrdinal ?: activityWindowMeta.knownTotalCount ?: activities.size
+                    "#$lastOrd"
+                } else "\u2022"
+                add(FastScrollPreview(tailPos, toolActivitiesTitle))
             }
         }
     }
@@ -464,7 +524,11 @@ internal fun RunProgressDetailSheet(
                     night = night,
                     palette = palette,
                     paper = paper,
-                    onOpenFileDiff = onOpenFileDiff
+                    onOpenFileDiff = onOpenFileDiff,
+                    knownTotalSteps = activityWindowMeta.knownTotalCount,
+                    hasAbsoluteOrdinals = activityWindowMeta.hasAbsoluteOrdinals,
+                    loadingFullTurn = loadingFullTurn,
+                    partialHint = fetchedTurnDetail?.availability == TurnToolAvailability.Partial
                 )
             }
 

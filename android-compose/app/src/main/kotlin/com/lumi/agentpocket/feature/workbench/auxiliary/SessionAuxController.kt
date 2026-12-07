@@ -123,18 +123,8 @@ internal class SessionAuxController(
             return
         }
         scope.launch(Dispatchers.IO) {
-            try {
-                val path = "/api/agents/sessions/${URLEncoder.encode(sid, "UTF-8")}/messages?view=tools&messageId=${URLEncoder.encode(turnId, "UTF-8")}"
-                val res = PocketHttp.request(appContext, store, "GET", path, null)
-                val detail = turnProcessDetail(sid, turnId, res, appContext)
-                withContext(Dispatchers.Main) { if (state.value.activeSession?.id == sid) onLoaded(detail) }
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) {
-                    if (state.value.activeSession?.id == sid) {
-                        onLoaded(TurnProcessDetail(appContext.localizedString(R.string.aux_tools_unreadable)))
-                    }
-                }
-            }
+            val detail = fetchTurnProcessDetail(appContext, store, sid, turnId)
+            withContext(Dispatchers.Main) { if (state.value.activeSession?.id == sid) onLoaded(detail) }
         }
     }
 
@@ -196,7 +186,40 @@ internal class SessionAuxController(
     }
 }
 
-internal data class TurnProcessDetail(val text: String, val tools: List<LiveToolActivity> = emptyList())
+internal enum class TurnToolAvailability {
+    Unavailable,
+    Partial,
+    Recorded
+}
+
+internal data class TurnProcessDetail(
+    val text: String,
+    val tools: List<LiveToolActivity> = emptyList(),
+    val complete: Boolean = false,
+    val availability: TurnToolAvailability = TurnToolAvailability.Unavailable,
+    val readFailed: Boolean = false
+)
+
+internal fun fetchTurnProcessDetail(
+    context: Context,
+    store: PocketStore,
+    sessionId: String,
+    messageId: String
+): TurnProcessDetail {
+    if (WorkbenchFixtures.isOfflineDemoSessionId(sessionId)) {
+        return WorkbenchFixtures.offlineDemoTurnProcess(sessionId, messageId, context)
+    }
+    return try {
+        val path = "/api/agents/sessions/${URLEncoder.encode(sessionId, "UTF-8")}/messages?view=tools&messageId=${URLEncoder.encode(messageId, "UTF-8")}"
+        val res = PocketHttp.request(context, store, "GET", path, null)
+        turnProcessDetail(sessionId, messageId, res, context)
+    } catch (_: Exception) {
+        TurnProcessDetail(
+            text = context.localizedString(R.string.aux_tools_unreadable),
+            readFailed = true
+        )
+    }
+}
 
 internal fun turnProcessDetail(
     sessionId: String,
@@ -206,29 +229,56 @@ internal fun turnProcessDetail(
 ): TurnProcessDetail {
     fun tr(resId: Int, fallback: String): String = context?.localizedString(resId) ?: fallback
     if (res.optString("sessionId") != sessionId || res.optString("messageId") != messageId) {
-        return TurnProcessDetail(tr(R.string.aux_turn_process_unreadable, "这条回复的过程暂不可读"))
+        return TurnProcessDetail(tr(R.string.aux_turn_process_unreadable, "这条回复的过程暂不可读"), readFailed = true)
     }
-    val arr = res.optJSONArray("tools") ?: JSONArray()
-    val availability = res.optString("availability", "unavailable")
-    if (availability == "unavailable") return TurnProcessDetail(tr(R.string.aux_turn_unlinked, "当前平台记录无法关联到这条消息"))
-    val tools = (0 until arr.length()).mapNotNull { index ->
-        val tool = arr.optJSONObject(index) ?: return@mapNotNull null
+    val arr = res.optJSONArray("tools")
+    val complete = res.optBoolean("complete", false)
+    val availability = when (res.optString("availability", "unavailable").trim().lowercase(java.util.Locale.ROOT)) {
+        "recorded" -> TurnToolAvailability.Recorded
+        "partial" -> TurnToolAvailability.Partial
+        else -> TurnToolAvailability.Unavailable
+    }
+    if (availability == TurnToolAvailability.Unavailable) {
+        return TurnProcessDetail(
+            text = tr(R.string.aux_turn_unlinked, "当前平台记录无法关联到这条消息"),
+            complete = complete,
+            availability = availability
+        )
+    }
+    val tools = (0 until (arr?.length() ?: 0)).mapNotNull { index ->
+        val tool = arr?.optJSONObject(index) ?: return@mapNotNull null
         val id = tool.optString("id").takeUnless { tool.isNull("id") }.orEmpty()
+        val child = tool.optBoolean("isSubagent", false)
+        val explicitOrdinal = if (tool.has("activityOrdinal") && !tool.isNull("activityOrdinal")) {
+            tool.optInt("activityOrdinal").takeIf { it > 0 }
+        } else null
+        val resolvedOrdinal = explicitOrdinal ?: if (availability == TurnToolAvailability.Recorded) index + 1 else null
         LiveToolActivity(
             id = id,
             name = tool.optString("title").ifBlank { tool.optString("name", tr(R.string.aux_tool_default_name, "工具")) },
             detailSummary = tool.optString("detailSummary"),
             summary = tool.optString("summary"),
+            toolKind = tool.optString("toolKind"),
+            target = tool.optString("target"),
             state = tool.optString("status"),
             durationMs = tool.optLong("durationMs").takeUnless { tool.isNull("durationMs") },
             exitCode = tool.optInt("exitCode").takeUnless { tool.isNull("exitCode") },
-            detailAvailable = id.isNotBlank() && tool.optBoolean("detailAvailable", true)
+            isSubagent = child,
+            subagentRole = if (child && tool.has("subagentRole")) RunProgressModels.shortRole(tool.optString("subagentRole")) else null,
+            detailAvailable = id.isNotBlank() && tool.optBoolean("detailAvailable", true),
+            activityOrdinal = resolvedOrdinal
         )
     }
+    val confirmedEmpty = availability == TurnToolAvailability.Recorded && complete && (arr?.length() ?: 0) == 0
     val text = when {
-        availability == "partial" -> tr(R.string.aux_turn_partial_hint, "当前显示可回读的记录")
-        tools.isEmpty() -> tr(R.string.aux_turn_no_tools, "本轮记录里没有工具调用")
+        availability == TurnToolAvailability.Partial -> tr(R.string.aux_turn_partial_hint, "当前显示可回读的记录")
+        confirmedEmpty -> tr(R.string.aux_turn_no_tools, "本轮记录里没有工具调用")
         else -> ""
     }
-    return TurnProcessDetail(text, tools)
+    return TurnProcessDetail(
+        text = text,
+        tools = tools,
+        complete = complete,
+        availability = availability
+    )
 }

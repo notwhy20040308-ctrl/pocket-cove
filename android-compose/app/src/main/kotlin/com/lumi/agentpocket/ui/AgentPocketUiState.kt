@@ -33,7 +33,8 @@ data class LiveToolActivity(
     val exitCode: Int? = null,
     val detailAvailable: Boolean = false,
     val isSubagent: Boolean = false,
-    val subagentRole: String? = null
+    val subagentRole: String? = null,
+    val activityOrdinal: Int? = null
 )
 
 data class AgentPocketUiState(

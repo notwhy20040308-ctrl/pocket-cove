@@ -377,8 +377,8 @@ internal object OfflineDemoPackRepository {
 
     private fun buildTurnProcess(pack: JSONObject, sessionId: String): TurnProcessDetail {
         val arr = pack.optJSONObject("turnProcessesBySession")?.optJSONArray(sessionId)
-            ?: return TurnProcessDetail(text = "", tools = emptyList())
-        return TurnProcessDetail(text = "", tools = parseLiveActivities(arr))
+            ?: return TurnProcessDetail(text = "", tools = emptyList(), complete = true, availability = TurnToolAvailability.Recorded)
+        return TurnProcessDetail(text = "", tools = parseLiveActivities(arr), complete = true, availability = TurnToolAvailability.Recorded)
     }
 
     private fun parseLiveActivities(arr: JSONArray?): List<LiveToolActivity> {
@@ -396,7 +396,8 @@ internal object OfflineDemoPackRepository {
                         detailSummary = a.optString("name", ""),
                         toolKind = a.optString("toolKind", "command"),
                         exitCode = if (a.has("exitCode") && !a.isNull("exitCode")) a.optInt("exitCode") else null,
-                        detailAvailable = a.optBoolean("detailAvailable", true)
+                        detailAvailable = a.optBoolean("detailAvailable", true),
+                        activityOrdinal = i + 1
                     )
                 )
             }
