@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
 
 @Composable
 internal fun AiStudioSectionTitle(
@@ -57,17 +57,25 @@ internal fun AiStudioTagRulesShortcutCard(
     accent: Color,
     onClick: () -> Unit
 ) {
+    val activeTokens = LocalPocketSkinTokens.current
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = if (activeTokens.night == night) {
+        activeTokens
+    } else {
+        remember(surfaceProvider, night, activeTokens.palette) {
+            surfaceProvider.resolveTokens(night = night, palette = activeTokens.palette)
+        }
+    }
     val openXmlRulesDesc = stringResource(R.string.aistudio_xml_rules_cd)
+    val cardMod = with(surfaceProvider) {
+        Modifier
+            .fillMaxWidth()
+            .cardSurface(tokens = skinTokens)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(
-                night = night,
-                glassShape = ContinuousRoundedRectangle(16.dp),
-                paperCorner = 8.dp
-            )
+        modifier = cardMod
             .semantics { contentDescription = openXmlRulesDesc }
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 12.dp)
@@ -102,28 +110,28 @@ internal fun AiStudioTagRulesShortcutCard(
 
 @Composable
 internal fun aiStudioFieldColors(
-    paper: Boolean,
+    @Suppress("UNUSED_PARAMETER") paper: Boolean,
     night: Boolean,
     inkMain: Color,
     inkSub: Color,
     accent: Color
-): TextFieldColors = if (paper) {
-    OutlinedTextFieldDefaults.colors(
+): TextFieldColors {
+    val activeTokens = LocalPocketSkinTokens.current
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = if (activeTokens.night == night) {
+        activeTokens
+    } else {
+        remember(surfaceProvider, night, activeTokens.palette) {
+            surfaceProvider.resolveTokens(night = night, palette = activeTokens.palette)
+        }
+    }
+    return OutlinedTextFieldDefaults.colors(
         focusedBorderColor = accent,
-        unfocusedBorderColor = JournalPaper.rule(night),
-        disabledBorderColor = JournalPaper.rule(night).copy(alpha = 0.6f),
-        focusedContainerColor = JournalPaper.card(night),
-        unfocusedContainerColor = JournalPaper.card(night),
-        disabledContainerColor = JournalPaper.inset(night),
-        focusedTextColor = inkMain,
-        unfocusedTextColor = inkMain,
-        disabledTextColor = inkSub,
-        cursorColor = accent
-    )
-} else {
-    OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = accent,
-        unfocusedBorderColor = DreamColors.glassBorder(night),
+        unfocusedBorderColor = skinTokens.divider,
+        disabledBorderColor = skinTokens.divider.copy(alpha = 0.6f),
+        focusedContainerColor = skinTokens.insetBg,
+        unfocusedContainerColor = skinTokens.insetBg,
+        disabledContainerColor = skinTokens.insetBg.copy(alpha = 0.65f),
         focusedTextColor = inkMain,
         unfocusedTextColor = inkMain,
         disabledTextColor = inkSub,

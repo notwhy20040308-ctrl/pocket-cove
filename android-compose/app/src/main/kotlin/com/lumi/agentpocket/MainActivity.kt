@@ -1,78 +1,69 @@
 package com.lumi.agentpocket
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.os.Build
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.core.theme.AppDisplayPrefsStore
 import com.lumi.agentpocket.core.theme.AppLanguage
 import com.lumi.agentpocket.core.theme.AppLanguageStore
 import com.lumi.agentpocket.core.theme.EngineeringHubController
+import com.lumi.agentpocket.core.theme.EngineeringHubStore
 import com.lumi.agentpocket.core.theme.FullscreenModeController
 import com.lumi.agentpocket.core.theme.FullscreenModeStore
-import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
+import com.lumi.agentpocket.core.theme.LocalAppScaledDensity
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import com.lumi.agentpocket.core.theme.SessionNavigationController
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.CancellationException
+import com.lumi.agentpocket.core.theme.SyncWindowStatusBar
+import com.lumi.agentpocket.core.theme.applyFullscreenStatusBar
+import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
+import com.lumi.agentpocket.ui.contract.plugin.UiWidgetSlotOverrides
+import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
+import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+
+@Immutable
+private data class MainActiveSessionMeta(
+    val activeSession: SessionProjection? = null,
+    val chatOpenNonce: Long = 0L,
+    val landscapeMap: Boolean = false,
+    val sessionBackStackDepth: Int = 0,
+)
 
 internal data class AppLanguageController(
     val current: AppLanguage = AppLanguage.SYSTEM,
@@ -80,132 +71,141 @@ internal data class AppLanguageController(
 )
 
 internal val LocalAppLanguageController = compositionLocalOf { AppLanguageController() }
+internal val LocalForceReconnect = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalReconnectInProgress = staticCompositionLocalOf { false }
 
 @Composable
 private fun WorkspacePollingEffects(
     vm: AgentPocketViewModel,
-    state: AgentPocketUiState,
+    state: ChromeSettingsSlice,
+    activeSessionId: String?,
     lifecycle: Lifecycle,
-    availabilityChecked: Boolean,
     hubVisible: () -> Boolean,
     currentOpenNonce: () -> Int,
 ) {
-    val workbenchVisible = state.activeSession == null
+    val workbenchVisible = activeSessionId == null
     val showProjectHub = hubVisible()
     val hubOpenNonce = currentOpenNonce()
     val hubOpenLatest by rememberUpdatedState(showProjectHub)
-    val homeDirectoryPollActive = AdaptivePollingPolicy.shouldPollHomeDirectory(
-        workbenchVisible = workbenchVisible,
-        projectHubOpen = showProjectHub
-    )
+    val homeDirectoryPollActive = AdaptivePollingPolicy.shouldPollHomeDirectory(workbenchVisible, showProjectHub)
     LaunchedEffect(lifecycle, workbenchVisible, state.releaseChannel) {
         if (workbenchVisible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var unchangedStreak = 0
-            val initialChanged = vm.checkUiConfigForHome(source = "home_enter")
-            unchangedStreak = if (initialChanged) 0 else 1
-            while (true) {
-                delay(UiReleaseManager.nextHomeCheckBackoffMs(unchangedStreak))
-                if (!hubOpenLatest) {
-                    val changed = vm.checkUiConfigForHome(source = "home_backoff")
-                    unchangedStreak = if (changed) 0 else (unchangedStreak + 1)
-                }
-            }
+            runHomeUiConfigPolling(vm) { hubOpenLatest }
         }
     }
     LaunchedEffect(lifecycle, homeDirectoryPollActive) {
         if (homeDirectoryPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Refresh immediately when returning to Home or resuming; pause while Engineering Hub is open.
-            vm.refreshSessionsAndTimeline()
-            var lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
-            var unchangedStreak = 0
-            while (true) {
-                val liveSessions = vm.state.value.sessions
-                val activeNow = AdaptivePollingPolicy.hasActiveSession(liveSessions)
-                val pollMs = AdaptivePollingPolicy.nextHomeDirectoryDelayMs(
-                    workbenchVisible = true,
-                    projectHubOpen = false,
-                    hasActiveSession = activeNow,
-                    consecutiveUnchangedPolls = unchangedStreak
-                ) ?: break
-                val changedDuringWait = withTimeoutOrNull(pollMs) {
-                    vm.state.first { nextState ->
-                        AdaptivePollingPolicy.directoryFingerprint(nextState.sessions) != lastFingerprint
-                    }
-                }
-                if (changedDuringWait != null) {
-                    lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(changedDuringWait.sessions)
-                    unchangedStreak = 0
-                    continue
-                }
-                vm.refreshWorkbenchStatus()
-                val currentFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
-                unchangedStreak = AdaptivePollingPolicy.nextUnchangedStreak(
-                    previousFingerprint = lastFingerprint,
-                    currentFingerprint = currentFingerprint,
-                    currentStreak = unchangedStreak
-                )
-                lastFingerprint = currentFingerprint
+            runHomeDirectoryPolling(vm) { activeNow, streak ->
+                AdaptivePollingPolicy.nextHomeDirectoryDelayMs(true, false, activeNow, streak)
             }
         }
     }
     LaunchedEffect(lifecycle, showProjectHub, hubOpenNonce, state.releaseChannel) {
         if (showProjectHub) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            delay(320L)
-            val hub = vm.state.value.projectHub
-            vm.refreshProjectHub(
-                silent = hub.issues.isNotEmpty() || hub.ideas.isNotEmpty() ||
-                    hub.missions.isNotEmpty() || hub.batches.isNotEmpty()
-            )
-            var hubUiUnchangedStreak = 0
-            val initialChanged = vm.checkUiConfigForHome(source = "hub_enter")
-            hubUiUnchangedStreak = if (initialChanged) 0 else 1
-            var elapsedSinceUiCheckMs = 0L
-            while (true) {
-                val hubDelayMs = AdaptivePollingPolicy.nextEngineeringHubDelayMs()
-                delay(hubDelayMs)
-                vm.refreshProjectHub(silent = true)
-                elapsedSinceUiCheckMs += hubDelayMs
-                if (elapsedSinceUiCheckMs >= UiReleaseManager.nextHomeCheckBackoffMs(hubUiUnchangedStreak)) {
-                    elapsedSinceUiCheckMs = 0L
-                    val changed = vm.checkUiConfigForHome(source = "hub_poll")
-                    hubUiUnchangedStreak = if (changed) 0 else (hubUiUnchangedStreak + 1)
-                }
-            }
+            runProjectHubPolling(vm) { AdaptivePollingPolicy.nextEngineeringHubDelayMs() }
         }
     }
-    val activeSessionId = state.activeSession?.id
     LaunchedEffect(lifecycle, activeSessionId, state.releaseChannel) {
         if (!activeSessionId.isNullOrBlank()) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.checkUiConfigForHome(source = "chat_enter")
         }
     }
-    val homeBacklogPollActive = homeDirectoryPollActive && availabilityChecked
-    LaunchedEffect(lifecycle, homeBacklogPollActive) {
-        if (homeBacklogPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    LaunchedEffect(lifecycle, homeDirectoryPollActive) {
+        if (homeDirectoryPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { runHomeBacklogPolling(vm) }
+    }
+    val needsOfflineRecovery by remember(vm) {
+        vm.chromeSettingsSlice.map { st ->
+            !st.offlineDemoMode &&
+                st.fixtureScenario != WorkbenchModels.FixtureScenario.OFFLINE_STALE &&
+                (!st.connMeta.online || st.connMeta.stale)
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    LaunchedEffect(lifecycle, needsOfflineRecovery) {
+        if (needsOfflineRecovery) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val delaysMs = longArrayOf(1_500L, 2_500L, 4_000L, 6_000L)
+            var attempt = 0
             while (true) {
-                delay(18_000L)
-                vm.refreshProjectHubIfStale(minIntervalMs = 15_000L, silent = true)
+                if (vm.tryImmediateOfflineRecovery()) break
+                delay(delaysMs[attempt.coerceAtMost(delaysMs.lastIndex)])
+                attempt++
             }
         }
     }
 }
 
+@Composable
+private fun ProjectHubKeepAliveLeaf(
+    vm: AgentPocketViewModel,
+    hubNav: PocketHubNavigationState,
+    retainedVisits: State<Set<String>>,
+    hubOverviewCache: HubOverviewCache,
+    overlays: PocketHostOverlaysState,
+    continuity: ChatContinuity,
+    latestLocalizedContext: () -> Context,
+) {
+    val projectHub by remember(vm) {
+        vm.modalsHubSlice.map { it.projectHub }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(vm.modalsHubSlice.value.projectHub)
+    val hubTheme by remember(vm) {
+        vm.chromeSettingsSlice.map { it.nightMode to it.themePalette }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(vm.chromeSettingsSlice.value.let { it.nightMode to it.themePalette })
+    val hubDirectoryKey by remember(vm) {
+        vm.directorySlice.map { it.projects to it.sessions }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(vm.directorySlice.value.let { it.projects to it.sessions })
+    val activeSessionKey by remember(vm) {
+        vm.chatStreamSlice.map { it.activeSession?.id to it.activeSession?.projectId }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(vm.chatStreamSlice.value.activeSession?.let { it.id to it.projectId } ?: (null to null))
+    val rawState = remember(projectHub, hubTheme, hubDirectoryKey, activeSessionKey) {
+        val snapshot = vm.state.value
+        AgentPocketUiState(
+            projectHub = projectHub,
+            projects = hubDirectoryKey.first,
+            sessions = snapshot.sessions,
+            activeSession = snapshot.activeSession,
+            nightMode = hubTheme.first,
+            themePalette = hubTheme.second,
+        )
+    }
+    ProjectHubKeepAliveOverlay(
+        currentVisit = { hubNav.currentVisit(retainedVisits.value) },
+        rawState = rawState, overviewCache = hubOverviewCache, store = vm.store,
+        onRefresh = { vm.refreshProjectHub(silent = false) },
+        onUploadIssueAttachment = vm::uploadIssueAttachment,
+        onUpdateIssueDraft = vm::updateIssueDraft, onClearIssueDraft = vm::clearIssueDraft,
+        onAppendIssueDraftAttachment = vm::appendIssueDraftAttachment,
+        onCreateIssue = vm::createIssue, onUpdateIssueStatus = vm::updateIssueStatus,
+        onUpdateIssue = vm::updateIssue,
+        onDiscussIssue = { handleHubDiscussIssue(vm, hubNav, overlays, it) },
+        onUpdateIdeaDraft = vm::updateIdeaDraft, onClearIdeaDraft = vm::clearIdeaDraft,
+        onAppendIdeaDraftAttachment = vm::appendIdeaDraftAttachment,
+        onCreateIdea = vm::createIdea, onUpdateIdeaStatus = vm::updateIdeaStatus,
+        onUpdateIdea = vm::updateIdea,
+        onDiscussIdea = { handleHubDiscussIdea(vm, hubNav, overlays, it) },
+        onPromoteIdeaToIssue = vm::promoteIdeaToIssue, onSettleMission = vm::settleMission,
+        onHaltMission = { missionId, memberIds -> vm.haltMission(missionId, memberIds) },
+        onJumpToSession = { sid ->
+            vm.findOrBuildSessionItem(sid)?.let { target ->
+                val reading = if (vm.state.value.activeSession != null) {
+                    continuity.capture(); continuity.reading
+                } else null
+                vm.openNestedChat(target, reading)
+            } ?: vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_invalid_session_id, sid))
+        },
+        onDismiss = { hubNav.projectHubTab = null }
+    )
+}
+
 class MainActivity : ComponentActivity() {
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!PerformanceDiagnosticsRecorder.isCaptureEnabled()) return super.dispatchTouchEvent(event)
+        return PerformanceInputDispatch.dispatch(event) { super.dispatchTouchEvent(event) }
+    }
+
     private val vm: AgentPocketViewModel by viewModels()
     private var sessionFromNotification by mutableStateOf<String?>(null)
     private var pendingPairingUri by mutableStateOf<String?>(null)
+    private var incomingTheme by mutableStateOf<android.net.Uri?>(null)
     private var fullscreenImmersiveEnabled by mutableStateOf(FullscreenModeStore.DEFAULT_ENABLED)
-
-    private fun applyFullscreenStatusBar(enabled: Boolean) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (enabled) {
-            controller.hide(WindowInsetsCompat.Type.statusBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.statusBars())
-        }
-    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguageStore.wrapAttachBaseContext(newBase))
@@ -220,13 +220,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLogManager.install(applicationContext)
+        val pkgInfo = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        val appVerName = pkgInfo?.versionName.orEmpty().ifBlank { "unknown" }
+        val appVerCode = if (pkgInfo == null) 0L else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+        PerformanceDiagnosticsRecorder.initialize(
+            context = applicationContext,
+            versionName = appVerName,
+            versionCode = appVerCode,
+        )
         receiveNotification(intent)
         receivePairingIntent(intent)
+        if (savedInstanceState == null) incomingTheme = incomingPocketPack(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
@@ -235,1161 +244,436 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         fullscreenImmersiveEnabled = FullscreenModeStore.load(this)
-        applyFullscreenStatusBar(fullscreenImmersiveEnabled)
+        window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
         setContent {
-            val state = vm.state.collectAsStateWithLifecycle().value
+            val chrome = vm.chromeSettingsSlice.collectAsStateWithLifecycle().value
+            val modals = vm.modalsHubSlice.collectAsStateWithLifecycle().value
+            val dir = vm.directorySlice.collectAsStateWithLifecycle().value
+            val handoffDrafts = remember(vm) {
+                vm.composerSlice.map { it.handoffDrafts }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(vm.composerSlice.value.handoffDrafts).value
+            val activeMeta = remember(vm) {
+                vm.chatStreamSlice.map {
+                    MainActiveSessionMeta(
+                        activeSession = it.activeSession,
+                        chatOpenNonce = it.chatOpenNonce,
+                        landscapeMap = it.landscapeMap,
+                        sessionBackStackDepth = it.sessionBackStackDepth,
+                    )
+                }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(
+                vm.chatStreamSlice.value.let {
+                    MainActiveSessionMeta(it.activeSession, it.chatOpenNonce, it.landscapeMap, it.sessionBackStackDepth)
+                }
+            ).value
+            val activeSession = activeMeta.activeSession
+            val activeSessionId = activeSession?.id
             val themeDocument = vm.themeDocument.collectAsStateWithLifecycle().value
             val ctx = LocalContext.current
+            val packController = remember { PocketPackController(AndroidPocketPackLibrary(applicationContext)) }
+            val packScope = rememberCoroutineScope()
+            LaunchedEffect(packController) { packController.load() }
             val baseConfiguration = LocalConfiguration.current
             remember { AppLanguageStore.initialize(this@MainActivity) }
             val currentAppLanguage by AppLanguageStore.languageFlow.collectAsStateWithLifecycle()
+            remember { AppDisplayPrefsStore.initialize(this@MainActivity) }
+            val displayPrefs by AppDisplayPrefsStore.stateFlow.collectAsStateWithLifecycle()
             val localizedContext = remember(currentAppLanguage, baseConfiguration) {
                 AppLanguageStore.createLocalizedContext(this@MainActivity, currentAppLanguage)
             }
             val latestLocalizedContext by rememberUpdatedState(localizedContext)
-            val selectAppLanguage: (AppLanguage) -> Unit = { lang ->
-                if (lang != currentAppLanguage) {
-                    AppLanguageStore.selectLanguage(this@MainActivity, lang)
-                }
-            }
             val appLanguageController = remember(currentAppLanguage) {
-                AppLanguageController(current = currentAppLanguage, onSelect = selectAppLanguage)
+                AppLanguageController(currentAppLanguage) { lang ->
+                    if (lang != currentAppLanguage) AppLanguageStore.selectLanguage(this@MainActivity, lang)
+                }
             }
             val lifecycleOwner = LocalLifecycleOwner.current
-            var reduceMotion by remember {
-                mutableStateOf(
-                    isSystemReduceMotionEnabled(
-                        runCatching {
-                            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                        }.getOrDefault(1f)
-                    )
-                )
-            }
-            DisposableEffect(lifecycleOwner) {
-                val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        AppLanguageStore.refreshFromPlatform(this@MainActivity)
-                        applyFullscreenStatusBar(fullscreenImmersiveEnabled)
-                        reduceMotion = isSystemReduceMotionEnabled(
-                            runCatching {
-                                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                            }.getOrDefault(1f)
-                        )
-                    }
+            val lifecycle = lifecycleOwner.lifecycle
+            fun readReduceMotion() = isSystemReduceMotionEnabled(
+                runCatching { Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
+            )
+            var reduceMotion by remember { mutableStateOf(readReduceMotion()) }
+            ObserveMotionAndResumeHooks(
+                contentResolver = contentResolver,
+                lifecycleOwner = lifecycleOwner,
+                onMotionChanged = { reduceMotion = readReduceMotion() },
+                onResume = {
+                    AppLanguageStore.refreshFromPlatform(this@MainActivity)
+                    window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
+                    reduceMotion = readReduceMotion()
                 }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
-            LaunchedEffect(fullscreenImmersiveEnabled) {
-                applyFullscreenStatusBar(fullscreenImmersiveEnabled)
-            }
-            val toggleFullscreenMode: (Boolean) -> Unit = { enabled ->
-                if (enabled != fullscreenImmersiveEnabled) {
-                    FullscreenModeStore.save(this@MainActivity, enabled)
-                    fullscreenImmersiveEnabled = enabled
-                    applyFullscreenStatusBar(enabled)
-                }
-            }
+            )
+            SyncWindowStatusBar(window, fullscreenImmersiveEnabled)
             val fullscreenModeController = remember(fullscreenImmersiveEnabled) {
-                FullscreenModeController(
-                    enabled = fullscreenImmersiveEnabled,
-                    onToggle = toggleFullscreenMode
-                )
+                FullscreenModeController(fullscreenImmersiveEnabled) { enabled ->
+                    if (enabled != fullscreenImmersiveEnabled) {
+                        FullscreenModeStore.save(this@MainActivity, enabled)
+                        fullscreenImmersiveEnabled = enabled
+                        window.applyFullscreenStatusBar(enabled)
+                    }
+                }
             }
-            var showTelemetry by remember { mutableStateOf(false) }
-            var showDeviceHub by remember { mutableStateOf(false) }
-            var pendingHostPairUri by remember { mutableStateOf<String?>(null) }
-            var pairingNewHost by remember { mutableStateOf(false) }
-            var showConnection by remember { mutableStateOf(false) }
-            var showFixtures by remember { mutableStateOf(false) }
-            var showAppUpdate by remember { mutableStateOf(false) }
+            val overlays = remember { PocketHostOverlaysState() }
             var showSettings by remember { mutableStateOf(false) }
-            var showQrScanner by remember { mutableStateOf(false) }
-            val hostIndex by vm.hostIndex.collectAsState()
-            val pendingInteractionsState by vm.pendingInteractions.state.collectAsState()
-            val pendingCardsCount = pendingInteractionsState.data.cards.size
-            val activeRunningCount = remember(state.sessions, state.activeSession) {
-                val fromList = state.sessions.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
-                if (fromList == 0 && state.activeSession?.status?.lowercase() in TaskNotificationTracker.ACTIVE_STATES) 1 else fromList
+            val settingsProbe = rememberPerformanceScreenProbe("settings")
+            val chatRouteProbe = rememberPerformanceScreenProbe("primary")
+            fun changeSettings(visible: Boolean, source: String = "user") {
+                if (showSettings == visible) return
+                settingsProbe.begin(if (visible) "settings_open" else "settings_close", visible, source)
+                showSettings = visible
             }
-            LaunchedEffect(state.connMeta.online, state.rttMs, activeRunningCount, pendingCardsCount, state.offlineDemoMode) {
-                if (!state.offlineDemoMode) {
-                    vm.syncActiveHostSummary(
-                        online = state.connMeta.online,
-                        rttMs = state.rttMs,
-                        runningCount = activeRunningCount,
-                        pendingCount = pendingCardsCount
-                    )
+            fun openChatFromUi(target: PocketModels.SessionItem) {
+                if (vm.state.value.activeSession?.id != target.id) chatRouteProbe.begin("chat_select", target.id)
+                vm.openChat(target)
+                if (vm.state.value.activeSession?.id != target.id) chatRouteProbe.cancel("rejected")
+            }
+            fun backFromChatFromUi() {
+                val state = vm.state.value
+                if (state.activeSession != null && state.sessionBackStackDepth == 0) {
+                    chatRouteProbe.begin("chat_home", null)
                 }
+                vm.closeChat()
             }
-            val switchToHost: (String) -> Unit = { targetId ->
-                if (targetId != vm.store.hostId) {
-                    val target = hostIndex.hosts.firstOrNull { it.hostId == targetId }
-                    vm.leaveHost()
-                    vm.hosts.select(targetId)
-                    if (target != null) {
-                        vm.showToast(latestLocalizedContext.getString(R.string.device_hub_switching, target.displayShortBadge(), target.displayTitle()))
-                    }
-                    restartForHost()
-                }
+            fun leaveChatFromUi() {
+                if (vm.state.value.activeSession != null) chatRouteProbe.begin("chat_home", null)
+                vm.closeChatToHome()
             }
-            val hostHubController = remember(hostIndex, vm) {
-                HostHubController(
-                    wired = true,
-                    index = hostIndex,
-                    onOpenDeviceHub = { showDeviceHub = true },
-                    onQuickSwitchHost = {
-                        hostIndex.nextHostAfterActive()?.let { next -> switchToHost(next.hostId) }
-                    },
-                    onSelectHost = switchToHost,
-                    onUpdateIdentity = vm::updateHostIdentity,
-                    onToggleLiveWatch = vm::setHostLiveWatch,
-                    onUpdateSyncWindows = vm::updateHostSyncWindows,
-                    onRemoveHost = { removeId ->
-                        val activeRemoved = vm.removeHost(removeId)
-                        if (activeRemoved) restartForHost()
-                    },
-                    onOpenScanPair = {
-                        pairingNewHost = true
-                        showQrScanner = true
-                    },
-                    onOpenDiagnostics = { showTelemetry = true },
-                    onOpenConnectionSettings = { showConnection = true }
-                )
-            }
-            var showAntigravityPermissionsSheet by remember { mutableStateOf(false) }
             var settingsDestination by rememberSaveable { mutableStateOf(SettingsDestination.Overview) }
-            LaunchedEffect(showSettings) {
-                if (showSettings) vm.refreshRichMediaCacheUsage()
-                else settingsDestination = SettingsDestination.Overview
-            }
-            var showArchitecture by remember { mutableStateOf(false) }
-            var heatmapSheet by remember { mutableStateOf<Pair<Boolean, String?>>(false to null) }
-            var projectHubTab by rememberSaveable { mutableStateOf<Int?>(null) }
-            var lastHubTab by rememberSaveable { mutableIntStateOf(0) }
-            var hubOpenNonce by remember { mutableIntStateOf(0) }
-            val availability by vm.engineeringHub.collectAsStateWithLifecycle()
-            val engineeringHubEnabled = availability.visible
-            LaunchedEffect(lifecycleOwner, showSettings, state.offlineDemoMode) {
-                if (!state.offlineDemoMode) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        vm.checkEngineeringHub()
-                        delay(if (showSettings) 12_000L else 45_000L)
+            val hostIndex by vm.hostIndex.collectAsState()
+            val pendingCardsCount = vm.pendingInteractions.state.collectAsState().value.data.cards.size
+            val (hostHubController, activeRunningCount) = rememberPocketHostHub(
+                vm = vm,
+                sessions = dir.sessions,
+                activeSessionStatus = activeSession?.status,
+                online = dir.connMeta.online,
+                rttMs = dir.rttMs,
+                offlineDemoMode = chrome.offlineDemoMode,
+                hostIndex = hostIndex,
+                pendingCardsCount = pendingCardsCount,
+                latestLocalizedContext = { latestLocalizedContext },
+                restartForHost = ::restartForHost,
+                overlays = overlays,
+            )
+            ObserveIncomingPocketPack(
+                contentResolver, incomingTheme, packController, vm,
+                onPreviewReady = { settingsDestination = SettingsDestination.Overview; changeSettings(true, "system") },
+                onClearIncoming = { uri -> if (incomingTheme == uri) incomingTheme = null }
+            )
+            ObserveActivityWindowEffects(
+                activity = this@MainActivity,
+                ctx = ctx,
+                vm = vm,
+                nightMode = chrome.nightMode,
+                landscapeMap = activeMeta.landscapeMap,
+                hasActiveSession = activeSession != null,
+                toastMessage = chrome.toastMessage,
+                showSettings = showSettings,
+                onResetSettingsDestination = { settingsDestination = SettingsDestination.Overview },
+            )
+            val (hubNav, retainedVisits) = rememberPocketHubNavigation(handoffDrafts)
+            var engineeringHubEnabled by remember { mutableStateOf(EngineeringHubStore.load(this@MainActivity)) }
+            val effectiveHubEnabled = engineeringHubEnabled || chrome.offlineDemoMode
+            val engineeringHubController = remember(effectiveHubEnabled) {
+                EngineeringHubController(effectiveHubEnabled) { enabled ->
+                    if (enabled != engineeringHubEnabled) {
+                        EngineeringHubStore.save(this@MainActivity, enabled)
+                        engineeringHubEnabled = enabled
+                        if (!enabled && !chrome.offlineDemoMode) hubNav.projectHubTab = null
                     }
                 }
             }
-            val effectiveHubEnabled = engineeringHubEnabled || state.offlineDemoMode
             val hubOverviewCache = remember { HubOverviewCache() }
-            val backlog = state.projectHub
-            LaunchedEffect(effectiveHubEnabled, backlog.issues, backlog.ideas, backlog.batches, state.activeSession?.id, state.projects) {
+            val backlog = modals.projectHub
+            LaunchedEffect(effectiveHubEnabled, backlog.issues, backlog.ideas, backlog.batches, activeSessionId, dir.projects) {
                 if (!effectiveHubEnabled) return@LaunchedEffect
                 delay(650L)
                 withContext(Dispatchers.Default) {
-                    try {
-                        ProjectCoordinatorStore.readAll(vm.store)
-                        val snapshot = vm.state.value
-                        val session = snapshot.activeSession
-                        if (session == null) {
-                            hubOverviewCache.resolve(null, snapshot.projectHub)
-                        } else {
-                            val project = IdeaPanelPreferences(vm.store).recentProjects(session.id).firstOrNull()
-                                ?: ProjectCoordinatorStore.normalizeProjectKey(session.projectId)
-                            hubOverviewCache.resolve(project, snapshot.hubForDrawerProject(project))
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        AppLogManager.log("hub", "Overview prewarm failed: ${failure.javaClass.simpleName}")
-                    }
+                    ProjectCoordinatorStore.readAll(vm.store)
+                    prewarmHubOverview(vm, hubOverviewCache)
                 }
-            }
-            val engineeringHubController = EngineeringHubController(
-                enabled = effectiveHubEnabled,
-                checked = state.offlineDemoMode || availability.checked,
-                localLedger = !state.offlineDemoMode && availability.mode == "local",
-                interactive = !state.offlineDemoMode && !availability.busy,
-                subtitle = if (state.offlineDemoMode) R.string.hub_demo_status else availability.description,
-                onToggle = vm::toggleEngineeringHub
-            )
-            LaunchedEffect(effectiveHubEnabled, availability.gatewayId) {
-                if (!effectiveHubEnabled) projectHubTab = null
-            }
-            var hubKey by rememberSaveable { mutableStateOf("") }
-            var hubProjects by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
-            fun openProjectHub(tab: Int, project: String? = null) {
-                if (!effectiveHubEnabled) return
-                val visit = java.util.UUID.randomUUID().toString()
-                if (project != null) hubProjects = HashMap(hubProjects).apply { put(visit, project) }
-                hubKey = visit
-                lastHubTab = tab
-                hubOpenNonce++
-                projectHubTab = tab
-            }
-            var handoffError by remember { mutableStateOf<String?>(null) }
-            val handoffVisits = remember(state.handoffDrafts) {
-                state.handoffDrafts.values.mapTo(mutableSetOf()) { it.origin.hubKey }
-            }
-            val retainedVisits = remember(handoffVisits) {
-                derivedStateOf { if (projectHubTab == null) handoffVisits else handoffVisits + hubKey }
-            }
-            LaunchedEffect(retainedVisits) {
-                snapshotFlow { retainedVisits.value }.collect { retained ->
-                    if (hubProjects.keys.any { it !in retained }) {
-                        hubProjects = HashMap(hubProjects.filterKeys { it in retained })
-                    }
-                }
-            }
-            var createSessionPlatform by remember { mutableStateOf<String?>(null) }
-            var archiveTarget by remember { mutableStateOf<PocketModels.SessionItem?>(null) }
-            var reminders by remember { mutableStateOf(TaskNotifications.enabled(vm.store)) }
-            var canNotify by remember { mutableStateOf(TaskNotifications.allowed(ctx)) }
-            var backgroundLiveSync by remember { mutableStateOf(PocketLiveSync.enabled(vm.store)) }
-            var liveSyncPrimarySec by remember { mutableIntStateOf(PocketLiveSync.primaryIntervalSec(vm.store)) }
-            var liveSyncSecondarySec by remember { mutableIntStateOf(PocketLiveSync.secondaryIntervalSec(vm.store)) }
-            var batteryUnrestricted by remember { mutableStateOf(PocketLiveSync.isBatteryOptimizationIgnored(ctx)) }
-            var persistedHomeTab by remember {
-                mutableIntStateOf(
-                    HomeSessionsTab.fromIndex(
-                        vm.store.get("home_session_deck_tab_index", "").trim().toIntOrNull()
-                            ?: HomeSessionsTab.DEFAULT_INDEX
-                    ).pageIndex
-                )
             }
             val homeState = rememberSaveableStateHolder()
-            val lifecycle = LocalLifecycleOwner.current.lifecycle
-            fun changeReminders(enabled: Boolean) {
-                TaskNotifications.setEnabled(ctx, vm.store, enabled)
-                reminders = enabled
-                canNotify = TaskNotifications.allowed(ctx)
-            }
-            fun openSystemNotifications() {
+            val liveSyncHost = rememberPocketLiveSyncHost(ctx, vm) {
                 startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
-            val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                canNotify = TaskNotifications.allowed(ctx)
-                if (granted && canNotify) changeReminders(true)
-            }
-            val backgroundLiveSyncController = remember(backgroundLiveSync, liveSyncPrimarySec, liveSyncSecondarySec, batteryUnrestricted, canNotify) {
-                BackgroundLiveSyncController(
-                    enabled = backgroundLiveSync,
-                    batteryUnrestricted = batteryUnrestricted,
-                    primaryIntervalSec = liveSyncPrimarySec,
-                    secondaryIntervalSec = liveSyncSecondarySec,
-                    onToggle = { enabled ->
-                        if (enabled && !TaskNotifications.allowed(ctx)) {
-                            if (Build.VERSION.SDK_INT >= 33 &&
-                                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) {
-                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                openSystemNotifications()
-                            }
-                        }
-                        PocketLiveSync.setEnabled(ctx, vm.store, enabled)
-                        backgroundLiveSync = enabled
-                    },
-                    onSelectPrimaryInterval = { sec ->
-                        PocketLiveSync.setPrimaryIntervalSec(vm.store, sec)
-                        liveSyncPrimarySec = PocketLiveSync.primaryIntervalSec(vm.store)
-                    },
-                    onSelectSecondaryInterval = { sec ->
-                        PocketLiveSync.setSecondaryIntervalSec(vm.store, sec)
-                        liveSyncSecondarySec = PocketLiveSync.secondaryIntervalSec(vm.store)
-                    },
-                    onRequestBatteryUnrestricted = {
-                        PocketLiveSync.openBatteryOptimizationSettings(ctx)
-                    }
-                )
-            }
-            val homeSessionsTabController = remember(persistedHomeTab) {
-                HomeSessionsTabController(
-                    selectedTabIndex = persistedHomeTab,
-                    onSelectTab = { idx ->
-                        val clamped = HomeSessionsTab.fromIndex(idx).pageIndex
-                        if (persistedHomeTab != clamped) persistedHomeTab = clamped
-                        vm.store.put("home_session_deck_tab_index", clamped.toString())
-                    }
-                )
-            }
-            DisposableEffect(lifecycle) {
-                var pendingNetworkRecovery = false
-                var lastStoppedAtMs = 0L
-                val observer = LifecycleEventObserver { _, event ->
-                    when (event) {
-                        Lifecycle.Event.ON_START -> {
-                            TaskNotifications.appInForeground = true
-                            AppLogManager.onForeground()
-                            AppLogManager.log("lifecycle", "ON_START")
-                        }
-                        Lifecycle.Event.ON_STOP -> {
-                            TaskNotifications.appInForeground = false
-                            lastStoppedAtMs = SystemClock.elapsedRealtime()
-                            AppLogManager.onBackground()
-                            AppLogManager.log("lifecycle", "ON_STOP")
-                            vm.cancelUiConfigMountAttempt()
-                        }
-                        Lifecycle.Event.ON_RESUME -> {
-                            TaskNotifications.appInForeground = true
-                            AppLogManager.onForeground()
-                            AppLogManager.log("lifecycle", "ON_RESUME")
-                            canNotify = TaskNotifications.allowed(ctx)
-                            backgroundLiveSync = PocketLiveSync.enabled(vm.store)
-                            batteryUnrestricted = PocketLiveSync.isBatteryOptimizationIgnored(ctx)
-                            TaskNotifications.reconcileJob(ctx, vm.store)
-                            val recovered = pendingNetworkRecovery
-                            pendingNetworkRecovery = false
-                            val bgDurationMs = if (lastStoppedAtMs > 0L) {
-                                (SystemClock.elapsedRealtime() - lastStoppedAtMs).coerceAtLeast(0L)
-                            } else 0L
-                            lastStoppedAtMs = 0L
-                            val longBackgroundResume = bgDurationMs >= LONG_BACKGROUND_RECOVER_MS
-                            vm.preferFasterConnection(
-                                networkRecovered = recovered,
-                                fromForegroundResume = longBackgroundResume,
-                            )
-                            vm.fetchUiConfig(source = "resume")
-                        }
-                        Lifecycle.Event.ON_PAUSE -> {
-                            AppLogManager.onBackground()
-                            AppLogManager.log("lifecycle", "ON_PAUSE")
-                        }
-                        else -> Unit
-                    }
-                }
-                val connectivity = ctx.getSystemService(ConnectivityManager::class.java)
-                val initialNetwork = connectivity?.activeNetwork
-                val initialCaps = initialNetwork?.let { runCatching { connectivity.getNetworkCapabilities(it) }.getOrNull() }
-                val networkObserver = object : ConnectivityManager.NetworkCallback() {
-                    private var available = initialNetwork
-                    private var transportMask: Int = computeNetworkTransportMask(initialCaps)
-
-                    private fun notifyNetworkChanged() {
-                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            vm.preferFasterConnection(networkRecovered = true)
-                        } else {
-                            pendingNetworkRecovery = true
-                        }
-                    }
-
-                    override fun onAvailable(network: Network) {
-                        val nextMask = runCatching {
-                            computeNetworkTransportMask(connectivity?.getNetworkCapabilities(network))
-                        }.getOrDefault(transportMask)
-                        if (available != network || (nextMask != 0 && nextMask != transportMask)) {
-                            available = network
-                            if (nextMask != 0) transportMask = nextMask
-                            notifyNetworkChanged()
-                        }
-                    }
-
-                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                        val nextMask = computeNetworkTransportMask(networkCapabilities)
-                        if (available != network || nextMask != transportMask) {
-                            available = network
-                            transportMask = nextMask
-                            notifyNetworkChanged()
-                        }
-                    }
-
-                    override fun onLost(network: Network) {
-                        if (available == network) {
-                            available = null
-                            transportMask = 0
-                        }
-                        pendingNetworkRecovery = true
-                    }
-                }
-                val observingNetwork = runCatching {
-                    connectivity?.registerDefaultNetworkCallback(networkObserver)
-                    connectivity != null
-                }.getOrDefault(false)
-                lifecycle.addObserver(observer)
-                onDispose {
-                    lifecycle.removeObserver(observer)
-                    if (observingNetwork) connectivity?.unregisterNetworkCallback(networkObserver)
-                }
-            }
-            LaunchedEffect(lifecycle, reminders, canNotify) {
-                if (reminders && canNotify) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) {
-                        withContext(Dispatchers.IO) { TaskNotifications.poll(ctx.applicationContext, vm.store) }
-                        delay(25_000L)
-                    }
-                }
-            }
-            LaunchedEffect(sessionFromNotification, state.sessions) {
-                val target = sessionFromNotification ?: return@LaunchedEffect
-                vm.findOrBuildSessionItem(target)?.let {
-                    sessionFromNotification = null
-                    if (state.activeSession?.id != it.id) vm.openChat(it)
-                }
-            }
-            WorkspacePollingEffects(
-                vm = vm,
-                state = state,
-                lifecycle = lifecycle,
-                availabilityChecked = availability.checked,
-                hubVisible = { projectHubTab != null },
-                currentOpenNonce = { hubOpenNonce },
+            ObserveForegroundAndNetwork(
+                ctx, vm, lifecycle,
+                isResumed = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
+                onStopAttemptCancel = { vm.cancelUiConfigMountAttempt() },
+                onRefreshPermissionStates = liveSyncHost::refreshOnResume,
             )
-
-            LaunchedEffect(state.nightMode) {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !state.nightMode
-                    isAppearanceLightNavigationBars = !state.nightMode
-                }
-            }
-
-            LaunchedEffect(state.landscapeMap, state.activeSession) {
-                requestedOrientation = if (state.activeSession != null && state.landscapeMap) {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }
-            }
-
-            LaunchedEffect(state.toastMessage) {
-                state.toastMessage?.let {
-                    Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show()
-                    vm.consumeToast()
-                }
-            }
-
-            BackHandler(enabled = state.activeSession != null) {
+            val rawSessionsForNotify = remember(dir.sessions) { vm.state.value.sessions }
+            ObserveTaskNotificationsAndIntent(
+                ctx, vm, lifecycle, liveSyncHost.reminders, liveSyncHost.canNotify,
+                sessionFromNotification, rawSessionsForNotify, activeSessionId,
+                onConsumeSessionFromNotification = { sessionFromNotification = null },
+            )
+            WorkspacePollingEffects(vm, chrome, activeSessionId, lifecycle, { hubNav.projectHubTab != null }, { hubNav.hubOpenNonce })
+            BackHandler(enabled = modals.fridgeSheetOpen || activeSession != null) {
                 when {
-                    state.activeSession != null -> vm.closeChat()
+                    modals.fridgeSheetOpen -> vm.closeFridgeSheet()
+                    activeSession != null -> backFromChatFromUi()
                 }
             }
-
-            val engine = remember { NativeThemeEngine() }
-            val skin = engine.active
-            val continuity = remember(state.activeSession?.id, state.chatOpenNonce) {
-                ChatContinuity().apply { reading = vm.takeReferenceReading(state.activeSession?.id) }
-            }
-            val processId = continuity.processTurn.value
-            var processDetail by remember(continuity, processId) { mutableStateOf<TurnProcessDetail?>(null) }
-            LaunchedEffect(continuity, processId) {
-                if (processId != null) vm.fetchToolTrace(processId) { processDetail = it }
-            }
-            fun restoreHandoff() {
-                val snapshot = engine.handoff ?: return
-                val live = vm.state.value
-                if (snapshot.route.sessionId == live.activeSession?.id) {
-                    continuity.restore(snapshot, live.activeSession?.id, live.activeDraft)
-                    showSettings = snapshot.route.settingsOpen
-                }
-            }
-            fun selectSkin(skinId: String) {
-                val targetId = normalizeSkinPreference(skinId, null)
-                if (engine.active.id == targetId) return
-                val missing = engine.select(targetId) {
-                    continuity.handoff(vm.state.value, showSettings)
-                }
-                if (missing.isEmpty()) {
-                    restoreHandoff()
-                    vm.setActiveSkin(engine.active.id)
-                } else vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_theme_missing, missing.joinToString()))
-            }
-            LaunchedEffect(state.activeSkinId) {
-                if (state.activeSkinId != engine.active.id) selectSkin(state.activeSkinId)
-            }
-            val resources = remember(state.activeSession?.id) {
-                state.activeSession?.let { SessionChatResources(ctx, vm.store, it.id, it.agent, vm.richMediaClient) }
-            }
-            var pickerSession by rememberSaveable { mutableStateOf<String?>(null) }
-            var pickingImage by rememberSaveable { mutableStateOf(false) }
-            val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                val live = vm.state.value.activeSession
-                if (live != null && live.id == pickerSession && live.writable && uri != null) {
-                    vm.pickAttachment(uri, pickingImage)
-                }
-                pickerSession = null
-            }
-            val commands = remember(vm) { ThemeControllerDispatch(vm) }
-            fun dispatch(intent: PocketIntent): Boolean {
-                when (intent) {
-                    is PocketIntent.SessionMenu -> {
-                        continuity.showHeaderMenu.value = intent.open
-                        if (intent.open) vm.refreshChatPin()
-                    }
-                    is PocketIntent.DraftEditor -> continuity.showLongEditor.value = intent.open
-                    is PocketIntent.SelectSendMode -> {
-                        val live = vm.state.value
-                        if (!live.currentSendControls().canSelect(intent.mode, live.pendingAttachments.isNotEmpty())) return false
-                        resources?.saveMode(intent.mode) ?: return false
-                    }
-                    is PocketIntent.PickAttachment -> {
-                        val live = vm.state.value.activeSession ?: return false
-                        if (!live.writable || !PlatformRendererRegistry.resolve(live.agent).allowsAttachments) return false
-                        pickerSession = live.id
-                        pickingImage = intent.image
-                        attachmentPicker.launch(arrayOf(if (intent.image) "image/*" else "*/*"))
-                    }
-                    is ControllerIntent -> return commands.dispatch(intent)
-                    PocketIntent.OpenTelemetry -> {
-                        showTelemetry = true
-                    }
-                    PocketIntent.OpenSettings -> {
-                        showSettings = true
-                    }
-                    PocketIntent.OpenAppUpdate -> {
-                        showAppUpdate = true
-                    }
-                    is PocketIntent.OpenProcess -> continuity.processTurn.value = intent.id
-                    PocketIntent.CloseProcess -> continuity.processTurn.value = null
-                    is PocketIntent.OpenSubagentSession -> resources?.child(intent.id)?.let { target ->
-                        continuity.capture()
-                        vm.openNestedChat(target, continuity.reading)
-                    }
-                    PocketIntent.OpenUpdate -> {
-                        showAppUpdate = true
-                    }
-                    is PocketIntent.OpenCreateSession -> {
-                        vm.refreshWorkspaces()
-                        createSessionPlatform = intent.platform
-                    }
-                    is PocketIntent.RequestArchiveSession -> archiveTarget = vm.findSessionItem(intent.id)
-                    is PocketIntent.OpenUsageHeatmap -> heatmapSheet = true to intent.agent
-                    is PocketIntent.OpenProjectHub -> openProjectHub(intent.tab)
-                    PocketIntent.OpenArchitecture -> {
-                        showArchitecture = true
-                        vm.refreshArchitecture(forceRefresh = false)
-                    }
-                    PocketIntent.OpenAntigravityPermissions -> {
-                        showAntigravityPermissionsSheet = true
-                    }
-                    PocketIntent.ToggleNotifications -> {
-                        if (reminders && canNotify) {
-                            showSettings = true
-                        } else if (!canNotify) {
-                            if (Build.VERSION.SDK_INT >= 33 &&
-                                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) {
-                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                openSystemNotifications()
-                            }
-                        } else {
-                            changeReminders(true)
-                            vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_reminders_enabled))
-                        }
-                    }
-                    is PocketIntent.TaskNotifications -> {
-                        when {
-                            !intent.enabled || TaskNotifications.allowed(ctx) -> changeReminders(intent.enabled)
-                            Build.VERSION.SDK_INT >= 33 &&
-                                ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED ->
-                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            else -> openSystemNotifications()
-                        }
-                    }
-                    PocketIntent.SystemNotifications -> openSystemNotifications()
-                    PocketIntent.TestNotification -> {
-                        if (TaskNotifications.sendTestNotification(ctx)) {
-                            vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_test_notification_sent))
-                        } else {
-                            openSystemNotifications()
-                        }
-                    }
-                    PocketIntent.Connection -> {
-                        if (showSettings) settingsDestination = SettingsDestination.Connection
-                        else showConnection = true
-                    }
-                    PocketIntent.OpenConnectionSettings -> {
-                        settingsDestination = SettingsDestination.Connection
-                        showSettings = true
-                    }
-                    PocketIntent.OpenQrScanner -> {
-                        showQrScanner = true
-                    }
-                    PocketIntent.Updates -> {
-                        if (showSettings) settingsDestination = SettingsDestination.Update
-                        else showAppUpdate = true
-                        vm.checkAppUpdate(manual = true)
-                    }
-                    is PocketIntent.SelectSkin -> selectSkin(intent.skinId)
-                    is PocketIntent.PaperJournal -> selectSkin(if (intent.enabled) "paper_journal" else "liquid_glass")
-                    PocketIntent.Telemetry -> {
-                        if (showSettings) settingsDestination = SettingsDestination.Telemetry
-                        else showTelemetry = true
-                    }
-                    PocketIntent.Fixtures -> {
-                        showFixtures = true
-                    }
-                    is PocketIntent.ToggleDeveloperArchitecture -> {
-                        vm.setDeveloperArchitectureEnabled(intent.enabled)
-                        if (!intent.enabled) showArchitecture = false
-                    }
-                    PocketIntent.Dismiss -> {
-                        showSettings = false
-                    }
-                }
-                return true
-            }
-
-            if (TRACE_GLASS) GlassProbe.route(skin.id, when {
-                showSettings -> "Settings"
-                continuity.processTurn.value != null -> "Process"
-                continuity.showHeaderMenu.value -> "SessionMenu"
-                continuity.showLongEditor.value -> "DraftEditor"
-                continuity.inspectedTurn.value != null -> "MessageDetail"
-                state.activeSession != null -> "Chat"
-                else -> "Recent"
-            })
+            val themeHost = rememberPocketThemeHost(
+                ctx, packageName, vm, activeSession, activeMeta.chatOpenNonce, chrome.activeSkinId, packController, packScope, liveSyncHost, overlays, effectiveHubEnabled,
+                openProjectHub = { tab -> hubNav.openProjectHub(tab, effectiveHubEnabled) },
+                showSettings = { showSettings }, setShowSettings = { showSettings = it },
+                onChangeSettings = { changeSettings(it) }, onSelectChat = ::openChatFromUi,
+                onBackFromChat = ::backFromChatFromUi,
+                setSettingsDestination = { settingsDestination = it }, latestLocalizedContext = { latestLocalizedContext },
+                onOpenSubagent = { target, reading -> vm.openNestedChat(target, reading) },
+            )
+            val skin = themeHost.engine.active
             val homeGatewayScope = normalizeHomePositionGatewayScope(
                 runCatching { PocketHttp.knownGatewayId(vm.store, PocketHttp.activeEndpoint(vm.store)) }.getOrNull()
             )
             val homePositionMemory = rememberHomePositionMemory(homeGatewayScope)
+            val homeUiMountObserver = remember(vm) {
+                HomeUiMountObserver(vm::beginUiConfigMountAttempt, vm::cancelUiConfigMountAttempt, vm::markUiConfigDisplayed)
+            }
             ProvideAppLanguageLocals(localizedContext = localizedContext) {
-            ThemeMount(
-                skin = skin,
-                onMounted = { engine.mounted(skin) },
-                onFailure = { error ->
-                    if (engine.active != skin) return@ThemeMount
-                    val live = vm.state.value
-                    if (!live.uiConfig.isBuiltin && !live.uiRelease.activeDisplayed) {
-                        vm.markUiConfigMountFailed(live.uiConfig, error.message ?: error.javaClass.simpleName)
-                        vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_ui_mount_failed))
-                        android.util.Log.e("PocketUiRelease", live.uiConfig.uiVersion, error)
-                        return@ThemeMount
-                    }
-                    if (!engine.failed(skin) { continuity.handoff(vm.state.value, showSettings) }) throw error
-                    restoreHandoff()
-                    vm.setActiveSkin(engine.active.id)
-                    vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_theme_fallback))
-                    android.util.Log.e("PocketTheme", skin.id, error)
-                }
-            ) {
-                val homeUiMountObserver = remember(vm) {
-                    HomeUiMountObserver(
-                        onBeginMount = vm::beginUiConfigMountAttempt,
-                        onCancelMount = vm::cancelUiConfigMountAttempt,
-                        onFirstFrameCommitted = vm::markUiConfigDisplayed
-                    )
-                }
-                AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
-                    CompositionLocalProvider(
-                        LocalHostHubController provides hostHubController,
-                        LocalSessionPin provides vm::setSessionPin,
-                        LocalProjectActions provides ProjectActions(
-                            available = state.projectEditingSupported,
-                            choices = state.projects.filter { it.id in state.selectableProjects },
-                            select = vm::selectProject,
-                            change = vm::changeSessionProject,
-                            unassigned = {
-                                state.projects.firstOrNull { it.id.isEmpty() }?.let { vm.sessionsForProject(it) }.orEmpty()
-                            }
-                        ),
-                        LocalUiConfig provides state.uiConfig,
-                        LocalThemeDocument provides themeDocument,
-                        LocalThemeDisplayed provides vm::markThemeDisplayed,
-                        LocalProjectIdeas provides rememberProjectIdeasHost(
-                            store = vm.store,
-                            state = state,
-                            continuity = continuity,
-                            refresh = { vm.refreshProjectHubIfStale(minIntervalMs = 3_000L, silent = true) },
-                            createIdea = if (engineeringHubController.checked) vm::createIdea else null,
-                            openFullHub = { project, tab -> openProjectHub(tab, project) },
-                            onOpenHub = { projectKey -> openProjectHub(HubPage.Overview.tabIndex, projectKey) },
-                            onSelectEdgeHandleSide = vm::setEdgeHandleLeft,
-                        ),
-                        LocalAmbientPulse provides projectAmbientPulse(
-                            chatStatus = state.chatStatus,
-                            activeToolCount = state.liveTools.count { it.state == "running" },
-                            queuedCount = state.queuedOperations.size,
-                            charsPerSec = state.lastTelemetry?.optDouble("charsPerSec", 0.0) ?: 0.0
-                        ),
-                        LocalToolChatResources provides resources,
-                        LocalSessionRoundUsage provides vm.sessionRoundUsage,
-                        LocalOpenSessionReference provides state.activeSession?.let { source ->
-                            { targetId: String ->
-                                continuity.capture()
-                                vm.openSessionReference(source.id, targetId, continuity.reading)
-                            }
-                        },
-                        LocalActiveSessionPrefix provides resolveSessionPlatformPrefix(
-                            sessionId = state.activeSession?.id,
-                            agent = state.activeSession?.agent
-                        ),
-                        LocalParentSubagentSignal provides (state.activeSession?.let { active ->
-                            ParentSubagentSignal(
-                                sessionId = active.id.orEmpty(),
-                                activeSubagentCount = active.activeSubagentCount,
-                                subagentCount = active.subagentCount
-                            )
-                        } ?: ParentSubagentSignal()),
-                        LocalHomeUiMountObserver provides homeUiMountObserver,
-                        LocalHomePositionMemory provides homePositionMemory,
-                        LocalActiveSkinId provides skin.id,
-                        LocalPaperJournal provides skin.paper,
-                        LocalAppLanguageController provides appLanguageController,
-                        LocalEngineeringHubController provides engineeringHubController,
-                        LocalFullscreenModeController provides fullscreenModeController,
-                        LocalHomeSessionsTabController provides homeSessionsTabController,
-                        LocalSessionNavigationController provides remember(state.sessionBackStackDepth) {
-                            SessionNavigationController(
-                                backStackDepth = state.sessionBackStackDepth,
-                                onBackToHome = { vm.closeChatToHome() }
-                            )
-                        },
-                        LocalReduceMotion provides reduceMotion,
-                        LocalChatSurfaces provides skin.controls,
-                        LocalSlashController provides vm.slashCommands,
-                        LocalSlashHint provides state.slashHint,
-                        LocalPendingInteractionsController provides vm.pendingInteractions,
-                        LocalHandoffDraftSlot provides { sid ->
-                            HandoffDraftAccessory(state, sid, onMove = { draft, target ->
-                                handoffError = vm.moveHandoff(draft, target)
-                            }) { pending ->
-                                vm.undoHandoff(pending)?.let { origin ->
-                                    hubKey = origin.hubKey
-                                    lastHubTab = origin.initialTab
-                                    hubOpenNonce++
-                                    projectHubTab = origin.initialTab
-                                }
-                            }
-                        }
-                    ) {
-                        val night = state.nightMode
-                        val palette = state.themePalette
-                        val targetBg = MaterialTheme.colorScheme.background
-                        val animatedBg by animateColorAsState(
-                            targetValue = targetBg,
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                            label = "theme_root_bg"
-                        )
-                        LaunchedEffect(animatedBg) {
-                            window.decorView.setBackgroundColor(animatedBg.toArgb())
-                        }
-
-                        Box(modifier = Modifier.fillMaxSize().background(animatedBg)) {
-                            if (state.activeSession != null) {
-                                val sessionId = state.activeSession!!.id
-                                skin.Chat(
-                                    state = state.chatProjection(),
-                                    resources = requireNotNull(resources),
-                                    continuity = continuity,
-                                    dispatch = { intent -> vm.state.value.activeSession?.id == sessionId && dispatch(intent) },
-                                )
-                                if (processId != null) skin.Process(
-                                    TurnProcessProjection(sessionId, processDetail, night, palette), ::dispatch
-                                )
-                            } else {
-                                val homeBackdrop = rememberLayerBackdrop()
-                                var platformInSubroute by remember { mutableStateOf(false) }
-                                val showPersistentDock = state.perspective != "platform" || !platformInSubroute
-
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(if (showPersistentDock) Modifier.layerBackdrop(homeBackdrop) else Modifier)
-                                    ) {
-                                        AnimatedContent(
-                                            targetState = state.perspective,
-                                            transitionSpec = {
-                                                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                                            },
-                                            label = "homePerspectiveSwap"
-                                        ) { targetPerspective ->
-                                            if (targetPerspective == "platform") {
-                                                homeState.SaveableStateProvider("platform-workbench") {
-                                                    skin.Directory(
-                                                        state = state.directoryProjection(),
-                                                        notificationsReady = reminders && canNotify,
-                                                        onSubrouteChanged = { inSub -> platformInSubroute = inSub },
-                                                        bottomNav = {},
-                                                        dispatch = ::dispatch,
-                                                    )
-                                                }
-                                            } else {
-                                                skin.ProjectHome(
-                                                    state = state,
-                                                    onToggleNight = vm::toggleNightMode,
-                                                    onCyclePalette = vm::cycleDayPalette,
-                                                    onToggleList = vm::toggleBubbleCanvas,
-                                                    onPerspectiveChange = vm::setPerspective,
-                                                    onPlatformFilterChange = vm::setPlatformFilter,
-                                                    onOpenFixtureSheet = { showFixtures = true },
-                                                    onOpenUpdateSheet = { showAppUpdate = true },
-                                                    onDismissUpdateBanner = vm::dismissUpdateBanner,
-                                                    onRefresh = vm::refreshSessionsAndTimeline,
-                                                    onOpenTelemetry = { showTelemetry = true },
-                                                    onOpenConnection = { showConnection = true },
-                                                    onOpenSession = vm::openChat,
-                                                    onSaveHeroId = vm::saveHeroId,
-                                                    onToast = vm::showToast,
-                                                    sessionsForProject = vm::sessionsForProject,
-                                                    notificationsReady = reminders && canNotify,
-                                                    onOpenCreateSession = { platform -> dispatch(PocketIntent.OpenCreateSession(platform)) },
-                                                    onToggleNotifications = { dispatch(PocketIntent.ToggleNotifications) },
-                                                    bottomNav = null
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Single persistent Liquid Glass Dock refracting live content with fluid spring sliding lens
-                                    CompositionLocalProvider(
-                                        LocalContentBackdrop provides homeBackdrop,
-                                        LocalBgBackdrop provides homeBackdrop
-                                    ) {
-                                        AnimatedVisibility(
-                                            visible = showPersistentDock,
-                                            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-                                            exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 },
-                                            modifier = Modifier.align(Alignment.BottomCenter)
-                                        ) {
-                                            WorkbenchBottomNav(
-                                                perspective = state.perspective,
-                                                night = night,
-                                                palette = state.themePalette,
-                                                onPerspectiveChange = vm::setPerspective
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                        createSessionPlatform?.let { initialAgent ->
-                            CreateSessionDialog(
-                                initialAgent = initialAgent,
-                                workspaces = state.availableWorkspaces,
-                                creating = state.creatingSession,
-                                onCreate = { agent, cwd, title, initialMessage, approvalPolicy, sandbox, onError ->
-                                    vm.createSession(
-                                        agent = agent,
-                                        cwd = cwd,
-                                        title = title,
-                                        initialMessage = initialMessage,
-                                        approvalPolicy = approvalPolicy,
-                                        sandbox = sandbox,
-                                        onSuccess = { createSessionPlatform = null },
-                                        onError = onError
-                                    )
-                                },
-                                onDismiss = { createSessionPlatform = null }
-                            )
-                        }
-
-                        archiveTarget?.let { target ->
-                            ArchiveSessionConfirmDialog(
-                                session = target,
-                                onConfirm = {
-                                    archiveTarget = null
-                                    vm.archiveSession(target)
-                                },
-                                onDismiss = { archiveTarget = null }
-                            )
-                        }
-
-                        if (showArchitecture && state.architecture.developerEnabled) {
-                            ArchitectureViewerSheet(
-                                arch = state.architecture,
-                                night = night,
-                                palette = palette,
-                                onRefresh = { vm.refreshArchitecture(forceRefresh = true) },
-                                onSelectAudience = vm::setArchitectureAudience,
-                                onSelectSection = vm::selectArchitectureSection,
-                                onDismiss = { showArchitecture = false }
-                            )
-                        }
-                        if (showDeviceHub) {
-                            DeviceHubSheet(
-                                night = night,
-                                palette = palette,
-                                activeOnline = state.connMeta.online,
-                                activeRttMs = state.rttMs,
-                                activeRunningCount = activeRunningCount,
-                                activePendingCount = pendingCardsCount,
-                                hostHub = hostHubController,
-                                onDismiss = { showDeviceHub = false }
-                            )
-                        }
-                        pendingHostPairUri?.let { rawUri ->
-                            PairHostSheet(
-                                uri = rawUri,
-                                vm = vm,
-                                state = state,
-                                onDismiss = { pendingHostPairUri = null },
-                                onPaired = {
-                                    pendingHostPairUri = null
-                                    restartForHost()
-                                }
-                            )
-                        }
-                        if (showTelemetry) {
-                            TelemetryDialog(
-                                state = state,
-                                store = vm.store,
-                                onFetchMetrics = vm::fetchMetrics,
-                                onDismiss = { showTelemetry = false }
-                            )
-                        }
-                        if (showConnection) {
-                            ConnectionDialog(
-                                store = vm.store,
-                                appUpdate = state.appUpdate,
-                                connection = state.connMeta.forTheme(),
-                                onSave = { mode, pub, lan, relay, invite, appKey ->
-                                    vm.saveConnection(mode, pub, lan, relay, invite, appKey)
-                                },
-                                onProbe = vm::probeHealth,
-                                onDismiss = { showConnection = false }
-                            )
-                        }
-                        pendingPairingUri?.let { rawUri ->
-                            PairingConfirmationDialog(
-                                rawUri = rawUri,
-                                onConfirm = { payload -> vm.applyPairingPayload(payload) },
-                                onProbe = vm::probeHealth,
-                                onVerifiedToast = vm::showToast,
-                                onDismiss = { pendingPairingUri = null }
-                            )
-                        }
-                        if (showAppUpdate) {
-                            AppUpdateSheet(
-                                update = state.appUpdate,
-                                night = night,
-                                palette = palette,
-                                onCheckNow = { vm.checkAppUpdate(manual = true) },
-                                onDownloadOrInstall = vm::downloadAndInstallUpdate,
-                                onOpenPermissionSettings = vm::openInstallPermissionSettings,
-                                onDismiss = { showAppUpdate = false }
-                            )
-                        }
-                        if (showFixtures && state.demoTools) {
-                            FixtureScenarioSheet(
-                                current = state.fixtureScenario,
-                                night = night,
-                                palette = palette,
-                                onSelect = vm::setFixtureScenario,
-                                onDismiss = { showFixtures = false }
-                            )
-                        }
-                        if (heatmapSheet.first) {
-                            UsageHeatmapSheet(
-                                snapshot = state.usageHeatmap,
-                                loading = state.usageHeatmapLoading,
-                                error = state.usageHeatmapError,
-                                recap = state.usageRecap,
-                                recapPeriod = state.usageRecapPeriod,
-                                recapLoading = state.usageRecapLoading,
-                                recapError = state.usageRecapError,
-                                recapUnsupported = state.usageRecapUnsupported,
-                                initialAgent = heatmapSheet.second,
-                                night = night,
-                                palette = palette,
-                                onRefresh = { vm.fetchUsageHeatmap(28) },
-                                onFetchRecap = { period, key, refresh -> vm.fetchUsageRecap(period, key, refresh) },
-                                onOpenSession = { sid ->
-                                    heatmapSheet = false to null
-                                    vm.findSessionItem(sid)?.let { target ->
-                                        val reading = if (vm.state.value.activeSession != null) {
-                                            continuity.capture()
-                                            continuity.reading
-                                        } else null
-                                        vm.openNestedChat(target, reading)
-                                    } ?: vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_session_not_found))
-                                },
-                                onDismiss = { heatmapSheet = false to null }
-                            )
-                        }
-                        handoffError?.let { message ->
-                            AdaptiveThemeBottomSheet(onDismissRequest = { handoffError = null }, night = night, palette = palette) {
-                                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    val ink = if (skin.paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, palette)
-                                    Text(message, Modifier.weight(1f), color = ink)
-                                    AdaptiveSheetCloseButton(night = night, inkMain = ink, onClick = { handoffError = null })
-                                }
-                            }
-                        }
-                        if (effectiveHubEnabled) androidx.compose.runtime.key(availability.gatewayId, availability.mode, state.offlineDemoMode) {
-                            ProjectHubKeepAliveOverlay(
-                                currentVisit = {
-                                    HubOverlayVisit(
-                                        visible = projectHubTab != null,
-                                        openNonce = hubOpenNonce,
-                                        hubKey = hubKey,
-                                        retainedVisits = retainedVisits.value,
-                                        initialTab = projectHubTab ?: lastHubTab,
-                                        initialProject = hubProjects[hubKey],
-                                    )
-                                },
-                                rawState = state,
-                                overviewCache = hubOverviewCache,
-                                store = vm.store,
-                                onRefresh = { vm.refreshProjectHub(silent = false) },
-                                onUploadIssueAttachment = vm::uploadIssueAttachment,
-                                onUpdateIssueDraft = vm::updateIssueDraft,
-                                onClearIssueDraft = vm::clearIssueDraft,
-                                onAppendIssueDraftAttachment = vm::appendIssueDraftAttachment,
-                                onCreateIssue = vm::createIssue,
-                                onUpdateIssueStatus = vm::updateIssueStatus,
-                                onUpdateIssue = vm::updateIssue,
-                                onDiscussIssue = { issue ->
-                                    val origin = HandoffOrigin(hubKey, lastHubTab, vm.state.value.activeSession?.id)
-                                    handoffError = vm.discussIssue(issue, origin)
-                                    if (handoffError == null) projectHubTab = null
-                                },
-                                onUpdateIdeaDraft = vm::updateIdeaDraft,
-                                onClearIdeaDraft = vm::clearIdeaDraft,
-                                onAppendIdeaDraftAttachment = vm::appendIdeaDraftAttachment,
-                                onCreateIdea = vm::createIdea,
-                                onUpdateIdeaStatus = vm::updateIdeaStatus,
-                                onUpdateIdea = vm::updateIdea,
-                                onDiscussIdea = { idea ->
-                                    val origin = HandoffOrigin(hubKey, lastHubTab, vm.state.value.activeSession?.id)
-                                    handoffError = vm.discussIdea(idea, origin)
-                                    if (handoffError == null) projectHubTab = null
-                                },
-                                onPromoteIdeaToIssue = vm::promoteIdeaToIssue,
-                                onSettleMission = vm::settleMission,
-                                onHaltMission = { missionId, memberIds -> vm.haltMission(missionId, memberIds) },
-                                onJumpToSession = { sid ->
-                                    vm.findOrBuildSessionItem(sid)?.let { target ->
-                                        val reading = if (vm.state.value.activeSession != null) {
-                                            continuity.capture()
-                                            continuity.reading
-                                        } else null
-                                        vm.openNestedChat(target, reading)
-                                    } ?: vm.showToast(latestLocalizedContext.getString(R.string.settings_toast_invalid_session_id, sid))
-                                },
-                                onDismiss = { projectHubTab = null }
-                            )
-                        }
-                        }
-                    }
-                }
-            }
-
-            if (showSettings) {
-                val settingsScroll = rememberScrollState()
-                val goBack = { settingsDestination = SettingsDestination.Overview }
-                AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
-                    CompositionLocalProvider(
-                        LocalPaperJournal provides skin.paper,
-                        LocalChatSurfaces provides skin.controls,
-                        LocalAppLanguageController provides appLanguageController,
-                        LocalEngineeringHubController provides engineeringHubController,
-                        LocalFullscreenModeController provides fullscreenModeController,
-                        LocalBackgroundLiveSyncController provides backgroundLiveSyncController,
-                        LocalOpenAboutLicenses provides { settingsDestination = SettingsDestination.About }
-                    ) {
-                        AdaptiveThemeBottomSheet(
-                            settingsDestination = settingsDestination,
-                            paper = skin.paper,
-                            night = state.nightMode,
-                            palette = state.themePalette,
-                            onDismiss = { showSettings = false },
-                            onBack = goBack
-                        ) { page ->
-                            when (page) {
-                                SettingsDestination.Overview -> skin.Settings(
-                                    state = state.settingsProjection(engine.availableMetas),
-                                    taskNotifications = reminders,
-                                    systemAllowsNotifications = canNotify,
-                                    scrollState = settingsScroll,
-                                    onDiagnostics = { settingsDestination = SettingsDestination.Diagnostics },
-                                    dispatch = ::dispatch
-                                )
-                                SettingsDestination.Connection -> ConnectionDialog(
-                                    store = vm.store,
-                                    appUpdate = state.appUpdate,
-                                    connection = state.connMeta.forTheme(),
-                                    onSave = { mode, pub, lan, relay, invite, appKey ->
-                                        vm.saveConnection(mode, pub, lan, relay, invite, appKey)
-                                    },
-                                    onProbe = vm::probeHealth,
-                                    onDismiss = goBack,
-                                    embedded = true
-                                )
-                                SettingsDestination.Update -> SettingsAppUpdatePage(
-                                    update = state.appUpdate,
-                                    night = state.nightMode,
-                                    palette = state.themePalette,
-                                    onCheck = { vm.checkAppUpdate(manual = true) },
-                                    onInstall = vm::downloadAndInstallUpdate,
-                                    onOpenPermissionSettings = vm::openInstallPermissionSettings
-                                )
-                                SettingsDestination.Telemetry -> TelemetryDialog(
-                                    state = state,
-                                    store = vm.store,
-                                    onFetchMetrics = vm::fetchMetrics,
-                                    onDismiss = goBack,
-                                    embedded = true
-                                )
-                                SettingsDestination.Diagnostics -> PocketDiagnosticsSheet(
-                                    night = state.nightMode,
-                                    palette = state.themePalette,
-                                    versionName = state.appUpdate.currentVersionName,
-                                    versionCode = state.appUpdate.currentVersionCode
-                                )
-                                SettingsDestination.About -> AboutLicenseSheet(
-                                    night = state.nightMode,
-                                    palette = state.themePalette,
-                                    versionName = state.appUpdate.currentVersionName,
-                                    versionCode = state.appUpdate.currentVersionCode
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            if (showQrScanner) {
-                PairingQrScannerOverlay(
-                    onScannedPairingUri = { rawUri ->
-                        val asNewHost = pairingNewHost
-                        pairingNewHost = false
-                        showQrScanner = false
-                        showSettings = false
-                        if (asNewHost) {
-                            pendingHostPairUri = rawUri
-                        } else {
-                            pendingPairingUri = rawUri
-                        }
-                    },
-                    onFallbackPaste = {
-                        val asNewHost = pairingNewHost
-                        pairingNewHost = false
-                        showQrScanner = false
-                        if (asNewHost) {
-                            pendingHostPairUri = ""
-                        } else {
-                            settingsDestination = SettingsDestination.Connection
-                            showSettings = true
-                        }
-                    },
-                    onDismiss = {
-                        pairingNewHost = false
-                        showQrScanner = false
-                    }
+            val baseDensity = LocalDensity.current
+            val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, displayPrefs.fontScale) {
+                Density(
+                    density = baseDensity.density,
+                    fontScale = baseDensity.fontScale * displayPrefs.fontScale
                 )
             }
-            if (showAntigravityPermissionsSheet) {
-                AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
-                    CompositionLocalProvider(
-                        LocalPaperJournal provides skin.paper,
-                        LocalChatSurfaces provides skin.controls,
-                        LocalAppLanguageController provides appLanguageController,
-                        LocalEngineeringHubController provides engineeringHubController,
-                        LocalFullscreenModeController provides fullscreenModeController
-                    ) {
-                        AntigravityPermissionsSheet(
-                            night = state.nightMode,
-                            palette = state.themePalette,
-                            onPermissionsUpdated = {
-                                val active = state.activeSession
-                                if (active != null && isAntigravitySession(active.agent, active.id)) {
-                                    vm.fetchCandidateStatusIfCapable()
-                                    vm.fetchSessionTelemetry(state.sessionTelemetryAgentScope, true)
-                                }
-                            },
-                            onToast = vm::showToast,
-                            onDismiss = { showAntigravityPermissionsSheet = false }
-                        )
+            val hasNativeSurfaceOverride = remember(skin.id) { PocketSkinRegistry.hasNativeDescriptor(skin.id) }
+            val customUiPlugin = remember(skin.id, hasNativeSurfaceOverride) {
+                if (hasNativeSurfaceOverride) null else UiSkinRegistry.resolve(skin.id)
+            }
+            val surfaceProvider = remember(skin.id, customUiPlugin) { PocketSkinRegistry.resolve(skin.id) }
+            val displayMetrics = resources.displayMetrics
+            val performanceProfile = remember(
+                displayPrefs.renderTier,
+                displayPrefs.prewarmEnabled,
+                displayPrefs.downsampledBackdropEnabled,
+                surfaceProvider.supportsLiveBackdrop,
+                displayMetrics.widthPixels,
+                displayMetrics.heightPixels,
+                baseConfiguration.smallestScreenWidthDp,
+                reduceMotion
+            ) {
+                PocketPerformanceHost.resolveProfile(
+                    tier = displayPrefs.renderTier,
+                    isPaper = !surfaceProvider.supportsLiveBackdrop,
+                    prewarmEnabled = displayPrefs.prewarmEnabled,
+                    downsampledBackdropEnabled = displayPrefs.downsampledBackdropEnabled,
+                    screenWidthPx = displayMetrics.widthPixels,
+                    screenHeightPx = displayMetrics.heightPixels,
+                    smallestScreenWidthDp = baseConfiguration.smallestScreenWidthDp,
+                    reduceMotion = reduceMotion
+                )
+            }
+            SideEffect { PocketPerformanceHost.publishProfile(performanceProfile) }
+            val renderPolicy = performanceProfile.renderPolicy
+            LaunchedEffect(renderPolicy.prefer60Hz) {
+                runCatching {
+                    val targetHz = if (renderPolicy.prefer60Hz) 60f else 0f
+                    val attrs = window.attributes
+                    @Suppress("DEPRECATION")
+                    if (attrs.preferredRefreshRate != targetHz) {
+                        attrs.preferredRefreshRate = targetHz
+                        window.attributes = attrs
                     }
                 }
+            }
+            val uiSurfaceProvider = if (customUiPlugin != null) {
+                remember(skin.id, customUiPlugin) { UiSkinRegistry.resolveProvider(skin.id) }
+            } else {
+                rememberUiSurfaceProviderAdapter(surfaceProvider)
+            }
+            val directPluginUiTokens = if (customUiPlugin != null) {
+                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette) {
+                    uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
+                }
+            } else {
+                null
+            }
+            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette) {
+                directPluginUiTokens?.toPocketSkinTokens()
+                    ?: surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
+            }
+            val perfCaptureEnabled by PerformanceDiagnosticsRecorder.captureEnabledFlow.collectAsStateWithLifecycle()
+            val frameMonitor = remember(displayPrefs.showFpsOverlay || perfCaptureEnabled) {
+                if (displayPrefs.showFpsOverlay || perfCaptureEnabled) PocketFrameMonitor() else null
+            }
+            frameMonitor?.overlayVisible = displayPrefs.showFpsOverlay
+            LaunchedEffect(perfCaptureEnabled, skin.id, renderPolicy.tier, baseConfiguration, showSettings) {
+                if (!perfCaptureEnabled) return@LaunchedEffect
+                val form = when {
+                    baseConfiguration.smallestScreenWidthDp >= 600 -> "tablet"
+                    baseConfiguration.screenWidthDp >= 600 -> "foldable"
+                    else -> "phone"
+                }
+                val chatScene = vm.chatStreamSlice.map { stream ->
+                    performanceContentBucket(stream.mapData.turns) to if (stream.activeSession != null) "chat" else "home"
+                }.distinctUntilChanged()
+                combine(PerformancePaneObservation.owner, chatScene) { owner, (size, route) ->
+                    val hz = runCatching {
+                        @Suppress("DEPRECATION")
+                        windowManager.defaultDisplay.refreshRate.toInt().coerceIn(30, 240)
+                    }.getOrDefault(60)
+                    PerformanceSceneSpec(
+                        form = form,
+                        skin = skin.id,
+                        renderTier = renderPolicy.tier.wireValue,
+                        refreshRateHz = hz,
+                        contentSizeBucket = size,
+                        paneCount = if (owner == null) 1 else 2,
+                        route = route,
+                        windowWidthDp = baseConfiguration.screenWidthDp,
+                        windowHeightDp = baseConfiguration.screenHeightDp,
+                        overlay = if (showSettings) "settings" else null,
+                    )
+                }.distinctUntilChanged().collect { scene -> PerformanceDiagnosticsRecorder.updateScene(scene) }
+            }
+            val uiSkinTokens = directPluginUiTokens ?: remember(skinTokens) { skinTokens.toUiSkinTokens() }
+            val uiRenderPolicy = remember(renderPolicy) { renderPolicy.toUiRenderPolicy() }
+            val forceReconnect = remember(vm) { { vm.forceReconnectAndRefresh() } }
+            val reconnecting by vm.reconnecting.collectAsState()
+            CompositionLocalProvider(
+                LocalPerformanceCaptureEnabled provides perfCaptureEnabled,
+                LocalPocketFrameMonitor provides frameMonitor,
+                LocalDecorativeClock provides rememberPocketDecorativeClock(),
+                LocalDensity provides scaledDensity,
+                LocalAppScaledDensity provides scaledDensity,
+                LocalPocketPerformanceProfile provides performanceProfile,
+                LocalRenderPolicy provides renderPolicy,
+                LocalGlassRenderMode provides renderPolicy.glassRenderMode,
+                LocalPocketSurfaceProvider provides surfaceProvider,
+                LocalPocketSkinTokens provides skinTokens,
+                LocalUiRenderPolicy provides uiRenderPolicy,
+                LocalUiSurfaceProvider provides uiSurfaceProvider,
+                LocalUiSkinTokens provides uiSkinTokens,
+                LocalUiWidgetSlots provides UiWidgetSlotOverrides.Empty,
+                LocalForceReconnect provides forceReconnect,
+                LocalReconnectInProgress provides reconnecting,
+            ) {
+            ObservePocketFrameMetrics(window)
+            Box(modifier = Modifier.fillMaxSize()) {
+            ThemeMount(
+                skin = skin,
+                recoveryGeneration = themeHost.recoveryGeneration,
+                onMounted = { themeHost.engine.mounted(skin) },
+                onFailure = { error ->
+                    themeHost.handleMountFailure(error) { config, reason -> vm.markUiConfigMountFailed(config, reason) }
+                }
+            ) {
+                val workbenchPolicy = remember(renderPolicy, showSettings) {
+                    if (showSettings) renderPolicy.copy(allowDecorativeAnimations = false) else renderPolicy
+                }
+                val workbenchProfile = remember(performanceProfile, workbenchPolicy) {
+                    if (workbenchPolicy == performanceProfile.renderPolicy) performanceProfile
+                    else performanceProfile.copy(renderPolicy = workbenchPolicy)
+                }
+                val uiWorkbenchPolicy = remember(workbenchPolicy) { workbenchPolicy.toUiRenderPolicy() }
+                CompositionLocalProvider(
+                    LocalPocketPerformanceProfile provides workbenchProfile,
+                    LocalRenderPolicy provides workbenchPolicy,
+                    LocalUiRenderPolicy provides uiWorkbenchPolicy,
+                    LocalPocketStudio provides packController,
+                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
+                    LocalPocketPack provides themeHost.surfacePack
+                ) {
+                    ConfirmSurfacePackEffect(themeHost.surfacePack, packController, packageName, themeHost.continuity, vm)
+                    AgentPocketTheme(nightMode = chrome.nightMode, palette = chrome.themePalette) {
+                        CompositionLocalProvider(
+                            LocalParentSubagentSignal provides (activeSession?.let { active ->
+                                ParentSubagentSignal(active.id, active.activeSubagentCount, active.subagentCount)
+                            } ?: ParentSubagentSignal()),
+                            LocalHomeUiMountObserver provides homeUiMountObserver,
+                            LocalHomePositionMemory provides homePositionMemory,
+                            LocalFullscreenModeController provides fullscreenModeController,
+                            LocalSessionNavigationController provides remember(activeMeta.sessionBackStackDepth) {
+                                SessionNavigationController(activeMeta.sessionBackStackDepth, onBackToHome = ::leaveChatFromUi)
+                            },
+                            LocalReduceMotion provides reduceMotion,
+                        ) {
+                            PocketAppRootCompositionLocals(
+                                vm, chrome, dir, modals, activeSession, themeDocument, skin, hostHubController, themeHost.continuity, themeHost.resources,
+                                appLanguageController, engineeringHubController,
+                                openProjectHub = { tab, project -> hubNav.openProjectHub(tab, effectiveHubEnabled, project) },
+                                onHandoffError = { overlays.handoffError = it }, onReopenHubOrigin = hubNav::reopenOrigin,
+                            ) {
+                                PocketAppMainStage(
+                                    ctx, vm, modals.fridgeSheetOpen, activeSessionId, skin, themeHost, overlays, homeState,
+                                    notificationsReady = liveSyncHost.reminders && liveSyncHost.canNotify,
+                                    showSettings = { showSettings }, onWindowBgChanged = window.decorView::setBackgroundColor,
+                                    onRestartForHost = ::restartForHost, onOpenSession = ::openChatFromUi,
+                                    onLeaveChat = ::leaveChatFromUi, chatRouteProbe = chatRouteProbe, settingsProbe = settingsProbe,
+                                ) {
+                                    PocketAppDialogsHost(
+                                        vm, modals.fridgeSheetOpen, skin, themeHost.continuity, overlays, hostHubController,
+                                        activeRunningCount, pendingCardsCount, pendingPairingUri,
+                                        onSetPendingPairingUri = { pendingPairingUri = it }, onCloseSettings = { changeSettings(false) },
+                                        onRestartForHost = ::restartForHost, latestLocalizedContext = { latestLocalizedContext },
+                                        onOpenHeatmapSession = { target, reading -> vm.openNestedChat(target, reading) },
+                                    )
+                                    if (effectiveHubEnabled && (hubNav.projectHubTab != null || retainedVisits.value.isNotEmpty())) {
+                                        ProjectHubKeepAliveLeaf(
+                                            vm = vm,
+                                            hubNav = hubNav,
+                                            retainedVisits = retainedVisits,
+                                            hubOverviewCache = hubOverviewCache,
+                                            overlays = overlays,
+                                            continuity = themeHost.continuity,
+                                            latestLocalizedContext = { latestLocalizedContext },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (showSettings) {
+                val settingsScroll = rememberScrollState()
+                val liveSyncController = remember(
+                    liveSyncHost.backgroundLiveSync, liveSyncHost.liveSyncPrimarySec,
+                    liveSyncHost.liveSyncSecondarySec, liveSyncHost.batteryUnrestricted, liveSyncHost.canNotify
+                ) { liveSyncHost.buildController() }
+                CompositionLocalProvider(LocalFullscreenModeController provides fullscreenModeController) {
+                    PocketSettingsOverlayHost(
+                        vm, skin, themeHost.engine, packController, themeHost.surfacePack, reduceMotion,
+                        appLanguageController, engineeringHubController, liveSyncController,
+                        liveSyncHost.reminders, liveSyncHost.canNotify,
+                        settingsDestination = settingsDestination, scrollState = settingsScroll, embedded = true,
+                        onNavigate = { settingsDestination = it },
+                        onPair = { raw -> overlays.showConnection = false; changeSettings(false); pendingPairingUri = raw },
+                        onDismiss = { showSettings = false },
+                        settingsProbe = settingsProbe,
+                        onDismissStarted = { settingsProbe.begin("settings_close", false) },
+                        dispatch = themeHost.dispatch,
+                    )
+                }
+            }
+            PocketQrScannerOverlayHost(
+                visible = overlays.showQrScanner,
+                onScannedPairingUri = { rawUri -> overlays.showQrScanner = false; changeSettings(false); pendingPairingUri = rawUri },
+                onFallbackPaste = { overlays.showQrScanner = false; pendingPairingUri = "" },
+                onDismiss = { overlays.showQrScanner = false }
+            )
+            if (overlays.showAntigravityPermissionsSheet) {
+                PocketAntigravityPermissionsHost(
+                    chrome.nightMode, chrome.themePalette, skin, appLanguageController, engineeringHubController, fullscreenModeController
+                ) {
+                    AntigravityPermissionsSheet(
+                        night = chrome.nightMode, palette = chrome.themePalette,
+                        onPermissionsUpdated = { handleAntigravityPermissionsUpdated(vm, vm.state.value) },
+                        onToast = vm::showToast, onDismiss = { overlays.showAntigravityPermissionsSheet = false }
+                    )
+                }
+            }
+            FpsMonitorOverlay(
+                visible = displayPrefs.showFpsOverlay,
+                night = chrome.nightMode,
+                paper = skin.paper,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+            }
             }
             }
         }
@@ -1401,18 +685,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         PocketLiveSync.stop(applicationContext)
+        PocketHttp.markForegroundResumed()
         vm.setAppForeground(true)
         super.onResume()
-        applyFullscreenStatusBar(fullscreenImmersiveEnabled)
+        window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
         vm.pendingInteractions.resume()
         vm.resumeStreamIfActive()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && fullscreenImmersiveEnabled) {
-            applyFullscreenStatusBar(true)
-        }
+        if (hasFocus && fullscreenImmersiveEnabled) window.applyFullscreenStatusBar(true)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1420,10 +703,11 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         receiveNotification(intent)
         receivePairingIntent(intent)
+        incomingPocketPack(intent)?.let { incomingTheme = it }
     }
 
     private fun receiveNotification(intent: Intent?) {
-        if (intent?.action == "$packageName.TASK_COMPLETED") {
+        if (intent?.action == "com.lumi.agentpocket.TASK_COMPLETED") {
             val hostId = intent.getStringExtra("pairedHostId") ?: HostIndex.DEFAULT
             if (hostId != vm.store.hostId) {
                 if (vm.hosts.index().hosts.none { it.hostId == hostId }) return
@@ -1439,81 +723,13 @@ class MainActivity : ComponentActivity() {
     private fun receivePairingIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val raw = intent.dataString?.trim().orEmpty()
-        if (isAgentPocketPairingUri(raw)) {
-            pendingPairingUri = raw
-        }
-    }
-
-    override fun onPause() {
-        vm.setAppForeground(false)
-        vm.pendingInteractions.pause()
-        vm.stopStream()
-        super.onPause()
+        if (isAgentPocketPairingUri(raw)) pendingPairingUri = raw
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) {
-            val ui = vm.state.value
-            val activeFromList = ui.sessions.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
-            val activeCount = if (activeFromList == 0 && ui.activeSession?.status?.lowercase() in TaskNotificationTracker.ACTIVE_STATES) {
-                1
-            } else {
-                activeFromList
-            }
-            val pendingCount = vm.pendingInteractions.state.value.data.cards.size
-            val hasRecentSubmission = TaskNotifications.hasTrackedActiveOrRecent(vm.store)
-            val hasWatchedSecondaryHost = vm.hosts.index().hosts.any { it.hostId != vm.store.hostId && it.liveWatch }
-            if (LiveSyncPolicy.shouldStartOnBackground(
-                    enabled = PocketLiveSync.enabled(vm.store),
-                    notificationsAllowed = TaskNotifications.allowed(this),
-                    hasActiveSession = activeCount > 0 || hasWatchedSecondaryHost,
-                    hasPendingInteractions = pendingCount > 0,
-                    hasRecentSubmission = hasRecentSubmission,
-                    offlineDemo = ui.offlineDemoMode
-                )
-            ) {
-                PocketLiveSync.start(
-                    applicationContext,
-                    activeCount = activeCount.coerceAtLeast(if (hasRecentSubmission) 1 else 0),
-                    pendingCount = pendingCount
-                )
-            }
-        }
+        if (!isChangingConfigurations) maybeStartBackgroundLiveSync(this, vm)
+        vm.setAppForeground(false)
+        vm.pendingInteractions.pause()
         super.onStop()
     }
-}
-
-@androidx.compose.runtime.Immutable
-internal data class HomeSessionsTabController(
-    val selectedTabIndex: Int = HomeSessionsTab.DEFAULT_INDEX,
-    val onSelectTab: (Int) -> Unit = {}
-)
-
-internal val LocalHomeSessionsTabController =
-    androidx.compose.runtime.staticCompositionLocalOf { HomeSessionsTabController() }
-
-private const val LONG_BACKGROUND_RECOVER_MS = 8_000L
-
-internal fun computeNetworkTransportMask(caps: NetworkCapabilities?): Int {
-    if (caps == null) return 0
-    return computeTransportMaskFromFlags(
-        hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-        hasCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
-        hasVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-        hasEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-    )
-}
-
-internal fun computeTransportMaskFromFlags(
-    hasWifi: Boolean,
-    hasCellular: Boolean,
-    hasVpn: Boolean,
-    hasEthernet: Boolean,
-): Int {
-    var mask = 0
-    if (hasWifi) mask = mask or 1
-    if (hasCellular) mask = mask or 2
-    if (hasVpn) mask = mask or 4
-    if (hasEthernet) mask = mask or 8
-    return mask
 }

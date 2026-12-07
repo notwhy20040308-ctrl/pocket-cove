@@ -498,6 +498,7 @@ internal interface ChatShellChromeActions {
     fun toggleNight()
     fun cyclePalette()
     fun cycleStreamPace()
+    fun selectEdgeHandleSide(left: Boolean)
     fun toggleMapMode()
     fun toggleLandscape()
     fun openTelemetry()
@@ -523,6 +524,7 @@ internal interface ChatComposerActions {
 @Stable
 internal interface ChatQueueControlActions {
     fun stop()
+    fun clearGoal() {}
     fun refreshSession()
     fun refreshStatus()
     fun loadOlder()
@@ -534,6 +536,25 @@ internal interface ChatQueueControlActions {
     fun pollReceipt(opId: String)
 }
 
+internal const val PACK_OPEN_PROCESS = "openProcess"
+
+internal fun canOpenChatProcess(
+    sessionId: String?,
+    mapData: PocketModels.ConversationMapData,
+    messageId: String
+): Boolean =
+    !sessionId.isNullOrBlank() && mapData.sessionId == sessionId && messageId.isNotBlank() &&
+        mapData.turns.lastOrNull { it.id == messageId }?.canViewProcess() == true
+
+internal fun dispatchChatPackIntent(
+    intent: PackIntent,
+    sessionId: String,
+    mapData: PocketModels.ConversationMapData,
+    openProcess: (String) -> Boolean
+): Boolean =
+    intent.id == PACK_OPEN_PROCESS && canOpenChatProcess(sessionId, mapData, intent.contentId) &&
+        openProcess(intent.contentId)
+
 @Stable
 internal interface ChatInspectActions {
     fun rename(title: String)
@@ -543,20 +564,19 @@ internal interface ChatInspectActions {
     fun saveModelSettings(model: String, effort: String, onComplete: (Boolean) -> Unit)
     fun fetchAiStudioConfig()
     fun patchAiStudioConfig(before: AiStudioConfigState, after: AiStudioConfigState, onDone: (Boolean) -> Unit)
-    fun performAiStudioTurnAction(action: AiStudioTurnAction, turnIndex: Int, text: String?, onDone: (Boolean) -> Unit)
+    fun performAiStudioTurnAction(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit)
+    fun readAiStudioTurnReceipt(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit)
     fun saveXmlTagRules(rules: List<XmlTagRule>)
     fun resetXmlTagRules()
     fun fetchSessionTelemetry(scope: String, force: Boolean)
     fun loadMoreTelemetrySteps()
     fun selectFixtureScenario(scenario: WorkbenchModels.FixtureScenario)
-    fun openProcess(turnId: String)
+    fun searchSessionMessages(query: String, forceImmediate: Boolean)
+    fun openProcess(turnId: String): Boolean
     fun openSubagentSession(session: PocketModels.SessionItem)
 }
 
-/**
- * Strongly typed chat action port consolidating the 45 flat positional callbacks
- * previously forwarded through NativePages.Chat into both chat screens.
- */
+/** Native chat actions shared across the glass, paper and map layouts. */
 @Stable
 internal interface ChatPortActions {
     val shell: ChatShellChromeActions
@@ -566,61 +586,7 @@ internal interface ChatPortActions {
 
     companion object {
         fun fromDispatch(dispatch: PocketDispatch): ChatPortActions = DispatchChatPortActions(dispatch)
-
-        fun fromCallbacks(
-            onSelectSendMode: (WorkbenchModels.SendActionKind) -> Boolean = { false },
-            onClearSteerConflict: () -> Unit = {},
-            onSend: (String, String) -> Boolean = { _, _ -> false },
-            onUpdateDraft: (String) -> Unit = {},
-            onEditTurnAndResend: (String, String) -> Boolean = { _, _ -> false },
-            onPollReceipt: (String) -> Unit = {},
-            onRefreshStatus: () -> Unit = {},
-            onToast: (String) -> Unit = {}
-        ): ChatPortActions = CallbackChatPortActions(
-            onSelectSendMode = onSelectSendMode,
-            onClearSteerConflict = onClearSteerConflict,
-            onSend = onSend,
-            onUpdateDraft = onUpdateDraft,
-            onEditTurnAndResend = onEditTurnAndResend,
-            onPollReceipt = onPollReceipt,
-            onRefreshStatus = onRefreshStatus,
-            onToast = onToast
-        )
-
-        val NoOp: ChatPortActions = DispatchChatPortActions { false }
     }
-}
-
-@Stable
-private class CallbackChatPortActions(
-    private val onSelectSendMode: (WorkbenchModels.SendActionKind) -> Boolean,
-    private val onClearSteerConflict: () -> Unit,
-    private val onSend: (String, String) -> Boolean,
-    private val onUpdateDraft: (String) -> Unit,
-    private val onEditTurnAndResend: (String, String) -> Boolean,
-    private val onPollReceipt: (String) -> Unit,
-    private val onRefreshStatus: () -> Unit,
-    private val onToast: (String) -> Unit
-) : ChatPortActions {
-
-    override val shell: ChatShellChromeActions = object : ChatShellChromeActions by ChatPortActions.NoOp.shell {
-        override fun toast(message: String) { onToast(message) }
-    }
-
-    override val composer: ChatComposerActions = object : ChatComposerActions by ChatPortActions.NoOp.composer {
-        override fun selectSendMode(kind: WorkbenchModels.SendActionKind): Boolean = onSelectSendMode(kind)
-        override fun send(text: String, wireMode: String): Boolean = onSend(text, wireMode)
-        override fun updateDraft(text: String) { onUpdateDraft(text) }
-        override fun clearSteerConflict() { onClearSteerConflict() }
-        override fun editTurnAndResend(turnId: String, text: String): Boolean = onEditTurnAndResend(turnId, text)
-    }
-
-    override val queue: ChatQueueControlActions = object : ChatQueueControlActions by ChatPortActions.NoOp.queue {
-        override fun refreshStatus() { onRefreshStatus() }
-        override fun pollReceipt(opId: String) { onPollReceipt(opId) }
-    }
-
-    override val inspect: ChatInspectActions = ChatPortActions.NoOp.inspect
 }
 
 @Stable
@@ -633,6 +599,7 @@ private class DispatchChatPortActions(
         override fun toggleNight() { dispatch(PocketIntent.ToggleNight) }
         override fun cyclePalette() { dispatch(PocketIntent.CyclePalette) }
         override fun cycleStreamPace() { dispatch(PocketIntent.CycleStreamPace) }
+        override fun selectEdgeHandleSide(left: Boolean) { dispatch(PocketIntent.SelectEdgeHandleSide(left)) }
         override fun toggleMapMode() { dispatch(PocketIntent.ToggleMapMode) }
         override fun toggleLandscape() { dispatch(PocketIntent.ToggleLandscape) }
         override fun openTelemetry() { dispatch(PocketIntent.OpenTelemetry) }
@@ -659,6 +626,7 @@ private class DispatchChatPortActions(
 
     override val queue: ChatQueueControlActions = object : ChatQueueControlActions {
         override fun stop() { dispatch(PocketIntent.Stop) }
+        override fun clearGoal() { dispatch(PocketIntent.ClearGoal) }
         override fun refreshSession() { dispatch(PocketIntent.RefreshSession) }
         override fun refreshStatus() { dispatch(PocketIntent.RefreshStatus) }
         override fun loadOlder() { dispatch(PocketIntent.LoadOlder) }
@@ -695,12 +663,17 @@ private class DispatchChatPortActions(
             dispatch(PocketIntent.PatchAiStudioConfig(before, after, onDone))
         }
         override fun performAiStudioTurnAction(
-            action: AiStudioTurnAction,
-            turnIndex: Int,
-            text: String?,
-            onDone: (Boolean) -> Unit
+            command: AiStudioTurnCommand,
+            onDone: (RemoteTurnReceipt) -> Unit
         ) {
-            dispatch(PocketIntent.PerformAiStudioTurnAction(action, turnIndex, text, onDone))
+            if (!dispatch(PocketIntent.PerformAiStudioTurnAction(command, onDone))) {
+                onDone(RemoteTurnReceipt(RemoteTurnStatus.BLOCKED))
+            }
+        }
+        override fun readAiStudioTurnReceipt(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit) {
+            if (!dispatch(PocketIntent.ReadAiStudioTurnReceipt(command, onDone))) {
+                onDone(RemoteTurnReceipt(RemoteTurnStatus.UNKNOWN))
+            }
         }
         override fun saveXmlTagRules(rules: List<XmlTagRule>) { dispatch(PocketIntent.SaveXmlTagRules(rules)) }
         override fun resetXmlTagRules() { dispatch(PocketIntent.ResetXmlTagRules) }
@@ -711,7 +684,10 @@ private class DispatchChatPortActions(
         override fun selectFixtureScenario(scenario: WorkbenchModels.FixtureScenario) {
             dispatch(PocketIntent.SelectFixtureScenario(scenario))
         }
-        override fun openProcess(turnId: String) { dispatch(PocketIntent.OpenProcess(turnId)) }
+        override fun searchSessionMessages(query: String, forceImmediate: Boolean) {
+            dispatch(PocketIntent.SearchSessionMessages(query, forceImmediate))
+        }
+        override fun openProcess(turnId: String): Boolean = dispatch(PocketIntent.OpenProcess(turnId))
         override fun openSubagentSession(session: PocketModels.SessionItem) {
             dispatch(PocketIntent.OpenSubagentSession(session.id.orEmpty()))
         }
@@ -726,7 +702,6 @@ internal data class ChatPortSnapshot(
     val sessionId: String,
     val session: SessionProjection,
     val isSecondarySession: Boolean,
-    val isAiStudioSession: Boolean,
     val sessionRunning: Boolean,
     val online: Boolean,
     val subagents: SubagentCounts,
@@ -801,7 +776,6 @@ internal data class ChatPortSnapshot(
                 sessionId = session.id,
                 session = session,
                 isSecondarySession = isSecondary,
-                isAiStudioSession = session.agent == "aistudio",
                 sessionRunning = running,
                 online = state.connMeta.online,
                 subagents = subagents,

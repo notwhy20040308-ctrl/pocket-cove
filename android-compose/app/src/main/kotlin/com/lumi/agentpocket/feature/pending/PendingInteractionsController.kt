@@ -25,7 +25,8 @@ class PendingInteractionsController internal constructor(
     private val cache: PendingCache,
     private val connect: () -> PendingEndpoint,
     private val lastScope: () -> String,
-    private val rememberScope: (String) -> Unit
+    private val rememberScope: (String) -> Unit,
+    private val notifications: PendingNotifications? = null
 ) {
     private val mutable = MutableStateFlow(PendingInteractionsState())
     val state: StateFlow<PendingInteractionsState> = mutable.asStateFlow()
@@ -39,7 +40,12 @@ class PendingInteractionsController internal constructor(
 
     private fun newMachine(customCache: PendingCache = cache): PendingInteractionsMachine {
         val version = generation
-        return PendingInteractionsMachine(customCache, { if (generation == version) mutable.value = if (active || offlineDemoMode) it else it.copy(ready = false) },
+        return PendingInteractionsMachine(customCache, {
+            if (generation == version) {
+                mutable.value = if (active || offlineDemoMode) it else it.copy(ready = false)
+                if (!offlineDemoMode) notifications?.reconcile(it)
+            }
+        },
             { generation == version })
     }
 
@@ -222,6 +228,7 @@ class PendingInteractionsController internal constructor(
 
     fun reopenAfterConflict(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.reopenAfterConflict(ref, operationId) }
     fun submit(ref: PendingCardRef) = action(ref.scopeId) { it.submit(ref) }
+    fun dismiss(ref: PendingCardRef, mode: PendingDismissMode) = action(ref.scopeId) { it.submit(ref, mode) }
     fun retry(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.retry(ref.interactionId, operationId) }
     fun readReceipt(ref: PendingCardRef, operationId: String) = action(ref.scopeId) { it.readReceipt(ref.interactionId, operationId) }
 }
@@ -232,7 +239,7 @@ internal fun phonePendingInteractions(context: Context, store: PocketStore, scop
         store.get("lan_base", BuildConfigLocal.LAN_BASE_URL), store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL),
         store.get("relay_base", ""), store.get("net_mode", "auto"))
     return PendingInteractionsController(scope, PendingFiles(context), PhonePendingTransport(context, store)::connect,
-        { store.get(key(), "") }, { store.put(key(), it) })
+        { store.get(key(), "") }, { store.put(key(), it) }, PendingNotifications(context.applicationContext, store))
 }
 
 private object NoopPendingCache : PendingCache {
@@ -263,11 +270,26 @@ private class OfflineDemoPendingEndpoint(
         ("antigravity" to "question") to PendingAccess(observe = true, answer = true)
     )
 
-    override fun page(cursor: String?): PendingPage = first
+    override fun page(cursor: String?): PendingPage = first.copy(rows = cards.values.map { it.summaryOnly() })
 
     @Synchronized
     override fun detail(id: String): PendingInteraction =
         cards[id] ?: throw PocketHttp.ApiError(404, JSONObject().put("code", "INTERACTION_NOT_FOUND").put("message", "Not found"))
+
+    @Synchronized
+    override fun dismiss(id: String, envelope: String): JSONObject {
+        val req = JSONObject(envelope)
+        val op = req.getString("operationId")
+        receipts[op]?.let { return it }
+        val card = cards.getValue(id)
+        require(card.kind == "question" && card.revision == req.getLong("expectedRevision"))
+        val mode = PendingDismissMode.entries.first { it.wire == req.getString("mode") }
+        val result = card.summaryOnly().copy(state = mode.terminal, revision = card.revision + 1, canAnswer = false)
+        cards.remove(id)
+        return JSONObject().put("ok", true).put("operationId", op)
+            .put("interaction", JSONObject(pendingJson.encodeToString(PendingInteraction.serializer(), result)))
+            .also { receipts[op] = it }
+    }
 
     @Synchronized
     override fun answer(id: String, envelope: String): JSONObject {

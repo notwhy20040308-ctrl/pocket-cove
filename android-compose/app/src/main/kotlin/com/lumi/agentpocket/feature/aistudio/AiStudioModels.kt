@@ -68,6 +68,92 @@ enum class AiStudioTurnAction(val wireName: String, val label: String) {
     EDIT("edit", "原地改写")
 }
 
+internal fun RemoteTurnAction.aiStudioAction(): AiStudioTurnAction = when (this) {
+    RemoteTurnAction.RERUN -> AiStudioTurnAction.RERUN
+    RemoteTurnAction.EDIT -> AiStudioTurnAction.EDIT
+    RemoteTurnAction.DELETE -> AiStudioTurnAction.DELETE
+}
+
+/** Immutable fields the user saw and the gateway history exposed when the action was chosen. */
+internal data class AiStudioTurnSnapshot(
+    val messageId: String,
+    val nativeIndex: Int,
+    val role: String,
+    val fullText: String,
+    private val actions: Set<String>,
+    private val originalText: String,
+    private val operationId: String,
+    private val approval: String?
+) : RemoteTurnTarget {
+    override val supported: Set<RemoteTurnAction> get() =
+        if (role == "user") setOf(RemoteTurnAction.EDIT, RemoteTurnAction.DELETE) else RemoteTurnAction.entries.toSet()
+    override val authorized: Set<RemoteTurnAction> get() =
+        supported.filterTo(linkedSetOf()) { it.aiStudioAction().wireName in actions }
+
+    fun matches(history: PocketModels.ConversationMapData): Boolean =
+        history.turns.getOrNull(findUniqueRow(history))?.let(::from) == this
+
+    fun matches(history: PocketModels.ConversationMapData, action: AiStudioTurnAction): Boolean {
+        val current = history.turns.getOrNull(findUniqueRow(history))?.let(::from) ?: return false
+        return sameWriteIdentity(current) && current.authorized.any { it.aiStudioAction() == action }
+    }
+
+    // The gateway can reuse a message ID derived from its native index.
+    fun sameWriteIdentity(current: AiStudioTurnSnapshot): Boolean =
+        messageId == current.messageId && nativeIndex == current.nativeIndex && role == current.role &&
+            fullText == current.fullText && originalText == current.originalText &&
+            operationId == current.operationId && approval == current.approval
+
+    fun findUniqueRow(history: PocketModels.ConversationMapData): Int {
+        var found = -1
+        var nativeMatches = 0
+        for ((position, row) in history.turns.withIndex()) {
+            if (row.id == messageId) {
+                if (found != -1) return -1
+                found = position
+            }
+            val index = row.studioTurnMeta()?.let { optNonNegativeInt(studioTurnMetaSource(it), "turnIndex", "turn_index") }
+            if (index == nativeIndex && ++nativeMatches > 1) return -1
+        }
+        return found
+    }
+
+    companion object {
+        fun from(node: PocketModels.TurnNode): AiStudioTurnSnapshot? {
+            val id = node.id?.takeIf { it.isNotBlank() && !it.startsWith("studio-op-") } ?: return null
+            val role = node.role?.takeIf { it == "user" || it == "assistant" } ?: return null
+            if (node.status != "final") return null
+            val meta = node.studioTurnMeta()
+            val turn = parseTurnMeta(meta)
+            val index = turn.turnIndex ?: return null
+            val text = node.fullText.orEmpty()
+            return AiStudioTurnSnapshot(
+                id, index, role, text, turn.actions,
+                originalText = node.raw?.let { optRawString(it, "text") } ?: text,
+                operationId = node.operationId.orEmpty(),
+                approval = meta?.let { optRawString(it, "approval") }
+            )
+        }
+    }
+}
+
+internal data class AiStudioTurnCommand(
+    val sessionId: String,
+    val operationId: String,
+    val action: AiStudioTurnAction,
+    val target: AiStudioTurnSnapshot,
+    val text: String?,
+    val authorization: RemoteTurnWriteAuthorization? = null
+)
+
+private fun PocketModels.TurnNode.studioTurnMeta(): JSONObject? = meta ?: raw?.optJSONObject("meta")
+
+private fun studioTurnMetaSource(meta: JSONObject): JSONObject {
+    val hasDirect = meta.has("turnIndex") || meta.has("turn_index") || meta.has("thoughts") ||
+        meta.has("thoughtsStreaming") || meta.has("thoughts_streaming") || meta.has("actions")
+    return if (hasDirect) meta else meta.optJSONObject("aiStudio") ?: meta.optJSONObject("aistudio") ?: meta
+}
+
 /**
  * Parses per-turn AI Studio metadata from a message's `meta` JSON object.
  */
@@ -80,19 +166,7 @@ fun parseTurnMeta(meta: JSONObject?): AiStudioTurnMeta {
             actions = emptySet()
         )
     }
-    val hasDirect = meta.has("turnIndex") ||
-        meta.has("turn_index") ||
-        meta.has("thoughts") ||
-        meta.has("thoughtsStreaming") ||
-        meta.has("thoughts_streaming") ||
-        meta.has("actions")
-    val source = if (hasDirect) {
-        meta
-    } else {
-        meta.optJSONObject("aiStudio")
-            ?: meta.optJSONObject("aistudio")
-            ?: meta
-    }
+    val source = studioTurnMetaSource(meta)
 
     val turnIndex = optNonNegativeInt(source, "turnIndex", "turn_index")
     val thoughts = optCleanString(source, "thoughts", trim = true)

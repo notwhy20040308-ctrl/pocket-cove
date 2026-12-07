@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pad Navigation Rail & Workspace Chrome -->
+    <string name="pad_shell_brand_title">AgentPocket</string>
+    <string name="pad_shell_nav_home">Home</string>
+    <string name="pad_shell_nav_hub">Project Hub</string>
+    <string name="pad_shell_nav_fridge">Fridge</string>
+    <string name="pad_shell_nav_new_session">New session</string>
+    <string name="pad_shell_nav_settings">Settings</string>
+    <string name="pad_shell_nav_theme_toggle">Toggle day or night mode</string>
+    <string name="pad_shell_nav_expand_rail">Expand session rail</string>
+    <string name="pad_shell_nav_collapse_rail">Collapse session rail</string>
+    <string name="pad_shell_nav_close_drawer">Close session drawer</string>
+    <string name="pad_shell_nav_sessions">Sessions</string>
+    <string name="pad_shell_nav_search_placeholder">Search sessions…</string>
+    <string name="pad_shell_nav_clear_search">Clear search</string>
+    <string name="pad_shell_filter_all">All</string>
+    <string name="pad_shell_filter_pinned">Pinned</string>
+    <string name="pad_shell_filter_running">Running</string>
+    <string name="pad_shell_filter_recent">Recent</string>
+    <string name="pad_shell_sessions_empty">No matching sessions</string>
+    <string name="pad_shell_sessions_choose">Select a session from the rail or create a new one</string>
+    <string name="pad_shell_sessions_load_more">Load more</string>
+    <string name="pad_shell_sessions_loading">Syncing…</string>
+
+    <!-- Pad Home Bento Dashboard -->
+    <string name="pad_shell_home_search_hint">Search sessions, projects… (Ctrl+K)</string>
+    <string name="pad_shell_home_online">Online</string>
+    <string name="pad_shell_home_offline">Offline</string>
+    <string name="pad_shell_home_stale">Reconnecting</string>
+    <string name="pad_shell_home_rtt">%1$d ms</string>
+    <string name="pad_shell_home_refresh">Refresh workspace</string>
+    <string name="pad_shell_home_switch_host">Switch host</string>
+    <string name="pad_shell_home_running_spotlight">Running now</string>
+    <string name="pad_shell_home_running_count">%1$d active</string>
+    <string name="pad_shell_home_quota_title">Platforms &amp; Quota</string>
+    <string name="pad_shell_home_quota_heatmap">Usage heatmap</string>
+    <string name="pad_shell_home_quota_sessions">%1$d sessions</string>
+    <string name="pad_shell_home_quota_running_dot">%1$d live</string>
+    <string name="pad_shell_home_quota_remaining">%1$d%% left</string>
+    <string name="pad_shell_home_quota_ready">Ready</string>
+    <string name="pad_shell_home_quota_signed_out">Signed out</string>
+    <string name="pad_shell_home_hub_title">Project Hub</string>
+    <string name="pad_shell_home_hub_open">Open Hub</string>
+    <string name="pad_shell_home_hub_issues">Open Issues</string>
+    <string name="pad_shell_home_hub_ideas">Ideas Inbox</string>
+    <string name="pad_shell_home_hub_batches">Active Batches</string>
+    <string name="pad_shell_home_hub_syncing">Syncing…</string>
+    <string name="pad_shell_home_hub_offline">Offline snapshot</string>
+    <string name="pad_shell_home_widgets_title">Extensions</string>
+
+    <!-- Pad 6-Tab Inspector Dock -->
+    <string name="pad_shell_dock_tab_goal">Goal</string>
+    <string name="pad_shell_dock_tab_progress">Progress</string>
+    <string name="pad_shell_dock_tab_subagents">Subagents</string>
+    <string name="pad_shell_dock_tab_reader">Reader</string>
+    <string name="pad_shell_dock_tab_telemetry">Telemetry</string>
+    <string name="pad_shell_dock_tab_outline">Outline</string>
+    <string name="pad_shell_dock_expand">Expand inspector dock</string>
+    <string name="pad_shell_dock_collapse">Collapse inspector dock</string>
+    <string name="pad_shell_dock_close_overlay">Close inspector overlay</string>
+    <string name="pad_shell_dock_empty_tab">Nothing to inspect for this session yet</string>
+
+    <!-- Keyboard Shortcuts -->
+    <string name="pad_shell_shortcut_send">Send message (Ctrl+Enter)</string>
+    <string name="pad_shell_shortcut_search">Focus search (Ctrl+K)</string>
+    <string name="pad_shell_shortcut_new">New session (Ctrl+N)</string>
+    <string name="pad_shell_shortcut_toggle_rail">Toggle session rail (Ctrl+B)</string>
+    <string name="pad_shell_shortcut_toggle_dock">Toggle inspector dock (Ctrl+\\)</string>
+    <string name="pad_shell_shortcut_settings">Open settings (Ctrl+,)</string>
+    <string name="pad_shell_shortcut_prev_session">Previous session (Alt+Up)</string>
+    <string name="pad_shell_shortcut_next_session">Next session (Alt+Down)</string>
+</resources>

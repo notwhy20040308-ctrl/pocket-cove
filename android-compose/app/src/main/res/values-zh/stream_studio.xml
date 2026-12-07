@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_stream_title">消息流</string>
+    <string name="studio_stream_tab">消息流</string>
+    <string name="studio_stream_appearance">外观</string>
+    <string name="studio_stream_form">形态</string>
+    <string name="studio_stream_density">密度</string>
+    <string name="studio_stream_process">执行过程</string>
+    <string name="studio_stream_grouping">轮次分组</string>
+    <string name="studio_stream_metadata">消息信息</string>
+    <string name="studio_stream_actions">消息操作</string>
+    <string name="studio_stream_rhythm">回复呈现</string>
+    <string name="studio_stream_native">主题默认</string>
+    <string name="studio_stream_bubbles">对话气泡</string>
+    <string name="studio_stream_terminal">终端日志</string>
+    <string name="studio_stream_journal">手账排版</string>
+    <string name="studio_stream_reader">专注阅读</string>
+    <string name="studio_stream_compact">紧凑</string>
+    <string name="studio_stream_comfortable">宽松</string>
+    <string name="studio_stream_inline">在对话中展开</string>
+    <string name="studio_stream_capsule">可展开胶囊</string>
+    <string name="studio_stream_detail">打开详情</string>
+    <string name="studio_stream_separate">按轮次分隔</string>
+    <string name="studio_stream_leading">正文之前</string>
+    <string name="studio_stream_trailing">正文之后</string>
+    <string name="studio_stream_header">消息顶部</string>
+    <string name="studio_stream_footer">消息底部</string>
+    <string name="studio_stream_instant">即时显示</string>
+    <string name="studio_stream_smooth">平滑跟读</string>
+    <string name="studio_stream_fade">淡入</string>
+    <string name="studio_stream_replay">重播回复</string>
+    <string name="studio_stream_sample_reply_tail">从港口原路返回时，留一点余量。</string>
+    <string name="studio_stream_author_instructions">要调整消息流，请编辑可选的 manifest.streamPolicy 对象。在 manifest.host.optional 中声明 stream.policy.v1。原包已在 manifest.host.required 声明时，沿用已有声明。manifest.host.abi 保持整数 1，并保留其余宿主字段。保留风格要求以外的设置。省略字段即沿用该项的主题默认值。支持的字段与小写值如下。\n%1$s</string>
+    <string name="stream_tool_activity">工具记录</string>
+    <string name="stream_message_more_actions">更多消息操作</string>
+</resources>

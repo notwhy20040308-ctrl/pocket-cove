@@ -12,9 +12,11 @@
     <string name="home_cd_usage_heatmap_full">28天用量热图与周回顾</string>
     <string name="home_tab_platform">平台</string>
     <string name="home_tab_project">项目</string>
+    <string name="home_tab_fridge">冰箱</string>
     <string name="home_group_time">时间</string>
     <string name="home_group_platform">平台</string>
     <string name="home_group_project">项目</string>
+    <string name="home_platform_lumi">露米</string>
     <string name="home_unassigned_name">日常闲聊 / 未归类</string>
 
     <!-- Home Sessions Card, Directory Groups & Empty/Loading States -->
@@ -70,6 +72,7 @@
     <string name="home_project_source_mission">任务</string>
     <string name="home_project_source_worktree">工作树</string>
     <string name="home_project_source_path">路径</string>
+    <string name="home_project_lumi_main_hint">适用于露米主会话</string>
     <string name="home_project_search_placeholder">搜索项目</string>
     <string name="home_project_no_matches">没有匹配的项目</string>
     <string name="home_project_assign">归入项目</string>
@@ -210,6 +213,7 @@
     <string name="vm_toast_preview_cache_limit">预览缓存上限：%1$d MB</string>
     <string name="vm_toast_preview_cache_cleared">已清除聊天预览缓存</string>
     <string name="vm_toast_stream_pace">流式渲染：%1$s（%2$s）</string>
+    <string name="vm_toast_switched_lumi">已切到露米动态</string>
     <string name="vm_err_no_coordinator">暂无可用统筹会话，请先刷新会话列表</string>
     <string name="vm_err_window_awaiting_receipt">这个窗口正在等待发送回执，请稍后再试</string>
     <string name="vm_err_target_awaiting_receipt">目标窗口正在等待发送回执，可以选另一个窗口</string>
@@ -352,6 +356,7 @@
     <string name="bubble_shared_changes">⇄ 共享变更</string>
     <string name="bubble_quick_jump_title">%1$s · 快捷直达</string>
     <string name="bubble_item_count">%1$d 项</string>
+    <string name="bubble_platform_sub_lumi">露米 · 温柔陪伴与日常提醒</string>
     <string name="bubble_platform_sub_antigravity">Antigravity · 视觉交互与移动端打磨</string>
     <string name="bubble_platform_sub_aistudio">Google AI Studio · 对话快照与模型观测</string>
     <string name="bubble_platform_sub_codex">Codex · 后端网关与多端协同</string>
@@ -370,13 +375,13 @@
     <string name="bubble_badge_readonly">只读</string>
 
     <string name="task_notify_channel_name">任务完成提醒</string>
-    <string name="task_notify_channel_desc">Codex、Antigravity 与助手完成回复或任务时立即提醒</string>
+    <string name="task_notify_channel_desc">Codex、Antigravity 与露米完成回复或任务时立即提醒</string>
     <string name="task_notify_detail_error">任务执行遇到异常，点按查看详情</string>
     <string name="task_notify_detail_done">已完成本轮回复，点按查看结果</string>
     <string name="task_notify_bg_error">执行遇到异常</string>
     <string name="task_notify_bg_done">已完成本轮回复</string>
     <string name="task_notify_test_title">完成提醒已就绪</string>
-    <string name="task_notify_test_detail">当 Codex、Antigravity 或助手完成回复时，这里会立即弹出提醒。</string>
+    <string name="task_notify_test_detail">当 Codex、Antigravity 或露米完成回复时，这里会立即弹出提醒。</string>
     <string name="task_notify_heading_error">%1$s 执行异常 · %2$s</string>
     <string name="task_notify_heading_done">%1$s 已完成 · %2$s</string>
     <string name="task_notify_public_title">Pocket Cove 有一项任务已完成</string>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_tasks_title">Scheduled tasks</string>
+    <string name="session_tasks_stale">Scheduled tasks · Last known status</string>
+    <string name="session_tasks_stale_tag">Last known</string>
+    <string name="session_tasks_sheet_subtitle">Background schedules attached to this session run automatically on cadence.</string>
+    <string name="session_tasks_top_badge_desc">Scheduled tasks (%1$d)</string>
+    <string name="session_tasks_edge_arc_pill">Tasks · %1$d</string>
+    <string name="session_tasks_edge_arc_action">View scheduled tasks</string>
+    <string name="session_tasks_handle_suffix">, %1$d active scheduled tasks</string>
+    <string name="session_task_active">Active</string>
+    <string name="session_task_paused">Paused</string>
+    <string name="session_task_recorded">Creation recorded</string>
+    <string name="session_task_unknown">Status unknown</string>
+    <string name="session_task_next">Next %1$s</string>
+    <plurals name="session_task_minutes">
+        <item quantity="one">Every minute</item>
+        <item quantity="other">Every %1$d minutes</item>
+    </plurals>
+    <plurals name="session_task_hours">
+        <item quantity="one">Every hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+    <plurals name="session_task_days">
+        <item quantity="one">Every day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <plurals name="session_task_weeks">
+        <item quantity="one">Every week</item>
+        <item quantity="other">Every %1$d weeks</item>
+    </plurals>
+    <plurals name="session_task_months">
+        <item quantity="one">Every month</item>
+        <item quantity="other">Every %1$d months</item>
+    </plurals>
+</resources>

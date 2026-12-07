@@ -60,7 +60,13 @@ fun isAgentPocketPairingUri(raw: String?): Boolean {
     if (trimmed.isEmpty()) return false
     return PAIRING_URI_SCHEMES.any { scheme ->
         val prefix = "$scheme://$PAIRING_URI_HOST"
-        trimmed.regionMatches(0, prefix, 0, prefix.length, ignoreCase = true)
+        trimmed.regionMatches(
+            thisOffset = 0,
+            other = prefix,
+            otherOffset = 0,
+            length = prefix.length,
+            ignoreCase = true
+        )
     }
 }
 
@@ -118,7 +124,7 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
             )
     }
 
-    val tailscaleUrl = (params["ts"] ?: params["tailscale"])?.takeIf { it.isNotBlank() }?.let {
+    val tailscaleUrl = params["tailscale"]?.takeIf { it.isNotBlank() }?.let {
         normalizePairingEndpointUrl(it, httpsOnly = false)
             ?: return PairingParseResult.Invalid("Invalid Tailscale URL", PairingErrorCode.INVALID_LAN_URL)
     }.orEmpty()
@@ -135,7 +141,6 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
         ?.filter { !it.isWhitespace() && !it.isISOControl() }
         ?.take(64)
         .orEmpty()
-
     val rawKey = params["key"]
     val appKey = if (rawKey == null) {
         ""
@@ -198,8 +203,8 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
             publicBase = publicBase,
             appKey = appKey,
             mode = mode,
-            hostLabel = hostLabel,
             tailscaleUrl = tailscaleUrl,
+            hostLabel = hostLabel,
             relayBase = relayBase,
             relayInvite = relayInvite,
             gatewayId = gatewayId

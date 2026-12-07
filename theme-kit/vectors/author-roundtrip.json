@@ -1,0 +1,26 @@
+{
+  "legacyTool": "d5d629736db849145784553fc589af279453f02f",
+  "unicodeLabel": {
+    "archive": "legacy-d5d62973-label48.aptheme",
+    "title": "Tide Atlas — Harbour Charts and Sounding Notes 🌊",
+    "codePoints": 48,
+    "utf16Units": 49
+  },
+  "legacyInk": {
+    "archive": "legacy-d5d62973-ink60.aptheme",
+    "ink": "#00000060",
+    "contrasts": {"light.ink_on_surface": 2.62, "light.ink_on_panelSurface": 2.65}
+  },
+  "tideAtlasMobileMuted": {
+    "lightPalette": {
+      "surface": "#E8EEE7",
+      "panelSurface": "#FAF6EB",
+      "ink": "#142F30",
+      "muted": "#999999",
+      "accent": "#145851",
+      "divider": "#A0B5AC",
+      "scrim": "#E8EEE7"
+    },
+    "contrasts": {"light.muted_on_surface": 2.42, "light.muted_on_panelSurface": 2.64}
+  }
+}

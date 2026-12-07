@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI V2: Glass Render Quality Setting -->
+    <string name="settings_glass_quality_title">玻璃渲染品质</string>
+    <string name="settings_glass_quality_subtitle">自动模式在 Android 13 及以上启用全光学液态玻璃，Android 13 以下采用零 FBO 轻磨砂以保高帧率</string>
+    <string name="settings_glass_quality_auto">自动</string>
+    <string name="settings_glass_quality_smooth">流畅</string>
+    <string name="settings_glass_quality_full">精细</string>
+    <string name="settings_glass_quality_option_desc">玻璃渲染品质：%1$s</string>
+    <string name="settings_glass_quality_mode_frost">轻量磨砂</string>
+    <string name="settings_glass_quality_mode_optical">全光学折射</string>
+    <string name="settings_glass_quality_mode_zero">零玻璃</string>
+    <string name="settings_glass_quality_auto_badge">自动 · %1$s</string>
+    <string name="settings_glass_quality_paper_note">手账皮肤默认零玻璃开销，此选项仅在液态玻璃下生效</string>
+
+    <!-- UI V2: 4-Tier Visuals & Smoothness Setting (P-293) -->
+    <string name="settings_render_tier_title">画面与流畅度</string>
+    <string name="settings_render_tier_smooth">流畅优先</string>
+    <string name="settings_render_tier_balanced">均衡</string>
+    <string name="settings_render_tier_quality">画质优先</string>
+    <string name="settings_render_tier_battery">省电</string>
+    <string name="settings_render_tier_recommended">推荐</string>
+    <string name="settings_render_tier_option_desc">画面与流畅度档位：%1$s</string>
+    <string name="settings_render_tier_active_optical">当前生效：实时液态玻璃 · %1$d次/秒排版上限</string>
+    <string name="settings_render_tier_active_frost_detail">当前生效：精细静态光学磨砂 · 零离屏采样 · %1$d次/秒排版上限</string>
+    <string name="settings_render_tier_active_frost">当前生效：静态光学磨砂 · 零离屏采样 · %1$d次/秒排版上限</string>
+    <string name="settings_render_tier_active_frost_60hz">当前生效：静态光学磨砂 · 60Hz 节拍 · %1$d次/秒排版上限</string>
+    <string name="settings_render_tier_active_paper">当前生效：手账纸面（零玻璃）· %1$d次/秒排版上限</string>
+    <string name="settings_render_tier_active_paper_60hz">当前生效：手账纸面（零玻璃）· 60Hz 节拍 · %1$d次/秒排版上限</string>
+
+    <!-- UI V2: Unified Home & Settings Labels -->
+    <string name="home_unified_quota_eyebrow">额度账簿</string>
+    <string name="home_unified_project_eyebrow">工程档案</string>
+    <string name="home_unified_subroute_recent_title">全部会话</string>
+    <string name="home_unified_subroute_running_title">运行中任务</string>
+    <string name="home_unified_subroute_recent_sub">%1$d 条会话</string>
+    <string name="home_unified_subroute_platform_sub">%1$d 条会话</string>
+    <string name="home_unified_subroute_running_sub">%1$d 个运行中</string>
+    <string name="home_unified_subroute_unassigned_sub">会话目录</string>
+
+    <!-- UI V2: Secondary Status Panel in Chat TopBar -->
+    <string name="chat_topbar_secondary_status_count">状态 %1$d</string>
+    <string name="chat_topbar_secondary_status_toggle_desc">打开二级状态面板</string>
+    <string name="chat_topbar_secondary_permissions">权限与沙盒</string>
+    <string name="chat_topbar_secondary_subagents">子代理</string>
+    <string name="chat_topbar_secondary_goal">目标模式</string>
+    <string name="chat_topbar_secondary_schedules">定时任务</string>
+
+    <!-- Unified Host Performance & Prewarm Control Entry (P-2HC) -->
+    <string name="settings_perf_host_prewarm_title">内容与会话预热</string>
+    <string name="settings_perf_host_prewarm_subtitle_on">已开启 · 视口向前预热 %1$d 条、后台会话预热 %2$d 个</string>
+    <string name="settings_perf_host_prewarm_subtitle_off">已关闭 · 卡片与长回复改为按需即时解析，仍可正常展开与操作</string>
+    <string name="settings_perf_host_backdrop_title">平板实时磨砂采样</string>
+    <string name="settings_perf_host_backdrop_subtitle_on">已开启 · 低分辨率硬件模糊（滚动降频/停稳补刷）</string>
+    <string name="settings_perf_host_backdrop_subtitle_off">已关闭 · 零离屏双绘，纯静态晶透玻璃以换取最高帧率</string>
+    <string name="settings_perf_host_clear_cache_title">清理 Markdown 排版缓存</string>
+    <string name="settings_perf_host_clear_cache_subtitle">当前缓存：AST %1$d 条 · 富文本段 %2$d 条</string>
+    <string name="settings_perf_host_clear_cache_action">清理</string>
+    <string name="settings_perf_host_cache_cleared_toast">已清理排版缓存（AST %1$d / 段落 %2$d）</string>
+</resources>

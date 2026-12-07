@@ -43,4 +43,14 @@
     <string name="goal_inspector_action_reuse">复用为新目标</string>
     <string name="goal_inspector_past_expand_desc">展开过往目标</string>
     <string name="goal_inspector_past_collapse_desc">收起过往目标</string>
+    <string name="goal_inspector_action_clear_goal">删除目标</string>
+    <string name="goal_inspector_action_clearing_goal">正在删除…</string>
+    <string name="goal_clear_confirm_title">删除当前目标？</string>
+    <string name="goal_clear_confirm_body">将清除当前会话的长期目标状态，不会删除任何历史聊天记录。</string>
+    <string name="goal_clear_confirm_delete">确认删除</string>
+    <string name="goal_clear_confirm_cancel">取消</string>
+    <string name="goal_clear_success">已删除当前目标</string>
+    <string name="goal_clear_failed">删除目标失败：%1$s</string>
+    <string name="goal_clear_unknown_error">未知原因</string>
+    <string name="goal_clear_relay_unsupported">当前公网中继路由暂不支持删除目标</string>
 </resources>

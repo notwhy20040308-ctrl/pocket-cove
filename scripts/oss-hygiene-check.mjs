@@ -47,7 +47,7 @@ const FORBIDDEN_EXTENSIONS = new Set([
 ]);
 
 const PEM_ALLOWLIST = new Set([
-  "android-compose/app/src/test/kotlin/com/lumi/agentpocket/AppLogManagerTest.kt",
+  "android-compose/app/src/test/kotlin/com/lumi/agentpocket/diagnostics/AppLogManagerTest.kt",
 ]);
 
 const SKIP_WALK_DIRS = new Set([

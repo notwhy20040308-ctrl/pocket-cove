@@ -1,0 +1,7 @@
+<resources>
+    <string name="browser_preview">浏览器预览</string>
+    <string name="browser_open">打开页面</string>
+    <string name="browser_click">点击</string>
+    <string name="browser_scroll">滚动</string>
+    <string name="browser_snapshot">快照</string>
+</resources>

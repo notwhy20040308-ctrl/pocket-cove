@@ -101,6 +101,8 @@ jobs:
             echo "sdk.dir=${SDK_DIR}" > android-compose/local.properties
           fi
           chmod +x android-compose/gradlew
+      - name: Run Android structure decoupling gate
+        run: python3 android-compose/tools/check_structure.py
       - name: Run Android unit tests
         working-directory: android-compose
-        run: ./gradlew :app:testDebugUnitTest --no-daemon -Pkotlin.incremental=false --stacktrace
+        run: ./gradlew :core:ui-contract:testDebugUnitTest :core:ui-components:testDebugUnitTest :skins:skin-glass:testDebugUnitTest :skins:skin-paper:testDebugUnitTest :theme-sdk:test :app:testDebugUnitTest --no-daemon -Pkotlin.incremental=false --stacktrace

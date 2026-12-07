@@ -66,9 +66,9 @@ class NativeThemeEngineTest {
     }
 
     @Test fun paragraphAndMessageFallbackUseIdentityAcrossDifferentLayouts() {
-        val paragraph = ParagraphKey("重点", 1)
+        val paragraph = ParagraphKey("重点", 1, 4)
         val saved = ReadingAnchor("b", listOf("a", "b", "c", "d"), paragraph, 12, 500, false)
-        assertEquals(setOf(ParagraphKey("重点", 0), paragraph), paragraphStarts("重点\n\n重点").keys)
+        assertEquals(setOf(ParagraphKey("重点", 0, 0), paragraph), paragraphStarts("重点\n\n重点").keys)
         assertEquals(2, saved.resolveMessage(listOf("new", "a", "b", "c")))
         assertEquals(88f, saved.paragraphShift("b", mapOf(paragraph to 400f), 500f)!!, 0f)
         assertNull(saved.paragraphShift("b", emptyMap(), 500f))
@@ -77,6 +77,17 @@ class NativeThemeEngineTest {
         assertEquals(2, saved.resolveMessage(listOf("new", "a", "c")))
         assertNull(saved.paragraphShift("c", mapOf(paragraph to 400f), 500f))
         assertEquals(0, saved.copy(following = true).resolveMessage(listOf("new", "b")))
+    }
+
+    @Test fun liveParagraphCanGrowAtItsOriginalOffsetWhileTheSkinIsReplaced() {
+        val original = paragraphStarts("Finished note\n\nTide").keys.last()
+        val saved = ReadingAnchor("live", listOf("live"), original, 20, 42, false)
+        val extended = paragraphStarts("Finished note\n\nTide is rising").keys.last()
+        val other = extended.copy(sourceOffset = 90)
+        val replacement = extended.copy(text = "Different paragraph")
+        assertEquals(80f, saved.paragraphShift("live", mapOf(other to 80f, extended to 200f), 300f))
+        assertNull(saved.paragraphShift("live", mapOf(other to 80f, replacement to 200f), 300f))
+        assertEquals(70f, saved.paragraphShift("live", mapOf(original.copy(sourceOffset = 90) to 210f), 300f))
     }
 
     @Test fun replayedGestureAfterSkinReplacementCannotDeliverTwice() {
@@ -115,6 +126,9 @@ class NativeThemeEngineTest {
         val hits = mutableListOf<String>()
         GlassProbe.testTrace = GlassTrace(hits::add)
         try {
+            for (night in listOf(false, true)) {
+                androidx.compose.ui.Modifier.subagentLinkSurface(paper = true, night = night, palette = "mint")
+            }
             JournalChatSurfaces.message(CircleShape, false, false, Color.Blue, false)
             androidx.compose.ui.Modifier.journalCard(false)
             androidx.compose.ui.Modifier.journalCard(true, note = true, accentEdge = Color.Red)
@@ -147,7 +161,9 @@ class NativeThemeEngineTest {
             meta = NativeSkinMeta("midnight_ink", "深夜油墨", "测试扩展主题")
         )
         val engine = NativeThemeEngine(builtInSkins + thirdSkin)
-        assertEquals(listOf("liquid_glass", "paper_journal", "midnight_ink"), engine.availableMetas.map { it.id })
+        val availableIds = engine.availableMetas.map { it.id }
+        assertEquals(listOf("liquid_glass", "paper_journal"), availableIds.take(2))
+        assertTrue("midnight_ink" in availableIds)
         assertTrue(engine.select("midnight_ink").isEmpty())
         assertEquals("midnight_ink", engine.active.id)
         engine.mounted(engine.active)

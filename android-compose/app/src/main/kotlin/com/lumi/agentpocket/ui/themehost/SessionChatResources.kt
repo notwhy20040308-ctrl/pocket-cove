@@ -1,11 +1,28 @@
 package com.lumi.agentpocket
 
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.net.URLEncoder
+import kotlinx.coroutines.sync.withPermit
 
 internal val LocalToolChatResources = androidx.compose.runtime.staticCompositionLocalOf<SessionChatResources?> { null }
+
+internal class SessionTurnToolReads(private val load: suspend (String) -> TurnProcessDetail) {
+    private val recentTraces = android.util.LruCache<String, TurnProcessDetail>(24)
+    private val permits = kotlinx.coroutines.sync.Semaphore(2)
+
+    suspend fun read(messageId: String): TurnProcessDetail {
+        recentTraces.get(messageId)?.let { return it }
+        return permits.withPermit {
+            recentTraces.get(messageId)?.let { return@withPermit it }
+            val trace = load(messageId)
+            synchronized(recentTraces) {
+                recentTraces.get(messageId) ?: trace.also {
+                    if (it.cacheable) recentTraces.put(messageId, it)
+                }
+            }
+        }
+    }
+}
 
 internal class SessionChatResources(
     private val ctx: Context,
@@ -25,6 +42,18 @@ internal class SessionChatResources(
         store.put("send_mode_agent:$agent", mode.wireMode)
         store.put("send_mode_default", mode.wireMode)
     }
+    override fun browserFrame(sessionId: String, etag: String?): BrowserFrame? {
+        require(sessionId == parentSessionId)
+        return fetchBrowserFrame(ctx, store, sessionId, etag)
+    }
+    private val traceReads = SessionTurnToolReads { messageId ->
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            readTurnProcess(ctx, store, parentSessionId, messageId)
+        }
+    }
+
+    override suspend fun visibleTurnTools(messageId: String): TurnProcessDetail = traceReads.read(messageId)
+
     override fun camera(): String = store.get("map_cam:$parentSessionId", "")
     override fun saveCamera(value: String) = store.put("map_cam:$parentSessionId", value)
     override fun thumbnail(url: String): android.graphics.Bitmap? {
@@ -53,6 +82,14 @@ internal class SessionChatResources(
         return client.loadFullBitmap(parentSessionId, messageId, ref, 2560)
     }
 
+    override fun openRichClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader? =
+        if (parentSessionId == sessionId) richMediaClient?.openClip(sessionId, ref) else null
+
+    override suspend fun richMediaLossless(messageId: String, ref: PocketModels.RichMediaRef): Pair<android.graphics.Bitmap?, RichMediaOutcome> {
+        val client = richMediaClient ?: return null to RichMediaOutcome.Failed(ctx.localizedString(R.string.rich_media_channel_not_ready))
+        return client.loadFullBitmap(parentSessionId, messageId, ref, 0, RichMediaVariant.LOSSLESS)
+    }
+
     override fun pinRichMedia(ref: PocketModels.RichMediaRef, variant: RichMediaVariant) {
         richMediaClient?.pin(parentSessionId, ref, variant)
     }
@@ -66,10 +103,6 @@ internal class SessionChatResources(
 
     override fun markBubbleSideTuckHintShown() {
         store.put(MessageSideTuckHintSpec.STORE_KEY, "1")
-    }
-
-    override suspend fun visibleTurnTools(messageId: String): TurnProcessDetail = withContext(Dispatchers.IO) {
-        fetchTurnProcessDetail(ctx, store, parentSessionId, messageId)
     }
     @Volatile private var loadedChildren: Map<String, PocketModels.SessionItem> = emptyMap()
     fun child(id: String) = loadedChildren[id]

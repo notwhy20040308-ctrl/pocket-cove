@@ -111,6 +111,7 @@ internal fun JournalProjectRecentWork(
                 val active = state.platformFilter == key
                 val chipLabel = when (key) {
                     "all" -> stringResource(R.string.home_filter_all_platforms)
+                    "lumi" -> stringResource(R.string.home_platform_lumi)
                     else -> lbl
                 }
                 Box(

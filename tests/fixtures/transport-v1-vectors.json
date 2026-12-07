@@ -1,0 +1,405 @@
+{
+  "schemaVersion": 1,
+  "transportVersion": "m-v1",
+  "pairing": {
+    "node": "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE",
+    "device": "8c2554023222328a6ad03c1371c36a78",
+    "publicKeySpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbbEPRzhIVKyZswGVqDuxGVMSHPkxvSx3AwgM3zPiIAn1CHoiVgcnwIixbkjHNbYsBoPw-6kSNLs_xLXAvlUfYw"
+  },
+  "signatures": [
+    {
+      "method": "GET",
+      "target": "/m/v1/json/demo/items?q=A%2Fb&tag=x&tag=y",
+      "headers": {
+        "if-none-match": "\"1234567890abcdef\""
+      },
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00000",
+      "bodyBase64": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\njson\nGET\n/m/v1/json/demo/items?q=A%2Fb&tag=x&tag=y\n1800000000\ntest_attempt_00000\n\"1234567890abcdef\"\n\n\n\n\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimageSha256": "2cac8448124141701e328951f4e1682b9cb1a1a2f76b53e5b40cfc845e55db40",
+      "signature": "MEYCIQCubyTgrziWsqU0zuTVeyqxSzNkAhkeZeWhsKCWpIYwTAIhAN1T6fiBusPCBH4IuFFFxP7jYpZToRTFPCJay5sG09Rf"
+    },
+    {
+      "method": "POST",
+      "target": "/m/v1/json/demo/items",
+      "headers": {
+        "prefer": "respond-async"
+      },
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00001",
+      "bodyBase64": "eyJvcGVyYXRpb25JZCI6ImRlbW8tb3AtMDAwMSIsInRleHQiOiLpm6oifQ==",
+      "bodySha256": "d883ef452aab4e2940a927db880203359d181ff9d8e02c027007f0e3303cc6b0",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\njson\nPOST\n/m/v1/json/demo/items\n1800000000\ntest_attempt_00001\n\n\n\n\nrespond-async\nd883ef452aab4e2940a927db880203359d181ff9d8e02c027007f0e3303cc6b0",
+      "preimageSha256": "bbea391bc4023023326f3b17a6841724fb7cef0ed8b992f21e42f2d9bc5d7f86",
+      "signature": "MEUCIHylZAmyy0yVqzOb4NWgRBZ7SJRGMdB14hMdY2FGFI3RAiEAjUCIekPvsyLKbGVbMTrX74p2FsyU927oehE1kiX75-4"
+    },
+    {
+      "method": "PATCH",
+      "target": "/m/v1/json/demo/items",
+      "headers": {},
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00002",
+      "bodyBase64": "eyAib3BlcmF0aW9uX2lkIjogImRlbW8tb3AtMDAwMiIgfQ==",
+      "bodySha256": "5d5d145cd47935fde4782e3541dd2337257998f099c1c82f5d20d25ca5859870",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\njson\nPATCH\n/m/v1/json/demo/items\n1800000000\ntest_attempt_00002\n\n\n\n\n\n5d5d145cd47935fde4782e3541dd2337257998f099c1c82f5d20d25ca5859870",
+      "preimageSha256": "1d4afddc4ee1315e12a56597b3fa9fc9a1284618f874649605bb1882a2085214",
+      "signature": "MEUCICj4rFzwa1W5U0y3i23YVQ6dhzz7JrvQ0JVvFNQMKCazAiEA8IGz4sJtAyUnZodOY56HuFihX7zZ_tIHnGFQ1kCkRFY"
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/stream/demo/updates",
+      "headers": {
+        "last-event-id": "f:25"
+      },
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00003",
+      "bodyBase64": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\nstream\nGET\n/m/v1/stream/demo/updates\n1800000000\ntest_attempt_00003\n\n\n\nf:25\n\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimageSha256": "eae0ecd3a9508c3fec536cceb006e422ba4552cdd9a7cd805004f02ad9da1fa3",
+      "signature": "MEUCIQDrZ4NbIwHW5HlhpsiCeWtsB8Jz7BLWrdgH3vrBkxF71AIgfvpzO1G5JB5b6CtMzDnDSVmrPR_8PTPox8Os5nlJmGc"
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/package/demo/blob?edition=next",
+      "headers": {
+        "range": "bytes=131072-",
+        "if-range": "\"1111111111111111111111111111111111111111111111111111111111111111\""
+      },
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00004",
+      "bodyBase64": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\ndownload\nGET\n/m/v1/download/package/demo/blob?edition=next\n1800000000\ntest_attempt_00004\n\nbytes=131072-\n\"1111111111111111111111111111111111111111111111111111111111111111\"\n\n\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimageSha256": "d128f2283c17f4f2e36da1383cd417463b0815c8f502456ed5918a90c2567bf0",
+      "signature": "MEQCIA3o5GkPwwIN0IRG4cY99VMoAOvT_uB3EWK2679oMaBQAiAWpY-8XS0j5-nPebvEnZxu9OFJlk7xDUTPcMb3y7PS8g"
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/_transport/capabilities",
+      "headers": {},
+      "timestamp": "1800000000",
+      "nonce": "test_attempt_00005",
+      "bodyBase64": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimage": "AP-SIG-V2\n8c2554023222328a6ad03c1371c36a78\nQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\njson\nGET\n/m/v1/json/_transport/capabilities\n1800000000\ntest_attempt_00005\n\n\n\n\n\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "preimageSha256": "b33e2830d4b4379ea64b39483697bac9595b3b8263effd268458c65a70c80c2b",
+      "signature": "MEUCIQCsXDZ5l6ZAjKm7LrIlp3D523bMcd5XWHuOvwoPhsyOaAIgSuXIrEhU2hpmt_sz-pMkXA2FKQLEc20bYxRc9y0Dysk"
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "target": "/m/v1/json/demo/item%3A42?query=%E9%9B%AA%20x%2Fy%5Cz%2E&v=1&v=2",
+      "expected": {
+        "kind": "json",
+        "profile": null,
+        "resource": "demo/item%3A42",
+        "query": "query=%E9%9B%AA%20x%2Fy%5Cz%2E&v=1&v=2"
+      }
+    },
+    {
+      "method": "PATCH",
+      "target": "/m/v1/json/demo/key",
+      "expected": {
+        "kind": "json",
+        "profile": null,
+        "resource": "demo/key",
+        "query": ""
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/stream/demo/events",
+      "expected": {
+        "kind": "stream",
+        "profile": null,
+        "resource": "demo/events",
+        "query": ""
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/thumb/demo/item",
+      "expected": {
+        "kind": "download",
+        "profile": "thumb",
+        "resource": "demo/item",
+        "query": ""
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/inline/demo/item",
+      "expected": {
+        "kind": "download",
+        "profile": "inline",
+        "resource": "demo/item",
+        "query": ""
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/attachment/demo/item",
+      "expected": {
+        "kind": "download",
+        "profile": "attachment",
+        "resource": "demo/item",
+        "query": ""
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/package/demo/item",
+      "expected": {
+        "kind": "download",
+        "profile": "package",
+        "resource": "demo/item",
+        "query": ""
+      }
+    },
+    {
+      "method": "POST",
+      "target": "/m/v1/json/demo/items?scope=visible",
+      "expected": {
+        "kind": "json",
+        "profile": null,
+        "resource": "demo/items",
+        "query": "scope=visible"
+      }
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v10/json/demo",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/a//b",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/a/../demo",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/a%2Fb",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/a%5Cb",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/%2e%2E",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/a%252fb",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/%ff",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/demo?x=%0a",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/demo?x=%",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "https://example.invalid/m/v1/json/demo",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/other/item",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/download/package/",
+      "expected": null
+    },
+    {
+      "method": "POST",
+      "target": "/m/v1/stream/demo",
+      "expected": null
+    },
+    {
+      "method": "PATCH",
+      "target": "/m/v1/download/inline/demo",
+      "expected": null
+    },
+    {
+      "method": "DELETE",
+      "target": "/m/v1/json/demo",
+      "expected": {"kind":"json","profile":null,"resource":"demo","query":""}
+    },
+    {
+      "method": "POST",
+      "target": "/m/v1/json/_transport/capabilities",
+      "expected": null
+    },
+    {
+      "method": "GET",
+      "target": "/m/v1/json/demo#fragment",
+      "expected": null
+    }
+  ],
+  "errors": [
+    {
+      "status": 404,
+      "hop": "relay_edge",
+      "code": "RELAY_ROUTE",
+      "phase": "route",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 404,
+      "hop": "tailscale_edge",
+      "code": "PRIVATE_ROUTE",
+      "phase": "route",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 404,
+      "hop": "gateway",
+      "code": "MOBILE_ROUTE_NOT_FOUND",
+      "phase": "route",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 400,
+      "hop": "gateway",
+      "code": "TRANSPORT_CLASS_MISMATCH",
+      "phase": "route",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 401,
+      "hop": "relay_connector",
+      "code": "RELAY_REPLAY",
+      "phase": "verify_device",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 403,
+      "hop": "gateway",
+      "code": "INGRESS_AUTH_REQUIRED",
+      "phase": "auth",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 503,
+      "hop": "relay_connector",
+      "code": "NONCE_STORE_UNAVAILABLE",
+      "phase": "verify_device",
+      "delivery": "not_forwarded",
+      "retryable": true
+    },
+    {
+      "status": 413,
+      "hop": "relay_edge",
+      "code": "RELAY_LIMIT",
+      "phase": "request",
+      "delivery": "not_forwarded",
+      "retryable": false
+    },
+    {
+      "status": 502,
+      "hop": "relay_edge",
+      "code": "RELAY_TRANSPORT_MISMATCH",
+      "phase": "response",
+      "delivery": "unknown",
+      "retryable": true
+    },
+    {
+      "status": 504,
+      "hop": "relay_edge",
+      "code": "RELAY_TUNNEL_TIMEOUT",
+      "phase": "tunnel_timeout",
+      "delivery": "unknown",
+      "retryable": true
+    }
+  ],
+  "budgets": {
+    "maxRequestFrameBytes": 186068,
+    "requestHeadroomBytes": 76076,
+    "ordinaryFrameBytes": 43762,
+    "downloadFrameBytes": 174834,
+    "maxBase64ChunkBytes": 196554,
+    "legacyLargeJsonBytes": 1048587,
+    "attachmentChunkJsonBytes": 87459
+  },
+  "resume": {
+    "generator": "byte[i] = i % 251",
+    "bytes": 307207,
+    "firstBytes": 131072,
+    "sha256": "b797cfe5579bdb2aa80745a87145bb32858efafea1990c1116bb7823817deec9"
+  },
+  "nonceWindow": {
+    "timestamp": 1800000000,
+    "firstAccepted": 1799999910,
+    "lastAccepted": 1800000090,
+    "expiresExclusive": 1800000091
+  },
+  "profiles": [
+    {
+      "name": "thumb",
+      "maxBytes": 65536,
+      "canRange": false,
+      "slots": 2
+    },
+    {
+      "name": "inline",
+      "maxBytes": 4194304,
+      "canRange": true,
+      "slots": 2
+    },
+    {
+      "name": "attachment",
+      "maxBytes": 20971520,
+      "canRange": true,
+      "slots": 2
+    },
+    {
+      "name": "package",
+      "maxBytes": 209715200,
+      "canRange": true,
+      "slots": 2
+    },
+    {
+      "name": "artifact",
+      "maxBytes": 33554432,
+      "canRange": true,
+      "slots": 2
+    }
+  ],
+  "contractSha256": "6567b54d312616edf65374f43c2c48f124f1d818c37bdb091e1c806f3fb89e7d"
+}

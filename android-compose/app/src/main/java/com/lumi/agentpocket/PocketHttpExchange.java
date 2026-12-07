@@ -1,0 +1,604 @@
+package com.lumi.agentpocket;
+
+import android.content.Context;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLException;
+import org.json.JSONObject;
+
+/**
+ * Package-private HTTP connection setup, /m/v1/ capability probing, route failover,
+ * ETag conditional requests, and receipt attachment for {@link PocketHttp}.
+ */
+final class PocketHttpExchange {
+    static final MobileTransport MOBILE = new MobileTransport();
+    private static volatile long lastForegroundResumeAtMs = 0L;
+
+    private static final BooleanSupplier WRITABLE = () -> true;
+
+    @FunctionalInterface
+    interface EndpointCall<T> {
+        T run(PocketHttp.Endpoint ep) throws Exception;
+    }
+
+    private PocketHttpExchange() {}
+
+    static <T> T beforeRequest(String method, PocketHttp.RequestStage stage, Callable<T> prepare) throws Exception {
+        try {
+            return prepare.call();
+        } catch (Exception error) {
+            if (isInterrupted(error) || error instanceof PocketHttp.WriteNotAuthorized) throw error;
+            if (error instanceof PocketHttp.ApiError) {
+                // A shared mobile probe can report the same error to several callers.
+                throw ((PocketHttp.ApiError) error).during(stage);
+            }
+            if ("GET".equals(method) || error instanceof PocketHttp.RequestNotForwarded) throw error;
+            throw new PocketHttp.RequestNotForwarded(stage, error);
+        }
+    }
+
+    static boolean wasPreRequestRejected(Exception error) {
+        PocketHttp.RequestStage stage = PocketHttp.beforeRequestStage(error);
+        if (stage == null) return false;
+        if (error instanceof PocketHttp.ApiError) {
+            PocketHttp.ApiError api = (PocketHttp.ApiError) error;
+            return isAuthenticationStatus(api.status) || "TRANSPORT_IDENTITY_MISMATCH".equals(api.code);
+        }
+        Throwable cause = error.getCause();
+        return cause instanceof PocketHttp.CleartextNotPermittedException || cause instanceof SSLException ||
+                cause instanceof GeneralSecurityException || cause instanceof SecurityException ||
+                (cause instanceof HttpRetryException && isAuthenticationStatus(((HttpRetryException) cause).responseCode())) ||
+                (stage == PocketHttp.RequestStage.AUTHENTICATE && !(cause instanceof ConnectException ||
+                    cause instanceof SocketTimeoutException || cause instanceof UnknownHostException ||
+                    cause instanceof NoRouteToHostException));
+    }
+
+    private static boolean isAuthenticationStatus(int status) {
+        return status == 401 || status == 403 || status == 407;
+    }
+
+    private static boolean isInterrupted(Exception error) {
+        return error instanceof InterruptedException || error instanceof CancellationException ||
+                Thread.currentThread().isInterrupted();
+    }
+
+    private static void requireWritable(BooleanSupplier canWrite) throws PocketHttp.WriteNotAuthorized {
+        if (!canWrite.getAsBoolean()) throw new PocketHttp.WriteNotAuthorized();
+    }
+
+    static void markForegroundResumed() {
+        lastForegroundResumeAtMs = System.currentTimeMillis();
+    }
+
+    static HttpURLConnection open(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
+                                  String method, int connectMs, int readMs) throws Exception {
+        return open(context, store, ep, path, method, connectMs, readMs, Collections.emptyMap());
+    }
+
+    static HttpURLConnection open(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
+                                  String method, int connectMs, int readMs, Map<String, String> headers) throws Exception {
+        return open(context, store, ep, path, method, connectMs, readMs, null, null, headers);
+    }
+
+    private static HttpURLConnection open(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
+                                          String method, int connectMs, int readMs, JSONObject json, byte[] body,
+                                          Map<String, String> headers) throws Exception {
+        String target = MobileTransport.target(method, path);
+        String origin = MobileTransport.origin(ep.baseUrl);
+        if (!target.equals(path) && !origin.isEmpty() && !"direct_mtls".equals(ep.channel)) {
+            boolean relay = "relay".equals(ep.channel);
+            String pair = relay ? (ep.boundRelayInvite != null ? ep.boundRelayInvite : store.get("relay_invite", ""))
+                    : PocketHttp.activeAppKey(store);
+            String entry = relay ? "relay"
+                    : ("tailscale".equals(PocketHttpRouting.displayRouteKind(ep, store))
+                    || origin.equals(MobileTransport.origin(store.get("tailscale_base", "")))) ? "tailscale" : "lan";
+            String id = PocketHttpRouting.knownGatewayId(store, ep);
+            if (!pair.isEmpty()) {
+                android.net.ConnectivityManager networks = context.getSystemService(android.net.ConnectivityManager.class);
+                android.net.Network network = networks == null ? null : networks.getActiveNetwork();
+                String networkHandle = network == null ? "" : Long.toString(network.getNetworkHandle());
+                List<String> scope = Arrays.asList(store.hostId, entry, origin, id,
+                        PocketRelay.hexSha256(pair.getBytes(StandardCharsets.UTF_8)), networkHandle);
+                if (beforeRequest(method, PocketHttp.RequestStage.PROBE,
+                        () -> MOBILE.available(scope, () -> probeMobile(context, store, ep, entry, id, connectMs, readMs)))) {
+                    path = target;
+                }
+            }
+        }
+        return openWire(context, store, ep, path, method, connectMs, readMs, json, body, headers);
+    }
+
+    private static boolean probeMobile(Context context, PocketStore store, PocketHttp.Endpoint ep, String entry,
+                                       String id, int connectMs, int readMs) throws Exception {
+        return probeMobile(ep, entry, id,
+                target -> openWire(context, store, ep, target, "GET", connectMs, Math.min(readMs, 5500), null, null, Collections.emptyMap()),
+                verifiedId -> PocketHttpRouting.rememberGatewayId(store, ep, verifiedId));
+    }
+
+    static boolean probeMobile(PocketHttp.Endpoint ep, String entry, String id,
+                               PocketHttp.ProbeConnection wire, Consumer<String> verified) throws Exception {
+        HttpURLConnection conn = wire.open(MobileTransport.PROBE);
+        try {
+            int status = conn.getResponseCode();
+            if (status != 404 && status != 200) {
+                PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
+                throw new IOException("Invalid capability status");
+            }
+            String version = conn.getHeaderField("X-Pocket-Transport-Version");
+            String gateway = conn.getHeaderField("X-Pocket-Gateway-Id");
+            if (id.isEmpty() || (status == 404 && gateway == null)) {
+                HttpURLConnection health = wire.open("/api/health?readonly=1");
+                try {
+                    JSONObject body = PocketHttpJsonAndCrypto.readJsonResponse(health, ep.channel);
+                    String actual = PocketHttpRouting.cleanGatewayId(body.optString("gatewayId"));
+                    if (!"agent-pocket-gateway".equals(body.optString("app")) || actual.isEmpty()
+                            || !actual.equals(health.getHeaderField("X-Pocket-Gateway-Id")) || (!id.isEmpty() && !actual.equals(id))) {
+                        throw invalidProbe(ep);
+                    }
+                    id = actual;
+                } finally {
+                    health.disconnect();
+                }
+            }
+            if (status == 404) {
+                if (gateway != null && !id.equals(gateway)) throw invalidProbe(ep);
+                verified.accept(id);
+                return false;
+            }
+            JSONObject probe = new JSONObject(new String(
+                    PocketHttpJsonAndCrypto.readBoundedBytes(conn.getInputStream(), 8192),
+                    StandardCharsets.UTF_8));
+            if (!MobileTransport.accepts(entry, id, version, gateway, probe)) throw invalidProbe(ep);
+            verified.accept(id);
+            return true;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static PocketHttp.ApiError invalidProbe(PocketHttp.Endpoint ep) throws Exception {
+        return new PocketHttp.ApiError(403, new JSONObject().put("code", "TRANSPORT_IDENTITY_MISMATCH")
+                .put("message", "连接入口与已配对网关身份不匹配"), false, ep.channel);
+    }
+
+    private static HttpURLConnection openWire(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
+                                              String method, int connectMs, int readMs, JSONObject json, byte[] body,
+                                              Map<String, String> headers) throws Exception {
+        if (path.startsWith("/m/v1/") && (!MobileTransport.validTarget(method, path) || (body != null && body.length > 131072))) {
+            throw new IOException("Invalid mobile request");
+        }
+        String fullUrl = ep.baseUrl + path;
+        PocketHttp.validateEndpointTransportSecurity(ep.channel, fullUrl);
+        HttpURLConnection conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(connectMs);
+        conn.setReadTimeout(readMs);
+        conn.setInstanceFollowRedirects(false);
+        conn.setRequestProperty("User-Agent", "AgentPocket/0.3.0 Android");
+        if (System.currentTimeMillis() - lastForegroundResumeAtMs < 3500L) {
+            // Avoid hanging 10-14s on stale half-open keep-alive sockets after Android backgrounding.
+            conn.setRequestProperty("Connection", "close");
+        }
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            conn.setRequestProperty(header.getKey(), header.getValue());
+        }
+        if (path.startsWith("/m/v1/stream/") || path.startsWith("/m/v1/download/")) {
+            conn.setRequestProperty("Accept-Encoding", "identity");
+        }
+
+        if ("direct_mtls".equals(ep.channel)) {
+            if (!(conn instanceof HttpsURLConnection)) {
+                conn.disconnect();
+                throw new PocketHttp.CleartextNotPermittedException("direct_mtls channel strictly requires HTTPS");
+            }
+            ((HttpsURLConnection) conn).setSSLSocketFactory(PocketHttp.mtlsSocketFactory(context, store));
+            String appKey = PocketHttp.activeAppKey(store);
+            if (!appKey.isEmpty()) conn.setRequestProperty("X-Pocket-App-Key", appKey);
+        } else if ("lan".equals(ep.channel)) {
+            String appKey = PocketHttp.activeAppKey(store);
+            if (!appKey.isEmpty()) conn.setRequestProperty("X-Pocket-App-Key", appKey);
+        } else if ("relay".equals(ep.channel)) {
+            String invite = ep.boundRelayInvite != null ? ep.boundRelayInvite : store.get("relay_invite", "");
+            beforeRequest(method, PocketHttp.RequestStage.AUTHENTICATE, () -> {
+                PocketRelay.authorize(conn, invite, ep.baseUrl, method, path, json, body, headers);
+                return null;
+            });
+        }
+        return conn;
+    }
+
+    static JSONObject request(Context context, PocketStore store, String method, String path, JSONObject body) throws Exception {
+        return requestInternal(context, store, method, path, body, null, null);
+    }
+
+    static JSONObject requestConditional(Context context, PocketStore store, String path, String ifNoneMatch) throws Exception {
+        return requestInternal(context, store, "GET", path, null, ifNoneMatch, null);
+    }
+
+    static PocketHttp.ConditionalResult requestWithEtag(
+            Context context, PocketStore store, String path, String ifNoneMatch
+    ) throws Exception {
+        return executeGetWithFailover(context, store, path, true,
+                ep -> requestOnceWithEtag(context, store, ep, path, ifNoneMatch),
+                res -> res.notModified);
+    }
+
+    static PocketHttp.ConditionalBytesResult requestBytesWithEtag(
+            Context context, PocketStore store, String path, String ifNoneMatch, int maxBytes
+    ) throws Exception {
+        return executeGetWithFailover(context, store, path, false,
+                ep -> requestOnceBytesWithEtag(context, store, ep, path, ifNoneMatch, maxBytes),
+                res -> res.notModified);
+    }
+
+    private static <T> T executeGetWithFailover(
+            Context context, PocketStore store, String path, boolean observeNetworkRtt,
+            EndpointCall<T> call, Predicate<T> isNotModified
+    ) throws Exception {
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.candidateEndpoints(store);
+        if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
+        Exception lastErr = null;
+        ArrayList<String> routeTrace = new ArrayList<>();
+        for (PocketHttp.Endpoint ep : eps) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                long t0 = System.currentTimeMillis();
+                try {
+                    T res = call.run(ep);
+                    PocketHttpRouting.markRouteHealthy(ep);
+                    long elapsed = System.currentTimeMillis() - t0;
+                    if (observeNetworkRtt) PocketHttpRouting.recordObservedRtt(path, elapsed, isNotModified.test(res));
+                    else PocketHttp.lastRttMs = Math.max(1, elapsed);
+                    PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
+                    if (!"lan".equals(ep.channel)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
+                    return res;
+                } catch (PocketHttp.ApiError apiErr) {
+                    PocketHttpRouting.markRouteHealthy(ep);
+                    PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
+                    apiErr.earlierRouteFailed = lastErr != null;
+                    PocketHttpJsonAndCrypto.applyRouteSummary(apiErr, routeTrace);
+                    if (apiErr.status < 500 && !"RELAY_ROUTE".equals(apiErr.code)) throw apiErr;
+                    routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, apiErr));
+                    lastErr = apiErr;
+                    break;
+                } catch (Exception netErr) {
+                    if (isInterrupted(netErr)) throw netErr;
+                    boolean lanReadTimeout = PocketHttpJsonAndCrypto.isLanReadTimeout(ep, netErr);
+                    if (attempt == 0 && !lanReadTimeout) {
+                        // Retry once on a fresh socket before declaring the route dead (absorbs Android wake/VPN stale socket blips).
+                        markForegroundResumed();
+                        AppLogManager.INSTANCE.log(
+                                "net_route",
+                                "get_retry ep=" + ep.channel + " path=" + path + " err=" + netErr.getClass().getSimpleName() + ": " + netErr.getMessage()
+                        );
+                        try {
+                            Thread.sleep(160L);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            throw netErr;
+                        }
+                        continue;
+                    }
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailed(ep);
+                    routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, netErr));
+                    AppLogManager.INSTANCE.log(
+                            "net_route",
+                            "get_fail ep=" + ep.channel + " path=" + path + " err=" + netErr.getClass().getSimpleName() + ": " + netErr.getMessage()
+                    );
+                    lastErr = netErr;
+                    if (lanReadTimeout) {
+                        PocketHttpJsonAndCrypto.applyRouteSummary(lastErr, routeTrace);
+                        throw lastErr;
+                    }
+                    break;
+                }
+            }
+        }
+        PocketHttpJsonAndCrypto.applyRouteSummary(lastErr, routeTrace);
+        throw lastErr != null ? lastErr : new IOException("无法连接电脑网关");
+    }
+
+    private static PocketHttp.ConditionalResult requestOnceWithEtag(
+            Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String ifNoneMatch
+    ) throws Exception {
+        long started = android.os.SystemClock.elapsedRealtime();
+        String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
+        HttpURLConnection conn = null;
+        try {
+            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep), 14000, MobileTransport.etag(ifNoneMatch));
+            conn.setRequestProperty("Accept", "application/json");
+            int code = MobileTransport.responseCode(conn);
+            String respEtag = conn.getHeaderField("ETag");
+            if (respEtag == null) respEtag = "";
+            if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && code == 304) {
+                PocketHttpRouting.observeGateway(store, ep, path, conn, null);
+                PocketDiagnostics.record(context, "network", action, ep.channel, "not_modified",
+                        android.os.SystemClock.elapsedRealtime() - started, 304, "");
+                return new PocketHttp.ConditionalResult(true, respEtag.isEmpty() ? ifNoneMatch : respEtag, null);
+            }
+            JSONObject response = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
+            PocketHttpRouting.observeGateway(store, ep, path, conn, response);
+            PocketDiagnostics.record(context, "network", action, ep.channel, "success",
+                    android.os.SystemClock.elapsedRealtime() - started, code, "");
+            PocketHttpJsonAndCrypto.tagRelayConnectionVia(ep, response);
+            return new PocketHttp.ConditionalResult(false, respEtag, response);
+        } catch (Exception error) {
+            PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
+            throw error;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static PocketHttp.ConditionalBytesResult requestOnceBytesWithEtag(
+            Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String ifNoneMatch, int maxBytes
+    ) throws Exception {
+        long started = android.os.SystemClock.elapsedRealtime();
+        String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
+        HttpURLConnection conn = null;
+        try {
+            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep), 14000, MobileTransport.etag(ifNoneMatch));
+            conn.setRequestProperty("Accept", "application/json");
+            int code = MobileTransport.responseCode(conn);
+            String respEtag = conn.getHeaderField("ETag");
+            if (respEtag == null) respEtag = "";
+            if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && code == 304) {
+                PocketHttpRouting.observeGateway(store, ep, path, conn, null);
+                PocketDiagnostics.record(context, "network", action, ep.channel, "not_modified",
+                        android.os.SystemClock.elapsedRealtime() - started, 304, "");
+                return new PocketHttp.ConditionalBytesResult(true, respEtag.isEmpty() ? ifNoneMatch : respEtag, null);
+            }
+            if (code < 200 || code >= 300) {
+                PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
+                throw new IOException("主题文件请求失败 (HTTP " + code + ")");
+            }
+            long declaredLen = conn.getContentLengthLong();
+            if (declaredLen > maxBytes) {
+                throw new IOException("主题文件超过最大长度限制 (" + declaredLen + " > " + maxBytes + ")");
+            }
+            byte[] rawBytes = PocketHttpJsonAndCrypto.readBoundedBytes(conn.getInputStream(), maxBytes);
+            PocketHttpRouting.observeGateway(store, ep, path, conn, null);
+            PocketDiagnostics.record(context, "network", action, ep.channel, "success",
+                    android.os.SystemClock.elapsedRealtime() - started, code, "");
+            return new PocketHttp.ConditionalBytesResult(false, respEtag, rawBytes);
+        } catch (Exception error) {
+            PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
+            throw error;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
+                                      String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts) throws Exception {
+        return requestInternal(context, store, method, path, body, ifNoneMatch, attempts, WRITABLE);
+    }
+
+    static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
+                                      String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
+                                      BooleanSupplier canWrite) throws Exception {
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.candidateEndpoints(store);
+        byte[] bytes = encodeBody(method, body);
+        return requestRoutes(eps, method, canWrite, ep -> {
+            long t0 = System.currentTimeMillis();
+            JSONObject res = requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, bytes, canWrite);
+            PocketHttpRouting.recordObservedRtt(path, System.currentTimeMillis() - t0, res == null);
+            PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
+            if (!"lan".equals(ep.channel)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
+            return res;
+        }, (ep, error) -> attachReceipt(body, error, receiptPath ->
+                requestOnce(context, store, ep, receiptPath, "GET", null)));
+    }
+
+    static JSONObject requestRoutes(List<PocketHttp.Endpoint> endpoints, String method, BooleanSupplier canWrite,
+                                    EndpointCall<JSONObject> exchange, BiConsumer<PocketHttp.Endpoint, PocketHttp.ApiError> receiptLookup)
+            throws Exception {
+        boolean read = "GET".equals(method);
+        if (endpoints.isEmpty()) {
+            IOException missing = new IOException("尚未配置电脑网关地址，请点击右上角「连接」填写");
+            throw read ? missing : new PocketHttp.RequestNotForwarded(PocketHttp.RequestStage.NO_ENDPOINT, missing);
+        }
+        Exception lastErr = null;
+        ArrayList<String> routeTrace = new ArrayList<>();
+        ArrayList<Exception> routeFailures = new ArrayList<>();
+        for (PocketHttp.Endpoint ep : endpoints) {
+            long t0 = System.currentTimeMillis();
+            try {
+                if (!read) requireWritable(canWrite);
+                JSONObject res = exchange.run(ep);
+                PocketHttpRouting.markRouteHealthy(ep);
+                return res;
+            } catch (Exception error) {
+                if (isInterrupted(error)) throw error;
+                Exception detail = error instanceof PocketHttp.RequestNotForwarded ? (Exception) error.getCause() : error;
+                if (!(error instanceof PocketHttp.WriteNotAuthorized)) {
+                    routeTrace.add(PocketHttpJsonAndCrypto.routeStepSummary(ep, detail));
+                }
+                if (error instanceof PocketHttp.WriteNotAuthorized || wasPreRequestRejected(error)) {
+                    throw withRouteHistory(error, routeTrace, routeFailures);
+                }
+                if (error instanceof PocketHttp.ApiError) {
+                    PocketHttp.ApiError api = (PocketHttp.ApiError) error;
+                    PocketHttpRouting.markRouteHealthy(ep);
+                    PocketHttp.lastRttMs = Math.max(1, System.currentTimeMillis() - t0);
+                    // Only reads may reach another route without proof about all earlier attempts.
+                    if (read && lastErr != null) api.earlierRouteFailed = true;
+                    boolean safeFallback = read ? api.status >= 500 || "RELAY_ROUTE".equals(api.code)
+                            : PocketHttp.wasNotForwarded(api) && (api.beforeRequest != null || api.status >= 500);
+                    if (!safeFallback) {
+                        if (!read && api.status >= 500 && !PocketHttp.wasNotForwarded(api)) receiptLookup.accept(ep, api);
+                        throw withRouteHistory(api, routeTrace, routeFailures);
+                    }
+                } else {
+                    if (!read && !PocketHttp.wasNotForwarded(error)) {
+                        PocketHttp.ApiError uncertain = new PocketHttp.ApiError(503, new JSONObject().put("code", "DELIVERY_UNCERTAIN")
+                                .put("message", "发送结果未确认").put("receiptState", "uncertain"), true, ep.channel);
+                        uncertain.initCause(error);
+                        receiptLookup.accept(ep, uncertain);
+                        throw withRouteHistory(uncertain, routeTrace, routeFailures);
+                    }
+                    boolean lanReadTimeout = read && PocketHttpJsonAndCrypto.isLanReadTimeout(ep, error);
+                    if (!lanReadTimeout) PocketHttpRouting.markRouteFailed(ep);
+                    if (lanReadTimeout) throw withRouteHistory(error, routeTrace, routeFailures);
+                }
+                lastErr = error;
+                routeFailures.add(error);
+            }
+        }
+        throw withRouteHistory(lastErr, routeTrace, routeFailures);
+    }
+
+    private static <T extends Exception> T withRouteHistory(T failure, ArrayList<String> routeTrace,
+                                                             ArrayList<Exception> routeFailures) {
+        if (failure instanceof PocketHttp.RequestNotForwarded) {
+            ((PocketHttp.RequestNotForwarded) failure).routeSummary = String.join(" -> ", routeTrace);
+        } else {
+            PocketHttpJsonAndCrypto.applyRouteSummary(failure, routeTrace);
+        }
+        for (Exception previous : routeFailures) {
+            if (previous != failure) failure.addSuppressed(previous);
+        }
+        return failure;
+    }
+
+    static JSONObject requestOnce(Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String method, JSONObject body) throws Exception {
+        return requestOnce(context, store, ep, path, method, body, null, null);
+    }
+
+    private static JSONObject requestOnce(Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String method, JSONObject body,
+                                          String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts) throws Exception {
+        return requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, encodeBody(method, body), WRITABLE);
+    }
+
+    static JSONObject requestGuardedPostOnce(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
+                                             JSONObject body, BooleanSupplier canWrite) throws Exception {
+        requireWritable(canWrite);
+        return requestOnce(context, store, ep, path, "POST", body, null, null, encodeBody("POST", body), canWrite);
+    }
+
+    static JSONObject postPendingAnswer(Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String envelope) throws Exception {
+        byte[] bytes = envelope.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > 16384) throw new IOException("待办应答超出大小限制");
+        return requestOnce(context, store, ep, path, "POST", new JSONObject(envelope), null, null, bytes, WRITABLE);
+    }
+
+    private static byte[] encodeBody(String method, JSONObject body) throws Exception {
+        return beforeRequest(method, PocketHttp.RequestStage.PREPARE,
+                () -> body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    static void writeRequestBody(String method, HttpURLConnection conn, byte[] bytes, BooleanSupplier canWrite)
+            throws Exception {
+        beforeRequest(method, PocketHttp.RequestStage.PREPARE, () -> {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setFixedLengthStreamingMode(bytes.length);
+            return null;
+        });
+        requireWritable(canWrite);
+        if (bytes.length != 0 && !"GET".equals(method)) {
+            beforeRequest(method, PocketHttp.RequestStage.CONNECT, () -> {
+                conn.connect();
+                return null;
+            });
+        }
+        requireWritable(canWrite);
+        // Once the body can start, a transport exception no longer proves it stayed local.
+        try (OutputStream out = conn.getOutputStream()) {
+            requireWritable(canWrite);
+            out.write(bytes);
+        }
+    }
+
+    private static JSONObject requestOnce(Context context, PocketStore store, PocketHttp.Endpoint ep, String path, String method,
+                                          JSONObject body, String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
+                                          byte[] bytes, BooleanSupplier canWrite) throws Exception {
+        long started = android.os.SystemClock.elapsedRealtime();
+        String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
+        if ("upload".equals(action) && body != null) {
+            switch (body.optString("action")) {
+                case "begin": action = "upload_init"; break;
+                case "append": action = "upload_chunk"; break;
+                case "finish": action = "upload_finish"; break;
+            }
+        }
+        HttpURLConnection conn = null;
+        String phase = "relay".equals(ep.channel) ? "中继鉴权" : "连接准备";
+        int probeStatus = 0;
+        try {
+            int readTimeoutMs = ("POST".equals(method) && "/api/agents/sessions".equals(path)) ? 25000 : 14000;
+            conn = beforeRequest(method, PocketHttp.RequestStage.PREPARE,
+                    () -> open(context, store, ep, path, method, PocketHttpRouting.connectTimeoutFor(ep), readTimeoutMs, body, bytes,
+                            "GET".equals(method) ? MobileTransport.etag(ifNoneMatch) : Collections.emptyMap()));
+            HttpURLConnection prepared = conn;
+            beforeRequest(method, PocketHttp.RequestStage.PREPARE, () -> {
+                prepared.setRequestProperty("Accept", "application/json");
+                return null;
+            });
+            if (bytes != null) writeRequestBody(method, conn, bytes, canWrite);
+            else if (!"GET".equals(method)) requireWritable(canWrite);
+            if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && conn.getResponseCode() == 304) {
+                PocketHttpRouting.observeGateway(store, ep, path, conn, null);
+                PocketDiagnostics.record(context, "network", action, ep.channel, "not_modified",
+                        android.os.SystemClock.elapsedRealtime() - started, 304, "");
+                return null;
+            }
+            if (attempts != null) {
+                conn.setUseCaches(false);
+                phase = "TCP 建连";
+                conn.connect();
+                phase = "HTTP 读取";
+                probeStatus = conn.getResponseCode();
+            }
+            JSONObject response = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
+            if (attempts != null) {
+                if (!"agent-pocket-gateway".equals(response.optString("app"))) throw new IOException("Unexpected health response");
+                attempts.add(new ConnectionProbe.Attempt(ep, "HTTP 回包", "HTTP " + probeStatus,
+                        android.os.SystemClock.elapsedRealtime() - started));
+            }
+            PocketHttpRouting.observeGateway(store, ep, path, conn, response);
+            PocketDiagnostics.record(context, "network", action, ep.channel, "success",
+                    android.os.SystemClock.elapsedRealtime() - started, conn.getResponseCode(), "");
+            PocketHttpJsonAndCrypto.tagRelayConnectionVia(ep, response);
+            return response;
+        } catch (Exception error) {
+            if (attempts != null) attempts.add(ConnectionProbe.failed(ep, phase, error, probeStatus,
+                    android.os.SystemClock.elapsedRealtime() - started));
+            PocketHttpJsonAndCrypto.recordFailureDiagnostic(context, action, ep, started, error);
+            throw error;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    @FunctionalInterface
+    interface ReceiptRead {
+        JSONObject get(String path) throws Exception;
+    }
+
+    static void attachReceipt(JSONObject body, PocketHttp.ApiError failure, ReceiptRead read) {
+        String operationId = PocketRelay.extractPostOperationId(body);
+        if (operationId.isEmpty()) return;
+        try {
+            failure.detail.put("operationId", operationId);
+            JSONObject reply = read.get("/api/operations/" + URLEncoder.encode(operationId, "UTF-8"));
+            failure.detail.put("operationReceipt", reply);
+        } catch (Exception lookupFailed) {
+            failure.addSuppressed(lookupFailed);
+        }
+    }
+
+    static JSONObject getOperationReceipt(Context context, PocketStore store, String operationId) throws Exception {
+        return request(context, store, "GET", "/api/operations/" + URLEncoder.encode(operationId, "UTF-8"), null);
+    }
+}

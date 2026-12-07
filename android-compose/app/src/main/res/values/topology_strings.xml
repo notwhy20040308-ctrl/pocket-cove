@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Session Topology Modal -->
+    <string name="topology_title">Session Topology</string>
+    <string name="topology_source_server">Live graph</string>
+    <string name="topology_source_local">Local graph</string>
+    <string name="topology_scope_focused">Connected</string>
+    <string name="topology_scope_all">All active</string>
+    <string name="topology_toggle_subagents">Subagents</string>
+    <string name="topology_refresh">Refresh topology</string>
+    <string name="topology_close">Close topology</string>
+    <string name="topology_recenter">Recenter</string>
+    <string name="topology_stats_summary">%1$d nodes · %2$d links</string>
+    <string name="topology_loading">Loading session topology…</string>
+    <string name="topology_empty">No active sessions to map yet</string>
+    <string name="topology_focus_badge">Current</string>
+    <string name="topology_subagent_badge">✧ %1$d</string>
+    <string name="topology_subagent_badge_active">✧ %1$d/%2$d</string>
+    <string name="topology_subagent_expand_cd">Show subagents for %1$s</string>
+
+    <!-- Edge Kinds & Legend -->
+    <string name="topology_edge_dispatch">Dispatch</string>
+    <string name="topology_edge_receipt">Receipt</string>
+    <string name="topology_edge_subagent">Subagent</string>
+    <string name="topology_edge_handoff">Handoff</string>
+    <string name="topology_edge_reference">Ref</string>
+
+    <!-- Node Status & Platform -->
+    <string name="topology_status_running">Running</string>
+    <string name="topology_status_waiting">Waiting</string>
+    <string name="topology_status_idle">Idle</string>
+    <string name="topology_platform_antigravity">Antigravity</string>
+    <string name="topology_platform_codex">Codex</string>
+    <string name="topology_platform_lumi">Lumi</string>
+    <string name="topology_platform_aistudio">AI Studio</string>
+    <string name="topology_platform_other">Agent</string>
+    <string name="topology_context_pct">%1$d%% ctx</string>
+
+    <!-- Bottom Action Strip -->
+    <string name="topology_relation_from">From %1$s</string>
+    <string name="topology_relation_to">To %1$s</string>
+    <string name="topology_relation_both">From %1$s · To %2$s</string>
+    <string name="topology_relation_standalone">Standalone session · Tap any node to inspect</string>
+    <string name="topology_action_open_primary">Open session</string>
+    <string name="topology_action_open_secondary">Open in right split</string>
+    <string name="topology_hint_double_tap">Double-tap any node to open</string>
+    <string name="topology_view_list">List</string>
+    <string name="topology_view_canvas">Graph</string>
+    <string name="topology_filter_signal">Key Only</string>
+    <string name="topology_section_focus">Focus Session</string>
+    <string name="topology_section_upstream">Upstream Sources (%1$d)</string>
+    <string name="topology_section_downstream">Downstream &amp; Linked (%1$d)</string>
+    <string name="topology_section_peers">Other Active Sessions (%1$d)</string>
+    <string name="topology_action_split_short">Split</string>
+    <string name="topology_action_enter_short">Open</string>
+    <string name="topology_clusters_tab">Clusters</string>
+    <string name="topology_clusters_empty">No cross-session collaborations yet</string>
+    <string name="topology_focus_empty">No collaborators linked to this session yet</string>
+    <string name="topology_expand_more">Show %1$d more historical links</string>
+    <string name="topology_collapse_more">Hide historical links</string>
+    <string name="topology_back_prev_focus">Back to previous focus</string>
+    <string name="topology_drill_down">Trace</string>
+    <string name="topology_cluster_count_summary">%1$d active clusters</string>
+    <string name="topology_link_count_summary">%1$d direct links</string>
+    <string name="topology_cluster_member_count">· %1$d linked</string>
+    <string name="topology_focus_direction_summary">· %1$d up · %2$d down</string>
+    <string name="topology_time_just_now">just now</string>
+    <string name="topology_time_minutes_ago">%1$dm ago</string>
+    <string name="topology_time_hours_ago">%1$dh ago</string>
+    <string name="topology_time_days_ago">%1$dd ago</string>
+</resources>

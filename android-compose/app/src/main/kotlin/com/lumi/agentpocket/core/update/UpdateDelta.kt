@@ -69,7 +69,6 @@ object UpdateDelta {
     fun offer(context: Context, json: JSONObject, release: AppUpdater.ReleaseManifest, baseVersion: Long): Offer? =
         runCatching {
             val root = context.assets.open("agent-pocket-update-root.txt").bufferedReader().use { it.readText() }
-            if (root.isBlank()) return@runCatching null
             offer(root, json, release, baseVersion, System.currentTimeMillis())
         }.getOrNull()
 

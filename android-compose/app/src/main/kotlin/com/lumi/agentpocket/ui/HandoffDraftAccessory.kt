@@ -23,10 +23,24 @@ internal val LocalHandoffDraftSlot = compositionLocalOf<@Composable (String) -> 
 
 internal data class HandoffColors(val fill: Color, val ink: Color, val action: Color)
 
+internal fun handoffColors(tokens: PocketSkinTokens): HandoffColors = HandoffColors(
+    fill = if (tokens.floatingChrome) {
+        tokens.modalBg.copy(alpha = if (tokens.night) 0.92f else 0.88f)
+    } else {
+        tokens.cardBg
+    },
+    ink = tokens.inkPrimary,
+    action = if (tokens.floatingChrome) tokens.inkPrimary.copy(alpha = 0.86f) else tokens.accent
+)
+
 internal fun handoffColors(paper: Boolean, night: Boolean, palette: String): HandoffColors =
-    if (paper) HandoffColors(JournalPaper.note(night), JournalPaper.ink(night), JournalPaper.blue(night))
-    else HandoffColors(DreamColors.glassSheet(night, palette), DreamColors.inkPrimary(night, palette),
-        DreamColors.inkPrimary(night, palette).copy(alpha = 0.86f))
+    handoffColors(
+        PocketSkinRegistry.resolveLegacySkinTokens(
+            editorialSurface = paper,
+            night = night,
+            palette = palette,
+        )
+    )
 
 @Composable
 internal fun HandoffDraftAccessory(
@@ -37,14 +51,14 @@ internal fun HandoffDraftAccessory(
 ) {
     val pending = state.handoffDrafts[sessionId] ?: return
     if (state.activeSession?.id != sessionId) return
-    val paper = LocalChatSurfaces.current.isPaperSurface
-    val colors = handoffColors(paper, state.nightMode, state.themePalette)
+    val tokens = LocalPocketSkinTokens.current
+    val colors = handoffColors(tokens)
     val enabled = sessionId !in state.sendingOperations && state.activeDraft.pendingOperationId == null
     var picking by rememberSaveable(pending.origin.hubKey, sessionId) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
-            .clip(RoundedCornerShape(if (paper) 4.dp else 10.dp))
+            .clip(RoundedCornerShape(if (tokens.floatingChrome) 10.dp else 4.dp))
             .background(colors.fill).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

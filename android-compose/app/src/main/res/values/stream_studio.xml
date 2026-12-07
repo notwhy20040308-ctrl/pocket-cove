@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="studio_stream_title">Message flow</string>
+    <string name="studio_stream_tab">Flow</string>
+    <string name="studio_stream_appearance">Appearance</string>
+    <string name="studio_stream_form">Layout style</string>
+    <string name="studio_stream_density">Spacing</string>
+    <string name="studio_stream_process">Run steps</string>
+    <string name="studio_stream_grouping">Turn grouping</string>
+    <string name="studio_stream_metadata">Message details</string>
+    <string name="studio_stream_actions">Message actions</string>
+    <string name="studio_stream_rhythm">Reply reveal</string>
+    <string name="studio_stream_native">Theme default</string>
+    <string name="studio_stream_bubbles">Bubbles</string>
+    <string name="studio_stream_terminal">Terminal</string>
+    <string name="studio_stream_journal">Journal</string>
+    <string name="studio_stream_reader">Reader</string>
+    <string name="studio_stream_compact">Compact</string>
+    <string name="studio_stream_comfortable">Spacious</string>
+    <string name="studio_stream_inline">Expanded in chat</string>
+    <string name="studio_stream_capsule">Collapsible</string>
+    <string name="studio_stream_detail">Open details</string>
+    <string name="studio_stream_separate">Separate turns</string>
+    <string name="studio_stream_leading">Before message</string>
+    <string name="studio_stream_trailing">After message</string>
+    <string name="studio_stream_header">Top of message</string>
+    <string name="studio_stream_footer">Bottom of message</string>
+    <string name="studio_stream_instant">Instant</string>
+    <string name="studio_stream_smooth">Smooth</string>
+    <string name="studio_stream_fade">Fade in</string>
+    <string name="studio_stream_replay">Replay reply</string>
+    <string name="studio_stream_sample_reply_tail">Allow a little extra time for the return walk from the harbor.</string>
+    <string name="studio_stream_author_instructions">For message flow, edit the optional manifest.streamPolicy object. Declare stream.policy.v1 in manifest.host.optional unless it is already in manifest.host.required. Keep manifest.host.abi as the integer 1 and retain the other host fields. Keep settings outside the style brief. Omit a key to use its theme default. The supported keys and lowercase values are:\n%1$s</string>
+    <string name="stream_tool_activity">Tool activity</string>
+    <string name="stream_message_more_actions">More message actions</string>
+</resources>

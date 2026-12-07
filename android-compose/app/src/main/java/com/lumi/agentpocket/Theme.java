@@ -35,7 +35,7 @@ final class Theme {
     static int muted() { return nightMode ? Color.rgb(154, 172, 196) : Color.rgb(96, 114, 128); }
     static int hint() { return nightMode ? Color.rgb(112, 132, 158) : Color.rgb(138, 154, 168); }
 
-    // Legacy static color aliases
+    // Legacy static aliases for FridgeExtension compatibility
     static final int BG = Color.rgb(241, 246, 250);
     static final int SURFACE = Color.WHITE;
     static final int SURFACE_ALT = Color.rgb(233, 240, 246);
@@ -70,6 +70,8 @@ final class Theme {
     static final int CODEX_SOFT = Color.argb(38, 58, 128, 218);
     static final int AGY_INK = Color.rgb(128, 102, 222);
     static final int AGY_SOFT = Color.argb(38, 128, 102, 222);
+    static final int LUMI_INK = Color.rgb(226, 98, 134);
+    static final int LUMI_SOFT = Color.argb(38, 226, 98, 134);
     static final int APM_INK = Color.rgb(224, 148, 42);
     static final int APM_SOFT = Color.argb(42, 224, 148, 42);
 
@@ -166,7 +168,8 @@ final class Theme {
     static int stableHue(String key) {
         if (key == null || key.isEmpty()) return BUBBLE_HUES[0];
         if (key.contains("agent-pocket")) return BUBBLE_HUES[0];
-        if (key.contains("demo")) return BUBBLE_HUES[2];
+        if (key.contains("cyberlife") || key.contains("lumi")) return BUBBLE_HUES[2];
+        if (key.contains("fridge")) return Color.rgb(54, 178, 128);
         if (key.contains("agy") || key.contains("antigravity")) return BUBBLE_HUES[1];
         if (key.contains("codex")) return BUBBLE_HUES[3];
         int h = Math.abs(key.hashCode());
@@ -189,18 +192,21 @@ final class Theme {
 
     static String agentLabel(String a) {
         if ("antigravity".equals(a)) return "Antigravity";
+        if ("lumi".equals(a)) return "露米";
         if ("apm".equals(a)) return "APM";
         return "Codex";
     }
 
     static int agentInk(String a) {
         if ("antigravity".equals(a)) return AGY_INK;
+        if ("lumi".equals(a)) return LUMI_INK;
         if ("apm".equals(a)) return APM_INK;
         return CODEX_INK;
     }
 
     static int agentSoft(String a) {
         if ("antigravity".equals(a)) return AGY_SOFT;
+        if ("lumi".equals(a)) return LUMI_SOFT;
         if ("apm".equals(a)) return APM_SOFT;
         return CODEX_SOFT;
     }

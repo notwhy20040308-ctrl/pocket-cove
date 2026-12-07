@@ -1,0 +1,34 @@
+# AgentPocket Release R8 optimization rules (P-2HG)
+# Enables full Compose lambda inlining, modifier chain flattening, and bytecode optimization
+# while preserving kotlinx.serialization models, theme SDK contracts, and native libraries.
+
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
+
+# kotlinx.serialization
+-keep,includedescriptorclasses class com.lumi.agentpocket.**$$serializer { *; }
+-keepclassmembers class com.lumi.agentpocket.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.lumi.agentpocket.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep @kotlinx.serialization.Serializable class com.lumi.agentpocket.** { *; }
+
+# Keep Android components & Theme SDK public interfaces
+-keep public class * extends android.app.Activity
+-keep public class * extends android.app.Service
+-keep public class * extends android.content.BroadcastReceiver
+-keep public class * extends android.content.ContentProvider
+-keep class com.lumi.agentpocket.theme.sdk.** { *; }
+
+# Keep Kyant backdrop / capsule & Markdown runtime classes safely
+-keep class com.kyant.** { *; }
+-keep class org.intellij.markdown.** { *; }
+
+# Suppress benign warnings from optional transitive JVM references
+-dontwarn org.jetbrains.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn sun.misc.Unsafe
+-dontwarn java.lang.invoke.StringConcatFactory
+-dontwarn org.apache.commons.compress.**
+-dontwarn com.google.zxing.**

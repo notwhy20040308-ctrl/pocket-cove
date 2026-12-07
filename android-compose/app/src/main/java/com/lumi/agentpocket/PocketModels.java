@@ -57,6 +57,7 @@ public final class PocketModels {
         boolean hasGoalField = false;
         JSONObject goalJson;
         String goalText = "";
+        boolean canClearGoal = false;
         boolean hasPastGoalsField = false;
         JSONArray pastGoalsJson;
         final LinkedHashSet<String> capabilities = new LinkedHashSet<>();
@@ -132,6 +133,7 @@ public final class PocketModels {
             copy.hasGoalField = this.hasGoalField;
             copy.goalJson = this.goalJson;
             copy.goalText = this.goalText;
+            copy.canClearGoal = this.canClearGoal;
             copy.hasPastGoalsField = this.hasPastGoalsField;
             copy.pastGoalsJson = this.pastGoalsJson;
             if (nextCapabilities != null) {
@@ -179,6 +181,9 @@ public final class PocketModels {
         public final String href;
         public final String sessionId;
         public final boolean validRange;
+        public final Set<String> variants;
+        public final long sizeBytes;
+        public final long durationMs;
 
         public RichMediaRef(
                 int start,
@@ -193,7 +198,7 @@ public final class PocketModels {
                 String href,
                 boolean validRange
         ) {
-            this(start, end, kind, label, mediaId, revision, expiresAt, expiresAtMs, aspectRatio, href, validRange, "");
+            this(start, end, kind, label, mediaId, revision, expiresAt, expiresAtMs, aspectRatio, href, validRange, "", Collections.emptySet(), 0, 0);
         }
 
         private RichMediaRef(
@@ -208,7 +213,7 @@ public final class PocketModels {
                 Float aspectRatio,
                 String href,
                 boolean validRange,
-                String sessionId
+                String sessionId, Set<String> variants, long sizeBytes, long durationMs
         ) {
             this.sessionId = sessionId == null ? "" : sessionId;
             this.start = start;
@@ -222,10 +227,13 @@ public final class PocketModels {
             this.aspectRatio = aspectRatio;
             this.href = href == null ? "" : href;
             this.validRange = validRange;
+            this.variants = variants;
+            this.sizeBytes = Math.max(0, sizeBytes);
+            this.durationMs = Math.max(0, durationMs);
         }
 
         public static RichMediaRef sessionRef(int start, int end, String label, String sessionId) {
-            return new RichMediaRef(start, end, "session", label, "", "", "", 0L, null, "", true, sessionId);
+            return new RichMediaRef(start, end, "session", label, "", "", "", 0L, null, "", true, sessionId, Collections.emptySet(), 0, 0);
         }
 
         public static boolean isValidMediaId(String id) {
@@ -234,11 +242,19 @@ public final class PocketModels {
 
         public RichMediaRef relativeTo(int offset) {
             return new RichMediaRef(start - offset, end - offset, kind, label, mediaId, revision,
-                    expiresAt, expiresAtMs, aspectRatio, href, validRange, sessionId);
+                    expiresAt, expiresAtMs, aspectRatio, href, validRange, sessionId, variants, sizeBytes, durationMs);
         }
 
         public boolean isImage() {
             return "image".equals(kind);
+        }
+
+        public boolean isPlayableClip() {
+            return "video".equals(kind) && validRange && isValidMediaId(mediaId) && !revision.isEmpty() && variants.contains("clip");
+        }
+
+        public boolean supportsLossless() {
+            return isFetchableImage() && variants.contains("lossless");
         }
 
         public boolean isLink() {
@@ -276,12 +292,13 @@ public final class PocketModels {
                     && Objects.equals(expiresAt, that.expiresAt)
                     && Objects.equals(aspectRatio, that.aspectRatio)
                     && Objects.equals(href, that.href)
-                    && Objects.equals(sessionId, that.sessionId);
+                    && Objects.equals(sessionId, that.sessionId) && variants.equals(that.variants)
+                    && sizeBytes == that.sizeBytes && durationMs == that.durationMs;
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(start, end, kind, label, mediaId, revision, expiresAt, expiresAtMs, aspectRatio, href, validRange, sessionId);
+            return Objects.hash(start, end, kind, label, mediaId, revision, expiresAt, expiresAtMs, aspectRatio, href, validRange, sessionId, variants, sizeBytes, durationMs);
         }
     }
 
@@ -318,6 +335,9 @@ public final class PocketModels {
     public static final class TurnNode {
         int turnIndex;
         String id;
+        String turnId = "";
+        // A platform adapter or host receipt may give a textless wire message its visible meaning.
+        boolean requiresSemanticContent;
         String role; // "user" | "assistant" | "system"
         String kind = ""; // e.g. "question_answer"
         String shortLabel;
@@ -341,7 +361,7 @@ public final class PocketModels {
 
         public boolean hasRichImages() {
             for (RichMediaRef ref : richRefs) {
-                if (ref != null && ref.isFetchableImage()) return true;
+                if (ref != null && (ref.isFetchableImage() || ref.isPlayableClip())) return true;
             }
             return false;
         }
@@ -415,6 +435,9 @@ public final class PocketModels {
                     item.goalText = goalStr;
                 }
             }
+        }
+        if (session.has("canClearGoal") && !session.isNull("canClearGoal")) {
+            item.canClearGoal = session.optBoolean("canClearGoal", false);
         }
         if (session.has("pastGoals")) {
             item.hasPastGoalsField = true;
@@ -530,6 +553,7 @@ public final class PocketModels {
                 TurnNode n = new TurnNode();
                 n.turnIndex = t.optInt("turnIndex", i);
                 n.id = t.optString("id", "t-" + i);
+                n.turnId = t.isNull("turnId") ? "" : t.optString("turnId", "").trim();
                 n.role = t.optString("role", "assistant");
                 n.kind = t.optString("kind", "");
                 n.shortLabel = cleanSnippet(t.optString("shortLabel", ""), 28);
@@ -600,6 +624,9 @@ public final class PocketModels {
                 n.documentRefs.clear();
                 n.documentRefs.addAll(parseDocumentRefs(m.optJSONArray("documentRefs")));
             }
+            if (n.turnId == null || n.turnId.isEmpty()) {
+                n.turnId = m.isNull("turnId") ? "" : m.optString("turnId", "").trim();
+            }
             if (n.operationId == null || n.operationId.isEmpty()) {
                 n.operationId = m.optString("operationId", "");
             }
@@ -653,11 +680,16 @@ public final class PocketModels {
                     || meta.optBoolean("thoughtsStreaming", false)
             );
             String status = m.optString("receiptState", m.optString("status", "final"));
-            if (cleaned.isEmpty() && !hasAtts && !hasThoughts && !hasRichRefs && !hasQuestionAnswer && !"error".equals(status) && !"rejected".equals(status)) continue;
+            boolean requiresSemanticContent = cleaned.isEmpty() && !hasAtts && !hasThoughts && !hasRichRefs &&
+                    !hasQuestionAnswer && !"error".equals(status) && !"rejected".equals(status);
+            if (requiresSemanticContent && (meta == null || meta.length() == 0) &&
+                    !m.has("phase") && !m.has("receiptState") && !m.has("status")) continue;
 
             TurnNode n = new TurnNode();
+            n.requiresSemanticContent = requiresSemanticContent;
             n.turnIndex = idx;
             n.id = m.optString("id", "m-" + idx);
+            n.turnId = m.isNull("turnId") ? "" : m.optString("turnId", "").trim();
             n.role = m.optString("role", "assistant");
             n.kind = kind;
             n.fullText = cleaned;
@@ -780,7 +812,8 @@ public final class PocketModels {
             JSONObject obj = arr.optJSONObject(i);
             if (obj == null) continue;
             String kind = optField(obj, "kind").toLowerCase(Locale.ROOT);
-            if (!"image".equals(kind) && !"link".equals(kind) && !"session".equals(kind)) continue;
+            boolean media = "image".equals(kind) || "video".equals(kind);
+            if (!media && !"link".equals(kind) && !"session".equals(kind)) continue;
             int rawStart = obj.has("start") && !obj.isNull("start") ? obj.optInt("start", -1) : -1;
             int rawEnd = obj.has("end") && !obj.isNull("end") ? obj.optInt("end", -1) : -1;
             int start = rawStart >= 0 ? rawStart - shift : -1;
@@ -790,12 +823,12 @@ public final class PocketModels {
             if (label.isEmpty() && validRange && !"session".equals(kind)) {
                 label = targetText.substring(start, end).trim();
             }
-            String mediaId = "image".equals(kind) ? optField(obj, "mediaId") : "";
-            String revision = "image".equals(kind) ? optField(obj, "revision") : "";
-            String expiresAt = "image".equals(kind) ? optField(obj, "expiresAt") : "";
+            String mediaId = media ? optField(obj, "mediaId") : "";
+            String revision = media ? optField(obj, "revision") : "";
+            String expiresAt = media ? optField(obj, "expiresAt") : "";
             long expiresAtMs = expiresAt.isEmpty() ? 0L : parseIsoMs(expiresAt);
             Float aspectRatio = null;
-            if ("image".equals(kind) && obj.has("aspectRatio") && !obj.isNull("aspectRatio")) {
+            if (media && obj.has("aspectRatio") && !obj.isNull("aspectRatio")) {
                 double ratio = obj.optDouble("aspectRatio", Double.NaN);
                 if (!Double.isNaN(ratio) && !Double.isInfinite(ratio) && ratio > 0.0) {
                     aspectRatio = (float) ratio;
@@ -806,6 +839,17 @@ public final class PocketModels {
                     || !label.equals(targetText.substring(start, end))
                     || !sessionId.matches("[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}"))) continue;
             String href = "link".equals(kind) ? optField(obj, "href") : "";
+            Set<String> variants = new LinkedHashSet<>();
+            JSONArray formats = obj.optJSONArray("variants");
+            if (media && formats != null) {
+                for (int n = 0; n < Math.min(formats.length(), 16); n++) {
+                    String format = formats.optString(n);
+                    switch (format) {
+                        case "thumb": case "full": case "lossless": case "poster": case "clip":
+                            variants.add(format);
+                    }
+                }
+            }
             out.add(new RichMediaRef(
                     start,
                     end,
@@ -818,7 +862,7 @@ public final class PocketModels {
                     aspectRatio,
                     href,
                     validRange,
-                    sessionId
+                    sessionId, Collections.unmodifiableSet(variants), obj.optLong("sizeBytes"), obj.optLong("durationMs")
             ));
         }
         return out;

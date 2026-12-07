@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UI V2: Glass Render Quality Setting -->
+    <string name="settings_glass_quality_title">Glass Render Quality</string>
+    <string name="settings_glass_quality_subtitle">Auto enables full optical Liquid Glass on Android 13+ and zero-FBO frosted glass on Android &lt; 13</string>
+    <string name="settings_glass_quality_auto">Auto</string>
+    <string name="settings_glass_quality_smooth">Smooth</string>
+    <string name="settings_glass_quality_full">Full</string>
+    <string name="settings_glass_quality_option_desc">Glass render quality: %1$s</string>
+    <string name="settings_glass_quality_mode_frost">Lightweight Frost</string>
+    <string name="settings_glass_quality_mode_optical">Full Optical</string>
+    <string name="settings_glass_quality_mode_zero">Zero Glass</string>
+    <string name="settings_glass_quality_auto_badge">Auto · %1$s</string>
+    <string name="settings_glass_quality_paper_note">Paper Journal runs with zero glass overhead regardless of this setting</string>
+
+    <!-- UI V2: 4-Tier Visuals & Smoothness Setting (P-293) -->
+    <string name="settings_render_tier_title">Visuals &amp; Smoothness</string>
+    <string name="settings_render_tier_smooth">Smooth</string>
+    <string name="settings_render_tier_balanced">Balanced</string>
+    <string name="settings_render_tier_quality">Quality</string>
+    <string name="settings_render_tier_battery">Battery</string>
+    <string name="settings_render_tier_recommended">Recommended</string>
+    <string name="settings_render_tier_option_desc">Visuals and smoothness tier: %1$s</string>
+    <string name="settings_render_tier_active_optical">Active: Live Liquid Glass · %1$d layout/s cap</string>
+    <string name="settings_render_tier_active_frost_detail">Active: Detailed Static Frost · Zero offscreen capture · %1$d layout/s cap</string>
+    <string name="settings_render_tier_active_frost">Active: Static Optical Frost · Zero offscreen capture · %1$d layout/s cap</string>
+    <string name="settings_render_tier_active_frost_60hz">Active: Static Frost · 60Hz target · %1$d layout/s cap</string>
+    <string name="settings_render_tier_active_paper">Active: Paper Journal (Zero Glass) · %1$d layout/s cap</string>
+    <string name="settings_render_tier_active_paper_60hz">Active: Paper Journal (Zero Glass) · 60Hz target · %1$d layout/s cap</string>
+
+    <!-- UI V2: Unified Home & Settings Labels -->
+    <string name="home_unified_quota_eyebrow">QUOTA LEDGER</string>
+    <string name="home_unified_project_eyebrow">PROJECT FOLIO</string>
+    <string name="home_unified_subroute_recent_title">All Sessions</string>
+    <string name="home_unified_subroute_running_title">Active Tasks</string>
+    <string name="home_unified_subroute_recent_sub">%1$d sessions</string>
+    <string name="home_unified_subroute_platform_sub">%1$d sessions</string>
+    <string name="home_unified_subroute_running_sub">%1$d running</string>
+    <string name="home_unified_subroute_unassigned_sub">Session directory</string>
+
+    <!-- UI V2: Secondary Status Panel in Chat TopBar -->
+    <string name="chat_topbar_secondary_status_count">Status %1$d</string>
+    <string name="chat_topbar_secondary_status_toggle_desc">Open secondary status panel</string>
+    <string name="chat_topbar_secondary_permissions">Permissions</string>
+    <string name="chat_topbar_secondary_subagents">Subagents</string>
+    <string name="chat_topbar_secondary_goal">Goal Mode</string>
+    <string name="chat_topbar_secondary_schedules">Scheduled Tasks</string>
+
+    <!-- Unified Host Performance & Prewarm Control Entry (P-2HC) -->
+    <string name="settings_perf_host_prewarm_title">Viewport &amp; Session Prewarm</string>
+    <string name="settings_perf_host_prewarm_subtitle_on">On · %1$d viewport rows ahead, %2$d background sessions</string>
+    <string name="settings_perf_host_prewarm_subtitle_off">Off · Cards and long replies parse on demand with full interactivity</string>
+    <string name="settings_perf_host_backdrop_title">Tablet Live Blur Sampling</string>
+    <string name="settings_perf_host_backdrop_subtitle_on">On · Downsampled hardware blur (throttled during scroll)</string>
+    <string name="settings_perf_host_backdrop_subtitle_off">Off · Zero offscreen double-draw for maximum tablet frame rate</string>
+    <string name="settings_perf_host_clear_cache_title">Clear Markdown Layout Cache</string>
+    <string name="settings_perf_host_clear_cache_subtitle">Cached: %1$d ASTs · %2$d rich text spans</string>
+    <string name="settings_perf_host_clear_cache_action">Clear</string>
+    <string name="settings_perf_host_cache_cleared_toast">Cleared Markdown cache (%1$d ASTs / %2$d spans)</string>
+</resources>

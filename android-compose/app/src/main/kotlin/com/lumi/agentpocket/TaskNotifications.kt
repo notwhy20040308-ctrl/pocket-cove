@@ -12,6 +12,8 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -21,7 +23,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 
 /**
- * Pure state-transition detector for automatic AI task-completion notifications across Codex & Antigravity.
+ * Pure state-transition detector for automatic AI task-completion notifications across Codex, Antigravity & Lumi.
  * Extracted as pure logic so it is 100% JVM unit-testable.
  */
 internal object TaskNotificationTracker {
@@ -311,8 +313,7 @@ internal object TaskNotifications {
             store.put(TRACKED_SESSIONS, evaluated.updatedTrackedJson)
         }
         showSessionAlert(
-            context,
-            store.hostId,
+            context, store.hostId,
             TaskNotificationTracker.CompletedAlert(
                 sessionId = session.id,
                 agent = session.agent,
@@ -449,6 +450,22 @@ internal object TaskNotifications {
         }
     }
 
+    internal const val BRAND_NOTIFICATION_COLOR: Int = 0xFF188668.toInt()
+
+    internal fun brandLargeIcon(context: Context): Icon? = runCatching {
+        BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)?.let { Icon.createWithBitmap(it) }
+            ?: Icon.createWithResource(context, R.mipmap.ic_launcher)
+    }.getOrNull()
+
+    internal fun formatNotificationDetail(raw: String): String = raw
+        .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+        .replace(Regex("`+"), "")
+        .replace("**", "")
+        .replace("__", "")
+        .replace(Regex("(?m)^#{1,6}\\s+"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     private fun showSessionAlert(context: Context, hostId: String, alert: TaskNotificationTracker.CompletedAlert) {
         ensureChannel(context)
         val agentName = DreamColors.agentLabel(alert.agent).ifBlank { context.localizedString(R.string.app_name) }
@@ -457,7 +474,7 @@ internal object TaskNotifications {
             agentName,
             alert.title
         )
-        val detail = alert.detail.ifBlank {
+        val detail = formatNotificationDetail(alert.detail).ifBlank {
             context.localizedString(
                 if (alert.isError) R.string.task_notify_detail_error else R.string.task_notify_detail_done
             )
@@ -467,6 +484,7 @@ internal object TaskNotifications {
             .put("title", heading)
             .put("detail", detail)
             .put("sessionId", alert.sessionId)
+            .put("agentName", agentName)
         show(context, hostId, "session:${alert.sessionId}", entry)
     }
 
@@ -474,29 +492,37 @@ internal object TaskNotifications {
         ensureChannel(context)
         val tag = "$hostId:$feed:${entry.optLong("cursor")}"
         val session = entry.optString("sessionId")
+        val agentSubText = entry.optString("agentName").trim()
         val intent = Intent(context, MainActivity::class.java)
-            .setAction("${context.packageName}.TASK_COMPLETED")
+            .setAction("com.lumi.agentpocket.TASK_COMPLETED")
             .setData(Uri.parse("agent-pocket://notification/$tag"))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(SESSION_EXTRA, session)
             .putExtra("pairedHostId", hostId)
+            .putExtra(SESSION_EXTRA, session)
         val reqCode = (tag.hashCode() and 0x7fffffff)
         val open = PendingIntent.getActivity(context, reqCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val publicVersion = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+        val largeIcon = brandLargeIcon(context)
+        val publicBuilder = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_agentpocket)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(context.localizedString(R.string.task_notify_public_title))
-            .build()
-        val notice = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+        if (largeIcon != null) publicBuilder.setLargeIcon(largeIcon)
+        val publicVersion = publicBuilder.build()
+        val cleanDetail = formatNotificationDetail(entry.optString("detail"))
+        val noticeBuilder = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_agentpocket)
+            .setColor(BRAND_NOTIFICATION_COLOR)
             .setContentTitle(entry.getString("title"))
-            .setContentText(entry.optString("detail"))
-            .setStyle(Notification.BigTextStyle().bigText(entry.optString("detail")))
+            .setContentText(cleanDetail)
+            .setStyle(Notification.BigTextStyle().bigText(cleanDetail))
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setPublicVersion(publicVersion)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+        if (largeIcon != null) noticeBuilder.setLargeIcon(largeIcon)
+        if (agentSubText.isNotEmpty()) noticeBuilder.setSubText(agentSubText)
+        val notice = noticeBuilder.build()
         context.getSystemService(NotificationManager::class.java).notify(tag, 0, notice)
     }
 }

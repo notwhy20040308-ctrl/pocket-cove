@@ -65,10 +65,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +103,15 @@ internal data class AtlasWorld(
     val maxY: Float
 )
 
+private val ArchipelagoIslandHues = listOf(
+    Color(0xFF188668),
+    Color(0xFF1A6CF0),
+    Color(0xFFD66884),
+    Color(0xFF3E689B),
+    Color(0xFFC86442),
+    Color(0xFF6B65B8),
+)
+
 
 @Composable
 internal fun OrganicArchipelagoCanvas(
@@ -128,6 +133,12 @@ internal fun OrganicArchipelagoCanvas(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val skinTokens = LocalPocketSkinTokens.current
+    val warnColor = skinTokens.warn
+    val dangerColor = skinTokens.danger
+    val liveColor = skinTokens.live
+    val codexColor = skinTokens.platformAccent("codex")
+    val antigravityColor = skinTokens.platformAccent("antigravity")
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val world = remember(mapData, density) { buildAtlasWorld(mapData, density.density) }
 
@@ -424,9 +435,9 @@ internal fun OrganicArchipelagoCanvas(
                 val isUser = t.role == "user"
                 val isLast = idx == world.allNodes.lastIndex
                 val hue = when {
-                    t.status == "uncertain" -> DreamColors.Warn
-                    t.status == "rejected" || t.tools.errorCount > 0 -> DreamColors.Danger
-                    isUser -> DreamColors.BubbleHues[2]
+                    t.status == "uncertain" -> warnColor
+                    t.status == "rejected" || t.tools.errorCount > 0 -> dangerColor
+                    isUser -> ArchipelagoIslandHues[2]
                     else -> nl.islandColor
                 }
 
@@ -438,11 +449,11 @@ internal fun OrganicArchipelagoCanvas(
                 } else if (!deep) {
                     val r = (if (isLast && streamingActive) 28.dp else 24.dp).toPx() * zoom.coerceIn(0.84f, 1.15f)
                     val moons = buildList {
-                        if (t.tools.readCount > 0) add("📖${t.tools.readCount}" to DreamColors.Codex)
-                        if (t.tools.editCount > 0) add("✏️${t.tools.editCount}" to DreamColors.Antigravity)
-                        if (t.tools.cmdCount > 0) add("⚡${t.tools.cmdCount}" to DreamColors.Live)
-                        if (t.tools.errorCount > 0) add("⚠${t.tools.errorCount}" to DreamColors.Danger)
-                        if (t.hasAttachment) add("🖼" to DreamColors.BubbleHues[3])
+                        if (t.tools.readCount > 0) add("📖${t.tools.readCount}" to codexColor)
+                        if (t.tools.editCount > 0) add("✏️${t.tools.editCount}" to antigravityColor)
+                        if (t.tools.cmdCount > 0) add("⚡${t.tools.cmdCount}" to liveColor)
+                        if (t.tools.errorCount > 0) add("⚠${t.tools.errorCount}" to dangerColor)
+                        if (t.hasAttachment) add("🖼" to ArchipelagoIslandHues[3])
                     }
                     val orbit = r + 16.dp.toPx()
                     moons.forEachIndexed { mi, (lbl, col) ->
@@ -473,14 +484,14 @@ internal fun OrganicArchipelagoCanvas(
                         center = Offset(x - r * 0.42f, y - r * 0.42f)
                     )
                     drawCircle(
-                        color = if (isLast && (streamingActive || highlightLatestUntil > 0L)) DreamColors.Live else Color.White.copy(alpha = 0.90f),
+                        color = if (isLast && (streamingActive || highlightLatestUntil > 0L)) liveColor else Color.White.copy(alpha = 0.90f),
                         radius = r,
                         center = Offset(x, y),
                         style = Stroke(width = (if (isLast && (streamingActive || highlightLatestUntil > 0L)) 2.6.dp else 1.5.dp).toPx())
                     )
                     if (isLast && highlightLatestUntil > 0L) {
                         drawCircle(
-                            color = DreamColors.Live.copy(alpha = 0.42f),
+                            color = liveColor.copy(alpha = 0.42f),
                             radius = r * 1.42f,
                             center = Offset(x, y),
                             style = Stroke(width = 2.2.dp.toPx())
@@ -582,15 +593,15 @@ internal fun OrganicArchipelagoCanvas(
                     modifier = Modifier
                         .semantics { contentDescription = "回到最近一轮" }
                         .height(36.dp)
-                        .clip(ContinuousCapsule)
+                        .clip(CircleShape)
                         .background(
-                            if (activeGlow) DreamColors.Live.copy(alpha = if (nightMode) 0.36f else 0.84f)
+                            if (activeGlow) liveColor.copy(alpha = if (nightMode) 0.36f else 0.84f)
                             else Color.Black.copy(alpha = if (nightMode) 0.44f else 0.28f)
                         )
                         .border(
                             width = if (activeGlow) 1.2.dp else 0.9.dp,
                             color = if (activeGlow) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.36f),
-                            shape = ContinuousCapsule
+                            shape = CircleShape
                         )
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -603,7 +614,7 @@ internal fun OrganicArchipelagoCanvas(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (activeGlow) Color.White else DreamColors.Live)
+                            .background(if (activeGlow) Color.White else liveColor)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -619,9 +630,9 @@ internal fun OrganicArchipelagoCanvas(
                     modifier = Modifier
                         .semantics { contentDescription = "加载更早消息" }
                         .height(36.dp)
-                        .clip(ContinuousCapsule)
+                        .clip(CircleShape)
                         .background(Color.Black.copy(alpha = if (nightMode) 0.44f else 0.28f))
-                        .border(0.9.dp, Color.White.copy(alpha = 0.42f), ContinuousCapsule)
+                        .border(0.9.dp, Color.White.copy(alpha = 0.42f), CircleShape)
                         .clickable(enabled = !loadingHistory) { onLoadOlder() }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -659,7 +670,7 @@ internal fun OrganicArchipelagoCanvas(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp)
-                .clip(ContinuousCapsule)
+                .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.26f))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
@@ -710,7 +721,7 @@ internal fun buildAtlasWorld(data: PocketModels.ConversationMapData, d: Float): 
         val spreadX = 150f * d; val spreadY = 110f * d
         val halfW = (cols - 1) * spreadX * 0.5f; val halfH = (rows - 1) * spreadY * 0.5f
         val rx = maxOf(170f * d, halfW + 120f * d); val ry = maxOf(140f * d, halfH + 102f * d)
-        val col = DreamColors.BubbleHues[idx % DreamColors.BubbleHues.size]
+        val col = ArchipelagoIslandHues[idx % ArchipelagoIslandHues.size]
 
         val nodeGeos = turns.mapIndexed { k, t ->
             val r = k / cols; val cInR = k % cols
@@ -726,4 +737,37 @@ internal fun buildAtlasWorld(data: PocketModels.ConversationMapData, d: Float): 
         idx++
     }
     return AtlasWorld(islands, allNodes, minX, minY, maxX, maxY)
+}
+
+@Composable
+internal fun HeaderPill(label: String, desc: String = label, nightMode: Boolean = false, onClick: () -> Unit) {
+    val skinTokens = LocalPocketSkinTokens.current
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val resolvedTokens = if (skinTokens.night == nightMode) {
+        skinTokens
+    } else {
+        remember(surfaceProvider, nightMode, skinTokens.palette) {
+            surfaceProvider.resolveTokens(night = nightMode, palette = skinTokens.palette)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .semantics { contentDescription = desc }
+            .height(30.dp)
+            .let { mod ->
+                with(surfaceProvider) {
+                    mod.controlPillSurface(
+                        tokens = resolvedTokens,
+                        shape = CircleShape,
+                        active = false,
+                        tint = resolvedTokens.accent,
+                    )
+                }
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = resolvedTokens.inkPrimary)
+    }
 }

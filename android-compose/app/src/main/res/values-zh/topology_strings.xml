@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 会话关系拓扑浮窗 -->
+    <string name="topology_title">会话关系拓扑</string>
+    <string name="topology_source_server">实时拓扑</string>
+    <string name="topology_source_local">本地推导</string>
+    <string name="topology_scope_focused">当前关联</string>
+    <string name="topology_scope_all">全部活跃</string>
+    <string name="topology_toggle_subagents">显示子代理</string>
+    <string name="topology_refresh">刷新拓扑</string>
+    <string name="topology_close">关闭拓扑</string>
+    <string name="topology_recenter">居中重置</string>
+    <string name="topology_stats_summary">%1$d 节点 · %2$d 连线</string>
+    <string name="topology_loading">正在加载会话拓扑…</string>
+    <string name="topology_empty">暂无可展示的活跃会话</string>
+    <string name="topology_focus_badge">当前</string>
+    <string name="topology_subagent_badge">✧ %1$d</string>
+    <string name="topology_subagent_badge_active">✧ %1$d/%2$d</string>
+    <string name="topology_subagent_expand_cd">展开 %1$s 的子代理</string>
+
+    <!-- 关系边类型与图例 -->
+    <string name="topology_edge_dispatch">派发</string>
+    <string name="topology_edge_receipt">回执</string>
+    <string name="topology_edge_subagent">子代理</string>
+    <string name="topology_edge_handoff">交接</string>
+    <string name="topology_edge_reference">引用</string>
+
+    <!-- 节点状态与平台 -->
+    <string name="topology_status_running">运行中</string>
+    <string name="topology_status_waiting">等待中</string>
+    <string name="topology_status_idle">空闲</string>
+    <string name="topology_platform_antigravity">Antigravity</string>
+    <string name="topology_platform_codex">Codex</string>
+    <string name="topology_platform_lumi">露米</string>
+    <string name="topology_platform_aistudio">AI Studio</string>
+    <string name="topology_platform_other">智能体</string>
+    <string name="topology_context_pct">上下文 %1$d%%</string>
+
+    <!-- 底部节点操作栏 -->
+    <string name="topology_relation_from">来自 %1$s</string>
+    <string name="topology_relation_to">派发给 %1$s</string>
+    <string name="topology_relation_both">来自 %1$s · 派发给 %2$s</string>
+    <string name="topology_relation_standalone">独立会话 · 点击其他节点可查看关联</string>
+    <string name="topology_action_open_primary">进入会话</string>
+    <string name="topology_action_open_secondary">右半屏并排打开</string>
+    <string name="topology_hint_double_tap">双击节点直接进入</string>
+    <string name="topology_view_list">关系清单</string>
+    <string name="topology_view_canvas">关系画布</string>
+    <string name="topology_filter_signal">核心活跃</string>
+    <string name="topology_section_focus">当前焦点会话</string>
+    <string name="topology_section_upstream">上游来源（%1$d）</string>
+    <string name="topology_section_downstream">下游派发与关联（%1$d）</string>
+    <string name="topology_section_peers">其他活跃会话（%1$d）</string>
+    <string name="topology_action_split_short">右分屏</string>
+    <string name="topology_action_enter_short">进入</string>
+    <string name="topology_clusters_tab">协作组</string>
+    <string name="topology_clusters_empty">当前暂无跨会话协作关联</string>
+    <string name="topology_focus_empty">当前会话暂未与其他会话建立协作关联</string>
+    <string name="topology_expand_more">展开其余 %1$d 项历史关联</string>
+    <string name="topology_collapse_more">收起历史关联</string>
+    <string name="topology_back_prev_focus">返回上一个焦点</string>
+    <string name="topology_drill_down">关联</string>
+    <string name="topology_cluster_count_summary">%1$d 组活跃协作</string>
+    <string name="topology_link_count_summary">%1$d 个直接关联</string>
+    <string name="topology_cluster_member_count">· %1$d 个协作</string>
+    <string name="topology_focus_direction_summary">· 上游 %1$d · 下游 %2$d</string>
+    <string name="topology_time_just_now">刚刚</string>
+    <string name="topology_time_minutes_ago">%1$d分钟前</string>
+    <string name="topology_time_hours_ago">%1$d小时前</string>
+    <string name="topology_time_days_ago">%1$d天前</string>
+</resources>

@@ -100,35 +100,31 @@ internal fun AdaptiveThemeBottomSheet(
         }
         content()
     }
-    if (LocalPaperJournal.current) {
-        JournalBottomSheet(
-            onDismissRequest = onDismissRequest,
-            night = night,
-            palette = palette,
-            fullBleedTop = fullBleedTop,
-            interceptBackPress = interceptBackPress,
-            onBackPress = onBackPress,
-            animateEntrance = effectiveAnimateEntrance,
-            entranceTravel = entranceTravel,
-            content = wrappedContent
-        )
+    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalPocketSkinTokens.current
+    val resolvedTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
+        activeTokens
     } else {
-        StableGlassBottomSheet(
-            onDismissRequest = onDismissRequest,
-            night = night,
-            palette = palette,
-            cornerRadius = cornerRadius,
-            contentColor = contentColor,
-            peekFraction = peekFraction,
-            fullBleedTop = fullBleedTop,
-            animateEntrance = effectiveAnimateEntrance,
-            entranceTravel = entranceTravel,
-            preset = glassPreset,
-            windowBlur = windowBlur,
-            containerColor = glassContainerColor,
-            content = wrappedContent
-        )
+        remember(provider, night, palette) {
+            provider.resolveTokens(night = night, palette = palette)
+        }
     }
+    provider.AdaptiveBottomSheet(
+        onDismiss = onDismissRequest,
+        tokens = resolvedTokens,
+        cornerRadius = cornerRadius,
+        contentColor = contentColor,
+        peekFraction = peekFraction,
+        fullBleedTop = fullBleedTop,
+        interceptBackPress = interceptBackPress,
+        onBackPress = onBackPress,
+        animateEntrance = effectiveAnimateEntrance,
+        preset = glassPreset,
+        containerColor = glassContainerColor,
+        entranceTravel = entranceTravel,
+        windowBlur = windowBlur,
+        content = wrappedContent,
+    )
 }
 
 /**
@@ -175,9 +171,14 @@ internal fun AdaptiveSheetCloseButton(
     inkMain: Color,
     onClick: () -> Unit
 ) {
-    if (LocalPaperJournal.current) {
-        JournalCloseButton(night = night, onClick = onClick)
+    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalPocketSkinTokens.current
+    val tokens = if (activeTokens.night == night) {
+        activeTokens.copy(inkPrimary = inkMain)
     } else {
-        SheetCloseButton(night = night, inkMain = inkMain, onClick = onClick)
+        remember(provider, night, activeTokens.palette, inkMain) {
+            provider.resolveTokens(night = night, palette = activeTokens.palette).copy(inkPrimary = inkMain)
+        }
     }
+    provider.SheetCloseButton(tokens = tokens, onClick = onClick)
 }

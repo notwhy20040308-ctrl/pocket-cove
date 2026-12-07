@@ -38,7 +38,13 @@ internal enum class RichMediaCacheQuota(val mb: Int, val bytes: Long) {
 
 internal enum class RichMediaVariant(val wire: String, val dirName: String, val maxBytes: Long) {
     THUMB("thumb", "thumb", 64L * 1024L),
-    FULL("full", "full", 16L * 1024L * 1024L);
+    FULL("full", "full", 16L * 1024L * 1024L),
+    POSTER("poster", "thumb", 1024L * 1024L),
+    LOSSLESS("lossless", "full", 64L * 1024L * 1024L),
+    CLIP("clip", "stream", 128L * 1024L * 1024L);
+
+    val thumbnail get() = this == THUMB || this == POSTER
+    val resumableImage get() = this == FULL || this == LOSSLESS
 
     companion object {
         fun fromWire(wire: String?): RichMediaVariant? = entries.firstOrNull { it.wire == wire }
@@ -186,7 +192,7 @@ internal class RichMediaCache(
         var thumbBytes = 0L
         var fullBytes = 0L
         for (e in entries.values) {
-            if (e.variant == RichMediaVariant.THUMB) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
+            if (e.variant.thumbnail) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
         }
         val reserved = activeReservedBytesLocked() + partialResumeBytesLocked()
         RichMediaCacheUsage(
@@ -428,7 +434,7 @@ internal class RichMediaCache(
     ) = synchronized(lock) {
         activeReservations.remove(reservation.token)
         val canKeep = keepForResume &&
-            reservation.key.variant == RichMediaVariant.FULL &&
+            reservation.key.variant.resumableImage &&
             reservation.generation == generation.get() &&
             isStrongEtag(strongEtag) &&
             reservation.partFile.isFile &&
@@ -507,7 +513,7 @@ internal class RichMediaCache(
     }
 
     private fun dirFor(variant: RichMediaVariant): File =
-        if (variant == RichMediaVariant.THUMB) thumbDir else fullDir
+        if (variant.thumbnail) thumbDir else fullDir
 
     private fun ensureDirsLocked() {
         if (!rootDir.isDirectory) rootDir.mkdirs()
@@ -566,7 +572,7 @@ internal class RichMediaCache(
             var thumbBytes = 0L
             var fullBytes = 0L
             for (e in entries.values) {
-                if (e.variant == RichMediaVariant.THUMB) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
+                if (e.variant.thumbnail) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
             }
             val thumbOver = thumbBytes - thumbSoft
             val fullOver = fullBytes - fullSoft
@@ -588,7 +594,7 @@ internal class RichMediaCache(
     private fun findLruUnpinnedLocked(variantFilter: RichMediaVariant?): RichMediaCacheEntry? {
         var oldest: RichMediaCacheEntry? = null
         for (e in entries.values) {
-            if (variantFilter != null && e.variant != variantFilter) continue
+            if (variantFilter != null && e.variant.thumbnail != variantFilter.thumbnail) continue
             if ((pinnedCounts[e.keyHash] ?: 0) > 0) continue
             if (oldest == null || e.lastAccessMs < oldest.lastAccessMs) {
                 oldest = e
@@ -631,7 +637,7 @@ internal class RichMediaCache(
             }
         }
         // Remove untracked orphan .bin files so disk usage matches index truth
-        for (variant in RichMediaVariant.entries) {
+        for (variant in listOf(RichMediaVariant.THUMB, RichMediaVariant.FULL)) {
             dirFor(variant).listFiles()?.forEach { f ->
                 if (f.isFile && "${variant.dirName}/${f.name}" !in trackedFiles) {
                     f.delete()

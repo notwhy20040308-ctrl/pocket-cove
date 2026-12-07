@@ -100,66 +100,67 @@ internal fun JournalEditorialMasthead(
             .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        @OptIn(ExperimentalFoundationApi::class)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .semantics { contentDescription = linkStatusDesc }
-                .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        MastheadIdentityWithHost(night, palette, Modifier.weight(1f)) {
+            @OptIn(ExperimentalFoundationApi::class)
+            Column(
+                modifier = Modifier
+                    .semantics { contentDescription = linkStatusDesc }
+                    .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
             ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(dotCol))
-                Text(
-                    text = "$dateStamp · $statusWord",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                    color = if (offline) JournalPaper.warn(night) else inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (showHostSlot) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(stamp.copy(alpha = if (night) 0.24f else 0.14f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = slotBadgeText,
-                            fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = stamp,
-                            maxLines = 1,
-                            softWrap = false
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(dotCol))
+                    Text(
+                        text = "$dateStamp · $statusWord",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = if (offline) JournalPaper.warn(night) else inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (showHostSlot) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(stamp.copy(alpha = if (night) 0.24f else 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = slotBadgeText,
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = stamp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (otherAttention > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.5.dp)
+                                .clip(CircleShape)
+                                .background(if (otherPending > 0) JournalPaper.warn(night) else stamp)
                         )
                     }
                 }
-                if (otherAttention > 0) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(if (otherPending > 0) JournalPaper.warn(night) else stamp)
-                    )
-                }
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = stringResource(R.string.app_name),
+                    fontSize = 21.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp,
+                    color = ink,
+                    maxLines = 1
+                )
             }
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = stringResource(R.string.app_name),
-                fontSize = 21.sp,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.2).sp,
-                color = ink,
-                maxLines = 1
-            )
         }
 
         Row(

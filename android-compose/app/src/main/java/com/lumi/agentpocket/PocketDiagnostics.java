@@ -28,7 +28,7 @@ public final class PocketDiagnostics {
             "transfer", "ui", "connection", "app", "other");
     private static final Set<String> ACTIONS = values("request", "health", "pair", "connect", "disconnect", "reconnect",
             "sessions", "session_list", "history", "session_history", "messages", "send", "receipt", "stream", "sse", "upload", "download",
-            "sync", "update", "timeline", "attachment", "upload_init", "upload_status", "upload_chunk", "upload_finish",
+            "sync", "fridge", "update", "timeline", "attachment", "upload_init", "upload_status", "upload_chunk", "upload_finish",
             "settings", "connection_settings", "diagnostics", "export", "recording", "chat", "session_open", "composer", "other");
     private static final Set<String> ROUTES = values("none", "auto", "relay", "direct_mtls", "lan", "local", "other");
     private static final Set<String> PHASES = values("start", "success", "failure", "failed", "error", "timeout", "retry", "cancel",
@@ -44,7 +44,8 @@ public final class PocketDiagnostics {
             "SESSION_WRITES_HELD", "CURSOR_EXPIRED", "OP_NOT_FOUND", "OP_PENDING", "UPLOAD_EXPIRED", "UPLOAD_OFFSET",
             "UPLOAD_OFFSET_MISMATCH", "UPLOAD_INCOMPLETE", "UPLOAD_NOT_FOUND", "UPLOAD_CONFLICT", "UPLOAD_DIGEST",
             "UPLOAD_BUSY", "UPLOAD_STAGING_LOST", "UPLOAD_CHECKSUM", "ATTACHMENT_TOO_LARGE", "ATTACHMENT_NOT_FOUND",
-            "ATTACHMENT_NAME_REQUIRED", "INVALID_ATTACHMENT_NAME", "ATTACHMENT_QUOTA_FULL", "EXPORT_FAILED");
+            "ATTACHMENT_NAME_REQUIRED", "INVALID_ATTACHMENT_NAME", "ATTACHMENT_QUOTA_FULL", "LUMI_UPLOAD_INVALID",
+            "LUMI_UPLOAD_INCOMPLETE", "EXPORT_FAILED");
 
     private PocketDiagnostics() {}
 

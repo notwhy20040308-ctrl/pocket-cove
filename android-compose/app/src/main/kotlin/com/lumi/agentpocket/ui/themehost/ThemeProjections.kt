@@ -12,7 +12,13 @@ internal fun AgentPocketUiState.chatProjection() = ChatProjection(
     },
     appUpdate = appUpdate,
     chatLoadedNonce = chatLoadedNonce,
+    scheduledTasks = scheduledTasks?.takeIf { it.sessionId == activeSession?.id }?.let {
+        if (connMeta.online && !connMeta.stale && !streamCursorNotice.requiresAttention) it else it.asStale()
+    },
+    browserViewport = browserViewport?.takeIf { it.sessionId == activeSession?.id && connMeta.online },
     chatOpenNonce = chatOpenNonce,
+    turnWriteRevision = turnWriteRevision,
+    nativeTurnWrites = nativeTurnWrites,
     chatStatus = chatStatus,
     chatStatusExtra = chatStatusExtra,
     connMeta = connMeta.forTheme(),
@@ -61,6 +67,8 @@ internal fun AgentPocketUiState.chatProjection() = ChatProjection(
     edgeHandleLeft = edgeHandleLeft,
     offlineDemoMode = offlineDemoMode,
     sessionGoal = sessionGoal,
+    sessionCanClearGoal = sessionCanClearGoal,
+    clearingSessionGoal = clearingSessionGoal,
     sessionPastGoals = sessionPastGoals,
     chatMessageSearch = chatMessageSearch,
 )
@@ -108,7 +116,8 @@ internal fun AgentPocketUiState.directoryProjection() = DirectoryProjection(
 )
 
 internal fun AgentPocketUiState.settingsProjection(
-    availableSkins: List<NativeSkinMeta> = builtInSkinMetas
+    availableSkins: List<NativeSkinMeta> = builtInSkinMetas,
+    displayedSkin: NativeSkin? = null
 ) = SettingsProjection(
     appUpdate = appUpdate,
     connMeta = connMeta.forTheme(),
@@ -116,8 +125,8 @@ internal fun AgentPocketUiState.settingsProjection(
     developerArchitecture = architecture.developerEnabled,
     fixtureScenario = fixtureScenario,
     nightMode = nightMode,
-    paperJournal = paperJournal,
-    activeSkinId = activeSkinId,
+    paperJournal = displayedSkin?.paper ?: paperJournal,
+    activeSkinId = displayedSkin?.id ?: activeSkinId,
     availableSkins = availableSkins,
     rttMs = rttMs,
     streamPacePreset = streamPacePreset,
@@ -136,6 +145,8 @@ internal fun AgentPocketUiState.settingsProjection(
 internal fun AgentPocketUiState.currentSendControls(): WorkbenchModels.SendControlMatrix {
     val session = activeSession
     val isSecondary = session?.isSecondarySession() == true
+    val lastTurn = mapData.turns.lastOrNull()
+    val lastIsSilentControl = lastTurn?.role == "user" && WorkbenchModels.isSilentControlSlashCommand(lastTurn.fullText)
     return WorkbenchModels.resolveSendControls(
         capabilities = session?.capabilities,
         writable = session?.writable == true,
@@ -146,7 +157,8 @@ internal fun AgentPocketUiState.currentSendControls(): WorkbenchModels.SendContr
         sendModes = liveSendModes ?: WorkbenchModels.parseSendModes(session?.raw?.optJSONObject("sendModes")),
         isSecondarySession = isSecondary,
         hasLiveRunProgress = hasActiveLiveRunProgress(runProgress, liveTools, planSteps) ||
-            (isSecondary && isChatSessionRunning(chatStatus, session?.status, runProgress))
+            (isSecondary && isChatSessionRunning(chatStatus, session?.status, runProgress)),
+        lastMessageIsSilentControl = lastIsSilentControl,
     )
 }
 

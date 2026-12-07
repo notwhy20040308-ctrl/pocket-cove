@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workbench_shell_sessions">会话</string>
+    <string name="workbench_shell_open_directory">浏览会话</string>
+    <string name="workbench_shell_close_directory">关闭会话目录</string>
+    <string name="workbench_shell_choose_session">选择一个会话继续</string>
+    <string name="workbench_shell_home">首页</string>
+    <string name="workbench_shell_settings">设置</string>
+    <string name="workbench_shell_reader">阅读器</string>
+    <string name="workbench_shell_inspector">检查器</string>
+    <string name="workbench_shell_outline">目录</string>
+    <string name="workbench_shell_telemetry">遥测</string>
+</resources>

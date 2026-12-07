@@ -1,0 +1,262 @@
+package com.lumi.agentpocket
+
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class SessionReferenceTest {
+    private fun session(id: String) = PocketModels.SessionItem().apply {
+        this.id = id
+        capabilities.add("read")
+        raw = JSONObject()
+    }
+
+    @Test
+    fun exactTargetAndReturnAnchorSurviveNestedNavigation() = runBlocking {
+        val source = session("codex:source")
+        val target = session("codex:target")
+        val third = session("codex:third")
+        var active = source
+        val reading = ReadingAnchor("reply", listOf("reply"), null, 0, 7, false)
+        val nav = SessionReferenceNavigation(
+            { active },
+            { 1 },
+            { mapOf(target.id to target, third.id to third)[it] },
+            { active = it },
+            { fail("registered target") }
+        )
+        nav.follow(source.id, target.id, reading)
+        assertSame(target, active)
+        nav.follow(target.id, third.id, null)
+        assertSame(third, active)
+        assertTrue(nav.back())
+        assertSame(target, active)
+        assertTrue(nav.back())
+        assertSame(source, active)
+        assertEquals(reading, nav.takeReading(source.id))
+        assertNull(nav.takeReading(source.id))
+        assertFalse(nav.back())
+    }
+
+    @Test
+    fun abandonedLookupAndWrongTargetCannotOpenAnotherChat() = runBlocking {
+        val source = session("codex:source")
+        val target = session("codex:target")
+        val wait = CompletableDeferred<PocketModels.SessionItem>()
+        val started = CompletableDeferred<Unit>()
+        var failures = 0
+        val nav = SessionReferenceNavigation(
+            { source },
+            { 1 },
+            { started.complete(Unit); wait.await() },
+            { fail("late or incorrect target opened") },
+            { failures++ }
+        )
+        val task = launch { nav.follow(source.id, target.id, null) }
+        started.await()
+        nav.clear()
+        wait.complete(target)
+        task.join()
+        nav.follow(source.id, "codex:other", null)
+        nav.follow("codex:stale", target.id, null)
+        assertEquals(1, failures)
+        assertFalse(nav.back())
+    }
+
+    @Test
+    fun referencesSurviveRefreshAndCacheRoundTripWithUtf16LinkOffsets() {
+        val text = "🧪图\n\n新会话\n网址"
+        val sid = "codex:registered"
+        val target = JSONObject().put("kind", "session").put("sessionId", sid).put("label", "新会话")
+            .put("start", text.indexOf("新会话")).put("end", text.indexOf("新会话") + 3)
+        val link = JSONObject().put("kind", "link").put("label", "网址").put("href", "https://example.org")
+            .put("start", text.indexOf("网址")).put("end", text.length)
+        val old = JSONObject().put("id", "m").put("role", "assistant").put("status", "final").put("text", "older cached raw text")
+        val fresh = JSONObject(old.toString()).put("text", text).put("richRefs", JSONArray().put(target).put(link))
+        val saved = historyRefreshPage(listOf(old), listOf(fresh), false, true).messages.single()
+        val node = PocketModels.buildMapFromMessages("codex:origin", listOf(JSONObject(saved.toString()))).turns.single()
+        val parts = sessionReferenceParts(node.fullText, node.richRefs)
+        assertEquals("🧪图", (parts[0] as ReferenceBodyPart.Prose).text)
+        assertEquals(sid, (parts[1] as ReferenceBodyPart.Target).ref.sessionId)
+        val after = parts[2] as ReferenceBodyPart.Prose
+        assertEquals("网址", after.text.substring(after.refs.single().start, after.refs.single().end))
+        for (row in listOf(JSONObject(fresh.toString()).put("role", "user"), JSONObject(fresh.toString()).put("status", "streaming"))) {
+            assertFalse(PocketModels.buildMapFromMessages("codex:origin", listOf(row)).turns.single().richRefs.any { it.kind == "session" })
+        }
+        for ((key, value) in listOf("sessionId" to "https://example.org", "label" to "wrong", "start" to 1)) {
+            val invalid = JSONObject(target.toString()).put(key, value)
+            assertTrue(PocketModels.parseRichRefs(JSONArray().put(invalid), text).isEmpty())
+        }
+    }
+
+    @Test
+    fun fallbackExtractsBareCreatedThreadDirectivesAndPreservesSurroundingLinkOffsets() {
+        val uuid = "019D1234-5678-7ABC-8DEF-0123456789AB"
+        val raw = "已拆分独立任务处理：\n::created-thread{threadId=\"$uuid\"}\n详见文档"
+        val linkStart = raw.indexOf("文档")
+        val linkRef = PocketModels.RichMediaRef(
+            linkStart,
+            raw.length,
+            "link",
+            "文档",
+            "",
+            "",
+            "",
+            0L,
+            null,
+            "https://example.org/doc",
+            true
+        )
+        val parts = sessionReferenceParts(raw, listOf(linkRef), defaultPlatformPrefix = "codex")
+        assertEquals(3, parts.size)
+
+        val before = parts[0] as ReferenceBodyPart.Prose
+        assertEquals("已拆分独立任务处理：", before.text)
+        assertFalse(before.text.contains("::created-thread"))
+
+        val target = parts[1] as ReferenceBodyPart.Target
+        assertTrue(target.isFallbackDirective)
+        assertEquals("codex:${uuid.lowercase()}", target.ref.sessionId)
+        assertEquals(CREATED_THREAD_DEFAULT_LABEL, target.ref.label)
+
+        val after = parts[2] as ReferenceBodyPart.Prose
+        assertEquals("详见文档", after.text)
+        val shifted = after.refs.single()
+        assertEquals("文档", after.text.substring(shifted.start, shifted.end))
+        assertEquals("https://example.org/doc", shifted.href)
+    }
+
+    @Test
+    fun fallbackRespectsCurrentSessionPlatformPrefixAndAlreadyPrefixedSessionId() {
+        val raw = "::created-thread{threadId=\"thread-alpha\"}\n::created-thread{threadId=\"claude:remote-9\"}"
+        val parts = sessionReferenceParts(raw, emptyList(), defaultPlatformPrefix = "antigravity")
+        assertEquals(2, parts.size)
+        assertEquals("antigravity:thread-alpha", (parts[0] as ReferenceBodyPart.Target).ref.sessionId)
+        assertEquals("claude:remote-9", (parts[1] as ReferenceBodyPart.Target).ref.sessionId)
+        assertEquals("antigravity", resolveSessionPlatformPrefix("antigravity:abc-1", "codex"))
+        assertEquals("codex", resolveSessionPlatformPrefix(null, null))
+    }
+
+    @Test
+    fun fallbackNeverMutatesDirectivesInsideCodeFencesInlineCodeOrBlockquotes() {
+        val markdown = buildString {
+            appendLine("普通说明")
+            appendLine("```markdown")
+            appendLine("::created-thread{threadId=\"019d1234-5678-7abc-8def-0123456789ab\"}")
+            appendLine("```")
+            appendLine("~~~")
+            appendLine("::created-thread{threadId=\"019d1234-5678-7abc-8def-0123456789ac\"}")
+            appendLine("~~~")
+            appendLine("> ::created-thread{threadId=\"019d1234-5678-7abc-8def-0123456789ad\"}")
+            appendLine("    ::created-thread{threadId=\"019d1234-5678-7abc-8def-0123456789ae\"}")
+            appendLine("行内示例 `::created-thread{threadId=\"019d1234-5678-7abc-8def-0123456789af\"}` 不应被剥离")
+        }
+        assertTrue(extractFallbackCreatedThreadRefs(markdown).isEmpty())
+        assertTrue(sessionReferenceParts(markdown, emptyList()).isEmpty())
+    }
+
+    @Test
+    fun conversationLinksResolveToAntigravityOrExplicitPlatformAndRewriteSafely() {
+        val uuid = "7F40EAD3-3A19-4240-84D4-8BC0931F01CE"
+        assertEquals(
+            "antigravity:7f40ead3-3a19-4240-84d4-8bc0931f01ce",
+            parseConversationLinkSessionId("conversation://$uuid")
+        )
+        assertEquals(
+            "codex:01a223b4-1e38-7833-b171-125021d55fb0",
+            parseConversationLinkSessionId("conversation://codex:01A223B4-1E38-7833-B171-125021D55FB0")
+        )
+        assertNull(parseConversationLinkSessionId("conversation://../etc/passwd"))
+        assertNull(parseConversationLinkSessionId("conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce?x=1"))
+        assertNull(parseConversationLinkSessionId("javascript:alert(1)"))
+        assertNull(parseConversationLinkSessionId("https://example.com"))
+
+        // Gateway-projected link ref with conversation:// href passes safe-link filter and rewrites into Markdown link
+        val label = "AgentPocket 主统筹 · 接班窗口"
+        val prose = "- **电脑端直达链接**：$label"
+        val start = prose.indexOf(label)
+        val convRef = PocketModels.RichMediaRef(
+            start,
+            start + label.length,
+            "link",
+            label,
+            "",
+            "",
+            "",
+            0L,
+            null,
+            "conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce",
+            true
+        )
+        assertEquals(1, resolveSafeRichLinkRefs(listOf(convRef)).size)
+        assertEquals(
+            "- **电脑端直达链接**：[$label](conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce)",
+            rewriteMarkdownWithRichLinks(prose, listOf(convRef))
+        )
+
+    }
+
+    @Test
+    fun backtickAndBareSessionIdsRewriteToClickableLinksAndExtractDeduplicatedJumpMentions() {
+        SessionTitleRegistry.clear()
+        val codexId = "codex:01a23d1e-9564-7e01-bd81-c14ca0c7be13"
+        val agyUuid = "7f40ead3-3a19-4240-84d4-8bc0931f01ce"
+        val sample = """
+            刚查了仓库，主题窗口（`$codexId`）正在推进，详见[接班主窗](conversation://$agyUuid)。
+            ```text
+            `$codexId`
+            antigravity:11111111-2222-3333-4444-555555555555
+            ```
+            另可看裸引用 antigravity:$agyUuid 与无关串 http:8080。
+        """.trimIndent()
+
+        // Without registry title -> friendly platform + short code
+        val rewrittenFallback = rewriteMarkdownWithRichLinks(sample, emptyList())
+        assertTrue(
+            "Backtick codex session ID must become clickable conversation:// link",
+            rewrittenFallback.contains("[Codex · 01a23d1e](conversation://$codexId)")
+        )
+        assertTrue(
+            "Fenced code block must keep literal backtick session ID untouched",
+            rewrittenFallback.contains("```text\n`$codexId`\nantigravity:11111111-2222-3333-4444-555555555555\n```")
+        )
+        assertFalse(
+            "Unrelated prefix http:8080 must never become a session link",
+            rewrittenFallback.contains("conversation://http:8080")
+        )
+
+        // With registry title -> friendly session title displayed automatically
+        SessionTitleRegistry.put(codexId, "主题架构总控")
+        val rewrittenTitled = rewriteMarkdownWithRichLinks(sample, emptyList())
+        assertTrue(
+            "Backtick session ID must prefer SessionTitleRegistry friendly title",
+            rewrittenTitled.contains("[主题架构总控](conversation://$codexId)")
+        )
+
+        // Deduplicated jump mentions exclude fenced code block and preserve custom link title
+        val mentions = extractInlineSessionMentions(sample)
+        assertEquals(2, mentions.size)
+        assertEquals(setOf("antigravity:$agyUuid", codexId), mentions.map { it.sessionId }.toSet())
+        val agyMention = mentions.first { it.sessionId == "antigravity:$agyUuid" }
+        assertEquals("接班主窗", agyMention.customTitle)
+        assertEquals("antigravity", agyMention.platform)
+        assertEquals("主题架构总控", formatInlineSessionDisplayLabel(codexId))
+
+        // Abbreviated / ellipsis session IDs must never become broken clickable links or jump chips.
+        val abbreviated = "先看 `codex:01a23d1e...` 和 `codex:01a23d1e` 与 `antigravity:7f40ead3...`。"
+        assertNull(parseKnownPlatformSessionId("codex:01a23d1e..."))
+        assertNull(parseKnownPlatformSessionId("codex:01a23d1e"))
+        assertNull(parseKnownPlatformSessionId("antigravity:7f40ead3..."))
+        assertNull(parseKnownPlatformSessionId("lumi:session..123"))
+        assertEquals("lumi:session-alpha-01", parseKnownPlatformSessionId("lumi:session-alpha-01"))
+        assertEquals(abbreviated, rewriteMarkdownWithRichLinks(abbreviated, emptyList()))
+        assertTrue(extractInlineSessionMentions(abbreviated).isEmpty())
+
+        SessionTitleRegistry.clear()
+    }
+}

@@ -130,7 +130,13 @@ data class PendingDraft(
 }
 
 @Serializable
-data class PendingOperation(val operationId: String, val revision: Long, internal val body: String, val conflict: Boolean = false)
+enum class PendingDismissMode(val wire: String, val terminal: String) {
+    SKIP("skip", "skipped"), DELETE("delete", "deleted")
+}
+
+@Serializable
+data class PendingOperation(val operationId: String, val revision: Long, internal val body: String,
+    val conflict: Boolean = false, val dismissMode: PendingDismissMode? = null)
 
 @Serializable
 data class PendingProjection(

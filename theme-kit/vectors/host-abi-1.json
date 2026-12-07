@@ -1,0 +1,12 @@
+{
+  "hostAbi": 1,
+  "scenarios": [
+    {"name":"older-personal", "host":{}, "expect":"acceptWithDefaults"},
+    {"name":"supported-required", "host":{"abi":1,"required":["material.recipe.v1"]}, "expect":"accept"},
+    {"name":"unknown-required", "host":{"abi":1,"required":["future.unknown"]}, "expect":"reject", "missing":"future.unknown"},
+    {"name":"unknown-optional", "host":{"abi":1,"optional":["future.unknown"]}, "expect":"acceptWithDefaults"},
+    {"name":"newer-abi", "host":{"abi":2}, "expect":"reject"},
+    {"name":"malformed-optional-effect", "host":{"abi":1,"optional":["surface.wasm.i32.v1"],"module":"assets/effect.wasm"}, "moduleBase64":"YmFk", "expect":"staticFallback"},
+    {"name":"malformed-required-effect", "host":{"abi":1,"required":["surface.wasm.i32.v1"],"module":"assets/effect.wasm"}, "moduleBase64":"YmFk", "expect":"reject"}
+  ]
+}

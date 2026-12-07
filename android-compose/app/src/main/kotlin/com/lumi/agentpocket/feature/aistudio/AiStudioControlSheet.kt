@@ -4,7 +4,6 @@
 package com.lumi.agentpocket
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -44,13 +42,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
 
 /**
  * AI Studio System Instructions & Run Settings bottom sheet.
@@ -71,21 +66,27 @@ fun AiStudioControlSheet(
     onDismiss: () -> Unit
 ) {
     val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val paper = tokens.paper
+    val skinTokens = tokens.skinTokens
+    val provider = LocalPocketSurfaceProvider.current
     val inkMain = tokens.inkMain
     val inkSub = tokens.inkSub
     val accent = tokens.accent
-    val edge = tokens.edge
-    val primaryCtaColor = if (paper) JournalPaper.margin(night) else accent
-    val pillShape: Shape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-    val fieldShape: Shape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(14.dp)
-    val fieldColors = aiStudioFieldColors(paper = paper, night = night, inkMain = inkMain, inkSub = inkSub, accent = accent)
+    val primaryCtaColor = if (skinTokens.showEditorialDoubleRules) skinTokens.sealAccent else accent
+    val pillShape: Shape = skinTokens.chipShape
+    val fieldShape: Shape = skinTokens.inputShape
+    val fieldColors = aiStudioFieldColors(
+        paper = !skinTokens.floatingChrome,
+        night = night,
+        inkMain = inkMain,
+        inkSub = inkSub,
+        accent = accent
+    )
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
         night = night,
         palette = palette,
-        cornerRadius = 28.dp
+        cornerRadius = skinTokens.sheetTopCorner
     ) {
         if (config == null) {
             AiStudioEmptyConfigBody(
@@ -167,20 +168,20 @@ fun AiStudioControlSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    if (paper) {
+                    if (skinTokens.showEditorialDoubleRules) {
                         Text(
                             text = "AI STUDIO · RUN SETTINGS",
                             fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = skinTokens.metaFont,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
-                            color = JournalPaper.margin(night)
+                            color = skinTokens.sealAccent
                         )
                     }
                     Text(
                         text = stringResource(R.string.aistudio_sheet_title),
                         fontSize = 18.sp,
-                        fontFamily = if (paper) FontFamily.Serif else FontFamily.Default,
+                        fontFamily = skinTokens.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = inkMain
                     )
@@ -192,7 +193,7 @@ fun AiStudioControlSheet(
                             modifier = Modifier
                                 .size(6.5.dp)
                                 .clip(CircleShape)
-                                .background(if (config.writable) DreamColors.Live else DreamColors.Warn)
+                                .background(if (config.writable) skinTokens.live else skinTokens.warn)
                         )
                         val statusPrefix = stringResource(
                             if (config.writable) R.string.aistudio_online_writable else R.string.aistudio_offline_readonly
@@ -206,23 +207,27 @@ fun AiStudioControlSheet(
                                 }
                             },
                             fontSize = 11.sp,
-                            color = if (config.writable) inkSub else DreamColors.Warn,
+                            color = if (config.writable) inkSub else skinTokens.warn,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                val refreshShape = if (paper) RoundedCornerShape(6.dp) else CircleShape
+                val refreshShape = skinTokens.controlShape
                 val refreshCd = stringResource(R.string.aistudio_refresh_cd)
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(refreshShape)
-                        .background(tokens.pillIdleBg)
-                        .border(if (paper) 1.dp else 0.8.dp, edge, refreshShape)
-                        .semantics { contentDescription = refreshCd }
-                        .clickable(enabled = !loading && !saving, onClick = onRefresh)
+                    modifier = with(provider) {
+                        Modifier
+                            .size(30.dp)
+                            .controlPillSurface(
+                                tokens = skinTokens,
+                                shape = refreshShape,
+                                active = loading,
+                            )
+                            .semantics { contentDescription = refreshCd }
+                            .clickable(enabled = !loading && !saving, onClick = onRefresh)
+                    }
                 ) {
                     if (loading) {
                         CircularProgressIndicator(
@@ -243,8 +248,8 @@ fun AiStudioControlSheet(
                 AdaptiveSheetCloseButton(night = night, inkMain = inkMain, onClick = onDismiss)
             }
 
-            if (paper) {
-                JournalEditorialRule(night = night)
+            if (skinTokens.showEditorialDoubleRules) {
+                provider.ChromeDivider(skinTokens)
             }
 
             // Scrollable form body pinned above bottom action bar & IME
@@ -256,21 +261,23 @@ fun AiStudioControlSheet(
             ) {
                 if (!config.writable) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .adaptiveThemeCard(
-                                night = night,
-                                glassShape = ContinuousRoundedRectangle(14.dp),
-                                paperCorner = 6.dp,
-                                tint = DreamColors.Warn
-                            )
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .fillMaxWidth()
+                                .tintedBadgeSurface(
+                                    tokens = skinTokens,
+                                    tone = skinTokens.warn,
+                                    selected = false,
+                                    shape = skinTokens.cardShape,
+                                )
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        }
                     ) {
                         Text(
                             text = stringResource(R.string.aistudio_offline_banner),
                             fontSize = 11.5.sp,
                             lineHeight = 16.5.sp,
-                            color = DreamColors.Warn
+                            color = skinTokens.warn
                         )
                     }
                 }

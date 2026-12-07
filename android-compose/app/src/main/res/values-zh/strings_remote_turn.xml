@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_turn_offline">当前会话离线</string>
+    <string name="remote_turn_read_only">当前会话为只读</string>
+    <string name="remote_turn_withdrawn">这条消息当前未开放此操作</string>
+    <string name="remote_turn_changed">会话或消息已变化，请重新选择操作。</string>
+    <string name="remote_turn_expired">这次确认已失效，请重新选择操作。</string>
+    <string name="remote_turn_queued">已排队，执行结果待确认。</string>
+    <string name="remote_turn_applied">电脑端已开始执行</string>
+    <string name="remote_turn_completed">操作已完成</string>
+    <string name="remote_turn_failed">操作失败</string>
+    <string name="remote_turn_failure_turn_changed">AI Studio 报告原消息已变化。</string>
+    <string name="remote_turn_failure_worker_changed">执行前连接的 AI Studio 浏览器已更换。</string>
+    <string name="remote_turn_not_sent">操作未发送</string>
+    <string name="remote_turn_source_missing">当前历史中找不到原消息。</string>
+    <string name="remote_turn_acknowledge">知道了</string>
+    <string name="remote_turn_unknown">执行结果待确认</string>
+    <string name="remote_turn_retry_request">重试请求</string>
+    <string name="remote_turn_check_receipt">查询状态</string>
+    <string name="remote_turn_view_action">查看状态：%1$s</string>
+    <string name="remote_turn_reselect">重新选择操作</string>
+    <string name="remote_turn_operation_id">操作编号 %1$s</string>
+    <string name="remote_turn_receipt_unconfirmed">暂未查到新状态，可以再次查询。</string>
+    <string name="remote_turn_receipt_unavailable">当前平台无法查询执行结果</string>
+    <string name="remote_turn_save">保存更改</string>
+    <string name="remote_turn_close">关闭</string>
+    <string name="remote_turn_delete_body">删除这条消息？%1$s</string>
+    <string name="remote_turn_accepted">网关已受理此请求。</string>
+    <string name="remote_turn_receipt_not_found">网关查无此操作编号。</string>
+    <string name="remote_turn_receipt_may_arrive">网关暂未登记这笔操作。原请求仍可能到达，可按原编号再查。</string>
+    <string name="remote_turn_receipt_previously_accepted">网关曾登记此操作，当前状态暂不可查。</string>
+    <string name="remote_turn_receipt_retention_expired">这笔操作已超过回执保留期，结果仍待核对。</string>
+    <string name="remote_turn_confirm_rerun">确认重新生成</string>
+</resources>

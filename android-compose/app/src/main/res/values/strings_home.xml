@@ -12,9 +12,11 @@
     <string name="home_cd_usage_heatmap_full">28-day usage heatmap &amp; weekly recap</string>
     <string name="home_tab_platform">Platforms</string>
     <string name="home_tab_project">Projects</string>
+    <string name="home_tab_fridge">Fridge</string>
     <string name="home_group_time">Time</string>
     <string name="home_group_platform">Platform</string>
     <string name="home_group_project">Project</string>
+    <string name="home_platform_lumi">Lumi</string>
     <string name="home_unassigned_name">Unassigned</string>
 
     <!-- Home Sessions Card, Directory Groups & Empty/Loading States -->
@@ -70,6 +72,7 @@
     <string name="home_project_source_mission">Mission</string>
     <string name="home_project_source_worktree">Worktree</string>
     <string name="home_project_source_path">Path</string>
+    <string name="home_project_lumi_main_hint">Applies to Lumi main session</string>
     <string name="home_project_search_placeholder">Search projects</string>
     <string name="home_project_no_matches">No matching projects</string>
     <string name="home_project_assign">Assign to project</string>
@@ -210,6 +213,7 @@
     <string name="vm_toast_preview_cache_limit">Preview cache limit: %1$d MB</string>
     <string name="vm_toast_preview_cache_cleared">Chat preview cache cleared</string>
     <string name="vm_toast_stream_pace">Streaming render: %1$s (%2$s)</string>
+    <string name="vm_toast_switched_lumi">Switched to Lumi feed</string>
     <string name="vm_err_no_coordinator">No available coordinator session — refresh sessions first</string>
     <string name="vm_err_window_awaiting_receipt">This window is waiting for a send receipt, try again shortly</string>
     <string name="vm_err_target_awaiting_receipt">Target window is waiting for a send receipt, pick another window</string>
@@ -352,6 +356,7 @@
     <string name="bubble_shared_changes">⇄ Shared Changes</string>
     <string name="bubble_quick_jump_title">%1$s · Quick Jump</string>
     <string name="bubble_item_count">%1$d items</string>
+    <string name="bubble_platform_sub_lumi">Lumi · Companion &amp; daily reminders</string>
     <string name="bubble_platform_sub_antigravity">Antigravity · Visual &amp; mobile craft</string>
     <string name="bubble_platform_sub_aistudio">Google AI Studio · Snapshots &amp; model telemetry</string>
     <string name="bubble_platform_sub_codex">Codex · Gateway &amp; multi-device orchestration</string>
@@ -370,13 +375,13 @@
     <string name="bubble_badge_readonly">Read-only</string>
 
     <string name="task_notify_channel_name">Task Completion Alerts</string>
-    <string name="task_notify_channel_desc">Instant alerts when Codex, Antigravity, or Assistant finishes a reply or task</string>
+    <string name="task_notify_channel_desc">Instant alerts when Codex, Antigravity, or Lumi finishes a reply or task</string>
     <string name="task_notify_detail_error">Task encountered an error. Tap to inspect.</string>
     <string name="task_notify_detail_done">Reply finished. Tap to view result.</string>
     <string name="task_notify_bg_error">Run encountered an error</string>
     <string name="task_notify_bg_done">Completed this turn</string>
     <string name="task_notify_test_title">Task completion alerts are ready</string>
-    <string name="task_notify_test_detail">You will be notified here whenever Codex, Antigravity, or Assistant finishes a reply.</string>
+    <string name="task_notify_test_detail">You will be notified here whenever Codex, Antigravity, or Lumi finishes a reply.</string>
     <string name="task_notify_heading_error">%1$s error · %2$s</string>
     <string name="task_notify_heading_done">%1$s completed · %2$s</string>
     <string name="task_notify_public_title">Pocket Cove completed a task</string>

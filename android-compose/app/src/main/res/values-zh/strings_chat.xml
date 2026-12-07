@@ -15,13 +15,13 @@
     <string name="chat_attachment_view_original_desc">查看原图</string>
     <string name="chat_attachment_view_original_named_desc">查看原图 %1$s</string>
     <string name="chat_banner_cancel_desc">取消</string>
-    <string name="chat_banner_inplace_edit_prefix">原地改写 · %1$s</string>
+    <string name="chat_banner_inplace_edit_prefix">将追加一条新输入 · %1$s</string>
     <string name="chat_banner_prev_fallback">上一条</string>
     <string name="chat_banner_quote_prefix">引用 · %1$s</string>
     <string name="chat_banner_reedit_cancelled">已中断 · 修改后重发</string>
-    <string name="chat_banner_reedit_time">重新编辑 · %1$s</string>
-    <string name="chat_banner_switch_to_inplace">改原地</string>
-    <string name="chat_banner_switch_to_new">改新发</string>
+    <string name="chat_banner_reedit_time">新消息 · %1$s</string>
+    <string name="chat_banner_switch_to_inplace">重发原输入</string>
+    <string name="chat_banner_switch_to_new">作为新消息</string>
     <string name="chat_chrome_expand_composer_desc">展开输入栏</string>
     <string name="chat_chrome_expand_topbar_desc">展开顶栏</string>
     <string name="chat_code_fallback_lang">代码</string>
@@ -89,7 +89,7 @@
     <string name="chat_composer_interrupt_turn_desc">中止本轮</string>
     <string name="chat_composer_offline_draft">离线状态 · 草稿仅存本地</string>
     <string name="chat_composer_readonly_session">当前会话为只读</string>
-    <string name="chat_composer_replay_inplace_desc">原地修改并重发</string>
+    <string name="chat_composer_replay_inplace_desc">将修改后的内容追加到会话</string>
     <string name="chat_composer_send_message">发送消息</string>
     <string name="chat_composer_send_queue_desc">排队发送</string>
     <string name="chat_composer_send_steer_desc">即时插入发送</string>
@@ -132,6 +132,7 @@
     <string name="chat_jump_latest_unread">有新回复，回到最近一轮</string>
     <string name="chat_jump_open_outline">打开会话目录</string>
     <string name="chat_jump_prev_turn">跳到上一问</string>
+    <string name="chat_jump_next_turn">跳到下一问</string>
     <string name="chat_load_older_button">加载更早消息</string>
     <string name="chat_load_older_desc">加载更早消息</string>
     <string name="chat_loading_latest_history">正在加载最近消息…</string>
@@ -151,6 +152,10 @@
     <string name="chat_menu_palette_row">色系 · %1$s</string>
     <string name="chat_menu_pill_handle_left">把手 · 左</string>
     <string name="chat_menu_pill_handle_right">把手 · 右</string>
+    <string name="chat_menu_pill_map_view">地图视图</string>
+    <string name="chat_menu_pill_chat_view">对话视图</string>
+    <string name="chat_menu_pill_hide_status_bar">沉浸全屏</string>
+    <string name="chat_menu_pill_show_status_bar">退出全屏</string>
     <string name="chat_menu_quick_outline">目录</string>
     <string name="chat_menu_quick_rename">重命名</string>
     <string name="chat_menu_quick_settings">设置</string>
@@ -162,6 +167,7 @@
     <string name="chat_model_apply">应用</string>
     <string name="chat_model_empty_codex_unsupported">当前 Codex 会话尚未登记到桌面 App Server（gateway.json 缺 codexDesktop），暂不可从手机改写模型。</string>
     <string name="chat_model_empty_default">当前平台暂未返回可切换模型目录。</string>
+    <string name="chat_model_empty_lumi_unavailable">露米本机服务暂不可读，确认露米在线后点右上角刷新即可切换模型与思考强度。</string>
     <string name="chat_model_empty_readonly">当前模型配置为只读展示，暂由桌面端切换。</string>
     <string name="chat_model_readonly_hint">当前为只读模式，请在电脑端切换模型。</string>
     <string name="chat_model_relay_blocked_body">当前手机走云中继（外网 5G），中继尚未开放 /model-settings 路由。切回局域网/公网直连，或待中继升级放行后即可使用。</string>
@@ -217,7 +223,7 @@
     <string name="chat_paper_streaming_pace">落笔中 · %1$s</string>
     <string name="chat_paper_streaming_writing">正在落笔…</string>
     <string name="chat_paper_turn_action_copy">抄录全文</string>
-    <string name="chat_paper_turn_action_edit_inplace">原地改写并重发</string>
+    <string name="chat_paper_turn_action_edit_inplace">编辑后追加</string>
     <string name="chat_paper_turn_action_quote">引用追问</string>
     <string name="chat_paper_turn_action_reedit">重新起草</string>
     <string name="chat_paper_turn_badge_ai">笔录 #%1$d</string>
@@ -441,7 +447,7 @@
     <string name="chat_tuck_expand_message">展开消息</string>
     <string name="chat_turn_action_copy_body">复制全文</string>
     <string name="chat_turn_action_delete">删除此轮</string>
-    <string name="chat_turn_action_edit_and_rerun">原地修改并重发</string>
+    <string name="chat_turn_action_edit_and_rerun">编辑后追加</string>
     <string name="chat_turn_action_edit_inplace">原地编辑</string>
     <string name="chat_turn_action_process">本轮过程</string>
     <string name="chat_turn_action_quote">引用追问</string>
@@ -815,7 +821,7 @@
     <string name="chat_goal_card_action_collapse">收起</string>
     <string name="chat_goal_card_focus_label">聚焦 · %1$s</string>
     <string name="chat_stream_connected">已实时连接</string>
-    <string name="chat_stream_reconnecting">实时更新重连中…</string>
+    <string name="chat_stream_reconnecting">连接中断，正在重连…</string>
     <string name="chat_stream_route_reconnecting">连接已切换 · 正在重连…</string>
     <string name="chat_stream_event_source_syncing">事件源变化 · 正在对齐最新历史</string>
     <string name="chat_stream_cursor_reset_syncing">游标重置 · 正在对齐最新历史</string>
@@ -846,6 +852,7 @@
     <string name="platform_badge_segment">%1$d/%2$d 段</string>
     <string name="platform_scope_global_default">应用于全局默认</string>
     <string name="platform_scope_current_session">应用于当前会话</string>
+    <string name="platform_scope_lumi_runtime">应用于露米网页与 QQ</string>
     <string name="platform_scope_aistudio_web">请在 AI Studio 网页端切换</string>
 
     <!-- ISS-276 Wave 2: Session Telemetry Overview, Token Usage, Calls & Models -->
@@ -1009,7 +1016,7 @@
     <string name="telemetry_alert_turn_aborted">轮次中断</string>
 
     <!-- ISS-276 Wave 2B: Aux Controller, Model Settings, Telemetry & Usage Queries -->
-    <string name="aux_tools_unreadable">工具记录暂不可读，重新打开可再试</string>
+    <string name="aux_tools_unreadable">工具记录读取失败</string>
     <string name="aux_metrics_uptime">• 运行时长：%1$d 秒
 </string>
     <string name="aux_metrics_mem">• 内存：RSS %1$s MB / Heap %2$s MB
@@ -1032,6 +1039,9 @@
     <string name="aux_turn_unlinked">当前平台记录无法关联到这条消息</string>
     <string name="aux_tool_default_name">工具</string>
     <string name="aux_turn_partial_hint">当前显示可回读的记录</string>
+    <string name="aux_turn_tools_incomplete">工具记录尚未完整回读</string>
+    <string name="aux_turn_tools_unavailable">工具记录暂不可用</string>
+    <string name="aux_turn_tools_not_recorded">本轮暂无工具记录</string>
     <string name="aux_turn_no_tools">本轮记录里没有工具调用</string>
     <string name="model_settings_missing_current">返回格式缺少 current 字段</string>
     <string name="model_settings_saved">模型与思考强度已保存</string>
@@ -1048,7 +1058,7 @@
     <string name="usage_err_recap_incompatible">回顾数据格式暂不兼容</string>
     <string name="usage_err_recap_not_enabled">请确认电脑网关已启用趣味回顾</string>
 
-    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Assistant Pipeline -->
+    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Lumi Pipeline -->
     <string name="progress_changes_default_summary">本轮改动</string>
     <string name="progress_changes_toggle_cd">展开或收起本轮改动与产物</string>
     <string name="progress_changes_collapse">收起 ▴</string>
@@ -1060,6 +1070,9 @@
     <string name="progress_changes_files_count">改动 %1$d 文件</string>
     <string name="progress_changes_commits_count">%1$d 提交</string>
     <string name="progress_changes_docs_count">%1$d 文档</string>
+    <string name="progress_lumi_plan_badge">计划</string>
+    <string name="progress_lumi_pipeline_title">本轮管线</string>
+    <string name="progress_lumi_upcoming_title">近期计划日程</string>
     <string name="progress_phase_planning">规划</string>
     <string name="progress_phase_execution">执行</string>
     <string name="progress_phase_verification">验证</string>
@@ -1215,4 +1228,107 @@
     <string name="chat_search_older_role_user">我</string>
     <string name="chat_search_older_role_ai">助手</string>
     <string name="chat_search_older_locating">定位中…</string>
+    <string name="rich_media_clip">短录屏</string>
+    <string name="rich_media_play_clip">播放录屏 %1$s</string>
+    <string name="rich_media_clip_failed">录屏播放失败，可重新加载。</string>
+    <string name="rich_media_play">播放</string>
+    <string name="rich_media_pause">暂停</string>
+    <string name="rich_media_lossless">查看无损图</string>
+    <string name="rich_media_png_detail">PNG · %1$d × %2$d · %3$s</string>
+    <string name="file_review_history">已记录版本</string>
+    <string name="file_review_latest">最新</string>
+    <string name="file_review_snap">文档快照</string>
+    <string name="file_review_edit">工具修改</string>
+    <string name="file_review_more">更多版本</string>
+    <string name="file_review_failed">暂时读不到历史版本。</string>
+    <string name="file_review_empty">尚无更早的保留版本。</string>
+    <string name="file_review_seen">查看于 %1$s · %2$s</string>
+    <string name="file_review_changed">修改于 %1$s · %2$s</string>
+    <string name="file_review_mark">标记已审</string>
+    <string name="file_review_marked">已审此版</string>
+    <string name="file_review_mark_failed">没能保存审阅标记。</string>
+    <string name="tool_link_from">来自 %1$s</string>
+    <string name="tool_link_dispatch">派发给 %1$s</string>
+    <string name="tool_link_to">发给 %1$s</string>
+    <string name="tool_link_wait">等待 %1$s</string>
+    <string name="tool_link_close">已关闭 %1$s</string>
+    <string name="tool_link_session">会话 · %1$s</string>
+    <string name="tool_link_open">进入会话</string>
+    <string name="chat_pending_skip_notice">跳过并清空通知</string>
+    <string name="chat_pending_notification_title">Pocket Cove 等你处理</string>
+    <string name="chat_quote_target_not_loaded">被引用的消息在更早历史中，上滑加载后可定位</string>
+    <string name="chat_quote_jump_desc">跳转到被引用的消息</string>
+
+    <!-- Landscape Pad Command Workbench & Split View -->
+    <string name="pad_cmd_home">主页</string>
+    <string name="pad_cmd_topology">拓扑</string>
+    <string name="pad_cmd_split">分屏</string>
+    <string name="pad_cmd_split_active">分屏中</string>
+    <string name="pad_cmd_inspector">面板</string>
+    <string name="pad_cmd_settings">设置</string>
+    <string name="pad_rail_collapse">收起侧栏</string>
+    <string name="pad_rail_expand">展开侧栏</string>
+    <string name="pad_rail_move_right">切到右侧</string>
+    <string name="pad_rail_move_left">切到左侧</string>
+    <string name="pad_cmd_switch_session_desc">切换会话</string>
+    <string name="pad_cmd_home_hub_title">主页中枢</string>
+    <string name="pad_cmd_close_modal">关闭</string>
+    <string name="pad_switcher_title_primary">切换主窗会话</string>
+    <string name="pad_switcher_title_secondary">切换右分屏会话</string>
+    <string name="pad_switcher_hot_label">近期热会话</string>
+    <string name="pad_switcher_search_hint">搜索会话或项目…</string>
+    <string name="pad_switcher_current_badge">当前</string>
+    <string name="pad_split_picker_title">选择要并排盯的会话</string>
+    <string name="pad_split_picker_subtitle">无需离开主窗，实时盯进度或快速回复。</string>
+    <string name="pad_split_open_in_right_desc">在右半屏打开</string>
+    <string name="pad_split_open_in_right_short">右分屏</string>
+    <string name="pad_split_close_pane_desc">关闭此窗</string>
+    <string name="pad_split_swap_to_primary">切主窗</string>
+    <string name="pad_split_swap_to_primary_desc">将此会话切到主编辑窗</string>
+    <string name="pad_split_refresh_desc">刷新此窗</string>
+    <string name="pad_split_loading_messages">正在加载最近消息…</string>
+    <string name="pad_split_empty_messages">该会话暂无可见消息。</string>
+    <string name="pad_split_load_failed">读取会话消息失败。</string>
+    <string name="pad_split_retry">重试</string>
+    <string name="pad_split_quick_reply_hint">快速回复此会话…</string>
+    <string name="pad_split_quick_reply_send_desc">发送快速回复</string>
+    <string name="pad_split_quick_reply_sent">已发送回复</string>
+    <string name="pad_split_quick_reply_failed">发送回复失败</string>
+    <string name="pad_split_pane_primary_tag">主窗</string>
+    <string name="pad_split_pane_secondary_tag">副窗</string>
+    <string name="pad_split_status_running">运行中</string>
+    <string name="pad_split_status_waiting">待确认</string>
+    <string name="pad_split_status_idle">空闲</string>
+    <string name="pad_inspector_expand_full">宽屏展开</string>
+    <string name="pad_inspector_restore_width">恢复默认宽度</string>
+    <string name="pad_home_new_session">新建</string>
+    <string name="chat_tool_exec_command">命令</string>
+    <string name="chat_tool_exec_parameters">参数</string>
+    <string name="chat_tool_exec_stream_combined">合并输出</string>
+    <string name="chat_tool_exec_stream_stdout">标准输出</string>
+    <string name="chat_tool_exec_stream_stderr">错误输出</string>
+    <string name="chat_tool_exec_stream_result">结构化返回</string>
+    <string name="chat_tool_exec_load_earlier">加载更早输出</string>
+    <string name="chat_tool_exec_load_next">加载后续输出</string>
+    <string name="chat_tool_exec_loading_page">正在加载…</string>
+    <string name="chat_tool_exec_live_following">实时跟随中</string>
+    <string name="chat_tool_exec_empty_running">执行中，暂未产生输出…</string>
+    <string name="chat_tool_exec_empty_completed">该平台未保存此工具的原始输出。</string>
+    <string name="chat_tool_exec_redacted">已脱敏</string>
+    <string name="chat_tool_exec_truncated">已截断</string>
+    <string name="chat_tool_exec_input_truncated">入参已截断</string>
+    <string name="chat_tool_exec_input_redacted">入参已脱敏</string>
+    <string name="conn_reconnect_short">重连刷新</string>
+    <string name="conn_reconnect_in_progress">重连中…</string>
+    <string name="chat_menu_reconnect_refresh">重连刷新</string>
+    <string name="conn_reconnect_toast_online_rtt">已重连 · %1$s（%2$d ms）</string>
+    <string name="conn_reconnect_toast_online">已重连 · %1$s</string>
+    <string name="conn_reconnect_toast_unreachable">重连失败 · 网关暂不可达</string>
+    <string name="settings_palette_glass_night_mint">极光翡翠</string>
+    <string name="settings_palette_glass_night_sky">极夜星蓝</string>
+    <string name="settings_palette_glass_night_cream">暮光玫金</string>
+    <string name="settings_palette_paper_night_mint">夜松烟</string>
+    <string name="settings_palette_paper_night_sky">夜靛蓝</string>
+    <string name="settings_palette_paper_night_cream">夜朱砂</string>
+    <string name="chat_tool_child_file_write">写入 %1$s</string>
 </resources>

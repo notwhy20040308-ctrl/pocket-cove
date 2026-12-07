@@ -65,23 +65,15 @@ internal data class PendingInteractionSurfaceSpec(
 )
 
 internal fun resolvePendingInteractionSurfaceSpec(
-    paper: Boolean,
-    night: Boolean,
-    palette: String
+    tokens: PocketSkinTokens
 ): PendingInteractionSurfaceSpec {
-    if (paper) {
-        val ink = JournalPaper.ink(night)
-        val muted = JournalPaper.inkMuted(night)
-        val stamp = JournalPaper.stamp(palette, night)
-        val seal = JournalPaper.margin(night)
-        val warn = JournalPaper.warn(night)
-        val cardFill = JournalPaper.card(night)
-        val noteFill = JournalPaper.note(night)
-        val noteSelected = JournalPaper.noteHighlight(night)
-        val noteEdge = JournalPaper.noteEdge(night)
-        val rule = JournalPaper.rule(night)
-        val inset = JournalPaper.inset(night)
-        return PendingInteractionSurfaceSpec(
+    val night = tokens.night
+    val palette = tokens.palette
+    return if (!tokens.floatingChrome) {
+        val noteFill = lerp(tokens.cardBg, tokens.warn, if (night) 0.10f else 0.08f)
+        val noteSelected = lerp(noteFill, tokens.accent, if (night) 0.14f else 0.10f)
+        val noteEdge = lerp(tokens.divider, tokens.warn, 0.18f)
+        PendingInteractionSurfaceSpec(
             paper = true,
             surfaceKind = PendingSurfaceKind.PAPER_STATIONERY,
             night = night,
@@ -92,84 +84,96 @@ internal fun resolvePendingInteractionSurfaceSpec(
             cardGlassTier = null,
             homeBannerGlassTier = null,
             optionGlassTier = null,
-            inkPrimary = ink,
-            inkSecondary = muted,
-            accent = stamp,
-            sealAccent = seal,
-            danger = seal,
-            warn = warn,
-            cardFill = cardFill,
-            cardBorder = seal.copy(alpha = if (night) 0.56f else 0.48f),
+            inkPrimary = tokens.inkPrimary,
+            inkSecondary = tokens.inkSecondary,
+            accent = tokens.accent,
+            sealAccent = tokens.sealAccent,
+            danger = tokens.danger,
+            warn = tokens.warn,
+            cardFill = tokens.cardBg,
+            cardBorder = tokens.sealAccent.copy(alpha = if (night) 0.56f else 0.48f),
             optionFill = noteFill,
             optionSelectedFill = noteSelected,
             optionBorder = noteEdge.copy(alpha = if (night) 0.72f else 0.80f),
-            optionSelectedBorder = stamp,
-            inputFill = inset,
-            inputFocusedBorder = stamp,
-            primaryButtonFill = seal,
-            primaryButtonContent = JournalPaper.onSeal(night),
-            disabledButtonFill = inset,
-            disabledButtonContent = muted.copy(alpha = 0.65f),
+            optionSelectedBorder = tokens.accent,
+            inputFill = tokens.insetBg,
+            inputFocusedBorder = tokens.accent,
+            primaryButtonFill = tokens.sealAccent,
+            primaryButtonContent = tokens.onAccent,
+            disabledButtonFill = tokens.insetBg,
+            disabledButtonContent = tokens.inkSecondary.copy(alpha = 0.65f),
             usesSerifTitle = true
         )
-    }
-
-    val ink = DreamColors.inkPrimary(night, palette)
-    val sub = DreamColors.inkSecondary(night, palette)
-    val accent = DreamColors.themeAccent(palette, night)
-    val inlaySpec = resolveGlassMaterialSpec(
-        tier = GlassMaterialTier.INLAY_CONTROL,
-        night = night,
-        palette = palette
-    )
-    val cardCore = if (night) {
-        lerp(Color(0xFF0A1222), accent, 0.12f).copy(alpha = 0.82f)
     } else {
-        lerp(Color.White, accent, 0.055f).copy(alpha = 0.78f)
-    }
-    val cardBorder = if (night) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.84f)
-    val optionBorder = if (night) Color.White.copy(alpha = 0.14f) else ink.copy(alpha = 0.11f)
-    val optionSelectedBorder = accent.copy(alpha = if (night) 0.78f else 0.72f)
-    val buttonFill = if (night) {
-        lerp(accent, Color(0xFF0B1324), 0.18f)
-    } else {
-        accent
-    }
-    val buttonContent = if (night) Color(0xFF04101A) else Color.White
-    val disabledFill = if (night) Color.White.copy(alpha = 0.07f) else ink.copy(alpha = 0.06f)
+        val ink = tokens.inkPrimary
+        val sub = tokens.inkSecondary
+        val accent = tokens.accent
+        val inlaySpec = resolveGlassMaterialSpec(
+            tier = GlassMaterialTier.INLAY_CONTROL,
+            night = night,
+            palette = palette
+        )
+        val cardCore = if (night) {
+            lerp(Color(0xFF0A1222), accent, 0.12f).copy(alpha = 0.82f)
+        } else {
+            lerp(Color.White, accent, 0.055f).copy(alpha = 0.78f)
+        }
+        val cardBorder = if (night) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.84f)
+        val optionBorder = if (night) Color.White.copy(alpha = 0.14f) else ink.copy(alpha = 0.11f)
+        val optionSelectedBorder = accent.copy(alpha = if (night) 0.78f else 0.72f)
+        val buttonFill = if (night) {
+            lerp(accent, Color(0xFF0B1324), 0.18f)
+        } else {
+            accent
+        }
+        val buttonContent = if (night) Color(0xFF04101A) else Color.White
+        val disabledFill = if (night) Color.White.copy(alpha = 0.07f) else ink.copy(alpha = 0.06f)
 
-    return PendingInteractionSurfaceSpec(
-        paper = false,
-        surfaceKind = PendingSurfaceKind.LIQUID_GLASS,
+        PendingInteractionSurfaceSpec(
+            paper = false,
+            surfaceKind = PendingSurfaceKind.LIQUID_GLASS,
+            night = night,
+            palette = palette,
+            cardCornerDp = 22f,
+            optionCornerDp = 14f,
+            buttonCornerDp = 999f,
+            cardGlassTier = GlassMaterialTier.FLOATING_GEM,
+            homeBannerGlassTier = GlassMaterialTier.CONTENT_CARD,
+            optionGlassTier = GlassMaterialTier.INLAY_CONTROL,
+            inkPrimary = ink,
+            inkSecondary = sub,
+            accent = accent,
+            sealAccent = accent,
+            danger = tokens.danger,
+            warn = tokens.warn,
+            cardFill = cardCore,
+            cardBorder = cardBorder,
+            optionFill = inlaySpec.inlayFill,
+            optionSelectedFill = inlaySpec.inlayActiveFill,
+            optionBorder = optionBorder,
+            optionSelectedBorder = optionSelectedBorder,
+            inputFill = if (night) Color.White.copy(alpha = 0.065f) else Color.White.copy(alpha = 0.56f),
+            inputFocusedBorder = optionSelectedBorder,
+            primaryButtonFill = buttonFill,
+            primaryButtonContent = buttonContent,
+            disabledButtonFill = disabledFill,
+            disabledButtonContent = sub.copy(alpha = 0.58f),
+            usesSerifTitle = false
+        )
+    }
+}
+
+internal fun resolvePendingInteractionSurfaceSpec(
+    paper: Boolean,
+    night: Boolean,
+    palette: String
+): PendingInteractionSurfaceSpec = resolvePendingInteractionSurfaceSpec(
+    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+        editorialSurface = paper,
         night = night,
         palette = palette,
-        cardCornerDp = 22f,
-        optionCornerDp = 14f,
-        buttonCornerDp = 999f,
-        cardGlassTier = GlassMaterialTier.FLOATING_GEM,
-        homeBannerGlassTier = GlassMaterialTier.CONTENT_CARD,
-        optionGlassTier = GlassMaterialTier.INLAY_CONTROL,
-        inkPrimary = ink,
-        inkSecondary = sub,
-        accent = accent,
-        sealAccent = accent,
-        danger = DreamColors.Danger,
-        warn = DreamColors.Warn,
-        cardFill = cardCore,
-        cardBorder = cardBorder,
-        optionFill = inlaySpec.inlayFill,
-        optionSelectedFill = inlaySpec.inlayActiveFill,
-        optionBorder = optionBorder,
-        optionSelectedBorder = optionSelectedBorder,
-        inputFill = if (night) Color.White.copy(alpha = 0.065f) else Color.White.copy(alpha = 0.56f),
-        inputFocusedBorder = optionSelectedBorder,
-        primaryButtonFill = buttonFill,
-        primaryButtonContent = buttonContent,
-        disabledButtonFill = disabledFill,
-        disabledButtonContent = sub.copy(alpha = 0.58f),
-        usesSerifTitle = false
     )
-}
+)
 
 internal data class FocusedPendingCard(
     val card: PendingInteraction,
@@ -634,7 +638,7 @@ internal fun detectSettledPendingInteractionNotice(
         return if (outcome?.code == "ANSWERED") {
             "已提交确认"
         } else {
-            "桌面端已处理，待办卡片已自动收起"
+            "待办卡片已收起"
         }
     }
     if (match.revision != prev.revision) {

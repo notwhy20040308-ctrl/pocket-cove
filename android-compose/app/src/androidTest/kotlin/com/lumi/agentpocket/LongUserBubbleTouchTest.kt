@@ -34,6 +34,7 @@ class LongUserBubbleTouchTest {
                         markers = remember { ParagraphMarkers() }, isHighlighted = false, canStreamLive = false,
                         freezeDisplay = false, pureReadingMode = true, nightMode = true, palette = "mint",
                         streamPacePreset = StreamingRenderPacer.PacePreset.BALANCED, xmlTagRules = emptyList(),
+                        fusedProcessCount = 0, processMainId = user.id, turnProcessUiState = remember { TurnProcessUiState() },
                         onTurnTap = {}, onReEditTurn = {}, onQuoteTurn = {}, onViewProcess = {}, onImageTap = {}
                     )
                 }

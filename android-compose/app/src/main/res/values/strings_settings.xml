@@ -72,10 +72,6 @@
     <string name="settings_completion_alerts">Completion Alerts</string>
     <string name="settings_bg_live_sync">Background Live Sync</string>
     <string name="settings_bg_live_sync_sub">Keep syncing via a silent status bar notice while PC is busy; auto-exits when idle</string>
-    <string name="settings_bg_primary_interval">Primary PC background poll interval</string>
-    <string name="settings_bg_secondary_interval">Secondary PC watch interval</string>
-    <string name="settings_interval_seconds">%1$ds</string>
-    <string name="settings_interval_minutes">%1$dm</string>
     <string name="settings_bg_battery_opt">Battery Policy</string>
     <string name="settings_bg_battery_unrestricted">Unrestricted</string>
     <string name="settings_bg_battery_recommend">Set unrestricted</string>
@@ -89,7 +85,6 @@
     <string name="live_sync_notif_text_active">Receiving updates seamlessly; disappears automatically once PC is idle</string>
     <string name="live_sync_notif_text_idle">Exiting background sync automatically shortly</string>
     <string name="live_sync_notif_action_stop">Stop</string>
-    <string name="chat_pending_notification_title">Action required in Pocket Cove</string>
     <string name="settings_system_notif_perm">Notification Permission</string>
     <string name="settings_not_enabled">Off</string>
     <string name="settings_test_completion_alert">Test Completion Alert</string>
@@ -126,6 +121,7 @@
     <!-- Agent, status & capability labels -->
     <string name="settings_agent_antigravity">Antigravity</string>
     <string name="settings_agent_aistudio">AI Studio</string>
+    <string name="settings_agent_lumi">Lumi</string>
     <string name="settings_agent_apm">APM</string>
     <string name="settings_agent_codex">Codex</string>
     <string name="settings_status_syncing">Syncing</string>
@@ -136,10 +132,10 @@
     <string name="settings_status_cancelled">Cancelled</string>
     <string name="settings_status_completed">Completed</string>
     <string name="settings_stop_emergency">E-Stop</string>
-    <string name="settings_stop_emergency_desc">Emergency stop Assistant</string>
+    <string name="settings_stop_emergency_desc">Emergency stop Lumi</string>
     <string name="settings_stop_interrupt">Stop</string>
     <string name="settings_stop_interrupt_desc">Interrupt current turn</string>
-    <string name="settings_scope_runtime">Applies to future replies on Assistant Web &amp; QQ</string>
+    <string name="settings_scope_runtime">Applies to future replies on Lumi Web &amp; QQ</string>
     <string name="settings_scope_gateway">Applies to this session</string>
     <string name="settings_scope_session">Future replies in this session</string>
     <string name="settings_platform_current">Current Platform</string>
@@ -548,6 +544,8 @@
     <string name="diag_action_stream">Live Stream</string>
     <string name="diag_action_send">Send Message</string>
     <string name="diag_action_receipt">Delivery Receipt</string>
+    <string name="diag_action_fridge_ui">Fridge</string>
+    <string name="diag_action_fridge_sync">Fridge Sync</string>
     <string name="diag_action_chat">Chat Screen</string>
     <string name="diag_action_download">Download</string>
     <string name="diag_action_update">Update</string>
@@ -589,4 +587,54 @@
     <string name="settings_scan_qr_pair">Scan QR Code</string>
     <string name="settings_scan_qr_pair_value">One-tap pair</string>
     <string name="dialog_conn_quick_pair_scan">Scan QR Code</string>
+    <string name="dialog_telemetry_route_lan">Local LAN</string>
+    <string name="dialog_telemetry_route_tailscale">Tailscale Private</string>
+    <string name="dialog_telemetry_route_mtls">Direct HTTPS (mTLS)</string>
+    <string name="dialog_telemetry_route_relay">Cloud Relay</string>
+    <string name="dialog_telemetry_pinging">Measuring…</string>
+    <string name="dialog_telemetry_reping">Test Again</string>
+    <string name="dialog_telemetry_unreachable">Unreachable (%1$s)</string>
+    <string name="dialog_telemetry_live_route">• Route: %1$s</string>
+    <string name="dialog_telemetry_live_rtt">• Measured RTT: %1$s</string>
+    <string name="dialog_telemetry_live_version">• Gateway: %1$s</string>
+    <string name="dialog_telemetry_live_sse">• SSE reconnects: %1$d</string>
+    <string name="dialog_telemetry_remote_metrics_hint">Connected via %1$s. Detailed PC gateway metrics are only exposed on direct LAN; the measured RTT above reflects your live link.</string>
+    <string name="settings_bg_primary_interval">Primary host poll interval</string>
+    <string name="settings_bg_secondary_interval">Other watched hosts interval</string>
+    <string name="settings_interval_seconds">%1$ds</string>
+    <string name="settings_interval_minutes">%1$dm</string>
+
+    <!-- IDEA-040: Global font scale, reserved font family & real-time FPS overlay -->
+    <string name="settings_font_scale_title">Global Font Size</string>
+    <string name="settings_font_scale_default_badge">%1$s · Default</string>
+    <string name="settings_font_scale_option_desc">Font size: %1$s</string>
+    <string name="settings_font_family_system">Follow System</string>
+    <string name="settings_font_family_readonly_fmt">Font: %1$s</string>
+    <string name="settings_fps_overlay_title">Show Real-Time FPS</string>
+    <string name="settings_fps_overlay_subtitle">Corner badge tracking 500ms FPS &amp; slow frames (&gt;16.7ms)</string>
+    <string name="fps_overlay_measuring">-- fps</string>
+    <string name="fps_overlay_fmt">%1$d fps</string>
+    <string name="fps_overlay_slow_fmt">%1$d fps · %2$d%% slow</string>
+    <string name="fps_overlay_diag_fmt">%1$d fps · %2$dms %3$s %4$dms</string>
+    <string name="fps_stage_layout">layout</string>
+    <string name="fps_stage_draw">draw</string>
+    <string name="fps_stage_sync">sync</string>
+    <string name="fps_stage_gpu">GPU</string>
+    <string name="fps_stage_wait">other</string>
+    <string name="diag_pc_upload_title">Upload Logs to PC</string>
+    <string name="diag_pc_upload_btn">Upload Full Log to PC Now</string>
+    <string name="diag_pc_upload_busy">Uploading to PC…</string>
+    <string name="diag_pc_upload_continuous_title">Continuous Capture &amp; Auto-Upload</string>
+    <string name="diag_pc_upload_continuous_sub">Auto-enables network &amp; jank capture and streams new logs to PC every 25s</string>
+    <string name="diag_pc_upload_success_fmt">Uploaded to PC: %1$s</string>
+    <string name="diag_pc_upload_failed_fmt">Upload to PC failed: %1$s</string>
+    <string name="diag_pc_upload_last_fmt">Last upload: %1$s</string>
+    <string name="diag_perf_capture_title">On-Demand Performance Capture (v1)</string>
+    <string name="diag_perf_capture_sub">Can be toggled off anytime; records frame stages &amp; scene histograms even with FPS badge hidden</string>
+    <string name="diag_perf_auto_upload_title">Auto-Upload Reports to Paired Gateway</string>
+    <string name="diag_perf_auto_upload_sub">Queues locally when offline and auto-uploads to gateway performance.sqlite when online</string>
+    <string name="diag_perf_queue_stats_fmt">Queue: %1$d pending · %2$d sent · %3$d attention</string>
+    <string name="diag_perf_flush_now">Flush &amp; Upload Performance Queue</string>
+    <string name="diag_perf_flushing">Uploading performance queue…</string>
+    <string name="diag_perf_flush_done_fmt">Uploaded %1$d performance report(s)</string>
 </resources>

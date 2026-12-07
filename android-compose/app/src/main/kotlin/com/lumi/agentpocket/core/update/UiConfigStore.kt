@@ -375,11 +375,10 @@ object UiConfigStore {
         throw lastError ?: IllegalArgumentException("Signature verification failed")
     }
 
-    fun readEmbeddedRootKey(context: Context): String = runCatching {
+    fun readEmbeddedRootKey(context: Context): String =
         context.assets.open("agent-pocket-update-root.txt").bufferedReader().use {
             it.readText().lineSequence().map(String::trim).filter(String::isNotEmpty).joinToString("\n")
         }
-    }.getOrDefault("")
 
     fun rootKeyFingerprint(rootPublicKey: String): String =
         sha256Hex(rootPublicKey.trim().toByteArray(Charsets.UTF_8)).take(16)
@@ -406,8 +405,7 @@ object UiConfigStore {
             hostAppVersionCode = hostAppVersionCode,
             hostCapabilities = hostCapabilities,
             registeredComponents = registeredComponents,
-            nowMs = nowMs,
-            expectedPackageName = context.packageName
+            nowMs = nowMs
         )
     }
 
@@ -419,8 +417,7 @@ object UiConfigStore {
         hostAppVersionCode: Long? = null,
         hostCapabilities: Set<String> = HOST_CAPABILITIES,
         registeredComponents: Set<String> = REGISTERED_HOME_COMPONENTS,
-        nowMs: Long = System.currentTimeMillis(),
-        expectedPackageName: String = "com.lumi.agentpocket"
+        nowMs: Long = System.currentTimeMillis()
     ): UiConfigVerificationResult {
         val grant = runCatching {
             verifiedWithAnyRoot(rootPublicKey, envelope.getJSONObject("grant"), 2048)
@@ -430,7 +427,7 @@ object UiConfigStore {
         val grantSchema = grant.optInt("schema", -1)
         val grantPkg = grant.optString("packageName", "")
         val grantChannel = grant.optString("channel", "")
-        if (grantSchema != 1 || grantPkg != expectedPackageName || grantChannel != expectedChannel) {
+        if (grantSchema != 1 || grantPkg != "com.lumi.agentpocket" || grantChannel != expectedChannel) {
             return UiConfigVerificationResult.Rejected("INVALID_SCHEMA", "发布授权包名或频道不匹配")
         }
         val expiresAtMs = runCatching {
@@ -448,7 +445,7 @@ object UiConfigStore {
         val cfgSchema = signed.optInt("schema", -1)
         val cfgPkg = signed.optString("packageName", "")
         val cfgChannel = signed.optString("channel", "")
-        if (cfgSchema != 1 || cfgPkg != expectedPackageName || cfgChannel != expectedChannel) {
+        if (cfgSchema != 1 || cfgPkg != "com.lumi.agentpocket" || cfgChannel != expectedChannel) {
             return UiConfigVerificationResult.Rejected("INVALID_SCHEMA", "界面配置包名或频道不匹配")
         }
 

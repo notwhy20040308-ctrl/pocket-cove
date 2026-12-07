@@ -157,8 +157,8 @@ internal object PocketLiveSync {
     private const val PREF_SECONDARY_SEC = "live_sync_secondary_poll_sec"
     private const val PREF_REMOTE_PRIMARY_SEC = "live_sync_remote_primary_poll_sec"
     private const val PREF_REMOTE_SECONDARY_SEC = "live_sync_remote_secondary_poll_sec"
-    const val ACTION_START = "com.pocketcove.app.action.LIVE_SYNC_START"
-    const val ACTION_STOP = "com.pocketcove.app.action.LIVE_SYNC_STOP"
+    const val ACTION_START = "com.lumi.agentpocket.action.LIVE_SYNC_START"
+    const val ACTION_STOP = "com.lumi.agentpocket.action.LIVE_SYNC_STOP"
     const val EXTRA_ACTIVE_COUNT = "extra_active_count"
     const val EXTRA_PENDING_COUNT = "extra_pending_count"
 
@@ -220,20 +220,48 @@ internal object PocketLiveSync {
         }
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile
+    private var pendingStartRunnable: Runnable? = null
+    internal val serviceForegroundReady = AtomicBoolean(false)
+    internal val stopPendingBeforeReady = AtomicBoolean(false)
+
     fun start(context: Context, activeCount: Int, pendingCount: Int) {
         val appCtx = context.applicationContext
-        val intent = Intent(appCtx, PocketLiveSyncService::class.java)
-            .setAction(ACTION_START)
-            .putExtra(EXTRA_ACTIVE_COUNT, activeCount.coerceAtLeast(0))
-            .putExtra(EXTRA_PENDING_COUNT, pendingCount.coerceAtLeast(0))
-        runCatching {
-            appCtx.startForegroundService(intent)
-        }.onFailure { err ->
-            AppLogManager.log("live_sync", "startForegroundService failed: ${err.javaClass.simpleName}: ${err.message}")
+        val safeActive = activeCount.coerceAtLeast(0)
+        val safePending = pendingCount.coerceAtLeast(0)
+        pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
+        stopPendingBeforeReady.set(false)
+        val task = Runnable {
+            pendingStartRunnable = null
+            if (TaskNotifications.appInForeground || stopPendingBeforeReady.get()) return@Runnable
+            val intent = Intent(appCtx, PocketLiveSyncService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_ACTIVE_COUNT, safeActive)
+                .putExtra(EXTRA_PENDING_COUNT, safePending)
+            runCatching {
+                appCtx.startForegroundService(intent)
+            }.onFailure { err ->
+                AppLogManager.log("live_sync", "startForegroundService failed: ${err.javaClass.simpleName}: ${err.message}")
+            }
         }
+        pendingStartRunnable = task
+        // Debounce transient ON_STOP -> ON_START bounces (screenshots, notification shade, switcher ~400-800ms)
+        // so startForegroundService() is never emitted during brief foreground transitions.
+        mainHandler.postDelayed(task, 1_500L)
     }
 
     fun stop(context: Context) {
+        pendingStartRunnable?.let {
+            mainHandler.removeCallbacks(it)
+            pendingStartRunnable = null
+        }
+        // Never call stopService() while an in-flight startForegroundService() has not yet called startForeground():
+        // doing so causes Android 12+ ActivityManagerService to throw ForegroundServiceDidNotStartInTimeException.
+        if (!serviceForegroundReady.get()) {
+            stopPendingBeforeReady.set(true)
+            return
+        }
         val appCtx = context.applicationContext
         runCatching {
             appCtx.stopService(Intent(appCtx, PocketLiveSyncService::class.java))
@@ -243,6 +271,7 @@ internal object PocketLiveSync {
 
 class PocketLiveSyncService : Service() {
     private val running = AtomicBoolean(false)
+    private val foregroundPromoted = AtomicBoolean(false)
     @Volatile
     private var workerThread: Thread? = null
     @Volatile
@@ -250,8 +279,27 @@ class PocketLiveSyncService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        // Satisfy Android 12-15 startForegroundService() contract immediately inside onCreate()
+        // so an early stop request can never trigger ForegroundServiceDidNotStartInTimeException.
+        if (promoteToForeground(1, 0, LiveSyncPolicy.Mode.ACTIVE)) {
+            foregroundPromoted.set(true)
+            PocketLiveSync.serviceForegroundReady.set(true)
+        }
+        if (PocketLiveSync.stopPendingBeforeReady.getAndSet(false) || TaskNotifications.appInForeground) {
+            shutdownService()
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == PocketLiveSync.ACTION_STOP) {
+            if (!foregroundPromoted.get()) {
+                if (promoteToForeground(0, 0, LiveSyncPolicy.Mode.IDLE_GRACE)) {
+                    foregroundPromoted.set(true)
+                    PocketLiveSync.serviceForegroundReady.set(true)
+                }
+            }
             AppLogManager.log("live_sync", "stopped_by_user_action")
             shutdownService()
             return START_NOT_STICKY
@@ -261,6 +309,12 @@ class PocketLiveSyncService : Service() {
         val promoted = promoteToForeground(initActive, initPending, LiveSyncPolicy.Mode.ACTIVE)
         if (!promoted) {
             stopSelf()
+            return START_NOT_STICKY
+        }
+        foregroundPromoted.set(true)
+        PocketLiveSync.serviceForegroundReady.set(true)
+        if (PocketLiveSync.stopPendingBeforeReady.getAndSet(false) || TaskNotifications.appInForeground) {
+            shutdownService()
             return START_NOT_STICKY
         }
         if (running.compareAndSet(false, true)) {
@@ -281,6 +335,8 @@ class PocketLiveSyncService : Service() {
 
     override fun onDestroy() {
         running.set(false)
+        PocketLiveSync.serviceForegroundReady.set(false)
+        PocketLiveSync.stopPendingBeforeReady.set(false)
         workerThread?.interrupt()
         workerThread = null
         super.onDestroy()
@@ -288,6 +344,7 @@ class PocketLiveSyncService : Service() {
 
     private fun shutdownService() {
         running.set(false)
+        PocketLiveSync.serviceForegroundReady.set(false)
         workerThread?.interrupt()
         workerThread = null
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -352,7 +409,8 @@ class PocketLiveSyncService : Service() {
         ).build()
 
         val builder = Notification.Builder(this, STATUS_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_agentpocket)
+            .setColor(TaskNotifications.BRAND_NOTIFICATION_COLOR)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -361,6 +419,7 @@ class PocketLiveSyncService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openPi)
             .addAction(stopAction)
+        TaskNotifications.brandLargeIcon(this)?.let { builder.setLargeIcon(it) }
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
         }
@@ -412,7 +471,7 @@ class PocketLiveSyncService : Service() {
                 val registry = PairedHostRegistry(applicationContext)
                 val pm = getSystemService(PowerManager::class.java)
                 val wakeLock = runCatching {
-                    pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketCove:LiveSyncTick")?.apply {
+                    pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentPocket:LiveSyncTick")?.apply {
                         setReferenceCounted(false)
                     }
                 }.getOrNull()
@@ -497,6 +556,7 @@ class PocketLiveSyncService : Service() {
                                                 }
                                             }
                                         } else {
+                                            // Keep cached secondary host counts between relaxed checks.
                                             if (entry.online) anySuccess = true
                                             totalActive += entry.runningCount.coerceAtLeast(0)
                                             totalPending += entry.pendingCount.coerceAtLeast(0)

@@ -30,15 +30,20 @@ internal class PendingNotifications(private val context: Context, private val st
                 val tag = prefix + id
                 if (id in seen || tag in existing) continue
                 val intent = Intent(context, MainActivity::class.java)
-                    .setAction("${context.packageName}.TASK_COMPLETED")
+                    .setAction("com.lumi.agentpocket.TASK_COMPLETED")
                     .setData(Uri.parse("agent-pocket://notification/$tag"))
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("pairedHostId", store.hostId)
                     .putExtra(TaskNotifications.SESSION_EXTRA, card.sessionId)
                 val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                val notice = Notification.Builder(context, channel)
-                    .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title)
+                val noticeBuilder = Notification.Builder(context, channel)
+                    .setSmallIcon(R.drawable.ic_stat_agentpocket)
+                    .setColor(TaskNotifications.BRAND_NOTIFICATION_COLOR)
+                    .setContentTitle(title)
                     .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
-                    .setVisibility(Notification.VISIBILITY_PRIVATE).build()
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                TaskNotifications.brandLargeIcon(context)?.let { noticeBuilder.setLargeIcon(it) }
+                val notice = noticeBuilder.build()
                 manager.notify(tag, 0, notice)
             }
         }

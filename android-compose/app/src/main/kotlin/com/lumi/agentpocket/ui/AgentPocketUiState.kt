@@ -34,6 +34,7 @@ data class LiveToolActivity(
     val detailAvailable: Boolean = false,
     val isSubagent: Boolean = false,
     val subagentRole: String? = null,
+    val subagentLink: SubagentLink? = null,
     val activityOrdinal: Int? = null
 )
 
@@ -44,10 +45,11 @@ data class AgentPocketUiState(
     val themePalette: String = "mint",    // mint | sky | cream
     val streamPacePreset: StreamingRenderPacer.PacePreset = StreamingRenderPacer.PacePreset.BALANCED,
     val edgeHandleLeft: Boolean = false,
-    val mainTab: String = "agents",
-    val perspective: String = "platform", // project | platform
+    val mainTab: String = "agents",       // agents | fridge (kept for legacy compatibility)
+    val fridgeSheetOpen: Boolean = false,
+    val perspective: String = "platform", // project | platform | fridge
     val lastHomePerspective: String = "platform",
-    val platformFilter: String = "all",   // all | codex | antigravity | aistudio
+    val platformFilter: String = "all",   // all | codex | antigravity | lumi | aistudio
     val availableWorkspaces: List<String> = emptyList(),
     val creatingSession: Boolean = false,
     val activePinRow: PocketModels.SessionItem? = null,
@@ -103,6 +105,8 @@ data class AgentPocketUiState(
     val sessionTelemetryError: String? = null,
     val sessionTelemetryAgentScope: String = "all",
     val slashHint: SlashCatalogHint? = null,
+    val scheduledTasks: SessionScheduledTasks? = null,
+    val browserViewport: BrowserViewport? = null,
     val chatStatus: String = "idle",
     val chatStatusExtra: String = "",
     val streamCursorStatus: String = "",
@@ -112,6 +116,8 @@ data class AgentPocketUiState(
     val runProgress: RunProgressModels.RunProgressSnapshot? = null,
     val lastCompletedRunProgress: RunProgressModels.RunProgressSnapshot? = null,
     val sessionGoal: RunProgressModels.RunGoal? = null,
+    val sessionCanClearGoal: Boolean = false,
+    val clearingSessionGoal: Boolean = false,
     val sessionPastGoals: List<RunProgressModels.RunGoal> = emptyList(),
     val telemetryLabel: String = "⚡",
     val lastTelemetry: JSONObject? = null,
@@ -124,9 +130,20 @@ data class AgentPocketUiState(
     val sendingOperations: Map<String, String> = emptyMap(),
     val justSentNonce: Long = 0L,
     val chatOpenNonce: Long = 0L,
+    val turnWriteRevision: Long = 0L,
     val chatLoadedNonce: Long = 0L,
     val savedHeroId: String = "",
     val toastMessage: String? = null,
+
+    // FridgeLedger state
+    val fridgeSubTab: String = "items",
+    val fridgeFilter: String = "",
+    val fridgeQuery: String = "",
+    val fridgeSyncing: Boolean = false,
+    val fridgeStatus: String = "读取本机缓存",
+    val fridgeView: JSONObject = JSONObject(),
+    val fridgeCapabilities: JSONObject? = null,
+    val fridgeQueueCount: Int = 0,
 
     // In-App Signed APK Self-Update state (/api/app/updates/current)
     val releaseChannel: ReleaseChannel = ReleaseChannel.REL,
@@ -163,6 +180,7 @@ data class AgentPocketUiState(
     val richMediaCacheUsedBytes: Long = 0L,
     // Mobile local session cache unused-age retention days (ISS-272 / P-1NG): 7 / 14 (default) / 30 / 0 (unlimited)
     val sessionCacheRetentionDays: Int = SessionCacheRetention.DEFAULT.days,
+    internal val nativeTurnWrites: NativeTurnWritePublication? = null,
 ) {
     /** Whether the currently active session has an in-flight submission. */
     val sending: Boolean
@@ -198,8 +216,8 @@ internal fun mergeSessionGoal(
 ): RunProgressModels.RunGoal? {
     if (sessionChanged) return incoming
     if (!hasGoalField) {
-        if (current != null && isServerGoalTerminal(current) &&
-            incomingPastGoals.any { RunProgressModels.isSameGoalRecord(it, current) }
+        if (current != null &&
+            incomingPastGoals.any { isServerGoalTerminal(it) && RunProgressModels.isSameGoalRecord(it, current) }
         ) {
             return null
         }

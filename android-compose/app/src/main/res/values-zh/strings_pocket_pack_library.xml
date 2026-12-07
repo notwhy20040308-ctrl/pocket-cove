@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pocket_pack_error_archive_size">主题包大小无效。</string>
+    <string name="pocket_pack_error_archive_directory">主题包 ZIP 目录缺失或损坏。</string>
+    <string name="pocket_pack_error_archive_record">主题包 ZIP 的第 %1$s 个条目无效。</string>
+    <string name="pocket_pack_error_unsupported_path">主题包不支持此路径：%1$s。</string>
+    <string name="pocket_pack_error_duplicate_path">主题包内有重复路径：%1$s。</string>
+    <string name="pocket_pack_error_file_path_conflict">主题包内的文件和目录路径冲突：%1$s。</string>
+    <string name="pocket_pack_error_entry_type">此归档条目应为普通文件：%1$s。</string>
+    <string name="pocket_pack_error_entry_size">归档条目的大小无效：%1$s。</string>
+    <string name="pocket_pack_error_archive_budget">主题资源总大小超过 8 MiB。</string>
+    <string name="pocket_pack_error_compression">ZIP 条目的压缩方式不受支持：%1$s。</string>
+    <string name="pocket_pack_error_entry_integrity">ZIP 条目未通过完整性校验：%1$s。</string>
+    <string name="pocket_pack_error_file_missing">主题包缺少 %1$s。</string>
+    <string name="pocket_pack_error_json_invalid">%1$s 格式无效或超出 JSON 限制。</string>
+    <string name="pocket_pack_error_expected_string">%1$s 应为字符串。</string>
+    <string name="pocket_pack_error_expected_object">%1$s 应为对象。</string>
+    <string name="pocket_pack_error_expected_number">%1$s 应为数字。</string>
+    <string name="pocket_pack_error_expected_array">%1$s 应为数组。</string>
+    <string name="pocket_pack_error_field_value">%1$s 的值无效。</string>
+    <string name="pocket_pack_error_field_limit">%1$s 超过支持的上限 %2$s。</string>
+    <string name="pocket_pack_error_texture_limit">%1$s 最多可引用 4 种不同的纹理。</string>
+    <string name="pocket_pack_error_unsupported_abi">此 App 不支持主题宿主 ABI %1$s。</string>
+    <string name="pocket_pack_error_app_update_needed">此主题需要 App 版本号 %1$s 或更高版本。</string>
+    <string name="pocket_pack_error_unsupported_capability">此主题所需的宿主能力不受支持：%1$s。</string>
+    <string name="pocket_pack_error_module_path">manifest.json 的 host.module 路径无效：%1$s。</string>
+    <string name="pocket_pack_error_unlisted_module">manifest.json 的 host.module 未声明此 Wasm 模块：%1$s。</string>
+    <string name="pocket_pack_error_module_capability">Wasm 模块必须提供所需的宿主能力 %1$s。</string>
+    <string name="pocket_pack_error_image_invalid">图片格式或尺寸不受支持：%1$s。</string>
+    <string name="pocket_pack_error_image_budget">图片的总像素数在 %1$s 处超过上限。</string>
+    <string name="pocket_pack_error_asset_missing">%1$s 引用了缺失的资源：%2$s。</string>
+    <string name="pocket_pack_error_recipe_missing">%1$s 引用了缺失的材质配方：%2$s。</string>
+    <string name="pocket_pack_error_builtin_origin">只有 App 内置的主题才能声明内置来源。</string>
+    <string name="pocket_pack_error_signature_coverage">signature.json 必须覆盖主题包中的所有文件。</string>
+    <string name="pocket_pack_error_signature_digest">签名摘要与 %1$s 不匹配。</string>
+    <string name="pocket_pack_error_signature_encoding">signature.json 中的签名应使用标准 Base64 编码。</string>
+    <string name="pocket_pack_error_signature_der">signature.json 中的签名应为 P-256 DER 签名。</string>
+    <string name="pocket_pack_error_signature_trust">主题签名未通过 App 内置信任根校验。</string>
+    <string name="pocket_pack_error_preview_changed">主题包在预览后已改变，请重新打开后再应用。</string>
+    <string name="pocket_pack_error_catalog_limit">主题库已达到存储上限。</string>
+    <string name="pocket_pack_error_storage_failed">主题库无法保存 %1$s。</string>
+    <string name="pocket_pack_error_builtin_unavailable">无法加载内置主题：%1$s。</string>
+</resources>

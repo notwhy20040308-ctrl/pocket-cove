@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.runtime.MutableState
@@ -37,7 +36,7 @@ internal fun AiStudioSamplingSection(
     maxOutputTextState: MutableState<String>,
     parsedMaxOutput: Int?,
     editable: Boolean,
-    night: Boolean,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
     tokens: AdaptiveSheetTokens,
     fieldShape: Shape,
     fieldColors: TextFieldColors
@@ -45,10 +44,12 @@ internal fun AiStudioSamplingSection(
     var temperature by temperatureState
     var topP by topPState
     var maxOutputText by maxOutputTextState
-    val accent = tokens.accent
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val edge = tokens.edge
+    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val accent = skinTokens.accent
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
+    val edge = skinTokens.divider
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AiStudioSectionTitle(
@@ -58,15 +59,13 @@ internal fun AiStudioSamplingSection(
             inkSub = inkSub
         )
 
-        Column(
-            modifier = Modifier
+        val cardMod = with(surfaceProvider) {
+            Modifier
                 .fillMaxWidth()
-                .adaptiveThemeCard(
-                    night = night,
-                    glassShape = ContinuousRoundedRectangle(16.dp),
-                    paperCorner = 8.dp
-                )
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .cardSurface(tokens = skinTokens)
+        }
+        Column(
+            modifier = cardMod.padding(horizontal = 12.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             AiStudioSliderRow(

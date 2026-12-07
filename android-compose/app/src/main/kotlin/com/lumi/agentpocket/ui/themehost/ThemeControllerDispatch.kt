@@ -16,6 +16,13 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
                     SessionCapabilities.StopAction.NONE) return false
                 vm.stopActiveSession()
             }
+            PocketIntent.ClearGoal -> {
+                val state = vm.state.value
+                val session = state.activeSession ?: return false
+                val hasActiveGoal = state.sessionGoal != null || state.runProgress?.goal != null
+                if (!hasActiveGoal && (!session.writable || !state.sessionCanClearGoal)) return false
+                vm.clearActiveSessionGoal()
+            }
             is PocketIntent.Rename -> vm.renameActiveSession(intent.title)
             is PocketIntent.RetryAttachment -> vm.retryAttachment(intent.id)
             is PocketIntent.RemoveAttachment -> vm.removeAttachment(intent.id)
@@ -43,7 +50,8 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
             is PocketIntent.SaveModelSettings -> vm.saveModelSettings(intent.model, intent.effort, intent.complete)
             PocketIntent.FetchAiStudioConfig -> vm.fetchAiStudioConfig()
             is PocketIntent.PatchAiStudioConfig -> vm.patchAiStudioConfig(intent.before, intent.after, intent.onDone)
-            is PocketIntent.PerformAiStudioTurnAction -> vm.performAiStudioTurnAction(intent.action, intent.turnIndex, intent.text, intent.onDone)
+            is PocketIntent.PerformAiStudioTurnAction -> vm.performAiStudioTurnAction(intent.command, intent.onDone)
+            is PocketIntent.ReadAiStudioTurnReceipt -> vm.readAiStudioTurnReceipt(intent.command, intent.onDone)
             is PocketIntent.SaveXmlTagRules -> vm.saveXmlTagRules(intent.rules)
             PocketIntent.ResetXmlTagRules -> vm.resetXmlTagRules()
             PocketIntent.RefreshStatus -> vm.fetchCandidateStatusIfCapable()

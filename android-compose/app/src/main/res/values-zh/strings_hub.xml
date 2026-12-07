@@ -444,15 +444,4 @@
     <string name="arch_kind_matrix">能力矩阵</string>
     <string name="arch_kind_api_table">接口表</string>
     <string name="arch_kind_quick_card">执行卡</string>
-    <string name="hub_enable_status">开启后，在已配对的电脑上创建独立账本。</string>
-    <string name="hub_check_status">正在查询配对电脑…</string>
-    <string name="hub_enabling_status">正在电脑上开启账本…</string>
-    <string name="hub_ready_status">电脑已就绪。关闭仅隐藏这台手机的入口。</string>
-    <string name="hub_hidden_status">电脑已就绪。开启即可在这台手机上显示。</string>
-    <string name="hub_retry_status">暂时连不上账本，轻点重试。</string>
-    <string name="hub_cached_status">连接中断，已保存的记录可查看。轻点重连。</string>
-    <string name="hub_upgrade_status">请先更新电脑上的 Pocket Cove，再开启内置账本。</string>
-    <string name="hub_demo_status">离线演示 · 示例账本</string>
-    <string name="hub_local_project">本地项目</string>
-    <string name="hub_att_unavailable">连接到工程中枢后即可添加附件。</string>
 </resources>

@@ -9,7 +9,7 @@ import java.util.Locale
 /**
  * Platform-differentiated UI rendering strategy layer (`ui/platforms/PlatformRenderer`).
  *
- * Isolates Agent platform differences (`codex` / `antigravity` / `aistudio` + generic fallback)
+ * Isolates all 4 Agent platform differences (`codex` / `antigravity` / `lumi` / `aistudio` + generic fallback)
  * behind declarative policies & opaque `message.meta` extension parsing so generic chat/sheet shells
  * never contain hardcoded `if (agent == ...)` branches.
  */
@@ -29,14 +29,21 @@ internal fun MessageMetaBadge.localizedLabel(): String = when {
     else -> stringResource(labelRes, *labelArgs.toTypedArray())
 }
 
+enum class StreamMessagePhase { Unspecified, Commentary, FinalAnswer, Other }
+
 data class MessagePlatformPresentation(
     val isCommentaryPhase: Boolean = false,
     val badges: List<MessageMetaBadge> = emptyList(),
-    val collapseCommentaryByDefault: Boolean = false
+    val collapseCommentaryByDefault: Boolean = false,
+    val thoughts: String = "",
+    val thoughtsStreaming: Boolean = false,
+    val phase: StreamMessagePhase? = null
 )
 
 interface PlatformRenderer {
     val platformId: String
+    val phaseAliases: Map<String, StreamMessagePhase> get() = emptyMap()
+    fun nativeMessagePhase(node: PocketModels.TurnNode): String = node.messagePhase()
     val showTelemetryTopStrip: Boolean
     val allowsAttachments: Boolean
     val companionBubbleStyle: Boolean
@@ -84,6 +91,54 @@ internal fun PocketModels.TurnNode.messagePhase(): String =
         .ifBlank { raw?.optString("phase").orEmpty().trim() }
         .lowercase(Locale.ROOT)
 
+/** A registered alias or native projection can normalize a platform-specific phase once for all hosts. */
+internal fun PlatformRenderer.eventPhase(
+    node: PocketModels.TurnNode, presentation: MessagePlatformPresentation? = null
+): StreamMessagePhase {
+    val wire = nativeMessagePhase(node).trim().lowercase(Locale.ROOT)
+    phaseAliases[wire]?.let { return it }
+    return when (wire) {
+        "commentary" -> StreamMessagePhase.Commentary
+        "final_answer" -> StreamMessagePhase.FinalAnswer
+        else -> {
+            val native = presentation ?: inspectMessage(node, node.role == "user")
+            native.phase ?: when {
+                native.isCommentaryPhase -> StreamMessagePhase.Commentary
+                wire.isEmpty() -> StreamMessagePhase.Unspecified
+                else -> StreamMessagePhase.Other
+            }
+        }
+    }
+}
+
+internal fun PlatformRenderer.presentStreamMessage(node: PocketModels.TurnNode, isUser: Boolean): MessagePlatformPresentation {
+    val native = inspectMessage(node, isUser)
+    val phase = eventPhase(node, native)
+    val commentary = !isUser && phase == StreamMessagePhase.Commentary
+    val badge = R.string.platform_badge_commentary
+    val approval = node.hostApprovalBadge()
+    val badges = buildList {
+        if (commentary && native.badges.none { it.labelRes == badge }) add(MessageMetaBadge("", labelRes = badge))
+        if (approval != null) add(approval)
+        addAll(native.badges.filterNot { it.labelRes in approvalBadgeResources })
+    }
+    return native.copy(phase = phase, isCommentaryPhase = commentary, badges = badges,
+        collapseCommentaryByDefault = commentary && node.status == "final")
+}
+
+private val approvalBadgeResources = setOf(
+    R.string.platform_badge_approval_pending, R.string.platform_badge_approval_approved, R.string.platform_badge_approval_declined
+)
+
+private fun PocketModels.TurnNode.hostApprovalBadge(): MessageMetaBadge? {
+    return when (streamApprovalState()) {
+        StreamApprovalState.PENDING -> MessageMetaBadge("待审批", MessageMetaBadge.BadgeTone.WARN, R.string.platform_badge_approval_pending)
+        StreamApprovalState.APPROVED -> MessageMetaBadge("已批准", MessageMetaBadge.BadgeTone.LIVE, R.string.platform_badge_approval_approved)
+        StreamApprovalState.DECLINED -> MessageMetaBadge("已拒绝", MessageMetaBadge.BadgeTone.DANGER, R.string.platform_badge_approval_declined)
+        null -> null
+    }
+}
+
 internal fun inspectSharedMessagePhase(
     node: PocketModels.TurnNode,
     isUser: Boolean,
@@ -91,26 +146,24 @@ internal fun inspectSharedMessagePhase(
 ): MessagePlatformPresentation {
     if (isUser) return MessagePlatformPresentation(badges = extraBadges)
     val meta = extractMetaObject(node.raw)
-    val approval = meta?.optString("approval", "").orEmpty().trim().lowercase(Locale.ROOT)
     val badges = mutableListOf<MessageMetaBadge>()
     val isCommentary = node.messagePhase() == "commentary"
     if (isCommentary) {
         badges.add(MessageMetaBadge("过程播报", MessageMetaBadge.BadgeTone.NEUTRAL, R.string.platform_badge_commentary))
     }
-    when (approval) {
-        "pending" -> badges.add(MessageMetaBadge("待审批", MessageMetaBadge.BadgeTone.WARN, R.string.platform_badge_approval_pending))
-        "approved" -> badges.add(MessageMetaBadge("已批准", MessageMetaBadge.BadgeTone.LIVE, R.string.platform_badge_approval_approved))
-        "declined" -> badges.add(MessageMetaBadge("已拒绝", MessageMetaBadge.BadgeTone.DANGER, R.string.platform_badge_approval_declined))
-    }
+    node.hostApprovalBadge()?.let(badges::add)
     badges.addAll(extraBadges)
+    val detail = parseTurnMeta(node.meta ?: meta)
     return MessagePlatformPresentation(
         isCommentaryPhase = isCommentary,
         badges = badges,
+        thoughts = detail.thoughts,
+        thoughtsStreaming = detail.thoughtsStreaming,
         collapseCommentaryByDefault = isCommentary && node.status == "final"
     )
 }
 
-private object CodexPlatformRenderer : PlatformRenderer {
+internal object CodexPlatformRenderer : PlatformRenderer {
     override val platformId: String = "codex"
     override val showTelemetryTopStrip: Boolean = true
     override val allowsAttachments: Boolean = true
@@ -126,7 +179,7 @@ private object CodexPlatformRenderer : PlatformRenderer {
         inspectSharedMessagePhase(node, isUser)
 }
 
-private object AntigravityPlatformRenderer : PlatformRenderer {
+internal object AntigravityPlatformRenderer : PlatformRenderer {
     override val platformId: String = "antigravity"
     override val showTelemetryTopStrip: Boolean = true
     override val allowsAttachments: Boolean = true
@@ -149,7 +202,45 @@ private object AntigravityPlatformRenderer : PlatformRenderer {
     }
 }
 
-private object AiStudioPlatformRenderer : PlatformRenderer {
+internal object LumiPlatformRenderer : PlatformRenderer {
+    override val platformId: String = "lumi"
+    override val showTelemetryTopStrip: Boolean = true
+    override val allowsAttachments: Boolean = true
+    override val companionBubbleStyle: Boolean = true
+    override val hideBucketsTabWhenUnsupported: Boolean = false
+
+    override fun modelScopeHint(scope: String): String = when (scope.trim().lowercase(Locale.ROOT)) {
+        "runtime" -> "应用于露米网页与 QQ"
+        else -> "应用于当前会话"
+    }
+
+    override fun modelScopeHintRes(scope: String): Int = when (scope.trim().lowercase(Locale.ROOT)) {
+        "runtime" -> R.string.platform_scope_lumi_runtime
+        else -> R.string.platform_scope_current_session
+    }
+
+    override fun inspectMessage(node: PocketModels.TurnNode, isUser: Boolean): MessagePlatformPresentation {
+        val meta = extractMetaObject(node.raw)
+        val rawChannel = meta?.optString("sourceChannel", "")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            .ifBlank { node.raw?.optString("sourceChannel", "")?.trim()?.lowercase(Locale.ROOT).orEmpty() }
+            .ifBlank { node.raw?.optString("channel", "")?.trim()?.lowercase(Locale.ROOT).orEmpty() }
+        val badges = mutableListOf<MessageMetaBadge>()
+        when (rawChannel) {
+            "qq" -> badges.add(MessageMetaBadge("QQ 私信", MessageMetaBadge.BadgeTone.ACCENT, R.string.platform_badge_qq))
+            "web" -> badges.add(MessageMetaBadge("网页端", MessageMetaBadge.BadgeTone.NEUTRAL, R.string.platform_badge_web))
+            "timer", "schedule", "proactive" -> badges.add(MessageMetaBadge("主动提醒", MessageMetaBadge.BadgeTone.LIVE, R.string.platform_badge_proactive))
+            "pocket" -> if (!isUser) badges.add(MessageMetaBadge("手机", MessageMetaBadge.BadgeTone.NEUTRAL, R.string.platform_badge_pocket))
+        }
+        val segIdx = meta?.optInt("segmentIndex", -1) ?: -1
+        val segTotal = meta?.optInt("segmentTotal", 0) ?: 0
+        if (!isUser && segIdx >= 0 && segTotal > 1) {
+            badges.add(MessageMetaBadge("${segIdx + 1}/$segTotal 段", MessageMetaBadge.BadgeTone.NEUTRAL, R.string.platform_badge_segment, listOf(segIdx + 1, segTotal)))
+        }
+        return inspectSharedMessagePhase(node, isUser, badges)
+    }
+}
+
+internal object AiStudioPlatformRenderer : PlatformRenderer {
     override val platformId: String = "aistudio"
     override val showTelemetryTopStrip: Boolean = false
     override val allowsAttachments: Boolean = false
@@ -168,7 +259,7 @@ private object AiStudioPlatformRenderer : PlatformRenderer {
     ): Boolean = isFixture || hasModelSettings || hasContextData
 }
 
-private object GenericFallbackRenderer : PlatformRenderer {
+internal object GenericFallbackRenderer : PlatformRenderer {
     override val platformId: String = "generic"
     override val showTelemetryTopStrip: Boolean = false
     override val allowsAttachments: Boolean = true
@@ -185,14 +276,5 @@ private object GenericFallbackRenderer : PlatformRenderer {
 }
 
 object PlatformRendererRegistry {
-    private val renderers: Map<String, PlatformRenderer> = mapOf(
-        CodexPlatformRenderer.platformId to CodexPlatformRenderer,
-        AntigravityPlatformRenderer.platformId to AntigravityPlatformRenderer,
-        AiStudioPlatformRenderer.platformId to AiStudioPlatformRenderer
-    )
-
-    fun resolve(agent: String?): PlatformRenderer {
-        val key = agent?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        return renderers[key] ?: GenericFallbackRenderer
-    }
+    fun resolve(agent: String?): PlatformRenderer = ChatPlatformRegistry.Native.resolve(agent).renderer
 }

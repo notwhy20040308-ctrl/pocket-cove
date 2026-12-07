@@ -19,35 +19,51 @@ internal data class AdaptiveSheetTokens(
     val edge: Color,
     val cardBg: Color,
     val insetBg: Color,
-    val pillIdleBg: Color
-)
+    val pillIdleBg: Color,
+    val skinTokens: PocketSkinTokens = if (paper) {
+        resolvePaperSkinTokens(night = false, palette = "mint")
+    } else {
+        resolveGlassSkinTokens(night = false, palette = "mint")
+    },
+) {
+    val warn: Color get() = skinTokens.warn
+    val live: Color get() = skinTokens.live
+    val danger: Color get() = skinTokens.danger
+    val onAccent: Color get() = skinTokens.onAccent
+    val cardShape: androidx.compose.ui.graphics.Shape get() = skinTokens.cardShape
+    val chipShape: androidx.compose.ui.graphics.Shape get() = skinTokens.chipShape
+    val dialogShape: androidx.compose.ui.graphics.Shape get() = skinTokens.dialogShape
+    val inputShape: androidx.compose.ui.graphics.Shape get() = skinTokens.inputShape
+    val titleFont: androidx.compose.ui.text.font.FontFamily get() = skinTokens.titleFont
+    val metaFont: androidx.compose.ui.text.font.FontFamily get() = skinTokens.metaFont
+    val bodyFont: androidx.compose.ui.text.font.FontFamily get() = skinTokens.bodyFont
+    val controlShape: androidx.compose.ui.graphics.Shape get() = skinTokens.controlShape
+    val badgeShape: androidx.compose.ui.graphics.Shape get() = skinTokens.badgeShape
+    fun platformAccent(agent: String): Color = skinTokens.platformAccent(agent)
+}
 
 @Composable
 internal fun rememberAdaptiveSheetTokens(night: Boolean, palette: String): AdaptiveSheetTokens {
-    val paper = LocalPaperJournal.current
-    return if (paper) {
-        AdaptiveSheetTokens(
-            paper = true,
-            inkMain = JournalPaper.ink(night),
-            inkSub = JournalPaper.inkMuted(night),
-            accent = JournalPaper.stamp(palette, night),
-            edge = JournalPaper.rule(night),
-            cardBg = JournalPaper.card(night),
-            insetBg = JournalPaper.inset(night),
-            pillIdleBg = JournalPaper.card(night)
-        )
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val resolved = if (activeTokens.night == night && activeTokens.palette == palette) {
+        activeTokens
     } else {
-        AdaptiveSheetTokens(
-            paper = false,
-            inkMain = DreamColors.inkPrimary(night, palette),
-            inkSub = DreamColors.inkSecondary(night, palette),
-            accent = DreamColors.themeAccent(palette, night),
-            edge = DreamColors.glassBorder(night),
-            cardBg = DreamColors.glassCard(night),
-            insetBg = DreamColors.glassInset(night),
-            pillIdleBg = DreamColors.glassPillIdle(night)
-        )
+        remember(provider, night, palette) {
+            provider.resolveTokens(night = night, palette = palette)
+        }
     }
+    return AdaptiveSheetTokens(
+        paper = resolved.isPaper,
+        inkMain = resolved.inkPrimary,
+        inkSub = resolved.inkSecondary,
+        accent = resolved.accent,
+        edge = resolved.divider,
+        cardBg = resolved.cardBg,
+        insetBg = resolved.insetBg,
+        pillIdleBg = resolved.pillIdleBg,
+        skinTokens = resolved,
+    )
 }
 
 @Composable
@@ -57,18 +73,22 @@ internal fun Modifier.adaptiveThemeCard(
     paperCorner: Dp = 6.dp,
     tint: Color = Color.Unspecified,
     stackedShadow: Boolean = false
-): Modifier = if (LocalPaperJournal.current) {
-    journalCard(
-        night = night,
-        cornerRadius = paperCorner,
-        accentEdge = tint.takeIf { it != Color.Unspecified },
-        stackedShadow = stackedShadow
-    )
-} else {
-    liquidGlass(
-        shape = glassShape,
-        night = night,
-        tint = tint,
-        style = LiquidGlassStyle.CARD
-    )
+): Modifier {
+    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalPocketSkinTokens.current
+    val tokens = if (activeTokens.night == night) {
+        activeTokens
+    } else {
+        remember(provider, night, activeTokens.palette) {
+            provider.resolveTokens(night = night, palette = activeTokens.palette)
+        }
+    }
+    return with(provider) {
+        this@adaptiveThemeCard.cardSurface(
+            tokens = tokens,
+            note = false,
+            accentEdge = tint.takeIf { it != Color.Unspecified },
+            stackedShadow = stackedShadow,
+        )
+    }
 }

@@ -1,0 +1,433 @@
+package com.lumi.agentpocket
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.R
+
+@Composable
+internal fun HubTopBar(
+    host: HubHostSession,
+    hub: BacklogModels.ProjectHubState,
+    summary: BacklogModels.ProjectHubSummary,
+    activeMissionMembers: Int,
+    night: Boolean,
+    palette: String,
+    theme: AdaptiveSheetTokens,
+    actions: HubSheetActions,
+) {
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = theme.skinTokens
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
+    val accent = skinTokens.accent
+    val currentPage = host.currentPage
+    val headerControlHeight = if (skinTokens.floatingChrome) 32.dp else 30.dp
+    val navEasing = FastOutSlowInEasing
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        AnimatedContent(
+            targetState = currentPage,
+            modifier = Modifier.weight(1f),
+            transitionSpec = {
+                val goingForward = host.navStack.lastDirection == HubNavDirection.Forward ||
+                    (initialState == HubPage.Overview && targetState != HubPage.Overview)
+                val goingBack = host.navStack.lastDirection == HubNavDirection.Backward ||
+                    (initialState != HubPage.Overview && targetState == HubPage.Overview)
+                when {
+                    goingForward -> (
+                        slideInHorizontally(tween(190, easing = navEasing)) { it / 6 } +
+                            fadeIn(tween(190, easing = navEasing))
+                        ).togetherWith(
+                        slideOutHorizontally(tween(150, easing = navEasing)) { -it / 8 } +
+                            fadeOut(tween(130, easing = navEasing))
+                    )
+                    goingBack -> (
+                        slideInHorizontally(tween(190, easing = navEasing)) { -it / 6 } +
+                            fadeIn(tween(190, easing = navEasing))
+                        ).togetherWith(
+                        slideOutHorizontally(tween(150, easing = navEasing)) { it / 8 } +
+                            fadeOut(tween(130, easing = navEasing))
+                    )
+                    else -> fadeIn(tween(160)).togetherWith(fadeOut(tween(120)))
+                }.using(SizeTransform(clip = false))
+            },
+            label = "hub_top_bar_transition"
+        ) { page ->
+            if (page == HubPage.Overview) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    if (skinTokens.showEditorialDoubleRules) {
+                        Text(
+                            text = "PROJECT FOLIO",
+                            fontSize = 9.5.sp,
+                            fontFamily = skinTokens.metaFont,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = skinTokens.sealAccent
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(
+                            text = stringResource(R.string.hub_title),
+                            fontSize = 19.sp,
+                            lineHeight = 24.sp,
+                            letterSpacing = (-0.2).sp,
+                            fontFamily = skinTokens.titleFont,
+                            fontWeight = FontWeight.Bold,
+                            color = inkMain,
+                            maxLines = 1
+                        )
+                        if (hub.loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = accent)
+                        }
+                    }
+                    Text(
+                        text = hub.statusHint.ifBlank { stringResource(R.string.hub_status_overview_fallback) },
+                        lineHeight = 14.sp,
+                        fontSize = 11.sp,
+                        color = if (hub.remoteAvailable && !hub.hasAnySectionError()) {
+                            inkSub.copy(alpha = 0.85f)
+                        } else {
+                            skinTokens.warn
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                val pageLabel = stringResource(page.labelRes)
+                val subCount = when (page) {
+                    HubPage.Issues -> summary.openIssues
+                    HubPage.Ideas -> summary.activeIdeas
+                    HubPage.Swarm -> activeMissionMembers
+                    HubPage.Overview -> 0
+                }
+                val subTitle = when {
+                    subCount <= 0 -> pageLabel
+                    subCount > 99 -> "$pageLabel · 99+"
+                    else -> "$pageLabel · $subCount"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    HubBackButton(
+                        label = stringResource(if (host.showingIdeaDetail) R.string.hub_back_to_ideas else R.string.hub_page_overview),
+                        height = headerControlHeight, night = night, theme = theme, onClick = host.onHeaderBackClick
+                    )
+                    Text(
+                        text = subTitle, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp,
+                        fontFamily = skinTokens.titleFont,
+                        fontWeight = FontWeight.Bold, color = inkMain, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (hub.loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = accent)
+                    }
+                }
+            }
+        }
+
+        // Right-side primary capture CTA + Close (decluttered: no permanent refresh circle button)
+        val ctaColor = skinTokens.sealAccent
+        val ctaShape = skinTokens.chipShape
+        val isEditorialSurface = !skinTokens.floatingChrome
+        when (currentPage) {
+            HubPage.Overview -> {
+                val hasIssueDraft = hub.issueDraft.hasContent()
+                val hasIdeaDraft = hub.ideaDraft.hasContent()
+                val hasAnyDraft = hasIssueDraft || hasIdeaDraft
+                val draftLabel = stringResource(R.string.hub_cta_draft)
+                Box {
+                    HubHeaderCtaPill(
+                        label = if (hasAnyDraft) draftLabel else stringResource(R.string.hub_cta_record),
+                        hasDraft = hasAnyDraft, height = headerControlHeight, paper = isEditorialSurface, night = night,
+                        ctaColor = ctaColor, ctaShape = ctaShape, onClick = { host.modals.showCreateMenu = true }
+                    )
+                    AdaptiveDropdownMenu(
+                        expanded = host.modals.showCreateMenu,
+                        onDismissRequest = { host.modals.showCreateMenu = false },
+                        night = night, palette = palette, minWidth = 172.dp, maxWidth = 224.dp
+                    ) {
+                        AdaptiveDropdownMenuItem(
+                            label = stringResource(R.string.hub_menu_new_issue),
+                            leadingIcon = { AdaptiveMenuIcons.IssueFlag(it) },
+                            trailing = if (hasIssueDraft) {
+                                { HubTagPill(draftLabel, skinTokens.warn, night, tokens = theme) }
+                            } else null,
+                            onClick = { host.modals.showCreateMenu = false; host.modals.showCreateIssue = true }
+                        )
+                        AdaptiveDropdownMenuItem(
+                            label = stringResource(R.string.hub_menu_new_idea),
+                            leadingIcon = { AdaptiveMenuIcons.IdeaSpark(it) },
+                            trailing = if (hasIdeaDraft) {
+                                { HubTagPill(draftLabel, skinTokens.warn, night, tokens = theme) }
+                            } else null,
+                            onClick = { host.modals.showCreateMenu = false; host.modals.showCreateIdea = true }
+                        )
+                    }
+                }
+                Spacer(Modifier.width(7.dp))
+            }
+            HubPage.Issues -> {
+                val hasDraft = hub.issueDraft.hasContent()
+                HubHeaderCtaPill(
+                    label = stringResource(if (hasDraft) R.string.hub_cta_draft else R.string.hub_cta_new),
+                    hasDraft = hasDraft, height = headerControlHeight, paper = isEditorialSurface, night = night,
+                    ctaColor = ctaColor, ctaShape = ctaShape, onClick = { host.modals.showCreateIssue = true }
+                )
+                Spacer(Modifier.width(7.dp))
+            }
+            HubPage.Ideas -> {
+                ProjectIdeaHubMenu(host.overviewProjectId, night, palette)
+                val hasDraft = hub.ideaDraft.hasContent()
+                HubHeaderCtaPill(
+                    label = stringResource(if (hasDraft) R.string.hub_cta_draft else R.string.hub_cta_new),
+                    hasDraft = hasDraft, height = headerControlHeight, paper = isEditorialSurface, night = night,
+                    ctaColor = ctaColor, ctaShape = ctaShape, onClick = { host.modals.showCreateIdea = true }
+                )
+                Spacer(Modifier.width(7.dp))
+            }
+            HubPage.Swarm -> Unit
+        }
+
+        surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = actions.onDismiss)
+    }
+
+    if (skinTokens.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
+
+    SectionSyncErrorBanner(
+        selectedTab = currentPage.tabIndex, sectionErrors = hub.sectionErrors, loading = hub.loading,
+        night = night, inkMain = inkMain, inkSub = inkSub, onRetry = actions.onRefresh
+    )
+}
+
+@Composable
+internal fun ColumnScope.HubPageContent(
+    host: HubHostSession,
+    pages: SaveableStateHolder,
+    state: HubSheetState,
+    effectiveMissions: List<BacklogModels.MissionItem>,
+    summary: BacklogModels.ProjectHubSummary,
+    store: PocketStore,
+    theme: AdaptiveSheetTokens,
+    ideaContainer: IdeaContainer?,
+    actions: HubSheetActions,
+    resolveOverview: @Composable () -> BacklogModels.HubOverview,
+) {
+    val hub = state.projectHub
+    val night = state.nightMode
+    val palette = state.themePalette
+    val (_, inkMain, inkSub, accent, glassEdge) = theme
+    val currentPage = host.currentPage
+    val navEasing = FastOutSlowInEasing
+
+    val issueCard: @Composable (BacklogModels.IssueItem, Boolean, HubGroupPosition) -> Unit = { issue, working, pos ->
+        IssueCard(
+            issue = issue,
+            sessions = state.sessions,
+            store = store,
+            night = night,
+            theme = theme,
+            onPreview = { host.modals.previewAttachment = it },
+            onJump = host.jumpToSession,
+            onUpdateStatus = actions.onUpdateIssueStatus,
+            onEdit = { host.modals.editingIssue = it },
+            onDiscuss = host.requestIssueHandoff,
+            workingRow = working,
+            position = pos
+        )
+    }
+    val ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition, HubIdeaDetailSpec?) -> Unit = { idea, pos, detail ->
+        IdeaCard(
+            idea, store, idea.id in hub.pendingIdeaStatusUpdates, night, theme,
+            { host.modals.previewAttachment = it }, actions.onUpdateIdeaStatus, { host.modals.editingIdea = it },
+            host.requestIdeaHandoff, actions.onPromoteIdeaToIssue,
+            position = pos, detail = detail,
+            expanded = (idea.hubKey in host.openedIdeas).takeIf { currentPage == HubPage.Ideas },
+            onExpandedChange = { open ->
+                if (currentPage == HubPage.Ideas) {
+                    host.onOpenedIdeasChange(if (open) host.openedIdeas + idea.hubKey else host.openedIdeas - idea.hubKey)
+                }
+            }
+        )
+    }
+
+    val pageDurationMs = 220
+    AnimatedContent(
+        targetState = currentPage,
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        transitionSpec = {
+            val isForward = host.navStack.lastDirection == HubNavDirection.Forward ||
+                (initialState == HubPage.Overview && targetState != HubPage.Overview)
+            val isBackward = host.navStack.lastDirection == HubNavDirection.Backward ||
+                (initialState != HubPage.Overview && targetState == HubPage.Overview)
+            when {
+                isForward -> (
+                    slideInHorizontally(tween(pageDurationMs, easing = navEasing)) { width -> (width * 0.24f).toInt() } +
+                        fadeIn(tween(pageDurationMs, easing = navEasing))
+                    ).togetherWith(
+                    slideOutHorizontally(tween(pageDurationMs, easing = navEasing)) { width -> -(width * 0.14f).toInt() } +
+                        fadeOut(tween(160, easing = navEasing))
+                )
+                isBackward -> (
+                    slideInHorizontally(tween(pageDurationMs, easing = navEasing)) { width -> -(width * 0.14f).toInt() } +
+                        fadeIn(tween(pageDurationMs, easing = navEasing))
+                    ).togetherWith(
+                    slideOutHorizontally(tween(pageDurationMs, easing = navEasing)) { width -> (width * 0.24f).toInt() } +
+                        fadeOut(tween(160, easing = navEasing))
+                )
+                else -> fadeIn(tween(170, easing = navEasing)).togetherWith(fadeOut(tween(140, easing = navEasing)))
+            }.using(SizeTransform(clip = true))
+        },
+        label = "hub_page_transition"
+    ) { page ->
+        pages.SaveableStateProvider(page.tabIndex) {
+            when (page) {
+                HubPage.Overview -> HubOverviewSection(
+                    overview = resolveOverview(),
+                    summary = summary,
+                    night = night,
+                    theme = theme,
+                    coordinatorStrip = {
+                        HubCoordinatorStrip(
+                            resolved = host.overviewCoordinator,
+                            isCoordinatorRunning = host.overviewCoordinatorRunning,
+                            night = night,
+                            theme = theme,
+                            onClick = {
+                                host.modals.pendingHandoff = null
+                                host.modals.coordinatorPickerProject = host.overviewProjectId
+                            }
+                        )
+                    },
+                    issueCard = issueCard,
+                    ideaCard = { idea, position -> ideaCard(idea, position, null) },
+                    openIssues = { filter ->
+                        host.onIssueFilterChange(filter)
+                        host.onPushPage(HubPage.Issues)
+                    },
+                    openIdeas = { filter ->
+                        host.onIdeaFilterChange(filter)
+                        host.onPushPage(HubPage.Ideas)
+                    },
+                    openSwarm = { host.onPushPage(HubPage.Swarm) }
+                )
+                HubPage.Issues -> IssuesAndBatchesTab(
+                    issues = hub.issues,
+                    batches = hub.batches,
+                    filter = host.issueFilter,
+                    onFilterChange = host.onIssueFilterChange,
+                    night = night,
+                    theme = theme
+                ) { issue, pos ->
+                    issueCard(issue, false, pos)
+                }
+                HubPage.Ideas -> IdeasPoolTab(
+                    ideas = hub.ideas,
+                    filter = host.ideaFilter,
+                    onFilterChange = { filter ->
+                        host.onIdeaFilterChange(filter)
+                        if (host.ideaPage != null) host.onOpenedIdeasChange(emptyList())
+                    },
+                    night = night,
+                    theme = theme,
+                    palette = palette,
+                    page = host.ideaPage,
+                    container = ideaContainer,
+                    selectedKey = host.selectedIdeaKey,
+                    onSelect = { host.onOpenedIdeasChange(listOf(it)) },
+                    ideaCard = ideaCard
+                )
+                HubPage.Swarm -> SwarmMonitorTab(
+                    allMissions = effectiveMissions,
+                    missionSummary = remember(hub.missions, hub.missionSummary) { hub.effectiveMissionSummary() },
+                    swarmAlerts = hub.swarmAlerts,
+                    lastMissionReceipts = hub.lastMissionReceipts,
+                    night = night,
+                    inkMain = inkMain,
+                    inkSub = inkSub,
+                    accent = accent,
+                    glassEdge = glassEdge,
+                    onJumpToSession = host.jumpToSession,
+                    onRequestSettle = host.requestSettle,
+                    onRequestHalt = host.requestHalt,
+                    onInspectAllMembers = { host.modals.inspectingMissionId = it.missionId }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HubBackButton(
+    label: String,
+    height: Dp,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
+    theme: AdaptiveSheetTokens,
+    onClick: () -> Unit
+) {
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = theme.skinTokens
+    val backDesc = stringResource(R.string.hub_cd_back_to, label)
+    val buttonMod = with(surfaceProvider) {
+        Modifier
+            .height(height)
+            .controlPillSurface(
+                tokens = skinTokens,
+                shape = skinTokens.chipShape,
+                active = false,
+                tint = skinTokens.accent,
+            )
+            .semantics { contentDescription = backDesc }
+            .clickable(onClick = onClick)
+            .padding(start = 6.dp, end = 10.dp)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = buttonMod
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+            contentDescription = null,
+            tint = theme.inkMain,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = theme.inkMain,
+            maxLines = 1
+        )
+    }
+}

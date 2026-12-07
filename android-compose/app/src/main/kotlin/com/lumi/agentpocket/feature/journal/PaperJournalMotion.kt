@@ -124,11 +124,6 @@ internal fun <T> Modifier.paperStateInk(
 }
 
 @Composable
-internal fun Modifier.foldHeaderClick(paper: Boolean, onClick: () -> Unit): Modifier =
-    if (paper) clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-    else clickable(onClick = onClick)
-
-@Composable
 internal fun Modifier.paperStampAction(ink: Color, onClick: () -> Unit): Modifier =
     paperStampClick(ink) {
         onClick()

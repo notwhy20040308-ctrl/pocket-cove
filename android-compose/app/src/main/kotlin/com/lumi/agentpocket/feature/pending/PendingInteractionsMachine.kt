@@ -167,23 +167,28 @@ internal class PendingInteractionsMachine(
         (state.outcomes - id).entries.toList().takeLast(63).associate { it.key to it.value } +
             (id to PendingOutcome(code, op, terminal))
 
-    fun submit(ref: PendingCardRef) {
+    fun submit(ref: PendingCardRef, dismissMode: PendingDismissMode? = null) {
         val ep = endpoint ?: return
         val card = card(ref) ?: return
         val id = ref.interactionId
-        if (!state.canSubmit(card)) return
-        val answer = state.data.drafts.getValue(id).answer(card) ?: return
+        val answer = if (dismissMode == null) {
+            if (!state.canSubmit(card)) return
+            state.data.drafts.getValue(id).answer(card) ?: return
+        } else {
+            if (!state.ready || card.kind != "question" || id in state.data.operations) return
+            null
+        }
         val opId = UUID.randomUUID().toString()
         val envelope = buildJsonObject {
             put("operationId", opId)
             put("expectedRevision", card.revision)
-            put("answer", answer)
+            if (dismissMode != null) put("mode", dismissMode.wire) else put("answer", requireNotNull(answer))
         }.toString()
         if (envelope.toByteArray().size > 16 * 1024) {
             update(state.copy(outcomes = outcome(id, "BODY_TOO_LARGE")))
             return
         }
-        val op = PendingOperation(opId, card.revision, envelope)
+        val op = PendingOperation(opId, card.revision, envelope, dismissMode = dismissMode)
         update(state.copy(data = state.data.copy(operations = state.data.operations + (id to op)), outcomes = state.outcomes - id))
         deliver(ep, id, op)
     }
@@ -200,7 +205,7 @@ internal class PendingInteractionsMachine(
 
     private fun deliver(ep: PendingEndpoint, id: String, op: PendingOperation) {
         check(isCurrent())
-        process(id, op) { ep.answer(id, op.body) }
+        process(id, op) { if (op.dismissMode == null) ep.answer(id, op.body) else ep.dismiss(id, op.body) }
     }
 
     fun readReceipt(id: String, operationId: String) {
@@ -225,7 +230,7 @@ internal class PendingInteractionsMachine(
             card == null || op.revision != card.revision -> update(state.copy(
                 data = state.data.copy(operations = state.data.operations - id),
                 outcomes = outcome(id, "INTERACTION_CHANGED", operationId)))
-            state.writable(card) -> deliver(ep, id, op)
+            state.writable(card) || (op.dismissMode != null && card.kind == "question" && state.ready) -> deliver(ep, id, op)
             else -> update(state.copy(outcomes = outcome(id, "INTERACTION_UNAVAILABLE", operationId)))
         }
     }
@@ -244,9 +249,10 @@ internal class PendingInteractionsMachine(
             return
         }
         val card = decodePendingCard(body.getJSONObject("interaction"))
-        require(body.optBoolean("ok") && card.interactionId == id && card.state == "answered" && card.revision > op.revision)
+        require(body.optBoolean("ok") && card.interactionId == id &&
+            card.state == (op.dismissMode?.terminal ?: "answered") && card.revision > op.revision)
         update(state.copy(data = removeCard(state.data, id).copy(operations = state.data.operations - id),
-            outcomes = outcome(id, "ANSWERED", op.operationId, card.state)))
+            outcomes = if (op.dismissMode != null) state.outcomes - id else outcome(id, "ANSWERED", op.operationId, card.state)))
     }
 
     private fun rejected(id: String, op: PendingOperation, e: PocketHttp.ApiError) {
@@ -257,6 +263,7 @@ internal class PendingInteractionsMachine(
         if (code == "OPERATION_CONFLICT") {
             data = data.copy(operations = data.operations + (id to op.copy(conflict = true)))
         } else if (receipt) {
+            if (isGone(e)) data = removeCard(data, id)
             val card = e.detail.optJSONObject("interaction")?.let(::decodePendingCard)
             if (card != null) {
                 require(card.interactionId == id)

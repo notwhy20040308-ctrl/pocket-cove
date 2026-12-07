@@ -723,6 +723,7 @@ private fun JournalPoolLegendLine(
             softWrap = false
         )
         if (countdownCompact.isNotEmpty()) {
+            Spacer(Modifier.weight(1f))
             Text(
                 text = countdownCompact,
                 style = tabularMono,
@@ -730,9 +731,7 @@ private fun JournalPoolLegendLine(
                 color = inkMuted,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f)
+                textAlign = TextAlign.End
             )
         }
     }

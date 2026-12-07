@@ -87,8 +87,13 @@ class UiReleaseHomeHotPushInstrumentedTest {
 
         compose.setContent {
             AgentPocketTheme(nightMode = false, palette = "mint") {
-                CompositionLocalProvider(LocalUiConfig provides cfg, LocalPaperJournal provides false) {
-                    PlatformWorkbenchScreen(
+                CompositionLocalProvider(
+                    LocalUiConfig provides cfg,
+                    LocalPaperJournal provides false,
+                    LocalPocketSurfaceProvider provides GlassSurfaceProvider,
+                    LocalPocketSkinTokens provides resolveGlassSkinTokens(night = false, palette = "mint"),
+                ) {
+                    UnifiedHomeScreen(
                         state = dirState,
                         onOpenSession = {},
                         onRefresh = {},
@@ -157,8 +162,13 @@ class UiReleaseHomeHotPushInstrumentedTest {
         try {
             compose.setContent {
                 AgentPocketTheme(nightMode = false, palette = "mint") {
-                    CompositionLocalProvider(LocalUiConfig provides cfg, LocalPaperJournal provides true) {
-                        JournalDirectoryScreen(
+                    CompositionLocalProvider(
+                        LocalUiConfig provides cfg,
+                        LocalPaperJournal provides true,
+                        LocalPocketSurfaceProvider provides PaperSurfaceProvider,
+                        LocalPocketSkinTokens provides resolvePaperSkinTokens(night = false, palette = "mint"),
+                    ) {
+                        UnifiedHomeScreen(
                             state = dirState,
                             onOpenSession = {},
                             onRefresh = {},

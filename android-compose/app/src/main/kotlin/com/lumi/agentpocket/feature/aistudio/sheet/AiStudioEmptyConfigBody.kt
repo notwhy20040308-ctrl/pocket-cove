@@ -18,11 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
 
 @Composable
 internal fun AiStudioEmptyConfigBody(
@@ -35,7 +33,8 @@ internal fun AiStudioEmptyConfigBody(
     onOpenTagRules: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val paper = tokens.paper
+    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalPocketSurfaceProvider.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -48,40 +47,38 @@ internal fun AiStudioEmptyConfigBody(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                if (paper) {
+                if (skinTokens.showEditorialDoubleRules) {
                     Text(
                         text = "AI STUDIO · RUN SETTINGS",
                         fontSize = 9.5.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = skinTokens.metaFont,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,
-                        color = JournalPaper.margin(night)
+                        color = skinTokens.sealAccent
                     )
                 }
                 Text(
                     text = stringResource(R.string.aistudio_sheet_title),
                     fontSize = 18.sp,
-                    fontFamily = if (paper) FontFamily.Serif else FontFamily.Default,
+                    fontFamily = skinTokens.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.inkMain
+                    color = skinTokens.inkPrimary
                 )
             }
-            AdaptiveSheetCloseButton(night = night, inkMain = tokens.inkMain, onClick = onDismiss)
+            AdaptiveSheetCloseButton(night = night, inkMain = skinTokens.inkPrimary, onClick = onDismiss)
         }
 
-        if (paper) {
-            JournalEditorialRule(night = night)
+        if (skinTokens.showEditorialDoubleRules) {
+            surfaceProvider.ChromeDivider(skinTokens)
         }
 
-        Box(
-            modifier = Modifier
+        val cardMod = with(surfaceProvider) {
+            Modifier
                 .fillMaxWidth()
-                .adaptiveThemeCard(
-                    night = night,
-                    glassShape = ContinuousRoundedRectangle(16.dp),
-                    paperCorner = 8.dp
-                )
-                .padding(16.dp)
+                .cardSurface(tokens = skinTokens)
+        }
+        Box(
+            modifier = cardMod.padding(16.dp)
         ) {
             if (loading) {
                 Row(
@@ -142,7 +139,7 @@ internal fun AiStudioEmptyConfigBody(
                 shape = pillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = primaryCtaColor,
-                    contentColor = Color.White
+                    contentColor = skinTokens.onAccent
                 ),
                 modifier = Modifier.weight(0.6f)
             ) {

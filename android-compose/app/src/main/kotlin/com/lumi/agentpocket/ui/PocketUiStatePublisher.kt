@@ -1,0 +1,277 @@
+package com.lumi.agentpocket
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Capture the mutable wire model's values as the host publishes them. */
+internal data class PublishedTurnAccess(
+    val sessionId: String, val nativeId: String, val account: String, val nodeId: String,
+    val signal: TurnActionRefreshSignal
+)
+
+internal fun AgentPocketUiState.captureTurnAccess(): PublishedTurnAccess? = activeSession?.let { session ->
+    PublishedTurnAccess(session.id.orEmpty(), session.nativeId.orEmpty(), session.accountRef.orEmpty(), session.nodeId.orEmpty(),
+        TurnActionRefreshSignal(
+            running = isChatSessionRunning(chatStatus, session.status.orEmpty(), runProgress),
+            currentTurnId = currentTurnId, queuedCount = queuedOperations.size, chatLoadedNonce = chatLoadedNonce,
+            hasCancelableQueued = queuedOperations.any { it.canCancel != false },
+            writable = session.writable, capabilities = session.capabilities.toSet(),
+            online = connMeta.online && !offlineDemoMode, platformAgent = session.agent.orEmpty(), chatOpenNonce = chatOpenNonce
+        ))
+}
+
+/** An opaque reference to the host publication that issued native write authorizations. */
+class NativeTurnWritePublication internal constructor(internal val publisher: PocketUiStatePublisher)
+
+private data class NativeTurnAccess(
+    val sessionId: String,
+    val nativeId: String,
+    val account: String,
+    val nodeId: String,
+    val visit: Long,
+    val online: Boolean,
+    val writable: Boolean,
+    val canSend: Boolean
+) {
+    fun block(sessionId: String, visit: Long): RemoteTurnBlock? = when {
+        this.sessionId != sessionId || this.visit != visit -> RemoteTurnBlock.EXPIRED
+        !online -> RemoteTurnBlock.OFFLINE
+        !writable -> RemoteTurnBlock.READ_ONLY
+        !canSend -> RemoteTurnBlock.WITHDRAWN
+        else -> null
+    }
+
+    fun sameSession(other: NativeTurnAccess): Boolean =
+        sessionId == other.sessionId && nativeId == other.nativeId && account == other.account && nodeId == other.nodeId
+}
+
+private fun PublishedTurnAccess.nativeAccess(): NativeTurnAccess? {
+    if (!signal.platformAgent.trim().equals("aistudio", ignoreCase = true)) return null
+    return NativeTurnAccess(sessionId, nativeId, account, nodeId, signal.chatOpenNonce, signal.online,
+        signal.writable, "send" in signal.capabilities)
+}
+
+private class NativeTurnObservation(
+    val selectedAccess: NativeTurnAccess,
+    val target: AiStudioTurnSnapshot,
+    val action: RemoteTurnAction
+) {
+    private var history: PocketModels.ConversationMapData? = null
+    private var row: PocketModels.TurnNode? = null
+    private var position = -1
+    private var rowCount = 0
+
+    fun block(access: NativeTurnAccess?, map: PocketModels.ConversationMapData, refreshIndex: Boolean): RemoteTurnBlock? {
+        if (access == null) return RemoteTurnBlock.EXPIRED
+        access.block(selectedAccess.sessionId, selectedAccess.visit)?.let { return it }
+        if (!selectedAccess.sameSession(access)) return RemoteTurnBlock.CHANGED
+        if (map.sessionId != access.sessionId) return RemoteTurnBlock.CHANGED
+
+        // Page changes can move the target. Other publications reread its mutable wire fields at the known position.
+        if (refreshIndex || history !== map || rowCount != map.turns.size || map.turns.getOrNull(position) !== row) {
+            history = map
+            position = target.findUniqueRow(map)
+            row = map.turns.getOrNull(position)
+            rowCount = map.turns.size
+        }
+        val current = row?.let(AiStudioTurnSnapshot::from) ?: return RemoteTurnBlock.CHANGED
+        if (!target.sameWriteIdentity(current)) return RemoteTurnBlock.CHANGED
+        if (action !in current.authorized) return RemoteTurnBlock.WITHDRAWN
+        return null
+    }
+}
+
+/** Both the revision and target revocations are recorded synchronously when the host publishes. */
+@OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
+internal class PocketUiStatePublisher private constructor(
+    private val backing: MutableStateFlow<AgentPocketUiState>
+) : MutableStateFlow<AgentPocketUiState> by backing, PocketUiStateSlices {
+    constructor(initial: AgentPocketUiState) : this(MutableStateFlow(initial))
+
+    private val publicationLock = Any()
+    private var committedAccess = backing.value.captureTurnAccess()
+    private val nativeWrites = java.util.WeakHashMap<RemoteTurnWriteAuthorization, NativeTurnObservation>()
+
+    private var fanOutActive = false
+    private var lastBroadcast: AgentPocketUiState
+    private var lastDirectoryState: AgentPocketUiState
+    private var lastChatStreamState: AgentPocketUiState
+    private var lastComposerState: AgentPocketUiState
+    private var lastRunProgressState: AgentPocketUiState
+    private var lastChromeSettingsState: AgentPocketUiState
+    private var lastModalsHubState: AgentPocketUiState
+
+    private val _directorySlice: MutableStateFlow<DirectorySlice>
+    private val _chatStreamSlice: MutableStateFlow<ChatStreamSlice>
+    private val _composerSlice: MutableStateFlow<ComposerSlice>
+    private val _runProgressSlice: MutableStateFlow<RunProgressSlice>
+    private val _chromeSettingsSlice: MutableStateFlow<ChromeSettingsSlice>
+    private val _modalsHubSlice: MutableStateFlow<ModalsHubSlice>
+
+    override val directorySlice: StateFlow<DirectorySlice>
+    override val chatStreamSlice: StateFlow<ChatStreamSlice>
+    override val composerSlice: StateFlow<ComposerSlice>
+    override val runProgressSlice: StateFlow<RunProgressSlice>
+    override val chromeSettingsSlice: StateFlow<ChromeSettingsSlice>
+    override val modalsHubSlice: StateFlow<ModalsHubSlice>
+
+    init {
+        val initialCommitted = backing.value.copy(nativeTurnWrites = NativeTurnWritePublication(this))
+        backing.value = initialCommitted
+        lastBroadcast = initialCommitted
+        lastDirectoryState = initialCommitted
+        lastChatStreamState = initialCommitted
+        lastComposerState = initialCommitted
+        lastRunProgressState = initialCommitted
+        lastChromeSettingsState = initialCommitted
+        lastModalsHubState = initialCommitted
+        _directorySlice = MutableStateFlow(initialCommitted.toDirectorySlice())
+        _chatStreamSlice = MutableStateFlow(initialCommitted.toChatStreamSlice())
+        _composerSlice = MutableStateFlow(initialCommitted.toComposerSlice())
+        _runProgressSlice = MutableStateFlow(initialCommitted.toRunProgressSlice())
+        _chromeSettingsSlice = MutableStateFlow(initialCommitted.toChromeSettingsSlice())
+        _modalsHubSlice = MutableStateFlow(initialCommitted.toModalsHubSlice())
+        directorySlice = _directorySlice.asStateFlow()
+        chatStreamSlice = _chatStreamSlice.asStateFlow()
+        composerSlice = _composerSlice.asStateFlow()
+        runProgressSlice = _runProgressSlice.asStateFlow()
+        chromeSettingsSlice = _chromeSettingsSlice.asStateFlow()
+        modalsHubSlice = _modalsHubSlice.asStateFlow()
+    }
+
+    override var value: AgentPocketUiState
+        get() = backing.value
+        set(next) { synchronized(publicationLock) { publish(next) } }
+
+    override fun compareAndSet(expect: AgentPocketUiState, update: AgentPocketUiState): Boolean =
+        synchronized(publicationLock) {
+            if (backing.value != expect) return@synchronized false
+            publish(update)
+            true
+        }
+
+    override suspend fun emit(value: AgentPocketUiState) { this.value = value }
+    override fun tryEmit(value: AgentPocketUiState): Boolean {
+        this.value = value
+        return true
+    }
+
+    fun trackNativeWrite(
+        authorization: RemoteTurnWriteAuthorization, sessionId: String, target: AiStudioTurnSnapshot, action: RemoteTurnAction
+    ): Boolean = synchronized(publicationLock) {
+        val state = backing.value
+        val access = committedAccess?.nativeAccess()
+        if (access == null || authorization.publisher !== this || authorization.revokedReason != null ||
+            access.block(sessionId, authorization.chatOpenNonce) != null || action !in target.authorized
+        ) return@synchronized false
+        val observation = NativeTurnObservation(access, target, action)
+        val reason = observation.block(state.captureTurnAccess()?.nativeAccess(), state.mapData, refreshIndex = true)
+        if (reason != null) {
+            authorization.revoke(reason)
+            return@synchronized false
+        }
+        nativeWrites[authorization] = observation
+        true
+    }
+
+    fun stopTrackingNativeWrite(authorization: RemoteTurnWriteAuthorization) {
+        synchronized(publicationLock) { nativeWrites.remove(authorization) }
+    }
+
+    private fun publish(next: AgentPocketUiState) {
+        val previous = backing.value
+        val access = next.captureTurnAccess()
+        val revision = if (committedAccess == access) previous.turnWriteRevision else previous.turnWriteRevision + 1
+        val nativeAccess = access?.nativeAccess()
+        var nativeWriteRevoked = false
+        val active = nativeWrites.entries.iterator()
+        while (active.hasNext()) {
+            val (authorization, observation) = active.next()
+            if (authorization.revokedReason != null) {
+                active.remove()
+                continue
+            }
+            val reason = observation.block(nativeAccess, next.mapData,
+                refreshIndex = next === previous || next.chatLoadedNonce != previous.chatLoadedNonce)
+            if (reason != null) {
+                authorization.revoke(reason)
+                active.remove()
+                nativeWriteRevoked = true
+            }
+        }
+        val publication = if (nativeWriteRevoked) NativeTurnWritePublication(this) else previous.nativeTurnWrites
+        // Update the committed baseline before the flow can resume a reentrant publisher.
+        committedAccess = access
+        val committed = if (next.turnWriteRevision == revision && next.nativeTurnWrites === publication) next
+            else next.copy(turnWriteRevision = revision, nativeTurnWrites = publication)
+        backing.value = committed
+        fanOutSlices()
+    }
+
+    private fun fanOutSlices() {
+        if (fanOutActive) return
+        fanOutActive = true
+        try {
+            while (true) {
+                val target = backing.value
+                if (target === lastBroadcast) break
+
+                if (directoryFieldsChanged(lastDirectoryState, target)) {
+                    lastDirectoryState = target
+                    _directorySlice.value = target.toDirectorySlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastDirectoryState = target
+                }
+
+                if (chatStreamFieldsChanged(lastChatStreamState, target)) {
+                    lastChatStreamState = target
+                    _chatStreamSlice.value = target.toChatStreamSlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastChatStreamState = target
+                }
+
+                if (composerFieldsChanged(lastComposerState, target)) {
+                    lastComposerState = target
+                    _composerSlice.value = target.toComposerSlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastComposerState = target
+                }
+
+                if (runProgressFieldsChanged(lastRunProgressState, target)) {
+                    lastRunProgressState = target
+                    _runProgressSlice.value = target.toRunProgressSlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastRunProgressState = target
+                }
+
+                if (chromeSettingsFieldsChanged(lastChromeSettingsState, target)) {
+                    lastChromeSettingsState = target
+                    _chromeSettingsSlice.value = target.toChromeSettingsSlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastChromeSettingsState = target
+                }
+
+                if (modalsHubFieldsChanged(lastModalsHubState, target)) {
+                    lastModalsHubState = target
+                    _modalsHubSlice.value = target.toModalsHubSlice()
+                    if (backing.value !== target) continue
+                } else {
+                    lastModalsHubState = target
+                }
+
+                if (backing.value === target) {
+                    lastBroadcast = target
+                    break
+                }
+            }
+        } finally {
+            fanOutActive = false
+        }
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "id": "paper-journal",
+  "name": "纸质手账",
+  "version": "1.0.0",
+  "author": "AgentPocket",
+  "baseSkin": "paper_journal",
+  "minHostVersionCode": 188,
+  "host": {
+    "abi": 1,
+    "required": [
+      "material.recipe.v1",
+      "layout.presets.v1"
+    ]
+  }
+}

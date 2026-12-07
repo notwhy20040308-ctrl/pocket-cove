@@ -317,6 +317,30 @@ object AppLogManager {
     }
 
     /**
+     * Reads newly appended sanitized runtime log lines after [afterLine] for incremental live upload.
+     * Returns (deltaText, latestLineMarker). Call on Dispatchers.IO.
+     */
+    fun readRuntimeLogDelta(context: Context, afterLine: String?): Pair<String, String> {
+        flushWriterBriefly()
+        val dir = ensureLogDir(context.applicationContext ?: context)
+        val raw = synchronized(fileLock) {
+            readCombined(File(dir, RUNTIME_PREV_FILE), File(dir, RUNTIME_FILE))
+        }
+        val lines = raw.lineSequence().filter { it.isNotBlank() }.toList()
+        if (lines.isEmpty()) return "" to afterLine.orEmpty()
+        val lastMarker = lines.last()
+        val startIdx = if (afterLine.isNullOrBlank()) {
+            (lines.size - 120).coerceAtLeast(0)
+        } else {
+            val idx = lines.lastIndexOf(afterLine)
+            if (idx >= 0) idx + 1 else (lines.size - 120).coerceAtLeast(0)
+        }
+        if (startIdx >= lines.size) return "" to lastMarker
+        val delta = lines.subList(startIdx, lines.size).joinToString("\n")
+        return sanitizeForExport(delta) to lastMarker
+    }
+
+    /**
      * Clears both AppLogManager rolling logs and PocketDiagnostics TSV storage.
      * Call on Dispatchers.IO.
      */

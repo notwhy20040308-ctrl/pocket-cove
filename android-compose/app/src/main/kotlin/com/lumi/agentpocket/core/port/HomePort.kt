@@ -21,6 +21,16 @@ enum class HomeRecentGroupingKind {
     PROJECT
 }
 
+internal enum class HomePresentation {
+    CARDS,
+    INDEX;
+
+    companion object {
+        fun fromPreset(preset: String?): HomePresentation =
+            if (preset == "index") INDEX else CARDS
+    }
+}
+
 data class HomeContinuitySnapshot(
     val perspective: String = "platform",
     val directorySubroute: String = "home",
@@ -94,13 +104,14 @@ internal data class HomeDirectoryDerivation(
  */
 internal object HomeHeadlessPresenter {
 
-    val CORE_PLATFORMS: List<String> = listOf("codex", "antigravity")
+    val CORE_PLATFORMS: List<String> = listOf("codex", "antigravity", "lumi")
 
     val ACTIVE_SESSION_STATES: Set<String> = setOf("running", "streaming")
 
     val PLATFORM_DISPLAY_NAMES: Map<String, String> = linkedMapOf(
         "codex" to "Codex",
         "antigravity" to "Antigravity",
+        "lumi" to "露米",
         "aistudio" to "AI Studio"
     )
 
@@ -321,12 +332,12 @@ internal object HomeHeadlessPresenter {
     }
 
     /**
-     * Resolves the quick-jump session target (defaulting to the highest-priority Codex session,
+     * Resolves the quick-jump session target (defaulting to the highest-priority Lumi session,
      * with optional fallback to the top-sorted directory session when no preferred agent exists).
      */
     fun resolveQuickJumpSession(
         sessions: List<SessionProjection>,
-        preferredAgent: String = "codex",
+        preferredAgent: String = "lumi",
         fallbackToFirst: Boolean = false
     ): SessionProjection? {
         if (sessions.isEmpty()) return null

@@ -20,21 +20,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
 import androidx.compose.runtime.MutableState
 
 @Composable
 internal fun AiStudioToolsSection(
     toolsState: MutableState<AiStudioToolsConfig>,
     editable: Boolean,
-    night: Boolean,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
     tokens: AdaptiveSheetTokens
 ) {
     var tools by toolsState
-    val accent = tokens.accent
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val edge = tokens.edge
+    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val accent = skinTokens.accent
+    val onAccent = skinTokens.onAccent
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
+    val edge = skinTokens.divider
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AiStudioSectionTitle(
@@ -44,15 +46,12 @@ internal fun AiStudioToolsSection(
             inkSub = inkSub
         )
 
-        Column(
-            modifier = Modifier
+        val cardMod = with(surfaceProvider) {
+            Modifier
                 .fillMaxWidth()
-                .adaptiveThemeCard(
-                    night = night,
-                    glassShape = ContinuousRoundedRectangle(16.dp),
-                    paperCorner = 8.dp
-                )
-        ) {
+                .cardSurface(tokens = skinTokens)
+        }
+        Column(modifier = cardMod) {
             AiStudioToolSwitchRow(
                 title = "Google Search Grounding",
                 subtitle = stringResource(R.string.aistudio_tool_search_sub),
@@ -61,6 +60,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(googleSearch = it) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.75.dp, color = edge)
@@ -72,6 +72,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(codeExecution = it) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.75.dp, color = edge)
@@ -83,6 +84,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(urlContext = it) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.75.dp, color = edge)
@@ -94,6 +96,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(structuredOutputs = it) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.75.dp, color = edge)
@@ -105,6 +108,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(functionCalling = it) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.75.dp, color = edge)
@@ -116,6 +120,7 @@ internal fun AiStudioToolsSection(
                 inkMain = inkMain,
                 inkSub = inkSub,
                 accent = accent,
+                onAccent = onAccent,
                 onCheckedChange = { tools = tools.copy(googleMaps = it) }
             )
         }
@@ -131,6 +136,7 @@ private fun AiStudioToolSwitchRow(
     inkMain: Color,
     inkSub: Color,
     accent: Color,
+    onAccent: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -160,7 +166,7 @@ private fun AiStudioToolSwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = onAccent,
                 checkedTrackColor = accent
             )
         )

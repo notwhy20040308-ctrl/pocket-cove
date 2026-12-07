@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,11 +31,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,11 +52,17 @@ internal fun JournalHomeSearchBar(
     palette: String,
     onQueryChange: (String) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusOnOpen: Boolean = true,
+    onFocusRequested: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(focusOnOpen) {
+        if (focusOnOpen) {
+            focusRequester.requestFocus()
+            onFocusRequested()
+        }
     }
     val ink = JournalPaper.ink(night)
     val inkMuted = JournalPaper.inkMuted(night)
@@ -78,6 +86,8 @@ internal fun JournalHomeSearchBar(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             textStyle = TextStyle(color = ink, fontSize = 13.5.sp),
             cursorBrush = SolidColor(stamp),
             modifier = Modifier
@@ -159,112 +169,6 @@ internal fun JournalHomeSearchBar(
                 tint = inkMuted,
                 modifier = Modifier.size(15.dp)
             )
-        }
-    }
-}
-
-@Composable
-internal fun JournalHomeSearchResultsCard(
-    matches: List<SessionProjection>,
-    loading: Boolean,
-    night: Boolean,
-    palette: String,
-    archivingIds: Set<String>,
-    onOpenSession: (SessionProjection) -> Unit,
-    onRequestArchiveSession: (SessionProjection) -> Unit
-) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .journalCard(night = night, cornerRadius = 5.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.home_search_results_count, matches.size),
-                fontSize = 11.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = inkMuted,
-                style = TabularNumStyle,
-                modifier = Modifier.weight(1f)
-            )
-            if (loading) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(11.dp),
-                        strokeWidth = 1.5.dp,
-                        color = stamp
-                    )
-                    Text(
-                        text = stringResource(R.string.home_search_searching_remote),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = inkMuted,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-        HorizontalDivider(thickness = 0.75.dp, color = rule)
-        if (matches.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_search_empty_title),
-                    fontSize = 14.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    color = ink
-                )
-                Text(
-                    text = stringResource(R.string.home_search_empty_subtitle),
-                    fontSize = 11.5.sp,
-                    color = inkMuted
-                )
-            }
-        } else {
-            matches.forEachIndexed { idx, session ->
-                if (idx > 0) {
-                    HorizontalDivider(
-                        thickness = 0.65.dp,
-                        color = rule,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-                DirectorySessionRow(
-                    session = session,
-                    night = night,
-                    palette = palette,
-                    showPlatform = true,
-                    grouped = true,
-                    archiving = session.id in archivingIds,
-                    onArchive = if (session.canArchive) {
-                        { onRequestArchiveSession(session) }
-                    } else null,
-                    tokens = tokens,
-                    onOpen = { onOpenSession(session) }
-                )
-            }
         }
     }
 }

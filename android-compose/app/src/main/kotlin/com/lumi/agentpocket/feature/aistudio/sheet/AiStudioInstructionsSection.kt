@@ -1,7 +1,5 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,40 +9,37 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousCapsule
-import androidx.compose.runtime.MutableState
 
 @Composable
 internal fun AiStudioInstructionsSection(
     systemInstructionsState: MutableState<String>,
     editable: Boolean,
-    night: Boolean,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
     tokens: AdaptiveSheetTokens,
     pillShape: Shape,
     fieldShape: Shape,
     fieldColors: TextFieldColors
 ) {
     var systemInstructions by systemInstructionsState
-    val paper = tokens.paper
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val edge = tokens.edge
+    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -58,12 +53,16 @@ internal fun AiStudioInstructionsSection(
                 color = inkMain,
                 modifier = Modifier.weight(1f)
             )
+            val charBadgeMod = with(surfaceProvider) {
+                Modifier.tintedBadgeSurface(
+                    tokens = skinTokens,
+                    tone = inkSub,
+                    selected = false,
+                    shape = skinTokens.badgeShape,
+                )
+            }
             Box(
-                modifier = Modifier
-                    .clip(if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule)
-                    .background(if (paper) JournalPaper.note(night) else tokens.insetBg)
-                    .border(0.75.dp, edge, if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule)
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = charBadgeMod.padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = stringResource(R.string.aistudio_char_count, systemInstructions.length),
@@ -74,11 +73,16 @@ internal fun AiStudioInstructionsSection(
             }
             if (systemInstructions.isNotEmpty() && editable) {
                 Spacer(Modifier.width(6.dp))
+                val clearMod = with(surfaceProvider) {
+                    Modifier.controlPillSurface(
+                        tokens = skinTokens,
+                        shape = pillShape,
+                        active = false,
+                        tint = skinTokens.accent,
+                    )
+                }
                 Box(
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .background(tokens.pillIdleBg)
-                        .border(0.75.dp, edge, pillShape)
+                    modifier = clearMod
                         .clickable { systemInstructions = "" }
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {

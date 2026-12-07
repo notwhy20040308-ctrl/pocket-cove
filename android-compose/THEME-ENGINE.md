@@ -2,6 +2,10 @@
 
 IDEA-002 阶段 1。基线为 v1.0.106 的本地提交 `64d479f`，验收代码位于本地 `main` 的 `caeaa90`。两套内置主题已接入同一条最近会话、聊天、过程详情和设置路径。
 
+## 聊天信息流
+
+作者通过 `manifest.host.optional` 或 `required` 声明 `stream.policy.v1`，再在 `manifest.streamPolicy` 填写偏好。工坊使用合成会话挂载正式聊天列表和过程详情，采用与桌面相同的验证方式。原生收发、审批、轮次动作、读位和文件还原确认归宿主。[字段与兼容向量](../theme-kit/host-abi.md#chat-stream-policy) · [流控制器](app/src/main/kotlin/com/lumi/agentpocket/core/stream/README.md) · [交互回归](app/src/androidTest/kotlin/com/lumi/agentpocket/stream/README.md)
+
 ## 视觉开发入口
 
 | 要改的部分 | 接口与归属 |
@@ -20,31 +24,31 @@ Android 15 模拟器使用 Debug APK，从最近会话和完整目录进入聊�
 
 **已经分开的表面**包括最近会话纸质列表、聊天标题栏容器、页底输入容器、消息气泡。消息表面测试对同一输入分别调用两套实现，玻璃命中 chatBubbleGlass，纸质为零。纸质实际运行也没有命中 chatBubbleGlass。
 
-**仍需重绘的部位**包括首页顶栏按钮、额度卡、运行中会话卡、底部导航、聊天加载或空态卡、跳转胶囊、长文编辑器与设置卡片，以及本轮过程和设置共用的玻璃弹层。发送方式滑块、聊天菜单和输入框还使用页面内的边线、透明底色或渐变。[发送方式控件](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchChatChrome.kt) 和 [会话菜单及输入框](app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoChatScreen.kt) 可由主题页面逐项替换。
+**仍需重绘的部位**包括首页顶栏按钮、额度卡、运行中会话卡、底部导航、聊天加载或空态卡、跳转胶囊、长文编辑器与设置卡片，以及本轮过程和设置共用的玻璃弹层。发送方式滑块、聊天菜单和输入框还使用页面内的边线、透明底色或渐变。[发送方式控件](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchChatChrome.kt) 和 [会话菜单及输入框](app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoChatScreen.kt) 可由主题页面逐项替换。
 
 下表由模拟器调用栈按路由、组件和源码位置去重。弹层出现时，底下的页面可能同时重绘。FloatingJumpPill 在判断是否显示前就记录调用。表中保留这些命中，原始栈可在本机证据目录回查。
 
 | 发生调用时的路由 | 命中的玻璃入口 | 调用文件及行号 |
 | --- | --- | --- |
-| Recent | liquidGlass | [PlatformWorkbenchScreen.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PlatformWorkbenchScreen.kt) 472, 613, 693, 715；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDirectoryCards.kt) 466, 1047；[WorkbenchSessionDirectory.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchSessionDirectory.kt) 644, 665 |
-| Recent | liquidGlassCardLite | [LiquidGlass.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/LiquidGlass.kt) 255；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDirectoryCards.kt) 466, 1047 |
+| Recent | liquidGlass | [PlatformWorkbenchScreen.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/PlatformWorkbenchScreen.kt) 472, 613, 693, 715；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchDirectoryCards.kt) 466, 1047；[WorkbenchSessionDirectory.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchSessionDirectory.kt) 644, 665 |
+| Recent | liquidGlassCardLite | [LiquidGlass.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/LiquidGlass.kt) 255；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchDirectoryCards.kt) 466, 1047 |
 | Chat | FloatingJumpPill | [ArchipelagoMessageStream.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoMessageStream.kt) 633 |
 | Chat | liquidGlass | [ArchipelagoMessageStream.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoMessageStream.kt) 122 |
 | Chat | liquidGlassCardLite | [ArchipelagoMessageStream.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoMessageStream.kt) 122 |
 | Process | SheetCloseButton | [TurnProcessPage.kt](app/src/main/kotlin/com/lumi/agentpocket/core/theme/TurnProcessPage.kt) 26 |
 | Process | StableGlassBottomSheet | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 100；[TurnProcessPage.kt](app/src/main/kotlin/com/lumi/agentpocket/core/theme/TurnProcessPage.kt) 22 |
 | Process | liquidGlassSheetOverlay | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 321 |
-| DraftEditor | GlassEditorActionPill | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDraftEditorSheet.kt) 319, 348 |
-| DraftEditor | SheetCloseButton | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDraftEditorSheet.kt) 159 |
-| DraftEditor | StableGlassBottomSheet | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 100；[WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDraftEditorSheet.kt) 108 |
-| DraftEditor | liquidGlass | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDraftEditorSheet.kt) 249, 304 |
-| DraftEditor | liquidGlassCardLite | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDraftEditorSheet.kt) 249, 304 |
+| DraftEditor | GlassEditorActionPill | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchDraftEditorSheet.kt) 319, 348 |
+| DraftEditor | SheetCloseButton | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchDraftEditorSheet.kt) 159 |
+| DraftEditor | StableGlassBottomSheet | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 100；[WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchDraftEditorSheet.kt) 108 |
+| DraftEditor | liquidGlass | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchDraftEditorSheet.kt) 249, 304 |
+| DraftEditor | liquidGlassCardLite | [WorkbenchDraftEditorSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/chat/WorkbenchDraftEditorSheet.kt) 249, 304 |
 | DraftEditor | liquidGlassSheetOverlay | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 321 |
-| SessionMenu | StableGlassBottomSheet | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt) 100 |
-| Settings | SheetCloseButton | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt) 126 |
-| Settings | StableGlassBottomSheet | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt) 100；[StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 100 |
-| Settings | liquidGlass | [PlatformWorkbenchScreen.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PlatformWorkbenchScreen.kt) 613, 693；[PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt) 231, 291, 381；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDirectoryCards.kt) 466, 1047；[WorkbenchSessionDirectory.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchSessionDirectory.kt) 644, 665 |
-| Settings | liquidGlassCardLite | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt) 231, 291, 381；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchDirectoryCards.kt) 466, 1047 |
+| SessionMenu | StableGlassBottomSheet | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/settings/PocketSettingsSheet.kt) 100 |
+| Settings | SheetCloseButton | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/settings/PocketSettingsSheet.kt) 126 |
+| Settings | StableGlassBottomSheet | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/settings/PocketSettingsSheet.kt) 100；[StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 100 |
+| Settings | liquidGlass | [PlatformWorkbenchScreen.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/PlatformWorkbenchScreen.kt) 613, 693；[PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/settings/PocketSettingsSheet.kt) 231, 291, 381；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchDirectoryCards.kt) 466, 1047；[WorkbenchSessionDirectory.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchSessionDirectory.kt) 644, 665 |
+| Settings | liquidGlassCardLite | [PocketSettingsSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/settings/PocketSettingsSheet.kt) 231, 291, 381；[WorkbenchDirectoryCards.kt](app/src/main/kotlin/com/lumi/agentpocket/feature/directory/WorkbenchDirectoryCards.kt) 466, 1047 |
 | Settings | liquidGlassSheetOverlay | [StableGlassSheet.kt](app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt) 321 |
 
 ## 验证和复跑

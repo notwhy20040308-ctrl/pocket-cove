@@ -79,15 +79,6 @@ internal class ChatPortOrchestrator(
     var jumpNonce: Long by mutableLongStateOf(0L)
         private set
 
-    var showSessionInfoSheet: Boolean by mutableStateOf(false)
-    var showAiStudioControlSheet: Boolean by mutableStateOf(false)
-    var showCodexPermissionsSheet: Boolean by mutableStateOf(false)
-    var showAntigravityPermissionsSheet: Boolean by mutableStateOf(false)
-    var showXmlTagRulesSheet: Boolean by mutableStateOf(false)
-    var editingAiStudioTurn: Pair<Int, PocketModels.TurnNode>? by mutableStateOf(null)
-    var pendingDeleteAiStudioTurn: Pair<Int, PocketModels.TurnNode>? by mutableStateOf(null)
-    var submittingAiStudioAction: Boolean by mutableStateOf(false)
-
     val activeBanner: ChatEditBannerState
         get() = ChatEditBannerCoordinator.activeForSession(
             banner = ChatEditBannerCoordinator.fromComposerBanner(continuity.composerBanner.value),
@@ -115,7 +106,7 @@ internal class ChatPortOrchestrator(
             return ChatPortSnapshot.project(
                 state = currentState,
                 session = session,
-                inputText = continuity.editorValue(currentState.activeDraft).text,
+                inputText = currentState.activeDraft.text,
                 effectiveSendMode = sendMode,
                 userPickedSendMode = continuity.userPickedSendMode.value,
                 editBanner = activeBanner,

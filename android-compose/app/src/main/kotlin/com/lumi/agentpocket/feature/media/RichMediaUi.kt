@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -19,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +34,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.capsule.ContinuousRoundedRectangle
 
 internal data class OpenedRichMediaImage(
     val sessionId: String,
@@ -43,36 +43,55 @@ internal data class OpenedRichMediaImage(
 
 internal fun resolveRichImageRefs(node: PocketModels.TurnNode): List<PocketModels.RichMediaRef> {
     if (node.role == "user" || node.richRefs.isEmpty()) return emptyList()
-    return node.richRefs.filter { it.isFetchableImage() }
+    return node.richRefs.filter { it.isFetchableImage() || it.isPlayableClip }
 }
 
 internal fun resolveSafeRichLinkRefs(richRefs: List<PocketModels.RichMediaRef>): List<PocketModels.RichMediaRef> {
     if (richRefs.isEmpty()) return emptyList()
-    return richRefs.filter { it.isLinkRef() && SafeExternalLink.isAllowedHttpsUrl(it.href) }
+    return richRefs.filter {
+        it.isLinkRef() && (SafeExternalLink.isAllowedHttpsUrl(it.href) || parseConversationLinkSessionId(it.href) != null)
+    }
 }
+
+private val BARE_CONVERSATION_LINK_REGEX = Regex(
+    """conversation://(?:[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})""",
+    RegexOption.IGNORE_CASE
+)
+private val BARE_PLATFORM_SESSION_ID_REGEX = Regex(
+    """(?<![A-Za-z0-9_/:.-])((?:codex|antigravity|lumi|aistudio):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![A-Za-z0-9_.:-])""",
+    RegexOption.IGNORE_CASE
+)
 
 internal fun PocketModels.RichMediaRef.isLinkRef(): Boolean =
     isLink() && validRange && href.isNotEmpty()
 
 /**
- * Rewrites safe `kind == "link"` richRefs spans inside Markdown prose into standard Markdown links
- * `[display](href)` so clicking them flows through the unified safe HTTPS `LocalUriHandler`.
- * Never touches spans inside fenced code blocks, inline backticks, or already-linked `[label](url)` text.
+ * Rewrites safe `kind == "link"` richRefs spans and backtick/bare known-platform session IDs
+ * inside Markdown prose into standard Markdown links `[display](href)` so clicking them flows
+ * through the unified safe `LocalUriHandler` (`https://` external links and `conversation://`
+ * in-app session jumps). Never alters fenced code blocks or existing `[label](url)` links.
  */
 internal fun rewriteMarkdownWithRichLinks(
     text: String,
-    richRefs: List<PocketModels.RichMediaRef>
+    richRefs: List<PocketModels.RichMediaRef>,
+    titleResolver: (String) -> String? = SessionTitleRegistry::lookup
 ): String {
     val links = resolveSafeRichLinkRefs(richRefs)
         .filter { it.start in 0..text.length && it.end in (it.start + 1)..text.length }
         .sortedBy { it.start }
-    if (links.isEmpty()) return text
+    if (links.isEmpty()) return rewriteInlineSessionIdTokensToLinks(text, titleResolver)
 
     val sb = StringBuilder(text.length + links.size * 32)
     var cursor = 0
     for (ref in links) {
         if (ref.start < cursor) continue
-        val valid = SafeExternalLink.validateHttpsUrl(ref.href) ?: continue
+        val validHttps = SafeExternalLink.validateHttpsUrl(ref.href)
+        val conversationHref = if (validHttps == null && parseConversationLinkSessionId(ref.href) != null) {
+            ref.href.trim()
+        } else {
+            null
+        }
+        if (validHttps == null && conversationHref == null) continue
         val before = text.substring(0, ref.start)
         // Skip if inside an open fenced code block or inline backtick span
         val fenceCount = Regex("""(?m)^\s{0,3}(?:```|~~~)""").findAll(before).count()
@@ -85,22 +104,37 @@ internal fun rewriteMarkdownWithRichLinks(
 
         sb.append(text, cursor, ref.start)
         val rawSpan = text.substring(ref.start, ref.end)
-        val display = SafeExternalLink.formatDisplayLabel(valid.originalHref, rawSpan.ifBlank { ref.label })
+        val rawDisplay = if (validHttps != null) {
+            SafeExternalLink.formatDisplayLabel(validHttps.originalHref, rawSpan.ifBlank { ref.label })
+        } else {
+            val sid = parseConversationLinkSessionId(conversationHref)
+            val fallbackTitle = rawSpan.ifBlank { ref.label }.trim()
+            if (sid != null) {
+                formatInlineSessionDisplayLabel(sid, fallbackTitle, titleResolver)
+            } else {
+                fallbackTitle.ifEmpty { conversationHref!! }
+            }
+        }
+        val display = rawDisplay
             .replace("[", "\\[")
             .replace("]", "\\]")
-        val safeTarget = valid.originalHref.replace(")", "%29")
+        val safeTarget = (validHttps?.originalHref ?: conversationHref!!).replace(")", "%29")
         sb.append('[').append(display).append("](").append(safeTarget).append(')')
         cursor = ref.end
     }
-    if (cursor == 0) return text
-    sb.append(text, cursor, text.length)
-    return sb.toString()
+    val afterRichRefs = if (cursor == 0) {
+        text
+    } else {
+        sb.append(text, cursor, text.length)
+        sb.toString()
+    }
+    return rewriteInlineSessionIdTokensToLinks(afterRichRefs, titleResolver)
 }
 
 /**
- * Builds an [AnnotatedString] for the plain-text fast path unifying both:
- * 1) Server-projected `richRefs` where `kind == "link"` (with validated HTTPS href)
- * 2) Bare `https://...` URLs in plain text (displayed cleanly as `host/path`, opening full URL)
+ * Builds an [AnnotatedString] for the plain-text fast path unifying:
+ * 1) Server-projected `richRefs` where `kind == "link"` (validated HTTPS or `conversation://` session href)
+ * 2) Bare `https://...` URLs and `conversation://...` session URIs in plain text
  */
 internal fun buildPlainTextWithHttpsLinks(
     text: String,
@@ -108,15 +142,20 @@ internal fun buildPlainTextWithHttpsLinks(
     linkColor: Color,
     onOpenHref: (String) -> Unit
 ): AnnotatedString {
-    data class LinkSpan(val start: Int, val end: Int, val display: String, val href: String)
+    data class LinkSpan(val start: Int, val end: Int, val display: String, val href: String, val tag: String)
 
     val spans = mutableListOf<LinkSpan>()
     for (ref in resolveSafeRichLinkRefs(richRefs)) {
         if (ref.start in 0 until text.length && ref.end in (ref.start + 1)..text.length) {
-            val valid = SafeExternalLink.validateHttpsUrl(ref.href) ?: continue
             val rawLabel = text.substring(ref.start, ref.end)
-            val display = SafeExternalLink.formatDisplayLabel(valid.originalHref, rawLabel.ifBlank { ref.label })
-            spans.add(LinkSpan(ref.start, ref.end, display, valid.originalHref))
+            val validHttps = SafeExternalLink.validateHttpsUrl(ref.href)
+            if (validHttps != null) {
+                val display = SafeExternalLink.formatDisplayLabel(validHttps.originalHref, rawLabel.ifBlank { ref.label })
+                spans.add(LinkSpan(ref.start, ref.end, display, validHttps.originalHref, "https_link"))
+            } else if (parseConversationLinkSessionId(ref.href) != null) {
+                val display = rawLabel.ifBlank { ref.label }.trim().ifEmpty { ref.href.trim() }
+                spans.add(LinkSpan(ref.start, ref.end, display, ref.href.trim(), "conversation_link"))
+            }
         }
     }
     for ((range, valid) in SafeExternalLink.extractBareHttpsLinks(text)) {
@@ -124,7 +163,38 @@ internal fun buildPlainTextWithHttpsLinks(
         val end = range.last + 1
         val overlaps = spans.any { start < it.end && end > it.start }
         if (!overlaps) {
-            spans.add(LinkSpan(start, end, valid.displayText, valid.originalHref))
+            spans.add(LinkSpan(start, end, valid.displayText, valid.originalHref, "https_link"))
+        }
+    }
+    if (text.contains("conversation://", ignoreCase = true)) {
+        for (match in BARE_CONVERSATION_LINK_REGEX.findAll(text)) {
+            val start = match.range.first
+            val end = match.range.last + 1
+            val href = match.value
+            val sid = parseConversationLinkSessionId(href)
+            val overlaps = spans.any { start < it.end && end > it.start }
+            if (!overlaps && sid != null) {
+                spans.add(LinkSpan(start, end, formatInlineSessionDisplayLabel(sid), href, "conversation_link"))
+            }
+        }
+    }
+    if (hasInlineSessionReferenceCue(text)) {
+        for (match in BARE_PLATFORM_SESSION_ID_REGEX.findAll(text)) {
+            val start = match.range.first
+            val end = match.range.last + 1
+            val sid = parseKnownPlatformSessionId(match.groupValues[1]) ?: continue
+            val overlaps = spans.any { start < it.end && end > it.start }
+            if (!overlaps) {
+                spans.add(
+                    LinkSpan(
+                        start = start,
+                        end = end,
+                        display = formatInlineSessionDisplayLabel(sid),
+                        href = "conversation://$sid",
+                        tag = "conversation_link"
+                    )
+                )
+            }
         }
     }
     if (spans.isEmpty()) return AnnotatedString(text)
@@ -147,7 +217,7 @@ internal fun buildPlainTextWithHttpsLinks(
             val linkEnd = length
             addLink(
                 LinkAnnotation.Clickable(
-                    tag = "https_link",
+                    tag = span.tag,
                     styles = linkStyles,
                     linkInteractionListener = { onOpenHref(span.href) }
                 ),
@@ -184,7 +254,7 @@ internal fun RichMediaImageGallery(
 ) {
     if (refs.isEmpty()) return
     val tokens = rememberAdaptiveSheetTokens(nightMode, palette)
-    val paper = tokens.paper
+    val skinTokens = tokens.skinTokens
     val inkMain = tokens.inkMain
     val inkSub = tokens.inkSub
     val accent = tokens.accent
@@ -196,7 +266,7 @@ internal fun RichMediaImageGallery(
             ref = refs[0],
             resources = resources,
             singleMode = true,
-            paper = paper,
+            skinTokens = skinTokens,
             nightMode = nightMode,
             inkMain = inkMain,
             inkSub = inkSub,
@@ -224,7 +294,7 @@ internal fun RichMediaImageGallery(
                         ref = ref,
                         resources = resources,
                         singleMode = false,
-                        paper = paper,
+                        skinTokens = skinTokens,
                         nightMode = nightMode,
                         inkMain = inkMain,
                         inkSub = inkSub,
@@ -248,7 +318,7 @@ private fun RichMediaThumbTile(
     ref: PocketModels.RichMediaRef,
     resources: ChatResources,
     singleMode: Boolean,
-    paper: Boolean,
+    skinTokens: PocketSkinTokens,
     nightMode: Boolean,
     inkMain: Color,
     inkSub: Color,
@@ -256,18 +326,25 @@ private fun RichMediaThumbTile(
     onOpenLightbox: (OpenedRichMediaImage) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val stableKey = remember(sessionId, ref.mediaId, ref.revision) { ref.stableIdentity(sessionId) }
+    val stableKey = remember(resources, sessionId, ref) { Triple(resources, sessionId, ref) }
+    val video = ref.isPlayableClip
+    var visible by remember(stableKey) { mutableStateOf(!video) }
     var bmp by remember(stableKey) { mutableStateOf<Bitmap?>(resources.cachedRichMediaThumb(ref)) }
     var loading by remember(stableKey) { mutableStateOf(bmp == null) }
     var failed by remember(stableKey) { mutableStateOf(false) }
     var retryNonce by remember(stableKey) { mutableIntStateOf(0) }
 
     DisposableEffect(stableKey) {
-        resources.pinRichMedia(ref, RichMediaVariant.THUMB)
-        onDispose { resources.unpinRichMedia(ref, RichMediaVariant.THUMB) }
+        resources.pinRichMedia(ref, ref.thumbnailVariant)
+        onDispose { resources.unpinRichMedia(ref, ref.thumbnailVariant) }
     }
 
-    LaunchedEffect(stableKey, retryNonce) {
+    LaunchedEffect(stableKey, retryNonce, visible) {
+        if (!visible) return@LaunchedEffect
+        if (video && !ref.supportsVariant(RichMediaVariant.POSTER)) {
+            loading = false
+            return@LaunchedEffect
+        }
         if (retryNonce == 0 && bmp != null) {
             loading = false
             failed = false
@@ -281,22 +358,23 @@ private fun RichMediaThumbTile(
         loading = false
     }
 
-    val cardShape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(14.dp)
-    val cardBg = if (paper) {
-        JournalPaper.card(nightMode)
-    } else {
+    val floating = skinTokens.floatingChrome
+    val cardShape = skinTokens.cardShape
+    val cardBg = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.055f else 0.042f)
-    }
-    val cardBorderColor = if (paper) {
-        JournalPaper.rule(nightMode)
     } else {
+        skinTokens.cardBg
+    }
+    val cardBorderColor = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.14f else 0.11f)
-    }
-    val borderWidth = if (paper) 0.8.dp else 0.5.dp
-    val placeholderBg = if (paper) {
-        JournalPaper.inset(nightMode)
     } else {
+        skinTokens.divider
+    }
+    val borderWidth = if (floating) 0.5.dp else 0.8.dp
+    val placeholderBg = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.08f else 0.055f)
+    } else {
+        skinTokens.insetBg
     }
 
     val loadedRatio = bmp?.let {
@@ -308,18 +386,22 @@ private fun RichMediaThumbTile(
         1.22f
     }
 
-    val caption = ref.label.ifBlank { stringResource(R.string.rich_media_default_caption) }
-    val viewHdDesc = stringResource(R.string.rich_media_view_hd_cd, caption)
+    val caption = ref.label.ifBlank { stringResource(if (video) R.string.rich_media_clip else R.string.rich_media_default_caption) }
+    val viewHdDesc = if (video) stringResource(R.string.rich_media_play_clip, caption) else stringResource(R.string.rich_media_view_hd_cd, caption)
     val retryThumbDesc = stringResource(R.string.rich_media_retry_thumb_cd)
 
     Column(
         modifier = modifier
+            .then(if (video) Modifier.onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                visible = bounds.width > 0 && bounds.height > 0
+            } else Modifier)
             .clip(cardShape)
             .background(cardBg)
             .border(borderWidth, cardBorderColor, cardShape)
             .semantics { contentDescription = viewHdDesc }
             .clickable {
-                if (failed && bmp == null) {
+                if (failed && bmp == null && !video) {
                     retryNonce++
                 } else {
                     onOpenLightbox(OpenedRichMediaImage(sessionId, messageId, ref))
@@ -353,7 +435,7 @@ private fun RichMediaThumbTile(
                     strokeWidth = 1.8.dp,
                     modifier = Modifier.size(18.dp)
                 )
-                else -> {
+                !video || failed -> {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -372,6 +454,16 @@ private fun RichMediaThumbTile(
                         )
                     }
                 }
+                else -> Unit
+            }
+            if (video) {
+                val duration = ref.durationMs.takeIf { it > 0 }?.let {
+                    val seconds = it / 1000
+                    java.lang.String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+                }
+                Text(listOfNotNull("▶", duration).joinToString(" "), color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.72f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
             }
         }
         Row(
@@ -418,30 +510,43 @@ internal fun RichMediaLightboxDialog(
     resources: ChatResources,
     onDismiss: () -> Unit
 ) {
-    val stableIdentity = remember(item.sessionId, item.ref.mediaId, item.ref.revision) {
+    if (item.ref.isPlayableClip) {
+        RichClipDialog(item, resources, onDismiss)
+        return
+    }
+    val stableIdentity = remember(resources, item.sessionId, item.ref.mediaId, item.ref.revision) {
         item.ref.stableIdentity(item.sessionId)
     }
     val thumbFallback = remember(stableIdentity) {
         resources.cachedRichMediaThumb(item.ref)
     }
     var fullBitmap by remember(stableIdentity) { mutableStateOf<Bitmap?>(null) }
+    var lossless by remember(stableIdentity) { mutableStateOf(false) }
+    var pngDetails by remember(stableIdentity) { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val variant = if (lossless) RichMediaVariant.LOSSLESS else RichMediaVariant.FULL
     var loadingFull by remember(stableIdentity) { mutableStateOf(true) }
     var failedFull by remember(stableIdentity) { mutableStateOf(false) }
     var retryNonce by remember(stableIdentity) { mutableIntStateOf(0) }
 
-    DisposableEffect(stableIdentity) {
+    DisposableEffect(stableIdentity, variant) {
         resources.pinRichMedia(item.ref, RichMediaVariant.THUMB)
-        resources.pinRichMedia(item.ref, RichMediaVariant.FULL)
+        resources.pinRichMedia(item.ref, variant)
         onDispose {
-            resources.unpinRichMedia(item.ref, RichMediaVariant.FULL)
+            resources.unpinRichMedia(item.ref, variant)
             resources.unpinRichMedia(item.ref, RichMediaVariant.THUMB)
         }
     }
 
-    LaunchedEffect(stableIdentity, retryNonce) {
+    LaunchedEffect(stableIdentity, retryNonce, variant) {
         loadingFull = true
         failedFull = false
-        val (loaded, _) = resources.richMediaFull(item.messageId, item.ref)
+        val (loaded, result) = if (lossless) resources.richMediaLossless(item.messageId, item.ref)
+            else resources.richMediaFull(item.messageId, item.ref)
+        pngDetails = if (lossless && loaded != null && result is RichMediaOutcome.Success) {
+            val size = android.text.format.Formatter.formatShortFileSize(context, result.file.length())
+            context.localizedString(R.string.rich_media_png_detail, loaded.width, loaded.height, size)
+        } else null
         fullBitmap = loaded
         failedFull = loaded == null
         loadingFull = false
@@ -454,11 +559,17 @@ internal fun RichMediaLightboxDialog(
     FullScreenImageLightboxDialog(
         title = title,
         bitmap = shownBitmap,
+        statusBadge = pngDetails.takeIf { lossless && !loadingFull && !failedFull },
         loading = loadingFull,
         gestureKey = stableIdentity,
         emptyMessage = if (failedFull && shownBitmap == null) title else null,
         onDismiss = onDismiss,
         bottomActions = {
+            if (item.ref.supportsLossless() && !lossless) {
+                Text(stringResource(R.string.rich_media_lossless), color = Color.White,
+                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                        .clickable { lossless = true }.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
             if (failedFull && !loadingFull) {
                 Box(
                     contentAlignment = Alignment.Center,

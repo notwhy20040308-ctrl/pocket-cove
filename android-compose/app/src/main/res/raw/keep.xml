@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_pocket_app*,@mipmap/ic_launcher*,@drawable/ic_pocket_app*,@drawable/ic_stat_agentpocket" />

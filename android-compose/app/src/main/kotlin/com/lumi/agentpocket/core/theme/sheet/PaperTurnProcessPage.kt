@@ -24,21 +24,23 @@ import com.lumi.agentpocket.R
 internal fun PaperTurnProcessPage(
     state: TurnProcessProjection,
     onToast: (String) -> Unit = {},
+    hostTheme: TurnProcessHostTheme = rememberTurnProcessHostTheme(
+        night = state.night,
+        palette = state.palette,
+        surfaceProvider = PaperSurfaceProvider,
+    ),
     onClose: () -> Unit
 ) {
     val night = state.night
-    val palette = state.palette
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
+    val tokens = hostTheme.tokens
+    val ink = hostTheme.uiTokens.colors.inkPrimary
+    val rule = tokens.divider
     val margin = JournalPaper.margin(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    var readerRequest by remember(state.sessionId) { mutableStateOf<ReaderSheetRequest?>(null) }
+    val stamp = hostTheme.uiTokens.colors.accent
 
-    JournalBottomSheet(onDismissRequest = onClose, night = night, palette = palette) {
+    TurnProcessReader(state, hostTheme = hostTheme, onToast = onToast, onClose = onClose) { fullPage, listState, openDiff ->
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = (if (fullPage) Modifier.fillMaxSize().padding(top = 12.dp) else Modifier.fillMaxWidth())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -80,33 +82,13 @@ internal fun PaperTurnProcessPage(
             ) {
                 TurnProcessContent(
                     state = state,
-                    ink = ink,
-                    muted = inkMuted,
+                    listState = listState,
+                    hostTheme = hostTheme,
                     loading = stringResource(R.string.chat_paper_turn_process_loading),
-                    paper = true,
-                    onOpenFileDiff = { activityId, child ->
-                        readerRequest = ReaderSheetRequest.ToolChildDiff(
-                            sessionId = state.sessionId,
-                            activityId = activityId,
-                            childId = child.id,
-                            fileName = child.target.orEmpty().ifBlank { child.id },
-                            op = child.fileOpWireValue(),
-                            added = child.added,
-                            removed = child.removed
-                        )
-                    }
+                    onOpenFileDiff = openDiff,
+                    onToast = onToast,
                 )
             }
         }
-    }
-    readerRequest?.let { req ->
-        FileAndDiffReaderSheet(
-            request = req,
-            paper = true,
-            night = night,
-            palette = palette,
-            onToast = onToast,
-            onDismiss = { readerRequest = null }
-        )
     }
 }

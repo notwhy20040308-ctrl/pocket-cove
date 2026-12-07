@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_tasks_title">定时任务</string>
+    <string name="session_tasks_stale">定时任务 · 上次同步状态</string>
+    <string name="session_tasks_stale_tag">上次同步</string>
+    <string name="session_tasks_sheet_subtitle">挂载在当前会话的后台定时规则，按周期自动触发。</string>
+    <string name="session_tasks_top_badge_desc">定时任务（%1$d 项）</string>
+    <string name="session_tasks_edge_arc_pill">定时 · %1$d</string>
+    <string name="session_tasks_edge_arc_action">查看定时任务</string>
+    <string name="session_tasks_handle_suffix">，%1$d 项定时任务运行中</string>
+    <string name="session_task_active">已启用</string>
+    <string name="session_task_paused">已暂停</string>
+    <string name="session_task_recorded">已记录创建</string>
+    <string name="session_task_unknown">状态未知</string>
+    <string name="session_task_next">下次 %1$s</string>
+    <plurals name="session_task_minutes">
+        <item quantity="other">每 %1$d 分钟</item>
+    </plurals>
+    <plurals name="session_task_hours">
+        <item quantity="other">每 %1$d 小时</item>
+    </plurals>
+    <plurals name="session_task_days">
+        <item quantity="other">每 %1$d 天</item>
+    </plurals>
+    <plurals name="session_task_weeks">
+        <item quantity="other">每 %1$d 周</item>
+    </plurals>
+    <plurals name="session_task_months">
+        <item quantity="other">每 %1$d 个月</item>
+    </plurals>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workbench_shell_sessions">Sessions</string>
+    <string name="workbench_shell_open_directory">Browse sessions</string>
+    <string name="workbench_shell_close_directory">Close session directory</string>
+    <string name="workbench_shell_choose_session">Choose a session to continue</string>
+    <string name="workbench_shell_home">Home</string>
+    <string name="workbench_shell_settings">Settings</string>
+    <string name="workbench_shell_reader">Reader</string>
+    <string name="workbench_shell_inspector">Inspector</string>
+    <string name="workbench_shell_outline">Outline</string>
+    <string name="workbench_shell_telemetry">Telemetry</string>
+</resources>

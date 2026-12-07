@@ -12,7 +12,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -30,7 +29,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -45,10 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
 
 
 data class BubbleSatItem(
@@ -78,9 +72,9 @@ data class BubbleOrbItem(
 /**
  * AgentPocket Modern Razor-Thin Apple Crystal Glass Project Home Screen:
  * - Unified WorkbenchHomeHeader (status pill + Create / Notifications / Day-Night / Settings orbs)
- * - Crisp official Antigravity + Codex vector tiles
+ * - Crisp official Antigravity + Codex + Lumi minimalist sitting cat vector tiles
  * - Clean category glass pills + Hero spotlight glass card + recent conversations
- * - Zero redundant top/bottom tab bars (bottom iOS 26 floating dock owns Project <-> Platform)
+ * - Zero redundant top/bottom tab bars (bottom iOS 26 floating dock owns Project <-> Platform + Fridge orb)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -88,6 +82,7 @@ fun LiquidBubbleDiscoveryScreen(
     state: AgentPocketUiState,
     onToggleNight: () -> Unit,
     onCyclePalette: () -> Unit,
+    onQuickLumi: () -> Unit,
     onToggleList: () -> Unit,
     onPerspectiveChange: (String) -> Unit,
     onPlatformFilterChange: (String) -> Unit,
@@ -98,6 +93,7 @@ fun LiquidBubbleDiscoveryScreen(
     onOpenTelemetry: () -> Unit,
     onOpenConnection: () -> Unit,
     onOpenSession: (PocketModels.SessionItem) -> Unit,
+    onOpenFridge: () -> Unit = {},
     onSaveHeroId: (String) -> Unit,
     onToast: (String) -> Unit,
     sessionsForProject: (TimelineModel.ProjectGroup, String?) -> List<PocketModels.SessionItem>,
@@ -107,9 +103,21 @@ fun LiquidBubbleDiscoveryScreen(
     bottomNav: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
-    val orbs = remember(state.projects, state.sessions, state.perspective, ctx) {
-        if (state.perspective == "project") buildProjectOrbs(state.projects.filter { it.id.isNotEmpty() }, state.sessions)
-        else buildPlatformOrbs(state.sessions, state.projects, ctx)
+    val haptic = LocalHapticFeedback.current
+    val night = state.nightMode
+    val palette = state.themePalette
+    val skinTokens = rememberAdaptiveSheetTokens(night, palette).skinTokens
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
+    val accent = skinTokens.accent
+
+    val orbs = remember(state.projects, state.sessions, state.perspective, ctx, skinTokens) {
+        if (state.perspective == "project") {
+            buildProjectOrbs(state.projects.filter { it.id.isNotEmpty() }, state.sessions, skinTokens)
+        } else {
+            buildPlatformOrbs(state.sessions, state.projects, ctx, skinTokens)
+        }
     }
 
     var heroId by remember { mutableStateOf<String?>(state.savedHeroId.ifEmpty { null }) }
@@ -130,13 +138,6 @@ fun LiquidBubbleDiscoveryScreen(
         }
     }
 
-    val haptic = LocalHapticFeedback.current
-    val night = state.nightMode
-    val palette = state.themePalette
-    val inkMain = DreamColors.inkPrimary(night, palette)
-    val inkSub = DreamColors.inkSecondary(night, palette)
-    val accent = DreamColors.themeAccent(palette, night)
-    val glassEdge = DreamColors.glassBorder(night)
     val heroOrb = orbs.firstOrNull { it.id == heroId } ?: orbs.firstOrNull()
 
     val group = heroOrb?.projectGroup
@@ -161,29 +162,22 @@ fun LiquidBubbleDiscoveryScreen(
         }
     }
 
-    val contentBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val headerPadTopDp = if (headerHeightPx > 0) with(density) { headerHeightPx.toDp() } else statusTopDp + 64.dp
     val offline = !state.connMeta.online || state.connMeta.stale
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
-            DreamyStaticBackdrop(
-                nightMode = night,
-                palette = palette,
-                modifier = Modifier.fillMaxSize()
-            )
-            CompositionLocalProvider(
-                LocalBgBackdrop provides null,
-                LocalContentBackdrop provides null
+    surfaceProvider.ViewportBackdropHost(
+        tokens = skinTokens,
+        captureContent = true,
+        provideScreenBackdrop = true,
+        content = { _ ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerPadTopDp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = headerPadTopDp)
-                ) {
 
             if (state.useBubbleCanvas) {
                 Column(
@@ -220,20 +214,22 @@ fun LiquidBubbleDiscoveryScreen(
                                     animationSpec = spring(dampingRatio = 0.70f, stiffness = 340f),
                                     label = "pillScale_${orb.id}"
                                 )
-                                val bg = if (selected) DreamColors.glassPillActive(night) else DreamColors.glassPillIdle(night)
-                                val borderCol = if (selected) accent.copy(alpha = if (night) 0.55f else 0.42f) else glassEdge
-                                Surface(
-                                    shape = ContinuousCapsule,
-                                    color = bg,
-                                    shadowElevation = 0.dp,
+                                Box(
                                     modifier = Modifier
                                         .graphicsLayer {
                                             scaleX = scale
                                             scaleY = scale
-                                            shape = ContinuousCapsule
-                                            clip = true
                                         }
-                                        .border(if (selected) 1.15.dp else 0.9.dp, borderCol, ContinuousCapsule)
+                                        .let { mod ->
+                                            with(surfaceProvider) {
+                                                mod.controlPillSurface(
+                                                    tokens = skinTokens,
+                                                    shape = skinTokens.chipShape,
+                                                    active = selected,
+                                                    tint = accent,
+                                                )
+                                            }
+                                        }
                                         .semantics { contentDescription = (if (selected) "hero_" else "orb_") + orb.id }
                                         .combinedClickable(
                                             onClick = {
@@ -307,12 +303,12 @@ fun LiquidBubbleDiscoveryScreen(
                             )
                         }
                     } else {
-                        Surface(
-                            shape = ContinuousRoundedRectangle(26.dp),
-                            color = DreamColors.glassCard(night),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, glassEdge, ContinuousRoundedRectangle(26.dp))
+                        Box(
+                            modifier = with(surfaceProvider) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .cardSurface(tokens = skinTokens)
+                            }
                         ) {
                             Text(
                                 text = stringResource(R.string.bubble_syncing_hub_sessions),
@@ -342,9 +338,16 @@ fun LiquidBubbleDiscoveryScreen(
                             Box(
                                 modifier = Modifier
                                     .semantics { contentDescription = toggleViewCd }
-                                    .clip(ContinuousCapsule)
-                                    .background(DreamColors.glassPillIdle(night))
-                                    .border(0.8.dp, glassEdge, ContinuousCapsule)
+                                    .let { mod ->
+                                        with(surfaceProvider) {
+                                            mod.controlPillSurface(
+                                                tokens = skinTokens,
+                                                shape = skinTokens.chipShape,
+                                                active = false,
+                                                tint = accent,
+                                            )
+                                        }
+                                    }
                                     .clickable(onClick = onToggleList)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
@@ -353,10 +356,14 @@ fun LiquidBubbleDiscoveryScreen(
                             Spacer(Modifier.width(6.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(ContinuousCapsule)
-                                    .background(DreamColors.glassPillIdle(night))
-                                    .border(0.8.dp, glassEdge, ContinuousCapsule)
+                                modifier = with(surfaceProvider) {
+                                    Modifier.controlPillSurface(
+                                        tokens = skinTokens,
+                                        shape = skinTokens.chipShape,
+                                        active = false,
+                                        tint = accent,
+                                    )
+                                }
                                     .clickable(onClick = onRefresh)
                                     .padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
@@ -374,9 +381,25 @@ fun LiquidBubbleDiscoveryScreen(
                                 Box(
                                     modifier = Modifier
                                         .semantics { contentDescription = "filter_platform_$key" }
-                                        .clip(ContinuousCapsule)
-                                        .background(if (selected) inkMain else DreamColors.glassPillIdle(night))
-                                        .border(0.8.dp, inkSub, ContinuousCapsule)
+                                        .let { mod ->
+                                            with(surfaceProvider) {
+                                                if (selected) {
+                                                    mod.tintedBadgeSurface(
+                                                        tokens = skinTokens,
+                                                        tone = accent,
+                                                        selected = true,
+                                                        shape = skinTokens.chipShape,
+                                                    )
+                                                } else {
+                                                    mod.controlPillSurface(
+                                                        tokens = skinTokens,
+                                                        shape = skinTokens.chipShape,
+                                                        active = false,
+                                                        tint = accent,
+                                                    )
+                                                }
+                                            }
+                                        }
                                         .clickable { onPlatformFilterChange(key) }
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
@@ -384,19 +407,19 @@ fun LiquidBubbleDiscoveryScreen(
                                         text = if (key == "all") stringResource(R.string.common_all) else lbl,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (!selected) inkMain else if (night) Color.Black else Color.White
+                                        color = if (selected) accent else inkMain
                                     )
                                 }
                             }
                         }
 
                         if (recentPeers.isEmpty()) {
-                            Surface(
-                                shape = ContinuousRoundedRectangle(18.dp),
-                                color = DreamColors.glassCard(night),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(0.9.dp, glassEdge, ContinuousRoundedRectangle(18.dp))
+                            Box(
+                                modifier = with(surfaceProvider) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .cardSurface(tokens = skinTokens)
+                                }
                             ) {
                                 Text(stringResource(R.string.bubble_empty_filtered_sessions), fontSize = 12.5.sp, color = inkSub, modifier = Modifier.padding(16.dp))
                             }
@@ -422,12 +445,12 @@ fun LiquidBubbleDiscoveryScreen(
                                 modifier = Modifier.padding(horizontal = 2.dp)
                             )
                             state.platformSchedules.forEach { sched ->
-                                Surface(
-                                    shape = ContinuousRoundedRectangle(16.dp),
-                                    color = DreamColors.glassCard(night),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(0.85.dp, glassEdge, ContinuousRoundedRectangle(16.dp))
+                                Box(
+                                    modifier = with(surfaceProvider) {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .cardSurface(tokens = skinTokens)
+                                    }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -483,9 +506,16 @@ fun LiquidBubbleDiscoveryScreen(
                         Box(
                             modifier = Modifier
                                 .semantics { contentDescription = toggleViewCd }
-                                .clip(ContinuousCapsule)
-                                .background(DreamColors.glassPillActive(night))
-                                .border(0.85.dp, glassEdge, ContinuousCapsule)
+                                .let { mod ->
+                                    with(surfaceProvider) {
+                                        mod.controlPillSurface(
+                                            tokens = skinTokens,
+                                            shape = skinTokens.chipShape,
+                                            active = true,
+                                            tint = accent,
+                                        )
+                                    }
+                                }
                                 .clickable(onClick = onToggleList)
                                 .padding(horizontal = 11.dp, vertical = 5.dp)
                         ) {
@@ -506,30 +536,15 @@ fun LiquidBubbleDiscoveryScreen(
                     }
                 }
             }
-                }
             }
-        }
-
-        // Floating Real-Time Liquid Glass Header & Bottom Dock (refract scrolling content underneath!)
-        CompositionLocalProvider(
-            LocalBgBackdrop provides null,
-            LocalContentBackdrop provides contentBackdrop
-        ) {
-            val scrimBg = remember(night, palette) { DreamColors.backdropSpec(palette, night).edgeAtmosphereTop }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusTopDp + 26.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to scrimBg.copy(alpha = if (night) 0.50f else 0.22f),
-                                0.58f to scrimBg.copy(alpha = if (night) 0.20f else 0.06f),
-                                1.0f to Color.Transparent
-                            )
-                        )
-                    )
+        },
+        overlay = {
+            surfaceProvider.TopScrollEdge(
+                statusTopDp = statusTopDp,
+                compact = true,
+                night = night,
+                palette = palette,
+                applyStatusFadeMask = true,
             )
             Column(
                 modifier = Modifier
@@ -554,16 +569,15 @@ fun LiquidBubbleDiscoveryScreen(
                 )
             }
             bottomNav?.invoke(Modifier.align(Alignment.BottomCenter))
-        }
-    }
+        },
+    )
 
     // Project Sheet (with v0.7.7 scannable + tap-to-expand APM milestone cards!)
     starBandGroup?.let { (opened, focusAgent) ->
         val group = state.projects.firstOrNull { it.id == opened.id } ?: opened
-        StableGlassBottomSheet(
-            onDismissRequest = { starBandGroup = null },
-            night = night,
-            palette = palette
+        surfaceProvider.AdaptiveBottomSheet(
+            onDismiss = { starBandGroup = null },
+            tokens = skinTokens,
         ) {
             Column(
                 modifier = Modifier
@@ -581,7 +595,7 @@ fun LiquidBubbleDiscoveryScreen(
                         color = inkMain,
                         modifier = Modifier.weight(1f)
                     )
-                    SheetCloseButton(night = night, inkMain = inkMain, onClick = { starBandGroup = null })
+                    surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = { starBandGroup = null })
                 }
                 if (!group.subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
@@ -594,7 +608,8 @@ fun LiquidBubbleDiscoveryScreen(
                 if (milestones.isNotEmpty()) {
                     val apmFallback = stringResource(R.string.bubble_apm_node_fallback)
                     val noSummaryLabel = stringResource(R.string.bubble_no_extra_summary)
-                    Text(stringResource(R.string.bubble_apm_milestones), style = MaterialTheme.typography.labelLarge, color = DreamColors.Apm)
+                    val apmAccent = skinTokens.platformAccent("apm")
+                    Text(stringResource(R.string.bubble_apm_milestones), style = MaterialTheme.typography.labelLarge, color = apmAccent)
                     Spacer(Modifier.height(6.dp))
                     milestones.forEachIndexed { idx, m ->
                         val mId = PocketStore.fact(m, "id").ifBlank { "apm-$idx" }
@@ -606,19 +621,27 @@ fun LiquidBubbleDiscoveryScreen(
                             PocketStore.fact(m, "apmStage")
                         )
                         val accentColor = when (stMeta.tone) {
-                            SessionCapabilities.ApmTone.ACTIVE -> DreamColors.Live
-                            SessionCapabilities.ApmTone.DELIVERED -> DreamColors.Apm
-                            SessionCapabilities.ApmTone.WAITING -> DreamColors.Warn
-                            SessionCapabilities.ApmTone.BLOCKED -> DreamColors.Danger
+                            SessionCapabilities.ApmTone.ACTIVE -> skinTokens.live
+                            SessionCapabilities.ApmTone.DELIVERED -> apmAccent
+                            SessionCapabilities.ApmTone.WAITING -> skinTokens.warn
+                            SessionCapabilities.ApmTone.BLOCKED -> skinTokens.danger
                             SessionCapabilities.ApmTone.NEUTRAL -> inkSub
                         }
                         val isExpanded = expandedMilestoneId == mId
-                        Surface(
-                            color = accentColor.copy(alpha = if (stMeta.tone == SessionCapabilities.ApmTone.ACTIVE) 0.13f else 0.10f),
-                            shape = ContinuousRoundedRectangle(14.dp),
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 6.dp)
+                                .let { mod ->
+                                    with(surfaceProvider) {
+                                        mod.tintedBadgeSurface(
+                                            tokens = skinTokens,
+                                            tone = accentColor,
+                                            selected = stMeta.tone == SessionCapabilities.ApmTone.ACTIVE,
+                                            shape = skinTokens.inputShape,
+                                        )
+                                    }
+                                }
                                 .semantics { contentDescription = "apm_card:${stMeta.label}:$title" }
                                 .clickable { expandedMilestoneId = if (isExpanded) null else mId }
                         ) {
@@ -634,7 +657,16 @@ fun LiquidBubbleDiscoveryScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Surface(color = accentColor.copy(alpha = 0.18f), shape = ContinuousCapsule) {
+                                    Box(
+                                        modifier = with(surfaceProvider) {
+                                            Modifier.tintedBadgeSurface(
+                                                tokens = skinTokens,
+                                                tone = accentColor,
+                                                selected = true,
+                                                shape = skinTokens.badgeShape,
+                                            )
+                                        }
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -675,10 +707,19 @@ fun LiquidBubbleDiscoveryScreen(
                     Text(stringResource(R.string.bubble_shared_changes), style = MaterialTheme.typography.labelLarge, color = accent)
                     Spacer(Modifier.height(6.dp))
                     projChanges.forEach { ch ->
-                        Surface(
-                            color = accent.copy(alpha = if (night) 0.14f else 0.08f),
-                            shape = ContinuousRoundedRectangle(14.dp),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .let { mod ->
+                                    with(surfaceProvider) {
+                                        mod.tintedBadgeSurface(
+                                            tokens = skinTokens,
+                                            tone = accent,
+                                            shape = skinTokens.inputShape,
+                                        )
+                                    }
+                                }
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -715,25 +756,26 @@ fun LiquidBubbleDiscoveryScreen(
 
     // Long-press quick satellite picker sheet
     quickSatSheet?.let { orb ->
-        StableGlassBottomSheet(
-            onDismissRequest = { quickSatSheet = null },
-            night = night,
-            palette = palette
+        surfaceProvider.AdaptiveBottomSheet(
+            onDismiss = { quickSatSheet = null },
+            tokens = skinTokens,
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 26.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.bubble_quick_jump_title, orb.title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = inkMain, modifier = Modifier.weight(1f))
-                    SheetCloseButton(night = night, inkMain = inkMain, onClick = { quickSatSheet = null })
+                    surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = { quickSatSheet = null })
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     orb.satellites.forEach { sat ->
-                        Surface(
-                            shape = ContinuousRoundedRectangle(18.dp),
-                            color = DreamColors.glassCard(night),
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .border(0.9.dp, glassEdge, ContinuousRoundedRectangle(18.dp))
+                                .let { mod ->
+                                    with(surfaceProvider) {
+                                        mod.cardSurface(tokens = skinTokens)
+                                    }
+                                }
                                 .clickable {
                                     quickSatSheet = null
                                     if (orb.projectGroup != null) {
@@ -768,10 +810,9 @@ fun LiquidBubbleDiscoveryScreen(
     }
 
     platformPicker?.let { (title, list) ->
-        StableGlassBottomSheet(
-            onDismissRequest = { platformPicker = null },
-            night = night,
-            palette = palette
+        surfaceProvider.AdaptiveBottomSheet(
+            onDismiss = { platformPicker = null },
+            tokens = skinTokens,
         ) {
             Column(
                 modifier = Modifier
@@ -781,7 +822,7 @@ fun LiquidBubbleDiscoveryScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = inkMain, modifier = Modifier.weight(1f))
-                    SheetCloseButton(night = night, inkMain = inkMain, onClick = { platformPicker = null })
+                    surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = { platformPicker = null })
                 }
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(
@@ -804,6 +845,8 @@ fun LiquidBubbleDiscoveryScreen(
 internal fun inferProjectRoleKey(g: TimelineModel.ProjectGroup): String {
     val hay = "${g.id} ${g.name}".lowercase()
     return when {
+        "cyber" in hay || "lumi" in hay || "露米" in hay -> "lumi"
+        "fridge" in hay || "冰箱" in hay -> "fridge"
         "agent-pocket" in hay -> "antigravity"
         else -> {
             val firstAgent = g.entries.firstOrNull { it.optString("kind") != "apm_milestone" }?.optString("agent", "") ?: ""
@@ -812,9 +855,43 @@ internal fun inferProjectRoleKey(g: TimelineModel.ProjectGroup): String {
     }
 }
 
+private val DefaultBubbleSkinTokens: PocketSkinTokens by lazy {
+    PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
+}
+
+private fun bubbleAgentLabel(agent: String): String = when (agent.trim().lowercase()) {
+    "antigravity" -> "Antigravity"
+    "aistudio" -> "AI Studio"
+    "lumi" -> "露米"
+    "apm" -> "APM"
+    "codex" -> "Codex"
+    else -> agent.trim().ifEmpty { "Agent" }
+}
+
+private fun bubbleProjectAccent(key: String, tokens: PocketSkinTokens): Color {
+    val k = key.lowercase()
+    val cycle = listOf(
+        tokens.live,
+        tokens.platformAccent("antigravity"),
+        tokens.platformAccent("lumi"),
+        tokens.platformAccent("aistudio"),
+        tokens.platformAccent("apm"),
+        tokens.accent,
+    )
+    return when {
+        "agent-pocket" in k -> tokens.platformAccent("antigravity")
+        "cyberlife" in k || "lumi" in k -> tokens.platformAccent("lumi")
+        "fridge" in k -> tokens.live
+        "agy" in k || "antigravity" in k -> tokens.platformAccent("antigravity")
+        "codex" in k -> tokens.platformAccent("codex")
+        else -> cycle[kotlin.math.abs(k.hashCode()) % cycle.size]
+    }
+}
+
 internal fun buildProjectOrbs(
     groups: List<TimelineModel.ProjectGroup>,
-    sessions: List<PocketModels.SessionItem>
+    sessions: List<PocketModels.SessionItem>,
+    tokens: PocketSkinTokens = DefaultBubbleSkinTokens,
 ): List<BubbleOrbItem> =
     groups.map { g ->
         val platCounts = LinkedHashMap<String, Int>()
@@ -863,9 +940,9 @@ internal fun buildProjectOrbs(
         }
         val sats = mutableListOf<BubbleSatItem>()
         platCounts.forEach { (k, cnt) ->
-            sats.add(BubbleSatItem(k, DreamColors.agentLabel(k), DreamColors.agentColor(k), cnt))
+            sats.add(BubbleSatItem(k, bubbleAgentLabel(k), tokens.platformAccent(k), cnt))
         }
-        if (apmCount > 0) sats.add(BubbleSatItem("apm", "APM", DreamColors.Apm, apmCount))
+        if (apmCount > 0) sats.add(BubbleSatItem("apm", "APM", tokens.platformAccent("apm"), apmCount))
         BubbleOrbItem(
             id = "proj:${g.id}",
             roleKey = inferProjectRoleKey(g),
@@ -875,7 +952,7 @@ internal fun buildProjectOrbs(
             latestTime = PocketModels.shortTime(bestTime),
             topMilestoneTitle = topMilestoneTitle,
             topMilestoneStatus = topMilestoneStatus,
-            color = DreamColors.hueForKey(g.id),
+            color = bubbleProjectAccent(g.id, tokens),
             count = g.sessionCount,
             activeCount = g.activeCount,
             satellites = sats,
@@ -886,11 +963,13 @@ internal fun buildProjectOrbs(
 internal fun buildPlatformOrbs(
     sessions: List<PocketModels.SessionItem>,
     groups: List<TimelineModel.ProjectGroup>,
-    context: Context? = null
+    context: Context? = null,
+    tokens: PocketSkinTokens = DefaultBubbleSkinTokens,
 ): List<BubbleOrbItem> {
     val agents = buildList {
         add("codex")
         add("antigravity")
+        add("lumi")
         if (sessions.any { it.agent == "aistudio" }) add("aistudio")
     }
     return agents.map { ag ->
@@ -900,14 +979,15 @@ internal fun buildPlatformOrbs(
         val projCounts = matching.groupingBy { it.projectId }.eachCount()
         val sats = groups.mapNotNull { g ->
             val cnt = projCounts[g.id] ?: 0
-            if (cnt > 0) BubbleSatItem(g.id, PocketModels.truncate(g.name, 6), DreamColors.hueForKey(g.id), cnt) else null
+            if (cnt > 0) BubbleSatItem(g.id, PocketModels.truncate(g.name, 6), bubbleProjectAccent(g.id, tokens), cnt) else null
         }
         val subtitle = when (ag) {
+            "lumi" -> context?.getString(R.string.bubble_platform_sub_lumi) ?: "Lumi · Companion & daily reminders"
             "antigravity" -> context?.getString(R.string.bubble_platform_sub_antigravity) ?: "Antigravity · Visual & mobile craft"
             "aistudio" -> context?.getString(R.string.bubble_platform_sub_aistudio) ?: "Google AI Studio · Snapshots & model telemetry"
             else -> context?.getString(R.string.bubble_platform_sub_codex) ?: "Codex · Gateway & multi-device orchestration"
         }
-        val agentTitle = DreamColors.agentLabel(ag)
+        val agentTitle = bubbleAgentLabel(ag)
         val tapToChat = context?.getString(R.string.bubble_platform_tap_to_chat, agentTitle)
             ?: "Tap to open a chat with $agentTitle."
         val quietGreeting = context?.getString(R.string.bubble_platform_quiet_greeting)
@@ -921,7 +1001,7 @@ internal fun buildPlatformOrbs(
             latestTime = PocketModels.shortTime(newest?.updatedAt ?: ""),
             topMilestoneTitle = "",
             topMilestoneStatus = null,
-            color = DreamColors.agentColor(ag),
+            color = tokens.platformAccent(ag),
             count = matching.size,
             activeCount = active,
             satellites = sats,

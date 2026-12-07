@@ -15,13 +15,13 @@
     <string name="chat_attachment_view_original_desc">View full image</string>
     <string name="chat_attachment_view_original_named_desc">View full image %1$s</string>
     <string name="chat_banner_cancel_desc">Dismiss banner</string>
-    <string name="chat_banner_inplace_edit_prefix">In-place edit · %1$s</string>
+    <string name="chat_banner_inplace_edit_prefix">Will add a new message · %1$s</string>
     <string name="chat_banner_prev_fallback">Previous</string>
     <string name="chat_banner_quote_prefix">Quote · %1$s</string>
     <string name="chat_banner_reedit_cancelled">Interrupted · Edit &amp; resend</string>
-    <string name="chat_banner_reedit_time">Re-edit · %1$s</string>
-    <string name="chat_banner_switch_to_inplace">In-place</string>
-    <string name="chat_banner_switch_to_new">New msg</string>
+    <string name="chat_banner_reedit_time">New message · %1$s</string>
+    <string name="chat_banner_switch_to_inplace">Resend edit</string>
+    <string name="chat_banner_switch_to_new">New message</string>
     <string name="chat_chrome_expand_composer_desc">Show composer</string>
     <string name="chat_chrome_expand_topbar_desc">Show top bar</string>
     <string name="chat_code_fallback_lang">code</string>
@@ -89,7 +89,7 @@
     <string name="chat_composer_interrupt_turn_desc">Stop generating</string>
     <string name="chat_composer_offline_draft">Offline · Draft saved locally</string>
     <string name="chat_composer_readonly_session">Read-only session</string>
-    <string name="chat_composer_replay_inplace_desc">Save in-place edit &amp; rerun</string>
+    <string name="chat_composer_replay_inplace_desc">Append the edited input to this conversation</string>
     <string name="chat_composer_send_message">Send message</string>
     <string name="chat_composer_send_queue_desc">Queue message</string>
     <string name="chat_composer_send_steer_desc">Steer now</string>
@@ -132,6 +132,7 @@
     <string name="chat_jump_latest_unread">New reply · Jump to latest</string>
     <string name="chat_jump_open_outline">Open outline</string>
     <string name="chat_jump_prev_turn">Previous question</string>
+    <string name="chat_jump_next_turn">Next question</string>
     <string name="chat_load_older_button">Load earlier messages</string>
     <string name="chat_load_older_desc">Load earlier messages</string>
     <string name="chat_loading_latest_history">Loading recent messages…</string>
@@ -151,6 +152,10 @@
     <string name="chat_menu_palette_row">Palette · %1$s</string>
     <string name="chat_menu_pill_handle_left">Handle · L</string>
     <string name="chat_menu_pill_handle_right">Handle · R</string>
+    <string name="chat_menu_pill_map_view">Map View</string>
+    <string name="chat_menu_pill_chat_view">Chat View</string>
+    <string name="chat_menu_pill_hide_status_bar">Fullscreen</string>
+    <string name="chat_menu_pill_show_status_bar">Exit Full</string>
     <string name="chat_menu_quick_outline">Outline</string>
     <string name="chat_menu_quick_rename">Rename</string>
     <string name="chat_menu_quick_settings">Settings</string>
@@ -162,6 +167,7 @@
     <string name="chat_model_apply">Apply</string>
     <string name="chat_model_empty_codex_unsupported">This Codex session is not registered with Desktop App Server (codexDesktop missing in gateway.json), so mobile model switching is unavailable.</string>
     <string name="chat_model_empty_default">No switchable models returned by this platform.</string>
+    <string name="chat_model_empty_lumi_unavailable">Local Lumi service is currently unreachable. Confirm Lumi is online and tap Refresh.</string>
     <string name="chat_model_empty_readonly">Model settings are read-only here. Switch models on desktop.</string>
     <string name="chat_model_readonly_hint">Read-only mode. Please switch models on desktop.</string>
     <string name="chat_model_relay_blocked_body">Connected via Cloud Relay, which does not expose /model-settings yet. Switch to LAN/direct connection or upgrade the relay.</string>
@@ -217,7 +223,7 @@
     <string name="chat_paper_streaming_pace">Writing · %1$s</string>
     <string name="chat_paper_streaming_writing">Writing…</string>
     <string name="chat_paper_turn_action_copy">Copy</string>
-    <string name="chat_paper_turn_action_edit_inplace">Edit &amp; Rerun</string>
+    <string name="chat_paper_turn_action_edit_inplace">Edit and append</string>
     <string name="chat_paper_turn_action_quote">Quote</string>
     <string name="chat_paper_turn_action_reedit">Re-edit</string>
     <string name="chat_paper_turn_badge_ai">Entry #%1$d</string>
@@ -441,7 +447,7 @@
     <string name="chat_tuck_expand_message">Expand message</string>
     <string name="chat_turn_action_copy_body">Copy</string>
     <string name="chat_turn_action_delete">Delete</string>
-    <string name="chat_turn_action_edit_and_rerun">Edit &amp; Rerun</string>
+    <string name="chat_turn_action_edit_and_rerun">Edit and append</string>
     <string name="chat_turn_action_edit_inplace">Edit in place</string>
     <string name="chat_turn_action_process">Process</string>
     <string name="chat_turn_action_quote">Quote</string>
@@ -815,7 +821,7 @@
     <string name="chat_goal_card_action_collapse">Collapse</string>
     <string name="chat_goal_card_focus_label">Focus · %1$s</string>
     <string name="chat_stream_connected">Connected live</string>
-    <string name="chat_stream_reconnecting">Reconnecting live updates…</string>
+    <string name="chat_stream_reconnecting">Connection interrupted · reconnecting…</string>
     <string name="chat_stream_route_reconnecting">Route switched · reconnecting…</string>
     <string name="chat_stream_event_source_syncing">Event source changed · syncing latest history</string>
     <string name="chat_stream_cursor_reset_syncing">Cursor reset · syncing latest history</string>
@@ -846,6 +852,7 @@
     <string name="platform_badge_segment">Part %1$d/%2$d</string>
     <string name="platform_scope_global_default">Applies to global default</string>
     <string name="platform_scope_current_session">Applies to current session</string>
+    <string name="platform_scope_lumi_runtime">Applies to Lumi Web &amp; QQ</string>
     <string name="platform_scope_aistudio_web">Switch on AI Studio web</string>
 
     <!-- ISS-276 Wave 2: Session Telemetry Overview, Token Usage, Calls & Models -->
@@ -1009,7 +1016,7 @@
     <string name="telemetry_alert_turn_aborted">Turn aborted</string>
 
     <!-- ISS-276 Wave 2B: Aux Controller, Model Settings, Telemetry & Usage Queries -->
-    <string name="aux_tools_unreadable">Tool logs are temporarily unavailable; reopen to retry</string>
+    <string name="aux_tools_unreadable">Couldn’t load tool records</string>
     <string name="aux_metrics_uptime">• Uptime: %1$d s
 </string>
     <string name="aux_metrics_mem">• Memory: RSS %1$s MB / Heap %2$s MB
@@ -1032,6 +1039,9 @@
     <string name="aux_turn_unlinked">Platform logs cannot be linked to this message</string>
     <string name="aux_tool_default_name">Tool</string>
     <string name="aux_turn_partial_hint">Showing recoverable trace records</string>
+    <string name="aux_turn_tools_incomplete">The tool records are incomplete</string>
+    <string name="aux_turn_tools_unavailable">Tool records are unavailable</string>
+    <string name="aux_turn_tools_not_recorded">No tool records for this turn yet</string>
     <string name="aux_turn_no_tools">No tool calls recorded in this turn</string>
     <string name="model_settings_missing_current">Response missing current field</string>
     <string name="model_settings_saved">Model &amp; thinking level saved</string>
@@ -1048,7 +1058,7 @@
     <string name="usage_err_recap_incompatible">Recap data format incompatible</string>
     <string name="usage_err_recap_not_enabled">Ensure desktop gateway has usage recap enabled</string>
 
-    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Assistant Pipeline -->
+    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Lumi Pipeline -->
     <string name="progress_changes_default_summary">Turn changes</string>
     <string name="progress_changes_toggle_cd">Expand or collapse turn changes and artifacts</string>
     <string name="progress_changes_collapse">Collapse ▴</string>
@@ -1060,6 +1070,9 @@
     <string name="progress_changes_files_count">%1$d files changed</string>
     <string name="progress_changes_commits_count">%1$d commits</string>
     <string name="progress_changes_docs_count">%1$d docs</string>
+    <string name="progress_lumi_plan_badge">Plan</string>
+    <string name="progress_lumi_pipeline_title">Turn Pipeline</string>
+    <string name="progress_lumi_upcoming_title">Upcoming Schedule</string>
     <string name="progress_phase_planning">Planning</string>
     <string name="progress_phase_execution">Executing</string>
     <string name="progress_phase_verification">Verifying</string>
@@ -1215,4 +1228,107 @@
     <string name="chat_search_older_role_user">You</string>
     <string name="chat_search_older_role_ai">Assistant</string>
     <string name="chat_search_older_locating">Locating…</string>
+    <string name="rich_media_clip">Short recording</string>
+    <string name="rich_media_play_clip">Play recording %1$s</string>
+    <string name="rich_media_clip_failed">Could not play this recording.</string>
+    <string name="rich_media_play">Play</string>
+    <string name="rich_media_pause">Pause</string>
+    <string name="rich_media_lossless">Lossless PNG</string>
+    <string name="rich_media_png_detail">PNG · %1$d × %2$d · %3$s</string>
+    <string name="file_review_history">Opened versions</string>
+    <string name="file_review_latest">Latest</string>
+    <string name="file_review_snap">Document snapshot</string>
+    <string name="file_review_edit">Tool edit</string>
+    <string name="file_review_more">More versions</string>
+    <string name="file_review_failed">Past versions are unavailable.</string>
+    <string name="file_review_empty">No earlier versions retained.</string>
+    <string name="file_review_seen">Observed %1$s · %2$s</string>
+    <string name="file_review_changed">Changed %1$s · %2$s</string>
+    <string name="file_review_mark">Mark reviewed</string>
+    <string name="file_review_marked">Reviewed</string>
+    <string name="file_review_mark_failed">Could not save your review marker.</string>
+    <string name="tool_link_from">From %1$s</string>
+    <string name="tool_link_dispatch">Assigned to %1$s</string>
+    <string name="tool_link_to">Sent to %1$s</string>
+    <string name="tool_link_wait">Waiting for %1$s</string>
+    <string name="tool_link_close">Closed %1$s</string>
+    <string name="tool_link_session">Session · %1$s</string>
+    <string name="tool_link_open">Open session</string>
+    <string name="chat_pending_skip_notice">Skip and clear notification</string>
+    <string name="chat_pending_notification_title">Pocket Cove is waiting for you</string>
+    <string name="chat_quote_target_not_loaded">Quoted message is in earlier history — scroll up to load more</string>
+    <string name="chat_quote_jump_desc">Jump to quoted message</string>
+
+    <!-- Landscape Pad Command Workbench & Split View -->
+    <string name="pad_cmd_home">Home</string>
+    <string name="pad_cmd_topology">Topology</string>
+    <string name="pad_cmd_split">Split</string>
+    <string name="pad_cmd_split_active">Split On</string>
+    <string name="pad_cmd_inspector">Inspector</string>
+    <string name="pad_cmd_settings">Settings</string>
+    <string name="pad_rail_collapse">Collapse rail</string>
+    <string name="pad_rail_expand">Expand rail</string>
+    <string name="pad_rail_move_right">Move to right</string>
+    <string name="pad_rail_move_left">Move to left</string>
+    <string name="pad_cmd_switch_session_desc">Switch session</string>
+    <string name="pad_cmd_home_hub_title">Home Hub</string>
+    <string name="pad_cmd_close_modal">Close</string>
+    <string name="pad_switcher_title_primary">Switch Primary Thread</string>
+    <string name="pad_switcher_title_secondary">Switch Split Thread</string>
+    <string name="pad_switcher_hot_label">Recent &amp; Active</string>
+    <string name="pad_switcher_search_hint">Search threads or projects…</string>
+    <string name="pad_switcher_current_badge">Active</string>
+    <string name="pad_split_picker_title">Choose a thread to watch side by side</string>
+    <string name="pad_split_picker_subtitle">Monitor live replies or send a quick follow-up without leaving your main thread.</string>
+    <string name="pad_split_open_in_right_desc">Open in right split pane</string>
+    <string name="pad_split_open_in_right_short">Split</string>
+    <string name="pad_split_close_pane_desc">Close pane</string>
+    <string name="pad_split_swap_to_primary">Focus</string>
+    <string name="pad_split_swap_to_primary_desc">Move this thread to the primary editor</string>
+    <string name="pad_split_refresh_desc">Refresh thread</string>
+    <string name="pad_split_loading_messages">Loading recent messages…</string>
+    <string name="pad_split_empty_messages">No visible messages in this thread yet.</string>
+    <string name="pad_split_load_failed">Could not load thread messages.</string>
+    <string name="pad_split_retry">Retry</string>
+    <string name="pad_split_quick_reply_hint">Quick reply to this thread…</string>
+    <string name="pad_split_quick_reply_send_desc">Send quick reply</string>
+    <string name="pad_split_quick_reply_sent">Reply queued</string>
+    <string name="pad_split_quick_reply_failed">Failed to send reply</string>
+    <string name="pad_split_pane_primary_tag">Main</string>
+    <string name="pad_split_pane_secondary_tag">Split</string>
+    <string name="pad_split_status_running">Running</string>
+    <string name="pad_split_status_waiting">Waiting</string>
+    <string name="pad_split_status_idle">Idle</string>
+    <string name="pad_inspector_expand_full">Expand inspector</string>
+    <string name="pad_inspector_restore_width">Restore inspector width</string>
+    <string name="pad_home_new_session">New</string>
+    <string name="chat_tool_exec_command">Command</string>
+    <string name="chat_tool_exec_parameters">Parameters</string>
+    <string name="chat_tool_exec_stream_combined">Combined</string>
+    <string name="chat_tool_exec_stream_stdout">stdout</string>
+    <string name="chat_tool_exec_stream_stderr">stderr</string>
+    <string name="chat_tool_exec_stream_result">Result</string>
+    <string name="chat_tool_exec_load_earlier">Load earlier output</string>
+    <string name="chat_tool_exec_load_next">Load next output</string>
+    <string name="chat_tool_exec_loading_page">Loading…</string>
+    <string name="chat_tool_exec_live_following">Live output</string>
+    <string name="chat_tool_exec_empty_running">Running, no output captured yet…</string>
+    <string name="chat_tool_exec_empty_completed">No raw output saved for this tool.</string>
+    <string name="chat_tool_exec_redacted">Redacted</string>
+    <string name="chat_tool_exec_truncated">Truncated</string>
+    <string name="chat_tool_exec_input_truncated">Input truncated</string>
+    <string name="chat_tool_exec_input_redacted">Input redacted</string>
+    <string name="conn_reconnect_short">Reconnect</string>
+    <string name="conn_reconnect_in_progress">Probing…</string>
+    <string name="chat_menu_reconnect_refresh">Reconnect &amp; Refresh</string>
+    <string name="conn_reconnect_toast_online_rtt">Reconnected · %1$s (%2$d ms)</string>
+    <string name="conn_reconnect_toast_online">Reconnected · %1$s</string>
+    <string name="conn_reconnect_toast_unreachable">Reconnect failed · Gateway unreachable</string>
+    <string name="settings_palette_glass_night_mint">Aurora Jade</string>
+    <string name="settings_palette_glass_night_sky">Midnight Sapphire</string>
+    <string name="settings_palette_glass_night_cream">Twilight Rose</string>
+    <string name="settings_palette_paper_night_mint">Pine Ink</string>
+    <string name="settings_palette_paper_night_sky">Indigo Ink</string>
+    <string name="settings_palette_paper_night_cream">Cinnabar Ink</string>
+    <string name="chat_tool_child_file_write">Write %1$s</string>
 </resources>

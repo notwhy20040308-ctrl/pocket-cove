@@ -1,0 +1,34 @@
+plugins {
+  alias(libs.plugins.android.library)
+  alias(libs.plugins.compose.compiler)
+}
+
+android {
+  namespace = "com.lumi.agentpocket.ui.contract"
+  compileSdk = 36
+
+  defaultConfig {
+    minSdk = 28
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+  }
+
+  buildFeatures {
+    compose = true
+  }
+}
+
+kotlin {
+  jvmToolchain(21)
+}
+
+dependencies {
+  val composeBom = platform(libs.androidx.compose.bom)
+  implementation(composeBom)
+  implementation(libs.androidx.compose.ui)
+  implementation(libs.androidx.compose.material3)
+  testImplementation(libs.junit)
+}

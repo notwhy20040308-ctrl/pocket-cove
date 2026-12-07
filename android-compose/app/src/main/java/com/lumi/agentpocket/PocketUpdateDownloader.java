@@ -94,12 +94,13 @@ public final class PocketUpdateDownloader {
             try {
                 long resumeOffset = (partFile.isFile() && partFile.length() > 0 && partFile.length() < expectedBytes)
                         ? partFile.length() : 0L;
-                conn = PocketHttp.open(context, store, endpoint, downloadPath, "GET", 8000, 45000);
+                java.util.Map<String,String> headers = new java.util.HashMap<>();
                 if (resumeOffset > 0L) {
-                    conn.setRequestProperty("Range", "bytes=" + resumeOffset + "-");
-                    conn.setRequestProperty("If-Range", "\"" + expectedSha256 + "\"");
+                    headers.put("Range", "bytes=" + resumeOffset + "-");
+                    headers.put("If-Range", "\"" + expectedSha256 + "\"");
                 }
-                int code = conn.getResponseCode();
+                conn = PocketHttp.open(context, store, endpoint, downloadPath, "GET", 8000, 45000, headers);
+                int code = MobileTransport.responseCode(conn,headers);
                 boolean append = false;
                 if (code == 206 && resumeOffset > 0L) {
                     String expectedRange = "bytes " + resumeOffset + "-" + (expectedBytes - 1) + "/" + expectedBytes;

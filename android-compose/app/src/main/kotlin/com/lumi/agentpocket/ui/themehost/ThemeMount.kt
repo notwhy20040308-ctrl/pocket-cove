@@ -3,14 +3,23 @@ package com.lumi.agentpocket
 import android.content.Context
 import android.graphics.Canvas
 import android.widget.FrameLayout
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import com.lumi.agentpocket.core.theme.LocalAppLanguageContext
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
+import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
+import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlinx.coroutines.*
 
 // A composition exception invalidates its Recomposer. Keep the host and controllers on
@@ -18,24 +27,56 @@ import kotlinx.coroutines.*
 @Composable
 internal fun ThemeMount(
     skin: NativeSkin,
+    recoveryGeneration: Int = 0,
     onMounted: () -> Unit,
     onFailure: (Exception) -> Unit,
     content: @Composable () -> Unit
-) = key(skin) {
+) = key(recoveryGeneration) {
+    val latestSkin = rememberUpdatedState(skin)
     val latestContent = rememberUpdatedState(content)
     val latestFailure = rememberUpdatedState(onFailure)
     val latestMounted = rememberUpdatedState(onMounted)
     val latestLocalizedContext = rememberUpdatedState(LocalAppLanguageContext.current)
+    val latestDensity = rememberUpdatedState(LocalDensity.current)
+    val latestDecorativeClock = rememberUpdatedState(LocalDecorativeClock.current)
+    val latestPerfCapture = rememberUpdatedState(LocalPerformanceCaptureEnabled.current)
+    val latestFrameMonitor = rememberUpdatedState(LocalPocketFrameMonitor.current)
+    val latestPerformanceProfile = rememberUpdatedState(LocalPocketPerformanceProfile.current)
+    val latestRenderPolicy = rememberUpdatedState(LocalRenderPolicy.current)
+    val latestGlassRenderMode = rememberUpdatedState(LocalGlassRenderMode.current)
+    val latestSurfaceProvider = rememberUpdatedState(LocalPocketSurfaceProvider.current)
+    val latestSkinTokens = rememberUpdatedState(LocalPocketSkinTokens.current)
+    val latestUiRenderPolicy = rememberUpdatedState(LocalUiRenderPolicy.current)
+    val latestUiSurfaceProvider = rememberUpdatedState(LocalUiSurfaceProvider.current)
+    val latestUiSkinTokens = rememberUpdatedState(LocalUiSkinTokens.current)
+    val latestUiWidgetSlots = rememberUpdatedState(LocalUiWidgetSlots.current)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             SkinFrame(context, { latestFailure.value(it) }).apply {
                 mount {
-                    if (TRACE_GLASS) GlassProbe.injectMountFailure(skin.id)
+                    val mountedSkin = latestSkin.value
+                    if (TRACE_GLASS) GlassProbe.injectMountFailure(mountedSkin.id)
                     ProvideAppLanguageLocals(localizedContext = latestLocalizedContext.value) {
-                        latestContent.value()
+                        CompositionLocalProvider(
+                            LocalDensity provides latestDensity.value,
+                            LocalDecorativeClock provides latestDecorativeClock.value,
+                            LocalPerformanceCaptureEnabled provides latestPerfCapture.value,
+                            LocalPocketFrameMonitor provides latestFrameMonitor.value,
+                            LocalPocketPerformanceProfile provides latestPerformanceProfile.value,
+                            LocalRenderPolicy provides latestRenderPolicy.value,
+                            LocalGlassRenderMode provides latestGlassRenderMode.value,
+                            LocalPocketSurfaceProvider provides latestSurfaceProvider.value,
+                            LocalPocketSkinTokens provides latestSkinTokens.value,
+                            LocalUiRenderPolicy provides latestUiRenderPolicy.value,
+                            LocalUiSurfaceProvider provides latestUiSurfaceProvider.value,
+                            LocalUiSkinTokens provides latestUiSkinTokens.value,
+                            LocalUiWidgetSlots provides latestUiWidgetSlots.value,
+                        ) {
+                            latestContent.value()
+                        }
                     }
-                    SideEffect { latestMounted.value() }
+                    LaunchedEffect(mountedSkin) { latestMounted.value() }
                 }
             }
         },
@@ -54,6 +95,11 @@ private class SkinFrame(context: Context, val failure: (Exception) -> Unit) : Fr
     private val view = ComposeView(context)
 
     private var render: (@Composable () -> Unit)? = null
+    private var hostLifecycle: Lifecycle? = null
+    private val clockObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = recomposer.resumeCompositionFrameClock()
+        override fun onStop(owner: LifecycleOwner) = recomposer.pauseCompositionFrameClock()
+    }
 
     fun mount(content: @Composable () -> Unit) {
         render = content
@@ -79,6 +125,12 @@ private class SkinFrame(context: Context, val failure: (Exception) -> Unit) : Fr
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (closed) return
+        hostLifecycle = findViewTreeLifecycleOwner()?.lifecycle
+        hostLifecycle?.let { lifecycle ->
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) recomposer.pauseCompositionFrameClock()
+            lifecycle.addObserver(clockObserver)
+        }
         post {
             if (!closed && isAttachedToWindow) try {
                 render?.let(view::setContent)
@@ -104,8 +156,17 @@ private class SkinFrame(context: Context, val failure: (Exception) -> Unit) : Fr
         if (!failed) try { super.dispatchDraw(canvas) } catch (e: Exception) { recover(e) }
     }
 
+    override fun onDetachedFromWindow() {
+        hostLifecycle?.removeObserver(clockObserver)
+        hostLifecycle = null
+        recomposer.pauseCompositionFrameClock()
+        super.onDetachedFromWindow()
+    }
+
     fun close() {
         closed = true
+        hostLifecycle?.removeObserver(clockObserver)
+        hostLifecycle = null
         recomposer.cancel()
         scope.cancel()
         view.disposeComposition()

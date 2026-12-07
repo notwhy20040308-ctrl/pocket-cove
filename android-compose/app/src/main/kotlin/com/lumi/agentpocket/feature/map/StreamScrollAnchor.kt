@@ -27,6 +27,15 @@ internal object StreamScrollAnchor {
         live: List<T>,
         idOf: (T) -> String,
         contentSignatureOf: (T) -> String
+    ): FrozenStreamResult<T> = resolveFrozenStream(frozen, live, idOf) { held, current ->
+        contentSignatureOf(held) == contentSignatureOf(current)
+    }
+
+    fun <T> resolveFrozenStream(
+        frozen: List<T>,
+        live: List<T>,
+        idOf: (T) -> String,
+        sameContent: (held: T, current: T) -> Boolean
     ): FrozenStreamResult<T> {
         if (frozen.isEmpty()) {
             return FrozenStreamResult(displayed = live, hasHiddenUpdates = false, hiddenNewCount = 0)
@@ -55,7 +64,7 @@ internal object StreamScrollAnchor {
         val bottomChanged: Boolean
         if (lastLiveIdx >= 0) {
             hiddenNewCount = (live.size - 1 - lastLiveIdx).coerceAtLeast(0)
-            bottomChanged = contentSignatureOf(live[lastLiveIdx]) != contentSignatureOf(frozen.last())
+            bottomChanged = !sameContent(frozen.last(), live[lastLiveIdx])
         } else {
             hiddenNewCount = (live.size - frozen.size).coerceAtLeast(0)
             bottomChanged = true
@@ -79,7 +88,7 @@ internal object StreamScrollAnchor {
                     val item = frozen[i]
                     val itemId = idOf(item)
                     val liveMatch = if (itemId.isNotEmpty()) liveById[itemId] else null
-                    if (liveMatch != null && contentSignatureOf(liveMatch) != contentSignatureOf(item)) {
+                    if (liveMatch != null && !sameContent(item, liveMatch)) {
                         add(liveMatch)
                         anyOlderUpdated = true
                     } else {

@@ -1,0 +1,427 @@
+package com.lumi.agentpocket
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Immutable
+private data class PadHomeSessionsView(
+    val sessions: List<SessionProjection>,
+    val sessionSearchRemoteResults: List<SessionProjection>,
+    val archivingSessionIds: Set<String>,
+    val hasMoreSessions: Boolean,
+    val loadingMoreSessions: Boolean,
+    val online: Boolean,
+    val stale: Boolean,
+)
+
+internal fun filterPadHomeSessions(
+    sortedSessions: List<SessionProjection>,
+    remoteSearchResults: List<SessionProjection>,
+    platformFilter: String?,
+    searchQuery: String,
+): List<SessionProjection> {
+    val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
+    val base = if (normalizedQuery.isNotEmpty() && remoteSearchResults.isNotEmpty()) {
+        (sortedSessions + remoteSearchResults).distinctBy { it.id }
+    } else {
+        sortedSessions
+    }
+    return base.filter { session ->
+        val matchesPlatform = platformFilter == null || session.agent.equals(platformFilter, ignoreCase = true)
+        val matchesQuery = normalizedQuery.isEmpty() ||
+            session.displayTitle.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+            session.preview.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+            session.projectName.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+            session.agent.lowercase(Locale.ROOT).contains(normalizedQuery)
+        matchesPlatform && matchesQuery
+    }
+}
+
+@Composable
+internal fun PadHomeSessionsColumn(
+    directorySlice: StateFlow<DirectorySlice>,
+    activeSessionId: String?,
+    @Suppress("UNUSED_PARAMETER") selectedFilter: PadHomeSessionFilter,
+    onSelectFilter: (PadHomeSessionFilter) -> Unit,
+    platformFilter: String?,
+    onClearPlatformFilter: () -> Unit,
+    searchQuery: String,
+    onSelectSession: (String) -> Unit,
+    onOpenInSplit: ((String) -> Unit)?,
+    onArchiveSession: (String) -> Unit,
+    onLoadMoreSessions: () -> Unit,
+    modifier: Modifier = Modifier,
+    onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
+) {
+    val tokens = LocalPocketSkinTokens.current
+    val surfaceProvider = LocalPocketSurfaceProvider.current
+    // Narrow selector: excludes rttMs and statusLine so heartbeat pings never recompose the session list.
+    val viewFlow = remember(directorySlice) {
+        directorySlice.map { slice ->
+            PadHomeSessionsView(
+                sessions = slice.sessions,
+                sessionSearchRemoteResults = slice.sessionSearchRemoteResults,
+                archivingSessionIds = slice.archivingSessionIds,
+                hasMoreSessions = slice.hasMoreSessions,
+                loadingMoreSessions = slice.loadingMoreSessions,
+                online = slice.connMeta.online,
+                stale = slice.connMeta.stale,
+            )
+        }.distinctUntilChanged()
+    }
+    val initialView = remember(directorySlice) {
+        val slice = directorySlice.value
+        PadHomeSessionsView(
+            sessions = slice.sessions,
+            sessionSearchRemoteResults = slice.sessionSearchRemoteResults,
+            archivingSessionIds = slice.archivingSessionIds,
+            hasMoreSessions = slice.hasMoreSessions,
+            loadingMoreSessions = slice.loadingMoreSessions,
+            online = slice.connMeta.online,
+            stale = slice.connMeta.stale,
+        )
+    }
+    val view by viewFlow.collectAsStateWithLifecycle(initialValue = initialView)
+    val listState = rememberLazyListState()
+    val hasScrollObserver = onScrollInProgressChanged != null
+    val latestOnScrollChanged by rememberUpdatedState(onScrollInProgressChanged)
+    LaunchedEffect(listState, hasScrollObserver) {
+        if (!hasScrollObserver) return@LaunchedEffect
+        try {
+            snapshotFlow { listState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { scrolling ->
+                    latestOnScrollChanged?.invoke(scrolling)
+                }
+        } finally {
+            latestOnScrollChanged?.invoke(false)
+        }
+    }
+    val memory = LocalHomePositionMemory.current
+    var selectedTabIndex by rememberSaveable {
+        mutableIntStateOf(memory?.tab?.pageIndex ?: HomeSessionsTab.DEFAULT_INDEX)
+    }
+
+    val sortedSessions = remember(view.sessions) {
+        HomeHeadlessPresenter.sortSessions(view.sessions)
+    }
+    val offline = remember(view.online, view.stale) {
+        HomeHeadlessPresenter.isOffline(view.stale, view.online)
+    }
+    val baseFilteredSessions = remember(
+        sortedSessions,
+        view.sessionSearchRemoteResults,
+        platformFilter,
+        searchQuery,
+    ) {
+        filterPadHomeSessions(
+            sortedSessions = sortedSessions,
+            remoteSearchResults = view.sessionSearchRemoteResults,
+            platformFilter = platformFilter,
+            searchQuery = searchQuery,
+        )
+    }
+    val projection = remember(baseFilteredSessions, offline) {
+        buildHomeSessionsTabsProjection(
+            sessions = baseFilteredSessions,
+            offline = offline,
+            loading = false,
+            pageLimit = Int.MAX_VALUE,
+        )
+    }
+    val colors = remember(tokens.night, tokens.floatingChrome, tokens.palette) {
+        resolveHomeSessionsTabBarColors(
+            night = tokens.night,
+            paper = !tokens.floatingChrome,
+            palette = tokens.palette,
+        )
+    }
+    val renderPolicy = LocalRenderPolicy.current
+    val tickerIntervalMs = resolveHomeElapsedTickerIntervalMs(renderPolicy)
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(projection.runningCount > 0, tickerIntervalMs) {
+        if (projection.runningCount > 0) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(tickerIntervalMs)
+            }
+        }
+    }
+    val dividerColor = if (tokens.showEditorialDoubleRules) {
+        tokens.divider
+    } else {
+        tokens.divider.copy(alpha = if (tokens.night) 0.24f else 0.42f)
+    }
+    val dividerThickness = if (tokens.showEditorialDoubleRules) 0.75.dp else 0.55.dp
+
+    val cardMod = with(surfaceProvider) {
+        Modifier.cardSurface(tokens = tokens)
+    }
+
+    // Unified with Phone Home: reuses CyclicSwipeTabs (置顶 / 最近 / 运行中) sliding bar + horizontal swipe
+    // and clean hairline-divided UnifiedHomeSessionRow items instead of nested stacked boxes (ISS-354).
+    Column(
+        modifier = modifier
+            .then(cardMod)
+            .padding(top = 10.dp),
+    ) {
+        if (platformFilter != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val activeChipMod = with(surfaceProvider) {
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = true)
+                }
+                Row(
+                    modifier = Modifier
+                        .then(activeChipMod)
+                        .clip(tokens.chipShape)
+                        .clickable(role = Role.Button, onClick = onClearPlatformFilter)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    PocketRoleTile(roleKey = platformFilter, size = 14.dp, nightMode = tokens.night)
+                    Text(
+                        text = localizedPlatformName(platformFilter),
+                        color = tokens.accent,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Text(
+                    text = "${baseFilteredSessions.size}",
+                    color = tokens.inkSecondary,
+                    fontSize = 11.sp,
+                    fontFamily = tokens.metaFont,
+                    style = TabularNumStyle,
+                )
+            }
+        }
+
+        val buttonColors = ButtonDefaults.textButtonColors(contentColor = tokens.accent)
+        CyclicSwipeTabs(
+            tabCount = HomeSessionsTab.entries.size,
+            initialTabIndex = selectedTabIndex,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            stateKey = memory,
+            onTabSettled = { index ->
+                selectedTabIndex = index
+                memory?.tab = HomeSessionsTab.fromIndex(index)
+                onSelectFilter(
+                    when (HomeSessionsTab.fromIndex(index)) {
+                        HomeSessionsTab.PINNED -> PadHomeSessionFilter.PINNED
+                        HomeSessionsTab.RECENT -> PadHomeSessionFilter.RECENT
+                        HomeSessionsTab.RUNNING -> PadHomeSessionFilter.RUNNING
+                    }
+                )
+            },
+            tabBar = { motion, selectTab ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                ) {
+                    UnifiedHomeSlidingTabBar(
+                        motion = motion,
+                        projection = projection,
+                        colors = colors,
+                        tokens = tokens,
+                        modifier = Modifier.fillMaxWidth(),
+                        onSelectTab = selectTab,
+                    )
+                }
+                HorizontalDivider(
+                    thickness = dividerThickness,
+                    color = dividerColor,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            },
+        ) { page ->
+            val tab = HomeSessionsTab.fromIndex(page)
+            val itemsForTab = projection.visibleFor(tab)
+            if (itemsForTab.isEmpty()) {
+                UnifiedHomeSessionsEmptyState(
+                    tab = tab,
+                    loading = false,
+                    tokens = tokens,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                val tabListState = if (page == selectedTabIndex) listState else rememberLazyListState()
+                val showRail = rememberFastScrollOverflow(tabListState)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = tabListState,
+                        contentPadding = PaddingValues(
+                            start = 4.dp,
+                            end = if (showRail) 4.dp + PixelFastScrollGutter else 4.dp,
+                            top = 4.dp,
+                            bottom = 10.dp,
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(
+                            items = itemsForTab,
+                            key = { _, session -> "${tab.name}:${session.id}" },
+                        ) { idx, session ->
+                            val isActive = session.id == activeSessionId
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    thickness = if (tokens.showEditorialDoubleRules) {
+                                        HomeSessionsFixedHeightSpec.PAPER_DIVIDER_THICKNESS_DP.dp
+                                    } else {
+                                        HomeSessionsFixedHeightSpec.GLASS_DIVIDER_THICKNESS_DP.dp
+                                    },
+                                    color = if (tokens.showEditorialDoubleRules) {
+                                        tokens.divider
+                                    } else {
+                                        tokens.divider.copy(alpha = if (tokens.night) 0.28f else 0.44f)
+                                    },
+                                    modifier = Modifier.padding(start = 50.dp, end = 14.dp),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isActive) {
+                                            Modifier.background(
+                                                tokens.accent.copy(alpha = if (tokens.night) 0.12f else 0.08f)
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    UnifiedHomeSessionRow(
+                                        session = session,
+                                        tab = tab,
+                                        nowMs = nowMs,
+                                        colors = colors,
+                                        tokens = tokens,
+                                        onOpen = { onSelectSession(session.id) },
+                                        onArchive = { onArchiveSession(it.id) },
+                                    )
+                                }
+                                if (onOpenInSplit != null) {
+                                    val splitDesc = stringResource(R.string.pad_cmd_split)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .padding(end = 10.dp)
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.inkPrimary.copy(alpha = if (tokens.night) 0.08f else 0.05f))
+                                            .semantics { contentDescription = splitDesc }
+                                            .clickable(role = Role.Button) { onOpenInSplit(session.id) },
+                                    ) {
+                                        PadSplitPaneGlyph(
+                                            tint = tokens.inkSecondary,
+                                            size = 14.dp,
+                                            active = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (view.hasMoreSessions && tab == HomeSessionsTab.RECENT) {
+                            item(key = "pad_home_load_more") {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TextButton(
+                                        onClick = onLoadMoreSessions,
+                                        enabled = !view.loadingMoreSessions,
+                                        colors = buttonColors,
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                if (view.loadingMoreSessions) {
+                                                    R.string.pad_shell_sessions_loading
+                                                } else {
+                                                    R.string.pad_shell_sessions_load_more
+                                                }
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    LazyPixelFastScroller(
+                        listState = tabListState,
+                        description = stringResource(R.string.common_fast_scroll),
+                        tokens = tokens,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+        }
+    }
+}

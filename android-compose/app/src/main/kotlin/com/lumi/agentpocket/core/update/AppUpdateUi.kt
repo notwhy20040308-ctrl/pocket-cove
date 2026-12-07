@@ -140,20 +140,67 @@ fun AppUpdateBanner(
                     Text(sub, fontSize = 11.sp, color = inkSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
-                Surface(color = accent, shape = pillShape) {
-                    Text(
-                        text = stringResource(
-                            when {
-                                update.readyToInstall -> R.string.app_update_action_install
-                                update.downloading -> R.string.app_update_action_progress
-                                else -> R.string.app_update_action_upgrade
+                val actionDesc = stringResource(
+                    when {
+                        update.readyToInstall -> R.string.app_update_action_install
+                        update.downloading -> R.string.app_update_action_progress
+                        else -> R.string.app_update_action_upgrade
+                    }
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(if (paper) RoundedCornerShape(8.dp) else CircleShape)
+                        .background(accent)
+                        .semantics { contentDescription = actionDesc }
+                ) {
+                    if (update.downloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = onAccentInk
+                        )
+                    } else {
+                        Canvas(modifier = Modifier.size(16.dp)) {
+                            val sw = 1.8.dp.toPx()
+                            val w = size.width
+                            val h = size.height
+                            if (update.readyToInstall) {
+                                val check = Path().apply {
+                                    moveTo(w * 0.22f, h * 0.52f)
+                                    lineTo(w * 0.43f, h * 0.72f)
+                                    lineTo(w * 0.80f, h * 0.30f)
+                                }
+                                drawPath(
+                                    path = check,
+                                    color = onAccentInk,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = sw,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            } else {
+                                drawLine(onAccentInk, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.66f), sw, StrokeCap.Round)
+                                val head = Path().apply {
+                                    moveTo(w * 0.28f, h * 0.46f)
+                                    lineTo(w * 0.50f, h * 0.68f)
+                                    lineTo(w * 0.72f, h * 0.46f)
+                                }
+                                drawPath(
+                                    path = head,
+                                    color = onAccentInk,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                        width = sw,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                                drawLine(onAccentInk, Offset(w * 0.22f, h * 0.84f), Offset(w * 0.78f, h * 0.84f), sw, StrokeCap.Round)
                             }
-                        ),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = onAccentInk,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                    )
+                        }
+                    }
                 }
                 if (!update.downloading) {
                     Spacer(Modifier.width(2.dp))

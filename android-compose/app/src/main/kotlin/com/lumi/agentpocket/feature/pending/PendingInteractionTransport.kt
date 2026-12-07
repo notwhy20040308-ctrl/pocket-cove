@@ -41,6 +41,7 @@ internal interface PendingEndpoint {
     fun page(cursor: String?): PendingPage
     fun detail(id: String): PendingInteraction
     fun answer(id: String, envelope: String): JSONObject
+    fun dismiss(id: String, envelope: String): JSONObject
     fun receipt(operationId: String): JSONObject
     fun stream(cursor: String, handle: PocketStreamClient.StreamHandle, listener: PocketStreamClient.SseListener)
 }
@@ -108,10 +109,13 @@ internal class PendingGatewayEndpoint(
     override fun detail(id: String) = decodePendingCard(get("$pendingPath/$id").getJSONObject("interaction"))
     override fun receipt(operationId: String): JSONObject = get("$pendingPath/operations/$operationId")
 
-    override fun answer(id: String, envelope: String): JSONObject {
+    override fun answer(id: String, envelope: String) = write(id, "answer", envelope)
+    override fun dismiss(id: String, envelope: String) = write(id, "dismiss", envelope)
+
+    private fun write(id: String, action: String, envelope: String): JSONObject {
         // An address can acquire another feed while the original card is still displayed.
         check(get("$pendingPath?limit=1").getString("feedId") == first.feed && verifyPairing(gateway))
-        return post("$pendingPath/$id/answer", envelope)
+        return post("$pendingPath/$id/$action", envelope)
     }
 
     override fun stream(cursor: String, handle: PocketStreamClient.StreamHandle, listener: PocketStreamClient.SseListener) =

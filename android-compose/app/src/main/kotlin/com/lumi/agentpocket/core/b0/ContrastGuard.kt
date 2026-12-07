@@ -2,6 +2,8 @@ package com.lumi.agentpocket
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 import kotlin.math.min
@@ -79,6 +81,37 @@ internal object ContrastGuard {
         val lightRatio = contrastRatio(fallbackLightArgb, backgroundArgb)
         val darkRatio = contrastRatio(fallbackDarkArgb, backgroundArgb)
         return if (lightRatio >= darkRatio) fallbackLightArgb else fallbackDarkArgb
+    }
+
+    /** A translucent label can sit on a photo, code panel or moving canvas. Check both luminance limits. */
+    fun badgeInk(preferred: Color, fill: Color, night: Boolean): Color {
+        fun legible(ink: Color): Boolean =
+            worstSurfaceContrast(ink, listOf(fill)) >= 5.0
+
+        val solid = preferred.copy(alpha = 1f)
+        if (legible(solid)) return solid
+        val primary = DreamColors.inkPrimary(night)
+        val shaded = lerp(solid, primary, 0.66f)
+        return if (legible(shaded)) shaded else primary
+    }
+
+    /** Checks the actual ink composite at both backdrop extremes for each fill or gradient stop. */
+    fun worstSurfaceContrast(ink: Color, fills: List<Color>): Double = fills.minOf { fill ->
+        minOf(
+            contrastOnSurface(ink, fill.compositeOver(Color.Black)),
+            contrastOnSurface(ink, fill.compositeOver(Color.White)),
+        )
+    }
+
+    private fun contrastOnSurface(ink: Color, background: Color): Double =
+        contrastRatio(ink.compositeOver(background).toArgb(), background.toArgb())
+
+    fun surfaceInk(preferred: Color, primary: Color, fills: List<Color>, minRatio: Double): Color {
+        if (worstSurfaceContrast(preferred, fills) >= minRatio) return preferred
+        val shaded = lerp(preferred, primary, 0.66f)
+        if (worstSurfaceContrast(shaded, fills) >= minRatio) return shaded
+        if (worstSurfaceContrast(primary, fills) >= minRatio) return primary
+        return listOf(Color.Black, Color.White).maxBy { worstSurfaceContrast(it, fills) }
     }
 
     fun resolveB0PanelSurface(

@@ -75,7 +75,7 @@ public final class PocketRelay {
         return b64(hmac.doFinal(message.getBytes(UTF_8)));
     }
 
-    private static String hexSha256(byte[] bytes) throws Exception {
+    static String hexSha256(byte[] bytes) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
         StringBuilder result = new StringBuilder(64);
         for (byte value : hash) {
@@ -147,14 +147,19 @@ public final class PocketRelay {
     static boolean isAllowedPostTarget(String target) {
         if (target == null) return false;
         if (target.startsWith("/api/pending-interactions/")) {
-            return target.matches("/api/pending-interactions/pi_[A-Za-z0-9_-]{1,128}/answer");
+            return target.matches("/api/pending-interactions/pi_[A-Za-z0-9_-]{1,128}/(?:answer|dismiss)");
         }
-        return target.endsWith("/messages")
+        return target.matches("/api/agents/session-groups(?:/(?:ai-plan|ai-apply|batch-assign|undo))?")
+                || target.matches("/api/agents/session-groups/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/archive-completed")
+                || target.endsWith("/messages")
+                || "/api/ext/fridge/v1/commands".equals(target)
                 || "/api/attachments/relay".equals(target)
                 || "/api/agents/sessions".equals(target)
                 || target.matches("/api/agents/sessions/(?:codex|antigravity)(?::|%3[aA])[a-zA-Z0-9_.-]{1,128}/slash-commands/execute")
                 || target.matches("/api/agents/sessions/(?:codex|antigravity)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/(?:archive|unarchive)")
-                || target.matches("/api/agents/sessions/(?:codex|antigravity)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/stop")
+                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/stop")
+                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/goal/clear")
+                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/turn-actions")
                 || target.matches("/api/agents/sessions/aistudio(?::|%3[aA])[a-zA-Z0-9_.-]{1,128}/turn-action")
                 || target.matches("/api/workbench/(?:issues|ideas|batches)")
                 || target.matches("/api/workbench/(?:ideas/[A-Za-z0-9_-]{1,128}/promote|batches/[A-Za-z0-9_-]{1,128}/(?:issues|l1|freeze|verify|release))")
@@ -173,12 +178,45 @@ public final class PocketRelay {
         return "";
     }
 
+    static String signatureInputV2(String device, String node, String method, String target,
+                                   String timestamp, String nonce, java.util.Map<String,String> headers, byte[] body) throws Exception {
+        String kind = target.split("/",5)[3];
+        StringBuilder input = new StringBuilder(String.join("\n", "AP-SIG-V2", device, node, kind, method, target, timestamp, nonce));
+        for (String key : new String[]{"if-none-match","range","if-range","last-event-id","prefer"}) {
+            String found = null;
+            boolean applicable;
+            switch (key) {
+                case "if-none-match": applicable = "GET".equals(method) && !"stream".equals(kind); break;
+                case "range": case "if-range": applicable = "download".equals(kind); break;
+                case "last-event-id": applicable = "stream".equals(kind); break;
+                default: applicable = "json".equals(kind);
+            }
+            if (applicable) for (java.util.Map.Entry<String,String> field : headers.entrySet()) {
+                if (!key.equalsIgnoreCase(field.getKey())) continue;
+                String value = field.getValue();
+                if (found != null || value == null || value.length() > 2048 || !value.matches("[ -~]*"))
+                    throw new IOException("Invalid mobile request header");
+                found = value.trim();
+            }
+            input.append('\n').append(found == null ? "" : found);
+        }
+        return input.append('\n').append(hexSha256(body == null ? EMPTY : body)).toString();
+    }
+
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+    static String newNonce() {
+        byte[] randomness = new byte[16];
+        RANDOM.nextBytes(randomness);
+        return b64(randomness);
+    }
+
     static void authorize(HttpURLConnection conn, String invite, String base, String method,
-                          String target, JSONObject json, byte[] body) throws Exception {
+                          String target, JSONObject json, byte[] body, java.util.Map<String,String> headers) throws Exception {
         if (!validOrigin(base)) throw new IOException("中继地址需要使用 HTTPS");
         if (!validInvite(invite)) throw new IOException("请在连接设置里填写中继配对码");
         String operation = "";
-        if ("POST".equals(method)) {
+        boolean mobile = target.startsWith("/m/v1/");
+        if (!mobile && "POST".equals(method)) {
             if (json == null || !isAllowedPostTarget(target)) throw new IOException("当前中继不支持该操作");
             operation = extractPostOperationId(json);
             if (operation.isEmpty()) throw new IOException("缺少操作编号");
@@ -189,8 +227,9 @@ public final class PocketRelay {
         String device = id.deviceId;
         pair(base, invite, node, device, id.publicKeyB64, bearer);
         String timestamp = Long.toString(System.currentTimeMillis() / 1000);
-        String input = String.join("\n", "AP-SIG-V1", device, node, operation, timestamp, method, target,
-                hexSha256(body == null ? EMPTY : body));
+        String nonce = mobile ? newNonce() : "";
+        String input = mobile ? signatureInputV2(device,node,method,target,timestamp,nonce,headers,body)
+                : String.join("\n", "AP-SIG-V1", device, node, operation, timestamp, method, target, hexSha256(body == null ? EMPTY : body));
         byte[] sigBytes;
         try {
             Signature signer = Signature.getInstance(id.signatureAlgorithm);
@@ -200,6 +239,7 @@ public final class PocketRelay {
         } catch (Exception firstError) {
             IDENTITY_CACHE.remove(node);
             CachedIdentity refreshed = identity(node);
+            if (!device.equals(refreshed.deviceId)) throw new IOException("Relay pairing identity changed", firstError);
             Signature retrySigner = Signature.getInstance(refreshed.signatureAlgorithm);
             retrySigner.initSign(refreshed.privateKey);
             retrySigner.update(input.getBytes(UTF_8));
@@ -209,6 +249,7 @@ public final class PocketRelay {
         conn.setRequestProperty("Authorization", "Bearer " + bearer);
         conn.setRequestProperty("X-Pocket-Device-Id", device);
         conn.setRequestProperty("X-Pocket-Timestamp", timestamp);
+        if (mobile) conn.setRequestProperty("X-Pocket-Nonce", nonce);
         conn.setRequestProperty("X-Pocket-Sig", b64(sigBytes));
     }
 }

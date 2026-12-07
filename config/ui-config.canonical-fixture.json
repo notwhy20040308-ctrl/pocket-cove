@@ -1,0 +1,28 @@
+{
+  "strings": {
+    "zKey": "中文·首页额度卡优先",
+    "aKey": "等待 / 即时"
+  },
+  "glass": {
+    "refractionScale": 1.0,
+    "nightCardAlpha": 0.46,
+    "blurScale": 1.250
+  },
+  "flags": {
+    "collapseSubagentSessions": true,
+    "collapseAccountPanelByDefault": false
+  },
+  "layout": {
+    "homeSectionOrder": ["platforms_quota", "sessions", "project_hub"]
+  },
+  "compatibility": {
+    "requiredComponents": ["sessions", "platforms_quota", "project_hub"],
+    "minAppVersionCode": 179,
+    "layoutSchema": 1,
+    "minHostCapabilities": ["home_layout_v1"]
+  },
+  "colors": {
+    "quotaGlass7dNight": "#60A5FA",
+    "quotaPaper5hDay": "#52B788"
+  }
+}

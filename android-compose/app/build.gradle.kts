@@ -74,6 +74,11 @@ kotlin {
 }
 
 dependencies {
+  implementation(project(":core:ui-contract"))
+  implementation(project(":core:ui-components"))
+  implementation(project(":skins:skin-glass"))
+  implementation(project(":skins:skin-paper"))
+  implementation(project(":theme-sdk"))
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
 

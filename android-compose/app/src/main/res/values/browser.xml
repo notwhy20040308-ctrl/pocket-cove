@@ -1,0 +1,7 @@
+<resources>
+    <string name="browser_preview">Browser preview</string>
+    <string name="browser_open">Page opened</string>
+    <string name="browser_click">Clicked</string>
+    <string name="browser_scroll">Scrolled</string>
+    <string name="browser_snapshot">Snapshot</string>
+</resources>

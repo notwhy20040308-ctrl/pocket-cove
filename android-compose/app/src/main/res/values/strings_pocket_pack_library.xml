@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pocket_pack_error_archive_size">The theme archive has an invalid size.</string>
+    <string name="pocket_pack_error_archive_directory">The theme ZIP directory is missing or damaged.</string>
+    <string name="pocket_pack_error_archive_record">The theme ZIP entry at position %1$s is invalid.</string>
+    <string name="pocket_pack_error_unsupported_path">Unsupported theme archive path: %1$s.</string>
+    <string name="pocket_pack_error_duplicate_path">Duplicate path in the theme archive: %1$s.</string>
+    <string name="pocket_pack_error_file_path_conflict">A file and a folder share a path in the theme archive: %1$s.</string>
+    <string name="pocket_pack_error_entry_type">The archive entry must be a regular file: %1$s.</string>
+    <string name="pocket_pack_error_entry_size">The archive entry has an invalid size: %1$s.</string>
+    <string name="pocket_pack_error_archive_budget">The combined theme assets exceed 8 MiB.</string>
+    <string name="pocket_pack_error_compression">Unsupported ZIP compression for %1$s.</string>
+    <string name="pocket_pack_error_entry_integrity">The ZIP entry failed its integrity check: %1$s.</string>
+    <string name="pocket_pack_error_file_missing">The theme archive is missing %1$s.</string>
+    <string name="pocket_pack_error_json_invalid">%1$s is malformed or exceeds the JSON limits.</string>
+    <string name="pocket_pack_error_expected_string">%1$s must be a string.</string>
+    <string name="pocket_pack_error_expected_object">%1$s must be an object.</string>
+    <string name="pocket_pack_error_expected_number">%1$s must be a number.</string>
+    <string name="pocket_pack_error_expected_array">%1$s must be an array.</string>
+    <string name="pocket_pack_error_field_value">Invalid value for %1$s.</string>
+    <string name="pocket_pack_error_field_limit">%1$s exceeds the supported limit of %2$s.</string>
+    <string name="pocket_pack_error_texture_limit">%1$s may reference at most 4 distinct textures.</string>
+    <string name="pocket_pack_error_unsupported_abi">Unsupported theme host ABI: %1$s.</string>
+    <string name="pocket_pack_error_app_update_needed">This theme requires app version code %1$s or later.</string>
+    <string name="pocket_pack_error_unsupported_capability">This theme requires an unsupported host capability: %1$s.</string>
+    <string name="pocket_pack_error_module_path">Invalid path in manifest.json host.module: %1$s.</string>
+    <string name="pocket_pack_error_unlisted_module">The Wasm module is missing from manifest.json host.module: %1$s.</string>
+    <string name="pocket_pack_error_module_capability">The Wasm module must provide the required capability %1$s.</string>
+    <string name="pocket_pack_error_image_invalid">Unsupported image format or dimensions: %1$s.</string>
+    <string name="pocket_pack_error_image_budget">The combined images exceed the pixel limit at %1$s.</string>
+    <string name="pocket_pack_error_asset_missing">%1$s refers to a missing asset: %2$s.</string>
+    <string name="pocket_pack_error_recipe_missing">%1$s refers to a missing material recipe: %2$s.</string>
+    <string name="pocket_pack_error_builtin_origin">Only themes bundled with the app can declare a built-in origin.</string>
+    <string name="pocket_pack_error_signature_coverage">signature.json must cover every file in the theme archive.</string>
+    <string name="pocket_pack_error_signature_digest">The signature digest does not match %1$s.</string>
+    <string name="pocket_pack_error_signature_encoding">The signature in signature.json must use standard Base64.</string>
+    <string name="pocket_pack_error_signature_der">The signature in signature.json must be a P-256 DER signature.</string>
+    <string name="pocket_pack_error_signature_trust">The theme signature could not be verified against the app trust root.</string>
+    <string name="pocket_pack_error_preview_changed">The theme archive changed after preview. Open it again before applying it.</string>
+    <string name="pocket_pack_error_catalog_limit">The theme library has reached its storage limit.</string>
+    <string name="pocket_pack_error_storage_failed">The theme library could not save %1$s.</string>
+    <string name="pocket_pack_error_builtin_unavailable">The built-in theme could not be loaded: %1$s.</string>
+</resources>

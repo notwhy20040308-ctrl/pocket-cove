@@ -157,7 +157,10 @@ internal fun JournalHomeSessionsCard(
     onOpenSession: (SessionProjection) -> Unit,
     onRequestArchiveSession: (SessionProjection) -> Unit,
     onShowMore: () -> Unit,
-    visibleRowLimit: Int = HOME_SESSIONS_PAGE_LIMIT
+    visibleRowLimit: Int = HOME_SESSIONS_PAGE_LIMIT,
+    onOrganizeGroups: (() -> Unit)? = null,
+    groupsCount: Int = 0,
+    onSwitchToGroups: (() -> Unit)? = null
 ) {
     val projection = remember(sessions, offline, loading, visibleRowLimit) {
         buildHomeSessionsTabsProjection(
@@ -228,47 +231,18 @@ internal fun JournalHomeSessionsCard(
                 if (selectedTabIndex != index) onSelectTab(index)
             },
             tabBar = { motion, selectTab ->
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 0.dp)
                 ) {
                     JournalHomeSlidingTabBar(
                         motion = motion,
                         projection = projection,
                         colors = colors,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         onSelectTab = selectTab
                     )
-                    val viewAllDesc = stringResource(R.string.home_cd_view_all_sessions)
-                    val allBtnLabel = if (projection.totalCount > 0) {
-                        stringResource(R.string.home_sessions_all_count, projection.totalCount)
-                    } else {
-                        stringResource(R.string.home_sessions_all)
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .padding(bottom = 6.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .journalStamp(night = night, tint = stamp, selected = false, cornerRadius = 4.dp)
-                            .paperStampAction(stamp, onShowMore)
-                            .semantics { contentDescription = viewAllDesc }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = allBtnLabel,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.allButtonInk,
-                            style = TabularNumStyle,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
 
                 HorizontalDivider(thickness = 0.75.dp, color = rule)
@@ -315,6 +289,91 @@ internal fun JournalHomeSessionsCard(
                         onArchive = onRequestArchiveSession
                     )
                 }
+            }
+        }
+
+        HorizontalDivider(thickness = 0.75.dp, color = rule)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (onSwitchToGroups != null && groupsCount > 0) {
+                val switchDesc = stringResource(R.string.deck_groups)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .journalStamp(night = night, tint = stamp, selected = false, cornerRadius = 4.dp)
+                        .paperStampAction(stamp, onSwitchToGroups)
+                        .semantics { contentDescription = switchDesc }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.deck_groups)} $groupsCount",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = stamp,
+                        style = TabularNumStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else if (onOrganizeGroups != null) {
+                val organizeDesc = stringResource(R.string.groups_smart)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .journalStamp(night = night, tint = stamp, selected = false, cornerRadius = 4.dp)
+                        .paperStampAction(stamp, onOrganizeGroups)
+                        .semantics { contentDescription = organizeDesc }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    DeckSparkleIcon(
+                        tint = stamp,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = organizeDesc,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = stamp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
+            val viewAllDesc = stringResource(R.string.home_cd_view_all_sessions)
+            val allBtnLabel = if (projection.totalCount > 0) {
+                stringResource(R.string.home_sessions_all_count, projection.totalCount)
+            } else {
+                stringResource(R.string.home_sessions_all)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .journalStamp(night = night, tint = stamp, selected = false, cornerRadius = 4.dp)
+                    .paperStampAction(stamp, onShowMore)
+                    .semantics { contentDescription = viewAllDesc }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = allBtnLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.allButtonInk,
+                    style = TabularNumStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
