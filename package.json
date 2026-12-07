@@ -8,6 +8,8 @@
     "up": "node gateway/tools/setup/up.mjs",
     "init": "node gateway/tools/setup/init-pairing.mjs",
     "start": "node gateway/main.mjs",
+    "apm:up": "node packages/apm/up.mjs",
+    "apm:local": "node packages/apm/up.mjs --local",
     "sentinel": "node gateway/tools/upstream-sentinel.mjs",
     "test": "node --test tests/*.test.mjs"
   },

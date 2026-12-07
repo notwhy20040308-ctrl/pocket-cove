@@ -1,0 +1,29 @@
+{
+  "operation_id": "r54-backend-complete-7a6608c",
+  "actor": "coordinator-handoff-record",
+  "action": "update",
+  "task_id": "sampleapp:r54-first-three",
+  "expected_revision": 1,
+  "body": {
+    "next_action": "前端完成跨页草稿与按区域保存；统筹合并后端7a6608c与前端结果，开展统一检查、固定候选独立评审及采用",
+    "source": "统筹阶段更新：后端技能查找提交7a6608c38c17a1a5fcdc8da2e7a4badfa12e04bb，开发完成待前端收口及集成独立评审；./fixtures/sample-data",
+    "pinned": {
+      "review_thread": "01a1978a-cbe4-7862-8c0c-a2cc08f496b7",
+      "backend": "01a1791e-153b-7cb2-994a-452d7dae32bd：技能查找",
+      "frontend": "01a185ba-899f-7f13-b298-1202d3f10e1f：跨页草稿与按区域保存",
+      "input_scope_acceptance": "./fixtures/sample-data",
+      "backend_progress": {
+        "state": "implementation-complete-awaiting-integration-review",
+        "commit": "7a6608c38c17a1a5fcdc8da2e7a4badfa12e04bb",
+        "evidence": "./fixtures/sample-data"
+      },
+      "frontend_progress": {"state": "implementing"},
+      "overall_adoption": "pending"
+    },
+    "evidence": [
+      "./fixtures/sample-data",
+      "./fixtures/sample-data"
+    ],
+    "note": "后端开发完成，整体处于实现阶段；集成独立评审与正式采用由统筹接续"
+  }
+}

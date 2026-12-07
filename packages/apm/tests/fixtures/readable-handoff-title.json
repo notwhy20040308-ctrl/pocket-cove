@@ -1,0 +1,132 @@
+{
+  "change_id": "cyber-bilibili-search-fallback-20261117",
+  "created_at": "2026-11-17T15:05:56.062041+00:00",
+  "generation": 3,
+  "id": "stage-6d61bea3640855abaa1b03071e6943ec5b2e70187b5dc0559158b1d12b899057",
+  "initiator_session": "01a1791e-1eb8-76a1-8f03-29633f78d34b",
+  "kind": "submit",
+  "projected_at": "2026-11-17T15:05:57.588037+00:00",
+  "projection": "applied",
+  "recipient": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+  "revision": 9,
+  "sequence": 51228,
+  "source_operation": "bilibili-search-adopted-submit2-018102",
+  "stage": {
+    "candidate_round": 3,
+    "handoff": {
+      "artifacts": [
+        {
+          "path": "./fixtures/sample-data",
+          "sha256": "c8d12af4f3eb3bee38006a39a13927171b879567814f0d186173600ff6d00cb9"
+        }
+      ],
+      "blockers": [],
+      "executor_identity": {
+        "instance": "gui-cli-1",
+        "provider": "apm-managed",
+        "session": "01a1791e-1eb8-76a1-8f03-29633f78d34b",
+        "workspace": "./workspace/sample-app"
+      },
+      "next_action": "已采用0.18.102，按封存证据登记c1-c3并收口",
+      "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "recorded_at": "2026-11-17T15:05:56.038624+00:00",
+      "result": "正式采用0.18.102及0752dc995a2d5adba0a65b8775b827a5e477b073，现有封存候选接纳搜索回退与显式补帧",
+      "validated_scope": "原定向及实际createApp取材和示例助手完整解释证据已核对，封存代码和业务结果保持"
+    },
+    "next_action": "已采用0.18.102，按封存证据登记c1-c3并收口",
+    "owner": "01a1791e-1eb8-76a1-8f03-29633f78d34b",
+    "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+    "state": "waiting",
+    "title": "B站搜索412与站内网页回退"
+  },
+  "status": "superseded",
+  "transport": {
+    "at": "2026-11-17T15:06:00.270816+00:00",
+    "exit_code": 0,
+    "stderr": "Warning: message was queued, but could not resume thread 01a17806-6031-73f2-993d-7fe5cf6ac6e4: start a local daemon or specify a server with --remote\n",
+    "stdout": "Queued message 01a1ea0b-20be-7d22-ae65-99aa4d8c3817 for thread 01a17806-6031-73f2-993d-7fe5cf6ac6e4.\n"
+  },
+  "withdraw_attempted_at": "2026-11-17T15:06:39.975804+00:00",
+  "withdrawal": "not_pending",
+  "current": {
+    "id": "cyber-bilibili-search-fallback-20261117",
+    "revision": 13,
+    "generation": 3,
+    "state": "done",
+    "next_action": "已交付；后续变化按新范围接纳",
+    "handoff": {
+      "artifacts": [
+        {
+          "path": "./fixtures/sample-data",
+          "sha256": "c8d12af4f3eb3bee38006a39a13927171b879567814f0d186173600ff6d00cb9"
+        }
+      ],
+      "blockers": [],
+      "executor_identity": {
+        "instance": "gui-cli-1",
+        "provider": "apm-managed",
+        "session": "01a1791e-1eb8-76a1-8f03-29633f78d34b",
+        "workspace": "./workspace/sample-app"
+      },
+      "next_action": "已采用0.18.102，按封存证据登记c1-c3并收口",
+      "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "recorded_at": "2026-11-17T15:05:56.038624+00:00",
+      "result": "正式采用0.18.102及0752dc995a2d5adba0a65b8775b827a5e477b073，现有封存候选接纳搜索回退与显式补帧",
+      "validated_scope": "原定向及实际createApp取材和示例助手完整解释证据已核对，封存代码和业务结果保持"
+    }
+  },
+  "readable": {
+    "reference": "E:734047ec113c",
+    "task_reference": "T:66bfbb2291b4",
+    "text": "APM交接〔E:734047ec113c〕\n任务：B站搜索412与站内网页回退〔T:66bfbb2291b4〕\n结论：正式采用0.18.102及0752dc99，现有封存候选接纳搜索回退与显式补帧\n当前：已交付\n负责：APM阶段事件 stage-原件指纹：记忆生命周期与归档追溯 · record_release · 事件Rev 10。事件结果：已采用 0.18.35 / d6e986b8。投递时接续（Rev 10 · waiting）：统一组织2eb8988后端和0a97407前端的示例助手精确用法/UI审核、两域独审及组合采用；固定同库63185和独立样本可读，原c1-c4保持。执行前通过 APM.cmd show 记忆生命周期与归档追溯〔T:cfb2a2031578〕 回读当前接续；APM.cmd inbox 同时返回原事件与 current 当前状态。接收后 APM.cmd inbox-ack stage-原件指纹 --receipt <接收依据>。接续前核对原授权、职责、暂停及独评隔离。；接收：Example channel notification thread\n下一步：已交付；后续变化按新范围接纳\n交接时安排：已采用0.18.102，按封存证据登记c1-c3并收口\n原件：candidate.json\n接收确认：APM.cmd inbox-ack E:734047ec113c --receipt <接收依据>",
+    "references": {
+      "T:66bfbb2291b4": {
+        "kind": "T",
+        "value": "cyber-bilibili-search-fallback-20261117",
+        "label": "B站搜索412与站内网页回退"
+      },
+      "R:c497c957bd35": {
+        "kind": "R",
+        "value": "0752dc995a2d5adba0a65b8775b827a5e477b073",
+        "label": "提交"
+      },
+      "S:471bfe371dc8": {
+        "kind": "S",
+        "value": "01a1791e-1eb8-76a1-8f03-29633f78d34b",
+        "label": "APM阶段事件 stage-ebb6d44182aa049b60961e3c15a9ee34a0b4eaef8bd229587cbe93dbf107a0a1：记忆生命周期与归档追溯 · record_release · 事件Rev 10。事件结果：已采用 0.18.35 / d6e986b8e91b276b9260c2f2586bf1f7f6f5d96f。投递时接续（Rev 10 · waiting）：统一组织2eb8988后端和0a97407前端的示例助手精确用法/UI审核、两域独审及组合采用；固定同库63185和独立样本可读，原c1-c4保持。执行前通过 APM.cmd show cyber-memory-lifecycle-r1 回读当前接续；APM.cmd inbox 同时返回原事件与 current 当前状态。接收后 APM.cmd inbox-ack stage-ebb6d44182aa049b60961e3c15a9ee34a0b4eaef8bd229587cbe93dbf107a0a1 --receipt <接收依据>。接续前核对原授权、职责、暂停及独评隔离。"
+      },
+      "T:cfb2a2031578": {
+        "kind": "T",
+        "value": "cyber-memory-lifecycle-r1",
+        "label": "记忆生命周期与归档追溯"
+      },
+      "R:5637a047416e": {
+        "kind": "R",
+        "value": "ebb6d44182aa049b60961e3c15a9ee34a0b4eaef8bd229587cbe93dbf107a0a1",
+        "label": "原件指纹"
+      },
+      "R:03eb8623973a": {
+        "kind": "R",
+        "value": "d6e986b8e91b276b9260c2f2586bf1f7f6f5d96f",
+        "label": "提交"
+      },
+      "S:e3e17f36e886": {
+        "kind": "S",
+        "value": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+        "label": "Example channel notification thread"
+      },
+      "A:cfb51e12e3ff": {
+        "kind": "A",
+        "value": "./fixtures/sample-data",
+        "label": "candidate.json"
+      }
+    },
+    "metadata": {
+      "delivery_id": "stage-6d61bea3640855abaa1b03071e6943ec5b2e70187b5dc0559158b1d12b899057",
+      "task_id": "cyber-bilibili-search-fallback-20261117",
+      "recipient": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "event_revision": 9,
+      "current_revision": 13
+    }
+  }
+}

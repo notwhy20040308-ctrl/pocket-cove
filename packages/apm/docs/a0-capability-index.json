@@ -1,0 +1,139 @@
+{
+  "schema_version": "a0-draft-1",
+  "coverage": {
+    "kind": "known_sources_draft",
+    "source_snapshot": "research-v2/input/manifest.json",
+    "open_scope": "全量能力与开放事项在B阶段按原始来源游标导入；当前分母待盘点",
+    "overall_completion": null
+  },
+  "execution_entry_coverage": [
+    {
+      "entry": "Codex CLI ephemeral exec / 0.164.0-alpha.11.1",
+      "status": "isolated_native_linkage_verified",
+      "covered": [
+        "run binding",
+        "patch allow",
+        "PostToolUse",
+        "submission waiting",
+        "pause denial"
+      ],
+      "evidence": "./fixtures/sample-data"
+    },
+    {
+      "entry": "Codex app-server stdio / 0.164.0-alpha.11.1",
+      "status": "trusted_native_callbacks_and_explicit_compact_recovery_verified",
+      "covered": [
+        "real manual compaction",
+        "same-session marker continuity",
+        "active generation interrupt"
+      ],
+      "manager_hooks": "Nine project hashes trusted; native same-run context and Interrupt verified; two compaction observations explicitly recovered, pending zero",
+      "next_action": "A1 single-feature GUI/CLI delivered; automated compact-turn mapping remains a recorded future capability",
+      "evidence": "./fixtures/sample-data"
+    },
+    {
+      "entry": "Existing Codex desktop UI sessions",
+      "status": "pending_entry_validation",
+      "next_action": "Choose approved per-entry integration after isolated trust verification"
+    },
+    {
+      "entry": "A1 loopback GUI + apm.manage business CLI",
+      "status": "single_real_feature_delivered_and_restarted",
+      "covered": [
+        "same runtime ledger as native A0 adapter",
+        "CLI to GUI SSE sync",
+        "GUI to CLI readback",
+        "candidate submit/rework/reclaim/history",
+        "candidate-bound acceptance and completion guard",
+        "actual delivery and service restart readback"
+      ],
+      "goal": "gui-cli-lifecycle",
+      "state": "done",
+      "revision": 12,
+      "candidate_round": 2,
+      "event_cursor": 31,
+      "evidence": "./fixtures/sample-data",
+      "independent_review": "./fixtures/sample-data",
+      "next_action": "Full project import and wider entry coverage follow design milestones"
+    }
+  ],
+  "projects": [
+    {
+      "id": "AIProjectManager",
+      "lifecycle": "ongoing",
+      "source": "docs/design.md:R01-R12; docs/pilot-a0.md",
+      "capabilities": [
+        {
+          "id": "whole-project-awareness",
+          "outcome": "发现所有开放事项、长期无进展与覆盖缺口",
+          "stage": "designed",
+          "implementation_stage": "B"
+        },
+        {
+          "id": "actual-feature-progress",
+          "outcome": "原始要求、验收、版本与采用形成可追溯进度",
+          "stage": "designed",
+          "implementation_stage": "A1"
+        },
+        {
+          "id": "managed-ai-entry",
+          "outcome": "会话与工作绑定、暂停及受支持工具前置检查",
+          "stage": "isolated_pilot",
+          "implementation_stage": "A0"
+        },
+        {
+          "id": "human-overview",
+          "outcome": "能力总览、功能阶段图和事件回放",
+          "stage": "designed",
+          "implementation_stage": "A1"
+        },
+        {
+          "id": "reliable-recovery",
+          "outcome": "记录失败保全与恢复去重",
+          "stage": "isolated_pilot",
+          "implementation_stage": "A0"
+        }
+      ]
+    },
+    {
+      "id": "sampleapp",
+      "lifecycle": "ongoing",
+      "source": "research-v2/input/files/F01.json; input/threads/C01.json; input/threads/C02.json",
+      "capabilities": [
+        {
+          "id": "shared-topic-from-browsing",
+          "outcome": "浏览内容成为后续聊天可用的共同话题",
+          "stage": "historical_scope_to_reconcile",
+          "source": "C01"
+        },
+        {
+          "id": "qq-image-understanding",
+          "outcome": "普通QQ消息中的图片进入理解过程",
+          "stage": "historical_scope_to_reconcile",
+          "source": "C02"
+        },
+        {
+          "id": "work-goal-closure",
+          "outcome": "当前工作目标、执行与完成形成闭环",
+          "stage": "waiting/decision",
+          "source": "冻结交接采用事件；接入前核对现行原件"
+        }
+      ],
+      "integration": "现有正式项目继续由原负责人执行；本索引保存已知研究入口"
+    },
+    {
+      "id": "LakesideArcana",
+      "lifecycle": "archived",
+      "source": "research-v2/input/threads/L04.json; input/files/F07.json",
+      "capabilities": [],
+      "use": "追溯素材组合、验收与项目停止的历史案例"
+    },
+    {
+      "id": "WorldtreeRoguelite",
+      "lifecycle": "paused",
+      "source": "research-v2/input/threads/T03.json; input/files/F04.json",
+      "capabilities": [],
+      "use": "保留暂停依据及技术验证与实际体验的区别"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "source": "2026-11-02统筹窗口01a17806-6031-73f2-993d-7fe5cf6ac6e4真实采用完成交接；采用顺序r53后r54",
+  "items": [
+    {
+      "operation_id": "r53-adopted-v0.18.22-release-r5",
+      "actor": "coordinator-handoff-record",
+      "action": "transition",
+      "task_id": "sampleapp:r53-adoption",
+      "expected_revision": 4,
+      "body": {
+        "to": "done",
+        "source": "2026-11-02统筹真实交接：r53实际采用v0.18.22并校验，随后r54采用v0.18.23",
+        "result": "r53整泡聊天及批准人格v9已采用v0.18.22；R5顺序双审完成，正常源码切换四文件指纹保持；persona0→1、pipeline40→41，历史保全",
+        "next_action": "采用结果已归档；后续开发沿新事项与原授权登记",
+        "completion_evidence": [
+          "./fixtures/sample-data",
+          "./fixtures/sample-data"
+        ],
+        "pinned": {
+          "adopted_version": "v0.18.22",
+          "release_revision": "release-r5",
+          "reviews": "R5顺序双审完成（统筹交接事实）",
+          "fingerprint_verification": "流式大文件指纹与备份已修；正常源码切换四文件指纹保持",
+          "persona_adoption": {"approved": "v9", "persona": "0→1", "pipeline": "40→41", "historyPreserved": true},
+          "current_runtime": {
+            "version": "v0.18.23",
+            "source": "3006f2619cb11fdb9ffc68be565a8207f57431b8",
+            "url": "http://127.0.0.1:5188",
+            "qq_account": "100001",
+            "qq_state": "ready",
+            "bili_account": "200001",
+            "bili_state": "ready"
+          },
+          "project_state": "ongoing_development"
+        },
+        "evidence": ["./fixtures/sample-data", "./fixtures/sample-data"],
+        "note": "采用与当前运行事实来自统筹本轮交接；前序组合问题、修复与评审保存在事件历史"
+      }
+    },
+    {
+      "operation_id": "r54-first-three-adopted-v0.18.23",
+      "actor": "coordinator-handoff-record",
+      "action": "transition",
+      "task_id": "sampleapp:r54-first-three",
+      "expected_revision": 2,
+      "body": {
+        "to": "done",
+        "source": "2026-11-02统筹真实交接：r54前三项在两阶段独审pass后实际采用v0.18.23",
+        "result": "自然技能查找、跨页草稿、按区域保存三项经两阶段独立评审通过并上线v0.18.23",
+        "next_action": "前三项采用结果已归档；其他三项易用性建议保持范围待定，按人类后续决定接续",
+        "completion_evidence": [
+          "./fixtures/sample-data",
+          "./fixtures/sample-data",
+          "./fixtures/sample-data"
+        ],
+        "pinned": {
+          "adopted_version": "v0.18.23",
+          "adopted_source": "3006f2619cb11fdb9ffc68be565a8207f57431b8",
+          "scope": ["自然技能查找", "跨页草稿", "按区域保存"],
+          "reviews": "两阶段独立评审pass（统筹交接事实）",
+          "overall_adoption": "adopted",
+          "other_three_usability_proposals": "scope_pending",
+          "current_runtime": {
+            "version": "v0.18.23",
+            "source": "3006f2619cb11fdb9ffc68be565a8207f57431b8",
+            "url": "http://127.0.0.1:5188",
+            "qq_account": "100001",
+            "qq_state": "ready",
+            "bili_account": "200001",
+            "bili_state": "ready"
+          },
+          "project_state": "ongoing_development"
+        },
+        "evidence": [
+          "./fixtures/sample-data",
+          "./fixtures/sample-data",
+          "./fixtures/sample-data"
+        ],
+        "note": "三项批准范围已完成采用；工作目标闭环继续waiting/decision，项目持续开发"
+      }
+    }
+  ]
+}

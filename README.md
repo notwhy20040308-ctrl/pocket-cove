@@ -103,7 +103,7 @@ On Windows, install and open Codex Desktop once. With Python 3 (`pythonw`) and t
 #### Optional Engineering Hub
 After pairing, tap **Settings → Engineering Hub** to start a private ledger on the paired computer. The switch turns on after the gateway can read its issue list. Issues, ideas and release batches survive restarts. Hiding the hub on one phone leaves the ledger available to other paired devices. Offline Demo Mode uses separate sample data.
 
-The default ledger runs inside the gateway with Node's bundled SQLite. Advanced installations can use the [optional Docker deployment](deploy/workbench/README.md) or an existing APM service configured with `apmConnectionFile`.
+The default ledger runs inside the gateway with Node's bundled SQLite (note: mission execution routes return `501` in minimal built-in ledger mode). For full Issue/Idea/Batch workflows, Swarm Mission orchestration, and the local Web Workbench, start the bundled standalone companion [packages/apm](packages/apm/README.md) via `npm run apm:up` (no Docker required; switch back with `npm run apm:local`), use the [optional Docker deployment](deploy/workbench/README.md), or point `apmConnectionFile` at any external APM service.
 
 #### Advanced / Experimental: AI Studio Browser Integration
 Unlike **Codex** and **Antigravity** (ready out of the box), the built-in AI Studio UI (`feature/aistudio/`) is an optional experimental browser-bridge integration for power users.
@@ -118,6 +118,7 @@ Unlike **Codex** and **Antigravity** (ready out of the box), the built-in AI Stu
 pocket-cove/
 ├── gateway/               # Node.js 22 local gateway (HTTP/SSE, contracts, Codex & Antigravity adapters, /setup UI)
 ├── android-compose/       # Jetpack Compose dual-skin Android client (Liquid Glass & Paper Journal)
+├── packages/apm/          # Decoupled Python/React Engineering Hub & Swarm Mission companion (`npm run apm:up`)
 ├── skills/                # Companion Agent Skills (Engineering Hub SOP, Doc-Code Sync, Dual-Skin UI Charter)
 ├── scripts/               # Drift guard (doc_drift_check.py) & OSS hygiene tooling
 ├── config/                # Example configuration templates (zero secrets)

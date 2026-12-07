@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+var/
+deliveries/
+local/
+*.sqlite
+*.sqlite3
+*.db
+*.log
+connection.json
+.env
+web/node_modules/
+web/dist/

@@ -1,0 +1,74 @@
+{
+  "source": "统筹窗口01a17806-6031-73f2-993d-7fe5cf6ac6e4的本轮真实阶段交接",
+  "items": [
+    {
+      "operation_id": "r53-integration-001-review-blocked",
+      "actor": "coordinator-handoff-record",
+      "action": "transition",
+      "task_id": "sampleapp:r53-adoption",
+      "expected_revision": 1,
+      "body": {
+        "to": "failed",
+        "source": "统筹阶段交接：最终组合窗口01a197aa-0f22-7622-883b-76fde653f8cc结束blocked/high，R53-INTEGRATION-001",
+        "failure_evidence": ["R53-INTEGRATION-001：HTTP离线时SQLite仍关闭/checkpoint；发布stage切源码/静态后数据指纹断言失败。原最终组合窗口01a197aa-0f22-7622-883b-76fde653f8cc，来源为统筹本轮交接"],
+        "next_action": "修正发布操作脚本：确认原进程退出后再取数据指纹",
+        "note": "本轮交接事实：正式v0.18.21，实际正式写入0"
+      }
+    },
+    {
+      "operation_id": "r53-integration-001-script-fixed",
+      "actor": "coordinator-handoff-record",
+      "action": "transition",
+      "task_id": "sampleapp:r53-adoption",
+      "expected_revision": 2,
+      "body": {
+        "to": "active",
+        "source": "统筹阶段交接：发布操作脚本已修复，取指纹前等待验证原进程退出",
+        "next_action": "固定release-r3发布候选，开展分支审查与最终复验",
+        "evidence": ["统筹本轮交接：隔离延迟关库、超时、登记错误三类自检通过；修复为等待原进程退出再取指纹"],
+        "note": "R53-INTEGRATION-001修复完成，沿新候选开展评审"
+      }
+    },
+    {
+      "operation_id": "r53-release-r3-reviews-started-be7d9f0",
+      "actor": "coordinator-handoff-record",
+      "action": "transition",
+      "task_id": "sampleapp:r53-adoption",
+      "expected_revision": 3,
+      "body": {
+        "to": "waiting",
+        "wait_kind": "validation",
+        "waiting_on": "release-r3分支审查01a197c3-e2b0-74e0-b1e8-6db97a9ddae5与最终复验01a197c3-e6ba-7270-a8cc-52764a8b619a进行中",
+        "source": "统筹阶段交接：release-r3固定digest be7d9f0444e2d1be402f436d5495589b8b2992707bc5129f132930e6af0c52cf；源码c4不变；新分支审查与最终复验进行中",
+        "next_action": "统筹接收release-r3分支审查及最终复验报告，核对精确digest、进程退出与数据指纹证据后沿原采用流程决定",
+        "pinned": {
+          "candidate_version": "v0.18.22",
+          "candidate_commit": "c4d937a44a210e0d2e90313b1b4997ed46894d22",
+          "release_revision": "release-r3",
+          "release_digest": "be7d9f0444e2d1be402f436d5495589b8b2992707bc5129f132930e6af0c52cf",
+          "formal_version": "v0.18.21",
+          "formal_write_count": 0,
+          "previous_combined_review": {
+            "thread": "01a197aa-0f22-7622-883b-76fde653f8cc",
+            "verdict": "blocked/high",
+            "finding": "R53-INTEGRATION-001：HTTP离线时SQLite仍关闭/checkpoint，stage切换后数据指纹断言失败"
+          },
+          "release_script_fix": {
+            "state": "implementation-complete",
+            "change": "等待验证原进程退出后再取指纹",
+            "isolated_checks": "延迟关库/超时/登记错误：pass（统筹交接事实）"
+          },
+          "branch_review": {"thread": "01a197c3-e2b0-74e0-b1e8-6db97a9ddae5", "state": "in_progress"},
+          "combined_review_thread": "01a197c3-e6ba-7270-a8cc-52764a8b619a",
+          "combined_review_state": "in_progress"
+        },
+        "evidence": [
+          "来源统筹窗口01a17806-6031-73f2-993d-7fe5cf6ac6e4本轮阶段交接：旧组合blocked/high、修复自检pass、新release-r3双评审进行中",
+          "./fixtures/sample-data",
+          "分支审查01a197c3-e2b0-74e0-b1e8-6db97a9ddae5；最终复验01a197c3-e6ba-7270-a8cc-52764a8b619a"
+        ],
+        "note": "此前组合发现问题，发布脚本修复完成；当前等待新固定候选评审。正式v0.18.21、实际正式写入0均为本轮交接事实"
+      }
+    }
+  ]
+}

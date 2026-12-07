@@ -1,0 +1,5 @@
+{
+  "qq": {"connection_ref":"offline:existing-qq-runtime","retry":{"max_attempts":3,"base_delay_seconds":30}},
+  "codex": {"connection_ref":"offline:codex-thread-tool","retry":{"max_attempts":2,"base_delay_seconds":30}},
+  "other": {"connection_ref":"offline:other-connector","retry":{"max_attempts":2,"base_delay_seconds":10}}
+}

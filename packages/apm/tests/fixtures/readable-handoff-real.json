@@ -1,0 +1,190 @@
+{
+  "item": {
+    "acknowledged_at": "2026-11-17T04:47:34.189166+00:00",
+    "change_id": "cyber-private-dual-delivery-20261117",
+    "created_at": "2026-11-17T03:51:57.133645+00:00",
+    "generation": 1,
+    "id": "stage-652b07df814d94c22231d62bb924a2f47f23369fdd2fb47a8288ede1ad8568c8",
+    "initiator_session": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+    "kind": "handoff",
+    "projected_at": "2026-11-17T03:51:57.958859+00:00",
+    "projection": "applied",
+    "receipt_ref": "./fixtures/sample-data",
+    "recipient": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+    "revision": 6,
+    "sequence": 47863,
+    "source_operation": "cli-0dd4d7f020324b4286365602ebd02319",
+    "stage": {
+      "candidate_round": null,
+      "handoff": {
+        "artifacts": [
+          {
+            "path": "./fixtures/sample-data",
+            "sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed"
+          },
+          {
+            "path": "./fixtures/sample-data",
+            "sha256": "45d3e59a8b278677658b4ba14b670b110adf296cdd0e178239d7ca6d6fee79b7"
+          }
+        ],
+        "blockers": [],
+        "executor_identity": {
+          "instance": "sampleapp-dev",
+          "provider": "codex",
+          "session": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+          "workspace": "./workspace"
+        },
+        "next_action": "Root合入本固定提交进行既有createApp双向来信、带图插队、多泡等待和重启验证；存储private-reply:回复id及private-replies.pending.v1；publish同步按id更新，outbox回执沿reconcile；模块v1原件保持固定字节",
+        "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+        "recorded_at": "2026-11-17T03:51:57.132710+00:00",
+        "result": "固定e49c27f035031e5ee3140b77ba379e7f992d3635：PrivateReplies和replyTarget完成；21项真实LocalStore回归及类型边界通过，主源保持clean",
+        "validated_scope": "本模块同id并发、事务回滚、重启、部分分泡回执、取消和改绑暂停；KV一份逻辑正文，native/messages/runs/requests保持原状；正式.94和真实账号只读"
+      },
+      "next_action": "Root合入本固定提交进行既有createApp双向来信、带图插队、多泡等待和重启验证；存储private-reply:回复id及private-replies.pending.v1；publish同步按id更新，outbox回执沿reconcile；模块v1原件保持固定字节",
+      "owner": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+      "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "state": "active",
+      "title": "共享私聊一份回复与Web/QQ双端送达"
+    },
+    "status": "acknowledged",
+    "transport": {
+      "at": "2026-11-17T03:51:58.230935+00:00",
+      "exit_code": 0,
+      "stderr": "Warning: message was queued, but could not resume thread 01a17806-6031-73f2-993d-7fe5cf6ac6e4: start a local daemon or specify a server with --remote\n",
+      "stdout": "Queued message 01a1e7a2-0800-7de2-933b-2036f95c5991 for thread 01a17806-6031-73f2-993d-7fe5cf6ac6e4.\n"
+    },
+    "withdraw_attempted_at": "2026-11-17T04:47:08.751590+00:00",
+    "withdrawal": "not_pending"
+  },
+  "change": {
+    "acceptance": {
+      "c1": {
+        "candidate_round": 1,
+        "candidate_sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed",
+        "criteria_revision": 1,
+        "criterion_id": "c1",
+        "path": "./fixtures/sample-data",
+        "recorded_at": "2026-11-17T04:47:11.018438+00:00",
+        "sha256": "0843bba318f1d6434a22ca234604b1d4fd8d8d01ff7a305dabfb9ca4664a0812",
+        "source_ref": "e49c27f本域21回归及Root组合targeted退出0；一份正文、WebQQ独立状态、原回复重启复用与多泡保留通过，正式0.18.95已采用",
+        "status": "pass",
+        "verifier": "本窗口原件核对，Root应用集成与正式采用验收"
+      },
+      "c2": {
+        "candidate_round": 1,
+        "candidate_sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed",
+        "criteria_revision": 1,
+        "criterion_id": "c2",
+        "path": "./fixtures/sample-data",
+        "recorded_at": "2026-11-17T04:47:13.650834+00:00",
+        "sha256": "0843bba318f1d6434a22ca234604b1d4fd8d8d01ff7a305dabfb9ca4664a0812",
+        "source_ref": "Root应用链路qqFailureRetainsWeb、oneBodyInNativeHistory、restartGapReusesOriginalAnswer、originalImageRetained均通过；本域KV回复保留原source，正式自然聊天归Root继续核对",
+        "status": "pass",
+        "verifier": "本窗口原件核对，Root应用集成与正式采用验收"
+      }
+    },
+    "acceptance_history": [
+      {
+        "candidate_round": 1,
+        "candidate_sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed",
+        "criteria_revision": 1,
+        "criterion_id": "c1",
+        "path": "./fixtures/sample-data",
+        "recorded_at": "2026-11-17T04:47:11.018438+00:00",
+        "sha256": "0843bba318f1d6434a22ca234604b1d4fd8d8d01ff7a305dabfb9ca4664a0812",
+        "source_ref": "e49c27f本域21回归及Root组合targeted退出0；一份正文、WebQQ独立状态、原回复重启复用与多泡保留通过，正式0.18.95已采用",
+        "status": "pass",
+        "verifier": "本窗口原件核对，Root应用集成与正式采用验收"
+      },
+      {
+        "candidate_round": 1,
+        "candidate_sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed",
+        "criteria_revision": 1,
+        "criterion_id": "c2",
+        "path": "./fixtures/sample-data",
+        "recorded_at": "2026-11-17T04:47:13.650834+00:00",
+        "sha256": "0843bba318f1d6434a22ca234604b1d4fd8d8d01ff7a305dabfb9ca4664a0812",
+        "source_ref": "Root应用链路qqFailureRetainsWeb、oneBodyInNativeHistory、restartGapReusesOriginalAnswer、originalImageRetained均通过；本域KV回复保留原source，正式自然聊天归Root继续核对",
+        "status": "pass",
+        "verifier": "本窗口原件核对，Root应用集成与正式采用验收"
+      }
+    ],
+    "active_run_id": null,
+    "authorization": {
+      "ref": "人类明确采用，Root集成发布",
+      "scope": "共享私聊一份回复与Web/QQ双端送达",
+      "status": "approved"
+    },
+    "candidate_round": 1,
+    "completed_at": "2026-11-17T04:47:16.055054+00:00",
+    "completion_source": "Root确认e49c27f已集成采用0.18.95/0ae6850fec355e6db406b0c34846164bf5992386，原要求一次回复两处显示和历史一次由应用链路原件验收；c1和c2通过，本模块交付收口，正式自然聊天及供应商实测继续归Root",
+    "criteria": [
+      {
+        "expected": "一份正文两端状态，幂等和重启恢复",
+        "id": "c1",
+        "required": true
+      },
+      {
+        "expected": "QQ失败保全网页正文，原件与模型历史一次",
+        "id": "c2",
+        "required": true
+      }
+    ],
+    "evidence_root": "./fixtures/sample-data",
+    "generation": 1,
+    "handoff": {
+      "artifacts": [
+        {
+          "path": "./fixtures/sample-data",
+          "sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed"
+        }
+      ],
+      "blockers": [],
+      "executor_identity": {
+        "instance": "gui-cli-1",
+        "provider": "apm-managed",
+        "session": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+        "workspace": "./workspace/sample-app"
+      },
+      "next_action": "Root继续正式自然聊天与供应商实测核对；本模块按已采用范围交付，固定源码和原件保持冻结",
+      "receiver": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "recorded_at": "2026-11-17T04:47:06.484531+00:00",
+      "result": "e49c27f已由Root集成并正式采用0.18.95/0ae6850fec355e6db406b0c34846164bf5992386，当前管线41；本模块交付与应用链路均有固定原件",
+      "validated_scope": "本域21项真实LocalStore回归，Root组合createApp双向来信、多泡、QQ失败、插队、重启、历史一次与前缀原件均通过；源码及v1交接保持冻结"
+    },
+    "id": "cyber-private-dual-delivery-20261117",
+    "last_progress_at": "2026-11-17T03:51:57.132723+00:00",
+    "last_progress_summary": "固定e49c27f035031e5ee3140b77ba379e7f992d3635：PrivateReplies和replyTarget完成；21项真实LocalStore回归及类型边界通过，主源保持clean",
+    "mode": "real_feature",
+    "next_action": "已交付；后续变化按新范围接纳",
+    "owner": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+    "project": "SampleApp",
+    "resume_authorizations": [],
+    "review_at": "2026-11-18T03:27:26.373535+00:00",
+    "revision": 10,
+    "source_ref": "人类call_ff315a6b03b840d0b658979a838046e6:0一次回复两处显示，只进入一次上下文",
+    "state": "done",
+    "submitted_candidate": {
+      "artifact": {
+        "path": "./fixtures/sample-data",
+        "sha256": "f5e25e7a2613895bd1a4bcd9a0616be8ba697aa607cb4e671931f2c9d093c1ed"
+      },
+      "run_id": "run-2c137c610a9b46cc8756ccd0b76ff197"
+    },
+    "title": "共享私聊一份回复与Web/QQ双端送达",
+    "validation_ref": "./fixtures/sample-data",
+    "write_root": "./workspace/sample-app"
+  },
+  "catalog": {
+    "01a17806-6031-73f2-993d-7fe5cf6ac6e4": {
+      "id": "01a17806-6031-73f2-993d-7fe5cf6ac6e4",
+      "title": "Example channel notification thread",
+      "url": "codex://threads/01a17806-6031-73f2-993d-7fe5cf6ac6e4"
+    },
+    "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34": {
+      "id": "01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34",
+      "title": "",
+      "url": "codex://threads/01a1ba8f-3153-7c63-8bf0-1c7b8a46bc34"
+    }
+  }
+}
