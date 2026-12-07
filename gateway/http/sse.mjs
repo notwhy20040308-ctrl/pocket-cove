@@ -72,6 +72,18 @@ export async function stream(req, res, opts) {
   let sentState = false;
   let acceptsRunningQueue = initialSendModes?.wait?.acceptsRunningQueue;
   const published = new Map();
+  const unsubscribe = [];
+  const stopSubscriptions = () => { for (const stop of unsubscribe.splice(0)) stop(); };
+  signal.addEventListener("abort", stopSubscriptions, { once: true });
+  const polled = publications.filter(item => !item.subscribe);
+  let sources = publications;
+  function publish(event, value, revision) {
+    if (!value || signal.aborted) return;
+    const seen = revision(value);
+    if (published.get(event) === seen) return;
+    published.set(event, seen);
+    return write(packet(event, value));
+  }
   const partials = new Map();
   const finalized = new Set((opts.initialReplies ?? []).map(message => message.id));
   const activeTools = new Map();
@@ -208,7 +220,7 @@ export async function stream(req, res, opts) {
       if (initialProgress.steps) first += packet("plan", { sessionId, steps: initialProgress.steps });
       emittedAt = Date.now();
     }
-    if (initialSendModes) {
+    if (initialSendModes && (!opts.replaying || ["running", "streaming", "waiting", "queued"].includes(initialState))) {
       first += packet("status", { status: state, writable: sessionWritable, gatewayId: opts.gatewayId, sendModes: initialSendModes, extensions, capabilities,
         ...(opts.slashCatalog ? { slashCatalog: opts.slashCatalog, slashCatalogRevision: opts.slashCatalog.catalogRevision } : {}),
         currentTurnId: knownTurnId, steerAvailable: initialSendModes.immediate.available });
@@ -224,15 +236,21 @@ export async function stream(req, res, opts) {
     while (!signal.aborted) {
       const started = Date.now();
       let changed = false;
-      for (const { event, read, revision } of publications) {
+      for (const { event, read, revision, subscribe } of sources) {
+        if (signal.aborted) return;
+        if (subscribe) {
+          unsubscribe.push(subscribe(value => {
+            publish(event, value, revision)?.catch(() => res.destroy());
+          }));
+          continue;
+        }
         const value = await Promise.resolve().then(read).catch(() => undefined);
-        if (!value) continue;
-        const seen = revision(value);
-        if (published.get(event) === seen) continue;
-        if (!(await write(packet(event, value)))) return;
-        published.set(event, seen);
+        const pending = publish(event, value, revision);
+        if (!pending) continue;
+        if (!(await pending)) return;
         changed = true;
       }
+      sources = polled;
       if (deliveries) {
         const rows = deliveries(deliveryCursor);
         if (rows.length) changed = true;
@@ -273,18 +291,22 @@ export async function stream(req, res, opts) {
         const staleObservation = Boolean(endedTurnId && observed?.activeTurnId === endedTurnId);
         const live = terminal || staleObservation ? undefined : observed;
         const terminalMessages = terminal ? batch.terminalMessages ?? [] : [];
-        const fileEvents = batch.events.map(item => live?.joined && live.tools.length ? { ...item, activities: undefined } : item);
+        const fileEvents = batch.events.map(item => live?.joined && live.tools.length
+          ? { ...item, activities: item.activities?.filter(row => row.subagentLink) } : item);
         const fileMessages = new Set(fileEvents.map(({ message }) => message?.id));
         const liveMessages = (live?.messages ?? (terminal ? [] : batch.liveMessages) ?? []).filter(message => {
           const { id, status, text } = message;
           if (fileMessages.has(id) || finalized.has(id)) return false;
           const prior = partials.get(id);
           const phase = message.meta?.phase;
-          return status === "streaming" ? !prior || prior.nativeText !== text || prior.phase !== phase
+          return status === "streaming" ? !prior || prior.nativeText !== text || prior.phase !== phase || prior.turnId !== message.turnId
             : Boolean(prior) || phase === "commentary";
         });
         const terminalReplies = terminalMessages.filter(({ id, status }) =>
           status === "final" && !fileMessages.has(id) && !finalized.has(id));
+        for (const event of fileEvents) for (const row of event.activities ?? []) {
+          if (row.subagentLink) seenNativeTools.add(row.id + ":" + row.state);
+        }
         const liveTools = live?.tools.filter(({ id, state }) => !seenNativeTools.has(id + ":" + state)) ?? [];
         for (const { id, state } of liveTools) seenNativeTools.add(id + ":" + state);
         while (seenNativeTools.size > 64) seenNativeTools.delete(seenNativeTools.values().next().value);
@@ -300,6 +322,7 @@ export async function stream(req, res, opts) {
         const reportedEnded = Boolean(endedTurnId && knownTurnId === endedTurnId);
         const currentTurnId = live?.activeTurnId ?? (reportedEnded ? null : knownTurnId) ?? null;
         const priorState = state === "error" ? initialState : state;
+        const publishStatus = !batch.awaitingTerminal || priorState === "running";
         const nextState = currentTurnId ? "running" : terminal ? batch.status ?? "idle"
           : reportedEnded && batch.status === "running" ? priorState : batch.status ?? priorState;
         const nextWritable = !holdSessionWrites && (typeof batch.writable === "boolean" ? batch.writable : sessionWritable);
@@ -343,21 +366,21 @@ export async function stream(req, res, opts) {
           const phase = message.meta?.phase;
           const text = message.text ?? "";
           const streaming = message.role === "assistant" && message.status === "streaming";
-          // A newly known phase needs a full snapshot even if no more text arrived.
-          const suffix = prior && prior.phase === phase && text.startsWith(prior.text)
+          // Changes in phase or turn ownership need a fresh snapshot, even when the text is unchanged.
+          const suffix = prior && prior.phase === phase && prior.turnId === message.turnId && text.startsWith(prior.text)
             ? text.slice(prior.text.length) : undefined;
           if (item.correction) {
             buffer += packet("messageCorrection", message, item.id);
             continue;
           } else if (streaming && suffix && !message.attachments?.length) {
-            buffer += packet("delta", { id:message.id, role:message.role, append:suffix,
+            buffer += packet("delta", { id:message.id, role:message.role, turnId:message.turnId, append:suffix,
               seq:prior.seq + 1, status:message.status, updatedAt:new Date().toISOString() }, item.id);
           } else {
             buffer += packet("message",message,item.id);
           }
           if (streaming) {
             partials.delete(message.id);
-            partials.set(message.id,{ text, phase, nativeText:item.message.text, seq:(prior?.seq ?? 0) + 1 });
+            partials.set(message.id,{ text, phase, turnId:message.turnId, nativeText:item.message.text, seq:(prior?.seq ?? 0) + 1 });
             if (partials.size > 8) partials.delete(partials.keys().next().value);
           } else {
             partials.delete(message.id);
@@ -383,15 +406,15 @@ export async function stream(req, res, opts) {
             buffer += measure("streaming",readMs);
           }
         }
-        buffer += nextProgress(nextState, currentTurnId, live, events.length > 0 || batch.next !== cursor);
+        if (publishStatus) buffer += nextProgress(nextState, currentTurnId, live, events.length > 0 || batch.next !== cursor);
         refreshContext(nextState, batch, Date.now());
         const nextExtensions = JSON.stringify(extensions);
         const canInterrupt = Boolean(nextWritable && currentTurnId && batch.canInterruptTurn === true);
         const canCancel = Boolean(nextWritable && cancelQueued?.());
         const nextRunningQueue = batch.acceptsRunningQueue ?? acceptsRunningQueue;
-        if (!sentState || nextWritable !== sentWritable || nextRunningQueue !== acceptsRunningQueue || state !== nextState || detail !== sentDetail || nextExtensions !== sentExtensions ||
+        if (publishStatus && (!sentState || nextWritable !== sentWritable || nextRunningQueue !== acceptsRunningQueue || state !== nextState || detail !== sentDetail || nextExtensions !== sentExtensions ||
             sentTurnId !== currentTurnId || sentSteerSupported !== steerSupported || sentSteerConfigured !== steerConfigured ||
-            sentSteerOwnerOffline !== steerOwnerOffline || sentImmediateIdle !== immediateIdle || sentIdleQueueStart !== idleQueueStart || sentCanInterrupt !== canInterrupt || sentCanCancel !== canCancel) {
+            sentSteerOwnerOffline !== steerOwnerOffline || sentImmediateIdle !== immediateIdle || sentIdleQueueStart !== idleQueueStart || sentCanInterrupt !== canInterrupt || sentCanCancel !== canCancel)) {
           const actions = capabilities.filter(capability => !["send", "steer", "interruptTurn", "cancelQueued"].includes(capability));
           if (nextWritable) actions.push("send");
           if (steerSupported) actions.push("steer");
@@ -437,6 +460,8 @@ export async function stream(req, res, opts) {
   } catch (error) {
     if (error.name !== "AbortError" && !res.destroyed) res.destroy();
   } finally {
+    signal.removeEventListener("abort", stopSubscriptions);
+    stopSubscriptions();
     clearInterval(heartbeat);
     res.off("close", onClose);
     if (!res.destroyed) res.end();

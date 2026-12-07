@@ -50,14 +50,24 @@ function open(file, clock) {
       db.exec("CREATE INDEX IF NOT EXISTS operations_late_check ON operations(late_check) WHERE late_check IS NOT NULL");
       db.exec("CREATE INDEX IF NOT EXISTS operations_session ON operations(session_id, updated DESC, operation_id DESC)");
       db.exec("CREATE INDEX IF NOT EXISTS operations_terminal ON operations(updated) WHERE outcome IN ('completed','rejected')");
+      db.exec("CREATE INDEX IF NOT EXISTS operations_awaiting_native ON operations(submitted_at, updated) WHERE dispatch_mode='queue' AND queue_disposition='awaiting_native' AND next_check IS NULL");
       db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', prepared_text=NULL, next_check=NULL, receipt=?
         WHERE dispatch_mode='steer' AND phase='prepared'`)
         .run(JSON.stringify({ status: 409, error: "TURN_CHANGED", message: "网关已重启，请核对原轮后再发送" }));
       db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', next_check=NULL, late_check=NULL,
         next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
         WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
-          AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?`)
+          AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL
+          AND coalesce(json_extract(receipt,'$.terminalTracking'),'')!='paused'
+          AND coalesce(updated, created) <= ?`)
         .run(clock() - day);
+      // Pause infinite background polling on legacy zombie rows without mutating outcome or idempotency.
+      db.prepare(`UPDATE operations SET next_check=NULL, next_observation_at=NULL,
+        receipt=CASE WHEN receipt IS NOT NULL AND json_valid(receipt) THEN json_set(receipt,'$.terminalTracking','paused') ELSE receipt END
+        WHERE phase='recorded' AND next_check IS NOT NULL AND coalesce(checks, 0) >= 50
+          AND ((dispatch_mode='steer' AND outcome IN ('accepted','queued') AND coalesce(updated, created) <= :hourAgo)
+            OR (outcome IN ('accepted','queued') AND coalesce(updated, created) <= :dayAgo))`)
+        .run({ dayAgo: clock() - day, hourAgo: clock() - hour });
     });
     return db;
   } catch (error) {
@@ -80,6 +90,13 @@ function nativeIdentity(value) {
 
 function storedIdentity(row) {
   return nativeIdentity({ admissionId: row.admission_id, inputId: row.input_id, turnId: row.turn_id });
+}
+
+function defaultQueueDisposition(identity, outcome, previous) {
+  if (previous && previous !== "native_queued") return previous;
+  if (!identity.admissionId?.trim()) return;
+  if (outcome === "applied" || outcome === "completed") return previous === "native_queued" ? "consumed" : undefined;
+  if ((outcome === "queued" || outcome === "accepted") && !identity.inputId && !identity.turnId) return "native_queued";
 }
 
 function recallInput(row) {
@@ -131,9 +148,9 @@ export function operations(file, clock = Date.now) {
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
   const read = db.prepare("SELECT * FROM operations WHERE key=?");
   const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
-  const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=?1
-    WHERE session_id=?2 AND history_visible_at IS NULL
-      AND (key=?3 OR coalesced_batch_id=?4)`);
+  const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=:visibleAt
+    WHERE session_id=:session AND history_visible_at IS NULL
+      AND (key=:key OR coalesced_batch_id=:batch)`);
   const nextReference = db.prepare("UPDATE operation_serial SET value=value+1 WHERE id=1 RETURNING value");
   const allocate = () => "P-" + nextReference.get().value.toString(36).toUpperCase();
   const due = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
@@ -156,65 +173,92 @@ export function operations(file, clock = Date.now) {
     WHERE dispatch_mode='queue' AND outcome IN ('accepted','queued','uncertain')
     AND ${nativeOperation} AND queue_disposition='awaiting_native' AND next_check IS NULL
     AND coalesce(submitted_at,updated)<=? ORDER BY submitted_at LIMIT ?`);
-  const cancelableNative = `coalesced_batch_id IS NULL AND phase='recorded' AND queue_disposition='native_queued' AND admission_id IS NOT NULL
-    AND input_id IS NULL AND turn_id IS NULL AND outcome IN ('accepted','queued')`;
-  const hasQueuedForSession = db.prepare(`SELECT 1 FROM operations WHERE session_id=? AND dispatch_mode='queue'
-    AND (phase='prepared' OR (? AND ${cancelableNative})) LIMIT 1`);
+  // Older default sends persisted the native admission alone. Explicit queue dispositions still apply.
+  const cancelableNative = `(dispatch_mode IS NULL OR dispatch_mode='queue') AND phase='recorded'
+    AND coalesce(queue_disposition,json_extract(receipt,'$.queueDisposition'),'native_queued')='native_queued'
+    AND trim(admission_id)!='' AND input_id IS NULL AND turn_id IS NULL AND coalesced_batch_id IS NULL
+    AND history_visible_at IS NULL AND outcome IN ('accepted','queued')`;
+  const cancelableAdmission = db.prepare(`SELECT admission_id FROM operations WHERE session_id=? AND key=? AND ${cancelableNative}`);
+  const hasQueuedForSession = db.prepare(`SELECT 1 FROM operations WHERE session_id=?
+    AND ((dispatch_mode='queue' AND phase='prepared') OR (? AND ${cancelableNative})) LIMIT 1`);
   const queuedForSession = db.prepare("SELECT key FROM operations WHERE session_id=? AND dispatch_mode='queue' AND phase='prepared' ORDER BY created,rowid");
   const latestByTurn = db.prepare(`SELECT * FROM operations WHERE session_id=? AND turn_id=?
     AND outcome IN ('applied','queued','completed','accepted') ORDER BY created DESC,rowid DESC LIMIT 1`);
   const prepared = db.prepare("SELECT * FROM operations WHERE phase='prepared' AND dispatch_mode IS NOT 'steer' AND (next_check IS NULL OR next_check<=?) ORDER BY created,rowid LIMIT ?");
-  const reschedule = db.prepare("UPDATE operations SET next_check=?1,next_observation_at=?1,checks=coalesce(checks,0)+1 WHERE key=?2");
+  const reschedule = db.prepare("UPDATE operations SET next_check=:at,next_observation_at=:at,checks=coalesce(checks,0)+1 WHERE key=:key");
   const schedulePrepared = db.prepare("UPDATE operations SET next_check=?,checks=coalesce(checks,0)+1,wait_reason=?,waiting_ahead=? WHERE key=? AND phase='prepared'");
   const deferPrepared = (row, at, reason = "INPUT_RECOVERY_MISMATCH", ahead = null) =>
     schedulePrepared.run(at + Math.min(30000, 1000 * 2 ** Math.min(row.checks ?? 0, 5)), reason, ahead, row.key);
   const wakeBlocked = db.prepare("UPDATE operations SET next_check=?,checks=0,wait_reason=NULL,waiting_ahead=NULL WHERE session_id=? AND phase='prepared' AND waiting_ahead=?");
   const batchMembers = db.prepare("SELECT operation_id,reference,input_text,prepared_text,attachment_ids,created FROM operations WHERE coalesced_batch_id=? ORDER BY rowid");
   const wake = (row, at) => {
+    touchWake();
     const members = row.coalesced_batch_id ? batchMembers.all(row.coalesced_batch_id) : [row];
     for (const member of members) wakeBlocked.run(at, row.session_id, member.reference ?? row.operation_id);
   };
   const blockedSuccessor = db.prepare("SELECT 1 FROM operations WHERE session_id=? AND phase='prepared' AND waiting_ahead=? LIMIT 1");
-  const scheduleLateCheck = db.prepare("UPDATE operations SET late_check=?1,next_observation_at=?1 WHERE key=?2");
+  const scheduleLateCheck = db.prepare("UPDATE operations SET late_check=:at,next_observation_at=:at WHERE key=:key");
   const pauseLateTerminalCheck = db.prepare("UPDATE operations SET late_check=NULL,next_observation_at=NULL,receipt=json_set(receipt,'$.terminalTracking','paused') WHERE key=?");
   const pauseTerminalCheck = db.prepare("UPDATE operations SET next_check=NULL,next_observation_at=NULL,receipt=json_set(receipt,'$.terminalTracking','paused') WHERE key=?");
-  const reconciled = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,late_check=?5,
-    next_observation_at=coalesce(?4,?5),admission_id=?6,input_id=?7,turn_id=?8,queue_disposition=?9,phase='recorded',
-    wait_reason=NULL,waiting_ahead=NULL WHERE key=?10`);
+  const pauseObservationCheck = db.prepare(`UPDATE operations SET next_check=NULL, next_observation_at=NULL,
+    receipt=CASE WHEN receipt IS NOT NULL AND json_valid(receipt) THEN json_set(receipt,'$.terminalTracking','paused') ELSE receipt END
+    WHERE key=?`);
+  const dataVersionQuery = db.prepare("PRAGMA data_version");
+  const nextScheduledDue = db.prepare(`SELECT MIN(ts) AS ts FROM (
+    SELECT MIN(coalesce(next_check, 0)) AS ts FROM operations WHERE phase='prepared' AND dispatch_mode IS NOT 'steer' AND prepared_text IS NOT NULL
+    UNION ALL
+    SELECT MIN(next_check) AS ts FROM operations WHERE ${nativeOperation} AND next_check IS NOT NULL AND phase IS NOT 'prepared'
+    UNION ALL
+    SELECT MIN(late_check) AS ts FROM operations WHERE ${nativeOperation} AND late_check IS NOT NULL AND outcome IN ('uncertain','applied')
+    UNION ALL
+    SELECT MIN(coalesce(submitted_at, updated)) + ${queueConfirmationWindowMs} AS ts FROM operations
+      WHERE dispatch_mode='queue' AND outcome IN ('accepted','queued','uncertain')
+        AND ${nativeOperation} AND queue_disposition='awaiting_native' AND next_check IS NULL
+  ) WHERE ts IS NOT NULL`);
+  let nextWakeAt = 0;
+  let lastWakeDataVersion = dataVersionQuery.get().data_version;
+  let staleUnsettledUntil = 0;
+  const touchWake = () => { nextWakeAt = 0; };
+  const reconciled = db.prepare(`UPDATE operations SET receipt=:receipt,outcome=:outcome,updated=:at,next_check=:nextCheck,late_check=:lateCheck,
+    next_observation_at=coalesce(:nextCheck,:lateCheck),admission_id=:admission,input_id=:input,turn_id=:turn,queue_disposition=:disposition,phase='recorded',
+    wait_reason=NULL,waiting_ahead=NULL WHERE key=:key`);
   const oldReference = db.prepare("UPDATE operations SET reference=? WHERE key=? AND reference IS NULL");
   const claim = db.prepare(`INSERT INTO operations
     (key,fingerprint,created,operation_id,session_id,updated,outcome,reference,work,phase,prepared_text,attachment_ids,expected_text_hash,dispatch_mode,model_profile,input_text,isolated) VALUES(?,?,?,?,?,?,'accepted',?,?,'prepared',?,?,?,?,?,?,?)`);
   const associate = db.prepare("UPDATE operations SET operation_id=?,session_id=?,updated=coalesce(updated,created) WHERE key=? AND session_id IS NULL");
-  const pinTarget = db.prepare(`UPDATE operations SET native_target=?1 WHERE key=?2 AND phase='prepared'
-    AND (native_target IS NULL OR native_target=?1)`);
-  const pinExpectedText = db.prepare(`UPDATE operations SET expected_text_hash=?1 WHERE key=?2 AND phase='prepared'
-    AND (expected_text_hash IS NULL OR expected_text_hash=?1)`);
+  const pinTarget = db.prepare(`UPDATE operations SET native_target=:target WHERE key=:key AND phase='prepared'
+    AND (native_target IS NULL OR native_target=:target)`);
+  const pinExpectedText = db.prepare(`UPDATE operations SET expected_text_hash=:hash WHERE key=:key AND phase='prepared'
+    AND (expected_text_hash IS NULL OR expected_text_hash=:hash)`);
   const beginDelivery = db.prepare(`UPDATE operations SET phase='dispatching',input_text=coalesce(input_text,prepared_text),
-    prepared_text=NULL,next_check=?1,next_observation_at=?1,submitted_at=?2,observation_offset=?3,checks=0,
+    prepared_text=NULL,next_check=:nextCheck,next_observation_at=:nextCheck,submitted_at=:submittedAt,observation_offset=:offset,checks=0,
     wait_reason=NULL,waiting_ahead=NULL,queue_disposition=CASE WHEN dispatch_mode='queue' THEN 'awaiting_native' END,
-    expected_text_hash=coalesce(?5,expected_text_hash),coalesced_batch_id=?6,native_target=coalesce(native_target,?7)
-    WHERE key=?4 AND phase='prepared'`);
+    expected_text_hash=coalesce(:expectedHash,expected_text_hash),coalesced_batch_id=:batch,native_target=coalesce(native_target,:target)
+    WHERE key=:key AND phase='prepared'`);
   const cancel = db.prepare("UPDATE operations SET receipt=?,outcome='rejected',updated=?,next_check=NULL,next_observation_at=NULL,phase='recorded',input_text=coalesce(input_text,prepared_text),prepared_text=NULL,wait_reason=NULL,waiting_ahead=NULL,queue_disposition='cancelled' WHERE key=? AND phase='prepared'");
   const cancelAdmitted = db.prepare(`UPDATE operations SET receipt=?,outcome='rejected',updated=?,next_check=NULL,late_check=NULL,
     next_observation_at=NULL,wait_reason=NULL,waiting_ahead=NULL,queue_disposition='cancelled'
-    WHERE key=? AND dispatch_mode='queue' AND admission_id=? AND ${cancelableNative}`);
+    WHERE key=? AND admission_id=? AND ${cancelableNative}`);
   const waitingForNative = db.prepare("UPDATE operations SET wait_reason='WAITING_FOR_NATIVE_CONFIRMATION' WHERE key=?");
-  const markUncertain = db.prepare(`UPDATE operations SET receipt=?1,outcome='uncertain',updated=?2,phase='recorded',
-    next_check=NULL,late_check=?3,next_observation_at=?3,wait_reason='${lateReceiptReason}',
-    waiting_ahead=NULL,queue_disposition=?4 WHERE key=?5`);
-  const save = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,
-    next_observation_at=?4,admission_id=coalesce(?5,admission_id),input_id=coalesce(?6,input_id),
-    turn_id=coalesce(?7,turn_id),queue_disposition=coalesce(?8,queue_disposition),phase='recorded' WHERE key=?9`);
+  const markUncertain = db.prepare(`UPDATE operations SET receipt=:receipt,outcome='uncertain',updated=:at,phase='recorded',
+    next_check=NULL,late_check=:lateCheck,next_observation_at=:lateCheck,wait_reason='${lateReceiptReason}',
+    waiting_ahead=NULL,queue_disposition=:disposition WHERE key=:key`);
+  const save = db.prepare(`UPDATE operations SET receipt=:receipt,outcome=:outcome,updated=:at,next_check=:nextCheck,
+    next_observation_at=:nextCheck,admission_id=coalesce(:admission,admission_id),input_id=coalesce(:input,input_id),
+    turn_id=coalesce(:turn,turn_id),queue_disposition=coalesce(:disposition,queue_disposition),phase='recorded' WHERE key=:key`);
   function finish(detail, outcome, at, nextCheck, key, identity = {}, queueDisposition) {
-    save.run(detail, outcome, at, nextCheck, identity.admissionId ?? null,
-      identity.inputId ?? null, identity.turnId ?? null, queueDisposition ?? null, key);
+    touchWake();
+    save.run({ receipt: detail, outcome, at, nextCheck, admission: identity.admissionId ?? null,
+      input: identity.inputId ?? null, turn: identity.turnId ?? null, disposition: queueDisposition ?? null, key });
   }
   const remove = db.prepare("DELETE FROM operations WHERE key=?");
   const expire = db.prepare("DELETE FROM operations WHERE updated<=? AND outcome IN ('completed','rejected')");
   const expireOrphanedQueued = db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded',
     wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
     WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
-      AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?`);
+      AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL
+      AND coalesce(json_extract(receipt,'$.terminalTracking'),'')!='paused'
+      AND coalesce(updated, created) <= ?`);
   const expireSteering = db.prepare("DELETE FROM operations WHERE dispatch_mode='steer' AND outcome='applied' AND updated<=?");
   const recent = db.prepare(`SELECT * FROM operations WHERE session_id=?
     AND (outcome IS NULL OR outcome NOT IN ('completed','rejected') OR updated>?)
@@ -223,15 +267,15 @@ export function operations(file, clock = Date.now) {
     AND wait_reason='${lateReceiptReason}' AND queue_disposition='released'`;
   const hasReleasedQueue = db.prepare(`SELECT 1 FROM operations WHERE session_id=? AND ${releasedQueue} LIMIT 1`);
   const pendingRows = db.prepare(`SELECT *, (${cancelableNative}) AS cancelable_native,
-    (?4 IS NOT NULL AND submitted_at IS NOT NULL AND updated>=?4 AND
+    (:projectionSince IS NOT NULL AND submitted_at IS NOT NULL AND updated>=:projectionSince AND
       (outcome='applied' OR (outcome='completed' AND coalesce(json_extract(receipt,'$.turnOutcome'),'completed')='completed'))) AS awaiting_history,
-    (${releasedQueue} AND reference IN (SELECT value FROM json_each(?1))) AS native_pending
-    FROM operations WHERE session_id=?2 AND (history_visible_at IS NULL OR (?5 IS NOT NULL AND history_visible_at>=?5))
+    (${releasedQueue} AND reference IN (SELECT value FROM json_each(:confirmed))) AS native_pending
+    FROM operations WHERE session_id=:session AND (history_visible_at IS NULL OR (:readStartedAt IS NOT NULL AND history_visible_at>=:readStartedAt))
       AND (native_pending OR awaiting_history OR (
       (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NOT '${lateReceiptReason}'))
-      AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= ?3)))
-      AND NOT (coalesce(reference,'') IN (SELECT value FROM json_each(?6)) OR
-        coalesce(coalesced_batch_id,'') IN (SELECT value FROM json_each(?7)))
+      AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= :expiresBefore)))
+      AND NOT (coalesce(reference,'') IN (SELECT value FROM json_each(:references)) OR
+        coalesce(coalesced_batch_id,'') IN (SELECT value FROM json_each(:batches)))
     ORDER BY awaiting_history,(outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
   const usingAttachment = db.prepare(`SELECT 1 FROM operations,json_each(operations.attachment_ids)
     WHERE (phase IN ('prepared','dispatching') OR outcome IN ('queued','applied','uncertain')) AND value=? LIMIT 1`);
@@ -318,14 +362,16 @@ export function operations(file, clock = Date.now) {
       }
       const queueDisposition = disposition ?? "released";
       const detail = { ...saved, ok:false, status:409, error:failure, message:uncertainMessage, queueDisposition };
-      markUncertain.run(JSON.stringify(detail), at, at + lateReceiptIntervalMs, queueDisposition, key);
+      markUncertain.run({ receipt: JSON.stringify(detail), at, lateCheck: at + lateReceiptIntervalMs, disposition: queueDisposition, key });
       wake(row, at);
+      touchWake();
       return true;
     });
   }
 
   return {
-    send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, expectedTurnId, modelProfile, isolated = false, validateWork } = {}) {
+    send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, expectedTurnId, nativeTarget, modelProfile, isolated = false, validateWork } = {}) {
+      touchWake();
       const key = sha(id);
       const input = work ? [session, text, work] : [session, text];
       if (attachmentIds.length) input.push(attachmentIds);
@@ -342,7 +388,7 @@ export function operations(file, clock = Date.now) {
         sweep(at);
         const row = read.get(key);
         if (row && !expired(row, at)) {
-          if (row.fingerprint !== fingerprint) throw conflict();
+          if (row.fingerprint !== fingerprint || (nativeTarget && row.native_target !== nativeTarget)) throw conflict();
           associate.run(id, session, key);
           if (!row.reference) oldReference.run(allocate(),key);
           if (row.phase === "prepared" && (row.next_check === null || row.next_check <= at)) {
@@ -352,8 +398,10 @@ export function operations(file, clock = Date.now) {
         }
         if (pending.size >= 16) throw new HttpError(503, "QUEUE_BUSY", "有多条消息正在提交，请稍后再试");
         if (row) remove.run(key);
-        claim.run(key, fingerprint, at, id, session, at, allocate(), work ? JSON.stringify(work) : null, text,
+        const reference = allocate();
+        claim.run(key, fingerprint, at, id, session, at, reference, work ? JSON.stringify(work) : null, text,
           attachmentIds.length ? JSON.stringify(attachmentIds) : null, expectedText === undefined ? null : sha(expectedText), mode ?? null, modelProfile ?? null, text, isolated ? 1 : 0);
+        if (nativeTarget) pinTarget.run({ target: nativeTarget, key });
         return undefined;
       });
       if (previous) return replay(previous, id);
@@ -365,14 +413,14 @@ export function operations(file, clock = Date.now) {
         if (stored.phase !== "prepared") return replay(stored, id);
         if (mode === "queue" && pausedQueues.has(session)) return replay(stored, id);
         const pinNativeTarget = (target) => {
-          if (typeof target !== "string" || !target || !pinTarget.run(target, key).changes) {
+          if (typeof target !== "string" || !target || !pinTarget.run({ target, key }).changes) {
             throw new HttpError(409, "NATIVE_TARGET_CHANGED", "该操作已绑定另一个原生收件目标");
           }
         };
         let checkedText = false;
         const expectText = (value) => {
           const hash = sha(value);
-          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : pinExpectedText.run(hash, key).changes > 0;
+          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : pinExpectedText.run({ hash, key }).changes > 0;
           if (!matches) {
             throw Object.assign(new Error("Prepared transport text changed"), { code: "INPUT_RECOVERY_MISMATCH", retryPreparation: true });
           }
@@ -420,8 +468,9 @@ export function operations(file, clock = Date.now) {
           const hash = transport === undefined ? null : sha(transport);
           const at = clock();
           for (const row of rows) {
-            const claimed = beginDelivery.run(canReconcile ? at + 1000 : null, at, selection?.observationOffset ?? null,
-              row.key, hash, combined ? id : null, head.native_target);
+            const claimed = beginDelivery.run({ nextCheck: canReconcile ? at + 1000 : null, submittedAt: at,
+              offset: selection?.observationOffset ?? null, key: row.key, expectedHash: hash,
+              batch: combined ? id : null, target: head.native_target });
             if (!claimed.changes) throw new Error("Queue claim changed during transaction");
           }
           return { combined };
@@ -453,7 +502,7 @@ export function operations(file, clock = Date.now) {
           (!canReconcile && saved.ticket && !saved.startUnconfirmed);
         const disposition = mode === "queue"
           ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
-          : undefined;
+          : mode == null ? defaultQueueDisposition(identity, outcome) : undefined;
         finish(JSON.stringify(saved), outcome, at, canReconcile ? at : null, key, identity, disposition);
         if (disposition === "awaiting_native") waitingForNative.run(key);
         else wake(read.get(key), at);
@@ -466,6 +515,7 @@ export function operations(file, clock = Date.now) {
       return promise;
     },
     hasCancelableQueue(session, includeNative = false) { return Boolean(hasQueuedForSession.get(session, includeNative ? 1 : 0)); },
+    cancelableAdmissionId(session, id) { return cancelableAdmission.get(session, sha(id))?.admission_id; },
     recallFor(id) { return recallInput(read.get(sha(id))); },
     recallForTurn(session, turnId) {
       const row = turnId && latestByTurn.get(session, turnId);
@@ -553,7 +603,7 @@ export function operations(file, clock = Date.now) {
         references.push(row.reference);
         if (row.coalesced_batch_id) batches.push(row.coalesced_batch_id);
         else if (row.operation_id) operationIds.set(row.reference, row.operation_id);
-        if (row.history_visible_at == null) confirmHistory.run(clock(), session, row.key, row.coalesced_batch_id);
+        if (row.history_visible_at == null) confirmHistory.run({ visibleAt: clock(), session, key: row.key, batch: row.coalesced_batch_id });
       }
       return { references, batches, operationIds };
     },
@@ -570,15 +620,15 @@ export function operations(file, clock = Date.now) {
       }
       // A concurrent reader can first observe the echo after this page's native read began.
       // Keep that operation on this page unless this page contains the echo too.
-      const rows = pendingRows.all(JSON.stringify(confirmed), session, clock() - day,
-        projectHistory ? clock() - historyProjectionWindowMs : null, readStartedAt,
-        JSON.stringify(visibleHistory?.references ?? []), JSON.stringify(visibleHistory?.batches ?? []));
+      const rows = pendingRows.all({ confirmed: JSON.stringify(confirmed), session, expiresBefore: clock() - day,
+        projectionSince: projectHistory ? clock() - historyProjectionWindowMs : null, readStartedAt,
+        references: JSON.stringify(visibleHistory?.references ?? []), batches: JSON.stringify(visibleHistory?.batches ?? []) });
       const pendingOperations = rows.slice(0,12).map(row => {
         const view = receiptView(row, stateOfAttempt(row));
         const original = row.input_text ?? row.prepared_text;
         const text = typeof original === "string" ? original.slice(0, 600).replace(/[\uD800-\uDBFF]$/, "") : undefined;
-        const canCancel = writable && row.dispatch_mode === "queue" &&
-          (row.phase === "prepared" || Boolean(hasCancelNative && row.cancelable_native));
+        const canCancel = writable && ((row.dispatch_mode === "queue" && row.phase === "prepared") ||
+          Boolean(hasCancelNative && row.cancelable_native));
         return { id: view.operationId, operationId: view.operationId, reference: view.reference,
           receiptState: row.awaiting_history ? "applied" : row.native_pending ? "queued" : view.receiptState,
           requestedMode: view.requestedMode,
@@ -591,6 +641,7 @@ export function operations(file, clock = Date.now) {
     },
     settleUnconfirmed,
     cancelWaiting(session,id) {
+      touchWake();
       return transaction(db, () => {
         const key=sha(id), row=read.get(key), at=clock();
         if (!row || row.session_id !== session || row.phase !== "prepared" || row.dispatch_mode !== "queue") return false;
@@ -605,11 +656,34 @@ export function operations(file, clock = Date.now) {
       return () => {
         const remaining = pausedQueues.get(session) - 1;
         if (remaining) pausedQueues.set(session, remaining);
-        else pausedQueues.delete(session);
+        else { pausedQueues.delete(session); touchWake(); }
       };
     },
     isQueuePaused(session) { return pausedQueues.has(session); },
+    hasDueWork() {
+      const currentVersion = dataVersionQuery.get().data_version;
+      if (currentVersion !== lastWakeDataVersion) {
+        lastWakeDataVersion = currentVersion;
+        nextWakeAt = 0;
+        return true;
+      }
+      return clock() >= nextWakeAt;
+    },
+    scheduleIdleWake() {
+      const at = clock();
+      lastWakeDataVersion = dataVersionQuery.get().data_version;
+      const row = nextScheduledDue.get();
+      let earliest = row?.ts;
+      if (earliest != null && earliest <= at) {
+        // Avoid spinning at 250ms if only held/paused/protected rows have timestamps in the past.
+        earliest = Math.max(at + 2000, staleUnsettledUntil);
+      }
+      nextWakeAt = earliest != null ? Math.min(earliest, at + 10_000) : at + 10_000;
+      return nextWakeAt;
+    },
+    touchWake,
     failRecovery(session, id, error) {
+      touchWake();
       const key = sha(id);
       return transaction(db, () => {
         const row = read.get(key);
@@ -635,8 +709,12 @@ export function operations(file, clock = Date.now) {
     },
     takeDue(limit, inObservation = new Set()) {
       const at = clock();
-      for (const row of staleAwaitingNative.all(at - queueConfirmationWindowMs, limit)) {
-        settleUnconfirmed(row.session_id, row.operation_id);
+      if (at >= staleUnsettledUntil) {
+        let anyUnsettled = false;
+        for (const row of staleAwaitingNative.all(at - queueConfirmationWindowMs, limit)) {
+          if (!settleUnconfirmed(row.session_id, row.operation_id)) anyUnsettled = true;
+        }
+        if (anyUnsettled) staleUnsettledUntil = at + 5000;
       }
       if (!due.get(at,1) && !lateDue.get(at)) return [];
       return transaction(db, () => {
@@ -648,8 +726,19 @@ export function operations(file, clock = Date.now) {
             pauseTerminalCheck.run(row.key);
             continue;
           }
+          const age = at - (row.updated ?? row.created);
+          // Pause background observation after age limit without mutating outcome or idempotency.
+          if ((row.outcome === "accepted" || row.outcome === "queued") &&
+              age >= (row.dispatch_mode === "steer" ? hour : day)) {
+            pauseObservationCheck.run(row.key);
+            continue;
+          }
+          if (row.outcome === "uncertain" && age >= day) {
+            pauseObservationCheck.run(row.key);
+            continue;
+          }
           const interval = Math.min(30000, 1000 * 2 ** Math.min((row.checks ?? 0),5));
-          reschedule.run(at + interval,row.key);
+          reschedule.run({ at: at + interval, key: row.key });
           work.push(receiptView(row,"uncertain"));
         }
         const late = work.length < limit && lateDue.get(at);
@@ -657,16 +746,17 @@ export function operations(file, clock = Date.now) {
         const age = at - late.updated;
         if (age >= (late.outcome === "applied" ? hour : day)) {
           if (late.outcome === "applied") pauseLateTerminalCheck.run(late.key);
-          else scheduleLateCheck.run(null,late.key);
+          else scheduleLateCheck.run({ at: null, key: late.key });
         } else {
           const interval = Math.min(15, 2 ** Math.min(Math.max(0, Math.floor(age / lateReceiptIntervalMs)), 4)) * lateReceiptIntervalMs;
-          scheduleLateCheck.run(at + interval,late.key);
+          scheduleLateCheck.run({ at: at + interval, key: late.key });
           work.push(receiptView(late,"uncertain"));
         }
         return work;
       });
     },
     observe(operationId, fact) {
+      touchWake();
       const batch = read.get(sha(operationId))?.coalesced_batch_id;
       if (batch) operationId = batch;
       if (fact?.state === "rejected" && fact.reasonCode === "QUEUE_CLEARED") {
@@ -748,7 +838,7 @@ export function operations(file, clock = Date.now) {
         const tracked = { ...previousIdentity, ...identity };
         const disposition = row.dispatch_mode === "queue"
           ? fact.state === "queued" ? "native_queued" : "consumed"
-          : undefined;
+          : row.dispatch_mode == null ? defaultQueueDisposition(tracked, fact.state, row.queue_disposition ?? saved.queueDisposition) : undefined;
         const failedTurn = fact.state === "completed" && fact.turnOutcome === "error" && fact.reasonCode === "NATIVE_TURN_FAILED";
         const next = { messageId: saved.messageId ?? randomUUID(), ticket: nativeRef,
           ...(failedTurn ? { status: 502, error: fact.reasonCode, message: "原生会话执行失败，请查看该轮记录" } : {}),
@@ -761,8 +851,9 @@ export function operations(file, clock = Date.now) {
         const at = clock();
         const nextCheck = fact.state === "completed" || appliedLate ? null : row.next_check ?? at;
         const lateCheck = appliedLate && saved.terminalTracking !== "paused" ? row.late_check ?? at : null;
-        reconciled.run(JSON.stringify(next), failedTurn ? "rejected" : fact.state, at, nextCheck, lateCheck,
-          tracked.admissionId ?? null, tracked.inputId ?? null, tracked.turnId ?? null, disposition ?? null, row.key);
+        reconciled.run({ receipt: JSON.stringify(next), outcome: failedTurn ? "rejected" : fact.state, at, nextCheck, lateCheck,
+          admission: tracked.admissionId ?? null, input: tracked.inputId ?? null, turn: tracked.turnId ?? null,
+          disposition: disposition ?? null, key: row.key });
         if (disposition !== "awaiting_native") wake(row, at);
       });
     },

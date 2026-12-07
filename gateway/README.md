@@ -55,3 +55,14 @@ npm test
 - Delivery & retry ledger: [application/session-delivery.mjs](application/session-delivery.mjs)
 - Creation validation: [application/session-creation.mjs](application/session-creation.mjs)
 - Platform contracts: [contracts/session-commands.mjs](contracts/session-commands.mjs), [adapters/codex/session-commands.mjs](adapters/codex/session-commands.mjs), [adapters/antigravity/session-commands.mjs](adapters/antigravity/session-commands.mjs)
+
+## 移动端诊断日志
+
+开发者模式通过 `POST /api/diagnostics/client-logs` 上传 JSON，沿用 App Key。直连 LAN 单次上限为 1 MiB，按整个 UTF-8 JSON 请求体计算。实时日志可按完整行分批发送。
+
+`content` 为必填文本。可同时发送 `deviceId`、`deviceModel`、`appVersion`、整数 `versionCode` 和 `reason`（`manual`、`auto_periodic` 或 `jank_or_offline`）。省略设备 ID 时归入 `unknown`。包含路径字符或超长的设备 ID 使用稳定的摘要文件名。
+
+- `mode: "snapshot"` 为默认值。快照按原始 UTF-8 内容写入，更新同设备的 `-latest.log`，保留最近十份。同一秒连续上传时，文件名追加序号。
+- `mode: "stream"` 为每个批次加上 UTC 时间和版本头，追加到 `-live.log`。下一批会使文件超过 2 MiB 时，旧文件轮转为 `-live.prev.log`。
+
+HTTP 200 返回 `ok`、`savedPath`、`bytes`、`mode`、`receivedAt`。`bytes` 是本次写入的字节数，实时模式包含批次头。默认目录是网关配置文件同级的 `client-logs/`，可用 `clientLogsDirectory` 指定其他目录。

@@ -1,18 +1,24 @@
 import { fingerprint } from "../../contracts/pending-interactions.mjs";
 
-export function codexPendingPort({ desktop, primary, worker, instance }) {
-  if (!desktop && !primary && !worker) return;
+export function codexPendingPort({ desktop, primary, worker, instance, asyncPrimary, asyncWorker }) {
+  if (!desktop && !primary && !worker && !asyncPrimary) return;
   const availableDesktop = async (options) => (await desktop?.lifecycleCapabilities(false, options))?.canAnswerPending === true;
-  const managedFor = b => instance && b.sessionId?.startsWith("codex:" + instance + "-") ? worker : primary;
-  const source = binding => binding.lane === "desktop" ? desktop?.pending : managedFor(binding);
+  function source(binding) {
+    if (binding.lane === "desktop") return desktop?.pending;
+    const managed = instance && binding.sessionId?.startsWith("codex:" + instance + "-");
+    if (binding.lane === "async_rollout") return managed ? asyncWorker : asyncPrimary;
+    return managed ? worker : primary;
+  }
   return {
-    scope: "native_callbacks",
+    scope: asyncPrimary ? "native_callbacks_and_recent_threads" : "native_callbacks",
     async capabilities(options) {
-      const enabled = Boolean(primary || worker || await availableDesktop(options));
-      return { schemaVersion: 1, approval: { observe: enabled, answer: enabled }, question: { observe: enabled, answer: enabled } };
+      const owner = await desktop?.lifecycleCapabilities(false, options);
+      const enabled = Boolean(primary || worker || owner?.canAnswerPending);
+      return { schemaVersion: 1, approval: { observe: enabled, answer: enabled },
+        question: { observe: Boolean(asyncPrimary || enabled), answer: enabled || Boolean(asyncPrimary && owner?.initialized) } };
     },
     async observePending(known) {
-      const ports = [primary, worker].filter(Boolean);
+      const ports = [primary, worker, asyncPrimary, asyncWorker].filter(Boolean);
       if (await availableDesktop()) ports.push(desktop.pending);
       const results = await Promise.all(ports.map(async port => {
         const bindings = known.filter(b => source(b) === port);
@@ -24,11 +30,14 @@ export function codexPendingPort({ desktop, primary, worker, instance }) {
         }
         return { rows: [...rows.values()], availability: "available" };
       }).map(promise => promise.catch(() => ({rows: [], availability: "unavailable"}))));
-      return { rows: results.flatMap(r => r.rows), availability: results.some(r => r.availability === "available") ? "available" : "unavailable" };
+      const available = results.map(r => r.availability);
+      return { rows: results.flatMap(r => r.rows), availability: available.includes("available") ? "available" :
+        available.includes("stale") ? "stale" : "unavailable" };
     },
     readPending: async binding => source(binding)?.readPending(binding),
-    expectedHash: (_, answer) => fingerprint(answer),
+    expectedHash: (current, answer) => source(current.binding)?.expectedHash?.(current, answer) ?? fingerprint(answer),
     async answerPending(current, answer, operationId) {
+      if (current.binding.lane === "async_rollout") return source(current.binding).answerPending(current, answer, operationId);
       const result = await source(current.binding)?.answer(current.binding, current.nativeRevision, answer, operationId);
       if (!result?.acceptedHash) throw Object.assign(new Error("原生待办已变化"), { code: "PENDING_NATIVE_CHANGED" });
       return result.acceptedHash;

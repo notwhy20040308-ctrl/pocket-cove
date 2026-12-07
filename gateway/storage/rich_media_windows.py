@@ -10,12 +10,14 @@ import ntpath
 import os
 from pathlib import PureWindowsPath
 import re
+import shutil
+import subprocess
 import sys
 from PIL import Image, ImageOps
 
 MAX_INPUT = 32 << 20
 MAX_PIXELS = 16_000_000
-FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".mp4": "MP4"}
 kernel = c.WinDLL("kernel32", use_last_error=True)
 
 
@@ -53,7 +55,7 @@ sensitive = re.compile(r"^(?:\.git.*|\.ssh|\.aws|\.codex|\.system_generated|wind
 
 
 RESERVED_DEVICE_RE = re.compile(
-    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9])(?:\.|$)",
+    r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9]",
     re.I,
 )
 
@@ -62,7 +64,7 @@ def is_reserved_name(part):
     fn = getattr(ntpath, "isreserved", None)
     if fn is not None:
         return fn(part)
-    return bool(RESERVED_DEVICE_RE.match(part.rstrip(" .")))
+    return bool(RESERVED_DEVICE_RE.fullmatch(part.partition(".")[0].rstrip(" ")))
 
 
 def local_path(value):
@@ -86,8 +88,11 @@ def allowed(file, root, session):
     if "appdata" in parts:
         return False
     names = [p.lower() for p in root.parts[1:]]
+    if names == ["ai", "outputs"]:
+        return False
     return ("artifacts" in names or "outputs" in names or
-            names[-2:] == ["var", "previews"])
+            names[-2:] == ["var", "previews"] or names[:2] == ["ai", "tests"] or
+            len(names) >= 4 and names[:2] == ["ai", "data"] and names[3] == "designs")
 
 
 def checked_handle(path, directory):
@@ -173,7 +178,7 @@ def limit_process_memory():
     assign = winfunc("AssignProcessToJobObject", w.BOOL, w.HANDLE, w.HANDLE)
     query = winfunc("QueryInformationJobObject", w.BOOL, w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p)
     limits = Limits()
-    limits.basic.flags = 0x100  # JOB_OBJECT_LIMIT_PROCESS_MEMORY
+    limits.basic.flags = 0x100 | 0x2000  # PROCESS_MEMORY and KILL_ON_JOB_CLOSE for decoder children
     limits.process_limit = 320 << 20
     if not job or not set_limit(job, 9, c.byref(limits), c.sizeof(limits)) or not assign(job, w.HANDLE(-1)):
         raise ValueError()
@@ -212,25 +217,132 @@ def native_result(request):
         yield stream, fmt, identity, False
 
 
+def png_pixels(stream):
+    # Keep the original sample depth, palette and alpha, including 16-bit PNGs.
+    # Ancillary text, profiles, EXIF and bytes following IEND are not sent.
+    stream.seek(0)
+    out = bytearray(stream.read(8))
+    while True:
+        header = stream.read(8)
+        if len(header) != 8:
+            raise ValueError()
+        length = int.from_bytes(header[:4], "big")
+        kind = header[4:]
+        if length > MAX_INPUT or kind == b"acTL":
+            raise ValueError()
+        payload = stream.read(length + 4)
+        if len(payload) != length + 4:
+            raise ValueError()
+        if kind in (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"):
+            out.extend(header)
+            out.extend(payload)
+        if kind == b"IEND":
+            return out
+
+
+def video_result(request, stream, cached):
+    variant = request["variant"]
+    total = os.fstat(stream.fileno()).st_size
+    if stream.read(8)[4:] != b"ftyp":
+        raise ValueError()
+    if variant == "clip":
+        return {}, None
+    if variant == "probe" and cached:
+        return {}, b""
+    # verified() pins every path component and denies writes/deletes until the
+    # decoder exits. The MOV demuxer cannot follow external data references.
+    source = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
+              "-use_absolute_path", "0", "-i", request["file"]]
+    if variant == "probe":
+        cmd = [shutil.which("ffprobe"), "-v", "error", *source, "-select_streams", "v:0",
+               "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "json"]
+        result = json.loads(subprocess.check_output(cmd, timeout=4, stderr=subprocess.DEVNULL))
+        video = result["streams"][0]
+        width, height = video["width"], video["height"]
+        duration = round(float(result["format"]["duration"]) * 1000)
+        if not (video["codec_name"] == "h264" and width > 0 and height > 0
+                and width * height <= MAX_PIXELS and 0 < duration <= 120000):
+            raise ValueError()
+        variants = ["poster", "clip"] if shutil.which("ffmpeg") else ["clip"]
+        return dict(width=width, height=height, durationMs=duration, sizeBytes=total, variants=variants), b""
+    if variant == "poster":
+        cmd = [shutil.which("ffmpeg"), "-v", "error", "-nostdin", "-threads", "1",
+               *source, "-map", "0:v:0", "-frames:v", "1", "-vf",
+               "scale=640:640:force_original_aspect_ratio=decrease", "-threads", "1",
+               "-c:v", "png", "-f", "image2pipe", "pipe:1"]
+        raw = subprocess.check_output(cmd, timeout=5, stderr=subprocess.DEVNULL)
+        with Image.open(io.BytesIO(raw), formats=["PNG"]) as image:
+            return {}, encode(image, "thumb")
+    raise ValueError()
+
+
+def serve(request, peak, output):
+    source = native_result if "mime" in request else verified
+    with source(request) as (stream, fmt, identity, cached):
+        variant = request["variant"]
+        meta = {}
+        if fmt == "MP4":
+            meta, data = video_result(request, stream, cached)
+        else:
+            with Image.open(stream, formats=[fmt]) as image:
+                if image.format != fmt or image.width * image.height > MAX_PIXELS:
+                    raise ValueError()
+                if variant == "probe":
+                    variants = ["thumb", "full"]
+                    if fmt == "PNG" and getattr(image, "n_frames", 1) == 1:
+                        variants.append("lossless")
+                    meta = dict(width=image.width, height=image.height, variants=variants)
+                    if not cached:
+                        image.verify()
+                    stream.seek(0, 2)
+                    meta["sizeBytes"] = stream.tell()
+                    data = b""
+                elif variant == "lossless" and fmt == "PNG":
+                    image.verify()
+                    data = png_pixels(stream)
+                elif variant in ("thumb", "full"):
+                    data = encode(image, variant)
+                else:
+                    raise ValueError()
+        if data is None:
+            start, end = request["start"], request["end"]
+            if not (0 <= start <= end < os.fstat(stream.fileno()).st_size):
+                raise ValueError()
+            size = end - start + 1
+        else:
+            size = len(data)
+        header = json.dumps({"identity": identity, "size": size, "peakBytes": peak(), **meta})
+        output.write(header.encode("ascii") + b"\n")
+        if data is None:
+            stream.seek(start)
+            while size > 0:
+                part = stream.read(min(size, 65536))
+                if not part:
+                    raise ValueError()
+                output.write(part)
+                size -= len(part)
+        else:
+            output.write(data)
+
+
 def main():
     peak = limit_process_memory()
     request = json.loads(sys.stdin.buffer.readline(65536))
-    source = native_result if "mime" in request else verified
-    with source(request) as (stream, fmt, identity, cached):
-        with Image.open(stream, formats=[fmt]) as image:
-            if image.format != fmt or image.width * image.height > MAX_PIXELS:
-                raise ValueError()
-            variant = request["variant"]
-            if variant == "probe":
-                if not cached:
-                    image.verify()
-                data = b""
-            elif variant in ("thumb", "full"):
-                data = encode(image, variant)
-            else:
-                raise ValueError()
-            header = json.dumps({"identity": identity, "size": len(data), "peakBytes": peak()})
-            sys.stdout.buffer.write(header.encode("ascii") + b"\n" + data)
+    if request.get("variant") != "probe-files":
+        serve(request, peak, sys.stdout.buffer)
+        return
+    results = []
+    for item in request["files"]:
+        output = io.BytesIO()
+        try:
+            serve(dict(session=request["session"], roots=request["roots"], file=item["file"],
+                       hint=item.get("hint", ""), variant="probe"), peak, output)
+            results.append(json.loads(output.getvalue()))
+        except Exception:
+            results.append(None)
+    body = json.dumps(results).encode("ascii")
+    header = json.dumps(dict(identity="batch", size=len(body)))
+    sys.stdout.buffer.write(header.encode("ascii") + b"\n" + body)
 
 
 if __name__ == "__main__":

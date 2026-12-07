@@ -1,12 +1,15 @@
+import { reviewTime } from "../../contracts/review-file.mjs";
 import { openLog, scanRecentRecords } from "./log-feed.mjs";
 import { readActivityRecords } from "../codex/activity-records.mjs";
 import { antigravityToolResult } from "./run-trace.mjs";
 import { toolActivity } from "./tool-activity.mjs";
+import { subagentCall, subagentResult } from "./subagent-call.mjs";
 import { toolArgs, toolText } from "./turn-changes.mjs";
 import { codexToolResult, toolResult } from "./tool-display.mjs";
 import { agImageSlots, codexImageSlots } from "./tool-media.mjs";
 import { toolMediaSlots } from "../../contracts/rich-media-source.mjs";
-import { codexExec } from "./tool-children.mjs";
+import { codexExec, nativeToolChildren } from "./tool-children.mjs";
+import { executionDetails } from "./execution-output.mjs";
 import { buildAntigravityFileDiff, hasAntigravityFileDiff } from "./file-diff.mjs";
 
 const scan = { budget: 24 * 1024 * 1024 };
@@ -77,17 +80,64 @@ function detail(id, name, raw, output, state, result = toolResult(output), wrapp
   return { id, input: input ?? activity.detailSummary, output: diagnostic ?? summary, exitCode, state };
 }
 
+async function codexNativeCommandDetail(file, id, { threadId, signal, execution }) {
+  if (!threadId || !/^[\w.-]{1,100}$/.test(id)) return;
+  const needle = Buffer.from(JSON.stringify(id));
+  const fd = await openLog(file);
+  try {
+    const { records } = await scanRecentRecords(fd, "native-command-detail", row => {
+      const event = row.type === "event_msg" && row.payload;
+      const item = event?.item;
+      if (event?.thread_id === threadId && item?.id === id && item.type === "CommandExecution" &&
+          ["item_started", "item_completed"].includes(event.type)) return event;
+    }, () => true, {
+      ...scan, signal, accept: line => line.includes(needle),
+      maxRecordBytes: 16 * 1024 * 1024, acceptLarge: () => true,
+    });
+    const native = records[0];
+    if (!native) return;
+    const item = native.item;
+    const [receipt] = nativeToolChildren(item);
+    if (!receipt) return;
+    const state = native.type === "item_started" ? "running" : receipt.state;
+    const result = item.aggregated_output ?? item.output;
+    return {
+      id,
+      state,
+      exitCode: receipt.exitCode,
+      input: [receipt.command, receipt.target].filter(Boolean).join(" · ") || "运行本机命令",
+      ...(execution && { execution: executionDetails({
+        name: "exec_command", nativeArgv: item.command,
+        output: typeof item.stdout === "string" || typeof item.stderr === "string"
+          ? { stdout: item.stdout, stderr: item.stderr } : result,
+        state, exitCode: receipt.exitCode, truncated: item.output_truncated === true,
+      }, execution) }),
+    };
+  } finally { await fd.close(); }
+}
+
 export async function codexActivityDetail(file, id, options = {}) {
-  const { call, result, children, childrenTruncated } = await readActivityRecords(file, id, options.signal, options);
-  if (!call) return;
+  const likelyNative = id.startsWith("exec-");
+  if (likelyNative) {
+    const direct = await codexNativeCommandDetail(file, id, options);
+    if (direct) return direct;
+  }
+  const { call, result, children, childrenTruncated, outputTruncated } = await readActivityRecords(file, id, options.signal, options);
+  if (!call) return likelyNative ? undefined : codexNativeCommandDetail(file, id, options);
   const outcome = codexToolResult(result);
   const value = detail(id, call.name, call.arguments ?? call.input, result?.output,
     result ? outcome.status : "running", outcome, codexExec(call));
+  const link = subagentCall("codex", call.name, call.arguments ?? call.input, value.state === "returned" && subagentResult(result?.output));
+  if (link) value.subagentLink = link;
   if (options.media) {
     const slots = codexImageSlots(call, result);
     value[toolMediaSlots] = value.state === "failed" ? slots.filter(slot => slot.bytes) : slots;
   }
   if (children?.length) Object.assign(value, { children, childrenTruncated });
+  if (options.execution) value.execution = executionDetails({
+    name: call.name, raw: call.arguments ?? call.input, output: result?.output,
+    state: value.state, exitCode: value.exitCode, truncated: outputTruncated,
+  }, options.execution);
   return value;
 }
 
@@ -167,7 +217,8 @@ async function readAntigravityActivityRecord(file, id, restore, options = {}) {
                   const resRow = await readVerifiedJsonLine(fd, cached.resultOffset, cached.resultLen, size);
                   const parsedRes = resRow ? antigravityToolResult(resRow) : undefined;
                   if (parsedRes && (parsedRes.id === id || (parsedRes.index === step && (!nativeId || !parsedRes.id)))) {
-                    latestResult = { result: parsedRes, output: resRow.output ?? resRow.content };
+                    latestResult = { result: parsedRes, at: Date.parse(resRow.created_at), output: resRow.output ?? resRow.content,
+                      truncated: resRow.truncated_fields?.includes("output") };
                   } else {
                     resultOk = false;
                   }
@@ -185,7 +236,8 @@ async function readAntigravityActivityRecord(file, id, restore, options = {}) {
                 if (resultOk) {
                   const raw = call.args ?? call.arguments ?? call.parameters;
                   const state = receipt?.state ?? latestResult?.result.state ?? "scheduled";
-                  verified = { call, raw, output: receipt ? { exitCode: receipt.exitCode } : latestResult?.output, state };
+                  verified = { call, raw, at: latestResult?.at, output: receipt ? { exitCode: receipt.exitCode } : latestResult?.output,
+                    recordedOutput: latestResult?.output, truncated: latestResult?.truncated, state };
                 }
               }
             }
@@ -240,7 +292,8 @@ async function readAntigravityActivityRecord(file, id, restore, options = {}) {
         if (pos <= offset) return { stop: true };
         const result = antigravityToolResult(row);
         if (result && (result.id === id || (result.index === step && (!nativeId || !result.id)))) {
-          return { result, output: row.output ?? row.content, offset: pos, length: len };
+          return { result, at: Date.parse(row.created_at), output: row.output ?? row.content, offset: pos, length: len,
+            truncated: row.truncated_fields?.includes("output") };
         }
         if (result?.completedTask) return { receipt: result, offset: pos, length: len };
       },
@@ -268,7 +321,8 @@ async function readAntigravityActivityRecord(file, id, restore, options = {}) {
         terminal: state === "returned" || state === "failed",
       });
     }
-    return { call, raw, output: receipt ? { exitCode: receipt.exitCode } : latest?.output, state };
+    return { call, raw, at:latest?.at, output: receipt ? { exitCode: receipt.exitCode } : latest?.output,
+      recordedOutput: latest?.output, truncated: latest?.truncated, state };
   } finally {
     await fd.close();
   }
@@ -279,17 +333,25 @@ export async function antigravityActivityDetail(file, id, restore, options = {})
   if (!record) return;
   const { call, raw, output, state } = record;
   const value = detail(id, call.name, raw, output, state);
+  const link = subagentCall("antigravity", call.name, raw, state === "returned" && subagentResult(output));
+  if (link) value.subagentLink = link;
   if (hasAntigravityFileDiff(call.name, raw, value.state)) value.hasDiff = true;
   if (options.media && value.state !== "failed") value[toolMediaSlots] = agImageSlots(call, raw);
+  if (options.execution) value.execution = executionDetails({
+    name: call.name, raw, output: record.recordedOutput, state: value.state, exitCode: value.exitCode,
+    truncated: record.truncated,
+  }, options.execution);
   return value;
 }
 
 export async function antigravityActivityDiff(file, id, restore, options = {}) {
   const record = await readAntigravityActivityRecord(file, id, restore, options);
   if (!record) return undefined;
-  return buildAntigravityFileDiff(record.call.name, record.raw, record.state, {
+  const diff = buildAntigravityFileDiff(record.call.name, record.raw, record.state, {
     childId: options.childId,
     includeDiff: options.includeDiff,
     workspace: options.workspace,
   });
+  if (diff && Number.isSafeInteger(record.at)) Object.defineProperty(diff,reviewTime,{value:record.at});
+  return diff;
 }

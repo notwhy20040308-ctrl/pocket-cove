@@ -5,7 +5,8 @@ import { cursor, HttpError, position, sha } from "../../shared/common.mjs";
 import { time } from "../../application/telemetry-metrics.mjs";
 import { turnUsagePage } from "../../application/turn-usage.mjs";
 import { familyColumns, codexThreadFamily } from "./session-family.mjs";
-import { roundParserVersion, roundSource, sourceChanged } from "./turn-usage-store.mjs";
+import { codexHistoryBases } from "./history-base.mjs";
+import { roundParserVersion, roundRollout, roundSource, sourceChanged } from "./turn-usage-store.mjs";
 
 const gone = () => new HttpError(404, "SESSION_NOT_FOUND", "会话或子代理不可用");
 const available = row => row?.rollout_path && !row.archived;
@@ -14,25 +15,26 @@ const activityTime = row => time(row.updated_at_ms ?? (row.updated_at === undefi
 
 export function codexTurnUsage(config, database, hidden, prefix = "") {
   const cacheFile = join(config.stateDir, "codex-turn-usage.sqlite");
+  const findBase = codexHistoryBases(config.codexHome);
   const pending = new Map();
   const retries = new Map();
+  const workerIdleMs = 60_000;
   const exitingWorkers = new Set();
   let active, reader, worker, workerIdleTimer, closed = false;
-
   function clearWorkerIdle() {
     if (workerIdleTimer) { clearTimeout(workerIdleTimer); workerIdleTimer = undefined; }
   }
-  function scheduleWorkerIdle() {
+  function armWorkerIdle() {
     clearWorkerIdle();
-    if (!worker || active || pending.size || closed) return;
+    if (closed || !worker || active || pending.size) return;
     workerIdleTimer = setTimeout(() => {
       workerIdleTimer = undefined;
-      if (!worker || active || pending.size || closed) return;
-      const idle = worker;
+      if (closed || !worker || active || pending.size) return;
+      const idleWorker = worker;
       worker = undefined;
-      exitingWorkers.add(idle);
-      void idle.terminate().finally(() => exitingWorkers.delete(idle));
-    }, 60_000);
+      const stopping = Promise.resolve(idleWorker.terminate()).catch(() => {}).finally(() => exitingWorkers.delete(stopping));
+      exitingWorkers.add(stopping);
+    }, workerIdleMs);
     workerIdleTimer.unref();
   }
 
@@ -44,14 +46,13 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
   }
 
   function advance() {
-    if (closed || active) return;
-    if (!pending.size) { scheduleWorkerIdle(); return; }
+    if (closed || active || !pending.size) { armWorkerIdle(); return; }
     clearWorkerIdle();
     const [key, job] = pending.entries().next().value;
     pending.delete(key);
     active = job;
     if (!worker) {
-      const currentWorker = new Worker(new URL("./turn-usage-worker.mjs", import.meta.url), { workerData: { cacheFile } });
+      const currentWorker = new Worker(new URL("./turn-usage-worker.mjs", import.meta.url), { workerData: { cacheFile, home: config.codexHome } });
       worker = currentWorker;
       currentWorker.unref();
       currentWorker.on("message", result => {
@@ -72,7 +73,6 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
         console.warn("Codex turn usage worker unavailable", error.code ?? error.name);
       });
       currentWorker.on("exit", () => {
-        exitingWorkers.delete(currentWorker);
         if (worker !== currentWorker) return;
         if (active) retries.set(active.id, Date.now() + 3000);
         active = worker = undefined;
@@ -83,14 +83,12 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
   }
 
   function index() {
+    if (reader) return reader;
     try {
-      if (!reader) {
-        reader = new DatabaseSync(cacheFile, { readOnly: true });
-        reader.exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
-      }
+      reader = new DatabaseSync(cacheFile, { readOnly: true });
+      reader.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
       return reader;
-    }
-    catch { return undefined; }
+    } catch { return undefined; }
   }
 
   function persisted(id) {
@@ -124,10 +122,12 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
       const parent = "json_extract(" + json + ", '$.subagent.thread_spawn.parent_thread_id')";
       edges.push("SELECT " + parent + ", id FROM threads WHERE " + parent + " IS NOT NULL");
     }
+    const retired = JSON.stringify(persisted(id).published?.retiredAgents ?? []);
     return edges.length ? db.prepare("WITH RECURSIVE edges(parent, child) AS (" + edges.join(" UNION ALL ") + "), "
-      + "family(id) AS (VALUES(?) UNION SELECT child FROM edges JOIN family ON edges.parent=family.id) "
+      + "family(id) AS (VALUES(?) UNION SELECT child FROM edges JOIN family ON edges.parent=family.id "
+      + "WHERE child NOT IN (SELECT value FROM json_each(?))) "
       + "SELECT " + sourceFields().map(field => "threads." + field).join(",")
-      + " FROM family JOIN threads USING(id) WHERE threads.id<>?").all(id, id)
+      + " FROM family JOIN threads USING(id) WHERE threads.id<>?").all(id, retired, id)
       .filter(row => available(row) && !hiddenId(row.id)) : [];
   }
 
@@ -174,7 +174,7 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
     let file, source;
     try {
       file = await database.rollout(target.rollout_path);
-      source = database.rolloutReader(file);
+      source = await roundRollout(findBase, file, id, Boolean(target.archived));
       const { identity, info } = await source.inspect();
       if (!info.isFile()) return turnUsagePage({ status: "unavailable" });
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -188,7 +188,8 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
         const current = published && !invalidation && published.version === roundParserVersion && published.size === info.size;
         const caughtUp = checkpoint?.version === roundParserVersion && checkpoint.identity === identity &&
           checkpoint.size === info.size && checkpoint.mtimeMs === info.mtimeMs && checkpoint.caughtUp;
-        if (!current && !caughtUp) schedule({ id, file, identity });
+        if (!current && !caughtUp) schedule({ id, file, identity, archived: Boolean(target.archived) });
+        if (sourceRow(id)?.rollout_path !== target.rollout_path) return turnUsagePage({ status: "building" });
         if (hiddenId(root.id) || hiddenId(id) || !available(sourceRow(root.id)) ||
             id !== root.id && !family(root.id).some(row => row.id === id)) throw gone();
         const status = current ? published.partial ? "partial" : "ready"
@@ -207,6 +208,9 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
     async read(id, query) {
       const root = sourceRow(id);
       if (!available(root) || hiddenId(id)) throw gone();
+      if (query.part === "roundAgents" || query.agentScope !== "main") {
+        await readRounds(root, root, { limit: 1, agentScope: "main" });
+      }
       if (query.part === "roundAgents") return pageAgents(root, query);
       const target = query.agentScope === "main" ? root : family(id).find(row => publicId(row.id) === query.agentScope);
       if (!target) throw gone();
@@ -216,9 +220,8 @@ export function codexTurnUsage(config, database, hidden, prefix = "") {
       closed = true;
       clearWorkerIdle();
       pending.clear();
-      const closing = [...exitingWorkers, ...(worker ? [worker] : [])];
-      worker = undefined;
-      await Promise.allSettled(closing.map(item => item.terminate()));
+      await worker?.terminate();
+      if (exitingWorkers.size) await Promise.allSettled([...exitingWorkers]);
       reader?.close();
     },
   };

@@ -1,5 +1,7 @@
+import { versionedRead } from "../shared/versioned-read.mjs";
 import { codexSessionReferences } from "./session-references.mjs";
-import { codexImages } from "./input.mjs";
+import { codexScheduledTasks } from "./scheduled-tasks.mjs";
+import { codexImages, hasCodexImages, imagesNeedDesktop } from "./input.mjs";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,12 +14,16 @@ import { firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor
 import { cleanTitle } from "../history/session-titles.mjs";
 import { codexActivityDetail, codexActivityDiff } from "../history/activity-detail.mjs";
 import { toolActivity } from "../history/tool-activity.mjs";
+import { subagentCall, subagentResult } from "../history/subagent-call.mjs";
+import { codexItemActivity, followupTurn, qualifyFollowup } from "./native-activity.mjs";
 import { codexToolResult, toolDisplay } from "../history/tool-display.mjs";
 import { progressLog } from "../history/run-trace.mjs";
 import { codexProgressMetadata, codexProgressRecord } from "./progress.mjs";
 import { resolveCodexLaunchSpec } from "./config.mjs";
 import { codexMessageMeta } from "./message-meta.mjs";
+import { asyncQuestion, asyncReply, replayAsyncAnswer } from "./async-question.mjs";
 import { incompleteMediaSource, nativeUserImageSlots } from "../../contracts/rich-media-source.mjs";
+import { incompleteTurnInput } from "../../contracts/turn-actions.mjs";
 import { codexUserImages, codexMediaRecordOptions } from "./input-media.mjs";
 import { generatedImageId, generatedImageRecord } from "./generated-media.mjs";
 import { readTurnTools } from "../history/tool-trace.mjs";
@@ -259,13 +265,17 @@ async function rolloutActivityAt(file) {
   } finally { await handle.close(); }
 }
 
-function codexBoundaryRecord(row) {
+function codexBoundaryRecord(row, offset) {
   if (row.type !== "event_msg") return;
   const item = row.payload;
   if (item?.type === "task_started") return { message: { turnId: item.turn_id ?? null, running: true, at: iso(row.timestamp) } };
   if (item?.type === "task_complete" || item?.type === "turn_aborted") {
-    return { message: { turnId: item.turn_id ?? null, running: false, at: iso(row.timestamp) } };
+    return { message: { turnId: item.turn_id ?? null, running: false, at: iso(row.timestamp), offset } };
   }
+}
+
+function endsCodexTurn(start, end) {
+  return !start.turnId || !end.turnId || start.turnId === end.turnId;
 }
 
 export async function codexWorkFact(file, id, operationId, reference, offer, nativeDesktop, late, observation = {}) {
@@ -287,6 +297,7 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
     const identity = `${info?.dev ?? ""}:${info?.ino ?? ""}:${info?.birthtimeNs ?? info?.birthtimeMs ?? ""}`;
     const mtimeKey = String(info?.mtimeNs ?? info?.mtimeMs ?? "");
     const cached = workFactCache.get(cacheKey);
+    // Case 1: Rollout file is completely unchanged -> 0 bytes read.
     if (cached && cached.identity === identity && cached.size === size && cached.mtimeKey === mtimeKey) {
       workFactCache.delete(cacheKey);
       workFactCache.set(cacheKey, cached);
@@ -298,6 +309,8 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
       if (workFactCache.size > 64) workFactCache.delete(workFactCache.keys().next().value);
       return cloneWorkFact(entry.result);
     };
+    // Case 2: Rollout file grew -> verify 64-byte anchor at cached.nextOffset to distinguish true append
+    // from in-place rewrite, then read ONLY the appended delta bytes.
     if (cached && cached.identity === identity && size > cached.size && cached.scanner && cached.nextOffset <= size) {
       const anchor = cached.tailAnchor ?? Buffer.alloc(0);
       const readStart = Math.max(0, cached.nextOffset - anchor.length);
@@ -308,7 +321,9 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
         const freshBuf = deltaBuf.subarray(checkLen);
         const { lines, trailingPartial, committedBytes } = sliceBufferLines(freshBuf, false);
         const committedEnd = cached.nextOffset + committedBytes;
-        const nextAnchor = committedBytes > 0 ? anchorSlice(deltaBuf, checkLen + committedBytes) : anchor;
+        const nextAnchor = committedBytes > 0
+          ? anchorSlice(deltaBuf, checkLen + committedBytes)
+          : anchor;
         for (const line of lines) cached.scanner.feedLine(line);
         let result = cached.scanner.result();
         if (!result && trailingPartial) {
@@ -322,9 +337,17 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
           probe.feedLine(trailingPartial);
           result = probe.result();
         }
-        return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor: nextAnchor, scanner: cached.scanner, result });
+        return saveCache({
+          identity, size, mtimeKey,
+          nextOffset: committedEnd,
+          tailAnchor: nextAnchor,
+          scanner: cached.scanner,
+          result,
+        });
       }
     }
+    // Case 3: Cold / truncated / replaced -> read 1 MiB tail once; if deeper scan needed,
+    // read ONLY the non-overlapping earlier slice [deepStart, tailStart] and reuse the 1 MiB tail.
     const recentLimit = 1024 * 1024;
     const tailStart = Math.max(0, size - recentLimit);
     const tailBuf = await readHandleRange(handle, tailStart, size - tailStart);
@@ -347,9 +370,16 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
       tailResult = probe.result();
     }
     if (tailResult || offer || !deepLimit || tailStart === 0) {
-      return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor, scanner: tailScanner, result: tailResult });
+      return saveCache({
+        identity, size, mtimeKey,
+        nextOffset: committedEnd,
+        tailAnchor,
+        scanner: tailScanner,
+        result: tailResult,
+      });
     }
 
+    // Non-overlapping earlier slice [deepStart, tailStart] — never re-reads the last 1 MiB.
     const deepStart = Math.max(0, size - deepLimit);
     const earlierBuf = await readHandleRange(handle, deepStart, tailStart - deepStart);
     const earlierParts = sliceBufferLines(earlierBuf, deepStart > 0);
@@ -371,7 +401,13 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
       probe.feedLine(tailParts.trailingPartial);
       deepResult = probe.result();
     }
-    return saveCache({ identity, size, mtimeKey, nextOffset: committedEnd, tailAnchor, scanner: deepScanner, result: deepResult });
+    return saveCache({
+      identity, size, mtimeKey,
+      nextOffset: committedEnd,
+      tailAnchor,
+      scanner: deepScanner,
+      result: deepResult,
+    });
   } finally { await handle.close(); }
 }
 
@@ -388,10 +424,20 @@ function projectNotice(item, timestamp, fallback) {
   };
 }
 
-function codexRecord(record, offset, decorate, threadId) {
+function codexRecord(record, offset, decorate, threadId, reader) {
   const item = record?.payload;
   if (record?.type === "event_msg") {
-    if (item?.type === "item_completed") return generatedImageRecord(record, threadId);
+    const activity = codexItemActivity(item, threadId);
+    if (activity) {
+      const entry = { activities: [{ ...activity, at: iso(record.timestamp) }] };
+      if (activity.name !== "subagent_interacted") return entry;
+      return { ...entry, async resolve(findEarlier) {
+        const request = await findEarlier(activity.id, row => row.type === "response_item" &&
+          row.payload?.call_id === activity.id && followupTurn(row.payload) === activity.turnId);
+        return { activities: [qualifyFollowup(entry.activities[0], followupTurn(request?.payload))] };
+      } };
+    }
+    if (item?.type === "item_completed") return asyncQuestion(record, threadId) ?? generatedImageRecord(record, threadId);
     const state = { task_started: "running", task_complete: "idle", turn_aborted: "idle" }[item?.type];
     return state ? { status: state } : undefined;
   }
@@ -406,6 +452,7 @@ function codexRecord(record, offset, decorate, threadId) {
         id: item.call_id, kind: "tool",
         ...(call ? {
           ...toolActivity(item.name, item.arguments ?? item.input),
+          subagentLink: subagentCall("codex", item.name, item.arguments ?? item.input),
           name: toolName(item.name), title: toolDisplay(item.name, item.arguments ?? item.input), state: "running",
         } : { state, summary, exitCode }),
         ...(typeof item.internal_chat_message_metadata_passthrough?.turn_id === "string"
@@ -416,6 +463,13 @@ function codexRecord(record, offset, decorate, threadId) {
     if (!call && acceptedNoticeReceipt(item)) {
       return { ...activity, resolve: projectNotice(item, record.timestamp, activity) };
     }
+    const result = !call && state === "returned" && subagentResult(item.output);
+    if (result?.agent) return { ...activity, async resolve(findEarlier) {
+      const request = await findEarlier(item.call_id, row => row.type === "response_item" &&
+        codexCalls.has(row.payload?.type) && row.payload.call_id === item.call_id);
+      if (request) activity.activities[0].subagentLink = subagentCall("codex", request.payload.name, request.payload.arguments, result);
+      return activity;
+    } };
     return activity;
   }
   if (record?.type !== "response_item" || item?.type !== "message"
@@ -427,38 +481,70 @@ function codexRecord(record, offset, decorate, threadId) {
     if (!["input_text", "output_text"].includes(part?.type) || typeof part.text !== "string") return [];
     if (!isUser) return [part.text];
     const kind = alignedKinds?.[index];
-    if (codexImageWrapper(item.content, index) || injectedKinds.has(kind)) return [];
+    if (codexImageWrapper(item.content, index) || injectedKinds.has(kind) || isInternalGoalInput(record, index)) return [];
     const text = kind ? part.text : legacyUserText(part.text);
     return text ? [text] : [];
   }).join("\n");
   const original = isUser ? originalInput(rawText) : rawText;
+  const reply = isUser && asyncReply(rawText);
+  if (reply) {
+    const answer = { ...message(String(item.id ?? "codex-" + offset), "user", reply.text, iso(record.timestamp)),
+      kind: "question_answer", meta: reply.meta };
+    return { message: answer, resolve: findEarlier => replayAsyncAnswer(answer, threadId, findEarlier) };
+  }
   const reference = isUser ? pocketNotice.exec(original)?.[1] : undefined;
   const text = reference ? original.replace(pocketNotice, "") : original;
   const media = isUser ? decorate?.(text, reference) : undefined;
   const nativeImages = isUser && !media ? codexUserImages(item.content) : [];
   if (!text.trim() && !media && !nativeImages.length) return;
-  return {
+  const render = displayText => ({
     message: {
-      ...message(String(item.id ?? "codex-" + offset), item.role, media?.text ?? text,
+      ...message(String(item.id ?? "codex-" + offset), item.role, displayText,
         iso(record.timestamp), item.status === "in_progress" ? "streaming" : "final", codexMessageMeta(item)),
       ...(reference ? { reference } : {}),
       ...(!isUser && ((item.status && !["completed", "final"].includes(item.status)) ||
         (item.phase && item.phase !== "final_answer") || item.content.some(p => p?.type !== "output_text"))
         ? { [incompleteMediaSource]: true } : {}),
+      ...(isUser && item.content.some(part => part?.type !== "input_text") && { [incompleteTurnInput]: true }),
+      ...(typeof item.internal_chat_message_metadata_passthrough?.turn_id === "string" &&
+        { turnId: item.internal_chat_message_metadata_passthrough.turn_id }),
       ...(media ? { attachments: media.attachments } : {}),
       ...(nativeImages.length ? { [nativeUserImageSlots]: nativeImages } : {}),
     }
-  };
+  });
+  const originalMessage = render(media?.text ?? text);
+  const candidate = !isUser && reader && item.phase !== "commentary" && heartbeatCandidate(text, item.status === "in_progress");
+  if (candidate) return { resolve: async () => {
+    if (!await heartbeatTurn(reader, originalMessage.message.turnId, offset)) return originalMessage;
+    return candidate.text ? render(candidate.text) : undefined;
+  } };
+  return originalMessage;
 }
+
+import { heartbeatCandidate, heartbeatTurn } from "./heartbeat.mjs";
+import { isInternalGoalInput } from "./internal-input.mjs";
+import { nativeTurnInputId } from "../../contracts/turn-actions.mjs";
+import { codexTurnFacts, revertCodexHistory } from "./turn-actions.mjs";
 
 export function codexAdapter(config, files, stop, sourcePort, publicSession = id => "codex:" + id) {
   const data = sourcePort ?? codexDatabaseSource(config);
-  const findBase = codexHistoryBases(config.codexHome);
-  const historyBase = row => findBase(row.file, row.id, Boolean(row.archived));
+  const findParents = codexHistoryBases(config.codexHome);
+  const historyParents = row => findParents(row.file, row.id, Boolean(row.archived));
+  async function inheritedLookup(row, read) {
+    for (const { reader } of await historyParents(row)) {
+      const value = await read(reader);
+      if (value) return value;
+    }
+  }
   const mediaRecord = mediaRecords((row, offset) => row?.type === "response_item" && row.payload?.type === "message"
     ? String(row.payload.id ?? "codex-" + offset) : generatedImageId(row), codexMediaRecordOptions);
-  const recordFor = (id) => (record, offset) => codexRecord(record, offset,
-    files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined, id);
+  const recordFor = (id, reader) => (record, offset) => codexRecord(record, offset,
+    files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined, id, reader);
+  async function desktopReplyText(row, item, turnId) {
+    const candidate = item.phase !== "commentary" && heartbeatCandidate(item.text, true);
+    if (candidate && await heartbeatTurn(data.rolloutReader(row.file), turnId)) return candidate.text;
+    return item.text;
+  }
   const bridge = registeredBridge(config, "codex");
   const managed = config.codexManagedInstance === true;
   const writable = (id, turn) => managed || Boolean(desktop?.has(id) || turn?.desktopRecoverable || bridge.has(id) || config.codexExe);
@@ -476,7 +562,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     }
     return cliProbe.ready;
   }
-  let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot;
+  let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot, readVersion;
   const titles = codexTitles(join(config.codexHome, "session_index.jsonl"));
   function database() {
     workspaceColumn ??= data.threadColumns().has("cwd") ? ",cwd" : "";
@@ -488,6 +574,12 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   function activeFamilies(fresh = false) {
     if (!fresh && familySnapshot && Date.now() < familySnapshot.expires) return familySnapshot;
     const index = database();
+    readVersion ??= index.prepare("PRAGMA data_version");
+    const version = readVersion.get().data_version;
+    if (familySnapshot?.version === version) {
+      familySnapshot.expires = Date.now() + 1000;
+      return familySnapshot;
+    }
     const order = data.threadColumns().has("updated_at_ms") ? "updated_at_ms DESC," : "";
     const rows = index.prepare("SELECT id,updated_at,rollout_path" + relationshipColumns + " FROM threads WHERE archived=0 ORDER BY " + order + "updated_at DESC,id").all();
     const edges = new Map();
@@ -502,7 +594,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (!/^no such (table|column): /.test(error.message)) throw error;
     }
     const families = new Map(rows.map(row => [row.id, codexFamily(row, edges.get(row.id))]).filter(([, family]) => family));
-    return (familySnapshot = { ids: rows.map(row => row.id), families, edges,
+    return (familySnapshot = { version, directoryRows: new Map(), ids: rows.map(row => row.id), families, edges,
       counts: countSubagents(families.values()),
       activeCount: codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt),
       expires: Date.now() + 1000 });
@@ -513,7 +605,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const family = codexFamily(row, snapshot.edges.get(row.id));
     const createdAt = iso(row.created_at_ms > 0 ? row.created_at_ms : row.created_at, null);
     const platformTitle = cleanTitle(family?.subagentMeta.nickname) || title || cleanTitle(row.title);
-    const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await firstPrompt(data.rolloutReader(file), codexRecord).catch(() => "");
+    const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await readFirstPrompt(file, row.id).catch(() => "");
     const tracksTurn = Boolean(file && !row.archived);
     const turn = tracksTurn ? observedTurn ?? await sessionTurn(row, file, lightweight) : undefined;
     const sessionWritable = !row.archived && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
@@ -536,6 +628,42 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       steerConfigured: turn?.steerConfigured, steerSupported: turn?.steerSupported,
       steerOwnerOffline: turn?.steerOwnerOffline, immediateIdle: turn?.immediateIdle, idleQueueStart: turn?.idleQueueStart
     };
+  }
+  const directoryTail = versionedRead();
+  const firstPrompts = versionedRead();
+  async function readFirstPrompt(file, id) {
+    const reader = data.rolloutReader(file);
+    const { stamp, info } = await reader.inspect();
+    return firstPrompts(id, stamp + ":" + info.ctimeMs, () => firstPrompt(reader, codexRecord));
+  }
+
+  async function readDirectoryTail(file, id) {
+    const reader = data.rolloutReader(file);
+    const { stamp, info } = await reader.inspect();
+    return directoryTail(id, stamp + ":" + info.ctimeMs, async () => {
+      const page = await logPage(reader, "codex:" + id,
+        (record, offset) => codexRecord(record, offset, undefined, id, reader), null, 4, 128 * 1024);
+      return { status: page.status, preview: clip(page.messages.at(-1)?.text ?? "", 120) };
+    });
+  }
+
+  async function directoryRow(row, query, snapshot, sessionTitles) {
+    const file = await data.rollout(row.rollout_path, false).catch(() => undefined);
+    let turn;
+    if (row.source === "exec" && !query?.includeExec) {
+      if (!file) return;
+      turn = await sessionTurn(row, file, true);
+      if (turn.status !== "running") return;
+    }
+    const needsSubagentPreview = snapshot.families.has(row.id);
+    if (!turn && file && !row.archived) {
+      turn = await sessionTurn(row, file, true);
+    }
+    const result = file && (needsSubagentPreview || turn?.status === undefined)
+      ? await readDirectoryTail(file, row.id).catch(() => undefined) : undefined;
+    const preview = needsSubagentPreview && result?.preview;
+    return project(row, sessionTitles.get(row.id), file, { writable: file ? undefined : false,
+      status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
   }
   async function get(id, retainReadError = false) {
     if (!nativeId.test(id)) throw missing();
@@ -573,7 +701,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   const ownerOffline = Symbol("ownerOffline");
   const readOwnerTurn = (id, endedTurn) => desktop.activeTurn(id, undefined, endedTurn)
     .then(turn => turn === undefined ? activeWithoutTurn : turn).catch(() => ownerOffline);
-  function desktopActiveTurn(id, boundary) {
+  function desktopActiveTurn(id, boundary, lightweight = false) {
     const observed = boundary.turn ?? boundary.endedTurn ?? null;
     const generation = currentOwnerGeneration(id);
     let check = ownerChecks.get(id);
@@ -592,7 +720,10 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
           return ownerChecks.get(id)?.active;
         }
         next.active = active && active === next.endedTurn ? undefined : active;
-        next.expires = Date.now() + (next.active && next.active !== ownerOffline ? 1000 : 250);
+        // Idle desktop checks are immediately busted by invalidateOwnerCheck() on desktop events
+        // and by boundary.observed changes on rollout writes; avoid firing 50 idle RPCs every 250ms.
+        const idleTtl = lightweight ? 15_000 : 1_500;
+        next.expires = Date.now() + (next.active && next.active !== ownerOffline ? 1000 : next.active === ownerOffline ? 1000 : idleTtl);
         next.pending = undefined;
         return next.active;
       });
@@ -608,7 +739,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const { id } = row;
     const boundary = await boundaryState(row, file, lightweight).catch(() => ({ status: "unknown" }));
     const localSteer = useStop(id);
-    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary)) : undefined;
+    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary, lightweight)) : undefined;
     const desktopRecoverable = Boolean(desktopCandidate(id) && !localSteer && ownerState !== undefined && ownerState !== ownerOffline);
     const registered = Boolean(desktop?.has(id) || desktopRecoverable);
     const steerOwnerOffline = registered && ownerState === ownerOffline;
@@ -618,7 +749,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const ownerTurn = typeof active === "string" ? active : undefined;
     const turn = active === activeWithoutTurn ? null : ownerTurn || boundary.turn || null;
     return {
-      status, turn,
+      status, turn, endedTurn: boundary.endedTurn, endedOffset: boundary.endedOffset,
       lastEventAt: boundary.lastEventAt,
       desktopRecoverable,
       canInterruptTurn: managed ? Boolean(boundary.turn && fallbackRpc?.owns(id))
@@ -628,64 +759,77 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       steerOwnerOffline, immediateIdle, idleQueueStart: status === "idle" && !turn && (managed || bridge.has(id) || await queueReady()),
     };
   }
-  const directoryTails = new Map();
-  async function directoryTail(file, id) {
-    const reader = data.rolloutReader(file);
-    const { stamp, info } = await reader.inspect();
-    const version = stamp + ":" + info.ctimeMs;
-    let tail = directoryTails.get(id);
-    if (tail?.file !== file || tail.version !== version) {
-      const result = logPage(reader, "codex:" + id, codexRecord, null, 4, 128 * 1024)
-        .then(page => ({ status: page.status, preview: clip(page.messages.at(-1)?.text ?? "", 120) }))
-        .catch(error => {
-          if (directoryTails.get(id) === tail) directoryTails.delete(id);
-          throw error;
-        });
-      tail = { file, version, result };
-    }
-    directoryTails.delete(id);
-    directoryTails.set(id, tail);
-    if (directoryTails.size > 512) directoryTails.delete(directoryTails.keys().next().value);
-    return tail.result;
-  }
   const coalesceDiff = createInFlightCoalescer();
+  const messagePages = new Map();
   async function readActivity(row, activityId, options) {
     const query = { ...options, threadId: row.id };
-    let detail = await codexActivityDetail(data.rolloutReader(row.file), activityId, query);
-    if (!detail) {
-      const base = await historyBase(row);
-      if (base) detail = await codexActivityDetail(base, activityId, query);
-    }
+    const read = reader => codexActivityDetail(reader, activityId, query);
+    const detail = await read(data.rolloutReader(row.file)) ?? await inheritedLookup(row, read);
     return detail && { ...detail, ...activityOwner(codexThreadFamily(database(), row)) };
   }
   async function messagePage(row, before, limit) {
     const active = data.rolloutReader(row.file);
-    const read = (reader, source, cursor, count) => logPage(reader, row.scope, recordFor(row.id), cursor, count, undefined,
+    const read = (reader, source, cursor, count) => logPage(reader, row.scope, recordFor(row.id, reader), cursor, count, undefined,
       { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions });
-    let newest;
-    try { newest = await read(active, row.file, before, limit); }
-    catch (error) {
-      if (error.code !== "INVALID_CURSOR") throw error;
-      const base = await historyBase(row);
-      if (!base) throw error;
-      await validateLogCursor(base, row.scope, before);
-      const older = await read(base, base, before, limit);
-      return { ...older, latestEventId: await logCursor(active, row.scope, true) };
+    let cacheKey, cacheVer;
+    if (before == null) {
+      const { info: { size, mtimeMs }, identity } = await active.inspect();
+      cacheKey = JSON.stringify([row.id, limit]);
+      cacheVer = JSON.stringify([row.file, identity, size, mtimeMs]);
+      const hit = messagePages.get(cacheKey);
+      if (hit && hit.version === cacheVer) {
+        messagePages.delete(cacheKey);
+        messagePages.set(cacheKey, hit);
+        return {
+          ...hit.value,
+          messages: hit.value.messages.slice(),
+          ...(hit.value.activities ? { activities: hit.value.activities.slice() } : {}),
+        };
+      }
     }
-    if (newest.nextBefore) return newest;
-    const base = await historyBase(row);
-    if (!base) return newest;
-    const free = limit - newest.messages.length;
-    if (!free) return { ...newest, nextBefore: await logCursor(base, row.scope, true) };
-    const older = await read(base, base, null, free);
-    return { ...newest, messages: [...older.messages, ...newest.messages], nextBefore: older.nextBefore };
+    let page, older;
+    try { page = await read(active, row.file, before, limit); }
+    catch (error) {
+      const { parents, index } = await inheritedCursor(row, before, error);
+      const { reader } = parents[index];
+      page = await read(reader, reader, before, limit);
+      page.latestEventId = await logCursor(active, row.scope, true);
+      older = parents.slice(index + 1);
+    }
+    // Only cache pure child-segment head pages (where nextBefore stays inside active rollout,
+    // never touching historyParents or inherited cursors) so parent-chain changes can never serve stale history.
+    if (before == null && page.nextBefore && cacheKey) {
+      messagePages.delete(cacheKey);
+      messagePages.set(cacheKey, { version: cacheVer, value: page });
+      if (messagePages.size > 24) messagePages.delete(messagePages.keys().next().value);
+      return {
+        ...page,
+        messages: page.messages.slice(),
+        ...(page.activities ? { activities: page.activities.slice() } : {}),
+      };
+    }
+    if (page.nextBefore) return page;
+    for (const { reader } of older ?? await historyParents(row)) {
+      const free = limit - page.messages.length;
+      if (!free) return { ...page, nextBefore: await logCursor(reader, row.scope, true) };
+      const part = await read(reader, reader, null, free);
+      const activities = [...(part.activities ?? []), ...(page.activities ?? [])].slice(-40);
+      page = { ...page, messages: [...part.messages, ...page.messages], nextBefore: part.nextBefore,
+        ...(activities.length && { activities }) };
+      if (page.nextBefore) break;
+    }
+    return page;
   }
-  async function cursorBase(row, after, error) {
+  async function inheritedCursor(row, after, error) {
     if (error.code !== "INVALID_CURSOR") throw error;
-    const base = await historyBase(row);
-    if (!base) throw error;
-    await validateLogCursor(base, row.scope, after);
-    return base;
+    const parents = await historyParents(row);
+    for (let index = 0; index < parents.length; index++) {
+      try {
+        await validateLogCursor(parents[index].reader, row.scope, after);
+        return { parents, index };
+      } catch (failure) { if (failure.code !== "INVALID_CURSOR") throw failure; }
+    }
+    throw error;
   }
   const progressSource = progressLog(codexProgressRecord);
   const progressMetadata = codexProgressMetadata(config.codexHome, database);
@@ -704,7 +848,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         ? await (entry.activity ??= rolloutActivityAt(reader).catch(() => undefined)) : undefined;
       const lastEventAt = observedAt === undefined ? last?.at : iso(observedAt);
       if (!last) return { lastEventAt };
-      if (!last.running) return { status: "idle", turn: null, endedTurn: last.turnId, lastEventAt };
+      if (!last.running) return { status: "idle", turn: null, endedTurn: last.turnId, endedOffset: last.offset, lastEventAt };
       // An open Windows rollout may append newer events without updating its mtime.
       const stale = exec ? staleExecRunning(observedAt ?? (Date.parse(last.at) || mtimeMs))
         : staleRunning(mtimeMs) && staleRunning(observedAt ?? mtimeMs);
@@ -721,8 +865,10 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         const previous = await saved.result.catch(() => undefined);
         if (previous) {
           const delta = await logChanges(reader, scope, codexBoundaryRecord, previous.cursor, Infinity);
-          const latest = delta.events.at(-1);
-          const last = latest?.message ?? previous.last;
+          let last = previous.last;
+          for (const { message: next } of delta.events) {
+            if (next.running || !last?.running || endsCodexTurn(last, next)) last = next;
+          }
           return { last, cursor: delta.next };
         }
       }
@@ -738,7 +884,12 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         extraHops++;
         page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, isColdStale ? 512 * 1024 : undefined);
       }
-      const last = page.messages.at(-1);
+      let last = page.messages.at(-1);
+      if (last && !last.running && page.nextBefore && !isColdStale) {
+        const prior = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, tailBudget);
+        const start = prior.messages.at(-1);
+        if (start?.running && !endsCodexTurn(start, last)) last = start;
+      }
       return { last, cursor: first.latestEventId };
     })();
     const entry = { file, size, mtimeMs, identity, result };
@@ -757,8 +908,75 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     if (!fallbackRpc) fallbackRpc = codexRpc(config, publicSession);
     return fallbackRpc;
   }
+  const commands = codexSessionCommands({
+    ensureRpc, nativeId, get, recordFor, titles, project, bridge, desktop, stop, codexWorkFact, config, runCli, queueReady, permissions,
+  });
   return {
-    desktop, permissions,
+    desktop, permissions, scheduledTasks: codexScheduledTasks(config.codexHome),
+    async canClearGoal(id) {
+      if (managed || !desktopCandidate(id)) return false;
+      const row = await get(id).catch(() => undefined);
+      return Boolean(row && !row.archived && await desktop?.canClearGoal(id));
+    },
+    async clearGoal(id) {
+      if (managed || !desktop || !desktopCandidate(id))
+        throw new HttpError(409, "CODEX_GOAL_UNAVAILABLE", "当前会话没有可清除目标的桌面连接");
+      const row = await get(id);
+      if (row.archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+      return desktop.clearGoal(id);
+    },
+    async turnActionFacts(id, selection = {}, displayedTurnId) {
+      if (!(await get(id)).archived) {
+        if (managed) {
+          const rpc = ensureRpc();
+          return { ...await codexTurnFacts(rpc.call.bind(rpc), id, selection, { displayedTurnId }), strictRollback: true };
+        }
+        if (desktop?.has(id) || (!bridge.has(id) && desktop?.candidate(id))) {
+          const facts = await desktop.turnActionFacts(id, selection, displayedTurnId).catch(() => undefined);
+          if (facts) return { ...facts, strictRollback: true };
+        }
+        return { strictRollback: true, rollbackSupported: false, rollbackReason: "当前连接没有开放受保护的历史回滚" };
+      }
+      return {};
+    },
+    async persistResetModel(id, settings) {
+      if (!managed) return desktop.persistResetModel(id, settings);
+      await ensureRpc().exclusiveHistory(id, async call => {
+        let { thread } = await call("thread/read", { threadId: id, includeTurns: false });
+        if (thread?.id !== id || (thread.model && thread.model !== settings.model) ||
+            (thread.reasoningEffort && thread.reasoningEffort !== settings.effort))
+          throw new HttpError(409, "RESET_TARGET_CHANGED", "新会话的模型设置已变化，请核对后继续");
+        if (thread.status?.type === "notLoaded") {
+          await call("thread/resume", { threadId: id, excludeTurns: true });
+          ({ thread } = await call("thread/read", { threadId: id, includeTurns: false }));
+        }
+        if (thread?.id !== id || thread.status?.type !== "idle" ||
+            (settings.provider && thread.modelProvider !== settings.provider))
+          throw new HttpError(409, "RESET_TARGET_CHANGED", "新会话的状态已变化，请核对后继续");
+        await call("thread/settings/update", { threadId: id, model: settings.model, effort: settings.effort });
+        const after = (await call("thread/read", { threadId: id, includeTurns: false })).thread;
+        if (after?.id !== id || after.model !== settings.model || (after.reasoningEffort ?? null) !== settings.effort)
+          throw new HttpError(502, "RESET_MODEL_UNCONFIRMED", "新会话已创建，模型设置待核对");
+      });
+    },
+    async rollbackTurn(id, _expected, _input, { target, head, owner, queueWaiting }) {
+      if (!head || !target?.turnId || (await get(id)).archived || queueWaiting()) {
+        throw new HttpError(409, "TURN_CHANGED", "会话轮次或队列已变化，请重新打开菜单");
+      }
+      const messageId = target[nativeTurnInputId] ?? target.id;
+      if (!managed) {
+        if (!owner || !desktop) throw new HttpError(409, "TURN_ACTION_UNAVAILABLE", "当前连接无法回滚");
+        return desktop.rollbackTurn(id, head, target.turnId, owner, queueWaiting, messageId);
+      }
+      return ensureRpc().exclusiveHistory(id, call => revertCodexHistory(call, id, head, target.turnId, queueWaiting, messageId));
+    },
+    historyDeliveryReferences: true,
+    subagentTitle(id) {
+      const columns = ["agent_nickname", "agent_role", "title"].filter(c => data.threadColumns().has(c));
+      if (!columns.length) return;
+      const row = database().prepare("SELECT " + columns.join(",") + " FROM threads WHERE id=? AND archived=0").get(id);
+      return row && columns.map(c => row[c]).find(value => typeof value === "string" && value.trim());
+    },
     ...(desktop ? { modelSettings: { supports: desktop.supportsSettings, read: desktop.read, write: desktop.write } } : {}),
     turnControl: stop || desktop ? {
       has: (id) => useStop(id) || desktopCandidate(id),
@@ -774,6 +992,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       startIdle: (id, ...args) => desktop.startIdle(id, ...args),
       prepareImages(id, items, _selection, start) {
         if (desktop?.controls(id) && (start || !useStop(id))) return codexImages(items);
+        if (hasCodexImages(items)) throw imagesNeedDesktop();
       },
       steer: (id, turn, text, operation, reference, _selection, images) => !images?.length && useStop(id)
         ? stop.offer(id, turn, text, operation, reference) : desktop.steer(id, turn, text, operation, reference, images),
@@ -797,9 +1016,16 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         return [];
       }
     },
-    ...codexSessionCommands({
-      ensureRpc, nativeId, get, recordFor, titles, project, bridge, desktop, stop, codexWorkFact, config, runCli, queueReady, permissions,
-    }),
+    ...commands,
+    async prepareSend(id, facts) {
+      if (!facts?.nativeTarget) return commands.prepareSend(id, facts);
+      const owner = JSON.parse(facts.nativeTarget);
+      try {
+        const selection = await desktop?.checkQueue(id, owner);
+        if (selection) return { kind: "native", acceptsRunningQueue: true, selection };
+      } catch { /* The same bound owner will be checked when retrying the delivery. */ }
+      return { kind: "owner-wait", acceptsRunningQueue: true };
+    },
     async archive(id) {
       await get(id);
       try {
@@ -832,7 +1058,13 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     },
     async pinnedSessions() { return [...await data.pinnedIds()].map(publicSession); },
     listSubagents(limit, query) { return this.list(limit, query); },
-    directoryMember(id, query) { return this.describe(id, { directoryQuery: query }); },
+    async directoryMember(id, query, { overview = false } = {}) {
+      if (!overview) return this.describe(id, { directoryQuery: query });
+      if (!nativeId.test(id)) return;
+      const row = database().prepare("SELECT id,title,updated_at,preview,rollout_path" + workspaceColumn + metadataColumn +
+        relationshipColumns + " FROM threads WHERE archived=0 AND id=?").get(id);
+      if (row) return directoryRow(row, query, activeFamilies(), await titles());
+    },
     async list(limit, query) {
       const snapshot = activeFamilies(true);
       const { ids, families } = snapshot;
@@ -845,22 +1077,22 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       for (let i = 0; i < selected.length && sessions.length < limit;) {
         const keys = selected.slice(i, i + Math.min(6, limit - sessions.length));
         i += keys.length;
-        const rows = index.prepare("SELECT id,title,updated_at,preview,rollout_path" + columns
-          + " FROM threads WHERE archived=0 AND id IN (" + keys.map(() => "?").join(",") + ")").all(...keys);
-        const byId = new Map(rows.map(row => [row.id, row]));
-        const batch = await Promise.all(keys.map(key => byId.get(key)).filter(Boolean).map(async (row) => {
-          const file = await data.rollout(row.rollout_path, false).catch(() => undefined);
-          let turn;
-          if (row.source === "exec" && !query?.includeExec) {
-            if (!file) return;
-            turn = await sessionTurn(row, file);
-            if (turn.status !== "running") return;
+        const byId = snapshot.directoryRows;
+        const missing = keys.filter(id => !byId.has(id));
+        if (missing.length) {
+          const rows = index.prepare("SELECT id,title,updated_at,preview,rollout_path" + columns
+            + " FROM threads WHERE archived=0 AND id IN (" + missing.map(() => "?").join(",") + ")").all(...missing);
+          for (const row of rows) byId.set(row.id, row);
+          if (byId.size > 1024) {
+            const keep = new Set(keys);
+            for (const id of byId.keys()) {
+              if (!keep.has(id)) byId.delete(id);
+              if (byId.size <= 1024) break;
+            }
           }
-          const result = file ? await directoryTail(file, row.id).catch(() => undefined) : undefined;
-          const preview = families.has(row.id) && result?.preview;
-          return project(row, sessionTitles.get(row.id), file, { writable: result ? undefined : false,
-            status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
-        }));
+        }
+        const batch = await Promise.all(keys.map(key => byId.get(key)).filter(Boolean)
+          .map(row => directoryRow(row, query, snapshot, sessionTitles)));
         sessions.push(...batch.filter(Boolean));
       }
       return sessions;
@@ -872,32 +1104,39 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (directoryQuery && row.source === "exec" && !directoryQuery.includeExec && session.status !== "running") return;
       return session;
     },
-    historyDeliveryReferences: true,
     messageReferences: codexSessionReferences(get, titles, publicSession),
     async mediaSource(id, messageId, signal) {
       const row = await get(id, true);
       const session = { id:row.scope, nativeId:id, agent:"codex", workspace:row.cwd, archived:Boolean(row.archived) };
       if (session.archived || !row.file) return { session };
-      let { record, offset } = await mediaRecord.read(row.file, messageId, signal);
-      if (!record) {
-        const base = await historyBase(row);
-        if (base) ({ record, offset } = await mediaRecord.read(base, messageId, signal));
-      }
-      return { session, message:record && codexRecord(record, offset, undefined, row.id)?.message };
+      const active = await mediaRecord.read(row.file, messageId, signal);
+      const found = active.record ? active : await inheritedLookup(row, async reader => {
+        const found = await mediaRecord.read(reader, messageId, signal);
+        if (found.record) return { ...found, reader };
+      }) ?? active;
+      const { record, offset } = found;
+      const entry = record && codexRecord(record, offset, undefined, row.id, found.reader ?? data.rolloutReader(row.file));
+      const resolved = entry?.resolve && record?.payload?.role === "assistant" ? await entry.resolve() : entry;
+      return { session, message: resolved?.message };
     },
     async page(id, before, limit) {
       const row = await get(id);
+      // Read the native boundary first so a later message snapshot covers a reported completion.
+      const turn = row.file && !row.archived ? await sessionTurn(row, row.file) : undefined;
       const [result, sessionTitles] = await Promise.all([
         messagePage(row, before, limit), titles()
       ]);
-      const session = await project(row, sessionTitles.get(id), row.file, { writable: row.archived ? false : undefined, status: result.status });
+      const session = await project(row, sessionTitles.get(id), row.file,
+        { writable: row.archived ? false : undefined, status: result.status, turn });
       if (!before && !row.archived && desktop?.controls(id)) {
         const snapshot = await desktop.previousReply(id);
         if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
           const messages = new Set(result.messages.map(item => item.id));
           for (const item of snapshot.items) {
             if (messages.has(item.itemId)) continue;
-            result.messages.push({ ...message(item.itemId, "assistant", item.text, iso(item.at)),
+            const text = await desktopReplyText(row, item, item.turnId);
+            if (!text) continue;
+            result.messages.push({ ...message(item.itemId, "assistant", text, iso(item.at)),
               turnId: item.turnId, kind: "retained_partial" });
             messages.add(item.itemId);
           }
@@ -909,35 +1148,54 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     async validateCursor(id, after) {
       const row = await get(id);
       try { await validateLogCursor(data.rolloutReader(row.file), row.scope, after); }
-      catch (error) { await cursorBase(row, after, error); }
+      catch (error) { await inheritedCursor(row, after, error); }
     },
     async changes(id, after) {
       const row = await get(id);
       const activeReader = data.rolloutReader(row.file);
-      const read = reader => logChanges(reader, row.scope, recordFor(row.id), after, undefined, codexMediaRecordOptions);
+      const read = reader => logChanges(reader, row.scope, recordFor(row.id, reader), after, undefined, codexMediaRecordOptions);
       let result;
+      let activeDelta = true;
       try { result = await read(activeReader); }
       catch (error) {
-        const base = await cursorBase(row, after, error);
-        result = await read(base);
-        if (result.next === await logCursor(base, row.scope, true)) result.next = await logCursor(activeReader, row.scope);
+        activeDelta = false;
+        const { parents, index } = await inheritedCursor(row, after, error);
+        const { reader } = parents[index];
+        result = await read(reader);
+        if (result.next === await logCursor(reader, row.scope, true)) {
+          result.next = await logCursor(parents[index - 1]?.reader ?? activeReader, row.scope);
+        }
       }
       if (row.archived) return { ...result, writable: false, canInterruptTurn: false };
       const turnInfo = await sessionTurn(row, row.file);
-      const { status, turn, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn } = turnInfo;
-      const turnEnded = status === "idle" && result.status === "idle";
+      const { status, turn, endedTurn, endedOffset, steerConfigured, steerSupported, steerOwnerOffline,
+        immediateIdle, idleQueueStart, canInterruptTurn } = turnInfo;
+      // The boundary scan can observe task_complete beyond this bounded message batch.
+      // Keep the published turn until the content cursor has covered that record.
+      const awaitingBoundary = status === "idle" && endedOffset !== undefined &&
+        (!activeDelta || Number(result.next.split(".").at(-1)) <= endedOffset);
+      const turnEnded = !awaitingBoundary && status === "idle" && endedOffset !== undefined;
       const items = status === "running" && turn ? await desktop?.liveReply(id, turn) : undefined;
-      const liveMessages = items?.filter(item => typeof item?.itemId === "string" && item.itemId && item.itemId.length <= 160 &&
-        typeof item.text === "string" && item.text && Number.isFinite(Date.parse(item.at)))
-        .map(item => ({ ...message(item.itemId, "assistant", item.text, iso(item.at), "streaming", codexMessageMeta({ role: "assistant", phase: item.phase })), turnId: turn }));
-      return { ...result, status: status ?? result.status, currentTurnId: turn, turnEnded, liveMessages,
+      const liveMessages = [];
+      for (const item of items ?? []) {
+        if (typeof item?.itemId !== "string" || !item.itemId || item.itemId.length > 160 ||
+            typeof item.text !== "string" || !item.text || !Number.isFinite(Date.parse(item.at))) continue;
+        const text = await desktopReplyText(row, item, turn);
+        if (text) liveMessages.push({ ...message(item.itemId, "assistant", text, iso(item.at), "streaming",
+          codexMessageMeta({ role: "assistant", phase: item.phase })), turnId: turn });
+      }
+      return { ...result, status: awaitingBoundary ? undefined : status ?? result.status,
+        ...(awaitingBoundary && { awaitingTerminal: true }),
+        ...(!awaitingBoundary && { currentTurnId: turn }),
+        ...(turnEnded && { turnEnded, terminalTurnId: endedTurn }), liveMessages,
         writable: writable(id, turnInfo),
         steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn };
     },
     async progress(id, session) {
       const row = await get(id);
       if (row.archived) return undefined;
-      const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress")).turn?.snapshot();
+      const parse = (record, offset) => codexProgressRecord(record, offset, id);
+      const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress", { parse })).turn?.snapshot();
       if (!trace || trace.ended || (session.currentTurnId && trace.nativeTurn && session.currentTurnId !== trace.nativeTurn)) return undefined;
       const goal = progressMetadata.readGoal(id);
       const { at, ...details } = goal ?? {};
@@ -949,16 +1207,17 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     async statusProgress(id, session) {
       if (session.status !== "running") return;
       const row = await get(id);
-      return boundedStatusProgress(data.rolloutReader(row.file), row.scope + ":status-progress", codexProgressRecord, session).catch(() => undefined);
+      return boundedStatusProgress(data.rolloutReader(row.file), row.scope + ":status-progress",
+        (record, offset) => codexProgressRecord(record, offset, id), session).catch(() => undefined);
     },
-    async activityDetail(id, activityId) {
+    async activityDetail(id, activityId, options) {
       const row = await get(id);
-      return readActivity(row, activityId);
+      return readActivity(row, activityId, options);
     },
-    async activitySource(id, activityId, signal) {
+    async activitySource(id, activityId, signal, execution) {
       const row = await get(id, true);
       const session = { id:row.scope, nativeId:id, agent:"codex", workspace:row.cwd, archived:Boolean(row.archived) };
-      const detail = row.file && await readActivity(row, activityId, { media:!session.archived, signal });
+      const detail = row.file && await readActivity(row, activityId, { media:!session.archived, signal, execution });
       return { session, detail };
     },
     async activityDiff(id, activityId, options = {}) {
@@ -967,21 +1226,20 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         const row = await get(id, true);
         if (!row.file) return undefined;
         const query = { ...options, signal: sharedSignal, threadId: row.id, workspace: row.cwd };
-        let diff = await codexActivityDiff(data.rolloutReader(row.file), activityId, query);
-        if (!diff) {
-          const base = await historyBase(row);
-          if (base) diff = await codexActivityDiff(base, activityId, query);
-        }
-        return diff;
+        const read = reader => codexActivityDiff(reader, activityId, query);
+        return await read(data.rolloutReader(row.file)) ?? await inheritedLookup(row, read);
       });
     },
     async tools(id, anchor) {
       const row = await get(id);
       const options = { threadId: id, owner: activityOwner(codexThreadFamily(database(), row)) };
-      const tools = await readTurnTools(data.rolloutReader(row.file), "codex", anchor, options);
+      const read = reader => readTurnTools(reader, "codex", anchor, options);
+      const tools = await read(data.rolloutReader(row.file));
       if (tools.availability !== "unavailable") return tools;
-      const base = await historyBase(row);
-      return base ? readTurnTools(base, "codex", anchor, options) : tools;
+      return await inheritedLookup(row, async reader => {
+        const result = await read(reader);
+        if (result.availability !== "unavailable") return result;
+      }) ?? tools;
     },
     async stop(id) { await get(id); return { ...cleared, effective: "queue_only", clearedQueueCount: 0 }; },
     async recallTurnInput(id, turnId) {
@@ -1021,10 +1279,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         if (!texts.length && !attachments.length) return undefined;
         return { text: texts.join("\n\n"), attachmentIds, attachments };
       };
-      const found = await scanFile(row.file);
-      if (found) return found;
-      const base = await historyBase(row);
-      return base ? scanFile(base) : undefined;
+      return await scanFile(row.file) ?? await inheritedLookup(row, scanFile);
     },
     async interrupt(id, { expectedTurnId } = {}) {
       const row = await get(id);

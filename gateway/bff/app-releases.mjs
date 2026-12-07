@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { existsSync, watch } from "node:fs";
 import { open, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { matchesEtag } from "../http/json-response.mjs";
 import { HttpError } from "../shared/common.mjs";
@@ -24,13 +25,78 @@ function devPayload(envelope, expectedPackage) {
   } catch { /* An incomplete envelope is unavailable. */ }
 }
 
+function watchUiConfig(directory, invalidate) {
+  const root = resolve(directory);
+  let watcher, debounce, retry;
+  let closed = false;
+  function changed() {
+    clearTimeout(debounce);
+    if (!closed) debounce = setTimeout(invalidate, 15);
+  }
+  function attach() {
+    if (closed) return;
+    watcher?.close();
+    let target = root, entry = "ui-config.json";
+    let missing;
+    for (;;) {
+      try {
+        watcher = watch(target, { persistent: false }, (event, name) => {
+          const directoryRenamed = target === root && event === "rename" && name === basename(target);
+          if (!name || name === entry || directoryRenamed) {
+            if (target !== root || directoryRenamed) attach();
+            changed();
+          }
+        });
+        break;
+      } catch (error) {
+        const parent = dirname(target);
+        if (parent === target || !["ENOENT", "ENOTDIR"].includes(error.code)) {
+          retry = setTimeout(() => { if (attach()) changed(); }, 2000);
+          retry.unref();
+          return;
+        }
+        missing = error.code === "ENOENT" ? target : undefined;
+        entry = basename(target);
+        target = parent;
+      }
+    }
+    watcher.on("error", () => { attach(); changed(); });
+    // A first publish can create a missing channel while we install its parent watcher.
+    if (missing && existsSync(missing)) return attach();
+    return true;
+  }
+  attach();
+  return () => {
+    closed = true;
+    watcher?.close();
+    clearTimeout(debounce);
+    clearTimeout(retry);
+  };
+}
+
 export function appReleases(directory, channel = "stable", expectedPackage) {
   if (!directory) return;
   const suffix = channel === "dev" ? "?channel=dev" : "";
   let current;
   let nextPoll = 0;
   let currentUiConfig;
-  let nextUiPoll = 0;
+  let stopWatching;
+  const listeners = new Set();
+  function deliver(listener, snapshot) {
+    snapshot.then(value => {
+      if (value && currentUiConfig === snapshot && listeners.has(listener)) listener(value);
+    });
+  }
+  function invalidate() {
+    currentUiConfig = readUiConfig();
+    for (const listener of listeners) deliver(listener, currentUiConfig);
+  }
+  function stop() {
+    stopWatching?.();
+    stopWatching = undefined;
+    currentUiConfig = undefined;
+    listeners.clear();
+  }
   async function readUiConfig() {
     try {
       const value = JSON.parse(await readFile(join(directory, "ui-config.json"), "utf8"));
@@ -68,9 +134,9 @@ export function appReleases(directory, channel = "stable", expectedPackage) {
     return value;
   }
 
-  async function manifest(versionCode) {
+  async function manifest(versionCode, configForManifest = readUiConfig) {
     const value = await record(versionCode);
-    const uiConfig = versionCode ? undefined : await readUiConfig();
+    const uiConfig = versionCode ? undefined : await configForManifest();
     const { packageName, versionName, bytes, sha256, signerSha256, publishedAt } = value;
     return {
       packageName, versionName, versionCode: value.versionCode, bytes, sha256, signerSha256, publishedAt,
@@ -84,17 +150,20 @@ export function appReleases(directory, channel = "stable", expectedPackage) {
   return {
     manifest,
     uiConfig: readUiConfig,
-    uiConfigAnnouncement() {
-      if (Date.now() >= nextUiPoll) {
-        nextUiPoll = Date.now() + 2000;
-        currentUiConfig = readUiConfig().catch(() => undefined);
-      }
-      return currentUiConfig;
+    subscribeUiConfig(listener) {
+      stopWatching ??= watchUiConfig(directory, invalidate);
+      listeners.add(listener);
+      currentUiConfig ??= readUiConfig();
+      deliver(listener, currentUiConfig);
+      return () => {
+        if (listeners.delete(listener) && !listeners.size) stop();
+      };
     },
+    close: stop,
     announcement() {
       if (Date.now() >= nextPoll) {
         nextPoll = Date.now() + 2000;
-        current = manifest().catch(() => undefined);
+        current = manifest(undefined, () => currentUiConfig ?? readUiConfig()).catch(() => undefined);
       }
       return current;
     },

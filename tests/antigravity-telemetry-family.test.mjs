@@ -39,7 +39,7 @@ test("SQLite distinguishes applied checkpoints from failed and unrelated steps, 
   add.run(5,23,3,pack(meta(5,"external"),field(9,usage)));
   add.run(6,23,5,meta(6));
   db.close();
-  const view = readAgySqlite(path,"root");
+  const view = await readAgySqlite(path,"root");
   assert.equal(view.compactionCount,2);
   assert.equal(view.lastCompactedAt,1800000003000);
   assert.deepEqual(view.steps.map(({stepIndex,isCompactionStep,outputTokens})=>[stepIndex,isCompactionStep,outputTokens]),

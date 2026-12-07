@@ -122,7 +122,7 @@ function normalizeDiffHeaderLine(line, fileLabel) {
   return line;
 }
 
-function redactInlineSecrets(line) {
+export function redactInlineSecrets(line) {
   let out = line;
   out = out.replace(AUTH_HEADER, "$1[REDACTED]");
   out = out.replace(BEARER_TOKEN, "$1[REDACTED]");

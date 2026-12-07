@@ -81,23 +81,25 @@ export function readQuestionAnswer(row, id, fallback) {
 }
 
 export function questionAnswerLookup(resolveNative, id) {
-  let opening, db;
+  let opening, db, degraded = false;
   async function prepare() {
+    let file;
+    try { file = await resolveNative(id); } catch { return; }
     try {
-      const file = await resolveNative(id);
       db = new DatabaseSync(file, { readOnly: true });
-      db.exec("PRAGMA busy_timeout=25");
+      db.exec("PRAGMA busy_timeout=25; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
       if (db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id !== id) return;
       return db.prepare(`SELECT idx,status,metadata,step_payload FROM steps WHERE idx=? AND ${questionCandidate}
         AND status IN (${terminalQuestionStatuses})`);
-    } catch { return; }
+    } catch { degraded = true; return; }
   }
   return {
+    get degraded() { return degraded; },
     async read(record) {
       try {
         const query = await (opening ??= prepare());
         return readQuestionAnswer(query?.get(record.step_index), id, record.created_at);
-      } catch { return; }
+      } catch { degraded = true; return; }
     },
     close() { db?.close(); },
   };

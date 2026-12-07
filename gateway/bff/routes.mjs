@@ -1,9 +1,10 @@
+import { performanceReports } from "../storage/performance-reports.mjs";
 import { join } from "node:path";
 import { HttpError, sameSecret } from "../shared/common.mjs";
-import { matchSessionPath, projectsPath, releaseChannel, themeFilePath } from "../contracts/mobile-routes.mjs";
+import { performanceReportsPath, performanceReportLimit, matchSessionPath, projectsPath, releaseChannel, themeFilePath } from "../contracts/mobile-routes.mjs";
 import { appReleases } from "./app-releases.mjs";
 import { taskNotifications } from "./notifications.mjs";
-import { body, isLoopback, number, searchQuery } from "../http/request.mjs";
+import { bodyBytes, body, isLoopback, number, searchQuery } from "../http/request.mjs";
 import { json, observedAt } from "../http/json-response.mjs";
 import { readProjectTimeline } from "./project-timeline.mjs";
 import { hasApmConnection } from "./apm/project-source.mjs";
@@ -33,12 +34,13 @@ export function mobileRoutes(config, { coordination, registry }) {
       throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
     return { channel, releases: channels[channel] };
   }
+  const reports = performanceReports(config.stateDir, { enableCompression: true });
   const notifications = taskNotifications(join(config.stateDir, "task-notifications.sqlite"));
   return {
     healthProbes: [],
     publications: channels ? [
       { event: "appUpdate", read: channel => channels[channel].announcement(), revision: value => value.versionCode },
-      { event: "uiConfig", read: channel => channels[channel].uiConfigAnnouncement(), revision: value => value.revision },
+      { event: "uiConfig", subscribe: (channel, listener) => channels[channel].subscribeUiConfig(listener), revision: value => value.revision },
     ] : [],
     async local(req, res, url) {
       const path = url.pathname;
@@ -54,6 +56,11 @@ export function mobileRoutes(config, { coordination, registry }) {
       return false;
     },
     async handle(req, res, url) {
+      if (req.method === "POST" && req.url === performanceReportsPath) {
+        const [status, result] = reports.accept(await bodyBytes(req, performanceReportLimit));
+        json(res, status, result);
+        return true;
+      }
       const path = url.pathname;
       if (req.method === "GET" && path === "/api/timeline" && url.searchParams.get("view") === "notifications") {
         const raw = url.searchParams.get("after") ?? "0";
@@ -110,6 +117,10 @@ export function mobileRoutes(config, { coordination, registry }) {
       }
       return false;
     },
-    close: () => notifications.close(),
+    close() {
+      for (const releases of Object.values(channels ?? {})) releases.close();
+      reports.close();
+      notifications.close();
+    },
   };
 }

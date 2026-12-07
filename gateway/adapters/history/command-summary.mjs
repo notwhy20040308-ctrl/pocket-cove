@@ -107,6 +107,7 @@ function describe([executable, ...args]) {
       if (code === "--test") return summary("command", "命令", "node --test");
       return summary("command", "运行 Node 脚本", /\.[cm]?js$/i.test(code) ? fileLabel(code) : undefined);
     case "py": case "python": case "python3":
+      if (args.includes("-c")) return summary("command", "运行 Python 内联代码");
       return summary("command", "运行 Python 脚本", /\.py$/i.test(code) && !args.some(a => sensitive.test(a)) ? fileLabel(code) : undefined);
     case "pytest": return summary("command", "运行 Python 测试");
     case "gradlew": case "gradlew.bat": return summary("command", "运行 Android 构建或测试");
@@ -118,9 +119,18 @@ function describe([executable, ...args]) {
   return summary("command", "运行本机命令");
 }
 
+// CMD's Python -c form may contain parentheses the shell tokenizer can't
+// attribute. The executable and invocation mode are still explicit.
+function inlinePython(source) {
+  if (typeof source !== "string" || source.length > 32768) return false;
+  const match = /^\s*@?(?:"([^"\r\n]+)"|([^\s&|><()";]+))\s+(?:(?:-[BEIsSu]|-X\s+[\w.-]+)\s+)*-c(?=\s|$)/i.exec(source);
+  const executable = (match?.[1] ?? match?.[2])?.split(/[\\/]/).at(-1);
+  return /^(?:py|python(?:3(?:\.\d+)?)?)(?:\.exe)?$/i.test(executable ?? "");
+}
+
 export function commandSummary(source) {
   const parsed = source.length <= 32768 && segments(source.trim());
-  if (!parsed?.length) return summary("command", "运行本机命令");
+  if (!parsed?.length) return summary("command", inlinePython(source) ? "运行 Python 内联代码" : "运行本机命令");
   const actions = parsed.map(({ words, condition }) => ({ action: describe(words), condition }));
   // Drop leading setup only on a success/sequence path, never across || or a pipe.
   let start = 0;
@@ -147,7 +157,7 @@ export function commandReceipt(argv) {
     /^(?:cmd(?:\.exe)?|bash|sh|zsh|pwsh(?:\.exe)?|powershell(?:\.exe)?)$/.test(shell);
   const source = wrapped ? argv.at(-1) : argv.join(" ");
   const parts = wrapped ? source.length <= 32768 && segments(source) : [{ words: argv }];
-  if (!parts?.length) return {};
+  if (!parts?.length) return inlinePython(source) ? { command: "python -c" } : {};
   let target;
   const labels = parts.slice(0, 5).map(({ words: [executable, ...args] }) => {
     const program = executable.replace(/^@/, "").split(/[\\/]/).at(-1).toLowerCase().replace(/\.exe$/, "");
@@ -162,6 +172,7 @@ export function commandReceipt(argv) {
       if (verb === "ls-files" && args.length === i + 2) target ??= fileLabel(args[i + 1]);
       return gitReadVerbs.has(verb) ? "git " + verb : "git";
     }
+    if (["py", "python", "python3"].includes(program) && args.includes("-c")) return "python -c";
     if (["type", "cat", "get-content"].includes(program) && args.length === 1) target ??= fileLabel(args[0]);
     if (["rg", "grep", "findstr", "node", "py", "python", "python3"].includes(program) &&
         /[\\/]/.test(args.at(-1) ?? "")) target ??= fileLabel(args.at(-1));

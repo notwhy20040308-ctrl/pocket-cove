@@ -1,11 +1,15 @@
+import { parseTurnAction, parseTurnSelection } from "../contracts/turn-actions.mjs";
+import { sessionTurnActions } from "../application/turn-actions.mjs";
 import { attachmentSummaries } from "../storage/attachments.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMedia } from "../application/rich-media.mjs";
 import { documentPreview } from "../application/document-preview.mjs";
 import { downloadMedia } from "./rich-media.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
+import { sessionScheduledTasks } from "../contracts/scheduled-tasks.mjs";
 import { mediaRoots } from "../contracts/rich-media-roots.mjs";
 import { safeCopies, safeDisplay } from "../application/rich-text.mjs";
+import { activityExecutionQuery } from "../contracts/activity-execution.mjs";
 import { supportsQueuePromotion } from "../application/send-modes.mjs";
 import { activityOwner, progressPulse, running } from "../application/run-progress.mjs";
 import { streamRead } from "./stream-reads.mjs";
@@ -23,6 +27,21 @@ import { attachmentDownload, matchSessionPath, mediaDownload, releaseChannel, re
 function withReceiptIdentity(message, history) {
   const id = message.role === "user" && history.operationIds.get(message.reference);
   return id && !message.operationId ? { ...message, operationId: id } : message;
+}
+
+// Read off the SSE delivery path so native filesystem or IDE latency cannot delay chat tokens.
+function scheduledTaskUpdates(readTasks) {
+  let latest, pending, nextRead = 0;
+  return {
+    event: "scheduledTasks", revision: value => JSON.stringify(value),
+    read() {
+      if (!pending && Date.now() >= nextRead) {
+        pending = readTasks().then(value => { latest = value; }).catch(() => {})
+          .finally(() => { nextRead = Date.now() + 2000; pending = undefined; });
+      }
+      return latest;
+    },
+  };
 }
 
 export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
@@ -131,14 +150,30 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     try { key = decodeURIComponent(match.key); }
     catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
     const action = match.action;
-    if (config.holdSessionWrites && (req.method === "POST" && ["messages", "steer", "stop", "interrupt", "turn-action", "archive", "unarchive"].includes(action) ||
+    if (config.holdSessionWrites && (req.method === "POST" && ["messages", "steer", "stop", "interrupt", "turn-action", "turn-actions", "archive", "unarchive"].includes(action) ||
         req.method === "PATCH" && ["model-settings", "studio-config", "permissions"].includes(action))) {
       throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，原回执可继续查看");
     }
     const peer = coordination.peer(key);
     const pageOptions = { includeProject: !executionOnly };
     const copies = !runtime && richMessageSource(key) ? safeCopies : value => value;
-    if (req.method === "GET" && action === "slash-commands") {
+    const actions = () => sessionTurnActions({ ...registry.parse(key), key, peer,
+      create: coordination.createSession.bind(coordination), deliveryReceipt: sends.get, held: config.holdSessionWrites });
+    const readTasks = async () => {
+      const { platform, id } = registry.parse(key);
+      const snapshot = await sessionScheduledTasks(platform.session, id);
+      return { ...snapshot, tasks: snapshot.tasks.map(task => ({ ...task, name: safeDisplay(task.name) })) };
+    };
+    if (action === "turn-actions" && req.method === "GET") {
+      const selection = parseTurnSelection(url.searchParams);
+      res.setHeader("Cache-Control", "no-store");
+      json(res, 200, copies(await actions().read(selection)));
+    } else if (action === "turn-actions" && req.method === "POST") {
+      const input = parseTurnAction(await body(req, requestLimit(req.method, path)));
+      const result = await mutate(key + ":" + action, input, runtime, provision => actions().execute(input, provision));
+      coordination.invalidateDirectory();
+      json(res, 200, { ok: true, operationId: input.operationId, ...result });
+    } else if (req.method === "GET" && action === "slash-commands") {
       json(res, 200, await catalogs.read(await coordination.rawSession(key), url.searchParams.get("cursor")), { validator: true });
     } else if (req.method === "POST" && action === "slash-commands/execute") {
       const input = await body(req, requestLimit(req.method, path));
@@ -150,10 +185,14 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       });
       json(res, 202, receipt);
     } else if (req.method === "GET" && action === undefined) {
-      json(res, 200, { ok: true, ...await peer.describe(pageOptions) });
+      const detail = await peer.describe({ ...pageOptions, preserveReplyOrder: true });
+      const turnActions = await actions().capabilities();
+      json(res, 200, { ok: true, ...detail, turnActions });
     } else if (req.method === "GET" && action === "status") {
       const status = await peer.status();
-      json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status)) });
+      const scheduledTasks = !executionOnly && url.searchParams.get("include") === "scheduledTasks"
+        ? await readTasks() : undefined;
+      json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status)), scheduledTasks });
     } else if (req.method === "GET" && action === "studio-config") {
       if (!peer.readStudioConfig) throw new HttpError(404, "UNSUPPORTED_CONFIG", "此会话没有页面设置");
       const result = await peer.readStudioConfig();
@@ -201,7 +240,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         const hasChildId = url.searchParams.has("childId");
         const childId = hasChildId ? url.searchParams.get("childId") : undefined;
         const includeDiff = url.searchParams.get("includeDiff") === "1";
+        const execution = activityExecutionQuery(url.searchParams);
         if (hasChildId || includeDiff) {
+          if (execution) throw new HttpError(400, "INVALID_ACTIVITY_OUTPUT", "工具输出与文件差异需分别读取");
           if (hasChildId && !/^[\w.:-]{1,120}$/.test(childId ?? "")) {
             throw new HttpError(404, "DIFF_UNAVAILABLE", "当前记录没有该文件的差异内容");
           }
@@ -241,10 +282,10 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           res.once("close", abort);
           try {
             const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-            const view = await peer.activitySource(activityId, signal);
+            const view = await peer.activitySource(activityId, signal, execution);
             detail = await media.projectActivity(key, view, signal);
           } finally { res.off("close", abort); }
-        } else detail = await target?.platform.session.activityDetail?.(target.id, activityId);
+        } else detail = await target?.platform.session.activityDetail?.(target.id, activityId, { execution });
         if (!detail) throw new HttpError(404, "ACTIVITY_UNAVAILABLE", "当前记录没有这条活动的详情");
         const activity = runtime || !richMessageSource(key) ? detail :
           { ...detail, input:safeDisplay(detail.input), output:safeDisplay(detail.output) };
@@ -326,7 +367,8 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       }
       const visibleHistory = sends.confirmHistory(key, page.messages);
       const pending = !url.searchParams.has("before") ? await pendingSnapshot(key, session, { readStartedAt, visibleHistory }) : undefined;
-      json(res, 200, { ok: true, session, messages: messages.map(m => withReceiptIdentity(m, visibleHistory)), nextBefore, latestEventId, progress, ...copies(pending) });
+      json(res, 200, { ok: true, session, messages: messages.map(m => withReceiptIdentity(m, visibleHistory)), nextBefore, latestEventId, progress,
+        ...(page.activities?.length && { activities: copies(page.activities) }), ...copies(pending) });
     } else if (req.method === "GET" && action === "messages/search") {
       const q = searchQuery(url.searchParams, { required: true, maxLength: 200 });
       const limit = number(url.searchParams, "limit", 30, 50);
@@ -435,9 +477,11 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         const provisional = new Set(snapshot.provisionalMessageIds);
         const initialReplies = snapshot.messages.filter(message => message.role === "assistant" &&
           message.status === "final" && !provisional.has(message.id));
+        const replaying = after !== snapshot.latestEventId;
         await stream(req, res, {
           gatewayId,
-          signal: lifetime.signal, after: resume, initialState, initialTurnId: snapshot.session.currentTurnId, initialProgress, initialReplies,
+          signal: lifetime.signal, after: resume, replaying, initialState, initialTurnId: snapshot.session.currentTurnId,
+          initialProgress: !replaying || initialState === "running" ? initialProgress : undefined, initialReplies,
           unexportedMessages: snapshot.unexportedMessages, copies,
           project: async (m, options) => {
             const history = sends.confirmHistory(key, [m]);
@@ -462,7 +506,10 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           cancelQueued: () => peer.hasCancelableQueue(),
           native,
           context: registry.parse(key)?.platform.telemetry?.supported ? () => shared("context", null, () => telemetry.readL1(key)) : undefined,
-          publications: executionOnly ? [] : [...publications.map(item => ({ ...item, read: () => readWithin(() => item.read(channel)) })),
+          publications: executionOnly ? [] : [...publications.map(item => item.subscribe
+            ? { ...item, subscribe: listener => item.subscribe(channel, listener, key) }
+            : { ...item, read: () => readWithin(() => item.read(channel, key)) }),
+            scheduledTaskUpdates(readTasks),
             { event: "slashCatalogChanged", revision: value => JSON.stringify(value),
               read: () => catalogs.activeHint(key) }],
           deliveries: (cursor) => cursor === undefined ? files.recentDeliveries(key) : files.newDeliveries(key, cursor),

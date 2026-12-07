@@ -9,33 +9,49 @@ const listWindow = 2500;
 
 export function antigravityTitles(file) {
   let db;
-  let statement, workspace, families, activity;
+  let statement, families;
   let pinVersion, pins;
   let nextOpen = 0;
+  let generation, versionQuery;
+  function currentVersion() {
+    versionQuery ??= db.prepare("PRAGMA data_version");
+    const version = versionQuery.get().data_version;
+    if (generation?.version !== version) generation = { version, rows: new Map() };
+    return generation;
+  }
   function close() {
     db?.close();
     db = undefined;
     pinVersion = pins = undefined;
+    generation = versionQuery = undefined;
     statement = undefined;
-    workspace = undefined;
-    families = activity = undefined;
+    families = undefined;
   }
   return {
-    read(id) {
-      if (!statement && Date.now() < nextOpen) return "";
+    row(id) {
+      if (!statement && Date.now() < nextOpen) return;
       try {
         if (!statement) {
           db = new DatabaseSync(file, { readOnly: true });
           db.exec("PRAGMA busy_timeout=25");
-          statement = db.prepare("SELECT title FROM conversation_summaries WHERE conversation_id=?");
+          const columns = new Set(db.prepare("PRAGMA table_info(conversation_summaries)").all().map(row => row.name));
+          const available = ["title", "workspace_uris", "status", "step_count", "not_fully_idle"].filter(key => columns.has(key));
+          statement = db.prepare("SELECT conversation_id" + available.map(key => "," + key).join("") +
+            " FROM conversation_summaries WHERE conversation_id=?");
         }
-        return cleanTitle(statement.get(id)?.title);
+        const { rows } = currentVersion();
+        let row = rows.get(id);
+        if (!rows.has(id)) row = statement.get(id);
+        rows.delete(id);
+        rows.set(id, row);
+        if (rows.size > 1024) rows.delete(rows.keys().next().value);
+        return row;
       } catch {
         close();
         nextOpen = Date.now() + listWindow;
-        return "";
       }
     },
+    read(id) { return cleanTitle(this.row(id)?.title); },
     pinnedIds() {
       if (!db) this.read("");
       if (!db) return [];
@@ -56,30 +72,28 @@ export function antigravityTitles(file) {
       } catch { return []; }
     },
     workspace(id) {
-      if (!db) this.read(id);
       try {
-        workspace ??= db?.prepare("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id=?");
-        const raw = workspace?.get(id)?.workspace_uris;
+        const raw = this.row(id)?.workspace_uris;
         const entries = typeof raw === "string" && raw.startsWith("[") ? JSON.parse(raw) : raw ? [raw] : [];
         const uri = entries.find(value => typeof value === "string" && value.startsWith("file:"));
         return uri ? fileURLToPath(uri) : undefined;
       } catch { return undefined; }
     },
     activity(id) {
-      if (!db) this.read("");
-      try {
-        activity ??= db?.prepare("SELECT status,step_count,not_fully_idle FROM conversation_summaries WHERE conversation_id=?");
-        return activity?.get(id);
-      } catch { return undefined; }
+      const row = this.row(id);
+      if (row && Object.hasOwn(row, "status")) {
+        const { status, step_count, not_fully_idle } = row;
+        return { status, step_count, not_fully_idle };
+      }
     },
     families() {
       if (!db) this.read("");
-      if (families && Date.now() < families.expires) return families.value;
-      let value = new Map();
-      try { if (db) value = readAntigravityFamilies(db); }
-      catch { /* Older summaries and transient database locks are optional metadata. */ }
-      families = { value, expires: Date.now() + listWindow };
-      return value;
+      if (!db) return families?.value ?? new Map();
+      try {
+        const { version } = currentVersion();
+        if (families?.version !== version) families = { version, value: readAntigravityFamilies(db) };
+      } catch { /* Retain the last successful snapshot through a transient lock. */ }
+      return families?.value ?? new Map();
     },
     telemetryFamilies() {
       const map = this.families();

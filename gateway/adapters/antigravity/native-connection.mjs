@@ -1,0 +1,254 @@
+import { constants } from "node:fs";
+import { access, readFile, readdir, stat } from "node:fs/promises";
+import { connect } from "node:net";
+import { join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HttpError, jsonUpstream, updateGatewayConfig } from "../../shared/common.mjs";
+import { readQueuedInputs } from "./queued-inputs.mjs";
+
+export const pocketInputPrefix = /^\[来自手机 AgentPocket · (P-[0-9A-Z]+)\]\n/;
+const nativeService = "/exa.language_server_pb.LanguageServerService/";
+export const nextInvocation = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION";
+export const validSessionId = /^[A-Za-z0-9_-]{8,128}$/;
+
+export function workspaceKey(value) {
+  if (typeof value !== "string" || !value) return;
+  try {
+    const path = normalize(value.startsWith("file:") ? fileURLToPath(value) : value).replace(/[\\/]+$/, "");
+    return process.platform === "win32" ? path.toLowerCase() : path;
+  } catch { return undefined; }
+}
+
+export function workspaceKeys(values) {
+  return (Array.isArray(values) ? values : [values]).map(value =>
+    workspaceKey(value?.workspaceFolderAbsoluteUri ?? value?.workspaceUri ?? value?.uri ?? value)).filter(Boolean);
+}
+
+export function windowOrder(a, b) {
+  return b.connection.registeredAt - a.connection.registeredAt || a.connection.httpPort - b.connection.httpPort;
+}
+
+export function createNativeConnection(config, readWorkspace, clock = Date.now) {
+  const sessions = config?.sessions instanceof Set ? config.sessions : new Set(config?.sessions ?? []);
+  const hasRegistered = (id) => sessions.has(id);
+  const discoverIdeSessions = config?.discoverIdeSessions !== false &&
+    Boolean(config?.connectionFile || config?.daemonDirectory);
+  const has = (id) => hasRegistered(id) ||
+    (discoverIdeSessions && typeof id === "string" && validSessionId.test(id));
+  const queueSnapshots = new Map();
+  let lastViewCount = 0;
+
+  function queuedInputs(id) {
+    const cached = queueSnapshots.get(id);
+    if (cached && cached.expires > Date.now()) return cached.value;
+    const value = endpoint(id).then(connection => readQueuedInputs("http://127.0.0.1:" + connection.httpPort +
+      nativeService + "StreamAgentStateUpdates", connection.csrfToken, id, pocketInputPrefix)).catch(() => []);
+    queueSnapshots.delete(id);
+    queueSnapshots.set(id, { value, expires: Date.now() + 2000 });
+    if (queueSnapshots.size > 32) queueSnapshots.delete(queueSnapshots.keys().next().value);
+    return value;
+  }
+
+  async function registerSession(id) {
+    if (!validSessionId.test(id)) return;
+    sessions.add(id);
+    const configFile = config?.configFile;
+    if (!configFile) return;
+    updateGatewayConfig(configFile, (raw) => {
+      raw.antigravityAgentApi ??= {};
+      const list = raw.antigravityAgentApi.sessions ?? [];
+      if (list.includes(id)) return false;
+      raw.antigravityAgentApi.sessions = [...list, id];
+      return true;
+    });
+  }
+
+  async function executableReady() {
+    if (!config?.executable) return false;
+    try {
+      await access(config.executable, constants.F_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const records = new Map();
+  let directoryCache;
+  let scan;
+
+  async function probe(info, daemon) {
+    if (Number.isSafeInteger(info.pid)) {
+      try { process.kill(info.pid, 0); } catch { return false; }
+    }
+    const reachable = await new Promise(resolve => {
+      const socket = connect({ host: "127.0.0.1", port: info.httpPort });
+      const finish = result => { socket.destroy(); resolve(result); };
+      socket.once("connect", () => finish(true));
+      socket.once("error", () => finish(false));
+      socket.setTimeout(80, () => finish(false));
+    });
+    if (!reachable || !daemon) return reachable;
+    // A recycled PID and an open TCP port alone do not identify a Hub.
+    const workspace = await request(info, "GetWorkspaceInfos", {}, 400).catch(() => undefined);
+    if (typeof workspace?.homeDirUri === "string" || typeof workspace?.homeDirPath === "string" ||
+        Array.isArray(workspace?.workspaceInfos)) return true;
+    const response = await request(info, "GetAllCascadeTrajectories", { excludeSubtrajectories: true }, 800).catch(() => undefined);
+    return response?.trajectorySummaries != null && typeof response.trajectorySummaries === "object" &&
+      !Array.isArray(response.trajectorySummaries);
+  }
+
+  async function readEndpoint(file) {
+    try {
+      const [contents, metadata] = await Promise.all([readFile(file, "utf8"), stat(file)]);
+      const info = JSON.parse(contents.replace(/^\uFEFF/, ""));
+      if (!Number.isInteger(info.httpPort) || info.httpPort < 1 || info.httpPort > 65535 ||
+          typeof info.csrfToken !== "string" || !info.csrfToken || typeof info.lsVersion !== "string") return;
+      const key = JSON.stringify([metadata.mtimeMs, info.pid, info.httpPort, info.csrfToken]);
+      const previous = records.get(file);
+      if (previous?.key === key && previous.expires > clock()) return previous.connection;
+      const available = await probe(info, !config.connectionFile);
+      const connection = available ? { ...info, registeredAt: metadata.mtimeMs } : undefined;
+      records.set(file, { key, connection, expires: clock() + (available ? 2500 : 20000) });
+      return connection;
+    } catch { return undefined; }
+  }
+
+  async function discover() {
+    const location = config?.connectionFile || config?.daemonDirectory;
+    if (!location) return [];
+    const stamp = (await stat(location).catch(() => undefined))?.mtimeMs;
+    if (directoryCache?.expires > clock() && directoryCache.stamp === stamp) return directoryCache.available;
+    const files = config.connectionFile ? [location] : (await readdir(location).catch(() => []))
+      .filter(name => /^hub_[0-9]+\.json$/.test(name)).map(name => join(location, name));
+    const present = new Set(files);
+    for (const file of records.keys()) if (!present.has(file)) records.delete(file);
+    const candidates = await Promise.all(files.map(readEndpoint));
+    const ports = new Set();
+    const available = candidates.filter(connection => {
+      if (!connection || ports.has(connection.httpPort)) return false;
+      ports.add(connection.httpPort);
+      return true;
+    });
+    directoryCache = { stamp, available, expires: clock() + (available.length ? 2500 : 500) };
+    return available;
+  }
+
+  function endpoints() {
+    scan ??= discover().finally(() => { scan = undefined; });
+    return scan;
+  }
+
+  function owner(views, id) {
+    const matching = views.filter(({ summaries }) => summaries && Object.hasOwn(summaries, id));
+    if (matching.length < 2) return matching[0];
+    const running = matching.filter(({ summaries }) => summaries[id]?.status === "CASCADE_RUN_STATUS_RUNNING");
+    if (running.length === 1) return running[0];
+    const target = workspaceKey(readWorkspace(id));
+    const targets = target ? [target] : matching.flatMap(view => workspaceKeys(view.summaries[id]?.workspaces));
+    const matchesWorkspace = view => Number(view.workspaces.some(path => targets.includes(path)));
+    return matching.sort((a, b) => matchesWorkspace(b) - matchesWorkspace(a) ||
+      (Number(b.summaries[id]?.stepCount) || 0) - (Number(a.summaries[id]?.stepCount) || 0) ||
+      (Date.parse(b.summaries[id]?.lastModifiedTime) || 0) - (Date.parse(a.summaries[id]?.lastModifiedTime) || 0) ||
+      windowOrder(a, b))[0];
+  }
+
+  async function endpoint(id) {
+    const available = await endpoints();
+    if (available.length === 1) return available[0];
+    const found = owner(await readSummaries(available), id);
+    if (found) return found.connection;
+    if (available.length > 1) {
+      throw new HttpError(503, "ANTIGRAVITY_BRIDGE_AMBIGUOUS", "请在原 Antigravity IDE 打开目标会话");
+    }
+    throw new HttpError(503, "ANTIGRAVITY_BRIDGE_OFFLINE", "请在 Antigravity IDE 打开目标会话");
+  }
+
+  async function validate(id, { requireTrajectory = false } = {}) {
+    try {
+      const connection = await endpoint(id);
+      if (requireTrajectory && !(await trajectories(connection))?.[id]) {
+        throw new HttpError(404, "SESSION_NOT_FOUND", "Antigravity IDE 中找不到该会话");
+      }
+      return connection;
+    } catch (error) {
+      if (error.code === "ANTIGRAVITY_BRIDGE_OFFLINE" && hasRegistered(id) && !config?.connectionFile && await executableReady()) return { mode: "cli" };
+      throw error;
+    }
+  }
+
+  function request(connection, method, data, timeout) {
+    return jsonUpstream("http://127.0.0.1:" + connection.httpPort, nativeService + method, {
+      data,
+      headers: { "Connect-Protocol-Version": "1", "X-Codeium-Csrf-Token": connection.csrfToken },
+      timeout,
+    });
+  }
+
+  async function nativeRequest(connection, method, data, timeout) {
+    try { return await request(connection, method, data, timeout); }
+    catch (error) {
+      if (error.status >= 500 || error.status === 401 || error.status === 403) {
+        for (const [file, record] of records) {
+          if (record.connection !== connection) continue;
+          records.delete(file);
+          directoryCache = undefined;
+          snapshot = undefined;
+        }
+      }
+      throw error;
+    }
+  }
+
+  async function trajectories(connection, excludeSubtrajectories = true) {
+    const view = await nativeRequest(connection, "GetAllCascadeTrajectories", { excludeSubtrajectories }, 1800);
+    return view?.trajectorySummaries;
+  }
+
+  async function windowWorkspaces(connection) {
+    const paths = workspaceKeys(connection.workspaceUris ?? connection.workspace ?? connection.cwd);
+    if (paths.length) return paths;
+    const response = await nativeRequest(connection, "GetWorkspaceInfos", {}, 1000).catch(() => undefined);
+    return workspaceKeys(response?.workspaceInfos);
+  }
+
+  function readSummaries(connections, excludeSubtrajectories = true) {
+    return Promise.all(connections.map(async connection => {
+      const [summaries, workspaces] = await Promise.all([trajectories(connection, excludeSubtrajectories).catch(() => undefined),
+        connections.length > 1 ? windowWorkspaces(connection) : []]);
+      return { connection, summaries, workspaces };
+    }));
+  }
+
+  let snapshot;
+  function summarySnapshot(maxAge = 800) {
+    if (!snapshot || Date.now() - snapshot.checkedAt >= maxAge) {
+      const next = { checkedAt: Infinity, value: endpoints().then(readSummaries)
+        .catch(() => []).then(views => { lastViewCount = views.length; return views; })
+        .finally(() => { next.checkedAt = Date.now(); }) };
+      snapshot = next;
+    }
+    return snapshot.value;
+  }
+
+  async function pinnedIds(stored) {
+    const views = await summarySnapshot();
+    const ids = new Set(stored);
+    for (const { summaries } of views) for (const [id, summary] of Object.entries(summaries ?? {})) {
+      if (summary?.annotations?.pinned === true) ids.add(id);
+    }
+    for (const id of ids) {
+      const live = owner(views, id)?.summaries[id];
+      if (live && (live.annotations?.pinned !== true || live.annotations.archived === true)) ids.delete(id);
+    }
+    return ids;
+  }
+
+  return {
+    sessions, has, hasRegistered, registerSession, executableReady, endpoints, owner, endpoint,
+    validate, nativeRequest, trajectories, readSummaries, summarySnapshot, pinnedIds, queuedInputs,
+    invalidateSummary: () => { snapshot = undefined; },
+    lastViewCount: () => lastViewCount,
+    registeredIds: () => [...sessions],
+  };
+}

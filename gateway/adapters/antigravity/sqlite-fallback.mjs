@@ -1,3 +1,4 @@
+import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
 import { DatabaseSync } from "node:sqlite";
 
 const maxBlob = 4 * 1024 * 1024;
@@ -151,64 +152,197 @@ function contextBreakdown(data) {
   return Object.keys(result).length ? result : undefined;
 }
 
-export function readAgySqlite(file, cascadeId) {
+function putActiveStep(steps, step, withdrawn) {
+  const previous = steps.get(step.stepIndex);
+  // The native row sequence is append-only. A new input can reuse an
+  // earlier source index; old steps beyond it belong to the abandoned run.
+  const sameInput = previous?.kind === "input" && step.kind === "input";
+  const replaced = sameInput && (previous.runId && step.runId ? previous.runId !== step.runId
+    : previous.cleared && !step.cleared && Boolean(previous.content && step.content && previous.content !== step.content));
+  if (replaced) {
+    for (const [index, old] of steps) {
+      if (index < step.stepIndex) continue;
+      steps.delete(index);
+      withdrawn?.(old);
+    }
+  } else if (previous?.kind === step.kind && previous.runId === step.runId &&
+      previous.generationIndex === step.generationIndex) {
+    // Keep the first row ID as the call identity. Explicit run states take
+    // precedence over CLEARED shells and a late working replay.
+    const rank = row => row.cleared || !row.status ? 0 : row.status === "running" ? 1 : 2;
+    const preferUpdate = rank(step) >= rank(previous);
+    if (preferUpdate) {
+      previous.status = step.status;
+      previous.cleared = step.cleared;
+      previous.applied = step.applied ?? previous.applied;
+      previous.content = step.content || previous.content;
+      previous.durationNs = step.durationNs ?? previous.durationNs;
+      previous.inheritedTokens = step.inheritedTokens ?? previous.inheritedTokens;
+      previous.embedded = step.embedded ?? previous.embedded;
+    } else {
+      previous.content ||= step.content;
+      previous.durationNs ??= step.durationNs;
+      previous.inheritedTokens ??= step.inheritedTokens;
+      previous.embedded ??= step.embedded;
+    }
+    previous.at ??= step.at;
+    previous.createdAtMs ??= step.createdAtMs;
+    previous.agentMessage ??= step.agentMessage;
+    previous.hasMedia ||= step.hasMedia;
+    previous.hasTools ||= step.hasTools;
+    previous.nativeTool ||= step.nativeTool;
+    return false;
+  }
+  steps.set(step.stepIndex, step);
+  return replaced;
+}
+
+function modelStep(row, cascadeId) {
+  const m = metadata(row.metadata);
+  if (m.origin && m.origin !== cascadeId.toLowerCase()) return;
+  const runId = turnRunId(field(row.metadata, 12));
+  const generationIndex = numeric(nested(row.metadata, 20), 3);
+  let embedded;
+  if (row.step_type === 23) {
+    const usage = nested(row.metadata, 9);
+    if (usage && [2, 3, 5, 9, 10].some(key => numeric(usage, key) !== undefined)) {
+      embedded = { ...usageCounts(usage), modelKey: model(field(usage, 1)) };
+    }
+  }
+  const step = { ...m, stepIndex: m.sourceIndex ?? row.idx, rowId: row.idx, type: row.step_type,
+    kind: row.step_type === 14 ? "input" : row.step_type === 15 ? "generation" : "step:" + row.step_type,
+    runId, cleared: row.status === 5, generationIndex, embedded,
+    status: nativeStatus[row.status] ?? (running.has(row.status) ? "running" : undefined),
+    isCompactionStep: row.step_type === 23 };
+  if (step.isCompactionStep && step.cleared && embedded?.outputTokens > 0) step.status = "done";
+  if (step.kind === "generation" && step.cleared) step.status = "done";
+  return step;
+}
+
+function* usageRows(db, table, fields, filter, decode, cache) {
+  const sql = "SELECT idx," + fields + " FROM " + table + " WHERE (" + filter + ")";
+  function parse(row) {
+    try { return decode(row); } catch { return undefined; }
+  }
+  if (!cache) {
+    for (const row of db.prepare(sql + " ORDER BY idx").iterate(maxBlob)) {
+      const value = parse(row);
+      if (value) yield value;
+    }
+    return;
+  }
+  const high = db.prepare("SELECT max(idx) AS hi FROM " + table).get().hi ?? -1;
+  let state = cache[table];
+  if (!state || high < state.high) state = { rows: new Map(), high: -1, audit: -1 };
+  function refresh(after, through, limit) {
+    const observed = new Set();
+    let end = after;
+    const query = db.prepare(sql + " AND idx>? AND idx<=? ORDER BY idx LIMIT ?");
+    for (const row of query.iterate(maxBlob,after,through,limit)) {
+      end = row.idx;
+      observed.add(row.idx);
+      const value = parse(row);
+      if (value) state.rows.set(row.idx,value);
+      else state.rows.delete(row.idx);
+    }
+    if (observed.size < limit || limit < 0) end = through;
+    for (const key of state.rows.keys()) {
+      if (key > after && key <= end && !observed.has(key)) state.rows.delete(key);
+    }
+    return end;
+  }
+  // Native writers update terminal statuses in place near the append cursor. Recheck that tail,
+  // and rotate a second bounded range through older rows for late edits or holes.
+  if (state.high >= 0) {
+    const end = refresh(state.audit, state.high, 12);
+    state.audit = end >= state.high ? -1 : end;
+  }
+  refresh(Math.max(-1,state.high - 6),high,-1);
+  state.high = high;
+  cache[table] = state;
+  for (const key of [...state.rows.keys()].sort((a,b) => a-b)) yield state.rows.get(key);
+}
+
+export async function readAgySqlite(file, cascadeId, indexCache) {
+  const yieldIfBusy = eventLoopSlice();
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    db.exec("PRAGMA busy_timeout=75; BEGIN");
+    db.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000; BEGIN");
     const actual = db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id;
     if (actual && actual.toLowerCase() !== cascadeId.toLowerCase()) return undefined;
-    const own = new Map(), models = new Map();
+    const own = new Map(), models = new Map(), generations = new Map(), byIndex = new Map();
     let turnIndex = 0;
-    for (const row of db.prepare("SELECT idx,step_type,status,metadata FROM steps WHERE length(metadata)<=? OR metadata IS NULL ORDER BY idx").iterate(maxBlob)) {
-      let m, embedded;
-      try {
-        m = metadata(row.metadata);
-        // Completed checkpoints may be cleared from the active context (status 5).
-        // Their provider usage stays in CortexStepMetadata field 9.
-        if (row.step_type === 23) {
-          const usage = nested(row.metadata, 9);
-          if (usage && [2, 3, 5, 9, 10].some(key => numeric(usage, key) !== undefined)) {
-            embedded = { ...usageCounts(usage), modelKey: model(field(usage, 1)) };
-          }
-        }
-      } catch { continue; }
-      const idx = m.sourceIndex ?? row.idx;
-      if (m.origin && m.origin !== cascadeId.toLowerCase()) continue;
-      if (row.step_type === 14) turnIndex++;
-      const step = { ...m, stepIndex: idx, turnIndex: turnIndex || undefined, rowId: row.idx, type: row.step_type,
-        status: nativeStatus[row.status] ?? (running.has(row.status) ? "running" : undefined),
-        isCompactionStep: row.step_type === 23 };
-      if (step.isCompactionStep && row.status === 5 && embedded?.outputTokens > 0) step.status = "done";
-      own.set(idx, step);
-      if (embedded && step.status === "done") models.set(idx, { ...step, ...embedded, isComplete: true });
+    let replaced = false;
+    const stepsInput = usageRows(db,"steps","step_type,status,metadata","length(metadata)<=? OR metadata IS NULL",
+      row => modelStep(row,cascadeId), indexCache);
+    for (const input of stepsInput) {
+      const pause = yieldIfBusy();
+      if (pause) await pause;
+      const step = indexCache ? { ...input } : input, idx = step.stepIndex;
+      replaced = putActiveStep(own, step) || replaced;
+      if (own.get(idx) !== step) continue;
+      if (step.kind === "input") turnIndex++;
+      step.turnIndex = turnIndex || undefined;
+      const history = byIndex.get(idx) ?? [];
+      history.push(step);
+      byIndex.set(idx, history);
+      if (step.generationIndex !== undefined && modelSteps.has(step.type)) {
+        const linked = generations.get(step.generationIndex) ?? [];
+        linked.push(step);
+        generations.set(step.generationIndex, linked);
+      }
     }
     let freshestBreakdown;
     const toolMark = new Set();
     let prevModel;
-    for (const row of own.values()) {
-      if (modelSteps.has(row.type)) prevModel = row.stepIndex;
+    for (const row of [...byIndex.values()].flat().sort((a,b) => a.rowId - b.rowId)) {
+      const pause = yieldIfBusy();
+      if (pause) await pause;
+      if (row.embedded && row.status === "done") {
+        models.set(row.rowId, { ...row, ...row.embedded, isComplete: true,
+          totalDurationSec: row.durationNs === undefined ? undefined : Number(row.durationNs) / 1e9 });
+      }
+      if (modelSteps.has(row.type)) prevModel = row.rowId;
       else if (toolSteps.has(row.type) && prevModel !== undefined) toolMark.add(prevModel);
     }
-    for (const row of db.prepare("SELECT idx,data FROM gen_metadata WHERE length(data)<=? ORDER BY idx").iterate(maxBlob)) {
-      let decoded;
-      try { decoded = generator(row.data); } catch { continue; }
-      if (!decoded) continue;
+    const generationInput = usageRows(db,"gen_metadata","data","length(data)<=?",row => {
+      const decoded = generator(row.data);
+      if (!decoded) return;
+      // The materialized usage index does not publish context breakdowns. Drop the raw protobuf
+      // slice here so that one retained usage receipt cannot pin a large generation blob.
+      if (indexCache) delete decoded.breakdown;
+      return { idx: row.idx, decoded, run: turnRunId(field(row.data, 4)) };
+    },indexCache);
+    for (const row of generationInput) {
+      const pause = yieldIfBusy();
+      if (pause) await pause;
+      const { decoded, run } = row;
       const checkpoint = own.get(row.idx);
-      const matched = decoded.indices.map(i => own.get(i));
+      const matchesRun = step => !run || !step.runId || step.runId === run;
+      const linked = generations.get(row.idx)?.filter(matchesRun) ?? [];
+      const matched = [...new Set(decoded.indices)].flatMap(i => (byIndex.get(i) ?? [])
+        .filter(step => modelSteps.has(step.type) && matchesRun(step)));
+      const unambiguous = matched.find(step => byIndex.get(step.stepIndex)
+        .filter(candidate => modelSteps.has(candidate.type) && matchesRun(candidate)).length === 1);
       // A checkpoint generation may list the input step range rather than its own idx.
-      const match = checkpoint?.isCompactionStep && checkpoint.rowId === row.idx ? checkpoint
-        : matched.find(step => step && modelSteps.has(step.type));
-      if (!match || models.has(match.stepIndex)) continue;
+      const match = linked.length === 1 ? linked[0] : checkpoint?.isCompactionStep && checkpoint.rowId === row.idx ? checkpoint
+        : linked.length === 0 ? unambiguous : undefined;
+      if (!match || models.has(match.rowId)) continue;
       if (match.isCompactionStep && match.status === undefined && decoded.report.outputTokens > 0) match.status = "done";
       const result = { ...match, ...decoded.report, isComplete: match.status && match.status !== "running",
         totalDurationSec: match.durationNs === undefined ? undefined : Number(match.durationNs) / 1e9,
-        hasToolCalls: toolMark.has(match.stepIndex) || match.nativeTool };
-      if (!result.isCompactionStep && decoded.breakdown?.length) freshestBreakdown = { target: result, data: decoded.breakdown };
-      models.set(match.stepIndex, result);
+        hasToolCalls: toolMark.has(match.rowId) || match.nativeTool };
+      if (!result.isCompactionStep && own.get(match.stepIndex) === match && decoded.breakdown?.length) {
+        freshestBreakdown = { target: result, data: decoded.breakdown };
+      }
+      models.set(match.rowId, result);
     }
     if (freshestBreakdown) freshestBreakdown.target.contextBreakdown = contextBreakdown(freshestBreakdown.data);
     const checkpoints = [...own.values()].filter(step => step.isCompactionStep && step.status === "done");
-    return { steps: [...models.values()].sort((a,b) => a.stepIndex - b.stepIndex),
+    const steps = [...models.values()].sort((a,b) => a.rowId - b.rowId).map(step =>
+      byIndex.get(step.stepIndex).length > 1 ? { ...step, receiptKey: step.stepIndex + "-" + step.rowId } : step);
+    return { steps, activeSteps: steps.filter(step => own.get(step.stepIndex)?.rowId === step.rowId)
+      .sort((a,b) => a.stepIndex - b.stepIndex), replaced,
       compactionCount: checkpoints.length, lastCompactedAt: checkpoints.at(-1)?.createdAtMs };
   } finally { db.close(); }
 }
@@ -243,7 +377,8 @@ function describeTurnStep(row, step) {
     }
     case 15: {
       const reply = nested(row.payload, 20);
-      return { ...step, kind: "generation", hasTools: Boolean(nested(reply, 7)),
+      return { ...step, kind: "generation", status: row.status === 5 ? "done" : step.status,
+        hasTools: Boolean(nested(reply, 7)),
         content: turnPayload(field(reply, 8)) || turnPayload(field(reply, 1)) };
     }
     case 17:
@@ -263,14 +398,16 @@ function describeTurnStep(row, step) {
 
 // The generation table has its own sequence. Match via native step references
 // or CortexStepMetadata's generator index, never by equating the two row IDs.
-export function readAgyTurnSqlite(file, cascadeId, subagent) {
+export async function readAgyTurnSqlite(file, cascadeId, subagent) {
+  const checkpoint = eventLoopSlice();
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    db.exec("PRAGMA busy_timeout=75; BEGIN");
+    db.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000; BEGIN");
     const id = cascadeId.toLowerCase();
     const actual = db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id;
     if (actual?.toLowerCase() !== id) return { mismatch: true };
     const steps = new Map(), calls = new Map(), primaryReceipts = new Set();
+    const retiredAgents = new Set();
     let incomplete = false;
     const hasPayload = db.prepare("PRAGMA table_info(steps)").all().some(column => column.name === "step_payload");
     const payload = hasPayload ? "CASE WHEN step_type IN (14,15,101) AND length(step_payload)<=? THEN step_payload END"
@@ -278,6 +415,8 @@ export function readAgyTurnSqlite(file, cascadeId, subagent) {
     for (const row of db.prepare(`SELECT idx,step_type,status,
       CASE WHEN length(metadata)<=? THEN metadata END AS metadata, ${payload} AS payload
       FROM steps ORDER BY idx`).iterate(maxBlob, maxBlob)) {
+      const pause = checkpoint();
+      if (pause) await pause;
       try {
         const source = nested(row.metadata, 20);
         const origin = text(field(source, 4))?.toLowerCase();
@@ -288,13 +427,17 @@ export function readAgyTurnSqlite(file, cascadeId, subagent) {
         }
         const step = describeTurnStep(row, {
           stepIndex: numeric(source, 2) ?? row.idx,
+          rowId: row.idx,
           at: metadata(row.metadata).createdAtMs,
           runId: turnRunId(field(row.metadata, 12)),
           status: nativeStatus[row.status] ?? (running.has(row.status) ? "running" : undefined),
+          cleared: row.status === 5,
         });
         if (!step) continue;
         step.generationIndex = numeric(source, 3);
-        steps.set(step.stepIndex, step);
+        putActiveStep(steps, step, old => {
+          if (old.agentMessage?.recipient === id && old.agentMessage.sender) retiredAgents.add(old.agentMessage.sender);
+        });
       } catch {
         incomplete = true;
       }
@@ -308,6 +451,8 @@ export function readAgyTurnSqlite(file, cascadeId, subagent) {
     }
     const hasGenerations = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get();
     if (hasGenerations) for (const row of db.prepare(`SELECT idx,data FROM gen_metadata WHERE length(data)<=? ORDER BY idx`).iterate(maxBlob)) {
+      const pause = checkpoint();
+      if (pause) await pause;
       try {
         const decoded = generator(row.data);
         if (!decoded) continue;
@@ -347,7 +492,10 @@ export function readAgyTurnSqlite(file, cascadeId, subagent) {
         incomplete = true;
       }
     }
-    return { steps: [...steps.values()].sort((a, b) => a.stepIndex - b.stepIndex), incomplete };
+    for (const step of steps.values()) {
+      if (step.agentMessage?.recipient === id) retiredAgents.delete(step.agentMessage.sender);
+    }
+    return { steps: [...steps.values()].sort((a, b) => a.stepIndex - b.stepIndex), incomplete, retiredAgents: [...retiredAgents] };
   } finally {
     db.close();
   }

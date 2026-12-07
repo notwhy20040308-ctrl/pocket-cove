@@ -202,7 +202,7 @@ test("Antigravity uses the only living IDE when its configured version has disap
 
 test("Antigravity rejects ambiguous IDE versions and unsupported creation policies before submitting", async (t) => {
   const f = await setup(t, { createIdeVersion: "configured", ideVersion: "other" });
-  const other = createServer((_req, res) => res.end("{}"));
+  const other = createServer((_req, res) => res.end(JSON.stringify({ trajectorySummaries: {} })));
   other.listen(0, "127.0.0.1");
   await once(other, "listening");
   t.after(() => new Promise(resolve => other.close(resolve)));

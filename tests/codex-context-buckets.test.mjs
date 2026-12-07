@@ -62,7 +62,7 @@ test("a legacy token count exposes real cache measurements without guessing cont
   r.push("event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 80, cached_input_tokens: 31 } } });
   assert.deepEqual(r.sizes(), { unknown: 80 });
   assert.deepEqual(r.rows()[0].children.map(c => c.tokens), [31, 49]);
-  r.push("event_msg", { type: "thread_rolled_back" });
+  r.push("event_msg", { type: "thread_rolled_back", num_turns: 1 });
   assert.equal(r.rows(), undefined);
 });
 

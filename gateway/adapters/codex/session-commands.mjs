@@ -1,7 +1,8 @@
 import { approvalPolicies, sandboxes } from "../../contracts/session-permissions.mjs";
 import { permissionValues } from "./permission-values.mjs";
 import { creationParameters, resolveModelParameterDefaults, validateSessionParameters } from "../../contracts/session-parameters.mjs";
-import { codexImages, codexInput } from "./input.mjs";
+import { deliverAsyncAnswer } from "./async-question.mjs";
+import { codexImages, codexInput, hasCodexImages, imagesNeedDesktop } from "./input.mjs";
 import { codexFileCommands } from "./slash-commands.mjs";
 import { desktopGoalEntry } from "./goal-command.mjs";
 import { HttpError, summarize } from "../../shared/common.mjs";
@@ -25,17 +26,19 @@ function validApprovalPolicy(value) {
 export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titles, project, bridge, desktop, stop, codexWorkFact, config, runCli, queueReady, permissions }) {
   const managed = config.codexManagedInstance === true;
 
-  async function prepareSend(id) {
+  async function prepareSend(id, { attachments } = {}) {
+    const needsNativeImage = hasCodexImages(attachments);
     if (managed) return { kind: "background", acceptsRunningQueue: true };
     if (desktop?.has(id) || (!bridge.has(id) && desktop?.candidate?.(id))) {
       try {
         const selection = await desktop.checkQueue(id);
         return { kind: "native", acceptsRunningQueue: true, selection };
       } catch {
-        if (await queueReady?.()) return { kind: "native-queue-only", acceptsRunningQueue: false };
-        return { kind: "owner-wait", acceptsRunningQueue: true };
+        if (!needsNativeImage && await queueReady?.()) return { kind: "native-queue-only", acceptsRunningQueue: false };
+        return { kind: "owner-wait", acceptsRunningQueue: !needsNativeImage };
       }
     }
+    if (needsNativeImage) return { kind: "owner-wait", acceptsRunningQueue: false };
     if (bridge.has(id)) return { kind: "bridge", acceptsRunningQueue: false };
     if (await queueReady?.()) return { kind: "native-queue-only", acceptsRunningQueue: false };
     return { kind: "owner-wait", acceptsRunningQueue: true };
@@ -60,6 +63,14 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
   }
 
   return {
+    submitAsyncAnswer(id, turnId, text, clientId) {
+      if (!managed) return desktop.submitAsyncAnswer(id, turnId, text, clientId);
+      return ensureRpc().withWriter(async (rpc, retain) => {
+        retain(id);
+        const { thread } = await rpc.call("thread/resume", { threadId: id, excludeTurns: true }).catch(() => ({}));
+        return deliverAsyncAnswer((method, params) => rpc.call(method, params), thread, id, turnId, text, clientId);
+      });
+    },
     async discoverSlashCommands(id) {
       if (desktop) return desktop.discoverSlashCommands(id);
       const files = await codexFileCommands(config.codexHome, managed ? config.codexHome : "", managed && (async (input, checkpoint, operationId) => {
@@ -114,6 +125,13 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
             ...(contextWindowTokens !== undefined && { model_context_window: contextWindowTokens }),
             ...(autoCompactTokens !== undefined && { model_auto_compact_token_limit: autoCompactTokens }),
           };
+        }
+        if (input.modelProvider) params.modelProvider = input.modelProvider;
+        if (input.historyMode) params.historyMode = input.historyMode;
+        if (input.effort) {
+          if (!["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(input.effort))
+            throw new HttpError(422, "INVALID_EFFORT", "模型思考强度无效");
+          params.config = { ...params.config, model_reasoning_effort: input.effort };
         }
         if (cwd) params.cwd = cwd;
         if (model) params.model = model;
@@ -170,6 +188,7 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
     } : {}),
     prepareImages(_id, items, route) {
       if (route?.kind === "native" || route?.kind === "background") return codexImages(items);
+      if (hasCodexImages(items)) throw imagesNeedDesktop();
     },
     async validateSend(id, _profile, prepared) {
       const route = prepared ?? await prepareSend(id);
@@ -183,9 +202,10 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
       if (!desktop?.has(id) && bridge.has(id)) return bridge.observe(id, operationId);
       return codexWorkFact((await get(id)).file, id, operationId, reference, stop?.resolve(operationId), desktop?.controls?.(id), late, observation);
     },
-    async send(id, text, operationId, reference, _items, isWorkChange, _mode, selection, images) {
-      const route = selection ?? await prepareSend(id);
+    async send(id, text, operationId, reference, items, isWorkChange, _mode, selection, images) {
+      const route = selection ?? await prepareSend(id, { attachments: items });
       if (route.kind === "owner-wait") throw waitForOriginalOwner();
+      if (hasCodexImages(items) && !images?.length) throw imagesNeedDesktop();
       if (route.kind === "bridge") return bridge.send(id, text, operationId);
       try {
         const label = isWorkChange ? "AgentPocket 协作" : "AgentPocket";

@@ -2,6 +2,10 @@ import {hubEnablePath, hubStatusPath} from "./workbench-hub.mjs";
 
 export const mobileRoutesRevision = "mobile-v2.4";
 export const themeFilePath = /^\/api\/app\/themes\/([a-f0-9]{64})\.json(?:\?channel=dev)?$/;
+export const performanceReportsPath = "/api/app/performance/reports";
+export const performanceReportLimit = 96 * 1024;
+export const clientLogsPath = "/api/diagnostics/client-logs";
+export const clientLogsMaxBytes = 1024 * 1024;
 export const pairPath = "/api/relay/pair";
 export const maxRequest = 128 * 1024;
 export const modelSettingsMaxRequest = 4096;
@@ -90,6 +94,7 @@ const sessionActions = new Map(Object.entries({
   "model-settings": { GET: true, PATCH: "modelWrite", limit: modelSettingsMaxRequest },
   permissions: { GET: "permissionSettings", PATCH: "permissionSettings", limit: smallCommandLimit },
   "studio-config": { GET: "studioControls", PATCH: "studioControls" },
+  "turn-actions": { GET: true, POST: true },
   "turn-action": { POST: "studioControls" },
 }));
 
@@ -130,7 +135,8 @@ const workbenchPatch = /^\/api\/workbench\/(?:issues|ideas)\/[A-Za-z0-9_-]{1,128
 const workbenchAction = /^\/api\/workbench\/(?:ideas\/[A-Za-z0-9_-]{1,128}\/promote|batches\/[A-Za-z0-9_-]{1,128}\/(?:issues|l1|freeze|verify|release)|missions\/[A-Za-z0-9_-]{1,128}\/(?:settle|halt))$/;
 export function requestLimit(method, target) {
   const path = target.split("?", 1)[0];
-  if (pendingRoute(method, target)?.action === "answer") return answerLimit;
+  if (method === "POST" && target === performanceReportsPath) return performanceReportLimit;
+  if (["answer", "dismiss"].includes(pendingRoute(method, target)?.action)) return answerLimit;
   const action = matchSessionPath(path)?.action;
   if ((method === "PATCH" || method === "POST") && action) return sessionActions.get(action)?.limit ?? maxRequest;
   return method === "PATCH" && !isWorkbenchPath(path) ? modelSettingsMaxRequest : maxRequest;
@@ -146,6 +152,7 @@ export function permitted(method, target) {
   if (typeof target !== "string" || target.length > 3000 || !/^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target)
     || target.includes("#")) return false;
   const path = target.split("?", 1)[0];
+  if (target === performanceReportsPath || target === clientLogsPath) return method === "POST";
   if (path.startsWith(pendingPath)) return Boolean(pendingRoute(method, target));
   if (isWorkbenchPath(path)) {
     if (path === hubEnablePath || path === hubStatusPath) return path === target &&

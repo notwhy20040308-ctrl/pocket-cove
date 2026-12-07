@@ -1,5 +1,8 @@
+import { versionedRead } from "../shared/versioned-read.mjs";
 import { questionAnswerLookup } from "./question-answer.mjs";
 import { queuedStartState } from "../../contracts/session-commands.mjs";
+import { emptyTaskSnapshot } from "../../contracts/scheduled-tasks.mjs";
+import { inboundAntigravityActivity, subagentCall } from "../history/subagent-call.mjs";
 import { assignmentMessage, processMessage, stepCaption, subagentAssignments } from "./subagent-dispatch.mjs";
 import { constants } from "node:fs";
 import { access, readdir, stat } from "node:fs/promises";
@@ -19,7 +22,8 @@ import { antigravityPermissions } from "./permissions.mjs";
 import { antigravitySessionCommands } from "./session-commands.mjs";
 import { antigravityTitles } from "./titles.mjs";
 import { plannerMeta } from "./planner-phase.mjs";
-import { nativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
+import { hasCompletedCompact, nativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
+import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
@@ -28,6 +32,7 @@ import { activityOwner, running } from "../../application/run-progress.mjs";
 import { matchesSessionFamily } from "../../contracts/session-family.mjs";
 
 import { incompleteMediaSource, nativeUserImageSlots } from "../../contracts/rich-media-source.mjs";
+import { incompleteTurnInput } from "../../contracts/turn-actions.mjs";
 
 const statusBudget = 128 * 1024;
 const listingWindowMs = 800;
@@ -101,6 +106,8 @@ function antigravityRecord(record, offset, decorate, child) {
   }
   const status = transcriptStatus(record);
   const pocket = pocketAntigravityInput(record);
+  const mail = inboundAntigravityActivity(record);
+  if (mail && !pocket) return { activities: [{ ...mail, at: iso(record.created_at) }] };
   if (pocket) {
     const media = decorate?.(pocket.text, pocket.reference);
     const nativeImages = !media ? antigravityUserImages(record) : [];
@@ -108,6 +115,7 @@ function antigravityRecord(record, offset, decorate, child) {
       message: {
         ...message("ag-" + record.step_index, "user", media?.text ?? pocket.text, iso(record.created_at)),
         reference: pocket.reference,
+        ...((needsFullContent(record) || needsFullMedia(record)) && { [incompleteTurnInput]: true }),
         ...(media ? { attachments: media.attachments } : {}),
         ...(nativeImages.length ? { [nativeUserImageSlots]: nativeImages } : {}),
       }, status: "running"
@@ -118,6 +126,7 @@ function antigravityRecord(record, offset, decorate, child) {
     ? record.tool_calls.slice(0, 32).map((call, index) => ({
       id: call?.id ?? call?.call_id ?? "ag-" + (record.step_index ?? offset) + "-" + index,
       ...toolActivity(call?.name, call?.args ?? call?.arguments ?? call?.parameters),
+      subagentLink: subagentCall("antigravity", call?.name, call?.args ?? call?.arguments ?? call?.parameters),
       kind: "tool", name: toolName(call?.name), title: toolDisplay(call?.name, call?.arguments ?? call?.args ?? call?.parameters),
       state: "scheduled", at: iso(record.created_at),
     })) : undefined;
@@ -143,6 +152,7 @@ function antigravityRecord(record, offset, decorate, child) {
         user ? "user" : "assistant", media?.text ?? body, iso(record.created_at), "final",
         assistant ? plannerMeta(activities || needsFullToolCalls(record), true, artifactRef) : undefined),
       ...(assistant && (activities || needsFullToolCalls(record)) ? { [incompleteMediaSource]: true } : {}),
+      ...(user && (needsFullContent(record) || needsFullMedia(record)) && { [incompleteTurnInput]: true }),
       ...(media ? { attachments: media.attachments } : {}),
       ...(userImages.length ? { [nativeUserImageSlots]: userImages } : {}),
     },
@@ -150,9 +160,26 @@ function antigravityRecord(record, offset, decorate, child) {
   };
 }
 
-function statusRecord(record) {
-  const status = transcriptStatus(record);
-  if (status) return { message: { status, at: iso(record.created_at) } };
+// logPage walks backwards. A manual compact exports its acknowledgement as
+// the following system checkpoint, without a planner reply. An automatic
+// checkpoint in an ordinary user turn is not a terminal reply.
+function transcriptStateReader(completed) {
+  let checkpoint;
+  return record => {
+    if (record?.source === "SYSTEM" && record.type === "CHECKPOINT" && record.status === "DONE") {
+      checkpoint = record.step_index;
+    }
+    const status = transcriptStatus(record);
+    if (!status) return;
+    if (record.type === "USER_INPUT" && Number.isSafeInteger(record.step_index) &&
+        (antigravityUserBody(record) ?? "").trim() === "/compact") {
+      const afterInput = record.step_index + 1;
+      if (checkpoint === afterInput || completed(record.step_index)) {
+        return { message: { status: "idle", idleConfirmed: true, at: iso(record.created_at) } };
+      }
+    }
+    return { message: { status, at: iso(record.created_at) } };
+  };
 }
 
 export function antigravityAdapter(config, files, hidden, modelProfiles, source = antigravityTrajectorySource(config)) {
@@ -167,31 +194,54 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       ? record.truncated_fields.filter(field => !Object.hasOwn(patch, field)) : undefined;
     return { ...record, ...patch, truncated_fields };
   }
-  const recordFor = (id, scope, { full = true, pending, terminalActivity, confirmExport = true, child, questions } = {}) => {
+  const recordFor = (id, scope, { full = true, pending, terminalActivity, confirmExport = true, child, questions, turns } = {}) => {
     const decorate = files && ((text, reference) => files.desktop(scope, text, reference));
     return (record, offset) => {
+      const qualify = async (entry, value) => {
+        const turnId = await turns?.read(value, offset);
+        if (!entry || !turnId) return entry;
+        if (entry.message) entry.message = attachMessageTurn(entry.message, turnId);
+        if (entry.activities) entry.activities = entry.activities.map(activity => ({ ...activity, turnId }));
+        return entry;
+      };
       const project = value => antigravityRecord(value, offset, decorate, child);
-      const result = terminalActivity && antigravityToolResult(record);
+      const resolvedTurn = (entry, value) => turns && (entry?.message || entry?.activities)
+        ? { resolve: () => qualify(entry, value) } : entry;
+      const spawnReceipt = record.type === "INVOKE_SUBAGENT" || record.type === "GENERIC" &&
+        (record.output != null || /(?:conversation|thread|agent)[_ ]?id/i.test(record.content?.slice?.(0, 512)));
+      const result = (terminalActivity || spawnReceipt) && antigravityToolResult(record);
       const generic = questions && record?.type === "GENERIC" && Number.isSafeInteger(record.step_index);
-      const terminal = result?.state === "returned" || result?.state === "failed";
+      const terminal = (terminalActivity || result?.agent) && (result?.state === "returned" || result?.state === "failed");
       if (generic || terminal) {
-        return { async resolve() {
+        return { async resolve(findEarlier) {
           const message = generic ? await questions.read(record) : undefined;
-          const activity = terminal ? await terminalActivity(result, offset) : undefined;
-          if (message || activity) return { ...(message && { message }), ...(activity && { activities: [activity] }) };
+          let activity;
+          if (terminal && terminalActivity) activity = await terminalActivity(result, offset);
+          else if (terminal && findEarlier) {
+            const matching = row => antigravityTrace(row, 0)?.calls?.find(call =>
+              result.id ? call.id === result.id : call.plannedIndex === result.index);
+            const row = await findEarlier("invoke_subagent", candidate => matching(candidate)?.spawn);
+            if (row) {
+              const turn = foldTurn();
+              turn.apply({ call: matching(row) });
+              activity = turn.activityFor(result);
+            }
+          }
+          if (message || activity) return qualify({ ...(message && { message }), ...(activity && { activities: [activity] }) }, record);
         } };
       }
-      if (!full) return project(record);
+      if (!full) return resolvedTurn(project(record), record);
       if (!needsFullContent(record) && !needsFullToolCalls(record) && !needsFullMedia(record)) {
         const entry = project(record);
         if (confirmExport && record.content?.trim?.() && entry?.message?.role === "assistant") replyRepairs.confirmExport(id, entry.message);
-        return entry;
+        return resolvedTurn(entry, record);
       }
       return { async resolve() {
         const patch = await fullRecord(id, record);
         const provisional = needsFullContent(record) && patch?.content === undefined;
         if (provisional) pending?.push(offset);
-        const entry = project(restoreRecord(record, patch));
+        const restored = restoreRecord(record, patch);
+        const entry = await qualify(project(restored), restored);
         return provisional && entry?.message?.role === "assistant" ? { ...entry, provisional: true } : entry;
       } };
     };
@@ -277,6 +327,15 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     })
     : Promise.resolve({ goal: undefined, pastGoals: [] });
   let listing, familyCounts;
+  const directoryPreviews = versionedRead();
+  const directoryStates = versionedRead();
+  const firstPrompts = versionedRead();
+  const messagePages = new Map();
+  const fileStamp = info => snapshotStamp(info) + ":" + (info?.ctimeMs ?? "");
+  async function directoryVersion(id, row) {
+    const [database, wal] = await source.nativeStats(id);
+    return JSON.stringify([row.file, row.fileVersion, row.database, fileStamp(database), fileStamp(wal)]);
+  }
   function invalidateListing() { listing = undefined; }
   function recordDirectoryStatus(id, status) {
     if (!listing || status === undefined) return;
@@ -292,10 +351,11 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
   }
 
-  async function readStatus(id, { row, preview, fresh = false, includeTurn = false, probe = false, child = titles.families().get(id) } = {}) {
+  async function readStatus(id, { row, preview, fresh = false, includeTurn = false, probe = false,
+    preserveReplyOrder = false, child = titles.families().get(id) } = {}) {
     // The family store can confirm termination while the native owner or transcript still reports work.
     if (child?.killed) return { status: "idle", currentTurnId: null, killed: true };
-    const observed = useNative(id) ? await native.recentState(id, { includeTurn, fresh }) : {};
+    const observed = useNative(id) ? await native.recentState(id, { includeTurn, fresh, preserveReplyOrder }) : {};
     const status = observed.status ?? childSummaryStatus(child);
     if (status !== undefined) return { ...observed, status };
     row ??= await get(id).catch(() => undefined);
@@ -307,13 +367,22 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         : native.cachedProbeState(id, { includeTurn });
       if (probed?.status !== undefined) return probed;
     }
-    return { status: fallbackStatus, at: state?.at };
+    return { status: fallbackStatus, at: state?.at, idleConfirmed: state?.idleConfirmed };
   }
 
   async function activeChildren(children) {
     let count = 0;
-    for (let i = 0; i < children.length; i += 6) {
-      const states = await Promise.all(children.slice(i, i + 6).map(child =>
+    const candidates = children.filter(child => {
+      if (child.killed) return false;
+      if (!useNative(child.id)) {
+        const s = childSummaryStatus(child);
+        if (s === "idle" || s === "error") return false;
+        if (child.lastActiveAt && staleRunning(Date.parse(child.lastActiveAt))) return false;
+      }
+      return true;
+    });
+    for (let i = 0; i < candidates.length; i += 6) {
+      const states = await Promise.all(candidates.slice(i, i + 6).map(child =>
         readStatus(child.id, { child }).catch(() => undefined)));
       count += states.filter(state => state?.status === "running").length;
     }
@@ -354,12 +423,14 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       if (error.code !== "ENOENT") throw retainReadError ? error : missing();
     });
     const exported = file && await stat(file);
-    if (exported?.size) return { file, scope, updatedAt: exported.mtime.toISOString() };
     const database = await source.resolveNative(id).catch(error => {
       if (error.code !== "ENOENT") throw retainReadError ? error : missing();
     });
+    if (exported?.size && (!database || !native.revertedSince(id, exported.mtimeMs))) {
+      return { file, database, scope, updatedAt: exported.mtime.toISOString(), fileVersion: fileStamp(exported) };
+    }
     if (database) return { database, scope, updatedAt: iso(Math.max(...(await source.nativeStats(id)).map(s => s?.mtimeMs ?? 0))) };
-    if (exported) return { file, scope, updatedAt: exported.mtime.toISOString() };
+    if (exported) return { file, scope, updatedAt: exported.mtime.toISOString(), fileVersion: fileStamp(exported) };
     const summary = native.hasRegistered(id) && await native.sessionInfo(id);
     if (summary) return { scope, updatedAt: iso(summary.lastModifiedTime) };
     throw missing();
@@ -368,20 +439,34 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     parse: liveTrace(id), companionRevision: () => companionRevision(id),
   });
   async function readTranscriptState(row, id, preview) {
-    if (!row.file) {
+    const completed = index => {
+      const local = titles.activity(id);
+      if (local?.status === "CASCADE_RUN_STATUS_IDLE" && local.not_fully_idle === 0 && local.step_count === index + 1) return true;
+      try { return hasCompletedCompact(row.database, id, index); }
+      catch { return false; } // A busy native DB leaves the transcript input pending.
+    };
+    const readState = async () => {
+      if (row.file) return (await logPage(row.file, row.scope + ":status",
+        transcriptStateReader(completed), null, 1, statusBudget)).messages.at(-1);
       const item = nativeHistory(row.database, id, { limit: 1, userBody: antigravityUserBody, child: await childContext(id), includeQuestions: false }).messages.at(-1);
+      if (item?.role === "user" && item.text?.trim() === "/compact" && completed(Number(item.id.slice(3))))
+        return { status: "idle", idleConfirmed: true };
       if (item?.meta?.phase === "commentary") return { status: "running" };
       return { status: item?.kind === "notice" ? "error" : item?.role === "assistant" ? "idle" : "unknown" };
-    }
-    const state = preview ?? (await logPage(row.file, row.scope + ":status", statusRecord, null, 1, statusBudget)).messages.at(-1);
-    if (state?.status !== "idle" || staleRunning(Date.parse(row.updatedAt))) return state;
+    };
+    const state = preview ?? await (row.directoryVersion
+      ? directoryStates(id, JSON.stringify([row.directoryVersion, titles.activity(id)]), readState) : readState());
+    if (!row.file) return state;
+    if (state?.idleConfirmed || state?.status !== "idle" || staleRunning(Date.parse(row.updatedAt))) return state;
     const progress = await readProgress(row, id).catch(() => undefined);
     return progress?.turn?.hasForegroundWork() ? { ...state, status: "running" } : state;
   }
-  async function project(id, updatedAt, result, file) {
+  async function project(id, updatedAt, result, file, version) {
     const family = await visibleFamily(id);
     const platformTitle = family.subagentMeta?.role || titles.read(id) || family.subagentMeta?.nickname;
-    const cleanedFirstPrompt = platformTitle || !file ? "" : await firstPrompt(file, antigravityRecord).catch(() => "");
+    const readPrompt = () => firstPrompt(file, antigravityRecord);
+    const cleanedFirstPrompt = platformTitle || !file ? "" : await (version
+      ? firstPrompts(id, JSON.stringify([file, version]), readPrompt) : readPrompt()).catch(() => "");
     const preview = result.messages.at(-1)?.text ?? "";
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), updatedAt,
@@ -393,11 +478,11 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       ...(config.antigravityUsageSnapshot !== null ? { accountRef: "antigravity:local", sessionContext: true } : {})
     };
   }
-  async function describe(id, { fresh = false } = {}) {
+  async function describe(id, { fresh = false, preserveReplyOrder = false } = {}) {
     const row = await get(id);
     const nativeSession = useNative(id);
     const [state, goalHistory] = await Promise.all([
-      readStatus(id, { row, includeTurn: true, fresh, probe: true }),
+      readStatus(id, { row, includeTurn: true, fresh, probe: true, preserveReplyOrder }),
       readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })),
     ]);
     const goal = goalHistory?.goal;
@@ -433,38 +518,84 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   }
 
   async function cachedPhases(id, replies) {
-    if (replies.every(reply => reply.meta?.phase)) return replies;
+    if (!replies.length) return replies;
     const file = await source.resolveNative(id).catch(() => undefined);
     // A locked or older native database must not hide a previously readable cached reply.
     try { return restoreCachedPhases(file, id, replies); } catch { return replies; }
   }
   async function page(id, before, limit, budget) {
     const row = await get(id);
-    const pending = [];
+    const directory = before == null && budget === statusBudget;
+    if ((directory || budget === undefined) && (row.file || row.database)) {
+      row.directoryVersion = await directoryVersion(id, row);
+    }
     const child = await childContext(id);
     const replyPage = /^agy-reply:(\d{1,15}):([a-f0-9]{16}\.\d+)$/.exec(before);
     const fileBefore = replyPage?.[2] ?? before;
     if (row.file && isNativeCursor(before)) throw new HttpError(410, "CURSOR_EXPIRED", "反重力历史已导出，请刷新会话");
-    let parsed;
-    if (row.file) {
+    const readPage = async () => {
+      const pending = [];
+      if (!row.file) return nativeHistory(row.database, id, { before, limit, userBody: antigravityUserBody, child });
+      let parsed;
       const questions = budget === undefined ? questionAnswerLookup(source.resolveNative, id) : undefined;
+      const turns = budget === undefined ? exportedHistoryTurns(row.database, id, antigravityUserBody, row.file) : undefined;
+      let degraded = false;
       try {
-        parsed = await logPage(row.file, row.scope, recordFor(id, row.scope, { full: budget === undefined, pending, child, questions }),
+        parsed = await logPage(row.file, row.scope, recordFor(id, row.scope, { full: budget === undefined, pending, child, questions, turns }),
           fileBefore, limit, budget, { captureOffsets: budget === undefined,
             mediaPage: budget === undefined ? (info, start) => mediaRecord.page(row.file, info, start) : undefined });
-      } finally { questions?.close(); }
+        degraded = Boolean(questions?.degraded || turns?.degraded);
+      } finally { await turns?.close(); questions?.close(); }
       const collapsed = collapseRolledBackMessages(parsed.messages, parsed.messageOffsets);
       parsed.messages = collapsed.messages;
       if (collapsed.offsets) parsed.messageOffsets = collapsed.offsets;
+      if (pending.length) parsed.pendingOffsets = pending;
+      if (degraded) parsed.degraded = true;
+      return parsed;
+    };
+    let result;
+    if (directory && (row.file || row.database)) {
+      result = await directoryPreviews(id, JSON.stringify([row.directoryVersion, child?.family, child?.dispatch]), readPage);
+    } else if (budget === undefined && (row.file || row.database)) {
+      const compRev = row.file ? await companionRevision(id) : undefined;
+      const cacheKey = JSON.stringify([id, before ?? "", limit]);
+      const cacheVer = JSON.stringify([row.directoryVersion, compRev, child?.family, child?.dispatch]);
+      const hit = messagePages.get(cacheKey);
+      if (hit && hit.version === cacheVer) {
+        messagePages.delete(cacheKey);
+        messagePages.set(cacheKey, hit);
+        result = hit.value;
+      } else {
+        result = await readPage();
+        // Never cache degraded pages (e.g. transient SQLITE_BUSY on native Q&A / history-turns DB).
+        // Pending truncated companion offsets ARE safe to cache because compRev + directoryVersion
+        // are already part of cacheVer and immediately invalidate the entry when companion writes.
+        if (!result.degraded) {
+          messagePages.delete(cacheKey);
+          messagePages.set(cacheKey, { version: cacheVer, value: result });
+          if (messagePages.size > 24) messagePages.delete(messagePages.keys().next().value);
+        }
+      }
     } else {
-      parsed = nativeHistory(row.database, id, { before, limit, userBody: antigravityUserBody, child });
+      result = await readPage();
     }
+    const pending = result.pendingOffsets ?? [];
+    const parsed = {
+      ...result,
+      messages: result.messages.slice(),
+      ...(result.messageOffsets ? { messageOffsets: result.messageOffsets.slice() } : {}),
+      ...(result.provisionalMessageIds ? { provisionalMessageIds: result.provisionalMessageIds.slice() } : {}),
+    };
+    delete parsed.pendingOffsets;
+    delete parsed.degraded;
     if (!before && !parsed.messages.length && !parsed.nextBefore && child?.dispatch) {
       const task = assignmentMessage(child.dispatch, row.updatedAt);
       if (task) parsed.messages.push(task);
     }
-    const shown = new Set(parsed.messageOffsets);
-    if (row.file) parsed.latestEventId = withPendingSteps(parsed.latestEventId, pending.filter(offset => shown.has(offset)));
+    if (row.file && !directory) {
+      const shown = new Set(parsed.messageOffsets);
+      parsed.latestEventId = withPendingSteps(parsed.latestEventId, pending.filter(offset => shown.has(offset)));
+    }
     const nativeSession = useNative(id);
     if (nativeSession && parsed.provisionalMessageIds?.length) {
       const provisional = new Set(parsed.provisionalMessageIds);
@@ -477,6 +608,15 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       });
       parsed.provisionalMessageIds = [...provisional];
     }
+    // Capture the projected state before reading native replies that have not reached the export.
+    const preview = before == null && budget === statusBudget && parsed.status &&
+      parsed.messages.at(-1)?.text?.trim() !== "/compact" ? { status: parsed.status } : undefined;
+    const [{ status, killed, idleConfirmed, extensions, currentTurnId = null }, goalHistory] = await Promise.all([
+      readStatus(id, { row, preview, includeTurn: true, probe: budget === undefined, preserveReplyOrder: budget === undefined }),
+      before == null && budget === undefined
+        ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] }))
+        : Promise.resolve({ goal: undefined, pastGoals: [] }),
+    ]);
     const tailStep = Number(/^ag-(\d+)$/.exec(parsed.messages.at(-1)?.id)?.[1] ?? -1);
     const unexportedMessages = row.file && nativeSession && (before == null || replyPage) && budget === undefined
       ? await cachedPhases(id, replyRepairs.latest(id, tailStep, replyPage ? Number(replyPage[1]) : undefined)) : [];
@@ -493,18 +633,10 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       }
       parsed.messages.push(...nativePage);
     }
-    // Historical pages still report the current session status.
-    const preview = before == null && budget === statusBudget && parsed.status ? { status: parsed.status } : undefined;
-    const [{ status, killed, idleConfirmed, extensions, currentTurnId = null }, goalHistory] = await Promise.all([
-      readStatus(id, { row, preview, includeTurn: true, probe: budget === undefined }),
-      before == null && budget === undefined
-        ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] }))
-        : Promise.resolve({ goal: undefined, pastGoals: [] }),
-    ]);
     const goal = goalHistory?.goal;
     const pastGoals = goalHistory?.pastGoals;
     recordDirectoryStatus(id, status);
-    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file);
+    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion);
     return { ...parsed, status, unexportedMessages, session: {
       ...session, extensions: statusExtensions(session, extensions), writable: session.writable && !hidden?.has(row.scope),
       idleQueueStart: !killed && queuedStartState(status, currentTurnId),
@@ -566,6 +698,9 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   }
   return {
     permissions,
+    subagentTitle(id) {
+      if (!hidden?.has("antigravity:" + id)) return titles.families().get(id)?.family.subagentMeta?.nickname || titles.read(id);
+    },
     modelLabels: native.modelLabels,
     pendingInteractions: native.pendingInteractions,
     turnControl, modelSettings: { supports: useNative, read: native.readModelSettings, write: native.writeModelSettings,
@@ -578,8 +713,13 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const ids = await native.pinnedIds(titles.pinnedIds());
       return [...ids].map(id => "antigravity:" + id);
     },
-    list, listSubagents: list, page, describe, directoryMember: describe, acceptsRunningQueue,
+    list, listSubagents: list, page, describe, acceptsRunningQueue,
     historyDeliveryReferences: true,
+    async directoryMember(id, query, { overview = false } = {}) {
+      if (!overview) return describe(id, query);
+      try { return (await page(id, null, 2, statusBudget)).session; }
+      catch { return describe(id); }
+    },
     async mediaSource(id, messageId, signal) {
       const row = await get(id, true);
       const session = { id:row.scope, nativeId:id, agent:"antigravity", workspace:titles.workspace(id), archived:Boolean(hidden?.has(row.scope)) };
@@ -595,8 +735,12 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       }
       // Re-read companion/repair content on each lookup, even if the compact
       // transcript has the same stamp. Either source can revise the same step.
-      const result = recordFor(id, row.scope, { confirmExport:false })(record, offset);
-      const entry = result?.resolve ? await result.resolve() : result;
+      const turns = exportedHistoryTurns(row.database, id, antigravityUserBody, row.file);
+      let entry;
+      try {
+        const result = recordFor(id, row.scope, { confirmExport: false, turns })(record, offset);
+        entry = result?.resolve ? await result.resolve() : result;
+      } finally { await turns.close(); }
       if (entry?.provisional && useNative(id)) {
         const text = replyRepairs.read(id, messageId);
         if (text !== undefined) return { session, message:{ ...entry.message, text } };
@@ -604,6 +748,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       return { session, message:entry?.message, provisional:entry?.provisional };
     },
     queuedInputs: id => useNative(id) ? native.queuedInputs(id) : [],
+    scheduledTasks: id => useNative(id) ? native.scheduledTasks(id) : emptyTaskSnapshot("unsupported"),
     discoverSlashCommands: id => useNative(id) ? native.discoverSlashCommands(id) : [],
     async deliveryOffset(id) {
       if (!useNative(id)) return;
@@ -663,14 +808,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         if (state?.killed) return endedChildBatch(id, result, family, state);
         const started = result.events.some(event => event.message.role === "user" && event.message.kind !== "question_answer");
         const live = useNative(id) ? await native.pollExecution(id, started) : {};
-        let probed;
-        if (!state && !started && live.unobserved && !live.status && useNative(id)) {
-          const fallback = displayedStatus((await readTranscriptState(row, id))?.status, row.updatedAt);
-          if (fallback === "unknown" || fallback === "running") {
+        let probed, fallbackState;
+        if (!state && !live.status && (live.unobserved || !useNative(id))) {
+          fallbackState = await readTranscriptState(row, id);
+          const fallback = displayedStatus(fallbackState?.status, row.updatedAt);
+          if (!started && useNative(id) && (fallback === "unknown" || fallback === "running")) {
             probed = await native.probeState(id, { includeTurn: true });
           }
         }
-        const status = state?.status ?? live.status ?? probed?.status ?? (started ? "running" : undefined);
+        const status = state?.status ?? live.status ?? probed?.status ??
+          (fallbackState?.idleConfirmed ? "idle" : started ? "running" : undefined);
         const turnId = state && status !== "running" ? null : live.turnId ?? probed?.currentTurnId ?? null;
         const idleConfirmed = live.idleConfirmed || probed?.idleConfirmed === true;
         if (state) recordDirectoryStatus(id, status);
@@ -695,45 +842,47 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         return history.activityFor(result);
       }
       const questions = questionAnswerLookup(source.resolveNative, id);
+      const turns = exportedHistoryTurns(row.database, id, antigravityUserBody, row.file);
       let result;
       try {
-        result = await logChanges(row.file, row.scope, recordFor(id, row.scope, { pending, terminalActivity, child, questions }), base);
-      } finally { questions.close(); }
-      // Repair earlier messages with the same native ID. The resume token carries any outstanding offsets.
-      const repairs = [];
-      const project = recordFor(id, row.scope, { full: false, child });
-      async function restore(positions, correction, hasFull) {
-        for (const offset of [...positions]) {
-          const record = await compactRecordAt(row.file, offset, eventOffset(base));
-          if (!needsFullContent(record)) { positions.splice(positions.indexOf(offset), 1); continue; }
-          const patch = hasFull ? await fullRecord(id, record) : undefined;
-          const event = project(restoreRecord(record, patch), offset);
-          const message = event?.message;
-          const text = patch?.content !== undefined ? message?.text
-            : message?.role === "assistant" ? replyRepairs.read(id, message.id) : undefined;
-          if (text === undefined) continue;
-          positions.splice(positions.indexOf(offset), 1);
-          if (message) repairs.push({ id: withPendingSteps(base, offsets, history, registrations),
-            message: { ...message, text }, correction });
+        result = await logChanges(row.file, row.scope, recordFor(id, row.scope, { pending, terminalActivity, child, questions, turns }), base);
+        // Repair earlier messages with the same native ID. The resume token carries any outstanding offsets.
+        const repairs = [];
+        const project = recordFor(id, row.scope, { full: false, child, turns });
+        async function restore(positions, correction, hasFull) {
+          for (const offset of [...positions]) {
+            const record = await compactRecordAt(row.file, offset, eventOffset(base));
+            if (!needsFullContent(record)) { positions.splice(positions.indexOf(offset), 1); continue; }
+            const patch = hasFull ? await fullRecord(id, record) : undefined;
+            const entry = project(restoreRecord(record, patch), offset);
+            const event = entry?.resolve ? await entry.resolve() : entry;
+            const message = event?.message;
+            const text = patch?.content !== undefined ? message?.text
+              : message?.role === "assistant" ? replyRepairs.read(id, message.id) : undefined;
+            if (text === undefined) continue;
+            positions.splice(positions.indexOf(offset), 1);
+            if (message) repairs.push({ id: withPendingSteps(base, offsets, history, registrations),
+              message: { ...message, text }, correction });
+          }
         }
-      }
-      if (offsets.length || history.length) {
-        const hasFull = Boolean(await source.resolveFullTranscript(id).catch(() => undefined));
-        if (hasFull || replyRepairs.has(id)) {
-          await restore(offsets, false, hasFull);
-          await restore(history, true, hasFull);
+        if (offsets.length || history.length) {
+          const hasFull = Boolean(await source.resolveFullTranscript(id).catch(() => undefined));
+          if (hasFull || replyRepairs.has(id)) {
+            await restore(offsets, false, hasFull);
+            await restore(history, true, hasFull);
+          }
         }
-      }
-      for (const event of result.events) {
-        const end = eventOffset(event.id);
-        while (pending.length && pending[0] < end) offsets.push(pending.shift());
-        event.id = withPendingSteps(event.id, offsets, history, registrations);
-      }
-      result.events = [...repairs, ...result.events.map(event => {
-        if (!event.provisional) return event;
-        const text = replyRepairs.read(id, event.message.id);
-        return text === undefined ? event : { ...event, message: { ...event.message, text }, provisional: false };
-      })];
+        for (const event of result.events) {
+          const end = eventOffset(event.id);
+          while (pending.length && pending[0] < end) offsets.push(pending.shift());
+          event.id = withPendingSteps(event.id, offsets, history, registrations);
+        }
+        result.events = [...repairs, ...result.events.map(event => {
+          if (!event.provisional) return event;
+          const text = replyRepairs.read(id, event.message.id);
+          return text === undefined ? event : { ...event, message: { ...event.message, text }, provisional: false };
+        })];
+      } finally { questions.close(); await turns.close(); }
       result.next = withPendingSteps(result.next, [...offsets, ...pending], history, registrations);
       const family = await visibleFamily(id);
       Object.assign(result, family, { acceptsRunningQueue: acceptsRunningQueue(id) });
@@ -748,14 +897,17 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       }
       const started = result.events.some(event => !event.correction && event.message?.role === "user" && event.message.kind !== "question_answer");
       const live = await native.pollExecution(id, started);
-      let transcriptStatus = state ? undefined : live.unobserved ? displayedStatus((await readTranscriptState(row, id))?.status, row.updatedAt)
+      const compactInput = result.events.findLast(e => e.message?.role === "user")?.message?.text?.trim() === "/compact";
+      const exported = !state && (live.unobserved || compactInput || (!live.status && result.next !== base))
+        ? await readTranscriptState(row, id) : undefined;
+      let transcriptStatus = state ? undefined : exported ? displayedStatus(exported.status, row.updatedAt)
         : result.status === "running" ? "running" : undefined;
       let probed;
       if (!state && !started && live.unobserved && !live.status && (transcriptStatus === "unknown" || transcriptStatus === "running")) {
         probed = await native.probeState(id, { includeTurn: true });
         if (probed?.status) transcriptStatus = probed.status;
       }
-      const status = state?.status ?? (started ? "running" : live.status ?? transcriptStatus);
+      const status = state?.status ?? (started && !exported?.idleConfirmed ? "running" : live.status ?? transcriptStatus);
       const turnId = state && status !== "running" ? null : live.turnId ?? probed?.currentTurnId ?? null;
       const idleConfirmed = live.idleConfirmed || probed?.idleConfirmed === true;
       recordDirectoryStatus(id, status);
@@ -811,13 +963,13 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       if (!row.file) return;
       return boundedStatusProgress(row.file, row.scope + ":status-progress", liveTrace(id), session).catch(() => undefined);
     },
-    async activityDetail(id, activityId) {
-      return readActivity(await get(id), id, activityId);
+    async activityDetail(id, activityId, options) {
+      return readActivity(await get(id), id, activityId, options);
     },
-    async activitySource(id, activityId, signal) {
+    async activitySource(id, activityId, signal, execution) {
       const row = await get(id, true);
       const session = { id:row.scope, nativeId:id, agent:"antigravity", workspace:titles.workspace(id), archived:Boolean(hidden?.has(row.scope)) };
-      const detail = await readActivity(row, id, activityId, { media:!session.archived, signal });
+      const detail = await readActivity(row, id, activityId, { media:!session.archived, signal, execution });
       return { session, detail };
     },
     async activityDiff(id, activityId, options = {}) {
@@ -849,6 +1001,18 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       if (!interrupted) return { ...cleared, effective: "queue_only", clearedQueueCount: 0 };
       invalidateListing();
       return interrupted;
+    },
+    async turnActionFacts(id, selection) {
+      const row = await get(id);
+      if (hidden?.has(row.scope) || !useNative(id)) return { rollbackReason: "当前会话仅支持只读或未连接原生桥" };
+      return native.turnActionFacts(id, selection);
+    },
+    async rollbackTurn(id, expectedTurnId, selection) {
+      const row = await get(id);
+      if (hidden?.has(row.scope) || !useNative(id)) throw new HttpError(409, "TURN_ACTION_UNAVAILABLE", "当前连接无法回滚");
+      const result = await native.rollbackTurn(id, expectedTurnId, selection);
+      invalidateListing();
+      return result;
     },
     close() {
       replyRepairs.close();

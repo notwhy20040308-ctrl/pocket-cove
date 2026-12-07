@@ -165,7 +165,16 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     const probed = new Map();
     const richRefs = [];
     const prose = mediaSupported ? richNodes : value => [value];
-    for (const n of referencedNodes(text, references?.refs, prose, hidden)) {
+    const nodes = [...referencedNodes(text, references?.refs, prose, hidden)];
+    const paths = [...new Set(nodes.filter(n => n.kind === "image").map(n => n.file))];
+    const allowed = paths.length ? rootsFor(key, workspace) : [];
+    const eligible = paths.filter(file => isAllowedFile(allowed, file));
+    let batch;
+    if (eligible.length > 1 && storage.inspectFiles) {
+      deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+      batch = await storage.inspectFiles(key, allowed, eligible, deadline).catch(() => new Map());
+    }
+    for (const n of nodes) {
       if (typeof n === "string") { output += n; continue; }
       const start = output.length;
       output += n.label;
@@ -173,8 +182,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       if (n.kind === "session") richRefs.push({ ...ref, sessionId: n.sessionId });
       if (n.kind === "link") richRefs.push({ ...ref, href: n.href });
       if (n.kind !== "image") continue;
-      const allowed = rootsFor(key, workspace);
-      if (!isAllowedFile(allowed, n.file)) continue;
+      if (!eligible.includes(n.file)) continue;
       if (!state) {
         state = messages.get(msgKey);
         if (state && state.source !== source) continue;
@@ -186,7 +194,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       const request = { session: key, roots: allowed, file: n.file };
       deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
       if (deadline.aborted) continue;
-      let identity = probed.get(n.file);
+      let identity = batch ? batch.get(n.file) : probed.get(n.file);
+      if (batch && !identity) continue;
       if (!identity) {
         try { identity = await storage.probe(request, deadline); }
         catch { continue; }

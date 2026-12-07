@@ -10,13 +10,13 @@ function recapUnavailable() {
   return Object.assign(new Error("趣味用量回顾暂时不可用"), { status: 503, code: "USAGE_RECAP_FAILED" });
 }
 
-function workerService({ disableTimers = false, workerEntry, sourceConfig, platforms }) {
+function workerService({ disableTimers = false, workerEntry, sourceConfig, platforms, captureRecap }) {
   let worker, closing, nextId = 0;
   const pending = new Map();
   function start() {
     if (worker || closing) return;
     const active = new Worker(workerEntry, {
-      workerData: { config: sourceConfig, disableTimers, platforms },
+      workerData: { config: sourceConfig, disableTimers, platforms, captureRecap:!!captureRecap },
     });
     worker = active;
     function failed() {
@@ -30,7 +30,11 @@ function workerService({ disableTimers = false, workerEntry, sourceConfig, platf
     }
     active.on("error", failed);
     active.on("exit", failed);
-    active.on("message", ({ id, result, error }) => {
+    active.on("message", ({ id, result, error, recap, platform, zone }) => {
+      if (recap) {
+        if (worker === active && !closing) captureRecap?.(platform, zone, recap);
+        return;
+      }
       const entry = pending.get(id);
       if (!entry) return;
       pending.delete(id);
@@ -85,7 +89,7 @@ export function usageRecapRoutes(config, options = {}) {
     if (req.method !== "GET" || url.pathname !== "/api/timeline" || url.searchParams.get("view") !== "usage-recap") {
       return false;
     }
-    if (!sameSecret(req.headers["x-pocket-app-key"], config.appKey)) {
+    if (!options.authenticatedByGateway && !sameSecret(req.headers["x-pocket-app-key"], config.appKey)) {
       respondJson(res, 401, { error: "AUTH_REQUIRED", message: "需要 AgentPocket App Key" });
       return true;
     }

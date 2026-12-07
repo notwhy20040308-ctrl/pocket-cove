@@ -7,18 +7,23 @@ import { projectRoutes } from "./bff/apm/project-routes.mjs";
 import { workbenchHub } from "./bff/apm/hub.mjs";
 import { mobileRecapRoutes } from "./bff/recap-routes.mjs";
 import { mobileRoutes } from "./bff/routes.mjs";
+import { mobileUsageIndex } from "./bff/usage-index.mjs";
 
 export async function createGateway(config) {
   const hub = workbenchHub(config);
-  const control = await createAgentControl(config, {
-    createProjectContext: () => createProjectContext(config,
-      sessionProjectOverrides(join(config.stateDir, "session-projects.sqlite"), config.projectPeers), hub.projectState),
-    createExtensions: context => [
-      architectureRoutes(),
-      projectRoutes(config, context, hub),
-      mobileRecapRoutes(config, context),
-      mobileRoutes(config, context),
-    ],
-  });
-  return { ...control, projectState: control.projectContext.projectState };
+  const usageIndex = mobileUsageIndex(config);
+  try {
+    const control = await createAgentControl(config, {
+      usageIndex,
+      createProjectContext: () => createProjectContext(config,
+        sessionProjectOverrides(join(config.stateDir, "session-projects.sqlite"), config.projectPeers), hub.projectState),
+      createExtensions: context => [
+        architectureRoutes(), projectRoutes(config, context, hub), mobileRecapRoutes(config, context, usageIndex), mobileRoutes(config, context),
+      ],
+    });
+    return { ...control, projectState: control.projectContext.projectState };
+  } catch (error) {
+    await usageIndex?.close();
+    throw error;
+  }
 }

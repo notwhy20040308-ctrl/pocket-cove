@@ -3,11 +3,16 @@ import { basename, join } from "node:path";
 import { HttpError } from "../../shared/common.mjs";
 import { safePath } from "../shared/desktop.mjs";
 import { codexRolloutReader } from "./rollout-source.mjs";
+import { compressedHistoryReader } from "./compressed-history.mjs";
+import { statLog } from "../history/log-feed.mjs";
 
 const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
-const continuation = new RegExp("^rollout-[0-9T:-]+-(" + uuid + ")_(" + uuid + ")\\.jsonl$", "i");
+const segmentId = new RegExp("^" + uuid + "$", "i");
+const rolloutName = new RegExp("^rollout-[0-9T:-]+-(" + uuid + ")(?:_(" + uuid + "))?\\.jsonl$", "i");
+const maxParents = 16;
+const accountFields = ["creator_user_id", "creator_account_id", "account_scoped"];
 const stale = () => new HttpError(410, "CURSOR_EXPIRED", "会话记录已更新，请重新读取");
-const stamp = s => [s.dev, s.ino, s.birthtimeNs, s.ctimeNs, s.size].join(":");
+const stamp = s => [s.dev, s.ino, s.birthtimeNs, s.ctimeNs, s.mtimeNs, s.size].join(":");
 
 async function header(fd) {
   const buffer = Buffer.allocUnsafe(256 * 1024);
@@ -45,11 +50,11 @@ async function matchesBoundary(fd, end, ordinal) {
 
 function bounded(reader, end, revision) {
   function limit(info, options) {
-    if (options?.bigint && stamp(info) !== revision || Number(info.size) < end) throw stale();
+    if ((options?.bigint && stamp(info) !== revision) || Number(info.size) < end) throw stale();
     return { ...info, size: options?.bigint ? BigInt(end) : end };
   }
   return {
-    async stat(options) { return limit(await reader.stat(options), options); },
+    async stat(options) { return limit(await statLog(reader, options), options); },
     async open() {
       const fd = await reader.open();
       try { limit(await fd.stat({ bigint: true }), { bigint: true }); }
@@ -63,46 +68,92 @@ function bounded(reader, end, revision) {
   };
 }
 
+function rolloutDays(root, archived, id) {
+  if (archived) return [root];
+  const millis = Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16);
+  return [-1, 0, 1].map(n => join(root, ...new Date(millis + n * 86400000).toISOString().slice(0, 10).split("-")));
+}
+
+function missingCandidate(error) {
+  return ["ENOENT", "ENOTDIR", "SESSION_NOT_FOUND"].includes(error.code);
+}
+
 export function codexHistoryBases(home) {
-  const cached = new Map();
-  async function find(file, id, archived) {
-    const suffix = continuation.exec(basename(file));
-    if (!suffix || suffix[1] !== id) return;
-    const leaf = codexRolloutReader(file);
-    const stat = await leaf.stat({ bigint: true });
-    const identity = stamp(stat);
-    const found = cached.get(file);
-    if (found?.identity === identity && found.expires > Date.now()) return found.value;
-    const handle = await leaf.open();
-    let child;
-    try { child = await header(handle); } finally { await handle.close(); }
-    const meta = child?.payload;
-    const base = meta?.history_base;
-    if (meta?.id !== id || base?.thread_id !== id || child.ordinal !== base.end_ordinal_exclusive) return;
-    const root = join(home, archived ? "archived_sessions" : "sessions");
-    const day = new Date(Number.parseInt(id.replaceAll("-", "").slice(0, 12), 16));
-    const dirs = archived ? [root] : [-1, 0, 1].map(n => join(root, ...new Date(day.getTime() + n * 86400000).toISOString().slice(0, 10).split("-")));
-    const pattern = new RegExp("^rollout-[0-9T:-]+-" + id + "\\.jsonl$","i");
-    let value;
-    for (const dir of dirs) {
-      let names;
-      try { names = await readdir(dir); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
-      for (const name of names.filter(n => pattern.test(n))) {
-        const path = await safePath(join(dir, name), root);
-        const reader = codexRolloutReader(path), fd = await reader.open();
-        try {
-          const parent = await header(fd), info = await fd.stat({ bigint: true });
-          if (parent?.ordinal !== 0 || parent.payload.id !== id || parent.payload.history_base ||
-              ["creator_user_id", "creator_account_id", "account_scoped"].some(k => parent.payload[k] !== meta[k]) ||
-              !await matchesBoundary(fd, base.end_byte_offset, base.end_ordinal_exclusive)) continue;
-          if (value) return; // Ambiguous canonical parent.
-          value = bounded(reader, base.end_byte_offset, stamp(info));
-        } finally { await fd.close(); }
-      }
-    }
-    if (cached.size >= 24) cached.delete(cached.keys().next().value);
-    cached.set(file, { identity, value, expires: Date.now() + (value ? 30000 : 1500) });
+  const boundedReaders = new Map();
+  function boundedSegment(file, reader, end, revision) {
+    const key = JSON.stringify([file, end]);
+    const entry = boundedReaders.get(key);
+    if (entry?.revision === revision) return entry.reader;
+    const value = bounded(reader, end, revision);
+    if (boundedReaders.size >= 24) boundedReaders.delete(boundedReaders.keys().next().value);
+    boundedReaders.set(key, { revision, reader: value });
     return value;
   }
-  return find;
+
+  async function readParent(file, root, id, canonical, pattern, child) {
+    try {
+      const path = await safePath(file, root);
+      if (!pattern.test(basename(path))) return;
+      const { end_byte_offset: end, end_ordinal_exclusive: ordinal } = child.payload.history_base;
+      const reader = path.toLowerCase().endsWith(".zst")
+        ? await compressedHistoryReader(path, end) : codexRolloutReader(path);
+      if (!reader) return;
+      const fd = await reader.open();
+      try {
+        const parent = await header(fd);
+        const info = await fd.stat({ bigint: true });
+        if (parent?.payload.id !== id || accountFields.some(k => parent.payload[k] !== child.payload[k]) ||
+            end > Number(info.size)) return;
+        if (canonical ? parent.ordinal !== 0 || parent.payload.history_base :
+          !Number.isSafeInteger(parent.ordinal) || parent.ordinal < 1 || parent.ordinal >= ordinal) return;
+        if (!await matchesBoundary(fd, end, ordinal)) return;
+        return { file: path, reader: boundedSegment(path, reader, end, stamp(info)), meta: parent };
+      } finally { await fd.close(); }
+    } catch (error) { if (!missingCandidate(error)) throw error; }
+  }
+
+  async function findParent(root, archived, id, parentId, child) {
+    const canonical = parentId === id.toLowerCase();
+    const suffix = canonical ? id : id + "_" + parentId;
+    const pattern = new RegExp("^rollout-[0-9T:-]+-" + suffix + "\\.jsonl(?:\\.zst)?$", "i");
+    let result;
+    for (const dir of rolloutDays(root, archived, parentId)) {
+      let names;
+      try { names = await readdir(dir); } catch (error) { if (missingCandidate(error)) continue; throw error; }
+      for (const name of names) {
+        if (!pattern.test(name)) continue;
+        const parent = await readParent(join(dir, name), root, id, canonical, pattern, child);
+        if (!parent) continue;
+        if (result) return; // Two files claim the same parent segment and byte fence.
+        result = parent;
+      }
+    }
+    return result;
+  }
+
+  return async (file, id, archived) => {
+    const name = rolloutName.exec(basename(file));
+    if (name?.[1] !== id || !name[2]) return [];
+    const fd = await codexRolloutReader(file).open();
+    let child;
+    try { child = await header(fd); } finally { await fd.close(); }
+    const root = join(home, archived ? "archived_sessions" : "sessions");
+    const seen = new Set([name[2].toLowerCase()]);
+    const parents = [];
+    // Expose inherited history only after every link reaches the canonical root.
+    while (parents.length < maxParents && child?.payload.id === id) {
+      const base = child.payload.history_base;
+      if (typeof base?.thread_id !== "string" || !segmentId.test(base.thread_id) ||
+          child.ordinal !== base.end_ordinal_exclusive) break;
+      const parentId = base.thread_id.toLowerCase();
+      if (seen.has(parentId)) break;
+      const parent = await findParent(root, archived, id, parentId, child);
+      if (!parent) break;
+      parents.push({ file: parent.file, reader: parent.reader });
+      if (parentId === id.toLowerCase()) return parents;
+      seen.add(parentId);
+      child = parent.meta;
+    }
+    return [];
+  };
 }

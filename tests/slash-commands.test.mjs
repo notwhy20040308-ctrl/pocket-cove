@@ -182,6 +182,6 @@ test("Codex discoverSlashCommands tolerates unowned threads, Windows cwd casing,
 
   // 3. Unowned thread falls back cleanly to disk skills (discovery_only) instead of throwing 422.
   const unowned = await desktop.discoverSlashCommands(unownedId);
-  assert.deepEqual(unowned.map(c => c.name), ["goal", "disk-skill"]);
+  assert.deepEqual(unowned.map(c => c.name), ["compact", "goal", "disk-skill"]);
   assert.ok(unowned.every(row => row.executionKind === "discovery_only"));
 });

@@ -91,7 +91,14 @@ test("BATCH-001 catalogue uses native family links before applying a list limit"
       [{ id: "codex:" + id, sessionKind: "primary", subagentCount: 1 }]);
     assert.equal(codex[0].activeSubagentCount, 0);
     history.exec("UPDATE thread_turns SET status='inProgress' WHERE rollout_ordinal=2");
-    assert.equal((await list("?agent=codex&limit=1"))[0].activeSubagentCount, 1);
+    const until = Date.now() + 5000;
+    let activeCount;
+    do {
+      activeCount = (await list("?agent=codex&limit=1"))[0].activeSubagentCount;
+      if (activeCount === 1) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    } while (Date.now() < until);
+    assert.equal(activeCount, 1);
     history.exec("UPDATE thread_turns SET status='completed' WHERE rollout_ordinal=2");
     assert((await list("?agent=codex")).some(item => item.id === "codex:codex-worker" && item.sessionKind === "primary"));
     assert((await list("?agent=codex&includeSubagents=true")).some(item => item.id === "codex:codex-orphan" && !item.parentSessionId));
@@ -119,9 +126,16 @@ test("BATCH-001 catalogue uses native family links before applying a list limit"
   assert.equal(childPage.session.parentSessionId, "codex:codex-edge-only");
   assert.equal(childPage.session.spawnEdgeStatus, "closed");
   assert.deepEqual(childPage.messages.map(m => m.text), ["Child rollout only"]);
-  const activeCount = async () => {
-    const page = await (await f.fetcher("/api/agents/sessions?agent=codex&limit=1")).json();
-    return page.sessions[0].activeSubagentCount;
+  const expectActiveCount = async (expected) => {
+    const until = Date.now() + 5000;
+    let count;
+    do {
+      const { sessions } = await f.fetcher("/api/agents/sessions?agent=codex&limit=1").then(r => r.json());
+      count = sessions[0].activeSubagentCount;
+      if (count === expected) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    } while (Date.now() < until);
+    assert.equal(count, expected);
   };
   const boundary = (type, timestamp = Date.now()) => jsonl([{ type: "event_msg", timestamp: new Date(timestamp).toISOString(),
     payload: { type, turn_id: "fixture-turn" } }]);
@@ -130,22 +144,22 @@ test("BATCH-001 catalogue uses native family links before applying a list limit"
   index.exec("PRAGMA busy_timeout = 5000");
   const edgeStatus = index.prepare("UPDATE thread_spawn_edges SET status=? WHERE child_thread_id='codex-edge-only'");
   edgeStatus.run("running");
-  assert.equal(await activeCount(), 1);
+  await expectActiveCount(1);
   edgeStatus.run("closed");
-  assert.equal(await activeCount(), 0);
+  await expectActiveCount(0);
   edgeStatus.run("open");
   const updated = index.prepare("UPDATE threads SET updated_at=? WHERE id='codex-edge-only'");
   updated.run(1);
   history.exec("UPDATE thread_turns SET status='inProgress' WHERE rollout_ordinal=2");
   await appendFile(codexChild, boundary("task_started", Date.now() - 24 * 3600_000));
-  assert.equal(await activeCount(), 0);
+  await expectActiveCount(0);
   await appendFile(codexChild, boundary("task_started"));
-  assert.equal(await activeCount(), 1);
+  await expectActiveCount(1);
   updated.run(Math.floor(Date.now() / 1000));
   history.exec("DROP TABLE thread_turns");
-  assert.equal(await activeCount(), 1);
+  await expectActiveCount(1);
   await appendFile(codexChild, boundary("task_complete"));
-  assert.equal(await activeCount(), 0);
+  await expectActiveCount(0);
 });
 
 test("BATCH-001 Antigravity restores matching full steps in pages and SSE and falls back without the full log", {timeout:10000}, async t => {
@@ -345,10 +359,16 @@ for (const localForeground of ["IDLE", "RUNNING"]) test("ISS-011 / ISS-017 route
       res.end(Buffer.concat([header.subarray(2), frame]));
       return;
     }
-    if(name==="GetCascadeTrajectorySteps")return response(res,200,{steps: [{
-      type: "CORTEX_STEP_TYPE_RUN_COMMAND", status: "CORTEX_STEP_STATUS_DONE", runCommand: { isDaemon: true },
-      metadata: { executionId: "background-run-001", createdAt: new Date(Date.now()-5000).toISOString() }
-    }]});
+    if (name === "GetCascadeTrajectorySteps") {
+      const { stepOffset = 0, limit } = JSON.parse(raw);
+      const idle = hubStatus === "CASCADE_RUN_STATUS_IDLE";
+      const metadata = { executionId: "background-run-001", createdAt: new Date(Date.now() - 5000).toISOString() };
+      const steps = [{ type: "GENERIC" }, { type: "GENERIC" }, {
+        type: idle ? "PLANNER_RESPONSE" : "RUN_COMMAND", status: "DONE", metadata,
+        ...(idle ? { plannerResponse: { response: "Foreground finished" } } : { runCommand: { isDaemon: true } }),
+      }];
+      return response(res, 200, { steps: steps.slice(stepOffset, limit ? stepOffset + limit : undefined) });
+    }
     if(name==="SendUserCascadeMessage"){requests.push(JSON.parse(raw));return response(res,200,{});}
     return response(res,404,{});
   });
@@ -416,8 +436,8 @@ for (const localForeground of ["IDLE", "RUNNING"]) test("ISS-011 / ISS-017 route
   db.prepare("UPDATE conversation_summaries SET status=\'CASCADE_RUN_STATUS_IDLE\',not_fully_idle=0 WHERE conversation_id=?").run(agId);
   for (;;) {
     const event = (await live.next("status")).data;
-    if (event.extensions?.backgroundActive !== false) continue;
-    assert.equal(event.status,"idle");
+    if (event.status !== "idle" || event.extensions?.backgroundActive === true) continue;
+    assert.equal(event.currentTurnId, null);
     break;
   }
   live.close();
@@ -1226,10 +1246,10 @@ test("SSE merges message updates, replays exact missed suffix after restart and 
   ]));
   const s=await subscribe(f.fetcher,path(name,"stream"),initial.latestEventId);
   t.after(s.close);
-  await s.next("status");
   const first=await s.next("message");
   assert.equal(first.data.text,"abc");
   assert.equal(first.data.status,"final");
+  await s.next("status");
   assert((await s.next("ping", kind => assert.notEqual(kind, "message"))).data.t>0);
   await appendFile(f.codexLog,jsonl([quoted]));
   assert.equal((await s.next("message")).data.id,"user-report");
@@ -1414,7 +1434,7 @@ test("relay upload resumes by acknowledged bytes and produces one session-bound 
   const sessionId = "codex:" + id;
   const bytes = Buffer.alloc(96 * 1024, 61);
   bytes[65536] = 44;
-  const name = "断线续传.png";
+  const name = "断线续传.txt";
   const upload = async (body, status = 200) => {
     const response = await f.fetcher("/api/attachments/relay", { method: "POST",
       body: JSON.stringify({ operationId, ...body }) });
@@ -1422,7 +1442,7 @@ test("relay upload resumes by acknowledged bytes and produces one session-bound 
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   };
-  const start = { action: "begin", name, sessionId, mediaType: "image/png", byteLength: bytes.length,
+  const start = { action: "begin", name, sessionId, mediaType: "text/plain", byteLength: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex") };
   const first = { action: "append", offset: 0, data: bytes.subarray(0, 65536).toString("base64") };
   assert.equal((await upload(start)).received, 0);
@@ -1437,7 +1457,7 @@ test("relay upload resumes by acknowledged bytes and produces one session-bound 
   await upload({ action: "finish" }, 409);
   await upload({ action: "append", offset: 65536, data: bytes.subarray(65536).toString("base64") });
   const { attachment } = await upload({ action: "finish" });
-  assert.equal(attachment.kind, "image");
+  assert.equal(attachment.kind, "file");
   assert.equal(attachment.name, name);
   assert.equal((await upload({ action: "finish" })).attachment.id, attachment.id);
   assert.equal((await upload(start)).attachment.id, attachment.id);
@@ -1707,14 +1727,16 @@ test("Codex immediate selection survives idle and a desktop owner that replies a
   assert.deepEqual(idle.session.sendModes.immediate,
     { wireMode: "steer", supported: true, available: true, target: "new_turn" });
   assert.equal(idle.session.sendModes.wait.available, true);
-  const { attachment } = await (await f.fetcher("/api/attachments", { method: "POST", body: "image",
+  const { attachment } = await (await f.fetcher("/api/attachments", { method: "POST", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAIAAABLixI0AAAAN0lEQVR4nO3MwQ0AQAgCQaRyS78KNNnE3zFv2Gq1jvgqpLQo48csLcZwv0mLMdxv0mIM9/q89QArcAEye/Y3pgAAAABJRU5ErkJggg==", "base64"),
     headers: { "content-type": "image/png", "x-attachment-name": "codex-photo.png", "x-attachment-session": sessionId } })).json();
   const withImage = { operationId: "batch-001-codex-image", text: "See image", mode: "steer", attachments: [attachment.id] };
   const imageSend = payload => f.fetcher(path(sessionId), { method: "POST", body: JSON.stringify(payload) });
   assert.equal((await (await imageSend(withImage)).json()).receiptState, "applied");
   assert.equal((await imageSend(withImage)).status, 202);
   assert.equal(newTurns.length, 1);
-  assert.match(newTurns[0].input[0].text, /See image\n附件\ncodex-photo\.png /);
+  assert.match(newTurns[0].input[0].text, /See image/);
+  assert.equal(newTurns[0].input[1].type, "localImage");
+  assert.deepEqual(await readFile(newTurns[0].input[1].path), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAIAAABLixI0AAAAN0lEQVR4nO3MwQ0AQAgCQaRyS78KNNnE3zFv2Gq1jvgqpLQo48csLcZwv0mLMdxv0mIM9/q89QArcAEye/Y3pgAAAABJRU5ErkJggg==", "base64"));
   assert.equal(newTurns[0].clientUserMessageId, withImage.operationId);
   assert.equal((await imageSend({ ...withImage, attachments: [] })).status, 409);
   const stream = await subscribe(f.fetcher, path(sessionId, "stream"), idle.latestEventId);
@@ -1748,10 +1770,12 @@ test("Codex immediate selection survives idle and a desktop owner that replies a
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].expectedTurnId, turn);
   assert.equal(delivered[0].clientUserMessageId, busyImage.operationId);
-  assert.match(delivered[0].input[0].text, /请看这份附件。\n附件\ncodex-photo\.png /);
-  const file = delivered[0].input[0].text.split("codex-photo.png ").at(-1);
-  assert.equal(await readFile(file, "utf8"), "image");
-  await appendFile(f.codexLog, jsonl([row("user", delivered[0].input[0].text, "busy-attachment", 29)]));
+  assert.match(delivered[0].input[0].text, /请看这份附件。$/);
+  assert.equal(delivered[0].input[1].type, "localImage");
+  assert.deepEqual(await readFile(delivered[0].input[1].path), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAIAAABLixI0AAAAN0lEQVR4nO3MwQ0AQAgCQaRyS78KNNnE3zFv2Gq1jvgqpLQo48csLcZwv0mLMdxv0mIM9/q89QArcAEye/Y3pgAAAABJRU5ErkJggg==", "base64"));
+  const exported = row("user", delivered[0].input[0].text, "busy-attachment", 29);
+  exported.payload.content.push({ type: "input_image", image_url: delivered[0].input[1].path });
+  await appendFile(f.codexLog, jsonl([exported]));
   const saved = (await page()).messages.find(message => message.id === "busy-attachment");
   assert.equal(saved?.text, "");
   assert.deepEqual(saved?.attachments.map(item => item.id), [attachment.id]);
@@ -2333,8 +2357,8 @@ test("ISS-030 Codex offline idle start keeps one operation, path attachment and 
   t.after(stream.close);
   assert.deepEqual((await stream.next("status")).data.sendModes.immediate, offer);
 
-  const file = await f.fetcher("/api/attachments", {method: "POST", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAIAAABLixI0AAAAN0lEQVR4nO3MwQ0AQAgCQaRyS78KNNnE3zFv2Gq1jvgqpLQo48csLcZwv0mLMdxv0mIM9/q89QArcAEye/Y3pgAAAABJRU5ErkJggg==", "base64"),
-    headers: {"content-type": "image/png", "x-attachment-name": "idle-proof.png", "x-attachment-session": key},
+  const file = await f.fetcher("/api/attachments", {method: "POST", body: "Offline attachment",
+    headers: {"content-type": "text/plain", "x-attachment-name": "idle-proof.txt", "x-attachment-session": key},
   });
   assert.equal(file.status, 201);
   const {attachment} = await file.json();
@@ -2350,7 +2374,7 @@ test("ISS-030 Codex offline idle start keeps one operation, path attachment and 
   const delivered = (await readFile(f.queue, "utf8")).trim().split("\n").map(JSON.parse);
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].id, id);
-  assert.match(delivered[0].text, /idle-proof\.png/);
+  assert.match(delivered[0].text, /idle-proof\.txt/);
   await appendFile(f.codexLog, jsonl([boundary("task_started", "actual-active-turn"),
     row("user", delivered[0].text, "id-from-cli", 28)]));
   let frame;
@@ -2547,8 +2571,8 @@ test("ISS-030 emits desktop unavailable and recovered SSE status for the same kn
 
 for (const { title, delayed, reconnect, following = 0, truncated, transientFailure, replies = 1, restart, diskUnavailable, missingExport } of [
   {title:"flushes the full native reply before idle when the transcript is still missing it"},
-  {title:"repairs the displayed reply after idle when the native read is slow",delayed:true},
-  {title:"replays the terminal reply when an idle stream reconnects during the native read",delayed:true,reconnect:true},
+  {title:"flushes the displayed reply before idle when the native read is slow",delayed:true},
+  {title:"replays the terminal reply when a stream reconnects during the native read",delayed:true,reconnect:true},
   {title:"recovers the streamed reply after more than eight tool steps",following:12},
   {title:"keeps the native terminal body when a truncated transcript lands afterward",truncated:"after"},
   {title:"replaces a truncated transcript when the native terminal body arrives",truncated:"before"},
@@ -2572,6 +2596,7 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
   const replyIndex = index => stepIndex + 10 * index;
   const stepCount = () => replyIndex(visibleReplies - 1) + 1 + (finished ? following : 0);
   const delayNative = Promise.withResolvers();
+  const terminalRequested = Promise.withResolvers();
   const native = await local(async (req, res) => {
     if (req.headers["x-codeium-csrf-token"] !== "terminal-test") return response(res, 401, {});
     if (req.url.endsWith("/GetAllCascadeTrajectories")) {
@@ -2583,7 +2608,10 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
       const parts = [];
       for await (const part of req) parts.push(part);
       const {stepOffset,limit} = JSON.parse(Buffer.concat(parts));
-      if (finished && delayed) await delayNative.promise;
+      if (finished && delayed) {
+        terminalRequested.resolve();
+        await delayNative.promise;
+      }
       if (finished && ++terminalReads === 1 && transientFailure) return response(res, 503, {});
       const steps = Array.from({length:stepCount()}, () => ({type:"CORTEX_STEP_TYPE_GENERIC",metadata:{executionId:turn}}));
       steps[13] = {type:"CORTEX_STEP_TYPE_USER_INPUT",status:"CORTEX_STEP_STATUS_DONE",metadata:{executionId:turn}};
@@ -2638,21 +2666,25 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
     const idleFrame = frame => frame.event === "status" && frame.data.status === "idle";
     const isFinalDraft = frame => frame.event === "message" && frame.data.id === draft.data.id && frame.data.status === "final";
     let earlyFinal;
-    if (delayed || transientFailure) {
+    if (delayed) {
+      await terminalRequested.promise;
+      let reconnecting;
+      if (reconnect) {
+        sse.close();
+        reconnecting = subscribe(f.fetcher, path(session, "stream"), initial.latestEventId);
+      }
+      delayNative.resolve();
+      if (reconnecting) sse = await reconnecting;
+    }
+    if (transientFailure) {
       const idle = await readUntil(frame => {
         if (transientFailure && isFinalDraft(frame)) earlyFinal = frame;
         return idleFrame(frame);
       });
       assert.equal(idle.data.currentTurnId, null);
-      if (reconnect) {
-        sse.close();
-        sse = await subscribe(f.fetcher, path(session, "stream"), initial.latestEventId);
-        await readUntil(idleFrame);
-      }
-      delayNative.resolve();
     }
     const final = earlyFinal ?? await readUntil(frame => {
-      if (!delayed && !transientFailure) assert.ok(!idleFrame(frame), "the final text must precede idle");
+      if (!transientFailure) assert.ok(!idleFrame(frame), "the final text must precede idle");
       return isFinalDraft(frame);
     });
     assert.equal(final.data.text, full);
@@ -2662,7 +2694,7 @@ for (const { title, delayed, reconnect, following = 0, truncated, transientFailu
       assert.equal(next.data.status, "final");
       assert.equal(next.data.text, full);
     }
-    if (!delayed && !transientFailure) assert.equal((await readUntil(idleFrame)).data.currentTurnId, null);
+    if (!transientFailure) assert.equal((await readUntil(idleFrame)).data.currentTurnId, null);
     if (transientFailure) assert.ok(terminalReads >= 2);
     assert.ok(!(await readFile(f.agLog,"utf8")).includes(full));
     if (missingExport) {

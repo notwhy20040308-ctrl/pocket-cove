@@ -1,0 +1,235 @@
+import { affected, project } from "./projections.mjs";
+import { dateRangeList, localDate } from "../../shared/usage-calendar.mjs";
+import { changedRecapDays, nativeBuckets } from "./native-rollups.mjs";
+import { transaction } from "./rows.mjs";
+
+// Pending pages and the source cursor share a transaction. Readers use only the last published scan.
+export function scanStore(db, applyOne, watermark) {
+  db.exec(`CREATE TABLE IF NOT EXISTS ingest_state(
+    platform TEXT PRIMARY KEY, cursor_json TEXT, ready_json TEXT, zone TEXT, observed_ms INTEGER, stale INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS ingest_pending(
+    page INTEGER PRIMARY KEY, platform TEXT NOT NULL, payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ingest_heatmap_progress(
+      platform TEXT NOT NULL, zone TEXT NOT NULL, first_day TEXT NOT NULL, last_day TEXT NOT NULL,
+      checked_ms INTEGER NOT NULL, points TEXT NOT NULL, PRIMARY KEY(platform,zone));
+    CREATE TABLE IF NOT EXISTS ingest_recap_revisions(
+      platform TEXT NOT NULL, zone TEXT NOT NULL, date TEXT NOT NULL, revision TEXT NOT NULL,
+      PRIMARY KEY(platform,zone,date));
+    CREATE TABLE IF NOT EXISTS ingest_recap_days(
+      platform TEXT NOT NULL, zone TEXT NOT NULL, date TEXT NOT NULL, checked_ms INTEGER NOT NULL,
+      PRIMARY KEY(platform,zone,date));
+    CREATE TABLE IF NOT EXISTS ingest_public_receipts(
+      platform TEXT NOT NULL, receipt_key TEXT NOT NULL, date TEXT NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY(platform,receipt_key));
+    CREATE INDEX IF NOT EXISTS ingest_receipts_by_date ON ingest_public_receipts(platform,date);
+    CREATE INDEX IF NOT EXISTS ingest_pending_platform ON ingest_pending(platform,page);
+    CREATE INDEX IF NOT EXISTS idx_source_scope ON source_watermarks(json_extract(cursor_meta_json,'$.scope'));
+    CREATE INDEX IF NOT EXISTS idx_contrib_source_key ON usage_contributions(source_key,contrib_key);`);
+  const fields=new Set(db.prepare("PRAGMA table_info(session_summary)").all().map(row=>row.name));
+  if (!fields.has("context_json")) db.exec("ALTER TABLE session_summary ADD COLUMN context_json TEXT");
+  if (!fields.has("context_checked_ms")) db.exec("ALTER TABLE session_summary ADD COLUMN context_checked_ms INTEGER");
+  const captures=new Set(db.prepare("PRAGMA table_info(ingest_recap_days)").all().map(row=>row.name));
+  if (!captures.has("started_ms")) db.exec("ALTER TABLE ingest_recap_days ADD COLUMN started_ms INTEGER");
+  const stateFields=new Set(db.prepare("PRAGMA table_info(ingest_state)").all().map(row=>row.name));
+  if (!stateFields.has("checked_ms")) db.exec("ALTER TABLE ingest_state ADD COLUMN checked_ms INTEGER");
+  const state = db.prepare("SELECT zone,ready_json,observed_ms,checked_ms,stale FROM ingest_state WHERE platform=?");
+  const readCursor=db.prepare("SELECT cursor_json FROM ingest_state WHERE platform=?");
+  const resumed=new Map();
+  const pending = db.prepare("SELECT payload FROM ingest_pending WHERE platform=? ORDER BY page");
+  const oldKeys = db.prepare("SELECT contrib_key,counted_request,visible_in_branch FROM usage_contributions WHERE source_key=?");
+  const scopes = db.prepare("SELECT * FROM source_watermarks WHERE platform=?");
+  const lookup = db.prepare("SELECT contrib_key FROM usage_contributions WHERE source_key=? AND contrib_key>? ORDER BY contrib_key LIMIT ?");
+  const columns = ["requests","measuredRequests","inputTokens","cachedInputTokens","outputTokens"];
+  function nativeDays(platform,zone,snapshot,stamp) {
+    db.prepare("DELETE FROM daily_platform_rollup WHERE platform=? AND time_zone=? AND date BETWEEN ? AND ?")
+      .run(platform,zone,snapshot.from,snapshot.to);
+    const put = db.prepare(`INSERT INTO daily_platform_rollup(platform,date,time_zone,source_name,input_basis,coverage,
+      requests,measured_requests,input_tokens,cached_tokens,output_tokens,revision,updated_at_ms)
+      VALUES (?,?,?,?,?,'source_days',?,?,?,?,?,?,?)`);
+    for (const p of snapshot.points) {
+      if (p.date<snapshot.from || p.date>snapshot.to) continue;
+      put.run(platform,p.date,zone,platform,snapshot.inputBasis ?? "includes_cache_read",
+        ...columns.map(k=>p[k] ?? null),JSON.stringify(p),stamp);
+    }
+  }
+  const receipts=new Set(db.prepare("PRAGMA table_info(ingest_public_receipts)").all().map(row=>row.name));
+  if (!receipts.has("captured_digest")) db.exec("ALTER TABLE ingest_public_receipts ADD COLUMN captured_digest TEXT");
+  const putReceipt=db.prepare(`INSERT INTO ingest_public_receipts(platform,receipt_key,date,payload,captured_digest) VALUES(?,?,?,?,?)
+    ON CONFLICT(platform,receipt_key) DO UPDATE SET date=excluded.date,payload=excluded.payload,captured_digest=excluded.captured_digest
+    WHERE payload<>excluded.payload OR captured_digest IS NOT excluded.captured_digest`);
+  function commitPages(platform,zone,scan,stamp,saved) {
+    const bySource = new Map();
+    let reset = false;
+    function add(change) {
+      const {source} = change;
+      if (platform !== source.platform) throw new Error("source platform mismatch");
+      let entry = bySource.get(source.sourceKey);
+      if (!entry || change.replace) {
+        entry={source,events:new Map(),remove:new Set(),hide:new Set(),summaries:new Map(),replace:!!change.replace};
+        bySource.set(source.sourceKey,entry);
+      }
+      entry.source=source;
+      entry.retainBilled=change.retainBilled ?? entry.retainBilled;
+      for (const key of change.remove ?? []) {entry.events.delete(key);entry.hide.delete(key);entry.remove.add(key);}
+      for (const key of change.hide ?? []) {entry.remove.delete(key);entry.hide.add(key);}
+      for (const event of change.events ?? []) {
+        entry.hide.delete(event.key);entry.remove.delete(event.key);entry.events.set(event.key,event);
+      }
+      for (const s of change.summaries ?? []) entry.summaries.set(s.sessionId,s);
+    }
+    for (const {payload} of pending.iterate(platform)) {
+      const page=JSON.parse(payload);
+      if (page.reset) {bySource.clear();reset=true;}
+      for (const c of page.changes) add(c);
+    }
+    if (reset) for (const old of scopes.all(platform)) {
+      if (bySource.has(old.source_key)) continue;
+      const meta=JSON.parse(old.cursor_meta_json);
+      add({source:{platform,sourceKey:old.source_key,scopeKey:meta.scope,basis:meta.basis},replace:true});
+    }
+    const dates=new Map();
+    for (const [key,entry] of bySource) {
+      const prior=watermark(key);
+      const meta=prior && JSON.parse(prior.cursor_meta_json);
+      const source={...entry.source,timeZone:zone,generation:prior?.active_generation ?? 1};
+      if (entry.replace || reset) {
+        for (const row of oldKeys.iterate(key)) if (!entry.events.has(row.contrib_key)) {
+          if (entry.retainBilled && row.counted_request) entry.hide.add(row.contrib_key);
+          else entry.remove.add(row.contrib_key);
+        }
+        if (prior) {db.prepare("DELETE FROM source_watermarks WHERE source_key=?").run(key);source.generation++;}
+      }
+      applyOne(source,{events:[...entry.events.values()],remove:[...entry.remove],hide:[...entry.hide],
+        summaries:[...entry.summaries.values()],progress:{sequence:(meta?.sequence ?? 0)+1}},dates);
+    }
+    for (const [date,source] of dates) {
+      const keys=affected();keys.dates.add(date);
+      const [,day,dateZone]=JSON.parse(date);
+      db.prepare("DELETE FROM ingest_recap_days WHERE platform=? AND zone=? AND date=?").run(platform,dateZone,day);
+      const covered=(from,to)=>dateZone===zone && day>=from && day<=to;
+      const keepDaily=covered(saved.heatmapFrom,saved.heatmapTo) && saved.nativePoints ||
+        scan.heatmapSnapshot && covered(scan.heatmapSnapshot.from,scan.heatmapSnapshot.to);
+      const keepBuckets=covered(saved.recapFrom,saved.recapTo) && saved.nativeBuckets ||
+        scan.recapSnapshot && covered(scan.recapSnapshot.from,scan.recapSnapshot.to);
+      if (!keepBuckets) db.prepare("DELETE FROM ingest_recap_revisions WHERE platform=? AND zone=? AND date=?").run(platform,dateZone,day);
+      project(db,keys,source,new Map(),{stamp,keepDaily,keepBuckets});
+    }
+    for (const day of scan.recapSnapshot ? changedRecapDays(db,platform,zone,scan.recapSnapshot) : []) {
+      nativeBuckets(db,platform,zone,day);
+      const {receipts,from,to}=day;
+      if (!receipts) continue;
+      const keys=new Set();
+      for (const {key,event,capturedDigest} of receipts) {
+        keys.add(key);
+        putReceipt.run(platform,key,event.date ?? localDate(event.atMs,zone),JSON.stringify(event),capturedDigest ?? null);
+      }
+      const remove=db.prepare("DELETE FROM ingest_public_receipts WHERE platform=? AND receipt_key=?");
+      const prior=db.prepare("SELECT receipt_key FROM ingest_public_receipts WHERE platform=? AND date BETWEEN ? AND ?").all(platform,from,to);
+      for (const {receipt_key} of prior) if (!keys.has(receipt_key)) remove.run(platform,receipt_key);
+    }
+    if (scan.heatmapSnapshot) nativeDays(platform,zone,scan.heatmapSnapshot,stamp);
+    db.prepare("DELETE FROM ingest_pending WHERE platform=?").run(platform);
+    return dates.size;
+  }
+  return {
+    captureRecap(platform,zone,snapshot) {
+      const {from,to,events,started}=snapshot;
+      const stamp=Date.now();
+      const covered=state.get(platform);
+      const ready=JSON.parse(covered?.ready_json ?? "{}");
+      if (covered?.zone && covered.zone!==zone || !Number.isSafeInteger(started) || covered?.observed_ms>started) return;
+      const days=dateRangeList(from,to).filter(day=>!ready.recap ||
+        day<(ready.recapFrom ?? ready.from ?? "") || day>(ready.recapTo ?? ready.to ?? "9999-12-31"));
+      if (!days.length) return;
+      const byDate=new Map(days.map(day=>[day,[]]));
+      for (const event of events) byDate.get(event.date)?.push(event);
+      transaction(db,()=>{
+        const current=db.prepare("SELECT started_ms FROM ingest_recap_days WHERE platform=? AND zone=? AND date=?");
+        const mark=db.prepare(`INSERT INTO ingest_recap_days(platform,zone,date,checked_ms,started_ms) VALUES(?,?,?,?,?)
+          ON CONFLICT(platform,zone,date) DO UPDATE SET checked_ms=excluded.checked_ms,started_ms=excluded.started_ms`);
+        for (const [day,rows] of byDate) {
+          if (current.get(platform,zone,day)?.started_ms>started) continue;
+          db.prepare("DELETE FROM ingest_recap_revisions WHERE platform=? AND zone=? AND date=?").run(platform,zone,day);
+          nativeBuckets(db,platform,zone,{from:day,to:day,events:rows});
+          mark.run(platform,zone,day,stamp,started);
+        }
+      });
+    },
+    captureHeatmap(platform, zone, snapshot) {
+      if (snapshot.complete===false) {
+        if (!snapshot.points.length) return;
+        db.prepare(`INSERT INTO ingest_heatmap_progress VALUES(?,?,?,?,?,?)
+          ON CONFLICT(platform,zone) DO UPDATE SET first_day=excluded.first_day,last_day=excluded.last_day,
+          checked_ms=excluded.checked_ms,points=excluded.points WHERE excluded.checked_ms>=checked_ms`)
+          .run(platform,zone,snapshot.from,snapshot.to,snapshot.started,JSON.stringify(snapshot.points));
+        return;
+      }
+      transaction(db,()=>{
+        const prior=state.get(platform);
+        const ready=JSON.parse(prior?.ready_json ?? "{}");
+        if (prior?.zone && prior.zone!==zone || ready.nativePoints && !ready.legacyHeatmapAt ||
+            snapshot.started && ready.legacyHeatmapStarted>snapshot.started) return;
+        const stamp=Date.now();
+        db.prepare("DELETE FROM ingest_heatmap_progress WHERE platform=? AND zone=?").run(platform,zone);
+        nativeDays(platform,zone,snapshot,stamp);
+        Object.assign(ready,{heatmap:true,nativePoints:true,legacyHeatmapAt:stamp,legacyHeatmapStarted:snapshot.started ?? stamp,heatmapFrom:snapshot.from,heatmapTo:snapshot.to});
+        db.prepare(`INSERT INTO ingest_state(platform,zone,ready_json,observed_ms) VALUES(?,?,?,?)
+          ON CONFLICT(platform) DO UPDATE SET ready_json=excluded.ready_json,observed_ms=excluded.observed_ms`)
+          .run(platform,zone,JSON.stringify(ready),stamp);
+      });
+    },
+    invalidateContext(id,platformWide) {
+      const key=platformWide ? "platform" : "session_key";
+      db.prepare(`UPDATE session_summary SET context_json=NULL,context_checked_ms=NULL WHERE ${key}=? AND context_json IS NOT NULL`).run(id);
+    },
+    rememberContext(wire, started) {
+      if (!wire?.ok || wire.status!=="available" || wire.indexing || !Number.isSafeInteger(started)) return;
+      db.prepare(`UPDATE session_summary SET context_json=?,context_checked_ms=? WHERE session_key=?
+        AND freshness_at_ms<=? AND (context_checked_ms IS NULL OR context_checked_ms<=?)`)
+        .run(JSON.stringify(wire),started,wire.sessionId,started,started);
+    },
+    cursor(platform) {return resumed.get(platform) ?? JSON.parse(readCursor.get(platform)?.cursor_json ?? "null");},
+    previousPublicReceipts(platform,from,to) {
+      return db.prepare("SELECT receipt_key,payload,captured_digest FROM ingest_public_receipts WHERE platform=? AND date BETWEEN ? AND ?")
+        .all(platform,from,to).map(row=>({key:row.receipt_key,event:JSON.parse(row.payload),capturedDigest:row.captured_digest}));
+    },
+    previousKeys(key,after="",limit=256) {return lookup.all(key,after ?? "",limit).map(r=>r.contrib_key);},
+    stale(platform) {db.prepare("UPDATE ingest_state SET stale=1 WHERE platform=? AND stale=0").run(platform);},
+    page(platform,zone,scan) {
+
+      const ready={...scan.ready};
+      if (scan.heatmapSnapshot) {
+        ready.heatmapFrom=scan.heatmapSnapshot.from;ready.heatmapTo=scan.heatmapSnapshot.to;
+        ready.nativePoints=true;
+      }
+      const prior=state.get(platform);
+      const saved=prior?.zone===zone ? JSON.parse(prior.ready_json ?? "{}") : {};
+      if (saved.nativePoints && !scan.heatmapSnapshot && ready.heatmap) {
+        Object.assign(ready,{nativePoints:true,heatmapFrom:saved.heatmapFrom,heatmapTo:saved.heatmapTo});
+      }
+      if (scan.recapSnapshot) Object.assign(ready,{nativeBuckets:true,recapFrom:scan.recapSnapshot.from,recapTo:scan.recapSnapshot.to});
+      else if (saved.nativeBuckets && ready.recap) Object.assign(ready,{nativeBuckets:true,recapFrom:saved.recapFrom,recapTo:saved.recapTo});
+      if (saved.legacyHeatmapAt && !scan.heatmapSnapshot) Object.assign(ready,{heatmap:true,nativePoints:true,legacyHeatmapAt:saved.legacyHeatmapAt,legacyHeatmapStarted:saved.legacyHeatmapStarted,heatmapFrom:saved.heatmapFrom,heatmapTo:saved.heatmapTo});
+      const readiness=JSON.stringify(ready);
+      if (scan.done && prior && !prior.stale && Date.now()-(prior.checked_ms ?? 0)<60_000 && prior.zone===zone &&
+          prior.ready_json===readiness && !scan.reset && !scan.changes?.length && !scan.heatmapSnapshot && !scan.recapSnapshot &&
+          !db.prepare("SELECT 1 FROM ingest_pending WHERE platform=? LIMIT 1").get(platform)) {
+        // A restart may re-audit an unchanged page. Every actual change and unfinished page is checkpointed.
+        resumed.set(platform,scan.cursor);
+        return;
+      }
+      transaction(db,()=>{
+        if (scan.changes?.length || scan.reset)
+          db.prepare("INSERT INTO ingest_pending(platform,payload) VALUES(?,?)").run(platform,JSON.stringify({reset:scan.reset,changes:scan.changes ?? []}));
+        const stamp=Date.now();
+        const changed = scan.done && (commitPages(platform,zone,scan,stamp,saved) || scan.heatmapSnapshot || scan.recapSnapshot || readiness!==prior?.ready_json || prior?.stale);
+        db.prepare(`INSERT INTO ingest_state(platform,cursor_json,ready_json,zone,observed_ms,stale) VALUES(?,?,?,?,?,?)
+          ON CONFLICT(platform) DO UPDATE SET cursor_json=excluded.cursor_json,ready_json=excluded.ready_json, zone=excluded.zone,
+          observed_ms=excluded.observed_ms,stale=excluded.stale`).run(platform,JSON.stringify(scan.cursor ?? null),scan.done ? readiness : prior?.ready_json ?? "{}",
+            scan.done ? zone : prior?.zone ?? zone,changed ? stamp : prior?.observed_ms ?? null,scan.done ? 0 : prior?.stale ?? 0);
+        if (scan.done && stamp-(prior?.checked_ms ?? 0)>=60_000) db.prepare("UPDATE ingest_state SET checked_ms=? WHERE platform=?").run(stamp,platform);
+      });
+      resumed.set(platform,scan.cursor);
+    },
+  };
+}

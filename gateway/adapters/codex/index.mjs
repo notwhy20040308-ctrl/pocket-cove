@@ -14,12 +14,16 @@ import { codexTelemetry } from "./telemetry.mjs";
 import { codexTurnUsage } from "./turn-usage-view.mjs";
 import { parserVersion } from "./telemetry-records.mjs";
 import { codexPendingPort } from "./pending-port.mjs";
+import { asyncPending } from "./async-pending.mjs";
+import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/subagent-call.mjs";
 
 const scopedId = /^[A-Za-z0-9_-]{1,128}$/;
 export const codexPlatform = {
   id: "codex", label: "Codex", sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
+    turnActions: { retryTurn: true, editAndResend: true, rollbackTurn: true, resetSession: true },
+    createPolicySupported: true, archiveMode: "native", quotaModel: "windowed",
     parameterCapabilities: parameterCapabilities.codex,
     batchQueuedTextAtTurnEnd: true,
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.AFTER_CREATE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "session" },
@@ -43,10 +47,15 @@ function managedSession(regular, worker, instance) {
   const adapter = { ...regular };
   // Keep the gateway's public key stable and send only native IDs to the selected store.
   for (const method of ["archive", "unarchive", "describe", "directoryMember", "discoverSlashCommands", "page", "validateCursor", "changes", "progress",
-    "statusProgress", "activityDetail", "activitySource", "tools", "messageReferences", "mediaSource", "stop", "interrupt", "recallTurnInput", "prepareSend", "validateSend", "prepareImages", "send", "observe"]) {
+    "scheduledTasks", "canClearGoal", "clearGoal", "turnActionFacts", "rollbackTurn", "persistResetModel", "statusProgress", "activityDetail", "activitySource", "tools", "messageReferences", "mediaSource", "stop", "interrupt", "recallTurnInput", "prepareSend", "validateSend", "prepareImages", "send", "observe"]) {
     adapter[method] = async (id, ...args) => {
       const [target, nativeId] = route(id);
-      const result = await target[method](nativeId, ...args);
+      const raw = await target[method](nativeId, ...args);
+      const result = linkedSessionReads.has(method) ? projectToolLinks(raw, link => namedToolLink(link, target.subagentTitle,
+        target === regular ? undefined : sessionId => key(sessionId.slice("codex:".length)))) : raw;
+      if (method === "turnActionFacts" && target !== regular && result.reset) {
+        return { ...result, reset: { ...result.reset, purpose: "managed" } };
+      }
       if (target === regular || !result) return result;
       if (method === "describe" || method === "directoryMember") return identify(result);
       if (["page", "mediaSource", "activitySource"].includes(method)) return { ...result, session: identify(result.session) };
@@ -108,7 +117,6 @@ export function createCodexPlatform(config, { files, hidden }) {
   const account = config.codexAccount ? codexAccount(session.ensureRpc(), { key: config.appKey, stateDir: config.stateDir, fallback: codexAccountProbe(config) }) : null;
   const telemetry = codexTelemetry(config, source, config.codexManagedInstance ? session.ensureRpc() : undefined, session.permissions);
   const rounds = codexTurnUsage(config, source, hidden);
-  const usage = createCodexUsage(config, telemetry);
   const managedHome = config.codexManagedHome;
   const stablePath = process.platform === "win32" ? managedHome?.toLowerCase() : managedHome;
   const instance = stablePath && "managed-" + sha(stablePath).slice(0, 12);
@@ -124,10 +132,18 @@ export function createCodexPlatform(config, { files, hidden }) {
       rounds: codexTurnUsage(workerConfig, workerSource, hidden, instance + "-") };
   }
   const combined = managedSession(session, worker, instance);
+  const usage = createCodexUsage(config, telemetry, worker && { telemetry: worker.telemetry, prefix: instance + "-",
+    available: () => existsSync(join(managedHome, "state_5.sqlite")) });
+  const questionSource = (adapter, data, sessionKey, managed) => asyncPending({ data, sessionKey,
+    canWrite: async id => Boolean(managed || (adapter.desktop?.candidate(id) &&
+      await adapter.desktop.checkQueue(id).catch(() => undefined))),
+    submit: (id, turnId, text, op) => adapter.submitAsyncAnswer(id, turnId, text, op) });
   return {
     ...codexPlatform, session: combined.adapter,
     pendingInteractions: codexPendingPort({ desktop: session.desktop, primary: config.codexManagedInstance ? session.ensureRpc().pending : undefined,
-      worker: worker?.session.ensureRpc().pending, instance }),
+      worker: worker?.session.ensureRpc().pending, instance,
+      asyncPrimary: questionSource(session, source, id => "codex:" + id, config.codexManagedInstance),
+      asyncWorker: worker && questionSource(worker.session, worker.source, id => "codex:" + instance + "-" + id, true) }),
     capabilities: { ...codexPlatform.capabilities, canSteer: Boolean(boundary || session.desktop),
       canInterrupt: Boolean(session.desktop || worker || config.codexManagedInstance),
       supportsModelSwitch: Boolean(session.modelSettings) },

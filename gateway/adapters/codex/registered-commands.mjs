@@ -1,6 +1,7 @@
 import { commandDefinitions } from "../../contracts/desktop-command-pack.mjs";
 import { HttpError } from "../../shared/common.mjs";
 import { codexInput } from "./input.mjs";
+import { compactUnavailable } from "./slash-commands.mjs";
 
 // The pack supplies the menu and argument mapping. Only these host ports can
 // perform an action; each port retains its normal session and receipt rules.
@@ -19,7 +20,8 @@ export function registeredCommands({ status, goal, compact, dispatch, owner, nat
   return rows.map(row => {
     const { id, name, description, argsSpec, requiresArgs, effect, textTemplate } = row;
     const run = effects.get(effect);
-    return { id,name,description,argsSpec,requiresArgs,executionKind:run ? "rpc_action" : "discovery_only",
+    return { id,name,description: effect === "context.compact" && !run ? compactUnavailable : description,
+      argsSpec,requiresArgs,executionKind:run ? "rpc_action" : "discovery_only",
       definition:[owner?.pid, owner?.port, owner?.nativePid, revision, row],
       ...(run && { async execute(text, checkpoint, operationId) {
         const input = textTemplate === undefined ? text : textTemplate.replaceAll("{input}", () => text);

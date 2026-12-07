@@ -58,7 +58,7 @@ export function createUsageRecapService(config, options = {}) {
   const controller = new AbortController();
   const rangeCollector = options.collectRangeEvents ??
     (options.collectDayEvents ? null : (_config, from, to, zone, signal) =>
-      collectRangeEvents(registry, from, to, zone, signal));
+      collectRangeEvents(registry, from, to, zone, signal, options.indexedUsage));
 
   async function collect(collector, ...dates) {
     controller.signal.throwIfAborted();
@@ -122,12 +122,55 @@ export function createUsageRecapService(config, options = {}) {
     return keys;
   }
 
+  // The aggregate is built from one read transaction across platforms. If any enabled
+  // source lacks coverage, the existing collector can still use the other indexed sources.
+  async function indexedPeriod(period,key,from,to,status) {
+    const range=options.indexedUsage?.recapPlatforms([...catalog.keys()],from,to,timeZone);
+    if (!range) return;
+    const prior=previousPeriodKey(period,key);
+    let prevSnapshot=prior ? await readJsonSafe(filePathFor(period,prior)) : null;
+    if (prevSnapshot) {
+      const bounds=period==="day" ? {from:prior,to:prior} : period==="week" ? isoWeekRange(prior) : monthRange(prior);
+      const previous=options.indexedUsage.recapPlatforms([...catalog.keys()],bounds.from,bounds.to,timeZone);
+      if (previous) {
+        const opts={catalog,timeZone,status:"archived",generatedAt:prevSnapshot.generatedAt};
+        prevSnapshot=period==="day" ? buildDailySnapshot({...opts,dateStr:prior,events:previous.events}) :
+          buildRollupSnapshot({...opts,period,key:prior,dailySnapshots:[{_rollupBuckets:previous.events}]});
+      }
+    }
+    const common={catalog,timeZone,status,prevSnapshot,generatedAt:new Date(range.observedAt).toISOString()};
+    if (period==="day") return buildDailySnapshot({...common,dateStr:key,events:range.events});
+    // Historical daily archives are also the navigation index and previous-day comparison.
+    // Materialize missing ones from this same read snapshot, as on the legacy path.
+    const storedDays=new Set(await listStoredKeys("day"));
+    const today=localDate(nowFn(),timeZone);
+    const missing=dateRangeList(from,to).filter(day=>day<today && !storedDays.has(day));
+    if (missing.length) {
+      const rows=new Map(missing.map(day=>[day,[]]));
+      for (const event of range.events) rows.get(event.date)?.push(event);
+      for (const day of missing) {
+        controller.signal.throwIfAborted();
+        const previous=await readJsonSafe(filePathFor("day",previousPeriodKey("day",day)));
+        await writeJsonAtomic(filePathFor("day",day),buildDailySnapshot({...common,status:"archived",
+          dateStr:day,events:rows.get(day),prevSnapshot:previous}));
+      }
+    }
+    return buildRollupSnapshot({...common,period,key,dailySnapshots:[{_rollupBuckets:range.events}]});
+  }
   async function loadOrComputeDay(dateStr, { forceRefresh = false, persist = false, archiveStatus = null } = {}) {
     const today = localDate(nowFn(), timeZone);
     const isPast = dateStr < today;
     const targetStatus = archiveStatus ?? (isPast ? "archived" : "live");
     const diskPath = filePathFor("day", dateStr);
 
+    const indexed=await indexedPeriod("day",dateStr,dateStr,dateStr,targetStatus);
+    if (indexed) {
+      if (persist || targetStatus==="archived") {
+        const old=await readJsonSafe(diskPath);
+        if (old?.generatedAt!==indexed.generatedAt || old.status!==targetStatus) await writeJsonAtomic(diskPath,indexed);
+      }
+      return indexed;
+    }
     const disk = await readJsonSafe(diskPath);
     if (!forceRefresh) {
       if (disk && (disk.status === "archived" || (!isPast && targetStatus === "live" && nowFn() - Date.parse(disk.generatedAt) < LIVE_TTL_MS))) {
@@ -172,6 +215,14 @@ export function createUsageRecapService(config, options = {}) {
     const targetStatus = archiveStatus ?? (isPast ? "archived" : "live");
     const diskPath = filePathFor(period, key);
 
+    const indexed=await indexedPeriod(period,key,range.from,range.to<today ? range.to : today,targetStatus);
+    if (indexed) {
+      if (persist || targetStatus==="archived") {
+        const old=await readJsonSafe(diskPath);
+        if (old?.generatedAt!==indexed.generatedAt || old.status!==targetStatus) await writeJsonAtomic(diskPath,indexed);
+      }
+      return indexed;
+    }
     const disk = await readJsonSafe(diskPath);
     if (!forceRefresh) {
       if (disk && (disk.status === "archived" || (!isPast && targetStatus === "live" && nowFn() - Date.parse(disk.generatedAt) < LIVE_TTL_MS))) {
@@ -397,7 +448,7 @@ export function createUsageRecapService(config, options = {}) {
   function start() {
     if (options.disableTimers) return;
     scheduleArchive();
-    scheduleBackfill(options.backfillDelayMs ?? 3000);
+    if (options.backfillDelayMs !== undefined) scheduleBackfill(options.backfillDelayMs);
   }
 
   function stop() {

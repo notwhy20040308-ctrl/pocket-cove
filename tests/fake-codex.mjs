@@ -1,4 +1,4 @@
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -14,6 +14,7 @@ if (action === "app-server") {
   const respond = (id, result) => process.stdout.write(JSON.stringify({ id, result }) + "\n");
   const fail = (id, message) => process.stdout.write(JSON.stringify({ id, error: { code: -32000, message } }) + "\n");
 
+  const models = new Map();
   const rl = createInterface({ input: process.stdin });
   rl.on("line", async (line) => {
     let req;
@@ -55,9 +56,28 @@ if (action === "app-server") {
       } else if (req.method === "thread/queue/start") {
         respond(req.id, { turn: { id: "fixture-turn" } });
       } else if (req.method === "thread/read") {
-        respond(req.id, { thread: { id: req.params.threadId, status: { type: "idle" } } });
+        const settings = await readFile(file + ".history.json", "utf8").then(JSON.parse).catch(() => ({}));
+        respond(req.id, { thread: { ...settings.thread, ...models.get(req.params.threadId), id: req.params.threadId, status: { type: "idle" } } });
+      } else if (req.method === "thread/settings/update") {
+        models.set(req.params.threadId, { model: req.params.model, reasoningEffort: req.params.effort });
+        respond(req.id, {});
+      } else if (req.method === "thread/turns/list" || req.method === "thread/revert") {
+        const fixture = JSON.parse(await readFile(file + ".history.json", "utf8"));
+        if (req.method === "thread/turns/list") {
+          const offset = Number(req.params.cursor ?? 0);
+          const end = offset + req.params.limit;
+          respond(req.id, { data: fixture.turns.slice(offset, end), nextCursor: end < fixture.turns.length ? String(end) : null });
+        }
+        else {
+          const index = fixture.turns.findIndex(turn => turn.id === req.params.beforeTurnId);
+          if (index < 0) throw Error("wrong native turn");
+          fixture.turns.splice(0, index + 1);
+          await writeFile(file + ".history.json", JSON.stringify(fixture));
+          respond(req.id, { thread: { id: req.params.threadId } });
+        }
       } else if (req.method === "thread/queue/list") {
-        respond(req.id, { data: [] });
+        const fixture = await readFile(file + ".history.json", "utf8").then(JSON.parse).catch(() => ({}));
+        respond(req.id, { data: fixture.nativeQueue ?? [] });
       } else if (req.method === "thread/archive") {
         const db = new DatabaseSync(join(codexHome, "state_5.sqlite"));
         db.prepare("UPDATE threads SET archived=1 WHERE id=?").run(req.params.threadId);

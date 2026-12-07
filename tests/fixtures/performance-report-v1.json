@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "kind": "incident",
+  "reportId": "97c4a4b7-01e3-48ed-81cc-9a9dc204e7c1",
+  "recordedAtUtc": "2026-12-05T10:00:00Z",
+  "build": {
+    "versionCode": 310,
+    "versionName": "1.0.291"
+  },
+  "installId": "fixture-install",
+  "device": {
+    "model": "Fixture Pad",
+    "manufacturer": "QA",
+    "sdkInt": 35
+  },
+  "collectorVersion": 1,
+  "scenes": [
+    {
+      "sceneId": "s1",
+      "form": "tablet",
+      "skin": "paper_journal",
+      "renderTier": "balanced",
+      "refreshRateHz": 120,
+      "contentSizeBucket": "long",
+      "paneCount": 1,
+      "thermalStatus": null
+    }
+  ],
+  "actions": [
+    {
+      "sceneId": "s1",
+      "name": "chat.scroll",
+      "offsetUs": 1000
+    }
+  ],
+  "spans": [
+    {
+      "sceneId": "s1",
+      "name": "markdown.parse",
+      "thread": "main",
+      "startUs": 2000,
+      "endUs": 26000
+    }
+  ],
+  "frameSummary": {
+    "byScene": [
+      {
+        "sceneId": "s1",
+        "action": "chat.scroll",
+        "activeFrames": 100,
+        "overBudgetFrames": 1,
+        "exposures": 1,
+        "actionCount": 1,
+        "droppedCallbacks": 0,
+        "maxFrameUs": 54000,
+        "histogram": [
+          0,
+          99,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "slowFrames": [
+    {
+      "sceneId": "s1",
+      "offsetUs": 2000,
+      "budgetUs": 8333,
+      "totalUs": 54000,
+      "inputUs": 1000,
+      "animationUs": 1000,
+      "layoutMeasureUs": 39000,
+      "drawUs": 3000,
+      "syncUs": null,
+      "commandIssueUs": null,
+      "swapUs": null,
+      "gpuUs": null
+    }
+  ],
+  "completeness": {
+    "originalFrames": 100,
+    "retainedFrames": 1,
+    "recoveredAtUs": 63000
+  }
+}

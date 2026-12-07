@@ -1,6 +1,57 @@
+import { open, stat } from "node:fs/promises";
+import { basename } from "node:path";
 import { sha } from "../../shared/common.mjs";
+import { rolloutIdentity } from "./rollout-source.mjs";
 
-export const roundParserVersion = 1;
+export const roundParserVersion = 2;
+
+export async function roundRollout(findBase, file, id, archived) {
+  const continuation = basename(file).endsWith(".jsonl") && basename(file).includes("-" + id + "_");
+  const resolved = continuation ? await findBase(file, id, archived) : undefined;
+  const bases = Array.isArray(resolved) ? resolved.slice().reverse() : resolved ? [{ reader: resolved }] : [];
+  const segments = await Promise.all(bases.map(async ({ reader, file }) => ({ reader, file, stat: await reader.stat({ bigint: true }) })));
+  let start = 0;
+  for (const segment of segments) {
+    segment.start = start;
+    start += Number(segment.stat.size);
+    segment.end = start;
+  }
+  const prefix = segments.map(({ stat }) => [stat.dev, stat.ino, stat.birthtimeNs, stat.ctimeNs, stat.size].join(":")).join("|");
+  const describe = info => ({ info: { size: info.size + start, mtimeMs: info.mtimeMs, isFile: () => info.isFile() },
+    identity: prefix ? prefix + "|" + rolloutIdentity(info) : rolloutIdentity(info) });
+  return {
+    incomplete: continuation && bases.length === 0,
+    ancestors: segments.flatMap(({ file }) => file ? [file] : []),
+    async inspect() { return describe(await stat(file)); },
+    async open() {
+      const leaf = await open(file, "r");
+      const heads = [];
+      try {
+        for (const segment of segments) heads.push({ ...segment, fd: await segment.reader.open() });
+      } catch (error) {
+        await Promise.allSettled([...heads.map(({ fd }) => fd.close()), leaf.close()]);
+        throw error;
+      }
+      return {
+        async inspect() { return describe(await leaf.stat()); },
+        async read(buffer, offset, length, at) {
+          let bytesRead = 0;
+          for (const segment of heads) {
+            if (at >= segment.end) continue;
+            const size = Math.min(length - bytesRead, segment.end - at);
+            const result = await segment.fd.read(buffer, offset + bytesRead, size, at - segment.start);
+            bytesRead += result.bytesRead;
+            if (result.bytesRead !== size || bytesRead === length) return { bytesRead };
+            at += size;
+          }
+          const rest = await leaf.read(buffer, offset + bytesRead, length - bytesRead, at - start);
+          return { bytesRead: bytesRead + rest.bytesRead };
+        },
+        async close() { await Promise.all([...heads.map(({ fd }) => fd.close()), leaf.close()]); },
+      };
+    },
+  };
+}
 
 export function createRoundTables(db) {
   db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000");

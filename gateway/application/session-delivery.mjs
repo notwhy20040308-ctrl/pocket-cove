@@ -59,10 +59,12 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
     try {
       if (promote && !supportsQueuePromotion(await peer.describe())) return { changed: false };
       let changed = sends.cancelWaiting(session, id);
-      if (!changed && !holdSessionWrites && !previous.coalescedBatchId && previous.queueDisposition === "native_queued" &&
-          ["queued", "accepted"].includes(previous.receiptState) && previous.admissionId && !previous.inputId && !previous.turnId) {
-        const deleted = await peer.cancelNativeQueued(previous.admissionId).catch(() => false);
-        if (deleted) changed = sends.cancelNativeWaiting(session, id, previous.admissionId);
+      if (!changed && !holdSessionWrites && previous.admissionId) {
+        const admissionId = sends.cancelableAdmissionId(session, id);
+        if (admissionId && admissionId === previous.admissionId) {
+          const deleted = await peer.cancelNativeQueued(admissionId).catch(() => false);
+          if (deleted) changed = sends.cancelNativeWaiting(session, id, admissionId);
+        }
       }
       if (!changed && !promote) changed = sends.get(id)?.reasonCode === "QUEUE_CLEARED";
       if (!changed) return { changed: false };
@@ -92,7 +94,8 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
     },
     async queueAction(session, operationId, action) {
       const previous = sends.get(operationId);
-      if (previous?.sessionId !== session || previous.requestedMode !== "queue") return;
+      if (previous?.sessionId !== session ||
+          !(previous.requestedMode === "queue" || (previous.requestedMode == null && previous.admissionId))) return;
       let change = {};
       if (action === "check") {
         const fact = await coordination.peer(session).observe(operationId);

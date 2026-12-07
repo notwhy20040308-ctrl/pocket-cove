@@ -4,6 +4,11 @@ import { approvalPayload, approvalHash } from "./pending-approval.mjs";
 const stateOf = step => String(step.status ?? "").replace(/^CORTEX_STEP_STATUS_/, "");
 const ownerId = c => fingerprint([c.pid ?? null, c.httpPort, c.csrfToken, c.lsVersion]);
 const nonempty = s => typeof s === "string" && Boolean(s.trim());
+// Enable each kind on the LS versions with a verified native response readback.
+const writableVersions = {
+  approval: new Set(["2.34.0"]),
+  question: new Set(["2.34.0", "2.36.0"]),
+};
 const keyOf = ({ session, ...source }) => fingerprint(source);
 const sameSlot = (x, y) => x.owner === y.owner && x.cascadeId === y.cascadeId &&
   x.trajectoryId === y.trajectoryId && x.stepIndex === y.stepIndex;
@@ -70,7 +75,7 @@ export function decodeQuestion(step, session, owner, writable) {
   const status = stateOf(step);
   const completed = step.completedInteractions?.findLast(x => x.response?.[branch])?.response[branch];
   if (status !== "WAITING") {
-    if (!["DONE","CLEARED","ERROR","CANCELLED"].includes(status)) return;
+    if (!["DONE","CLEARED","ERROR","CANCELED","CANCELLED"].includes(status)) return;
     return { key, binding, closed: true, untypedClosure: !step.requestedInteraction && !lastResponse,
       desktop: Boolean(completed && !completed.cancelled),
       resultHash: completed && !completed.cancelled ? branch === "askQuestion" ? nativeAnswerHash(completed.responses) : approvalHash(branch, completed) : undefined };
@@ -95,58 +100,74 @@ export function decodeQuestion(step, session, owner, writable) {
       question: { items: questions.items }, availability: "available", canAnswer: writable } };
 }
 
-export function questionPort({ config, sessions, has, views, owner, executionTail, nativeRequest }) {
+export function questionPort({ config, sessions, has, connections, views, owner, executionTail, nativeRequest }) {
   if (config?.pendingInteractions?.enabled !== true || !(config.connectionFile || config.daemonDirectory)) return;
   const writeEnabled = config.pendingInteractions.readOnly === false;
+  const canWrite = (connection, kind) => writeEnabled && writableVersions[kind].has(connection.lsVersion);
+
+  async function capabilities() {
+    const active = writeEnabled ? await connections() : [];
+    const available = kind => ({ observe: true, answer: active.some(connection => canWrite(connection, kind)) });
+    return { schemaVersion: 1, approval: available("approval"), question: available("question") };
+  }
+
   let offset = 0;
-  // Skip redundant 48-step executionTail RPCs for sessions whose summary is strictly IDLE
-  // with unchanged owner & stepCount, with a bounded 30s recheck TTL and immediate reset on disconnect.
   const cleanIdleStamps = new Map();
-  const cleanIdleTtlMs = 30_000;
+  const idleRecheckMs = 30_000;
+  const summaryStamp = (resident, session) => {
+    const summary = resident?.summaries?.[session];
+    if (!summary || summary.status !== "CASCADE_RUN_STATUS_IDLE") return undefined;
+    return `${ownerId(resident.connection)}:${summary.status}:${summary.stepCount ?? ""}`;
+  };
   async function scan(resident, session) {
     const summary = resident.summaries[session];
     const { steps } = await executionTail(resident.connection, session, summary, 48);
-    return steps.flatMap(step => decodeQuestion(step, session, ownerId(resident.connection),
-      writeEnabled && resident.connection.lsVersion === "2.34.0") ?? []);
+    const source = ownerId(resident.connection);
+    const decoded = steps.flatMap(step => {
+      const row = decodeQuestion(step, session, source, false);
+      if (row?.item) row.item.canAnswer = canWrite(resident.connection, row.item.kind);
+      return row ?? [];
+    });
+    const hasOpen = decoded.some(row => row?.item && !row.closed);
+    const stamp = !hasOpen ? summaryStamp(resident, session) : undefined;
+    if (stamp) {
+      cleanIdleStamps.set(session, { stamp, expiresAt: Date.now() + idleRecheckMs });
+      if (cleanIdleStamps.size > 256) cleanIdleStamps.delete(cleanIdleStamps.keys().next().value);
+    } else {
+      cleanIdleStamps.delete(session);
+    }
+    return decoded;
   }
 
   async function observePending(known) {
     const all = await views();
-    const active = new Set(sessions);
+    const now = Date.now();
+    const knownSessions = new Set(known.map(b => b.session));
+    const active = new Set();
     for (const view of all) for (const [id, s] of Object.entries(view.summaries ?? {})) {
-      if (has(id) && /RUNNING|WAITING/.test(s.status)) active.add(id);
+      if (has(id) && /RUNNING|WAITING/.test(s.status ?? "")) active.add(id);
+    }
+    for (const id of sessions) {
+      if (knownSessions.has(id) || active.has(id)) continue;
+      const source = owner(all, id);
+      if (!source) {
+        // Evict clean stamp whenever a session disappears or its owner disconnects so reconnect forces a fresh scan.
+        cleanIdleStamps.delete(id);
+        continue;
+      }
+      const stamp = summaryStamp(source, id);
+      const saved = cleanIdleStamps.get(id);
+      if (!stamp || !saved || saved.stamp !== stamp || now >= saved.expiresAt) active.add(id);
     }
     const ids = [...active].sort();
     const batch = ids.slice(offset, offset + 4);
     offset = offset + 4 < ids.length ? offset + 4 : 0;
-    const knownSessions = new Set(known.map(b => b.session));
     const tracked = [...new Set([...knownSessions, ...batch])];
     const rows = [];
-    const now = Date.now();
     await Promise.all(tracked.map(async id => {
       const source = owner(all, id);
-      if (!source) {
-        cleanIdleStamps.delete(id);
-        return;
-      }
-      const summary = source.summaries?.[id];
-      const strictlyIdle = summary?.status === "CASCADE_RUN_STATUS_IDLE";
-      const idleStamp = strictlyIdle && !knownSessions.has(id)
-        ? `${ownerId(source.connection)}:${summary.status}:${summary.stepCount ?? ""}:${summary.lastModifiedTime ?? ""}`
-        : null;
-      const saved = idleStamp ? cleanIdleStamps.get(id) : undefined;
-      if (idleStamp && saved?.stamp === idleStamp && now - saved.checkedAt < cleanIdleTtlMs) return;
-      try {
-        const scanned = await scan(source, id);
-        rows.push(...scanned);
-        if (idleStamp && !scanned.some(r => r.item)) {
-          cleanIdleStamps.set(id, { stamp: idleStamp, checkedAt: now });
-          if (cleanIdleStamps.size > 128) cleanIdleStamps.delete(cleanIdleStamps.keys().next().value);
-        } else {
-          cleanIdleStamps.delete(id);
-        }
-      } catch {
-        cleanIdleStamps.delete(id);
+      if (source) {
+        try { rows.push(...await scan(source, id)); } catch { /* Keep the prior binding stale. */ }
       }
     }));
     for (const binding of known) {
@@ -179,5 +200,5 @@ export function questionPort({ config, sessions, has, views, owner, executionTai
       trajectoryId, stepIndex, [current.binding.branch]: result } }, 2200);
     return expectedHash(current, answer);
   }
-  return { observePending, readPending, answerPending, expectedHash, writeEnabled };
+  return { capabilities, observePending, readPending, answerPending, expectedHash };
 }

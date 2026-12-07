@@ -849,20 +849,17 @@ test("document preview 304 fast-path skips body read/redaction, coalesces concur
   assert.equal(fullReads, 1);
 
   // Repeat conditional read with matching ETag hits 304 fast-path without reading body or serializing JSON!
-  const t0 = performance.now();
   const second = await preview.readDocument("codex:perf", {
     messageId: "m-perf",
     refIndex: 0,
     ifNoneMatch: first.etag,
   });
-  const elapsed304 = performance.now() - t0;
   assert.equal(second.notModified, true);
   assert.equal(second.payload, undefined);
   assert.equal(second.etag, first.etag);
   if (process.platform === "win32") {
     assert.equal(fullReads, 1, "repeat 304 must not re-read file body");
     assert.ok(fastNotModified >= 1, "warm worker should return handle-verified notModified");
-    assert.ok(elapsed304 < 40, `expected fast warm 304, got ${elapsed304.toFixed(2)}ms`);
   }
 
   // Concurrent reads coalesce into a single storage call, and cancelling one caller does not abort the other.

@@ -41,7 +41,7 @@ async function scan(reader, size, prior, source) {
 }
 
 export function continuationCompactions(home) {
-  const findBase = codexHistoryBases(home);
+  const findParents = codexHistoryBases(home);
   const cache = new Map();
   async function read(key, reader, appendable) {
     const info = await reader.stat({ bigint: true });
@@ -62,11 +62,16 @@ export function continuationCompactions(home) {
     catch (error) { if (cache.get(key) === entry) cache.delete(key); throw error; }
   }
   return async (id,file,reader,archived) => {
-    const base = await findBase(file,id,archived);
-    if (!base) return;
-    const [parent, leaf] = await Promise.all([read(id + ":base",base,false),read(file,reader,true)]);
-    const events = new Map(parent.events);
-    for (const [key,at] of leaf.events) if (!events.has(key)) events.set(key,at);
+    const parents = await findParents(file,id,archived);
+    if (!parents.length) return;
+    const segments = await Promise.all([
+      ...parents.toReversed().map(parent => read(parent.file, parent.reader, false)),
+      read(file,reader,true),
+    ]);
+    const events = new Map();
+    for (const segment of segments) {
+      for (const [key,at] of segment.events) if (!events.has(key)) events.set(key,at);
+    }
     return { compactionCount:events.size, lastCompactedAt:[...events.values()].filter(Boolean).sort().at(-1) };
   };
 }

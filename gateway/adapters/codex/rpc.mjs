@@ -129,7 +129,31 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
     return state;
   }
 
+  const threadWrites = new Map();
+  function writeInOrder(id, work) {
+    const job = (threadWrites.get(id) ?? Promise.resolve()).then(work, work);
+    threadWrites.set(id, job);
+    return job.finally(() => {
+      if (threadWrites.get(id) === job) threadWrites.delete(id);
+    });
+  }
+  async function call(method, params) {
+    if (retiring) await retiring;
+    const state = connection ??= start();
+    try {
+      await state.ready;
+      return await state.request(method, params);
+    } finally {
+      if (!writers && !owned.size) schedule();
+    }
+  }
+
   return {
+    async exclusiveHistory(id, work) {
+      writers++;
+      try { return await writeInOrder(id, () => work(call)); }
+      finally { writers--; schedule(); }
+    },
     pending: {
       observePending(known) {
         const view = connection?.callbacks.observePending(known) ?? { rows: [], availability: "available" };
@@ -145,14 +169,9 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
     },
     owns: id => owned.has(id),
     async call(method, params) {
-      if (retiring) await retiring;
-      const state = connection ??= start();
-      try {
-        await state.ready;
-        return await state.request(method, params);
-      } finally {
-        if (!writers && !owned.size) schedule();
-      }
+      if (params?.threadId && !method.endsWith("/read") && !method.endsWith("/list"))
+        return writeInOrder(params.threadId, () => call(method, params));
+      return call(method, params);
     },
     async withWriter(work) {
       if (retiring) await retiring;

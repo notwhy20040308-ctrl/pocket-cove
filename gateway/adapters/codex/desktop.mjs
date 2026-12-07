@@ -1,4 +1,6 @@
-import { codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
+import { codexTurnFacts } from "./turn-actions.mjs";
+import { compactMenuEntry, compactUnavailable, codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
+import { deliverAsyncAnswer } from "./async-question.mjs";
 import { codexInput } from "./input.mjs";
 import { discoverGoalCommand } from "./goal-command.mjs";
 import { mergeDesktopMenu, registeredCommands } from "./registered-commands.mjs";
@@ -72,6 +74,9 @@ export function codexDesktop(config, lookup, options = {}) {
       canArchive: data.initialized === true && data.canArchive === true,
       canInterrupt: data.initialized === true && data.canInterrupt === true,
       canResumeThread: data.initialized === true && data.canResumeThread === true,
+      canResetSession: data.canResetSession === true,
+      canReadTurnQueue: data.initialized === true && data.canReadTurnQueue === true,
+      canRevertHistory: data.initialized === true && data.turnRevertVersion === 1 && data.canRevertHistory === true,
       canAnswerPending: data.initialized === true && data.canAnswerPending === true,
     }), () => ({}));
   }
@@ -406,7 +411,7 @@ export function codexDesktop(config, lookup, options = {}) {
         discoverGoalCommand({ native, owner, ownerRevision, status, thread, lookup }),
       ]);
       const menu = [...files, ...(thread ? desktopMenuCommands : [])];
-      const compact = ready && status.canCompact === true ? { id: "session.compact", name: "compact", description: "压缩当前会话上下文",
+      const compact = ready && status.canCompact === true ? { ...compactMenuEntry,
         executionKind: "rpc_action", definition: ["thread/compact/start", ownerRevision],
         async execute(text, checkpoint) {
           if ((await lookup(id)).archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
@@ -434,10 +439,67 @@ export function codexDesktop(config, lookup, options = {}) {
           }
         } } : undefined;
       const registered = registeredCommands({ status, goal, compact, dispatch, owner, native });
-      return mergeDesktopMenu(registered ?? [...(compact ? [compact] : []), goal], menu);
+      return mergeDesktopMenu(registered ?? [compact ?? { ...compactMenuEntry, description: compactUnavailable }, goal], menu);
     },
     nativeAvailable: (options) => lifecycleCapabilities(true, options).then(status => status.initialized === true),
     lifecycleCapabilities, pending: native.pending, permissions,
+    async turnActionFacts(id, selection, displayedTurnId) {
+      const owner = await native.binding();
+      const status = await readLifecycle(owner);
+      if (!status.canRevertHistory || !status.canReadTurnQueue) {
+        const reset = await this.resetContext(id).catch(() => undefined);
+        return { reset, rollbackSupported: false, rollbackReason: "当前桌面桥没有开放受保护的历史回滚" };
+      }
+      await ownedThread(id, owner);
+      const facts = await codexTurnFacts((method, params) => native.call(method, params, owner), id, selection,
+        { allowReset: status.canCreate && status.canResetSession, displayedTurnId });
+      return { ...facts, owner, deliveryTarget: JSON.stringify({ port: owner.port, pid: owner.pid, nativePid: owner.nativePid }) };
+    },
+    async rollbackTurn(id, expectedHeadTurnId, beforeTurnId, owner, queueWaiting, messageId) {
+      const status = await readLifecycle(owner);
+      if (!status.canRevertHistory || !status.canReadTurnQueue || queueWaiting()) {
+        throw new HttpError(409, "TURN_CHANGED", "当前桌面连接或队列已变化，请重新打开菜单");
+      }
+      if (messageId) {
+        const facts = await codexTurnFacts((method, params) => native.call(method, params, owner), id,
+          { turnId: beforeTurnId, messageId }, { allowReset: false });
+        if (!facts.canRollback || facts.head !== expectedHeadTurnId || queueWaiting())
+          throw new HttpError(409, "TURN_CHANGED", "当前桌面轮次或队列已变化，请重新打开菜单");
+      }
+      const result = await native.call("thread/revert", { threadId: id, beforeTurnId, expectedHeadTurnId }, owner)
+        .catch(error => {
+          if (error instanceof HttpError) throw error;
+          if (error.code === "TURN_CHANGED" || [403, 409].includes(error.upstreamStatus)) {
+            throw new HttpError(409, "TURN_CHANGED", "当前桌面连接或队列已变化，请重新打开菜单");
+          }
+          throw new HttpError(502, "ROLLBACK_UNCONFIRMED", "回滚回执待核对");
+        });
+      if (result?.removedTurnId !== beforeTurnId)
+        throw new HttpError(502, "ROLLBACK_UNCONFIRMED", "回滚回执待核对");
+      return { removedTurnId: result.removedTurnId };
+    },
+    async persistResetModel(id, { model, effort, provider }) {
+      const owner = await native.binding();
+      let thread = await ownedThread(id, owner);
+      if ((thread.model && thread.model !== model) || (thread.reasoningEffort && thread.reasoningEffort !== effort))
+        throw new HttpError(409, "RESET_TARGET_CHANGED", "新会话的模型设置已变化，请核对后继续");
+      if (thread.status?.type === "notLoaded") thread = await resumeLoadedThread(id, owner);
+      if (thread?.status?.type !== "idle" || !thread.model || (provider && thread.modelProvider !== provider))
+        throw new HttpError(409, "RESET_TARGET_CHANGED", "新会话的状态已变化，请核对后继续");
+      const result = await native.call("thread/settings/compare-update", { threadId: id, model, effort,
+        expected: { model: thread.model, effort: thread.reasoningEffort ?? null, provider: thread.modelProvider ?? null } }, owner);
+      if (result?.thread?.id !== id || result.thread.model !== model || (result.thread.reasoningEffort ?? null) !== effort)
+        throw new HttpError(502, "RESET_MODEL_UNCONFIRMED", "新会话已创建，模型设置待核对");
+    },
+    async resetContext(id) {
+      const owner = await native.binding();
+      const status = await readLifecycle(owner);
+      if (!status.canCreate || !status.canResetSession) return;
+      const thread = await current(id, true, owner, true);
+      if (!thread.cwd || !thread.model) return;
+      return { cwd: thread.cwd, model: thread.model, effort: thread.reasoningEffort,
+        modelProvider: thread.modelProvider, historyMode: thread.historyMode };
+    },
     async createThread(params, title, onStarted) {
       const owner = await native.binding().catch(() => undefined);
       if (!owner) return;
@@ -491,8 +553,8 @@ export function codexDesktop(config, lookup, options = {}) {
       const result = await native.call("thread/queue/delete", { threadId: id, queuedSubmissionId: admissionId }, owner);
       return result?.deleted === true;
     },
-    async checkQueue(id) {
-      const owner = await native.binding();
+    async checkQueue(id, owner = undefined) {
+      owner ??= await native.binding();
       const thread = await current(id, false, owner, true);
       if (thread.status?.type === "notLoaded") {
         if (!await canResumeThread(owner)) throw unavailable();
@@ -501,6 +563,17 @@ export function codexDesktop(config, lookup, options = {}) {
         throw unavailable();
       }
       return owner;
+    },
+    async submitAsyncAnswer(id, turnId, text, clientId) {
+      let owner, thread;
+      try {
+        owner = await native.binding();
+        thread = await current(id, false, owner, true);
+        if (thread.status?.type === "notLoaded") thread = await resumeLoadedThread(id, owner);
+      } catch {
+        throw Object.assign(ownerUnavailable(), { code: "PENDING_OWNER_UNAVAILABLE" });
+      }
+      return deliverAsyncAnswer((method, params) => native.call(method, params, owner), thread, id, turnId, text, clientId);
     },
     enqueue: (id, text, operationId, owner, images) => enqueueInput(id, codexInput(text, images), operationId, owner),
     prepareIdle,

@@ -1,3 +1,4 @@
+import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
 import { activityOwner } from "../../application/run-progress.mjs";
 import { codexThreadFamily, familyColumns } from "./session-family.mjs";
 import { codexContextBuckets } from "./context-buckets.mjs";
@@ -9,11 +10,12 @@ import { Worker } from "node:worker_threads";
 import { HttpError } from "../../shared/common.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { codexDatabaseSource } from "./database-source.mjs";
-import { continuationCompactions } from "./continuation-compactions.mjs";
+import { codexHistoryBases } from "./history-base.mjs";
 import { accumulator, addRangeSample, addTiming, aggregate, callRangeBounds, finishRangeBucket, finite, label, measurement, rangeBucketAccumulator, round1, time } from "../../application/telemetry-metrics.mjs";
 import { liveTelemetry } from "./live-telemetry.mjs";
 import { requestTiming } from "./request-timing.mjs";
 import { basis, compactionTail, consume, latestUsage, parseRecord, parserVersion, telemetryRevision } from "./telemetry-records.mjs";
+import { roundRollout } from "./turn-usage-store.mjs";
 
 const tailSize = 512 * 1024;
 const ignore = () => {};
@@ -24,7 +26,7 @@ async function quickSummary(reader, info, row, resume) {
     const start = resume?.offset ?? Math.max(0, info.size - tailSize);
     const tail = Buffer.allocUnsafe(info.size - start);
     const { bytesRead } = await fd.read(tail, 0, tail.length, start);
-    const state = resume ? { ...resume.state } : { model: label(row.model), effort: label(row.reasoning_effort) };
+    const state = resume ? structuredClone(resume.state) : { model: label(row.model), effort: label(row.reasoning_effort), sessionId: row.id };
     const lines = tail.toString("utf8", 0, bytesRead).split("\n");
     const ignoreOutput = { step: ignore, compaction: ignore, start: ignore, tool: ignore, complete: ignore };
     if (start && !resume) {
@@ -37,7 +39,11 @@ async function quickSummary(reader, info, row, resume) {
       }
     }
     lines.pop();
-    for (const line of lines) consume(parseRecord(line), state, ignoreOutput, 0);
+    let offset = start;
+    for (const line of lines) {
+      consume(parseRecord(line), state, ignoreOutput, offset + 1);
+      offset += Buffer.byteLength(line) + 1;
+    }
     return state;
   } finally { await fd.close(); }
 }
@@ -59,7 +65,7 @@ function turnTiming(turn, live) {
 
 function stepView(r, stepIndex, agent, live, requests) {
   const step = JSON.parse(r.payload);
-  const { turn, stepIndex: bytePosition, requestWindow, requestMs, ...base } = step;
+  const { turn, stepIndex: bytePosition, requestWindow, requestMs, providerThreadId, ...base } = step;
   const facts = live?.read(r.session_id, turn);
   const status = r.status ?? facts?.status;
   const timing = turnTiming({ ...r, output: base.outputTokens }, facts);
@@ -84,28 +90,30 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
   const live = rpc && liveTelemetry(join(config.stateDir, "codex-live-timing.sqlite"), rpc);
   const requests = requestTiming(config);
   const database = sourcePort ?? codexDatabaseSource(config);
-  const inheritedCounts = continuationCompactions(config.codexHome);
+  const findBase = codexHistoryBases(config.codexHome);
   const cacheFile = join(config.stateDir, "session-telemetry-v" + parserVersion + ".sqlite");
   const queue = new Map();
   const retries = new Map();
   const memo = new Map();
   const tails = new Map();
+  const readOneCache = new Map();
+  const workerIdleMs = 60_000;
   const exitingWorkers = new Set();
   let source, index, worker, workerIdleTimer, active, closed = false;
   function clearWorkerIdle() {
     if (workerIdleTimer) { clearTimeout(workerIdleTimer); workerIdleTimer = undefined; }
   }
-  function scheduleWorkerIdle() {
+  function armWorkerIdle() {
     clearWorkerIdle();
-    if (!worker || active || queue.size || closed) return;
+    if (closed || !worker || active || queue.size) return;
     workerIdleTimer = setTimeout(() => {
       workerIdleTimer = undefined;
-      if (!worker || active || queue.size || closed) return;
-      const idle = worker;
+      if (closed || !worker || active || queue.size) return;
+      const idleWorker = worker;
       worker = undefined;
-      exitingWorkers.add(idle);
-      void idle.terminate().finally(() => exitingWorkers.delete(idle));
-    }, 60_000);
+      const stopping = Promise.resolve(idleWorker.terminate()).catch(() => {}).finally(() => exitingWorkers.delete(stopping));
+      exitingWorkers.add(stopping);
+    }, workerIdleMs);
     workerIdleTimer.unref();
   }
   function schedule(job, repeat = false) {
@@ -127,8 +135,7 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
   }
 
   function advance() {
-    if (closed || active) return;
-    if (!queue.size) { scheduleWorkerIdle(); return; }
+    if (closed || active || !queue.size) { armWorkerIdle(); return; }
     clearWorkerIdle();
     const [key, entry] = queue.entries().next().value;
     queue.delete(key);
@@ -151,7 +158,6 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
         if (active) noteFailure(active.job.id);
       });
       currentWorker.on("exit", () => {
-        exitingWorkers.delete(currentWorker);
         if (worker !== currentWorker) return;
         worker = undefined;
         active?.resolve({ complete: false, failed: true });
@@ -167,14 +173,12 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     if (retries.size > 24) retries.delete(retries.keys().next().value);
   }
   function readIndex() {
+    if (index) return index;
     try {
-      if (!index) {
-        index = new DatabaseSync(cacheFile, { readOnly: true });
-        index.exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
-      }
+      index = new DatabaseSync(cacheFile, { readOnly: true });
+      index.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-2000");
       return index;
-    }
-    catch { return undefined; }
+    } catch { return undefined; }
   }
   function cursorFor(id) {
     try { return readIndex()?.prepare("SELECT * FROM codex_cursors WHERE session_id=?").get(id); }
@@ -204,7 +208,7 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       calls: r.calls, main: r.calls, compressionCalls: r.compactionCalls, prompt: r.prompt, cached: r.cached,
       output: r.output, thinking: r.thinking, known: { prompt: r.pKnown, cached: r.cKnown, output: r.oKnown, thinking: r.tKnown },
       lastCompactedAt: state.lastCompactedAt,
-      compactionCount: db.prepare("SELECT count(*) n FROM codex_compactions WHERE session_id=?").get(id).n,
+      compactionCount: state.activeCompactions?.length ?? 0,
     });
     const turns = db.prepare(`SELECT t.*,coalesce(s.calls,0) calls,s.output,s.model,coalesce(c.n,0) compactions
       FROM codex_turns t
@@ -244,16 +248,38 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     if (!row?.rollout_path) return undefined;
     const file = await database.rollout(row.rollout_path);
     if (!file) return undefined;
-    const reader = database.rolloutReader(file);
-    const { info, identity, stamp } = await reader.inspect();
+    const archived = Boolean(row.archived);
+    const reader = await roundRollout(findBase, file, id, archived);
+    const { info, identity } = await reader.inspect();
+    const stamp = [identity, info.size, info.mtimeMs].join(":");
     const previous = cursorFor(id);
     const indexedState = previous && JSON.parse(previous.state_json);
-    const usableIndex = previous?.file_identity === identity && indexedState.version === parserVersion &&
-      indexedState.revision === telemetryRevision &&
-      previous.byte_offset <= info.size && previous.sampled_size <= info.size;
+    const usableLedger = indexedState?.version === parserVersion;
+    const usableIndex = usableLedger && previous.file_identity === identity && indexedState.revision === telemetryRevision &&
+      previous.byte_offset <= info.size && previous.sampled_size <= info.size &&
+      (indexedState.source.size !== info.size || indexedState.source.mtimeMs === info.mtimeMs);
     const indexedCurrent = usableIndex && previous.sampled_size === info.size;
-    const aggregateView = usableIndex ? indexed(id, identity, previous.byte_offset, indexedState) : undefined;
-    if (!indexedCurrent) schedule({ id, file, identity, model: label(row.model), effort: label(row.reasoning_effort) }, true);
+    const attachment = codexWorktree(source, id);
+    const owner = activityOwner(codexThreadFamily(source, row, descendant));
+    const settings = !descendant && await permissions?.read(id).catch(() => undefined);
+    const branch = words(row.git_branch, 80) ?? indexedState?.environment?.branch ?? await worktreeBranch(attachment?.root);
+    const readOneKey = indexedCurrent ? JSON.stringify([
+      descendant, stamp, previous.byte_offset, previous.sampled_size, live?.revision ?? 0,
+      row.model, row.reasoning_effort, row.cwd, row.git_branch, row.sandbox_policy, row.approval_mode,
+      attachment?.root ?? null, branch ?? null, owner,
+      settings?.source, settings?.effective, settings?.permissionMode, settings?.lastTurn?.turnId, settings?.lastTurn?.permissionMode,
+    ]) : undefined;
+    if (readOneKey) {
+      const hit = readOneCache.get(id + ":" + (descendant ? "1" : "0"));
+      if (hit?.key === readOneKey) {
+        readOneCache.delete(id + ":" + (descendant ? "1" : "0"));
+        readOneCache.set(id + ":" + (descendant ? "1" : "0"), hit);
+        return { ...hit.value, ...(hit.value.index ? { index: { ...hit.value.index, agent: { ...hit.value.index.agent } } } : {}) };
+      }
+    }
+    const bound = usableLedger ? (indexedState.seqBase ?? 0) + previous.byte_offset : 0;
+    const aggregateView = usableLedger ? indexed(id, previous.file_identity, bound, indexedState) : undefined;
+    if (!indexedCurrent) schedule({ id, file, identity, archived, model: label(row.model), effort: label(row.reasoning_effort) }, true);
     let state = indexedState;
     if (!indexedCurrent) {
       const cached = tails.get(id);
@@ -267,28 +293,23 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
         if (tails.size >= 24) tails.delete(tails.keys().next().value);
         tails.set(id, { key: tailKey, value: tail });
       }
-      state = { ...(usableIndex ? indexedState : {}), ...tail,
-        ...(tail.latest || tail.lastObservation || tail.awaitingContext
-          ? { composition: tail.composition, awaitingContext: tail.awaitingContext } : {}),
-        environment: { ...(usableIndex ? indexedState.environment : {}), ...tail.environment } };
+      state = tail;
     }
     const latest = latestUsage(state);
-    const streamFacts = live?.read(id, state.turn ?? state.lastTurn?.id);
-    const observedUsage = state.turn && streamFacts?.usage ? streamFacts.usage : latest ?? streamFacts?.usage;
+    const streamFacts = state.contextWithdrawn ? undefined : live?.read(id, state.turn ?? state.lastTurn?.id);
+    const observedUsage = state.contextWithdrawn ? undefined
+      : state.turn && streamFacts?.usage ? streamFacts.usage : latest ?? streamFacts?.usage;
     const groups = observedUsage?.promptTokens === latest?.promptTokens ? codexContextBuckets(state, latest) : undefined;
-    const attachment = codexWorktree(source, id);
-    const branch = words(row.git_branch, 80) ?? state.environment?.branch ?? await worktreeBranch(attachment?.root);
-    const settings = !descendant && await permissions?.read(id).catch(() => undefined);
+    const resolvedBranch = words(row.git_branch, 80) ?? state.environment?.branch ?? branch;
     const applied = state.turn && settings?.lastTurn?.turnId === state.turn ? settings.lastTurn : undefined;
     const permission = applied ? applied.permissionMode
       : settings?.source && settings.source !== "unknown" ? settings.permissionMode
       : state.environment?.permission ?? (!permissions ? permissionMode(row.sandbox_policy, row.approval_mode) : undefined);
     const environment = { workspace: state.environment?.workspace ?? dirnameLabel(row.cwd),
-      branch, worktree: attachment ? true : undefined, mode: state.environment?.mode,
+      branch: resolvedBranch, worktree: attachment ? true : undefined, mode: state.environment?.mode,
       permission,
       permissionSource: applied ? "rollout" : settings?.source === "unknown" ? undefined : settings?.source,
       permissionEffective: applied ? "active_turn" : settings?.effective === "unknown" ? undefined : settings?.effective };
-    const owner = activityOwner(codexThreadFamily(source, row, descendant));
     const result = {
       environment, turnAborted: state.turnAborted,
       sourceKey: stamp + ":" + (usableIndex ? previous.byte_offset : "tail") + ":" + (live?.revision ?? 0) + ":" + JSON.stringify([environment, owner]),
@@ -310,15 +331,11 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       }),
     };
     result.cache = { ...result.cache, latestPct: observedUsage?.cacheHitPct };
-    const history = await inheritedCounts(id,file,reader,Boolean(row.archived));
-    if (history) {
-      Object.assign(result,history);
-      result.sourceKey += ":" + history.compactionCount + ":" + (history.lastCompactedAt ?? "");
-    }
-    if (usableIndex) {
+    result.compactionCount = reader.incomplete ? undefined : state.activeCompactions?.length ?? (indexedCurrent ? 0 : undefined);
+    result.lastCompactedAt = state.lastCompactedAt;
+    if (usableLedger) {
       const db = readIndex();
       const total = aggregateView.acc.calls;
-      const bound = previous.byte_offset;
       result.stepsStatus = indexedCurrent ? "available" : "stale";
       result.steps = (limit, before) => {
         const threshold = Math.min(before ?? Number.MAX_SAFE_INTEGER, bound + 1);
@@ -336,8 +353,15 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
         shortLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理",
         callCount: total, promptTokens: result.totals?.prompt, outputTokens: result.totals?.output,
         avgTokPerSec: result.performance?.avgTokPerSec, lastActiveAt: latest?.createdAt };
-      result.index = { id, bound, acc: history ? { ...aggregateView.acc, ...history } : aggregateView.acc,
+      result.index = { id, bound, acc: aggregateView.acc,
         modelTiming: aggregateView.modelTiming, agent };
+    }
+    if (readOneKey) {
+      const slot = id + ":" + (descendant ? "1" : "0");
+      readOneCache.delete(slot);
+      if (readOneCache.size >= 64) readOneCache.delete(readOneCache.keys().next().value);
+      readOneCache.set(slot, { key: readOneKey, value: result });
+      return { ...result, ...(result.index ? { index: { ...result.index, agent: { ...result.index.agent } } } : {}) };
     }
     return result;
   }
@@ -465,8 +489,10 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     })) : [];
     const ready = childrenRead.map((child, index) => {
       if (!child?.index) return undefined;
-      const state = child.index;
-      state.agent = { ...state.agent, agentId: refs[index], agentKind: "subagent", shortLabel: state.agent.subagentRole ?? "子代理 #" + (index + 1) };
+      const state = {
+        ...child.index,
+        agent: { ...child.index.agent, agentId: refs[index], agentKind: "subagent", shortLabel: child.index.agent.subagentRole ?? "子代理 #" + (index + 1) },
+      };
       return state;
     }).filter(Boolean);
     const expectedComplete = refs === undefined || ready.length === refs.length && !childrenRead.some(item => item?.indexing);
@@ -488,14 +514,14 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
             "speedTokens","speedMs","speedSamples","ttftTotal","ttftSamples"]) acc[key] += item.acc[key] ?? 0;
           for (const key of ["prompt", "cached", "output", "thinking"]) acc.known[key] = (acc.known[key] ?? 0) + (item.acc.known[key] ?? 0);
         }
-        acc.lastCompactedAt = [main.index, ...ready].map(x => x.acc.lastCompactedAt).filter(Boolean).sort().at(-1);
+        acc.lastCompactedAt = main.lastCompactedAt;
         acc.latestTtft = main.index.acc.latestTtft;
         const latest = { ...main.latest, tokPerSec: main.performance?.tokPerSec, ttftMs: main.performance?.ttfbMs,
           totalTokPerSec: main.performance?.totalTokPerSec, speedBasis: main.performance?.speedBasis };
         const combined = aggregate(acc, "generation", { latest, ttftBasis: main.performance?.ttftBasis ?? "turn_ttft",
           main: main.index.acc.calls, subagent: expectedComplete ? acc.calls - main.index.acc.calls : undefined });
         combined.performance = { ...main.performance, ...combined.performance };
-        Object.assign(main, combined);
+        Object.assign(main, combined, { compactionCount: main.compactionCount, lastCompactedAt: main.lastCompactedAt });
       }
       if (!expectedComplete) {
         main.allStatus = "stale";
@@ -511,7 +537,7 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     signal?.throwIfAborted();
     const db = database.read();
     const columns = database.threadColumns();
-    const fields = ["id", "rollout_path", "name", "title", "cwd", "model", "reasoning_effort"].filter(name => columns.has(name));
+    const fields = ["id", "rollout_path", "name", "title", "cwd", "model", "reasoning_effort", "archived"].filter(name => columns.has(name));
     const filters = [], values = [];
     const hasUpdatedAt = columns.has("updated_at_ms");
     if (hasUpdatedAt) {
@@ -534,20 +560,24 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       let file, snapshot;
       try {
         file = await database.rollout(row.rollout_path);
-        snapshot = file && await database.rolloutReader(file).inspect();
+        if (file) {
+          const reader = await roundRollout(findBase, file, row.id, Boolean(row.archived));
+          snapshot = await reader.inspect();
+          if (reader.incomplete) complete = false;
+        }
         if (!snapshot?.info.isFile()) { failed++; continue; }
       } catch { failed++; continue; }
       const { info, identity } = snapshot;
       identities.set(row.id, identity);
       const prior = cursorFor(row.id);
       const state = prior && JSON.parse(prior.state_json);
-      if (prior?.file_identity === identity && prior.sampled_size === info.size
-        && state.version === parserVersion && state.revision === telemetryRevision) continue;
+      if (prior?.file_identity === identity && prior.sampled_size === info.size && state.version === parserVersion &&
+          state.revision === telemetryRevision && state.source.mtimeMs === info.mtimeMs) continue;
       let pass;
       do {
         const timeout = end - performance.now();
         if (timeout <= 0 || scanned >= budgetBytes) break;
-        const waiting = schedule({ id: row.id, file, identity, model: label(row.model), effort: label(row.reasoning_effort) });
+        const waiting = schedule({ id: row.id, file, identity, archived: Boolean(row.archived), model: label(row.model), effort: label(row.reasoning_effort) });
         if (!waiting) break;
         const controller = new AbortController();
         const stop = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -568,10 +598,16 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
       WHERE session_id=? AND json_extract(payload,'$.createdAt')>=? AND json_extract(payload,'$.createdAt')<?
       ORDER BY seq`);
     const records = [];
+    const checkpoint = eventLoopSlice();
     for (const row of rows) {
       const identity = identities.get(row.id);
-      if (identity === undefined || cursorFor(row.id)?.file_identity !== identity) continue;
+      if (identity === undefined) continue;
       for (const record of get.iterate(row.id, lo, hi)) {
+        const pause = checkpoint();
+        if (pause) {
+          await pause;
+          signal?.throwIfAborted();
+        }
         const step = JSON.parse(record.payload);
         // Fork deduplication in the usage ledger requires a provider response ID.
         if (step.usageBasis === "token_count") continue;
@@ -589,9 +625,8 @@ export function codexTelemetry(config, sourcePort, rpc, permissions) {
     queue.clear();
     live?.close();
     requests.close();
-    const closing = [...exitingWorkers, ...(worker ? [worker] : [])];
-    worker = undefined;
-    await Promise.allSettled(closing.map(item => item.terminate()));
+    await worker?.terminate();
+    if (exitingWorkers.size) await Promise.allSettled([...exitingWorkers]);
     index?.close();
     if (!sourcePort) database.close();
   }

@@ -17,7 +17,9 @@ const AG_MOBILE_PREFIX = /^\[来自手机 AgentPocket(?:\s*·\s*P-[0-9A-Z]+)?\]\
 const AG_GOAL_CMD = /^\/goal(?:\s+|$|(?=[^\sA-Za-z0-9_-]))/i;
 const AG_GOAL_COMPLETE_LINE = /^\s*<!--\s*GOAL_COMPLETE\s*-->\s*$/im;
 const AG_GOAL_COMPLETE_TAIL = /<!--\s*GOAL_COMPLETE\s*-->\s*$/i;
-const AG_GOAL_PREFILTER = /\/goal|goal_complete|context_summary|"USER_INPUT"/i;
+const AG_GOAL_CANCEL_LINE = /^\s*<!--\s*GOAL_CANCELLED\s*-->\s*$/im;
+const AG_GOAL_CANCEL_TAIL = /<!--\s*GOAL_CANCELLED\s*-->\s*$/i;
+const AG_GOAL_PREFILTER = /\/goal|goal_complete|goal_cancelled|context_summary|"USER_INPUT"/i;
 const AG_GOAL_SCAN_BUDGET = 8 * 1024 * 1024;
 const AG_PAST_GOALS_LIMIT = 5;
 const AG_TRUNCATED_GOAL_TYPES = /"(?:PLANNER_RESPONSE|USER_INPUT|SYSTEM_MESSAGE|CONTEXT_SUMMARY|CHECKPOINT)"/;
@@ -51,6 +53,12 @@ export function hasStandaloneGoalCompleteMarker(content) {
   if (typeof content !== "string" || !/goal_complete/i.test(content)) return false;
   const stripped = stripMarkdownCode(content);
   return AG_GOAL_COMPLETE_LINE.test(stripped) || AG_GOAL_COMPLETE_TAIL.test(stripped);
+}
+
+export function hasStandaloneGoalCancelMarker(content) {
+  if (typeof content !== "string" || !/goal_cancelled/i.test(content)) return false;
+  const stripped = stripMarkdownCode(content);
+  return AG_GOAL_CANCEL_LINE.test(stripped) || AG_GOAL_CANCEL_TAIL.test(stripped);
 }
 
 function isTrustedSummaryRow(row) {
@@ -148,10 +156,10 @@ export function antigravityGoalEvent(row) {
     row.type === "PLANNER_RESPONSE" &&
     row.status === "DONE" &&
     !row.tool_calls?.length &&
-    !row.truncated_fields?.includes?.("tool_calls") &&
-    hasStandaloneGoalCompleteMarker(row.content)
+    !row.truncated_fields?.includes?.("tool_calls")
   ) {
-    return { kind: "complete", at };
+    if (hasStandaloneGoalCancelMarker(row.content)) return { kind: "cancel", at };
+    if (hasStandaloneGoalCompleteMarker(row.content)) return { kind: "complete", at };
   }
   if (isTrustedSummaryRow(row) && typeof row.content === "string" && row.content.includes("<CONTEXT_SUMMARY>")) {
     const goal = parseAntigravityContextSummaryGoal(row.content, at);
@@ -208,6 +216,15 @@ export function applyAntigravityGoalState(state, event) {
       return { goal: released, pastGoals: nextPast };
     }
     return { goal: current, pastGoals };
+  }
+  if (event.kind === "cancel") {
+    if (!current || current.status === "released") return { goal: current, pastGoals };
+    const released = {
+      ...current,
+      status: "released",
+      ...(event.at ? { updatedAt: event.at } : {}),
+    };
+    return { goal: released, pastGoals };
   }
   if (event.kind === "complete") {
     if (!current || current.status === "released") return { goal: current, pastGoals };

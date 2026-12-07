@@ -304,7 +304,39 @@ export function imageStorage({ python = process.env.AGENT_POCKET_MEDIA_PYTHON ||
       throw error;
     } finally { active--; wake(); }
   }
+  async function inspectFiles(session, roots, paths, signal) {
+    const found = new Map();
+    for (let start = 0; start < paths.length;) {
+      const files = [];
+      let headerSize = Buffer.byteLength(JSON.stringify({ session, roots })) + 100;
+      while (start < paths.length && files.length < 32) {
+        const file = paths[start];
+        const item = { file, hint: hints.get(JSON.stringify([session, file])) };
+        const size = Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (headerSize + size >= 65000 && files.length) break;
+        start++;
+        if (headerSize + size >= 65000) continue;
+        files.push(item);
+        headerSize += size;
+      }
+      if (!files.length) continue;
+      const { bytes } = await run({ session, roots, files, variant: "probe-files" }, signal);
+      const results = JSON.parse(bytes.toString("utf8"));
+      for (const [index, item] of files.entries()) {
+        const key = JSON.stringify([session, item.file]);
+        const row = results[index];
+        const identity = row?.identity;
+        hints.delete(key);
+        if (!identity) continue;
+        hints.set(key, identity);
+        found.set(item.file, identity);
+        if (hints.size > 2048) hints.delete(hints.keys().next().value);
+      }
+    }
+    return found;
+  }
   return {
+    ...(process.platform === "win32" && { inspectFiles }),
     async probe(request, signal) {
       if (request.bytes) return (await run({ ...request, variant:"probe" }, signal)).identity;
       const key = JSON.stringify([request.session, request.file]);

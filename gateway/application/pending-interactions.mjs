@@ -21,7 +21,7 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
     const desktop = native.desktop && (native.resolvedBy === "desktop" || !operation || beforeSend || different);
     const state = native.superseded ? "superseded" : mobile ? "answered" : desktop ? "dismissed_on_desktop" : "expired";
     const result = store.save(row, native.binding, native.key, { state, resolvedBy: mobile ? "mobile" : desktop ? "desktop" : "unknown",
-      availability: "available", terminalReason: native.superseded ? "native_replaced" : mobile || desktop ? "native_response" : "closed_origin_unknown" });
+      availability: "available", terminalReason: native.terminalReason ?? (native.superseded ? "native_replaced" : mobile || desktop ? "native_response" : "closed_origin_unknown") });
     if (operation) {
       if (mobile) store.finish(operation.op, 200, { ok: true, interaction: result, replayed: false });
       else store.finish(operation.op, 409, problem("INTERACTION_RESOLVED", { interaction: result }));
@@ -99,9 +99,10 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
     }
 
     if (port.expectedHash) store.expect(operationId, port.expectedHash(current, answer));
-    let rejected = false, changed = false, acceptedHash;
+    let failure, acceptedHash;
     try { acceptedHash = await port.answerPending(current, answer, operationId); }
-    catch (error) { rejected = error.code === "UPSTREAM_REJECTED"; changed = error.code === "PENDING_NATIVE_CHANGED"; }
+    catch (error) { failure = error.code; }
+    const rejected = failure === "UPSTREAM_REJECTED", changed = failure === "PENDING_NATIVE_CHANGED";
     if (acceptedHash) store.acknowledge(operationId, acceptedHash);
     const latest = await port.readPending(binding).catch(() => undefined);
     store.transaction(() => {
@@ -109,6 +110,10 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
       else if (changed) {
         const interaction = latest ? apply(latest, row) : unavailable(row, "stale");
         store.finish(operationId, 409, problem("INTERACTION_CHANGED", { interaction }));
+      }
+      else if (failure === "PENDING_OWNER_UNAVAILABLE") {
+        unavailable(row, "unavailable");
+        store.finish(operationId, 503, problem("INTERACTION_UNAVAILABLE"));
       }
       else if (rejected) store.finish(operationId, 422, problem("NATIVE_REJECTED"));
       else {

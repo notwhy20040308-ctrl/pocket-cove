@@ -1,15 +1,47 @@
-import { HttpError } from "../../shared/common.mjs";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { join } from "node:path";
+import { HttpError, sha } from "../../shared/common.mjs";
 import { nativeId } from "../shared/desktop.mjs";
 import { activityOwner } from "../../application/run-progress.mjs";
 import { accumulator, addModelSample, addSample, aggregate, alignedBuckets, count, finite, label, measurement, revision, summarizeCallRanges, summarizeModels, time, tokens } from "../../application/telemetry-metrics.mjs";
 import { antigravityTrajectorySource, snapshotStamp as stamp } from "./trajectory-source.mjs";
 import { readAgySqlite } from "./sqlite-fallback.mjs";
 import { antigravityTurnUsage } from "./turn-usage.mjs";
+import { antigravityStepKey } from "./usage.mjs";
 
 const basis = "excludes_cache_read";
 const maxCache = 32 * 1024 * 1024;
 const staticKeys = ["system_prompt", "rules", "skills", "tools_schema"];
 const isPlaceholderModel = value => typeof value === "string" && /^MODEL_PLACEHOLDER_/i.test(value.trim());
+const PERSISTED_NATIVE_VERSION = 2;
+const MAX_PERSISTED_NATIVE_GZ_BYTES = 4 * 1024 * 1024;
+
+function serializeSnapshot(value) {
+  return JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? { __agBigInt: item.toString() } : item));
+}
+
+function deserializeSnapshot(raw) {
+  return JSON.parse(raw, (_key, item) => (
+    item && typeof item === "object" && Object.keys(item).length === 1 && typeof item.__agBigInt === "string"
+      ? BigInt(item.__agBigInt) : item
+  ));
+}
+
+function packNativeSnapshot(snapshot) {
+  const activeRowIds = Array.isArray(snapshot.activeSteps) ? snapshot.activeSteps.map(s => s.rowId) : null;
+  const { activeSteps: _dup, ...rest } = snapshot;
+  return { ...rest, activeRowIds };
+}
+
+function unpackNativeSnapshot(packed) {
+  if (!packed || !Array.isArray(packed.steps)) return undefined;
+  const { activeRowIds, ...rest } = packed;
+  if (!Array.isArray(activeRowIds)) return packed;
+  const byRowId = new Map(packed.steps.map(s => [s.rowId, s]));
+  const activeSteps = activeRowIds.map(id => byRowId.get(id)).filter(Boolean);
+  return { ...rest, activeSteps };
+}
 
 function needsModelCatalog(entry) {
   return Array.isArray(entry?.steps) && entry.steps.some(step => {
@@ -40,7 +72,7 @@ function agStep(raw, { agentStatus, ...identity }, modelLabels) {
     status, purpose, durationNs: raw.durationNs });
   const cost = finite(raw.costUsd);
   const costBasis = ["provider", "catalog_estimate"].includes(raw.costBasis) ? raw.costBasis : undefined;
-  return { ordinal: raw.stepIndex, stepId: "ag-" + (identity.agentId === "main" ? "" : identity.agentId + "-") + raw.stepIndex,
+  return { ordinal: raw.rowId ?? raw.stepIndex, stepId: "ag-" + (identity.agentId === "main" ? "" : identity.agentId + "-") + (raw.receiptKey ?? raw.stepIndex),
     stepIndex: raw.stepIndex, createdAt: time(raw.createdAt ?? raw.createdAtMs), turnIndex: count(raw.turnIndex),
     ...identity, purpose, status,
     modelId: rawKey, modelLabel: label(resolvedDisplay),
@@ -120,25 +152,40 @@ function contextGroups(records, steps) {
   return { groups: alignedBuckets(channels, occupied), occupied, postCompactionInherited: inherited || undefined };
 }
 
-function project(entry, source, fallbackTime, identity, stale = false, modelLabels = undefined) {
-  const records = (entry.steps ?? []).filter(s => count(s.stepIndex) !== undefined).sort((a,b) => a.stepIndex - b.stepIndex);
-  const steps = records.map(row => agStep(row, identity, modelLabels));
+function project(entry, source, fallbackTime, identity, stale = false, modelLabels, observeSteps) {
+  const records = (entry.steps ?? []).filter(s => count(s.stepIndex) !== undefined)
+    .sort((a,b) => (a.rowId ?? a.stepIndex) - (b.rowId ?? b.stepIndex));
+  const currentSteps = records.map(row => agStep(row, identity, modelLabels));
+  const ledger = observeSteps ? observeSteps(currentSteps) : currentSteps;
+  const repeats = new Map();
+  for (const step of ledger) repeats.set(step.stepIndex, (repeats.get(step.stepIndex) ?? 0) + 1);
+  const { agentStatus, ...owner } = identity;
+  const steps = ledger.map(step => {
+    const key = antigravityStepKey(step);
+    const repeated = key && repeats.get(step.stepIndex) > 1;
+    const fingerprint = repeated ? revision([key, step.ordinal]).slice(0, 13) : undefined;
+    const name = "ag-" + (owner.agentId === "main" ? "" : owner.agentId + "-") + step.stepIndex;
+    return { ...step, ...owner, stepId: repeated ? name + "-" + fingerprint : name,
+      ordinal: repeated ? Number.parseInt(fingerprint, 16) : step.ordinal };
+  }).sort((a,b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.stepIndex - b.stepIndex);
   const acc = accumulator();
   for (const step of steps) {
     addSample(acc, step);
     if (step.purpose === "compaction" && step.status === "done") acc.lastCompactedAt = step.createdAt ?? acc.lastCompactedAt;
   }
-  const latest = steps.at(-1);
-  const raw = records.at(-1);
-  const group = contextGroups(records, steps);
+  const active = entry.activeSteps ?? records;
+  const activeSteps = entry.activeSteps ? active.map(row => agStep(row, identity, modelLabels)) : currentSteps;
+  const latest = activeSteps.at(-1);
+  const raw = active.at(-1);
+  const group = contextGroups(active, activeSteps);
   const compactionCount = count(entry.compactionCount) ?? steps.filter(step => step.purpose === "compaction" && step.status === "done").length;
-  acc.lastCompactedAt = time(entry.lastCompactedAt) ?? acc.lastCompactedAt;
+  acc.lastCompactedAt = time(entry.lastCompactedAt) ?? (entry.activeSteps ? undefined : acc.lastCompactedAt);
   const stats = aggregate(acc, "generation", { latest, ttftBasis: "native", compactionCount, main: acc.calls });
   const observedAt = time(entry.lastModifiedMs) ?? latest?.createdAt ?? time(fallbackTime);
   const view = { source, inputBasis: basis, observedAt, status: stale ? "stale" : undefined,
     latest, modelId: latest?.modelId, modelLabel: latest?.modelLabel,
     actualModel: latest?.responseModel, effort: latest?.thinkingEffort,
-    window: count(raw?.reportedContextLimitTokens) ?? count(records.findLast(row => row.reportedContextLimitTokens)?.reportedContextLimitTokens),
+    window: count(raw?.reportedContextLimitTokens) ?? count(active.findLast(row => row.reportedContextLimitTokens)?.reportedContextLimitTokens),
     compactionLimit: count(raw?.maxContextBudgetTokens),
     occupied: latest?.purpose === "compaction" ? undefined
       : latest?.promptTokens !== undefined && latest.outputTokens !== undefined ? count(latest.promptTokens + latest.outputTokens) : latest?.promptTokens,
@@ -154,15 +201,11 @@ function project(entry, source, fallbackTime, identity, stale = false, modelLabe
   return { view, acc, steps, agent };
 }
 
-function stepPage(steps, limit, before, family) {
+function stepPage(steps, limit, before) {
   let high = steps.length;
   if (before !== undefined) {
-    if (family) {
-      high = steps.findIndex(step => step.ordinal === before);
-      if (high < 0) throw new HttpError(410, "CURSOR_EXPIRED", "会话索引已更新，请重新读取");
-    } else {
-      while (high > 0 && steps[high - 1].ordinal >= before) high--;
-    }
+    high = steps.findIndex(step => step.ordinal === before);
+    if (high < 0) throw new HttpError(410, "CURSOR_EXPIRED", "会话索引已更新，请重新读取");
   }
   return { total: steps.length, hasMore: high > limit, items: steps.slice(Math.max(0, high - limit), high).reverse() };
 }
@@ -211,7 +254,7 @@ function familyMembers(id, entries, families, strict = false) {
       const status = row?.status?.replace(/^CASCADE_RUN_STATUS_/, "").toLowerCase();
       result.set(child, { agentId: child, agentKind: "subagent", isSubagent: true, subagentRole: role ?? null,
         agentLabel: role ?? "子代理 " + child.slice(0, 6), agentStatus: row?.killed ? "idle" : status,
-        ...(strict && { lastActiveAt: row?.lastActiveAt }) });
+        ...(strict && { lastActiveAt: row?.lastActiveAt, parentAgentId: parent }) });
     }
   }
   return result;
@@ -239,14 +282,14 @@ function combine(main, children, complete, hasAgentLinks) {
   return { ...merged, ...stats, primaryView: { ...main.view,
     calls: { ...main.view.calls, subagent: hasAgentLinks && complete ? 0 : undefined } },
     allStatus: complete ? undefined : "stale",
-    steps: (limit, before) => stepPage(main.steps, limit, before, false),
+    steps: (limit, before) => stepPage(main.steps, limit, before),
     allSteps: (limit, before) => {
       if (!familySteps) {
         familySteps = all.flatMap(item => item.steps).map(step => ({ ...step,
           ordinal: Number.parseInt(revision([step.agentId, step.stepId]).slice(0, 13), 16) }))
           .sort((a,b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.agentId.localeCompare(b.agentId) || a.stepIndex - b.stepIndex);
       }
-      return stepPage(familySteps, limit, before, true);
+      return stepPage(familySteps, limit, before);
     },
     models: scope => summaries(scope, steps => {
       const models = new Map();
@@ -258,10 +301,45 @@ function combine(main, children, complete, hasAgentLinks) {
   };
 }
 
-export function antigravityTelemetry(config, trajectories = antigravityTrajectorySource(config), ownerFor = () => activityOwner(), familiesFor = () => undefined, permissions = undefined, readModelLabels = undefined) {
+export function antigravityTelemetry(config, trajectories = antigravityTrajectorySource(config), ownerFor = () => activityOwner(), familiesFor = () => undefined, permissions = undefined, readModelLabels = undefined, usage = undefined) {
   const memo = new Map();
   const pendingNative = new Map();
   const nativeSnapshots = new Map();
+  const nativeCacheDir = typeof config?.stateDir === "string" && config.stateDir
+    ? join(config.stateDir, "ag-telemetry-cache") : undefined;
+  let nativeWriteSeq = 0;
+
+  async function readPersistedNative(id, expectedVersion) {
+    if (!nativeCacheDir) return undefined;
+    try {
+      const gz = await readFile(join(nativeCacheDir, sha(id) + ".json.gz"));
+      if (gz.length > MAX_PERSISTED_NATIVE_GZ_BYTES) return undefined;
+      const parsed = deserializeSnapshot(gunzipSync(gz).toString("utf8"));
+      if (parsed?.schema === PERSISTED_NATIVE_VERSION && parsed.id === id &&
+          parsed.version === expectedVersion && parsed.native) {
+        return unpackNativeSnapshot(parsed.native);
+      }
+    } catch { /* Missing or corrupted disk cache falls back to native SQLite scan. */ }
+    return undefined;
+  }
+
+  async function writePersistedNative(id, version, snapshot) {
+    if (!nativeCacheDir || !snapshot || snapshot.steps.length > 32_768) return;
+    const jsonText = serializeSnapshot({
+      schema: PERSISTED_NATIVE_VERSION, id, version, native: packNativeSnapshot(snapshot),
+    });
+    const gz = gzipSync(Buffer.from(jsonText, "utf8"), { level: 1 });
+    if (gz.length > MAX_PERSISTED_NATIVE_GZ_BYTES) return;
+    const target = join(nativeCacheDir, sha(id) + ".json.gz");
+    const tmp = `${target}.${process.pid}.${Date.now()}.${++nativeWriteSeq}.tmp`;
+    try {
+      await mkdir(nativeCacheDir, { recursive: true });
+      await writeFile(tmp, gz);
+      await rename(tmp, target);
+    } catch {
+      await rm(tmp, { force: true }).catch(() => {});
+    }
+  }
   const readCache = () => trajectories.read(trajectories.telemetryFile, maxCache);
   const readTurnUsage = antigravityTurnUsage(trajectories, ownerFor, (id, entries) => {
     const families = familiesFor();
@@ -273,7 +351,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
         familyMembers(candidate, entries, families, true)?.has(id) ? candidate : undefined);
     return { members: members ?? new Map(), known: members !== undefined, parent, mainActivity: native?.lastActiveAt };
   }, readCache, { stateDir: config?.stateDir });
-  async function readOne(id, cache, identity, includeEmpty = false, loadCatalog = undefined) {
+  async function readOne(id, cache, identity, loadCatalog) {
     const [file, wal] = await trajectories.nativeStats(id);
     const nativeMtime = Math.max(file?.mtimeMs ?? 0, wal?.mtimeMs ?? 0);
     const entry = cache?.entries && Object.hasOwn(cache.entries, id) ? cache.entries[id] : undefined;
@@ -281,7 +359,8 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     const published = finite(entry?.diskMtimeMs);
     const lag = published === undefined ? Infinity : nativeMtime - published;
     const fresh = valid && (!file || (lag <= 5000 && !(entry.wasRunning && lag > 0)));
-    const key = JSON.stringify([entry?.signature ?? (entry && stamp(cache?.info)), published, entry?.lastModifiedMs, entry?.wasRunning, stamp(file), stamp(wal), identity, includeEmpty]);
+    const key = JSON.stringify([entry?.signature ?? (entry && stamp(cache?.info)), published, entry?.lastModifiedMs,
+      entry?.wasRunning, stamp(file), stamp(wal), identity]);
     const previous = memo.get(id);
     if (previous?.key === key) {
       if (!previous.needsCatalog || !loadCatalog) return previous.value;
@@ -289,7 +368,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       if (catalog.version === previous.catalogVersion) return previous.value;
     }
     let native;
-    if (!fresh && file?.isFile()) {
+    if (file?.isFile()) {
       try {
         const version = JSON.stringify([id, stamp(file), stamp(wal)]);
         const saved = nativeSnapshots.get(id);
@@ -300,17 +379,26 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
         } else {
           let reading = pendingNative.get(version);
           if (!reading) {
-            reading = Promise.resolve(trajectories.resolveNative(id)).then(path => readAgySqlite(path, id))
-              .then(async snapshot => {
-                if (!snapshot || snapshot.steps.length > 16_384) return snapshot;
-                const [after, afterWal] = await trajectories.nativeStats(id);
-                if (stamp(after) === stamp(file) && stamp(afterWal) === stamp(wal)) {
-                  nativeSnapshots.delete(id);
-                  nativeSnapshots.set(id, { version, native: snapshot });
-                  if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
-                }
-                return snapshot;
-              }).finally(() => pendingNative.delete(version));
+            reading = (async () => {
+              const persisted = await readPersistedNative(id, version);
+              if (persisted) {
+                nativeSnapshots.delete(id);
+                nativeSnapshots.set(id, { version, native: persisted });
+                if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
+                return persisted;
+              }
+              const path = await trajectories.resolveNative(id);
+              const snapshot = await readAgySqlite(path, id);
+              if (!snapshot || snapshot.steps.length > 16_384) return snapshot;
+              const [after, afterWal] = await trajectories.nativeStats(id);
+              if (stamp(after) === stamp(file) && stamp(afterWal) === stamp(wal)) {
+                nativeSnapshots.delete(id);
+                nativeSnapshots.set(id, { version, native: snapshot });
+                if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
+                void writePersistedNative(id, version, snapshot);
+              }
+              return snapshot;
+            })().finally(() => pendingNative.delete(version));
             pendingNative.set(version, reading);
           }
           native = await reading;
@@ -318,13 +406,21 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       }
       catch { /* Cached measurements can outlive a busy or replaced WAL. */ }
     }
-    const useNative = Boolean(native?.steps.length || native?.compactionCount || (native && includeEmpty && !valid));
-    const chosen = useNative ? native : valid ? entry : undefined;
+    const useNative = Boolean(native && (native.replaced || !fresh));
+    let chosen = useNative ? native : valid ? entry : undefined;
+    if (!useNative && valid && native) {
+      const samples = new Map(entry.steps.flatMap(step => {
+        const key = step && antigravityStepKey(step);
+        return key ? [[key, step]] : [];
+      }));
+      chosen = { ...entry, activeSteps: native.activeSteps.map(step => samples.get(antigravityStepKey(step)) ?? step),
+        compactionCount: native.compactionCount, lastCompactedAt: native.lastCompactedAt };
+    }
     const needsCatalog = Boolean(chosen && needsModelCatalog(chosen));
     const catalog = needsCatalog && loadCatalog ? await loadCatalog() : undefined;
-    const value = useNative
-      ? project(native, "antigravity.sqlite", nativeMtime, identity, false, catalog?.labels)
-      : valid ? project(entry, "antigravity.usage_monitor", cache.info.mtimeMs, identity, !fresh, catalog?.labels) : undefined;
+    const observe = usage && (steps => usage.observeSessionSteps(id, steps));
+    const value = chosen && project(chosen, useNative ? "antigravity.sqlite" : "antigravity.usage_monitor",
+      useNative ? nativeMtime : cache.info.mtimeMs, identity, !useNative && !fresh, catalog?.labels, observe);
     const catalogVersion = catalog?.version ?? "";
     if (value) value.sourceKey = key + ":" + value.view.source + ":" + value.view.status + ":" + catalogVersion;
     if (value && value.view.status !== "stale") {
@@ -344,7 +440,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       : undefined;
     const owner = ownerFor(id);
     const main = await readOne(id, cache, { ...owner, agentId: "main",
-      agentLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理", agentKind: owner.isSubagent ? "subagent" : "main" }, false, loadCatalog);
+      agentLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理", agentKind: owner.isSubagent ? "subagent" : "main" }, loadCatalog);
     if (!main) return { status: "unavailable", ...rounds };
     const members = familyMembers(id, cache?.entries, familiesFor());
     const children = [];
@@ -352,7 +448,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     const list = [...(members ?? [])];
     for (let i = 0; i < list.length; i += 16) {
       const batch = await Promise.all(list.slice(i, i + 16).map(async ([child, identity]) => {
-        try { return await readOne(child, cache, identity, true, loadCatalog); } catch { return undefined; }
+        try { return await readOne(child, cache, identity, loadCatalog); } catch { return undefined; }
       }));
       for (const child of batch) {
         if (child) children.push(child);
@@ -363,6 +459,6 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     return { ...combine(main, children, complete, members !== undefined),
       ...(environment ? { environment } : {}),
       sourceKey: JSON.stringify([main.sourceKey, list, children.map(child => child.sourceKey), environment]),
-      cursorIdentity: "agy-family-v1", ...rounds };
+      cursorIdentity: "agy-family-v2", ...rounds };
   };
 }

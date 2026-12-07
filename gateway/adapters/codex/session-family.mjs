@@ -1,14 +1,16 @@
 import { join } from "node:path";
+import { stat } from "node:fs/promises";
+import { versionedRead } from "../shared/versioned-read.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { nativeId, staleRunning } from "../shared/desktop.mjs";
 import { logPage } from "../history/log-feed.mjs";
 
 export const familyColumns = ["source", "attached_thread_parent_id", "agent_nickname", "agent_role", "agent_path"];
 
-function latestTurns(home, children) {
+function latestTurns(file, children) {
   let history;
   try {
-    history = new DatabaseSync(join(home, "thread_history_1.sqlite"), { readOnly: true });
+    history = new DatabaseSync(file, { readOnly: true });
     // One indexed lookup per direct child of the requested parent.
     const rows = history.prepare(`SELECT c.value AS id,
       (SELECT status FROM thread_turns WHERE thread_id=c.value ORDER BY rollout_ordinal DESC LIMIT 1) AS status
@@ -24,6 +26,12 @@ function latestTurns(home, children) {
 
 export function codexActiveCounter(home, rows, families, data, boundaryRecord, activityAt) {
   const candidates = new Map(), explicit = new Map();
+  const readTurns = versionedRead(256);
+  const readTail = versionedRead();
+  const file = join(home, "thread_history_1.sqlite");
+  const stamp = async path => stat(path, { bigint: true })
+    .then(info => [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":"))
+    .catch(error => { if (error.code === "ENOENT") return ""; throw error; });
   for (const row of rows) {
     const family = families.get(row.id);
     const parent = family?.parentSessionId;
@@ -39,7 +47,8 @@ export function codexActiveCounter(home, rows, families, data, boundaryRecord, a
     let count = explicit.get(parent) ?? 0;
     const children = candidates.get(parent);
     if (!children) return count;
-    const turns = latestTurns(home, children);
+    const [db, wal] = await Promise.all([stamp(file), stamp(file + "-wal")]);
+    const turns = db ? await readTurns(parent, db + "/" + wal, () => latestTurns(file, children)) : new Map();
     for (const row of children) {
       const status = turns.get(row.id);
       const recent = !staleRunning(row.updated_at * 1000);
@@ -51,12 +60,15 @@ export function codexActiveCounter(home, rows, families, data, boundaryRecord, a
         const reader = data.rolloutReader(file);
         if (status === "inProgress") {
           // A long turn can keep writing after its thread timestamp stops advancing.
-          const last = await activityAt(reader);
+          const version = await reader.inspect();
+          const last = await readTail(row.id + ":activity", version.stamp + ":" + version.info.ctimeMs, () => activityAt(reader));
           if (Number.isFinite(last) && !staleRunning(last)) count++;
         } else {
           // Legacy homes may expose only a rollout. Read one bounded tail.
-          const tail = await logPage(reader, "codex-family:" + row.id, boundaryRecord, null, 1, 128 * 1024);
-          if (tail.messages[0]?.running) count++;
+          const version = await reader.inspect();
+          const running = await readTail(row.id, version.stamp + ":" + version.info.ctimeMs, async () =>
+            (await logPage(reader, "codex-family:" + row.id, boundaryRecord, null, 1, 128 * 1024)).messages[0]?.running);
+          if (running) count++;
         }
       } catch { /* The child may have been archived since this snapshot. */ }
     }

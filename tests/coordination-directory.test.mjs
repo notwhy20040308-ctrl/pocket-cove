@@ -33,7 +33,7 @@ function fixture() {
   return { scans, registry, coordination, projects, setPause(value) { pause = value; } };
 }
 
-test("home directory and project timeline share four scans through completion and for 1000 ms", async t => {
+test("home directory and project timeline share four scans through completion and for 2500 ms", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1000 });
   const f = fixture();
   const scan = Promise.withResolvers();
@@ -50,7 +50,7 @@ test("home directory and project timeline share four scans through completion an
   assert.deepEqual(a, b);
   assert.deepEqual(a, c);
   assert.equal(groups.projects[0].sessionCount, 4);
-  t.mock.timers.tick(999);
+  t.mock.timers.tick(2499);
   (await f.coordination.readSessions("all", 100)).pop();
   assert.equal((await list()).length, 4);
   assert.equal(f.scans.length, 4);

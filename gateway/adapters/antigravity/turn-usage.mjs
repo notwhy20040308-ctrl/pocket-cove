@@ -76,7 +76,7 @@ function project(steps, { id, parent, members, running, incomplete }) {
   for (const step of steps) {
     if (step.kind === "compaction") {
       if (step.applied) {
-        epoch = { epochId: "ag-compact-" + step.stepIndex, startedAt: time(step.at) ?? null,
+        epoch = { epochId: "ag-compact-" + (step.rowId ?? step.stepIndex), startedAt: time(step.at) ?? null,
           inheritedTokens: count(step.inheritedTokens) ?? null };
         epochs.push(epoch);
         gap = undefined;
@@ -89,7 +89,7 @@ function project(steps, { id, parent, members, running, incomplete }) {
     const assignment = parent && step.stepIndex === 0 && subagentInvocation(step.agentMessage, id, parent);
     if (step.kind === "input" || assignment) {
       const previous = step.runId && anchored.get(step.runId);
-      active = previous || newTurn(step.runId ? "ag-run-" + sha(step.runId).slice(0, 24) : "ag-input-" + step.stepIndex);
+      active = previous || newTurn(step.runId ? "ag-run-" + sha(step.runId).slice(0, 24) : "ag-input-" + (step.rowId ?? step.stepIndex));
       if (step.runId) anchored.set(step.runId, active);
       gap = undefined;
       active.final = undefined;
@@ -268,11 +268,13 @@ function page(session, part, scope, data, limit, before) {
 
 function mirrorReceipts(trace, entry) {
   if (!entry || !Array.isArray(entry.steps)) return;
-  const latest = new Map(entry.steps.filter(row => row && !row.isCompactionStep).map(row => [row.stepIndex, row]));
+  const key = (index, at) => JSON.stringify([index, time(at)]);
+  const latest = new Map(entry.steps.filter(row => row && !row.isCompactionStep)
+    .map(row => [key(row.stepIndex, row.createdAtMs ?? row.createdAt), row]));
   for (const step of trace.steps) {
     if (step.kind !== "generation") continue;
-    const match = latest.get(step.stepIndex);
-    if (!match || time(match.createdAtMs ?? match.createdAt) !== time(step.at) || !time(step.at)) continue;
+    const match = latest.get(key(step.stepIndex, step.at));
+    if (!match || !time(step.at)) continue;
     const promptTokens = stepPromptTokens(match);
     if (step.report?.outputTokens === undefined) {
       step.report = {
@@ -292,7 +294,7 @@ function validPersisted(data, id) {
   if (data.sessionId !== id) return false;
   if (data.native !== true || typeof data.source !== "string" || !data.source || data.source === "monitor") return false;
   if (typeof data.family !== "string" || typeof data.revision !== "string" || !data.revision) return false;
-  if (typeof data.subagent !== "boolean") return false;
+  if (typeof data.subagent !== "boolean" || data.retiredAgents !== undefined && !Array.isArray(data.retiredAgents)) return false;
   if (data.status !== "ready" && data.status !== "partial") return false;
   if (!Array.isArray(data.items) || !Array.isArray(data.epochs)) return false;
   if (data.roundAgents !== undefined) {
@@ -302,6 +304,13 @@ function validPersisted(data, id) {
     if (agents.status !== "ready" && agents.status !== "partial") return false;
   }
   return true;
+}
+
+function withdrawnAgent(members, retired, agentId) {
+  for (let id = agentId; id; id = members.get(id)?.parentAgentId) {
+    if (retired.has(id)) return true;
+  }
+  return false;
 }
 
 export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCache, options = {}) {
@@ -356,6 +365,7 @@ export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCac
       revision: snapshot.revision,
       items: snapshot.items,
       epochs: snapshot.epochs,
+      retiredAgents: snapshot.retiredAgents,
       ...(snapshot.roundAgents ? { roundAgents: snapshot.roundAgents } : {}),
     });
     try {
@@ -417,7 +427,7 @@ export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCac
       let trace;
       if (native) {
         try {
-          trace = readAgyTurnSqlite(await trajectories.resolveNative(id), id, isSubagent);
+          trace = await readAgyTurnSqlite(await trajectories.resolveNative(id), id, isSubagent);
         } catch {
           if (fallback) return { ...fallback, status: "building" };
           return;
@@ -444,6 +454,7 @@ export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCac
       const latestNative = Math.max(file?.mtimeMs ?? 0, wal?.mtimeMs ?? 0);
       const running = entry?.wasRunning === true && (!native || entry.diskMtimeMs >= latestNative - 5000);
       const projected = project(trace.steps, { id, parent, members, incomplete: trace.incomplete, running });
+      projected.retiredAgents = trace.retiredAgents ?? [];
       const published = {
         ...projected,
         source,
@@ -479,7 +490,8 @@ export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCac
     const size = count(limit) > 0 ? Math.min(50, limit) : 20;
     const buildRoundAgents = (main) => {
       const activity = (agentId, nativeActivity) => time(nativeActivity) ?? time(ownEntry(cache, agentId)?.lastModifiedMs) ?? null;
-      const children = [...members.values()].map(agent => ({
+      const retired = new Set(main.retiredAgents ?? []);
+      const children = [...members.values()].filter(agent => !withdrawnAgent(members, retired, agent.agentId)).map(agent => ({
         agentId: agent.agentId, kind: "subagent", label: agent.agentLabel, lastActiveAt: activity(agent.agentId, agent.lastActiveAt),
       })).sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? "") || a.agentId.localeCompare(b.agentId, "en"));
       const mainUpdated = main.items.find(row => row.lastActiveAt)?.lastActiveAt;
@@ -508,8 +520,12 @@ export function antigravityTurnUsage(trajectories, ownerFor, membersFor, readCac
     if (agentScope !== "main" && !members.has(agentId)) {
       throw new HttpError(404, "SESSION_NOT_FOUND", "此代理不属于当前会话");
     }
-    if (agentScope !== "main" && !await load(id, root, cache, mainSubagent, rootFamily, buildRoundAgents)) {
-      return turnUsagePage({ status: "unavailable" });
+    if (agentScope !== "main") {
+      const main = await load(id, root, cache, mainSubagent, rootFamily, buildRoundAgents);
+      if (!main) return turnUsagePage({ status: "unavailable" });
+      if (withdrawnAgent(members, new Set(main.retiredAgents ?? []), agentId)) {
+        throw new HttpError(404, "SESSION_NOT_FOUND", "此代理不属于当前会话");
+      }
     }
     const family = agentScope === "main" ? rootFamily : membersFor(agentId, cache?.entries);
     const value = await load(

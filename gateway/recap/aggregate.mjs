@@ -376,7 +376,7 @@ function finalizeSlice({
  * Compact raw-bucket representation attached to daily snapshots so weekly & monthly rollups
  * can aggregate accurately without reading platform sources again.
  */
-function buildRollupBuckets(events) {
+export function buildRollupBuckets(events) {
   const buckets = [];
   const keyMap = new Map();
   for (const ev of events) {

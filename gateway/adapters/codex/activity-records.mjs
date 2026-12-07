@@ -125,7 +125,7 @@ export async function readActivityRecords(file, id, signal, { media = false, thr
   }
 
   async function scanRange(scanFloor, scanTop, size, trackOffsets) {
-    let call, result, interval, evidence, sawResult = false;
+    let call, result, interval, evidence, sawResult = false, outputTruncated;
     let callStart, callEnd, resultStart, resultEnd, intervalStart;
 
     async function match(start, end, block, base) {
@@ -138,7 +138,10 @@ export async function readActivityRecords(file, id, signal, { media = false, thr
       const targeted = prefix.includes(needle);
       if (!targeted && (!interval || interval.invalid || !nativeMarkers.some(marker => prefix.includes(marker)))) return;
       if (length > recordLimit) {
-        if (targeted) sawResult = true;
+        if (targeted) {
+          sawResult = true;
+          outputTruncated ||= [...results].some(type => prefix.includes(Buffer.from(JSON.stringify(type))));
+        }
         interval?.skip();
         return;
       }
@@ -170,7 +173,7 @@ export async function readActivityRecords(file, id, signal, { media = false, thr
 
     const done = () => call && (evidence || !interval || interval.invalid);
     const build = () => ({
-      found: { call, result, ...evidence },
+      found: { call, result, outputTruncated, ...evidence },
       meta: trackOffsets && call
         ? {
             callStart,

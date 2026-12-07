@@ -6,7 +6,7 @@ import { toolResult } from "../history/tool-display.mjs";
 import { count, finite, label, measurement, time, tokens } from "../../application/telemetry-metrics.mjs";
 
 export const parserVersion = 9;
-export const telemetryRevision = 1;
+export const telemetryRevision = 3;
 export const basis = "includes_cache_read";
 const toolTypes = new Set(["function_call", "custom_tool_call", "web_search_call", "local_shell_call", "mcp_tool_call", "image_generation_call", "sandbox_command"]);
 const recordTypes = new Set(["session_meta", "token_usage_record", "turn_context", "event_msg", "response_item", "compacted"]);
@@ -77,14 +77,32 @@ function usageFields(raw) {
   };
 }
 
+function noteTurn(state) {
+  if (!state.turn) return;
+  const turns = state.activeTurns ??= [];
+  if (!turns.includes(state.turn)) turns.push(state.turn);
+}
+
 export function consume(record, state, output, offset) {
   if (!record) return;
   const { type, payload: raw, at } = record;
   if (type === "session_meta") {
+    if (state.sessionId && raw.id && raw.id !== state.sessionId) {
+      state.foreign = true;
+      return;
+    }
+    if (raw.id === state.sessionId) delete state.foreign;
     noteBase(state, raw, output.countText);
     state.environment = { workspace: dirnameLabel(raw.cwd), branch: words(raw.git?.branch, 80) };
     return;
   }
+  const owner = label(raw.thread_id ?? raw.session_id);
+  if (state.sessionId && owner && owner !== state.sessionId) return;
+  if (state.foreign) {
+    if (owner !== state.sessionId) return;
+    delete state.foreign;
+  }
+  if (state.retiredTurns?.includes(raw.turn_id) && type !== "token_usage_record") return;
   if (type === "turn_context") {
     const mode = raw.collaboration_mode?.mode;
     state.environment = { ...state.environment,
@@ -92,6 +110,7 @@ export function consume(record, state, output, offset) {
       ...(["default", "plan"].includes(mode) ? { mode } : {}),
       permission: permissionMode(raw.sandbox_policy, raw.approval_policy) };
     state.turn = turnKey({ turn_id: raw.turn_id }, state);
+    noteTurn(state);
     const model = label(raw.model ?? raw.collaboration_mode?.settings?.model);
     if (model) state.model = model;
     const effort = label(raw.effort ?? raw.reasoning_effort ?? raw.collaboration_mode?.settings?.reasoning_effort);
@@ -110,20 +129,27 @@ export function consume(record, state, output, offset) {
     const model = settings?.[1] ?? state.model;
     const effort = settings?.[2] ?? state.effort;
     const step = { stepId: id, stepIndex: offset, createdAt: at, turn,
+      providerThreadId: label(raw.thread_id),
       modelId: model, modelLabel: model, thinkingEffort: effort, ...usageFields(raw.usage) };
     const clock = state.clock?.id === turn ? state.clock : undefined;
     const window = clock?.modelItem && raw.turn_id === turn && { after: clock.receipt ?? clock.start, item: clock.modelItem, thread: raw.thread_id };
-    if (output.step(step, window)?.changes === 0) return;
+    if (output.step(step, window)?.changes === 0 || state.retiredTurns?.includes(turn)) return;
     if (clock) {
       clock.receipt = at;
       delete clock.modelItem;
     }
     measureContext(state, step);
+    delete state.contextWithdrawn;
     state.latest = { ...step };
     if (raw.thread_token_usage) state.totals = usageFields(raw.thread_token_usage);
     return;
   }
   if (type === "compacted") {
+    const id = label(raw.compaction_response_id, 160);
+    const key = id ?? "offset:" + offset;
+    const points = state.activeCompactions ??= [];
+    if (state.retiredCompactions?.includes(key) || points.some(point => point.key === key)) return;
+    points.push({ key, at, turns: state.activeTurns?.length ?? 0 });
     resetContext(state);
     state.compactedBaseline = true;
     if (Array.isArray(raw.replacement_history)) {
@@ -133,12 +159,11 @@ export function consume(record, state, output, offset) {
     } else if (typeof raw.message === "string" && raw.message) {
       noteContextItem(state, { type: "compaction", text: raw.message }, false, output.countText, true);
     }
-    const id = label(raw.compaction_response_id, 160);
     state.lastCompactedAt = at ?? state.lastCompactedAt;
     const snapshot = raw.latest_token_usage_record;
     if (snapshot?.usage) state.lastObservation = { ...usageFields(snapshot.usage), createdAt: at };
     if (snapshot?.thread_token_usage) state.totals = usageFields(snapshot.thread_token_usage);
-    output.compaction(id ?? "offset:" + offset, state.turn);
+    output.compaction(key, state.turn);
     return;
   }
   if (type === "response_item") {
@@ -151,7 +176,31 @@ export function consume(record, state, output, offset) {
     }
     return;
   }
-  if (raw.type === "thread_rolled_back") resetContext(state);
+  if (raw.type === "thread_rolled_back") {
+    const turns = count(raw.num_turns ?? raw.turns);
+    if (!turns) return;
+    const key = label(raw.id ?? raw.operation_id, 160) ?? at;
+    const seen = state.rollbacks ??= [];
+    if (key && seen.includes(key)) return;
+    if (key) seen.push(key);
+    const length = Math.max(0, (state.activeTurns?.length ?? 0) - turns);
+    if (state.activeTurns) (state.retiredTurns ??= []).push(...state.activeTurns.splice(length));
+    for (const point of state.activeCompactions ?? []) {
+      if (point.turns > length) (state.retiredCompactions ??= []).push(point.key);
+    }
+    state.activeCompactions = (state.activeCompactions ?? []).filter(point => point.turns <= length);
+    state.lastCompactedAt = state.activeCompactions.at(-1)?.at;
+    resetContext(state);
+    state.contextWithdrawn = true;
+    delete state.latest;
+    delete state.lastObservation;
+    delete state.turn;
+    delete state.clock;
+    delete state.lastTurn;
+    delete state.lastTtft;
+    delete state.turnAborted;
+    return;
+  }
   if (raw.type === "token_count" && raw.info) {
     state.window = count(raw.info.model_context_window) ?? state.window;
     if (raw.info.last_token_usage) {
@@ -176,6 +225,12 @@ export function consume(record, state, output, offset) {
       const advanced = total !== state.observedTotal;
       const exactDelta = total > 0 && total === (state.observedTotal ?? 0) + count(raw.info.last_token_usage.total_tokens);
       const emptyBaseline = total === 0 && !fields.promptTokens && !fields.outputTokens;
+      if (state.contextWithdrawn) {
+        state.observedTotal = total;
+        if (!state.turn || !exactDelta || emptyBaseline) return;
+        measureContext(state, { ...fields, stepId: "observation:" + (at ?? offset) + ":" + total, modelId: state.model });
+        delete state.contextWithdrawn;
+      }
       if (clock && !emptyBaseline && (advanced || total === undefined) && !exactDelta) {
         clock.partialUsage = true;
         output.discardObservations?.(clock.id);
@@ -193,6 +248,7 @@ export function consume(record, state, output, offset) {
   if (raw.type === "task_started") {
     state.lastToolFailed = false;
     state.turn = turnKey(raw, state);
+    noteTurn(state);
     state.window = count(raw.model_context_window) ?? state.window;
     if (state.turn) {
       if (state.clock?.id !== state.turn) state.clock = { id: state.turn, start: at };
@@ -207,6 +263,7 @@ export function consume(record, state, output, offset) {
   }
   if (["task_complete", "turn_aborted"].includes(raw.type)) {
     const id = turnKey(raw, state);
+    if (state.retiredTurns?.includes(id)) return;
     const clock = state.clock?.id === id ? state.clock : undefined;
     const start = Date.parse(clock?.start);
     const nativeDuration = finite(raw.duration_ms);

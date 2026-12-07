@@ -7,6 +7,7 @@ import { pendingRoutes } from "./pending-interactions.mjs";
 import { operations } from "../storage/operations.mjs";
 import { loadGatewayId } from "../storage/gateway-identity.mjs";
 import { sessionMutations } from "../storage/session-mutations.mjs";
+import { clientLogStore } from "../storage/client-logs.mjs";
 import { attachmentStorage } from "../storage/attachments.mjs";
 import { createMetrics } from "./metrics.mjs";
 import { hiddenSessions } from "../storage/hidden-sessions.mjs";
@@ -20,6 +21,7 @@ import { createCoordination } from "../application/coordination.mjs";
 import { sessionDelivery } from "../application/session-delivery.mjs";
 import { executionReceipt, sessionCommandsHttp } from "./session-commands.mjs";
 import { json } from "./json-response.mjs";
+import { mobileTransport } from "./mobile-transport.mjs";
 import { streamReads } from "./stream-reads.mjs";
 import { body, boundedProxyRequest, isLoopback } from "./request.mjs";
 import { sessionPins } from "../storage/session-pins.mjs";
@@ -28,12 +30,13 @@ import { localControlRoutes } from "./local-control-routes.mjs";
 import { applySetupSecurityHeaders, isSetupRoutePath, localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
-import { attachmentUploadPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
+import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
   isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.159";
+const gatewayVersion = "0.1.0-coordination.206";
 
-export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider }) {
+export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider, usageIndex }) {
+  const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
   const gatewayId = await loadGatewayId(config.stateDir);
   const modelProfiles = sessionModelProfiles(join(config.stateDir, "session-model-profiles.sqlite"));
   const sends = operations(join(config.stateDir, "operations.sqlite"));
@@ -46,8 +49,8 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const registry = assemble(config, { files, hidden, modelProfiles });
   const platformRoutes = registry.localRoutes();
   const accountReaders = Object.fromEntries(registry.accounts());
-  const heatmap = usageHeatmap(registry, { timeZone: config.usageTimeZone });
-  const telemetry = sessionTelemetry(registry, hidden);
+  const heatmap = usageHeatmap(registry, { timeZone: config.usageTimeZone, usageIndex });
+  const telemetry = sessionTelemetry(registry, hidden, usageIndex);
   const modelSettings = sessionModelSettings({ registry, telemetry, holdSessionWrites: config.holdSessionWrites });
   const projectContext = createProjectContext?.({ registry, sends });
   const catalogs = slashCatalogs(registry, config.slashCatalogRefreshMs);
@@ -71,7 +74,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   }
   const pendingRoute = pendingRoutes(pending, streams);
   const shutdown = new AbortController();
-  const metrics = createMetrics(config.streamWindowMs ?? 200);
+  const metrics = createMetrics(config.streamWindowMs ?? 200, { stateDir: config.stateDir });
   const reading = streamReads({ milliseconds: config.streamReadTimeoutMs, concurrencyPerSource: 4 });
   const sharedRead = reading.read;
   const localControl = localControlRoutes({ config, close, coordination, files });
@@ -83,6 +86,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const catalogue = catalogueRoutes({ gatewayId, coordination, accountReaders, telemetry, heatmap, sessionCommands });
   const sessionRoute = sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown: shutdown.signal, hidden });
+  const acceptTransport = mobileTransport(config, gatewayId);
   const handle = (runtime) => async (req, res) => {
     res.setHeader(gatewayIdHeader, gatewayId);
     const started = performance.now();
@@ -90,13 +94,22 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
     const executionOnly = runtime;
     res.once("finish", () => {
       if (!isStream) {
-        metrics.request(performance.now() - started, res.statusCode >= 400);
+        const rawPath = typeof req.url === "string" ? req.url.split("?", 1)[0] : "";
+        metrics.request(performance.now() - started, res.statusCode >= 400, {
+          method: req.method, path: rawPath, status: res.statusCode,
+        });
       }
     });
     try {
+      const mobile = !runtime && req.url.startsWith("/m/v1/");
+      if (mobile) {
+        const incoming = await acceptTransport(req, res);
+        if (!incoming) return;
+        req = incoming;
+      }
       const url = new URL(req.url, "http://127.0.0.1");
-      const local = isLoopback(req);
-      if (!runtime && req.headers["x-pocket-edge"] && !gatewayPermitted(req.method, req.url)) {
+      const local = !mobile && isLoopback(req);
+      if (!runtime && !mobile && req.headers["x-pocket-edge"] && !gatewayPermitted(req.method, req.url)) {
         throw new HttpError(404, "NOT_FOUND", "移动入口未开放此接口");
       }
       if (runtime) {
@@ -105,7 +118,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
         }
         if (config.hostMode === "agentbus" && url.pathname === "/__agent_pocket/stop" && await localControl(req, res, url)) return;
         if (!resolveRuntimeRoute(url)) throw new HttpError(404, "NOT_FOUND", "执行接口不存在");
-      } else {
+      } else if (!mobile) {
         if (isRuntimePath(url.pathname)) throw new HttpError(404, "NOT_FOUND", "执行接口仅在本机 AgentBus 可用");
         for (const route of platformRoutes) {
           const match = route.match(req, url.pathname);
@@ -168,6 +181,10 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
         });
         return;
       }
+      if (!runtime && req.method === "POST" && req.url === clientLogsPath) {
+        json(res, 200, await saveClientLog(await body(req, clientLogsMaxBytes)));
+        return;
+      }
       if (req.method === "POST" && path === attachmentUploadPath) {
         json(res, 200, { ok: true, ...await files.relayUpload(await body(req)) });
         return;
@@ -211,6 +228,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   function close() {
     if (!closing) closing = (async () => {
       delivery.stop();
+      metrics.close();
       shutdown.abort();
       reading.close();
       for (const res of streams) res.destroy();
@@ -227,6 +245,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       pins?.close();
       await heatmap.close();
       await telemetry.close();
+      await usageIndex?.close();
       await hidden.flush();
       files.close();
       projectContext?.close();

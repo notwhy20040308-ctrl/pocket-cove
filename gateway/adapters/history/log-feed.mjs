@@ -8,7 +8,14 @@ const scanBudget = 8 * 1024 * 1024;
 const sparsePageBudget = 3 * scanBudget;
 const lf = 10;
 export const openLog = file => file?.open ? file.open() : open(file, "r");
-export const statLog = (file, options) => file?.stat ? file.stat(options) : stat(file, options);
+export async function statLog(file, options) {
+  const info = await (file?.stat ? file.stat(options) : stat(file, options));
+  // Windows Node 22 can report device zero for path stats, unlike the same open file.
+  if (process.platform !== "win32" || !options?.bigint || info.dev !== 0n) return info;
+  const fd = await openLog(file);
+  try { return await fd.stat(options); }
+  finally { await fd.close(); }
+}
 
 async function read(fd, at, length) {
   const part = Buffer.allocUnsafe(length);

@@ -120,12 +120,14 @@ function registeredWorkspace(config, workspace, opts) {
 
 /**
  * Document preview root allowlist — strictly SEPARATE from mediaRoots.
- * Default = ONLY the session's registered workspace directory.
+ * Default: the session's registered workspace directory.
  * Configurable via `config.documentRoots`:
  *  - `[]`: disabled globally
  *  - `string[]`: narrowed global allowlist (intersected with session workspace)
  *  - `{ [sessionKey]: string[] }`: per-session override (`[]` disables that session)
  *  - `(sessionKey, workspace) => ...`: dynamic resolver
+ * `config.extraDocumentRoots` adds explicitly shared Markdown directories.
+ * Global disable and per-session overrides take precedence.
  */
 export function documentRoots(config, sessionKey, workspace, opts = {}) {
   const pathOpts = {
@@ -136,18 +138,20 @@ export function documentRoots(config, sessionKey, workspace, opts = {}) {
     ? config.documentRoots(sessionKey, workspace)
     : config?.documentRoots;
 
+  const shared = Array.isArray(config?.extraDocumentRoots) ? config.extraDocumentRoots : [];
+
   if (raw !== undefined) {
     if (Array.isArray(raw)) {
       if (!raw.length) return [];
       const configured = dedupeRoots(raw, pathOpts);
-      if (!isValidAbsolutePath(workspace, pathOpts)) return [];
+      if (!isValidAbsolutePath(workspace, pathOpts)) return dedupeRoots(shared, pathOpts);
       const ws = normalizeDocumentPath(workspace, pathOpts);
       const narrowed = [];
       for (const root of configured) {
         if (isSameOrInside(ws, root, pathOpts)) narrowed.push(root);
         else if (isSameOrInside(root, ws, pathOpts)) narrowed.push(ws);
       }
-      return dedupeRoots(narrowed, pathOpts);
+      return dedupeRoots([...narrowed, ...shared], pathOpts);
     }
     if (raw && typeof raw === "object" && Object.hasOwn(raw, sessionKey)) {
       const declared = raw[sessionKey];
@@ -156,7 +160,8 @@ export function documentRoots(config, sessionKey, workspace, opts = {}) {
   }
 
   const ws = registeredWorkspace(config ?? {}, workspace, pathOpts);
-  return ws ? [ws] : [];
+  if (!shared.length) return ws ? [ws] : [];
+  return dedupeRoots(ws ? [ws, ...shared] : shared, pathOpts);
 }
 
 function isStrictlyInsideNormalized(baseKey, candidateKey, sepCode) {

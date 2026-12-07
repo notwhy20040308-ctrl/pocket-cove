@@ -139,8 +139,11 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     const filters = Object.entries(query).filter(([key, value]) =>
       value !== undefined && !(value === false && ["includeExec", "includeSubagents"].includes(key)))
       .sort(([a], [b]) => a.localeCompare(b));
-    const snapshot = (source, scan) => directorySnapshot(registry, JSON.stringify([agent, source, limit, filters]), scan,
-      { liveInspection: agent !== "all" || query.parentSessionId !== undefined });
+    // Share platform directory snapshots across /api/agents/sessions, /api/runtime/v1/sessions,
+    // /api/timeline, /api/agents/session-groups, and /api/workbench/projects regardless of requested
+    // agent="all" vs single-agent or smaller limit slices.
+    const snapshot = (source, scan) => directorySnapshot(registry, JSON.stringify([source, filters]), scan,
+      { liveInspection: agent !== "all" || query.parentSessionId !== undefined, limit });
     if (query.parentSessionId !== undefined) {
       const parent = splitSessionKey(query.parentSessionId);
       if (!parent) throw new HttpError(400, "INVALID_SESSION", "父会话编号格式有误");
@@ -398,12 +401,12 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       return out;
     },
-    createSession(input, provision) {
+    createSession(input, provision, sourceSettings) {
       return directoryWrite(registry, createSession({
         registry, aliases,
         sendFirst: (key, message) => this.peer(key).send(message),
         projectSession: async (session) => (await projectSessions([session]))[0],
-      }, input, provision));
+      }, input, provision, sourceSettings));
     },
     peer(key) {
       const { adapter, platform, id } = resolvePeer(key);
@@ -429,9 +432,11 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         turnAction: adapter.turnAction && (input => directoryWrite(registry, adapter.turnAction(id, input))),
         readStudioConfig: adapter.readStudioConfig?.bind(adapter, id),
         patchStudioConfig: adapter.patchStudioConfig && (input => directoryWrite(registry, adapter.patchStudioConfig(id, input))),
-        async describe({ includeProject = false } = {}) { return describeSession(await adapter.describe(id), id, includeProject); },
+        async describe({ includeProject = false, fresh = false, preserveReplyOrder = false } = {}) {
+          return describeSession(await adapter.describe(id, { fresh, preserveReplyOrder }), id, includeProject);
+        },
         async status() {
-          const raw = await adapter.describe(id);
+          const raw = await adapter.describe(id, { preserveReplyOrder: true });
           const session = await describeSession(raw, id);
           const progress = await adapter.statusProgress?.(id, raw);
           return { sessionKey: key, slashCatalogRevision: session.slashCatalogRevision, slashCatalog: session.slashCatalog,
@@ -446,9 +451,9 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             extensions: raw.extensions,
             sendModes: session.sendModes, capabilities: session.capabilities };
         },
-        activitySource: adapter.activitySource && (async (activityId, signal) => {
+        activitySource: adapter.activitySource && (async (activityId, signal, execution) => {
           signal?.throwIfAborted();
-          const source = await adapter.activitySource(id, activityId, signal);
+          const source = await adapter.activitySource(id, activityId, signal, execution);
           signal?.throwIfAborted();
           return { ...source, session:await projectExecution(source.session), mediaWorkspace:source.session.workspace };
         }),
@@ -612,7 +617,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           return fact;
         },
         enqueue(input) { return this.send({ ...input, mode: "queue" }); },
-        send({ clientOpId, text, work, attachmentIds = [], mode, useMobileModel = false, isolated = false, firstMessage = false }) {
+        send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, firstMessage = false }) {
           const desktopMedia = attachmentIds.length > 0 && policy.attachmentMode === "local_path";
           const tracked = mode === "queue";
           const modelProfile = useMobileModel || firstMessage ? adapter.modelSettings?.deliveryProfile?.(id, { firstMessage }) : undefined;
@@ -645,7 +650,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
               return adapter.send(id, combined ?? transport, clientOpId, reference, items, tracked, mode, selection, nativeParts);
             },
             {
-              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, modelProfile, isolated, validateWork,
+              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, nativeTarget, modelProfile, isolated, validateWork,
               expectedText: tracked && !desktopMedia ? text : undefined,
             })).then(normalizeDeliveryReceipt);
         },

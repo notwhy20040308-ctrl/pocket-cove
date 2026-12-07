@@ -137,7 +137,7 @@ function overview(sessionId, module, view, observedAt) {
   return wire;
 }
 
-export function sessionTelemetry(registry, hidden) {
+export function sessionTelemetry(registry, hidden, usageIndex) {
   const cache = new Map();
   const inFlight = new Map();
   function viewFor(sessionId, module, id) {
@@ -172,7 +172,42 @@ export function sessionTelemetry(registry, hidden) {
     const loaded = await viewFor(sessionId, module, id);
     return { ...loaded, module, l1: overview(sessionId, module, loaded.view, loaded.observedAt) };
   }
-  async function readL1(sessionId) { return (await read(sessionId)).l1; }
+  const refreshing = new Map();
+  const invalidAfter = new Map();
+  let closed=false;
+  function invalidate(id,platformWide=false) {
+    const now=Date.now();
+    // A cached wire snapshot is usable synchronously for up to 15 s.
+    for (const [key,stamp] of invalidAfter) if (now-stamp>15_000 && !refreshing.size) invalidAfter.delete(key);
+    usageIndex?.invalidateContext?.(id,platformWide);
+    invalidAfter.set(id,now);
+    cache.delete(id);
+  }
+  function refreshL1(sessionId) {
+    if (refreshing.has(sessionId)) return refreshing.get(sessionId);
+    const started = Date.now();
+    const work = read(sessionId).then(({l1}) => {
+      if (!closed && started > Math.max(invalidAfter.get(sessionId) ?? 0,invalidAfter.get(l1.platform) ?? 0)) usageIndex?.record?.(l1,started);
+      return l1;
+    }).finally(() => refreshing.delete(sessionId));
+    refreshing.set(sessionId,work);
+    return work;
+  }
+  async function readL1(sessionId) {
+    if (!usageIndex || !registry.parse(sessionId,{includeDisabled:true}) || hidden?.has(sessionId))
+      return (await read(sessionId)).l1;
+    const saved=usageIndex.context(sessionId);
+    if (saved && saved.checked > Math.max(invalidAfter.get(sessionId) ?? 0,invalidAfter.get(saved.wire.platform) ?? 0)) {
+      const age=Date.now()-saved.checked;
+      if (age <= 1500 || (!saved.stale && saved.generation && saved.checked>=saved.generation && age<=15_000)) return saved.wire;
+      if (saved.generation) {
+        // Return the last observed complete values while one refresh reconciles the native window.
+        setImmediate(()=>{if (!closed) void refreshL1(sessionId).catch(()=>{});});
+        return {...saved.wire,indexing:true,telemetryRevision:revision([saved.wire.telemetryRevision,"refreshing"])};
+      }
+    }
+    return refreshL1(sessionId);
+  }
   async function readL2(sessionId, { include, agentScope, limit, beforeStep, beforeRound, beforeAgent, compact, tzOffsetMinutes }) {
     if (include.some(key => !supportedIncludes.has(key))) throw new HttpError(400, "INVALID_INCLUDE", "指定的遥测分片无效");
     if (!/^[A-Za-z0-9_.-]{1,160}$/.test(agentScope)) throw new HttpError(400, "INVALID_AGENT_SCOPE", "代理筛选格式有误");
@@ -308,13 +343,15 @@ export function sessionTelemetry(registry, hidden) {
     }
     return response;
   }
-  return { readL1, readL2, invalidate: id => cache.delete(id),
+  return { readL1, readL2, invalidate,
     invalidatePlatform: platform => {
+      invalidate(platform,true);
       const prefix = platform + ":";
       for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
     },
     async close() {
-      await Promise.allSettled(inFlight.values());
+      closed=true;
+      await Promise.allSettled([...inFlight.values(),...refreshing.values()]);
     } };
 }
 

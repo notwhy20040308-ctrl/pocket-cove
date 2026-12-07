@@ -21,6 +21,12 @@ export const desktopMenuCommands = [
 ].map(([name, description]) => ({ id: "desktop." + name, name, description, source: "builtin",
   executionKind: "discovery_only" }));
 
+export const compactMenuEntry = {
+  id: "session.compact", name: "compact", description: "压缩当前会话上下文",
+  executionKind: "discovery_only",
+};
+export const compactUnavailable = "压缩当前会话上下文。当前桌面连接无法执行，请在 Codex 桌面操作。";
+
 async function disabledSkills(home) {
   const file = join(home, "config.toml");
   let metadata;

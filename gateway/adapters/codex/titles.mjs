@@ -1,7 +1,6 @@
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { cleanTitle } from "../history/session-titles.mjs";
 
-const listWindow = 2500;
 const indexBudget = 512 * 1024;
 
 async function indexTitles(file) {
@@ -27,10 +26,15 @@ async function indexTitles(file) {
 
 export function codexTitles(file) {
   let cache;
-  return function titles() {
-    if (!cache || Date.now() >= cache.expiresAt) {
-      cache = { expiresAt: Date.now() + listWindow, value: indexTitles(file).catch(() => new Map()) };
+  return async function titles() {
+    try {
+      const info = await stat(file, { bigint: true });
+      const stamp = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+      if (cache?.stamp !== stamp) cache = { stamp, value: indexTitles(file) };
+      return await cache.value;
+    } catch {
+      cache = undefined;
+      return new Map();
     }
-    return cache.value;
   };
 }

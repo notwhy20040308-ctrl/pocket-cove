@@ -6,7 +6,7 @@ import { creationParameters } from "../contracts/session-parameters.mjs";
 import { FirstMessage } from "../contracts/session-commands.mjs";
 
 export async function createSession({ registry, aliases, sendFirst, projectSession },
-  input = {}, provision) {
+  input = {}, provision, sourceSettings) {
   const { agent, cwd = input.workspace, title, initialMessage, model, approvalPolicy, sandbox, operationId, clientOpId, purpose } = input;
   const parameters = creationParameters(agent, input);
   if (purpose !== undefined && purpose !== "managed") {
@@ -43,7 +43,7 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   if (cleanMessage.length > 12000) {
     throw new HttpError(422, "INVALID_MESSAGE", "首条消息过长，请控制在 12000 字以内");
   }
-  if (firstMessage === FirstMessage.INLINE && !cleanMessage) {
+  if ((platform.capabilities.requiresInitialMessage ?? (firstMessage === FirstMessage.INLINE)) && !cleanMessage) {
     throw new HttpError(422, "INITIAL_MESSAGE_REQUIRED", "新建 " + platform.label + " 会话需要填写首条消息");
   }
   const cleanModel = typeof model === "string" && model.trim() ? model.trim() : undefined;
@@ -61,7 +61,9 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
     }
     confirmedId = id;
     const snapshot = { ...session, id: agent + ":" + id };
-    const receipt = { session: snapshot, ...(initialOperationId ? { initialOperationId } : {}) };
+    const receipt = { session: snapshot, ...(initialOperationId ? { initialOperationId } : {}),
+      ...(sourceSettings && { resetModel: { model: cleanModel, effort: sourceSettings.effort ?? null,
+        provider: sourceSettings.modelProvider ?? null } }) };
     provision?.checkpoint(receipt);
     return receipt;
   }
@@ -70,6 +72,7 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
     title: cleanTitle || undefined,
     initialMessage: cleanMessage || undefined,
     model: cleanModel,
+    ...sourceSettings,
     ...parameters,
     approvalPolicy: approvalPolicy ?? undefined,
     sandbox: sandbox ?? undefined,
@@ -79,8 +82,14 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   return finishCreation(recordCreation(created.id, created.session));
 
   async function finishCreation(receipt) {
-    const { session, initialOperationId } = receipt;
-    const sessionKey = receipt.session.id;
+    const { session, initialOperationId, resetModel, ...rest } = receipt;
+    const sessionKey = session.id;
+    if (resetModel) {
+      const target = registry.parse(sessionKey);
+      if (!target?.platform.session.persistResetModel)
+        throw new HttpError(409, "RESET_OWNER_UNAVAILABLE", "新会话已创建，等待原连接保存模型");
+      await target.platform.session.persistResetModel(target.id, resetModel);
+    }
     const cleanTitle = typeof title === "string" ? title.trim() : "";
     if (cleanTitle && !session.platformTitle) aliases.set(sessionKey, cleanTitle);
     let operation;
@@ -97,6 +106,6 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
       }
     }
     const projected = await projectSession(session);
-    return { ...receipt, session: projected, ...(operation ? { operation } : {}) };
+    return { ...rest, session: projected, ...(initialOperationId && { initialOperationId }), ...(operation ? { operation } : {}) };
   }
 }

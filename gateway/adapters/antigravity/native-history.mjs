@@ -4,6 +4,7 @@ import { belongsToSession, isQuestionStep, questionCandidate, questionStep, read
 import { plannerMeta } from "./planner-phase.mjs";
 import { assignmentMessage, processMessage, stepCaption } from "./subagent-dispatch.mjs";
 import { field, wire } from "./sqlite-fallback.mjs";
+import { attachMessageTurn, sqliteHistoryTurns, stepCreatedAt } from "./history-turns.mjs";
 
 // The IDE commits Steps to conversations/<cascade>.db independently of its JSONL export.
 const input = 14, planner = 15, failure = 17;
@@ -36,18 +37,33 @@ function history(dbFile, id, read) {
   } finally { db.close(); }
 }
 
+export function hasCompletedCompact(file, id, inputIndex) {
+  if (!file || !Number.isSafeInteger(inputIndex)) return false;
+  return history(file, id, db => {
+    const [last, input] = db.prepare("SELECT idx,step_type,status FROM steps ORDER BY idx DESC LIMIT 2").all();
+    return input?.idx === inputIndex && input.step_type === 14 && last.idx === inputIndex + 1 &&
+      last.step_type === 23 && last.status === 3;
+  });
+}
+
 // CortexStepPlannerResponse.tool_calls is repeated field 7.
 const storedPlannerMeta = response => plannerMeta(child(response, 7), true);
 
 export function restoreCachedPhases(file, id, replies) {
   return history(file, id, db => {
     if (!db) return replies;
-    const step = db.prepare("SELECT metadata, step_payload FROM steps WHERE idx=? AND step_type=? AND length(step_payload)<=?");
+    const turn = sqliteHistoryTurns(db, id);
+    const step = db.prepare("SELECT idx, step_type, status, metadata, step_payload FROM steps WHERE idx=? AND step_type=? AND length(step_payload)<=?");
     return replies.map(reply => {
-      if (reply.meta?.phase) return reply;
-      const row = step.get(Number(reply.id.slice(3)), planner, maxStepBytes);
+      const idx = Number(/^ag-(\d+)$/.exec(reply.id)?.[1]);
+      if (!Number.isSafeInteger(idx)) return reply;
+      const row = step.get(idx, planner, maxStepBytes);
       if (!row || !belongsToSession(row.metadata, id)) return reply;
-      return { ...reply, meta: { ...reply.meta, ...storedPlannerMeta(child(row.step_payload, 20)) } };
+      const response = child(row.step_payload, 20);
+      const text = string(response, 8) || string(response, 1);
+      const turnId = text === reply.text && stepCreatedAt(row.metadata) === Date.parse(reply.createdAt) ? turn(row) : undefined;
+      const phased = reply.meta?.phase ? reply : { ...reply, meta: { ...reply.meta, ...storedPlannerMeta(response) } };
+      return attachMessageTurn(phased, turnId);
     });
   });
 }
@@ -56,9 +72,7 @@ function readMessage(row, id, userBody, subagent) {
   if (row.step_type === questionStep) return readQuestionAnswer(row, id);
   if (!belongsToSession(row.metadata, id)) return;
   const raw = row.step_payload, type = row.step_type;
-  const stamp = child(row.metadata, 1);
-  const seconds = stamp && field(stamp, 1), nanos = stamp && field(stamp, 2);
-  const createdAt = iso(typeof seconds === "bigint" ? Number(seconds) * 1000 + Number(nanos ?? 0n) / 1e6 : undefined);
+  const createdAt = iso(stepCreatedAt(row.metadata));
   let text, role, meta, reference;
   if (type === 101 && row.idx === 0) return assignmentMessage(subagent?.dispatch, createdAt);
   if (type === input) {
@@ -125,16 +139,17 @@ export function nativeHistory(file, id, { before, after, limit = 50, userBody, c
     const messages = [], events = [];
     let next = end, nextBefore = null;
     if (db) {
+      const turn = sqliteHistoryTurns(db, id);
       // A question can finish below the scan position. Keep its idx in the resume token
       // so later messages keep flowing while the question waits.
       if (forward && tracked.size) {
-        const step = db.prepare(`SELECT idx,status,metadata,step_payload FROM steps WHERE idx=? AND ${questionCandidate}`);
+        const step = db.prepare(`SELECT idx,step_type,status,metadata,step_payload FROM steps WHERE idx=? AND ${questionCandidate}`);
         for (const idx of [...tracked]) {
           const row = step.get(idx);
           if (row && !terminalStatuses.has(row.status)) continue;
           tracked.delete(idx);
           const item = readQuestionAnswer(row, id);
-          if (item) events.push({ id: token(pos), message: item });
+          if (item) events.push({ id: token(pos), message: attachMessageTurn(item, turn(row)) });
           if (events.length >= limit) return { events, next: token(pos) };
         }
       }
@@ -152,7 +167,8 @@ export function nativeHistory(file, id, { before, after, limit = 50, userBody, c
           if (isQuestionStep(row, id)) remember(row.idx);
           continue;
         }
-        const item = readMessage(row, id, userBody, subagent);
+        const projected = readMessage(row, id, userBody, subagent);
+        const item = projected && attachMessageTurn(projected, turn(row));
         if (!item) continue;
         if (forward) {
           if (events.length === limit) { next = row.idx; break; }

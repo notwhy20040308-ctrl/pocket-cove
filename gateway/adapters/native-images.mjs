@@ -9,9 +9,9 @@ const signatures = {
   "image/gif": head => ["GIF87a", "GIF89a"].includes(head.toString("ascii", 0, 6)),
 };
 
-export async function nativeImages(items, makePart) {
+export async function nativeImages(items, makePart, byteBudget = imageBudget) {
   const parts = [];
-  let remaining = imageBudget;
+  let remaining = byteBudget;
   for (const item of items) {
     const matches = signatures[item.mediaType];
     if (item.kind !== "image" || !matches || item.byteLength > remaining) continue;
