@@ -796,7 +796,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     },
     async tools(id, anchor) {
       const row = await get(id);
-      const options = { owner: activityOwner(codexThreadFamily(database(), row)) };
+      const options = { threadId: id, owner: activityOwner(codexThreadFamily(database(), row)) };
       const tools = await readTurnTools(data.rolloutReader(row.file), "codex", anchor, options);
       if (tools.availability !== "unavailable") return tools;
       const base = await historyBase(row);

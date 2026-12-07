@@ -14,6 +14,36 @@ function check(name, raw, expected) {
   assert.equal(toolDisplay(name, raw), expected);
 }
 
+test("opened Codex turn returns all 175 activities across a long file without adjacent turns", async t => {
+  const { file } = await transcript(t);
+  const row = (type, payload) => JSON.stringify({ type, payload }) + "\n";
+  const start = turn_id => row("event_msg", { type: "task_started", turn_id });
+  const call = id => row("response_item", { type: "function_call", name: "exec_command", call_id: id, arguments: "{}" });
+  const ids = Array.from({ length: 175 }, (_, i) => "call-" + i);
+  const message = row("response_item", { type: "message", role: "assistant", id: "pick" });
+  const filler = row("irrelevant", { data: "x".repeat(128 * 1024) });
+  await writeFile(file, start("before") + call("outside") + start("selected") +
+    call(ids[0]) + filler.repeat(65) + message + ids.slice(1).map(call).join("") +
+    row("event_msg", { type: "task_complete", turn_id: "selected" }) + start("after") + call("other"));
+  const result = await readTurnTools(file, "codex", "pick");
+  assert.equal(result.availability, "recorded");
+  assert.deepEqual(result.tools.map(tool => tool.id), ids);
+});
+
+test("opened Antigravity turn keeps every recorded tool from a single planner response", async t => {
+  const { file } = await transcript(t);
+  const calls = Array.from({ length: 175 }, (_, i) => ({ id: "ag-call-" + i, name: "run_command", args: { CommandLine: "git status" } }));
+  const rows = [
+    { step_index: 1, type: "USER_INPUT", source: "USER_EXPLICIT", content: "fixture" },
+    { step_index: 2, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", tool_calls: calls },
+    { step_index: 3, type: "USER_INPUT", source: "USER_EXPLICIT", content: "next" },
+  ];
+  await writeFile(file, rows.map(row => JSON.stringify(row) + "\n").join(""));
+  const result = await readTurnTools(file, "antigravity", "ag-2");
+  assert.equal(result.availability, "recorded");
+  assert.equal(new Set(result.tools.map(tool => tool.id)).size, 175);
+});
+
 test("shell setup, quoted operators, business actions and confidential arguments", () => {
   for (const prefix of ["", "chcp 65001>nul && ", '@chcp 65001 > NUL 2>&1 && cd /d "D:\\A && B" && ']) {
     for (const [cmd, expected] of [
@@ -225,4 +255,43 @@ test("Antigravity keeps the summary from scheduling to the recorded result", asy
     await writeFile(join(dir,"wire.json"),JSON.stringify({initial,finished,history},null,2));
     t.diagnostic(dir);
   }
+});
+
+test("Antigravity only restores planner records belonging to the selected turn", async t => {
+  const { file } = await transcript(t);
+  const ag = (step_index, type, fields) => JSON.stringify({
+    step_index, type, status: "DONE", source: "MODEL", ...fields,
+  }) + "\n";
+  const input = i => ag(i, "USER_INPUT", { source: "USER_EXPLICIT", content: "fixture" });
+  const slow = i => ag(i, "PLANNER_RESPONSE", { truncated_fields: ["tool_calls"] });
+  await writeFile(file, input(100) + slow(101) + input(120) + slow(121) +
+    ag(122, "RUN_COMMAND", { call_id: "selected", output: { exitCode: 0 } }) +
+    ag(123, "PLANNER_RESPONSE", { content: "done" }) + input(140) + slow(141));
+  const calls = [];
+  const trace = await readTurnTools(file, "antigravity", "ag-123", { restore(row) {
+    if (!row.truncated_fields) return row;
+    calls.push(row.step_index);
+    return { ...row, truncated_fields: [], tool_calls: [{ id: "selected", name: "run_command", args: { CommandLine: "git status" } }] };
+  } });
+  assert.deepEqual(calls, [121]);
+  assert.equal(trace.availability, "recorded");
+  assert.equal(trace.complete, true);
+  assert.deepEqual(trace.tools.map(tool => [tool.id, tool.status]), [["selected", "returned"]]);
+});
+
+test("Antigravity preserves a reply anchor beyond the first window of a long first turn", async t => {
+  const { file } = await transcript(t);
+  const ag = (step_index, type, fields) => JSON.stringify({
+    step_index, type, status: "DONE", source: "MODEL", ...fields,
+  }) + "\n";
+  const filler = ag(2, "SYSTEM_MESSAGE", { content: "x".repeat(1024 * 1024) });
+  await writeFile(file, ag(1, "USER_INPUT", { source: "USER_EXPLICIT", content: "fixture" }) +
+    filler.repeat(9) + ag(11, "PLANNER_RESPONSE", {
+      tool_calls: [{ id: "late", name: "run_command", args: { CommandLine: "git status" } }],
+    }) + ag(12, "RUN_COMMAND", { call_id: "late", output: { exitCode: 0 } }) +
+    ag(13, "PLANNER_RESPONSE", { content: "done" }));
+  const trace = await readTurnTools(file, "antigravity", "ag-13");
+  assert.equal(trace.availability, "recorded");
+  assert.equal(trace.complete, true);
+  assert.deepEqual(trace.tools.map(tool => [tool.id, tool.status]), [["late", "returned"]]);
 });

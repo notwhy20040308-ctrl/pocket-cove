@@ -259,10 +259,11 @@ function toolSignal(id, name, raw, at, plannedIndex, background = false) {
     changes: changesFromCall(name, raw) };
 }
 
-export function codexTrace(row, offset) {
+export function codexTrace(row, offset, threadId) {
   const item = row.payload;
   const at = dateStamp(row.timestamp);
   if (row.type === "event_msg") {
+    if (item?.thread_id && threadId && item.thread_id !== threadId) return;
     if (item?.type === "task_started") return { boundary: "start", nativeTurn: agentId(item.turn_id), at: dateStamp(item.started_at) ?? at, offset };
     if (["task_complete", "turn_aborted"].includes(item?.type)) return { boundary: "end", nativeTurn: agentId(item.turn_id), at, offset };
     if (item?.type === "plan_update" || item?.type === "turn_plan_updated") {
@@ -278,9 +279,10 @@ export function codexTrace(row, offset) {
   if (item?.type === "message" && item.role === "user") return { user: true, at };
   if (item?.type === "message" && item.role === "assistant") return { at };
   if (typeof item?.call_id !== "string") return undefined;
-  if (callTypes.has(item.type)) return { call: toolSignal(item.call_id, item.name, item.arguments ?? item.input, at), at };
+  const nativeTurn = item.internal_chat_message_metadata_passthrough?.turn_id;
+  if (callTypes.has(item.type)) return { call: toolSignal(item.call_id, item.name, item.arguments ?? item.input, at), nativeTurn, at };
   if (resultTypes.has(item.type)) return { result: resultSignal(item.output, item.call_id, at,
-    undefined, undefined, undefined, codexToolResult(item)), at };
+    undefined, undefined, undefined, codexToolResult(item)), nativeTurn, at };
 }
 
 function resultSignal(output, id, at, nativeState, index, start, nativeResult) {
@@ -351,12 +353,18 @@ export function antigravityToolResult(row) {
   return result;
 }
 
-export function foldTurn(start) {
+export function foldTurn(start, retainedActivities = 96) {
   const tools = new Map(), expected = new Map(), agents = new Map();
+  // A tail scan can start mid-turn. Only number activities when the start was observed.
+  const ordinals = start?.boundary === "start" ? new Map() : null;
+  function noteActivity(id) {
+    if (ordinals && !ordinals.has(id)) ordinals.set(id, ordinals.size + 1);
+  }
   const changes = changeSet();
   let state = { turnId: start?.turnId ?? start?.nativeTurn, nativeTurn: start?.nativeTurn, turnStartedAt: start?.at,
     lastEventAt: start?.at, active: start?.boundary === "start" };
   function append(call) {
+    if (ordinals?.has(call.id) && !tools.has(call.id)) return;
     if (call.steps) {
       const prior = state.steps?.find(s => s.status === "in_progress");
       const current = call.steps.find(s => s.status === "in_progress");
@@ -367,9 +375,10 @@ export function foldTurn(start) {
     if (call.goal) state.goal = call.goal;
     if (call.phase && call.goal) state.phase = call.phase;
     if (call.plannedIndex !== undefined) expected.set(call.plannedIndex, call.id);
+    noteActivity(call.id);
     tools.set(call.id, { ...call.activity, id: call.id, name: call.name, title: call.title, at: call.at, state: call.plannedIndex !== undefined ? "scheduled" : "running", call });
-    if (tools.size > 96) tools.delete(tools.keys().next().value);
-    if (expected.size > 120) expected.delete(expected.keys().next().value);
+    if (tools.size > retainedActivities) tools.delete(tools.keys().next().value);
+    if (expected.size > Math.max(120, retainedActivities)) expected.delete(expected.keys().next().value);
   }
   function resultEntry(row) {
     if (row.completedTask) return [...tools.values()].find(tool => tool.taskId === row.completedTask);
@@ -412,9 +421,21 @@ export function foldTurn(start) {
     }
   }
   function apply(signal) {
+    if (signal.nativeTurn && state.nativeTurn && signal.nativeTurn !== state.nativeTurn) return;
     if (signal.at && (!state.lastEventAt || signal.at > state.lastEventAt)) state.lastEventAt = signal.at;
     if (signal.commentary) state.focus = signal.commentary;
     if (signal.call) append(signal.call);
+    if (signal.activity) {
+      if (ordinals?.has(signal.activity.id) && !tools.has(signal.activity.id)) return;
+      noteActivity(signal.activity.id);
+      const current = tools.get(signal.activity.id);
+      const activity = signal.activity;
+      const previous = current?.call;
+      tools.set(activity.id, { ...current, ...activity, at: current?.at ?? signal.at,
+        call: { ...previous, activity, changes: previous?.changes ?? { files: [] } } });
+      if (tools.size > retainedActivities) tools.delete(tools.keys().next().value);
+      return activity;
+    }
     for (const call of signal.calls ?? []) append(call);
     if (signal.result) result(signal.result);
     if (signal.agent) agents.set(signal.agent.id, signal.agent);
@@ -435,9 +456,11 @@ export function foldTurn(start) {
     const approval = pending.findLast(x => x.call.approval && (!state.userAt || x.at >= state.userAt))?.call.approval;
     const waiting = pending.findLast(x => x.call.wait);
     const ids = [...new Set([...agents.keys(), ...(waiting?.call.refs ?? [])])];
-    return { ...state, pendingApproval: approval, waitingForAgent: Boolean(waiting), agentIds: ids, subagents: [...agents.values()],
+    return { ...state, ...(ordinals && { observedActivityCount: ordinals.size }),
+      pendingApproval: approval, waitingForAgent: Boolean(waiting), agentIds: ids, subagents: [...agents.values()],
       activities: [...tools.values()].slice(-activityLimit).map(({ call, resultId, resultObserved, taskId, ...item }) =>
-        call.backgroundWait ? { ...item, backgroundWait: call.backgroundWait } : item), changes: changes.snapshot() };
+        ({ ...item, ...(ordinals && { activityOrdinal: ordinals.get(item.id) }),
+          ...(call.backgroundWait && { backgroundWait: call.backgroundWait }) })), changes: changes.snapshot() };
   }
   const hasForegroundWork = () => [...tools.values()].some(tool => !tool.call.backgroundWait &&
     (tool.state === "running" || tool.state === "waiting" || tool.state === "scheduled" && tool.resultObserved));

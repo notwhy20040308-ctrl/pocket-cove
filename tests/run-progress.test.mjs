@@ -10,6 +10,29 @@ import { createGateway } from "../gateway/create-gateway.mjs";
 import { stream } from "../gateway/http/sse.mjs";
 import { codexAdapter } from "../gateway/adapters/codex/adapter.mjs";
 import { buildProgress, progressFrame } from "../gateway/application/run-progress.mjs";
+import { foldTurn } from "../gateway/adapters/history/run-trace.mjs";
+
+test("tool sequence survives preview eviction, duplicate signals and starts over on the next turn", () => {
+  const session = { id: "codex:t", agent: "codex", status: "running", currentTurnId: "one" };
+  const start = { boundary: "start", turnId: "one" };
+  const activity = i => ({ activity: { id: "tool-" + i, name: "exec", state: "returned" } });
+  const turn = foldTurn(start);
+  for (let i = 1; i <= 115; i++) turn.apply(activity(i));
+  const snapshot = () => buildProgress(session, turn.snapshot());
+  const frame = snapshot();
+  assert.equal(frame.observedActivityCount, 115);
+  assert.ok(frame.activities.length <= 40);
+  assert.equal(frame.activities.at(-1).activityOrdinal, 115);
+  turn.apply(activity(1));
+  assert.equal(snapshot().observedActivityCount, 115);
+  assert.equal(snapshot().activities.at(-1).activityOrdinal, 115);
+  assert.equal(snapshot().activities.some(row => row.id === "tool-1"), false);
+  assert.equal(foldTurn(start).snapshot().observedActivityCount, 0);
+  const partial = foldTurn();
+  partial.apply(activity(115));
+  assert.equal(partial.snapshot().observedActivityCount, undefined);
+  assert.equal(partial.snapshot().activities[0].activityOrdinal, undefined);
+});
 import { mediaRoots } from "../gateway/contracts/rich-media-roots.mjs";
 
 const when = (n) => new Date(Date.UTC(2026, 10, 25, 2, 0, n)).toISOString();

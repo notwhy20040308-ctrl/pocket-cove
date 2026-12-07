@@ -22,6 +22,7 @@ export function activityOwner(session) {
 export function activityValue(row, owner) {
   if (!row?.id || !validStates.has(row.state)) return undefined;
   return { id: words(row.id, 115), kind: "tool", ...owner, name: words(row.name, 48),
+    ...(Number.isSafeInteger(row.activityOrdinal) && row.activityOrdinal > 0 && { activityOrdinal: row.activityOrdinal }),
     title: words(row.title, 64), state: row.state, summary: words(row.summary, 48),
     detailSummary: words(row.detailSummary, 80), toolKind: words(row.toolKind, 12), target: words(row.target, 48),
     exitCode: Number.isSafeInteger(row.exitCode) ? row.exitCode : undefined,
@@ -122,6 +123,8 @@ export function buildProgress(session, source, live, policy = {}) {
     waitReason, waitDetail: words(pendingApproval?.title ?? (waitReason === "subagent" ? "等待子代理返回"
       : waitReason === "queued" ? "等待当前队列" : task?.title ?? local?.focus), 72),
     headline, phase: local?.phase, goal: local?.goal, ...(pastGoals ? { pastGoals } : {}), focus, pendingApproval,
+    ...(local?.observedActivityCount !== undefined && activities.every(row => row.activityOrdinal !== undefined) &&
+      { observedActivityCount: local.observedActivityCount }),
     steps, subagents: local?.subagents, activities, changes: local?.changes, extensions: { ...local?.extensions, ...session.extensions },
     ...(legacy ? { [extension.key]: legacy } : {}) }, extension);
 }
