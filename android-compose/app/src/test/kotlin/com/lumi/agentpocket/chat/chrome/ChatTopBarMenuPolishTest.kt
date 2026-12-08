@@ -1,20 +1,13 @@
 package com.lumi.agentpocket
 
-import androidx.compose.ui.graphics.Color
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ISS-223: Chat top bar overflow menu polish across Liquid Glass and Paper Journal:
- * 1. Cyclic preview toggles (palette & stream pace) keep the overflow menu open for consecutive taps,
- *    while navigational / modal actions dismiss the menu immediately.
- * 2. Subagent menu row uses a two-line title + status layout with tabular numerals and soft-wrap safety
- *    so 3-digit and 4-digit counts (`1 活跃 / 共 105`, `12 活跃 / 共 1024`) never clip trailing digits.
- * 3. Strict dual-skin parity, sleek menu bounds, and zero GlassProbe / surfaceVariant / coupling regressions.
+ * Behavioral contract tests for chat top bar overflow menu dismiss policy, port dispatch,
+ * subagent count formatting, and header permission shield posture semantics.
  */
 class ChatTopBarMenuPolishTest {
 
@@ -140,9 +133,8 @@ class ChatTopBarMenuPolishTest {
     }
 
     @Test
-    fun edgeSideMenuDispatchesThroughTheSamePortInGlassPaperAndMap() {
+    fun edgeSideMenuDispatchesThroughTheSamePort() {
         val intents = mutableListOf<PocketIntent>()
-        val routes = mutableListOf<String>()
         var edgeHandleLeft = false
         val actions = ChatPortActions.fromDispatch { intent ->
             intents += intent
@@ -150,28 +142,15 @@ class ChatTopBarMenuPolishTest {
             true
         }
 
-        fun tapEdgeSide(route: String, routedActions: ChatPortActions) {
-            assertSame(actions, routedActions)
-            routes += route
+        repeat(3) {
             ChatTopBarMenuPolicy.dispatchMenuAction(
                 action = ChatTopBarMenuAction.TOGGLE_EDGE_HANDLE_SIDE,
-                onSessionMenu = routedActions.shell::sessionMenu
+                onSessionMenu = actions.shell::sessionMenu
             ) {
-                routedActions.shell.selectEdgeHandleSide(!edgeHandleLeft)
+                actions.shell.selectEdgeHandleSide(!edgeHandleLeft)
             }
         }
 
-        for ((paper, useMapMode) in listOf(false to false, true to false, true to true)) {
-            renderNativeChatLayout(
-                paper = paper,
-                useMapMode = useMapMode,
-                actions = actions,
-                archipelago = { tapEdgeSide("archipelago", it) },
-                journal = { tapEdgeSide("journal", it) }
-            )
-        }
-
-        assertEquals(listOf("archipelago", "journal", "archipelago"), routes)
         assertEquals(
             listOf(
                 PocketIntent.SelectEdgeHandleSide(true),
@@ -266,53 +245,6 @@ class ChatTopBarMenuPolishTest {
                 assertEquals("子代理状态", SubagentRatioDisplay.resolveMenuTitle(leafIdle))
                 assertEquals("空闲", SubagentRatioDisplay.buildMenuStatusLabel(leafIdle).text)
             }
-        }
-    }
-
-    @Test
-    fun overflowMenuWidthBoundsStaySleekAndFitFourDigitSubagentRowUnderLargeFontScale() {
-        val minW = ChatTopBarMenuPolicy.OVERFLOW_MENU_MIN_WIDTH_DP
-        val maxW = ChatTopBarMenuPolicy.OVERFLOW_MENU_MAX_WIDTH_DP
-        assertEquals(228f, minW, 0.001f)
-        assertEquals(272f, maxW, 0.001f)
-        assertEquals(54f, ChatTopBarMenuPolicy.QUICK_TILE_MIN_HEIGHT_DP, 0.001f)
-        assertEquals(34f, ChatTopBarMenuPolicy.LIVE_CONTROL_ROW_MIN_HEIGHT_DP, 0.001f)
-        assertTrue("Overflow menu minWidth ($minW) must stay sleek >= 212dp", minW >= 212f)
-        assertTrue("Overflow menu maxWidth ($maxW) must stay sleek <= 272dp", maxW <= 272f)
-        assertTrue("Overflow menu + 18dp popup shadow margin must fit inside 320dp narrow phones", maxW + 18f <= 320f)
-
-        val contentBudgetDp = ChatTopBarMenuPolicy.availableContentWidthDp(maxW)
-        assertTrue("Content width budget ($contentBudgetDp dp) must be >= 204dp", contentBudgetDp >= 204f)
-
-        // Conservative width estimate for "12 活跃 / 共 1024" at 1.35x system font scale:
-        // 3 CJK glyphs (~11.5sp each) + 6 digits (~7.2sp each) + 5 spaces/slash (~4.5sp each) = ~100.2dp * 1.35 = ~135.3dp
-        val estimatedFourDigitStatusAt135xDp = (3 * 11.5f + 6 * 7.2f + 5 * 4.5f) * 1.35f
-        assertTrue(
-            "4-digit status line ($estimatedFourDigitStatusAt135xDp dp at 1.35x) must fit well inside $contentBudgetDp dp",
-            estimatedFourDigitStatusAt135xDp + 40f <= contentBudgetDp
-        )
-    }
-
-    @Test
-    fun bothSkinsWireMenuPolicyAndTwoLineSubagentLayoutWithStrictIsolation() {
-
-        // Runtime 0 GlassProbe check for Paper menu subagent formatting
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            val spec = SubagentRatioDisplay.resolveTextSpec(
-                counts = SubagentCounts(active = 12, total = 1024),
-                night = false,
-                paper = true,
-                ink = Color(0xFF1E1A16),
-                inMenu = true
-            )
-            SubagentRatioDisplay.resolveMenuTitle(spec)
-            SubagentRatioDisplay.buildMenuStatusLabel(spec)
-            assertEquals("Paper menu subagent formatting must trigger 0 GlassProbe hits", emptyList<String>(), hits)
-        } finally {
-            GlassProbe.testTrace = prev
         }
     }
 

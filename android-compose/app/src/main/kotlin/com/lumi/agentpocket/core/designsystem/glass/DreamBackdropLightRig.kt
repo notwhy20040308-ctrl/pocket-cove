@@ -182,15 +182,14 @@ internal fun buildDreamLightRigSpec(
 
 @Composable
 internal fun Modifier.dreamyStaticBackdropMaterial(nightMode: Boolean, palette: String): Modifier {
-    val glowScale = LocalUiConfig.current.nightGlowScale
-    val fallbackSpec = remember(palette, nightMode, glowScale) {
-        DreamColors.backdropSpec(palette = palette, nightMode = nightMode, nightGlowScale = glowScale)
+    val fallbackSpec = remember(palette, nightMode) {
+        DreamColors.backdropSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
-    val lightRig = remember(palette, nightMode, glowScale) {
-        DreamColors.lightRigSpec(palette = palette, nightMode = nightMode, nightGlowScale = glowScale)
+    val lightRig = remember(palette, nightMode) {
+        DreamColors.lightRigSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
-    val agslSpec = remember(palette, nightMode, glowScale) {
-        DreamColors.agslSpec(palette = palette, nightMode = nightMode, nightGlowScale = glowScale)
+    val agslSpec = remember(palette, nightMode) {
+        DreamColors.agslSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = remember { SilkMeshBackdropShader.createShaderOrNull() }

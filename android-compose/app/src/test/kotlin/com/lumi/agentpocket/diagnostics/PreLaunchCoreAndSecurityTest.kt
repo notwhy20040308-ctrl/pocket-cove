@@ -362,10 +362,7 @@ class PreLaunchCoreAndSecurityTest {
             serverTimelineSupported = true,
             statusLine = "Stale cache",
             initUpdate = AppUpdateController.InitialUpdateState(
-                releaseChannel = ReleaseChannel.REL,
-                devChannelNotice = "",
-                appUpdate = AppUpdater.AppUpdateUiState(currentVersionName = "1.0.218", currentVersionCode = 218L),
-                uiConfig = UiRemoteConfig()
+                appUpdate = AppUpdater.AppUpdateUiState(currentVersionName = "1.0.218", currentVersionCode = 218L)
             ),
             usageHeatmap = null,
             usageRecap = null,
@@ -411,8 +408,6 @@ class PreLaunchCoreAndSecurityTest {
             downloadPath = "/api/app/updates/219/apk"
         )
         val binding = AppUpdateController.ApkVerificationBinding(
-            channel = ReleaseChannel.REL,
-            channelGeneration = 1L,
             versionCode = 218L,
             expectedSha256 = relV1.sha256,
             apkPath = "/cache/app-updates/rel-218.apk",
@@ -433,8 +428,6 @@ class PreLaunchCoreAndSecurityTest {
         val (failedState, matchedFailure) = AppUpdateController.applyVerificationFailureIfMatched(
             binding = binding,
             currentState = stateV1,
-            currentChannel = ReleaseChannel.REL,
-            currentChannelGen = 1L,
             currentFileLength = 41_000_000L,
             currentFileLastModified = 1_700_000_000_000L,
             errorMessage = "Signature mismatch"
@@ -456,8 +449,6 @@ class PreLaunchCoreAndSecurityTest {
             AppUpdateController.matchesVerificationBinding(
                 binding = binding,
                 currentState = stateV2,
-                currentChannel = ReleaseChannel.REL,
-                currentChannelGen = 1L,
                 currentFileLength = 41_000_000L,
                 currentFileLastModified = 1_700_000_000_000L
             )
@@ -465,8 +456,6 @@ class PreLaunchCoreAndSecurityTest {
         val (preservedV2, matchedStale) = AppUpdateController.applyVerificationFailureIfMatched(
             binding = binding,
             currentState = stateV2,
-            currentChannel = ReleaseChannel.REL,
-            currentChannelGen = 1L,
             currentFileLength = 41_000_000L,
             currentFileLastModified = 1_700_000_000_000L,
             errorMessage = "Old v218 failure"
@@ -479,8 +468,6 @@ class PreLaunchCoreAndSecurityTest {
             AppUpdateController.matchesVerificationBinding(
                 binding = binding,
                 currentState = stateV1,
-                currentChannel = ReleaseChannel.REL,
-                currentChannelGen = 1L,
                 currentFileLength = 41_000_000L,
                 currentFileLastModified = 1_700_000_099_999L
             )

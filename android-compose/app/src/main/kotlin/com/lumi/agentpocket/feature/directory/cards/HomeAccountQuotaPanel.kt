@@ -42,15 +42,11 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
     val inkSub = skinTokens.inkSecondary
     val accent = skinTokens.accent
     val dividerColor = skinTokens.divider
-    val uiCfg = LocalUiConfig.current
     val validAccounts = accounts.filter { it.status != WorkbenchModels.ObservationStatus.UNAVAILABLE || it.quotaPools.isNotEmpty() || it.billing != null }
     if (validAccounts.isEmpty()) return
 
     var expanded by remember(validAccounts.firstOrNull()?.accountRef) {
-        mutableStateOf(!uiCfg.collapseAccountPanelByDefault)
-    }
-    LaunchedEffect(uiCfg.collapseAccountPanelByDefault) {
-        expanded = !uiCfg.collapseAccountPanelByDefault
+        mutableStateOf(false)
     }
     val chevronRot by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,

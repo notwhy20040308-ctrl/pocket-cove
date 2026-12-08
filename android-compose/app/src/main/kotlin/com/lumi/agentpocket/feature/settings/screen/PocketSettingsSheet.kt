@@ -85,10 +85,6 @@ internal fun PocketSettingsSheet(
     onSelectRichMediaCacheQuota: ((Int) -> Unit)? = null,
     onSelectSessionCacheRetention: ((Int) -> Unit)? = null,
     onClearRichMediaCache: (() -> Unit)? = null,
-    onRestorePreviousUiVersion: (() -> Unit)? = null,
-    onRestoreBuiltinUiVersion: (() -> Unit)? = null,
-    onFollowStableUiVersion: (() -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER") onSelectReleaseChannel: ((ReleaseChannel) -> Unit)? = null,
     onTelemetry: () -> Unit,
     onFixtures: () -> Unit,
     onToggleDeveloperArchitecture: (Boolean) -> Unit = {},
@@ -534,20 +530,7 @@ internal fun PocketSettingsSheet(
                             }
                         }
                     }
-                    SettingsHairline(glassEdge, night)
                 }
-                GlassUiVersionSection(
-                    release = state.uiRelease,
-                    mainlineMode = localizedMainlineMode(state.uiRelease),
-                    mainlineNotice = localizedMainlineNotice(state),
-                    night = night,
-                    accent = accent,
-                    inkMain = inkMain,
-                    inkSub = inkSub,
-                    onRestorePrevious = onRestorePreviousUiVersion,
-                    onRestoreBuiltin = onRestoreBuiltinUiVersion,
-                    onFollowStable = onFollowStableUiVersion
-                )
             }
 
             SettingsCardGroup(night = night, glassEdge = glassEdge) {

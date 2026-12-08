@@ -72,7 +72,6 @@ class AgentPocketViewModel private constructor(
                 themePalette = source.themePalette,
                 streamPacePreset = source.streamPacePreset,
                 edgeHandleLeft = source.edgeHandleLeft,
-                releaseChannel = source.releaseChannel,
                 appUpdate = source.appUpdate,
                 xmlTagRules = source.xmlTagRules,
                 offlineDemoMode = source.offlineDemoMode,
@@ -205,9 +204,6 @@ class AgentPocketViewModel private constructor(
         filteredStateSlice { prev, next -> !handoffDraftFieldsChanged(prev, next) }
     }
 
-    internal val themeDocument: StateFlow<ThemeDocument?> get() = updates.themeDocument
-    internal fun markThemeDisplayed(document: ThemeDocument) = updates.markThemeDisplayed(document)
-
     val pendingInteractions: PendingInteractionsController = workbench?.pendingInteractions ?: phonePendingInteractions(appContext, store, runtimeScope)
 
     private val updates: AppUpdateController = workbench?.updates ?: AppUpdateController(appContext, store, runtimeScope, _state, ::showToast)
@@ -232,7 +228,6 @@ class AgentPocketViewModel private constructor(
         onOpenChat = { openChat(it) },
         onCloseChat = { closeChat() },
         onCheckAutoUpdate = { updates.checkIfDue(60_000L) },
-        onFetchUiConfig = { updates.fetchUiConfig() },
         onConnectionReset = {
             pendingInteractions.connectionChanged()
             slashCommandsRef?.onConnectionChanged()
@@ -400,7 +395,6 @@ class AgentPocketViewModel private constructor(
             if (!pairedOrReset) refreshSessionsAndTimeline()
             aux.prewarmUsageHeatmapIfDue()
             checkAppUpdate(manual = false)
-            fetchUiConfig()
             if (!pairedOrReset && savedActiveSid.isNotEmpty() && _state.value.activeSession == null) {
                 cachedSessions.firstOrNull { it.id == savedActiveSid }?.let { openChat(it) }
             }
@@ -627,28 +621,8 @@ class AgentPocketViewModel private constructor(
     fun probeHealth(onResult: (ConnectionProbe) -> Unit) = sessions.probeHealth(onResult)
     fun forceReconnectAndRefresh(onDone: ((ConnectionProbe) -> Unit)? = null) = sessions.forceReconnectAndRefresh(onDone)
 
-    // ---- Signed OTA Updates & Hot UI Config ----
+    // ---- Signed OTA Updates ----
     fun checkAppUpdate(manual: Boolean = false) = updates.checkAppUpdate(manual)
-    fun fetchUiConfig(source: String = "home_check", forceIgnoreEtag: Boolean = false) =
-        updates.fetchUiConfig(source = source, forceIgnoreEtag = forceIgnoreEtag)
-    suspend fun checkUiConfigForHome(source: String = "home_backoff"): Boolean =
-        updates.fetchUiConfigBlocking(source = source)
-    fun beginUiConfigMountAttempt(config: UiRemoteConfig, targetPage: String) =
-        updates.beginUiConfigMountAttempt(config, targetPage)
-    fun cancelUiConfigMountAttempt(config: UiRemoteConfig? = null) =
-        updates.cancelUiConfigMountAttempt(config)
-    fun markUiConfigDisplayed(config: UiRemoteConfig, targetPage: String = "home") =
-        updates.markUiConfigDisplayed(config, targetPage)
-    fun markUiConfigMountFailed(config: UiRemoteConfig, reason: String) = updates.markUiConfigMountFailed(config, reason)
-    fun restorePreviousUiVersion() = updates.restorePreviousUiVersion()
-    fun restoreBuiltinUiVersion() = updates.restoreBuiltinUiVersion()
-    fun followStableUiVersion() = updates.followStableUiVersion()
-    fun selectReleaseChannel(channel: ReleaseChannel) {
-        if (updates.selectReleaseChannel(channel)) {
-            history.onReleaseChannelChanged()
-            secondaryRuntime?.history?.onReleaseChannelChanged()
-        }
-    }
     fun dismissUpdateBanner(versionCode: Long) = updates.dismissBanner(versionCode)
     fun downloadAndInstallUpdate() = updates.downloadAndInstall()
     fun openInstallPermissionSettings() = updates.openInstallPermissionSettings()
@@ -775,11 +749,7 @@ class AgentPocketViewModel private constructor(
             prev.fixtureScenario != next.fixtureScenario ||
             prev.demoTools != next.demoTools ||
             prev.offlineDemoMode != next.offlineDemoMode ||
-            prev.releaseChannel != next.releaseChannel ||
-            prev.devChannelNotice != next.devChannelNotice ||
             prev.appUpdate != next.appUpdate ||
-            prev.uiConfig != next.uiConfig ||
-            prev.uiRelease != next.uiRelease ||
             prev.richMediaCacheQuotaMb != next.richMediaCacheQuotaMb ||
             prev.richMediaCacheUsedBytes != next.richMediaCacheUsedBytes ||
             prev.sessionCacheRetentionDays != next.sessionCacheRetentionDays ||

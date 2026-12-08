@@ -23,17 +23,20 @@ class AppUpdateCheckJob : JobService() {
             try {
                 if (stopped.get()) return@execute
                 PocketStore(ctx).use { store ->
-                    val channel = ReleaseChannel.load(store)
                     val (_, curVc, signer) = AppUpdater.currentAppInfo(ctx)
-                    val res = PocketHttp.request(ctx, store, "GET", ReleaseChannel.updatesCurrentPath(channel), null)
+                    val res = PocketHttp.request(ctx, store, "GET", AppUpdater.UPDATES_CURRENT_PATH, null)
                     if (stopped.get()) return@use
                     val manifest = AppUpdater.parseManifest(res)
-                    val eval = AppUpdater.evaluateRelease(manifest, ctx.packageName, curVc, signer, expectedChannel = channel.wire)
-                    val manifestKey = ReleaseChannel.storeKey("cached_app_update_manifest", channel)
+                    val eval = AppUpdater.evaluateRelease(
+                        manifest,
+                        ctx.packageName,
+                        curVc,
+                        signer,
+                        expectedChannel = AppUpdater.MAINLINE_CHANNEL
+                    )
+                    val manifestKey = "cached_app_update_manifest"
                     if (eval.verdict == AppUpdater.CheckVerdict.UPDATE_AVAILABLE) {
-                        val rel = eval.release!!
-                        val devVerified = !channel.isDev || UpdateDelta.offer(ctx, res, rel, curVc) != null
-                        if (devVerified && !stopped.get()) {
+                        if (!stopped.get()) {
                             store.put(manifestKey, res.toString())
                         }
                     } else if (eval.verdict == AppUpdater.CheckVerdict.UP_TO_DATE && !stopped.get()) {

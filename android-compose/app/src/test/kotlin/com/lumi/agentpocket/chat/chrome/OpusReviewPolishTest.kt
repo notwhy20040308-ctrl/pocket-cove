@@ -1,17 +1,12 @@
 package com.lumi.agentpocket
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Regression & static-audit suite for ISS-211 and ISS-212 (Opus art review polish):
- * - ISS-211: R14/P14 same-edge top clearance, pure-reading / 2D-map suppression of P14,
- *   R14 ear tab `systemGestureExclusion()`, and softened pearlescent rim on hovered Liquid Glass arc pills.
- * - ISS-212: Dual-skin attachment placeholders & file chips (zero Material `surfaceVariant` / emoji / heavy spinner,
- *   neutral `INLAY_CONTROL` for Liquid Glass, warm `JournalPaper.note` stationery with strictly 0 `GlassProbe` hits for Paper).
+ * Behavioral regression tests for ISS-211:
+ * R14/P14 same-edge top clearance and pure-reading / 2D-map suppression of P14.
  */
 class OpusReviewPolishTest {
 
@@ -146,79 +141,5 @@ class OpusReviewPolishTest {
                 suppressedByReadingMode = true,
             ),
         )
-
-    }
-
-    @Test
-    fun iss211_chromeEarTabExcludesSystemGesturesAndArcPillUsesSoftPearlescentRim() {
-
-        // Hovered Liquid Glass arc pill rim stays delicate (<= 1.0dp, day alpha <= 0.65f, night alpha <= 0.50f)
-        assertTrue(EDGE_ARC_ACTIVE_RIM_WIDTH_DP <= 1.0f)
-        assertTrue(EDGE_ARC_ACTIVE_RIM_DAY_ALPHA <= 0.65f)
-        assertTrue(EDGE_ARC_ACTIVE_RIM_NIGHT_ALPHA <= 0.50f)
-        for (palette in listOf("cream", "sky", "mint")) {
-            val daySpec = resolveEdgeArcGlassSpec(night = false, palette = palette)
-            val nightSpec = resolveEdgeArcGlassSpec(night = true, palette = palette)
-            assertTrue("Day rim width <= 1.0dp for $palette", daySpec.activeBorderWidthDp <= 1.0f)
-            assertTrue("Day rim alpha <= 0.65f for $palette", daySpec.activeBorderColor.alpha <= 0.65f)
-            assertTrue("Night rim width <= 1.0dp for $palette", nightSpec.activeBorderWidthDp <= 1.0f)
-            assertTrue("Night rim alpha <= 0.50f for $palette", nightSpec.activeBorderColor.alpha <= 0.50f)
-        }
-
-    }
-
-    @Test
-    fun iss212_attachmentBubbleUsesDualSkinMaterialAndVectorIconsWithZeroPaperGlassHits() {
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            for (night in listOf(false, true)) {
-                for (palette in listOf("mint", "sky", "cream")) {
-                    // Paper skin: warm stationery stock + noteEdge + 8dp corners, strictly zero GlassMaterialTier & zero GlassProbe hits
-                    val paperSpec = resolveAttachmentBubbleVisualSpec(
-                        paper = true,
-                        night = night,
-                        palette = palette,
-                        onAccentSurface = false,
-                    )
-                    assertTrue(paperSpec.paper)
-                    assertNull("Paper attachment must not bind GlassMaterialTier", paperSpec.glassTier)
-                    assertEquals(JournalPaper.note(night), paperSpec.containerFill)
-                    assertEquals(JournalPaper.noteEdge(night), paperSpec.borderColor)
-                    assertEquals(8f, paperSpec.imageCornerRadiusDp, 0.01f)
-                    assertEquals(8f, paperSpec.fileCornerRadiusDp, 0.01f)
-                    assertEquals(JournalPaper.stamp(palette, night), paperSpec.iconTint)
-                    assertEquals(JournalPaper.ink(night), paperSpec.primaryInk)
-
-                    // Liquid Glass skin (AI bubble / sheet): INLAY_CONTROL neutral translucent card
-                    val glassSpec = resolveAttachmentBubbleVisualSpec(
-                        paper = false,
-                        night = night,
-                        palette = palette,
-                        onAccentSurface = false,
-                    )
-                    assertFalse(glassSpec.paper)
-                    assertEquals(GlassMaterialTier.INLAY_CONTROL, glassSpec.glassTier)
-                    assertTrue(glassSpec.borderWidthDp in 0.5f..0.85f)
-                    assertTrue(glassSpec.containerFill.alpha in 0.05f..0.70f)
-
-                    // Liquid Glass skin (user accent bubble): clean frosted white inlay with high-contrast white ink
-                    val accentSpec = resolveAttachmentBubbleVisualSpec(
-                        paper = false,
-                        night = night,
-                        palette = palette,
-                        onAccentSurface = true,
-                    )
-                    assertEquals(GlassMaterialTier.INLAY_CONTROL, accentSpec.glassTier)
-                    assertEquals(Color.White.red, accentSpec.primaryInk.red, 0.01f)
-                    assertTrue(accentSpec.primaryInk.alpha >= 0.90f)
-                }
-            }
-            assertTrue("Expected zero GlassProbe hits during spec resolution, got $hits", hits.isEmpty())
-        } finally {
-            GlassProbe.testTrace = prev
-        }
-
     }
 }

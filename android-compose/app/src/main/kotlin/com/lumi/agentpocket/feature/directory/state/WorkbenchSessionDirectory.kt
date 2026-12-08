@@ -152,7 +152,6 @@ internal fun SessionDirectory(
     val inkSub = tokens.inkSub
     val accent = tokens.accent
     val rowDividerColor = tokens.edge.copy(alpha = if (!floatingChrome) 0.72f else if (night) 0.14f else 0.55f)
-    val uiCfg = LocalUiConfig.current
     val activeBucketLabel = stringResource(R.string.home_bucket_active)
     val pinnedBucketLabel = stringResource(R.string.home_group_pinned)
     val todayBucketLabel = stringResource(R.string.home_group_today)
@@ -160,16 +159,12 @@ internal fun SessionDirectory(
     val earlierBucketLabel = stringResource(R.string.home_group_earlier)
 
     val (displayGroups, foldedSubagents) = remember(
-        groups, autoGroupAndFoldSubagents, uiCfg.collapseSubagentSessions,
+        groups, autoGroupAndFoldSubagents,
         activeBucketLabel, pinnedBucketLabel, todayBucketLabel, yesterdayBucketLabel, earlierBucketLabel
     ) {
         if (autoGroupAndFoldSubagents && groups.size == 1 && groups.containsKey("")) {
             val (pinned, all) = groups[""].orEmpty().partition { it.pinned }
-            val (sub, primary) = if (uiCfg.collapseSubagentSessions) {
-                all.partition { SessionDisplayFormatters.isSubagentOrAutoSession(it.displayTitle, it.preview, it.status) }
-            } else {
-                emptyList<SessionProjection>() to all
-            }
+            val (sub, primary) = all.partition { SessionDisplayFormatters.isSubagentOrAutoSession(it.displayTitle, it.preview, it.status) }
             val effectivePrimary = if (primary.isEmpty()) all else primary
             val effectiveSub = if (primary.isEmpty()) emptyList() else sub
             val pinnedGroup = if (pinned.isEmpty()) emptyMap() else mapOf(pinnedBucketLabel to pinned.sortedWith(sessionDirectoryOrder))
@@ -328,7 +323,7 @@ internal fun SessionDirectory(
                             shape = shape,
                             tokens = tokens,
                             night = night,
-                            nightCardAlpha = uiCfg.nightCardAlpha,
+                            nightCardAlpha = 0.46f,
                             tint = groupTint
                         )
                 ) {
@@ -375,7 +370,7 @@ internal fun SessionDirectory(
                             shape = foldHeaderShape,
                             tokens = tokens,
                             night = night,
-                            nightCardAlpha = uiCfg.nightCardAlpha
+                            nightCardAlpha = 0.46f
                         )
                 ) {
                     Row(
@@ -440,7 +435,7 @@ internal fun SessionDirectory(
                                 shape = shape,
                                 tokens = tokens,
                                 night = night,
-                                nightCardAlpha = uiCfg.nightCardAlpha
+                                nightCardAlpha = 0.46f
                             )
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -474,7 +469,7 @@ internal fun SessionDirectory(
                                     shape = RoundedCornerShape(bottomStart = foldRadius, bottomEnd = foldRadius),
                                     tokens = tokens,
                                     night = night,
-                                    nightCardAlpha = uiCfg.nightCardAlpha
+                                    nightCardAlpha = 0.46f
                                 )
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {

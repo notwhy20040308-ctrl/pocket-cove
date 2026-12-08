@@ -137,8 +137,6 @@ internal fun SecondaryChatHost(
             is PocketIntent.SelectStreamPace, is PocketIntent.SelectEdgeHandleSide,
             is PocketIntent.SelectRichMediaCacheQuota, is PocketIntent.SelectSessionCacheRetention,
             PocketIntent.ClearRichMediaCache, PocketIntent.RefreshRichMediaCacheUsage,
-            PocketIntent.RestorePreviousUiVersion, PocketIntent.RestoreBuiltinUiVersion,
-            PocketIntent.FollowStableUiVersion, is PocketIntent.SelectReleaseChannel,
             is PocketIntent.SelectFixtureScenario, PocketIntent.EnterOfflineDemo,
             PocketIntent.ExitOfflineDemo, PocketIntent.ResetOfflineDemo, PocketIntent.LoadMoreSessions,
             is PocketIntent.SearchSessions, PocketIntent.Refresh, is PocketIntent.DismissUpdate,

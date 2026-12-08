@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -44,12 +45,22 @@ internal fun JournalPlatformLedgerSection(
     onMove: (Offset) -> Unit,
     onRelease: () -> Unit,
     onCancel: () -> Unit,
-    onOpenHeatmap: () -> Unit
+    onOpenHeatmap: () -> Unit,
+    sectionTitle: String? = null,
+    heatmapLabel: String? = null,
+    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
+    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val uiConfig = LocalUiConfig.current
+    val activeTokens = remember(tokens, provider, night, palette) {
+        if (tokens.night == night && tokens.palette == palette) {
+            tokens
+        } else {
+            provider.resolveTokens(night = night, palette = palette)
+        }
+    }
+    val ink = activeTokens.inkPrimary
+    val inkMuted = activeTokens.inkSecondary
+    val rule = activeTokens.divider
 
     // Keep reset countdowns fresh once per minute while Home ledger is visible
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -61,20 +72,52 @@ internal fun JournalPlatformLedgerSection(
         }
     }
 
+    val cardModifier = with(provider) {
+        Modifier
+            .fillMaxWidth()
+            .cardSurface(tokens = activeTokens)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        JournalSectionHeader(
-            eyebrow = "QUOTA LEDGER",
-            title = stringResource(R.string.home_section_platforms_quota),
-            night = night,
-            palette = palette,
-            actionLabel = stringResource(R.string.home_heatmap_28d),
-            onAction = onOpenHeatmap
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .journalCard(night = night, cornerRadius = 5.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
         ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "QUOTA LEDGER",
+                    fontSize = 9.5.sp,
+                    fontFamily = activeTokens.metaFont,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = inkMuted,
+                )
+                Text(
+                    text = sectionTitle ?: stringResource(R.string.home_section_platforms_quota),
+                    fontSize = 17.sp,
+                    fontFamily = activeTokens.titleFont,
+                    fontWeight = FontWeight.Bold,
+                    color = ink,
+                )
+            }
+            Box(
+                modifier = with(provider) {
+                    Modifier
+                        .clip(activeTokens.chipShape)
+                        .chipSurface(tokens = activeTokens, tint = activeTokens.accent, selected = false)
+                        .clickable(onClick = onOpenHeatmap)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                },
+            ) {
+                Text(
+                    text = heatmapLabel ?: stringResource(R.string.home_heatmap_28d),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = activeTokens.accent,
+                )
+            }
+        }
+        Column(modifier = cardModifier) {
             platforms.forEachIndexed { idx, p ->
                 if (idx > 0) {
                     HorizontalDivider(
@@ -99,7 +142,7 @@ internal fun JournalPlatformLedgerSection(
                         snapshotLabel = snapshotLabelText
                     )
                 }
-                val pColor = JournalPaper.platformInk(p, night)
+                val pColor = activeTokens.platformAccent(p)
                 var origin by remember { mutableStateOf(Offset.Zero) }
 
                 Column(
@@ -143,10 +186,10 @@ internal fun JournalPlatformLedgerSection(
                         model = rowModel,
                         nowMs = nowMs,
                         pColor = pColor,
+                        runningTint = activeTokens.sealAccent,
                         ink = ink,
                         inkMuted = inkMuted,
-                        night = night,
-                        uiConfig = uiConfig
+                        night = night
                     )
 
                     when (rowModel.layoutMode) {
@@ -155,31 +198,31 @@ internal fun JournalPlatformLedgerSection(
                             JournalSinglePoolSingleWindowBody(
                                 pool = rowModel.pools.first(),
                                 nowMs = nowMs,
+                                tokens = activeTokens,
                                 ink = ink,
                                 inkMuted = inkMuted,
-                                night = night,
-                                uiConfig = uiConfig
+                                night = night
                             )
                         }
                         JournalLedgerLayoutMode.SINGLE_POOL_DUAL_WINDOW -> {
                             JournalSinglePoolDualWindowBody(
                                 pool = rowModel.pools.first(),
                                 nowMs = nowMs,
+                                tokens = activeTokens,
                                 ink = ink,
                                 inkMuted = inkMuted,
-                                night = night,
-                                uiConfig = uiConfig
+                                night = night
                             )
                         }
                         JournalLedgerLayoutMode.MULTI_POOL_GRID -> {
                             JournalMultiPoolLedgerGrid(
                                 pools = rowModel.pools,
                                 nowMs = nowMs,
+                                tokens = activeTokens,
                                 ink = ink,
                                 inkMuted = inkMuted,
                                 rule = rule,
-                                night = night,
-                                uiConfig = uiConfig
+                                night = night
                             )
                         }
                     }
@@ -194,10 +237,10 @@ private fun JournalPlatformHeaderRow(
     model: JournalPlatformLedgerRowModel,
     nowMs: Long,
     pColor: Color,
+    runningTint: Color,
     ink: Color,
     inkMuted: Color,
-    night: Boolean,
-    uiConfig: UiRemoteConfig
+    night: Boolean
 ) {
     val tabularMono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum") }
     val snapshotLabel = stringResource(R.string.home_quota_snapshot)
@@ -240,7 +283,7 @@ private fun JournalPlatformHeaderRow(
                         text = stringResource(R.string.home_ledger_running_count, model.runningCount),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = JournalPaper.margin(night),
+                        color = runningTint,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -261,7 +304,7 @@ private fun JournalPlatformHeaderRow(
                 val pctColor = if (primary.severity == JournalQuotaSeverity.NORMAL) {
                     pColor
                 } else {
-                    JournalPlatformLedgerModels.windowColor(primary, night = night, uiConfig = uiConfig)
+                    JournalPlatformLedgerModels.windowColor(primary, night = night)
                 }
                 val countdownVerbose = localizedQuotaResetHint(primary.resetsAtSec, primary.remainingPct, nowMs, verbose = true)
                 val rightSub = when {
@@ -301,7 +344,7 @@ private fun JournalPlatformHeaderRow(
                 val pctColor = if (primary.severity == JournalQuotaSeverity.NORMAL) {
                     pColor
                 } else {
-                    JournalPlatformLedgerModels.windowColor(primary, night = night, uiConfig = uiConfig)
+                    JournalPlatformLedgerModels.windowColor(primary, night = night)
                 }
                 val sub = when {
                     model.stale -> stringResource(R.string.home_quota_label_snapshot, primary.label)
@@ -377,13 +420,13 @@ private fun JournalPlatformHeaderRow(
 private fun JournalSinglePoolSingleWindowBody(
     pool: JournalPoolProjection,
     nowMs: Long,
+    tokens: PocketSkinTokens,
     ink: Color,
     inkMuted: Color,
-    night: Boolean,
-    uiConfig: UiRemoteConfig
+    night: Boolean
 ) {
     val primary = pool.primary
-    val primaryColor = JournalPlatformLedgerModels.windowColor(primary, night = night, uiConfig = uiConfig)
+    val primaryColor = JournalPlatformLedgerModels.windowColor(primary, night = night)
     val tabularMono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum") }
     val countdownVerbose = localizedQuotaResetHint(primary.resetsAtSec, primary.remainingPct, nowMs, verbose = true)
 
@@ -394,6 +437,7 @@ private fun JournalSinglePoolSingleWindowBody(
             secondaryFraction = null,
             secondaryColor = null,
             night = night,
+            tokens = tokens,
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -437,15 +481,15 @@ private fun JournalSinglePoolSingleWindowBody(
 private fun JournalSinglePoolDualWindowBody(
     pool: JournalPoolProjection,
     nowMs: Long,
+    tokens: PocketSkinTokens,
     ink: Color,
     inkMuted: Color,
-    night: Boolean,
-    uiConfig: UiRemoteConfig
+    night: Boolean
 ) {
     val primary = pool.primary
     val secondary = pool.secondary ?: return
-    val primaryColor = JournalPlatformLedgerModels.windowColor(primary, night = night, uiConfig = uiConfig)
-    val secondaryColor = JournalPlatformLedgerModels.windowColor(secondary, night = night, uiConfig = uiConfig)
+    val primaryColor = JournalPlatformLedgerModels.windowColor(primary, night = night)
+    val secondaryColor = JournalPlatformLedgerModels.windowColor(secondary, night = night)
     val tabularMono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum") }
     val primaryCountdown = localizedQuotaResetHint(primary.resetsAtSec, primary.remainingPct, nowMs, verbose = false)
     val secondaryCountdown = localizedQuotaResetHint(secondary.resetsAtSec, secondary.remainingPct, nowMs, verbose = false)
@@ -457,6 +501,7 @@ private fun JournalSinglePoolDualWindowBody(
             secondaryFraction = secondary.fillFraction,
             secondaryColor = secondaryColor,
             night = night,
+            tokens = tokens,
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -535,11 +580,11 @@ private fun JournalSinglePoolDualWindowBody(
 private fun JournalMultiPoolLedgerGrid(
     pools: List<JournalPoolProjection>,
     nowMs: Long,
+    tokens: PocketSkinTokens,
     ink: Color,
     inkMuted: Color,
     rule: Color,
-    night: Boolean,
-    uiConfig: UiRemoteConfig
+    night: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pools.chunked(2).forEachIndexed { rowIdx, pair ->
@@ -558,10 +603,10 @@ private fun JournalMultiPoolLedgerGrid(
                 JournalPoolLedgerCell(
                     pool = pair[0],
                     nowMs = nowMs,
+                    tokens = tokens,
                     ink = ink,
                     inkMuted = inkMuted,
                     night = night,
-                    uiConfig = uiConfig,
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 9.dp)
@@ -576,10 +621,10 @@ private fun JournalMultiPoolLedgerGrid(
                     JournalPoolLedgerCell(
                         pool = pair[1],
                         nowMs = nowMs,
+                        tokens = tokens,
                         ink = ink,
                         inkMuted = inkMuted,
                         night = night,
-                        uiConfig = uiConfig,
                         modifier = Modifier
                             .weight(1f)
                             .padding(start = 9.dp)
@@ -600,15 +645,15 @@ private fun JournalMultiPoolLedgerGrid(
 private fun JournalPoolLedgerCell(
     pool: JournalPoolProjection,
     nowMs: Long,
+    tokens: PocketSkinTokens,
     ink: Color,
     inkMuted: Color,
     night: Boolean,
-    uiConfig: UiRemoteConfig,
     modifier: Modifier = Modifier
 ) {
-    val primaryColor = JournalPlatformLedgerModels.windowColor(pool.primary, night = night, uiConfig = uiConfig)
+    val primaryColor = JournalPlatformLedgerModels.windowColor(pool.primary, night = night)
     val secondaryColor = pool.secondary?.let {
-        JournalPlatformLedgerModels.windowColor(it, night = night, uiConfig = uiConfig)
+        JournalPlatformLedgerModels.windowColor(it, night = night)
     }
 
     Column(
@@ -646,6 +691,7 @@ private fun JournalPoolLedgerCell(
             secondaryFraction = pool.secondary?.fillFraction,
             secondaryColor = secondaryColor,
             night = night,
+            tokens = tokens,
             modifier = Modifier.fillMaxWidth()
         )
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -655,8 +701,7 @@ private fun JournalPoolLedgerCell(
                 dotColor = primaryColor,
                 ink = ink,
                 inkMuted = inkMuted,
-                night = night,
-                uiConfig = uiConfig
+                night = night
             )
             pool.secondary?.let { sec ->
                 if (secondaryColor != null) {
@@ -666,8 +711,7 @@ private fun JournalPoolLedgerCell(
                         dotColor = secondaryColor,
                         ink = ink,
                         inkMuted = inkMuted,
-                        night = night,
-                        uiConfig = uiConfig
+                        night = night
                     )
                 }
             }
@@ -682,14 +726,13 @@ private fun JournalPoolLegendLine(
     dotColor: Color,
     ink: Color,
     inkMuted: Color,
-    night: Boolean,
-    uiConfig: UiRemoteConfig
+    night: Boolean
 ) {
     val tabularMono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum") }
     val pctColor = if (window.severity == JournalQuotaSeverity.NORMAL) {
         ink
     } else {
-        JournalPlatformLedgerModels.windowColor(window, night = night, uiConfig = uiConfig)
+        JournalPlatformLedgerModels.windowColor(window, night = night)
     }
     val countdownCompact = localizedQuotaResetHint(window.resetsAtSec, window.remainingPct, nowMs, verbose = false)
 
@@ -746,18 +789,19 @@ private fun JournalPoolLegendLine(
  * - Single-window: renders a solid `9.dp` archival scale bar (`4.dp` radius) with no empty second rail.
  */
 @Composable
-internal fun JournalDualRailProgressBar(
+private fun JournalDualRailProgressBar(
     primaryFraction: Float,
     primaryColor: Color,
     secondaryFraction: Float?,
     secondaryColor: Color?,
     night: Boolean,
+    tokens: PocketSkinTokens,
     modifier: Modifier = Modifier
 ) {
     val dual = secondaryFraction != null && secondaryColor != null
-    val track = if (night) JournalPaper.inset(true) else Color(0xFFE4D8C1)
-    val border = JournalPaper.rule(night).copy(alpha = if (night) 0.55f else 0.45f)
-    val separator = JournalPaper.card(night)
+    val track = if (night) tokens.insetBg else Color(0xFFE4D8C1)
+    val border = tokens.divider.copy(alpha = if (night) 0.55f else 0.45f)
+    val separator = tokens.cardBg
     val shape = RoundedCornerShape(JournalQuotaBarSpec.CORNER_RADIUS_DP.dp)
     val totalHeight = if (dual) {
         JournalQuotaBarSpec.DUAL_TOTAL_HEIGHT_DP.dp

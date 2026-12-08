@@ -10,8 +10,8 @@ import kotlin.math.roundToInt
 /**
  * Workbench directory card index and shared quota/bento helpers.
  *
- * UI modules under `feature/workbench/directory/`:
- * - [HomeRecentSessionsCard] (`directory/HomeRecentSessionsCard.kt`, unified 3-tab `置顶 | 最近 | 运行中` pager card)
+ * UI modules under `feature/directory/`:
+ * - [UnifiedHomeSessionsSection] (`unified/UnifiedHomeSessions.kt`, unified 3-tab `置顶 | 最近 | 运行中` pager card)
  * - [HomeSessionsTabsProjection] (`directory/HomeSessionsTabsModel.kt`)
  * - [PlatformQuotaGridTile] (`directory/HomePlatformQuotaCards.kt`)
  * - [PoolDualGaugeTile] / [DualWindowGaugeContent] (`directory/HomeDirectoryWidgets.kt`)
@@ -116,21 +116,14 @@ internal fun quotaWindowRingColor(
     stale: Boolean,
     isSecondaryRing: Boolean,
     night: Boolean,
-    uiConfig: UiRemoteConfig = UiRemoteConfig(),
     warnColor: Color = DefaultQuotaSkinTokens.warn,
     dangerColor: Color = DefaultQuotaSkinTokens.danger,
 ): Color = when {
     stale -> warnColor
     remainingPercent <= 10.0 -> dangerColor
     remainingPercent <= 25.0 -> warnColor
-    isSecondaryRing -> uiConfig.glassQuotaLongColor(
-        night = night,
-        fallback = if (night) LIQUID_GLASS_LONG_WINDOW_NIGHT else LIQUID_GLASS_LONG_WINDOW_DAY
-    )
-    else -> uiConfig.glassQuotaShortColor(
-        night = night,
-        fallback = if (night) LIQUID_GLASS_SHORT_WINDOW_NIGHT else LIQUID_GLASS_SHORT_WINDOW_DAY
-    )
+    isSecondaryRing -> if (night) LIQUID_GLASS_LONG_WINDOW_NIGHT else LIQUID_GLASS_LONG_WINDOW_DAY
+    else -> if (night) LIQUID_GLASS_SHORT_WINDOW_NIGHT else LIQUID_GLASS_SHORT_WINDOW_DAY
 }
 
 internal fun quotaWindowRingColor(
@@ -138,7 +131,6 @@ internal fun quotaWindowRingColor(
     stale: Boolean,
     isSecondarySlot: Boolean,
     night: Boolean,
-    uiConfig: UiRemoteConfig = UiRemoteConfig(),
     warnColor: Color = DefaultQuotaSkinTokens.warn,
     dangerColor: Color = DefaultQuotaSkinTokens.danger,
 ): Color = quotaWindowRingColor(
@@ -146,7 +138,6 @@ internal fun quotaWindowRingColor(
     stale = stale,
     isSecondaryRing = slice.usesLongWindowTone(isSecondarySlot),
     night = night,
-    uiConfig = uiConfig,
     warnColor = warnColor,
     dangerColor = dangerColor,
 )

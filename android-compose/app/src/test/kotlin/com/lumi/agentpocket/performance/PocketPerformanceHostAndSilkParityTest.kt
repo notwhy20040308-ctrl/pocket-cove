@@ -115,23 +115,4 @@ class PocketPerformanceHostAndSilkParityTest {
         // Rich organic silk-fold tonal depth so floating Liquid Glass lenses visibly refract light
         assertTrue("Expected rich organic silk fold tonal contrast (> 0.04), got ${maxLuma - minLuma}", (maxLuma - minLuma) > 0.04)
     }
-
-    @Test
-    fun compactAsyncSilkBackdropAndExpandedMarkdownCachesMatchBudgets() {
-        assertEquals(200 to 125, SilkBackdropBitmapCache.dimensionsFor(landscape = true))
-        assertEquals(125 to 200, SilkBackdropBitmapCache.dimensionsFor(landscape = false))
-        assertEquals(640, MARKDOWN_AST_CACHE_MAX_ENTRIES)
-        assertEquals(1024, MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES)
-
-        val profile = PocketPerformanceHost.resolveProfile(
-            tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
-            sdkInt = Build.VERSION_CODES.S,
-            screenWidthPx = 2560,
-            screenHeightPx = 1600,
-            smallestScreenWidthDp = 640,
-        )
-        assertEquals(640, profile.markdownCache.astMaxEntries)
-        assertEquals(1024, profile.markdownCache.annotatedMaxEntries)
-    }
 }

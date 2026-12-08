@@ -13,10 +13,6 @@ internal class SettingsProjection(
     val rttMs: Long,
     val streamPacePreset: StreamingRenderPacer.PacePreset,
     val themePalette: String,
-    val uiConfig: UiRemoteConfig,
-    val uiRelease: UiReleaseUiState = UiReleaseUiState(activeConfig = uiConfig),
-    val releaseChannel: ReleaseChannel = ReleaseChannel.REL,
-    val devChannelNotice: String = "",
     val richMediaCacheQuotaMb: Int = RichMediaCacheQuota.DEFAULT.mb,
     val richMediaCacheUsedBytes: Long = 0L,
     val sessionCacheRetentionDays: Int = SessionCacheRetention.DEFAULT.days,
@@ -50,25 +46,10 @@ internal class SettingsProjection(
                 available != null -> "有新版 v${available.versionName}"
                 appUpdate.errorMessage.isNotBlank() -> "检查失败"
                 appUpdate.currentVersionName.isBlank() -> "读取版本中"
-                uiConfig.revision > 0L -> "v${appUpdate.currentVersionName} · 热配 r${uiConfig.revision}"
                 else -> "v${appUpdate.currentVersionName}"
             }
         }
 
     val linkStatus: String
         get() = if (rttMs > 0) "${rttMs} ms" else ""
-
-    val mainlineAppearanceMode: String
-        get() = when (uiRelease.selectionMode) {
-            UiSelectionMode.FOLLOW_STABLE -> "跟随主线"
-            else -> uiRelease.selectionMode.label
-        }
-
-    val mainlineAppearanceNotice: String
-        get() = when {
-            devChannelNotice.isBlank() -> ""
-            online -> "等待主线同步"
-            uiConfig.isBuiltin -> "联网后同步"
-            else -> "正在使用缓存界面"
-        }
 }

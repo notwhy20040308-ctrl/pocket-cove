@@ -365,7 +365,6 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
     }
     if (!directoryEpoch.isCurrent(reqToken)) return
     if (sessResp != null) onCheckAutoUpdate()
-    if (includeTimeline || (wasOffline && sessResp != null)) onFetchUiConfig()
     if (scenario == WorkbenchModels.FixtureScenario.LIVE) {
         if (sessResp != null) TaskNotifications.observeSessions(
             context = appContext,

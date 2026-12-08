@@ -125,4 +125,31 @@ class UnifiedPlatformQuotaCardBehaviorTest {
             resolveUnifiedQuotaLayoutMode(glassPocket, FallbackUiSkinTokens),
         )
     }
+
+    @Test
+    fun unifiedSkinTokensDrivePaperEditorialLedgerAndGlassBentoWithoutDuplicatedScreens() {
+        val glassDay = GlassSurfaceProvider.resolveTokens(night = false, palette = "mint")
+        val paperDay = PaperSurfaceProvider.resolveTokens(night = false, palette = "mint")
+        val paperNight = PaperSurfaceProvider.resolveTokens(night = true, palette = "mint")
+
+        org.junit.Assert.assertTrue(glassDay.floatingChrome)
+        org.junit.Assert.assertFalse(glassDay.showEditorialDoubleRules)
+        org.junit.Assert.assertFalse(paperDay.floatingChrome)
+        org.junit.Assert.assertTrue(paperDay.showEditorialDoubleRules)
+        org.junit.Assert.assertNotEquals(paperDay.platformAccent("codex"), paperDay.platformAccent("lumi"))
+        org.junit.Assert.assertNotEquals(paperDay.inkPrimary, paperNight.inkPrimary)
+
+        val normalPolicy = resolvePocketRenderPolicy(
+            tier = RenderPerformanceTier.BALANCED,
+            isPaper = false,
+            sdkInt = 34,
+        )
+        val saverPolicy = resolvePocketRenderPolicy(
+            tier = RenderPerformanceTier.BATTERY_SAVER,
+            isPaper = true,
+            sdkInt = 34,
+        )
+        assertEquals(1_000L, resolveHomeElapsedTickerIntervalMs(normalPolicy))
+        assertEquals(15_000L, resolveHomeElapsedTickerIntervalMs(saverPolicy))
+    }
 }

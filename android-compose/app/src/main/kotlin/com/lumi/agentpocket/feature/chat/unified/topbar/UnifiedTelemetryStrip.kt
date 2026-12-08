@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +71,7 @@ internal fun UnifiedTelemetryStrip(
     val ms = state.modelSettings
     val ctx = state.sessionContext
     val telemetry = state.sessionTelemetry
-    val visualPolicy = LocalUiConfig.current.visualPolicy
+    val visualPolicy = UiVisualPolicy.DEFAULT
     val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
     val alerts = selectFreshestSessionAlerts(telemetry, ctx, visualPolicy)
     val renderer = remember(session.agent) { PlatformRendererRegistry.resolve(session.agent) }

@@ -98,13 +98,12 @@ internal fun SessionDeck(
         }
     }
 
-    // When no groups are configured, render the original polished 3-tab Home card directly
+    // When no groups are configured, render the unified 3-tab Home card directly
     // with a compact one-tap Smart Organize icon in its header — zero extra glass layers or layout bloat.
+    val surfaceProvider = LocalPocketSurfaceProvider.current
     if (directory.groups.isEmpty()) {
-        HomeRecentSessionsCard(
+        UnifiedHomeSessionsSection(
             sessions = sessions,
-            night = night,
-            palette = palette,
             onOpenSession = open,
             onRequestArchiveSession = archiveSession,
             onShowMore = more,
@@ -113,6 +112,8 @@ internal fun SessionDeck(
             selectedTabIndex = activeTabIndex,
             onSelectTab = selectTab,
             onOrganizeGroups = deck.organize,
+            tokens = tokens.skinTokens,
+            provider = surfaceProvider,
         )
         return
     }
@@ -146,12 +147,10 @@ internal fun SessionDeck(
         resolveHomeSessionsTabBarColors(night = night, paper = !floatingChrome, palette = palette)
     }
 
-    // Zero double tab bars: in Sessions mode, HomeRecentSessionsCard renders a compact Groups pill right inside its own header!
+    // Zero double tab bars: in Sessions mode, UnifiedHomeSessionsSection renders a compact Groups pill right inside its own footer.
     if (!showGroupsMode) {
-        HomeRecentSessionsCard(
+        UnifiedHomeSessionsSection(
             sessions = observed,
-            night = night,
-            palette = palette,
             onOpenSession = openRow,
             onRequestArchiveSession = archiveSession,
             onShowMore = more,
@@ -161,6 +160,8 @@ internal fun SessionDeck(
             onSelectTab = selectTab,
             groupsCount = directory.groups.size,
             onSwitchToGroups = { deck.selectGroupsMode(true) },
+            tokens = tokens.skinTokens,
+            provider = surfaceProvider,
         )
     } else {
         SingleCardGroupsDeck(
@@ -316,7 +317,7 @@ private fun SingleCardGroupsDeck(
     )
 
     Column(modifier = surfaceModifier.padding(top = if (floatingChrome) 10.dp else 8.dp, bottom = 5.dp)) {
-        // 1. Unified Card Header — matches HomeRecentSessionsCard's 31dp rhythm, clean title + compact inlay tools
+        // 1. Unified Card Header — matches UnifiedHomeSessionsSection's 31dp rhythm, clean title + compact inlay tools
         SessionDeckCardHeader(
             groupCount = directory.groups.size,
             totalRunningCount = snapshot.totalRunningCount,

@@ -42,16 +42,14 @@ class EngineeringHubEdgeHandleTest {
         val pocketCoveVersions = listOf(1L, 2L, 5L, 6L)
         val mainlineVersions = listOf(186L, 187L, 249L)
 
-        for (channel in ReleaseChannel.entries) {
-            for (vc in pocketCoveVersions + mainlineVersions) {
-                assertTrue(
-                    "supportsBuiltInProjectIdeas must be true for $channel versionCode=$vc",
-                    supportsBuiltInProjectIdeas(channel, vc),
-                )
-            }
-            assertTrue(supportsBuiltInProjectIdeas(channel, 0L))
-            assertFalse(supportsBuiltInProjectIdeas(channel, -1L))
+        for (vc in pocketCoveVersions + mainlineVersions) {
+            assertTrue(
+                "supportsBuiltInProjectIdeas must be true for versionCode=$vc",
+                supportsBuiltInProjectIdeas(vc),
+            )
         }
+        assertTrue(supportsBuiltInProjectIdeas(0L))
+        assertFalse(supportsBuiltInProjectIdeas(-1L))
     }
 
     @Test

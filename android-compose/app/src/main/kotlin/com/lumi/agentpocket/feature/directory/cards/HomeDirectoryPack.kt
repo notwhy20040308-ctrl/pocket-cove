@@ -123,43 +123,6 @@ internal fun HomeDirectoryBackHandler(
 }
 
 @Composable
-internal fun HomeDirectorySearchField(
-    search: HomeDirectorySearch,
-    night: Boolean,
-    palette: String,
-    @Suppress("UNUSED_PARAMETER") paper: Boolean,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, palette)
-) {
-    if (!search.expanded) return
-    val floatingChrome = LocalPocketSkinTokens.current.floatingChrome
-    Box(modifier = Modifier.fillMaxWidth()) {
-        if (floatingChrome) {
-            GlassHomeSearchBar(
-                query = search.query,
-                loading = search.loading,
-                night = night,
-                tokens = tokens,
-                onQueryChange = search.changeQuery,
-                onClose = search.close,
-                focusOnOpen = search.focusOnOpen,
-                onFocusRequested = search.onFocusRequested
-            )
-        } else {
-            JournalHomeSearchBar(
-                query = search.query,
-                loading = search.loading,
-                night = night,
-                palette = palette,
-                onQueryChange = search.changeQuery,
-                onClose = search.close,
-                focusOnOpen = search.focusOnOpen,
-                onFocusRequested = search.onFocusRequested
-            )
-        }
-    }
-}
-
-@Composable
 internal fun HomeDirectoryResults(
     state: DirectoryProjection,
     sessions: List<SessionProjection>,

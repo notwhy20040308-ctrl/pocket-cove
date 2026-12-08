@@ -263,14 +263,14 @@ private fun ProjectHubHost(
     }
 
     val sheetContent: @Composable ColumnScope.() -> Unit = {
-        HubSheetFrame(host.ideaPage.takeIf { host.currentPage == HubPage.Ideas }) { ideaContainer ->
+        HubSheetFrame {
             HubTopBar(
                 host = host, hub = hub, summary = summary, activeMissionMembers = activeMissionMembers,
                 night = night, palette = palette, theme = theme, actions = actions
             )
             HubPageContent(
                 host = host, pages = pages, state = state, effectiveMissions = effectiveMissions,
-                summary = summary, store = store, theme = theme, ideaContainer = ideaContainer,
+                summary = summary, store = store, theme = theme,
                 actions = actions,
                 resolveOverview = {
                     remember(initialProject, hub.issues, hub.ideas, hub.batches) {
@@ -398,19 +398,11 @@ private fun ProjectHubInWindowSheetContainer(
 }
 
 @Composable
-private fun HubSheetFrame(page: IdeaPage?, content: @Composable ColumnScope.(IdeaContainer?) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val container = page?.container(maxWidth)
-        val height = when (container) {
-            IdeaContainer.Drawer -> 0.76f
-            IdeaContainer.Page, IdeaContainer.Split -> 1f
-            null -> 0.90f
-        }
-        Column(
-            Modifier.fillMaxWidth().fillMaxHeight(height).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) { content(container) }
-    }
+private fun HubSheetFrame(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().fillMaxHeight(0.90f).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) { content() }
 }
 
 @Composable

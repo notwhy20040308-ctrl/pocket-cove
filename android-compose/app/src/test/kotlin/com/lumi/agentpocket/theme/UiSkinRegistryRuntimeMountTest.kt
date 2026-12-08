@@ -112,7 +112,6 @@ class UiSkinRegistryRuntimeMountTest {
                 rttMs = 12L,
                 streamPacePreset = StreamingRenderPacer.PacePreset.BALANCED,
                 themePalette = "mint",
-                uiConfig = UiRemoteConfig(),
             )
             assertTrue(defaultSettings.availableSkins.any { it.id == skinId && it.title == "Brushed Metal" })
 

@@ -858,14 +858,6 @@ internal class SessionHistoryController(
         handleToClose?.close()
     }
 
-    fun onReleaseChannelChanged() {
-        if (!appInForeground) return
-        val sid = state.value.activeSession?.id
-        if (sid.isNullOrBlank() || sid.startsWith("fixture:")) return
-        val scopeId = synchronized(this) { history.activeCursorScope.ifBlank { directory.connectionScopeId() } }
-        startStream(sid, directory.currentConnectionGeneration(), history.chatGeneration.get(), scopeId)
-    }
-
     fun onConnectionChanged() {
         prewarm.reset()
         stopActiveStreamOnly()

@@ -11,7 +11,7 @@ import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Host-resolved skin material, colors, and surface providers injected into [TurnProcessPage]
- * and [PaperTurnProcessPage] so the process page itself never branches on fixed skin IDs or
+ * so the process page itself never branches on fixed skin IDs or
  * queries [PocketSkinRegistry] directly.
  */
 @Immutable

@@ -95,7 +95,7 @@ object UpdateDelta {
                 val patchHash = item.getString("sha256")
                 val baseHash = item.getString("baseSha256")
                 val path = item.getString("downloadPath")
-                val expectedSuffix = ReleaseChannel.querySuffix(release.channel)
+                val expectedSuffix = AppUpdater.querySuffix(release.channel)
                 if (bytes !in 1L until release.bytes || !hash.matches(patchHash) || !hash.matches(baseHash) ||
                     path != "/api/app/updates/" + release.versionCode + "/delta/" + patchHash + expectedSuffix) return@mapNotNull null
                 Artifact(path, bytes, patchHash, baseHash)

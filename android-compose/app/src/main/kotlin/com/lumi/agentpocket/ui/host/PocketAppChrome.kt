@@ -23,7 +23,7 @@ internal data class PocketThemeHostState(
     val refocusSession: String?,
     val clearRefocus: () -> Unit,
     val selectSkin: (String) -> Unit,
-    val handleMountFailure: (Throwable, (UiRemoteConfig, String) -> Unit) -> Unit,
+    val handleMountFailure: (Throwable) -> Unit,
     val dispatch: (PocketIntent) -> Boolean,
 )
 
@@ -220,26 +220,14 @@ internal fun rememberPocketThemeHost(
         }
     )
 
-    val handleFailure: (Throwable, (UiRemoteConfig, String) -> Unit) -> Unit = { error, onUiConfigMountFailed ->
+    val handleFailure: (Throwable) -> Unit = { error ->
         if (engine.active == skin) {
-            val live = vm.state.value
-            when {
-                !live.uiConfig.isBuiltin && !live.uiRelease.activeDisplayed -> {
-                    continuity.capture()
-                    onUiConfigMountFailed(live.uiConfig, error.message ?: error.javaClass.simpleName)
-                    recoveryGeneration++
-                    vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_ui_mount_failed))
-                    android.util.Log.e("PocketUiRelease", live.uiConfig.uiVersion, error)
-                }
-                else -> {
-                    if (!engine.failed(skin) { continuity.handoff(vm.state.value, showSettings()) }) throw error
-                    restoreHandoff()
-                    vm.setActiveSkin(engine.active.id)
-                    recoveryGeneration++
-                    vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_theme_fallback))
-                    android.util.Log.e("PocketTheme", skin.id, error)
-                }
-            }
+            if (!engine.failed(skin) { continuity.handoff(vm.state.value, showSettings()) }) throw error
+            restoreHandoff()
+            vm.setActiveSkin(engine.active.id)
+            recoveryGeneration++
+            vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_theme_fallback))
+            android.util.Log.e("PocketTheme", skin.id, error)
         }
     }
 
@@ -265,7 +253,6 @@ internal fun PocketAppRootCompositionLocals(
     dir: DirectorySlice,
     modals: ModalsHubSlice,
     activeSession: SessionProjection?,
-    themeDocument: ThemeDocument?,
     skin: NativeSkin,
     hostHubController: HostHubController,
     continuity: ChatContinuity,
@@ -303,12 +290,8 @@ internal fun PocketAppRootCompositionLocals(
                 dir.projects.firstOrNull { it.id.isEmpty() }?.let { vm.sessionsForProject(it) }.orEmpty()
             }
         ),
-        LocalUiConfig provides chrome.uiConfig,
-        LocalThemeDocument provides themeDocument,
-        LocalThemeDisplayed provides vm::markThemeDisplayed,
         LocalProjectIdeas provides rememberProjectIdeasHost(
             store = vm.store,
-            releaseChannel = chrome.releaseChannel,
             currentVersionCode = chrome.appUpdate.currentVersionCode,
             projects = dir.projects,
             projectHub = modals.projectHub,

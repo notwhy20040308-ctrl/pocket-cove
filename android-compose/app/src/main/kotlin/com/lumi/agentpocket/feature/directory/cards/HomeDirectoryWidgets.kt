@@ -64,13 +64,11 @@ internal fun PoolDualGaugeTile(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (showPoolHeader && gauge.secondary != null) {
-                val uiConfig = LocalUiConfig.current
                 val outerColor = quotaWindowRingColor(
                     slice = gauge.primary,
                     stale = stale,
                     isSecondarySlot = false,
                     night = night,
-                    uiConfig = uiConfig,
                     warnColor = skinTokens.warn,
                     dangerColor = skinTokens.danger,
                 )
@@ -79,7 +77,6 @@ internal fun PoolDualGaugeTile(
                     stale = stale,
                     isSecondarySlot = true,
                     night = night,
-                    uiConfig = uiConfig,
                     warnColor = skinTokens.warn,
                     dangerColor = skinTokens.danger,
                 )
@@ -186,14 +183,12 @@ internal fun DualWindowGaugeContent(
     inkSub: Color,
     ringDiameter: Dp
 ) {
-    val uiConfig = LocalUiConfig.current
     val skinTokens = LocalPocketSkinTokens.current
     val outerColor = quotaWindowRingColor(
         slice = gauge.primary,
         stale = stale,
         isSecondarySlot = false,
         night = night,
-        uiConfig = uiConfig,
         warnColor = skinTokens.warn,
         dangerColor = skinTokens.danger,
     )
@@ -204,7 +199,6 @@ internal fun DualWindowGaugeContent(
             stale = stale,
             isSecondarySlot = true,
             night = night,
-            uiConfig = uiConfig,
             warnColor = skinTokens.warn,
             dangerColor = skinTokens.danger,
         )

@@ -79,10 +79,6 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
             is PocketIntent.SelectSessionCacheRetention -> vm.setSessionCacheRetention(intent.days)
             PocketIntent.ClearRichMediaCache -> vm.clearRichMediaCache()
             PocketIntent.RefreshRichMediaCacheUsage -> vm.refreshRichMediaCacheUsage()
-            PocketIntent.RestorePreviousUiVersion -> vm.restorePreviousUiVersion()
-            PocketIntent.RestoreBuiltinUiVersion -> vm.restoreBuiltinUiVersion()
-            PocketIntent.FollowStableUiVersion -> vm.followStableUiVersion()
-            is PocketIntent.SelectReleaseChannel -> vm.selectReleaseChannel(intent.channel)
         }
         return true
     }

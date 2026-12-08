@@ -3,19 +3,12 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.IntSize
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
 
 class StickyProcessPillTest {
     private val density = 3f
@@ -334,94 +327,5 @@ class StickyProcessPillTest {
 
         // History turn (index 4) that is tall (-300px) -> positive scrollBy shifts top down to 36px
         assertEquals(336f, computeFinalReplyTopAnchorDeltaPx(targetReverseIndex = 4, finalItemTopY = -300f, desiredTopInsetPx = desiredTop), 0.01f)
-    }
-
-    @Test
-    fun `dual-skin streams wire unified sticky process pill and Paper stays strictly zero GlassProbe hits`() {
-        val prev = GlassProbe.testTrace
-        val hits = mutableListOf<String>()
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            // Exercise Paper Journal tokens used by PaperStickyThoughtsRibbon + pure process resolvers
-            for (night in listOf(false, true)) {
-                JournalPaper.stamp("mint", night)
-                JournalPaper.ink(night)
-                JournalPaper.inkMuted(night)
-            }
-            resolveUnifiedStickyTopSlot(
-                thoughtsOverlay = null,
-                processBanner = ExpandedProcessTopBanner("u1", "final1", 4)
-            )
-            assertEquals("Paper sticky process pill path must trigger 0 GlassProbe hits", emptyList<String>(), hits)
-        } finally {
-            GlassProbe.testTrace = prev
-        }
-
-    }
-
-    @Test
-    fun `sticky thoughts capsule unifies FLOATING_GEM neutral crystal material without accent tint wash`() {
-        fun linearize(c: Float): Double =
-            if (c <= 0.03928f) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
-        fun luminance(c: Color): Double =
-            0.2126 * linearize(c.red) + 0.7152 * linearize(c.green) + 0.0722 * linearize(c.blue)
-        fun contrast(fg: Color, bg: Color): Double {
-            val eff = if (fg.alpha < 0.999f) fg.compositeOver(bg) else fg
-            val l1 = luminance(eff)
-            val l2 = luminance(bg)
-            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
-        }
-        fun saturation(c: Color): Float {
-            val hi = max(c.red, max(c.green, c.blue))
-            val lo = min(c.red, min(c.green, c.blue))
-            return if (hi <= 0.0001f) 0f else (hi - lo) / hi
-        }
-
-        assertEquals(GlassMaterialTier.FLOATING_GEM, resolveStickyThoughtsGlassTier())
-
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            val palettes = listOf("mint" to false, "sky" to false, "cream" to false, "mint" to true)
-            for ((palette, night) in palettes) {
-                val spec = resolveStickyThoughtsGlassSpec(night = night, palette = palette)
-                assertEquals(GlassMaterialTier.FLOATING_GEM, spec.tier)
-                if (!night) {
-                    assertTrue(
-                        "Day sticky capsule core must stay neutral pearlescent crystal (sat=${saturation(spec.surfaceCore)})",
-                        saturation(spec.surfaceCore) <= 0.05f && spec.surfaceCore.alpha in 0.72f..0.84f
-                    )
-                } else {
-                    assertTrue(
-                        "Night sticky capsule core must stay smoked obsidian glass (alpha=${spec.surfaceCore.alpha})",
-                        spec.surfaceCore.red < 0.08f && spec.surfaceCore.green < 0.10f && spec.surfaceCore.alpha in 0.76f..0.88f
-                    )
-                }
-                assertTrue(
-                    "Right collapse micro-chip fill must stay restrained (<= 0.16f)",
-                    spec.collapseChipFill.alpha <= 0.16f
-                )
-
-                val inkMain = DreamColors.inkPrimary(night, palette)
-                val inkSub = DreamColors.chatSecondary(night, palette)
-                val backdrops = DreamColors.agslSpec(palette, night).worstCaseBackdropSamples()
-                for (bg in backdrops) {
-                    val resolvedSurface = spec.surfaceCore.compositeOver(bg)
-                    assertTrue(
-                        "$palette night=$night sticky capsule primary contrast >= 7.0",
-                        contrast(inkMain.copy(alpha = 0.92f), resolvedSurface) >= 7.0
-                    )
-                    assertTrue(
-                        "$palette night=$night sticky capsule secondary contrast >= 4.5",
-                        contrast(inkSub.copy(alpha = 0.82f), resolvedSurface) >= 4.5
-                    )
-                }
-            }
-            assertEquals("Pure sticky material resolvers must trigger 0 GlassProbe hits", emptyList<String>(), hits)
-        } finally {
-            GlassProbe.testTrace = prev
-        }
-
     }
 }

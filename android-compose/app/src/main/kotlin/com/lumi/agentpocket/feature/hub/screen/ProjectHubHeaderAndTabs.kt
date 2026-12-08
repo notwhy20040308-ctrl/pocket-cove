@@ -139,7 +139,7 @@ internal fun HubTopBar(
                     modifier = Modifier.padding(end = 6.dp)
                 ) {
                     HubBackButton(
-                        label = stringResource(if (host.showingIdeaDetail) R.string.hub_back_to_ideas else R.string.hub_page_overview),
+                        label = stringResource(R.string.hub_page_overview),
                         height = headerControlHeight, night = night, theme = theme, onClick = host.onHeaderBackClick
                     )
                     Text(
@@ -238,7 +238,6 @@ internal fun ColumnScope.HubPageContent(
     summary: BacklogModels.ProjectHubSummary,
     store: PocketStore,
     theme: AdaptiveSheetTokens,
-    ideaContainer: IdeaContainer?,
     actions: HubSheetActions,
     resolveOverview: @Composable () -> BacklogModels.HubOverview,
 ) {
@@ -265,12 +264,12 @@ internal fun ColumnScope.HubPageContent(
             position = pos
         )
     }
-    val ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition, HubIdeaDetailSpec?) -> Unit = { idea, pos, detail ->
+    val ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit = { idea, pos ->
         IdeaCard(
             idea, store, idea.id in hub.pendingIdeaStatusUpdates, night, theme,
             { host.modals.previewAttachment = it }, actions.onUpdateIdeaStatus, { host.modals.editingIdea = it },
             host.requestIdeaHandoff, actions.onPromoteIdeaToIssue,
-            position = pos, detail = detail,
+            position = pos,
             expanded = (idea.hubKey in host.openedIdeas).takeIf { currentPage == HubPage.Ideas },
             onExpandedChange = { open ->
                 if (currentPage == HubPage.Ideas) {
@@ -329,7 +328,7 @@ internal fun ColumnScope.HubPageContent(
                         )
                     },
                     issueCard = issueCard,
-                    ideaCard = { idea, position -> ideaCard(idea, position, null) },
+                    ideaCard = ideaCard,
                     openIssues = { filter ->
                         host.onIssueFilterChange(filter)
                         host.onPushPage(HubPage.Issues)
@@ -353,17 +352,10 @@ internal fun ColumnScope.HubPageContent(
                 HubPage.Ideas -> IdeasPoolTab(
                     ideas = hub.ideas,
                     filter = host.ideaFilter,
-                    onFilterChange = { filter ->
-                        host.onIdeaFilterChange(filter)
-                        if (host.ideaPage != null) host.onOpenedIdeasChange(emptyList())
-                    },
+                    onFilterChange = host.onIdeaFilterChange,
                     night = night,
                     theme = theme,
                     palette = palette,
-                    page = host.ideaPage,
-                    container = ideaContainer,
-                    selectedKey = host.selectedIdeaKey,
-                    onSelect = { host.onOpenedIdeasChange(listOf(it)) },
                     ideaCard = ideaCard
                 )
                 HubPage.Swarm -> SwarmMonitorTab(

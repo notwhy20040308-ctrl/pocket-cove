@@ -146,13 +146,7 @@ data class AgentPocketUiState(
     val fridgeQueueCount: Int = 0,
 
     // In-App Signed APK Self-Update state (/api/app/updates/current)
-    val releaseChannel: ReleaseChannel = ReleaseChannel.REL,
-    val devChannelNotice: String = "",
     val appUpdate: AppUpdater.AppUpdateUiState = AppUpdater.AppUpdateUiState(),
-    // Hot-Reload Signed UI Config (/api/app/ui-config & SSE uiConfig)
-    val uiConfig: UiRemoteConfig = UiRemoteConfig(),
-    // Versioned UI release management & offline rollback state (ISS-167)
-    val uiRelease: UiReleaseUiState = UiReleaseUiState(),
     // 28-Day Natural-Day Usage Heatmap (/api/timeline?view=usage-heatmap&days=28)
     val usageHeatmap: UsageHeatmapSnapshot? = null,
     val usageHeatmapLoading: Boolean = false,

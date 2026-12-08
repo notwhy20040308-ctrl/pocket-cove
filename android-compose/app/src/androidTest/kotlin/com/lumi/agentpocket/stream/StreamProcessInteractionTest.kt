@@ -190,8 +190,15 @@ class StreamProcessInteractionTest {
                                 val state = TurnProcessProjection(sessionId, detail, false, "mint", id, resources = resources)
                                 val close = { continuity.processTurn.value = null }
                                 ProvideTurnProcessReading(sessionId, id) {
-                                    if (paper) PaperTurnProcessPage(state, onClose = close)
-                                    else TurnProcessPage(state, onClose = close)
+                                    TurnProcessPage(
+                                        state = state,
+                                        hostTheme = rememberTurnProcessHostTheme(
+                                            night = state.night,
+                                            palette = state.palette,
+                                            surfaceProvider = if (paper) PaperSurfaceProvider else GlassSurfaceProvider,
+                                        ),
+                                        onClose = close,
+                                    )
                                 }
                             }
                         }

@@ -104,40 +104,30 @@ internal object JournalPlatformLedgerModels {
      * Archival ink colors for Paper Journal's dual-rail and single-window scale bars:
      * - Short window (`5h`): Fresh light grass green (day `#52B788` / night `#6EE7B7`)
      * - Long window (`7d`): Crisp cobalt/sky blue (day `#2B5FC2` / night `#60A5FA`)
-     * - Both healthy colors can be hot-overridden via signed [UiRemoteConfig] (`colors`)
      * - Low quota / stale states override both rails to warm warning amber (`<=25%`) or crimson (`<=10%`)
      */
     fun railColor(
         severity: JournalQuotaSeverity,
         isSecondary: Boolean,
-        night: Boolean,
-        uiConfig: UiRemoteConfig = UiRemoteConfig()
+        night: Boolean
     ): Color = when (severity) {
         JournalQuotaSeverity.STALE -> if (night) NIGHT_STALE_INK else DAY_STALE_INK
         JournalQuotaSeverity.CRITICAL -> if (night) NIGHT_CRITICAL_INK else DAY_CRITICAL_INK
         JournalQuotaSeverity.WARNING -> if (night) NIGHT_WARNING_INK else DAY_WARNING_INK
         JournalQuotaSeverity.NORMAL -> if (isSecondary) {
-            uiConfig.paperQuotaLongColor(
-                night = night,
-                fallback = if (night) NIGHT_LONG_WINDOW_INK else DAY_LONG_WINDOW_INK
-            )
+            if (night) NIGHT_LONG_WINDOW_INK else DAY_LONG_WINDOW_INK
         } else {
-            uiConfig.paperQuotaShortColor(
-                night = night,
-                fallback = if (night) NIGHT_SHORT_WINDOW_INK else DAY_SHORT_WINDOW_INK
-            )
+            if (night) NIGHT_SHORT_WINDOW_INK else DAY_SHORT_WINDOW_INK
         }
     }
 
     fun windowColor(
         window: JournalWindowProjection,
-        night: Boolean,
-        uiConfig: UiRemoteConfig = UiRemoteConfig()
+        night: Boolean
     ): Color = railColor(
         severity = window.severity,
         isSecondary = window.isLongWindow,
-        night = night,
-        uiConfig = uiConfig
+        night = night
     )
 
     fun buildPlatformRow(

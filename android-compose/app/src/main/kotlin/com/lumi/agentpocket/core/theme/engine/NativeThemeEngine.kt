@@ -108,21 +108,6 @@ private object JournalPages : NativePages {
     ) {
         NativeChatScreen(state, resources, continuity, dispatch, paper = true)
     }
-
-    @androidx.compose.runtime.Composable
-    override fun Process(state: TurnProcessProjection, dispatch: PocketDispatch) {
-        val hostTheme = rememberTurnProcessHostTheme(
-            night = state.night,
-            palette = state.palette,
-            surfaceProvider = LocalPocketSurfaceProvider.current,
-        )
-        PaperTurnProcessPage(
-            state = state,
-            hostTheme = hostTheme,
-            onToast = { message -> dispatch(PocketIntent.Toast(message)) },
-            onClose = { dispatch(PocketIntent.CloseProcess) }
-        )
-    }
 }
 
 internal val liquidGlassSkin = NativeSkin(

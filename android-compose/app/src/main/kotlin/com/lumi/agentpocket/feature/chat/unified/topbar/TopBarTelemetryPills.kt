@@ -375,7 +375,7 @@ internal fun TopBarContextStatusPill(
                 )
             }
         }
-        val visualPolicy = LocalUiConfig.current.visualPolicy
+        val visualPolicy = UiVisualPolicy.DEFAULT
         val alertDot = resolveTopBarContextAlertDot(
             ctxHasData = ctxHasData,
             ctxPct = ctxPct,

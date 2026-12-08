@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +45,7 @@ internal fun SessionTelemetryKpiCard(
     night: Boolean,
     palette: String
 ) {
-    val visualPolicy = LocalUiConfig.current.visualPolicy
+    val visualPolicy = UiVisualPolicy.DEFAULT
     val theme = rememberAdaptiveSheetTokens(night, palette)
     val inkMain = theme.inkMain
     val inkSub = theme.inkSub

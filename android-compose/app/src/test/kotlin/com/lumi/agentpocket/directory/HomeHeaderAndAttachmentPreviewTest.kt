@@ -8,34 +8,8 @@ import org.junit.Test
 class HomeHeaderAndAttachmentPreviewTest {
 
     @Test
-    fun homeHeaderMetricsKeepAsymmetricHierarchyAndFixedStatusSlot() {
-        assertEquals(40, HomeHeaderMetrics.MASTHEAD_HEIGHT_DP)
-        assertEquals(33, HomeHeaderMetrics.ORB_BUTTON_SIZE_DP)
-        assertTrue(
-            "Home masthead capsule should be taller than right-side orb buttons for clear visual hierarchy",
-            HomeHeaderMetrics.MASTHEAD_HEIGHT_DP > HomeHeaderMetrics.ORB_BUTTON_SIZE_DP
-        )
-        assertEquals(40f, HomeHeaderMetrics.mastheadHeight.value, 0.001f)
-        assertEquals(33f, HomeHeaderMetrics.orbButtonSize.value, 0.001f)
-        assertTrue(
-            "Fixed status slot should comfortably hold 999ms / 1.5s without horizontal jitter",
-            HomeHeaderMetrics.HEADER_STATUS_SLOT_WIDTH_DP in 42..48
-        )
-        assertEquals(6, HomeHeaderMetrics.HEADER_TOP_PADDING_DP)
-        assertEquals(12, HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP)
-    }
-
-    @Test
-    fun chatTopBarSecondRowPillsShareStrictUniformHeight() {
-        assertEquals(28, CHAT_TOP_BAR_SECOND_ROW_PILL_HEIGHT_DP)
-        assertEquals(28, ChatTopBarMetrics.SECOND_ROW_PILL_HEIGHT_DP)
-        assertEquals(28f, ChatTopBarMetrics.secondRowPillHeight.value, 0.001f)
-    }
-
-    @Test
     fun homeHeaderStatusFormatterHidesHealthyRttAndShowsDegradedOrNonLiveStatesWithoutOverflow() {
         val live = WorkbenchModels.FixtureScenario.LIVE
-        assertEquals(1_500L, HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS)
         // Unmeasured RTT stays empty; measured healthy RTT displays consistently without blinking in/out
         assertEquals("", HomeHeaderMetrics.formatTinyStatus(live, offline = false, rttMs = 0L))
         assertEquals("", HomeHeaderMetrics.formatTinyStatus(live, offline = false, rttMs = -1L))

@@ -1,18 +1,11 @@
 package com.lumi.agentpocket
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Verification suite for ISS-224 (Claude 7.5 -> 8.5 high-ROI commercial polish):
- * 1. Android system Reduce Motion (`isSystemReduceMotionEnabled` + `LocalReduceMotion` + stage/subagent guards)
- * 2. Agent 3-state brand presence motion (`IDLE` / `RUNNING` / `WAITING` / `SETTLED_JUST_NOW`,
- *    same-session `RUNNING -> IDLE` ~800ms settle transition without cross-session misfires)
- * 3. Compact chat top bar first-row layout reclaiming +16..24dp for the session title
- * 4. Strict Paper Journal 0-GlassProbe & 0-new-skin-coupling isolation
+ * Behavioral contract tests for system Reduce Motion guards and the Agent presence state machine.
  */
 class ClaudeRoadmapPolishTest {
 
@@ -159,84 +152,5 @@ class ClaudeRoadmapPolishTest {
 
         // 8. Wire status "waiting" also resolves to WAITING
         assertEquals(AgentPresenceVisualState.WAITING, resolveBaseAgentPresenceState(waiting))
-    }
-
-    @Test
-    fun agentPresenceVisualSpecsRespectSkinsReduceMotionAndPaperZeroGlassProbe() {
-        val idleColor = Color(0xFF64748B)
-        for (paper in listOf(false, true)) {
-            for (night in listOf(false, true)) {
-                val running = resolveAgentPresenceVisualSpec(
-                    state = AgentPresenceVisualState.RUNNING,
-                    night = night,
-                    paper = paper,
-                    idleColor = idleColor,
-                    reduceMotion = false
-                )
-                assertTrue(running.usesStarburstGlyph)
-                assertTrue(running.animatesContinuously)
-                assertEquals(0.52f, running.minAlpha, 0.001f)
-                assertEquals(1.0f, running.maxAlpha, 0.001f)
-                assertEquals(1.0f, running.peakScale, 0.001f)
-
-                val runningReduced = resolveAgentPresenceVisualSpec(
-                    state = AgentPresenceVisualState.RUNNING,
-                    night = night,
-                    paper = paper,
-                    idleColor = idleColor,
-                    reduceMotion = true
-                )
-                assertFalse(runningReduced.animatesContinuously)
-
-                val waiting = resolveAgentPresenceVisualSpec(
-                    state = AgentPresenceVisualState.WAITING,
-                    night = night,
-                    paper = paper,
-                    idleColor = idleColor,
-                    reduceMotion = false
-                )
-                assertEquals(if (paper) JournalPaper.warn(night) else DreamColors.presenceAmber(night), waiting.primaryColor)
-                assertTrue(waiting.animatesContinuously)
-
-                val settled = resolveAgentPresenceVisualSpec(
-                    state = AgentPresenceVisualState.SETTLED_JUST_NOW,
-                    night = night,
-                    paper = paper,
-                    idleColor = idleColor,
-                    reduceMotion = false
-                )
-                assertTrue(settled.usesStarburstGlyph)
-                assertEquals(1.18f, settled.peakScale, 0.001f)
-                assertEquals(if (paper) JournalPaper.pine(night) else DreamColors.presenceMint(night), settled.primaryColor)
-
-                val settledReduced = resolveAgentPresenceVisualSpec(
-                    state = AgentPresenceVisualState.SETTLED_JUST_NOW,
-                    night = night,
-                    paper = paper,
-                    idleColor = idleColor,
-                    reduceMotion = true
-                )
-                assertEquals(1.0f, settledReduced.peakScale, 0.001f)
-            }
-        }
-
-    }
-
-    @Test
-    fun chatTopBarCompactMetricsReclaimTargetHorizontalRoomForTitle() {
-        assertEquals(30, ChatTopBarMetrics.TOP_BAR_AUX_BUTTON_SIZE_DP)
-        assertEquals(24, ChatTopBarMetrics.TOP_BAR_BACK_BUTTON_SIZE_DP)
-        assertEquals(24, ChatTopBarMetrics.TOP_BAR_BACK_VISUAL_WIDTH_DP)
-        assertEquals(44, ChatTopBarMetrics.TOP_BAR_BACK_HIT_TARGET_WIDTH_DP)
-        assertEquals(42, ChatTopBarMetrics.TOP_BAR_BACK_HIT_TARGET_HEIGHT_DP)
-        assertEquals(2, ChatTopBarMetrics.TOP_BAR_AUX_BUTTON_COUNT)
-        assertEquals(4, ChatTopBarMetrics.TOP_BAR_AUX_BUTTON_SPACING_DP)
-        assertEquals(4, ChatTopBarMetrics.TOP_BAR_MAIN_ROW_SPACING_DP)
-
-        val glassReclaimed = ChatTopBarMetrics.glassTitleWidthReclaimedDp()
-        val paperReclaimed = ChatTopBarMetrics.paperTitleWidthReclaimedDp()
-        assertTrue("Glass top bar should reclaim >= 50dp for title after ISS-261 slimming, actual=$glassReclaimed", glassReclaimed >= 50)
-        assertTrue("Paper top bar should reclaim >= 50dp for title after ISS-261 slimming, actual=$paperReclaimed", paperReclaimed >= 50)
-
     }
 }

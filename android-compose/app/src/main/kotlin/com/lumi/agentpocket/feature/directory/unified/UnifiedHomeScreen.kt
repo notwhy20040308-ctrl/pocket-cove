@@ -91,7 +91,6 @@ internal fun UnifiedHomeScreen(
     var quickDragging by remember { mutableStateOf(false) }
     val quickBounds = remember { mutableMapOf<String, Rect>() }
 
-    val uiConfig = LocalUiConfig.current
     val engineeringHubEnabled = LocalEngineeringHubController.current.enabled
     val derived = remember(
         state.sessions,
@@ -100,12 +99,11 @@ internal fun UnifiedHomeScreen(
         state.directoryAccounts,
         state.fixtureScenario,
         state.offlineDemoMode,
-        uiConfig.homeSectionOrder,
         engineeringHubEnabled,
     ) {
         HomeHeadlessPresenter.derive(
             state = state,
-            configuredSectionOrder = uiConfig.homeSectionOrder,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
             engineeringHubEnabled = engineeringHubEnabled,
         )
     }
@@ -264,9 +262,6 @@ internal fun UnifiedHomeScreen(
                                             hasMoreSessions = state.hasMoreSessions,
                                         )
                                     }
-                                    var homeLaidOut by remember(uiConfig.revision, uiConfig.contentSha256) {
-                                        mutableStateOf(false)
-                                    }
                                     HomeUiLayoutViewportAnchor(
                                         listState = listState,
                                         homeSectionOrder = homeSectionOrder,
@@ -281,11 +276,6 @@ internal fun UnifiedHomeScreen(
                                                 HomeLayoutSection.PROJECT_HUB -> "home_project_hub"
                                             }
                                         },
-                                    )
-                                    HomeUiLayoutMountProof(
-                                        uiConfig = uiConfig,
-                                        targetPage = if (tokens.floatingChrome) "platform_home_glass" else "platform_home_paper",
-                                        homeLaidOut = homeLaidOut,
                                     )
                                     val pullState = rememberPullToRefreshState()
                                     PullToRefreshBox(
@@ -307,13 +297,7 @@ internal fun UnifiedHomeScreen(
                                         val activeV3Theme = LocalMaterialThemeV3.current
                                         LazyColumn(
                                             state = listState,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .onGloballyPositioned { coords ->
-                                                    if (!homeLaidOut && coords.size.width > 0 && coords.size.height > 0) {
-                                                        homeLaidOut = true
-                                                    }
-                                                },
+                                            modifier = Modifier.fillMaxSize(),
                                             contentPadding = PaddingValues(
                                                 start = 16.dp,
                                                 end = 16.dp,

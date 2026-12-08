@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -192,7 +193,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
         else -> null
     }
 
-    val visualPolicy = LocalUiConfig.current.visualPolicy
+    val visualPolicy = UiVisualPolicy.DEFAULT
     val visibleAlerts = remember(alerts, visualPolicy) { filterHeaderBannerAlerts(alerts, visualPolicy) }
 
     if (nonPermEnvChips.isEmpty() && permissionChipLabel == null && visibleAlerts.isEmpty() && reroutedBadgeText.isEmpty()) {

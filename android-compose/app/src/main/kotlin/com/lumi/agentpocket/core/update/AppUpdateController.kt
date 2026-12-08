@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -15,12 +14,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Domain controller for signed in-app OTA APK/delta updates and install permissions.
- * Channel selection, scoped [UiReleaseManager] lifecycle, and rel fallback live in [UiChannelReleaseCoordinator],
- * sharing a single `currentChannel` source of truth across APK checks, UI config fetches, and SSE events.
+ * Domain controller for signed in-app OTA APK/delta updates and install permissions
+ * on the unified mainline (`GET /api/app/updates/current` & SSE `appUpdate`).
  */
 internal class AppUpdateController(
     private val appContext: Context,
@@ -39,7 +36,6 @@ internal class AppUpdateController(
     private var packageInfoLoaded: Boolean = false
     private var lastAutoUpdateCheckMs: Long = 0L
     private var notifiedUpdateVersionCode: Long = 0L
-    private val channelGeneration = AtomicLong(0L)
     private val verifyingReadyApk = AtomicBoolean(false)
     private var activeDownloadJob: Job? = null
 
@@ -60,8 +56,6 @@ internal class AppUpdateController(
     }
 
     internal data class ApkVerificationBinding(
-        val channel: ReleaseChannel,
-        val channelGeneration: Long,
         val versionCode: Long,
         val expectedSha256: String,
         val apkPath: String,
@@ -70,16 +64,18 @@ internal class AppUpdateController(
     )
 
     internal companion object {
+        private const val KEY_DISMISSED_VC = "dismissed_update_vc"
+        private const val KEY_NOTIFIED_VC = "notified_update_vc"
+        private const val KEY_CACHED_MANIFEST = "cached_app_update_manifest"
+        private const val KEY_HIGHEST_SIGNED_VC = "highest_signed_update_version"
+        private const val KEY_REJECTED_DELTA = "rejected_update_delta"
+
         internal fun matchesVerificationBinding(
             binding: ApkVerificationBinding,
             currentState: AppUpdater.AppUpdateUiState,
-            currentChannel: ReleaseChannel,
-            currentChannelGen: Long,
             currentFileLength: Long,
             currentFileLastModified: Long
         ): Boolean {
-            if (currentChannel != binding.channel) return false
-            if (currentChannelGen != binding.channelGeneration) return false
             val rel = currentState.availableRelease ?: return false
             if (rel.versionCode != binding.versionCode) return false
             if (!rel.sha256.equals(binding.expectedSha256, ignoreCase = true)) return false
@@ -91,8 +87,6 @@ internal class AppUpdateController(
         internal fun applyVerificationFailureIfMatched(
             binding: ApkVerificationBinding,
             currentState: AppUpdater.AppUpdateUiState,
-            currentChannel: ReleaseChannel,
-            currentChannelGen: Long,
             currentFileLength: Long,
             currentFileLastModified: Long,
             errorMessage: String
@@ -100,8 +94,6 @@ internal class AppUpdateController(
             if (!matchesVerificationBinding(
                     binding = binding,
                     currentState = currentState,
-                    currentChannel = currentChannel,
-                    currentChannelGen = currentChannelGen,
                     currentFileLength = currentFileLength,
                     currentFileLastModified = currentFileLastModified
                 )
@@ -117,34 +109,15 @@ internal class AppUpdateController(
         }
     }
 
-    private fun isDownloadCurrent(gen: Long, channel: ReleaseChannel): Boolean =
-        channelGeneration.get() == gen && uiChannel.currentChannel == channel
-
-    private val uiChannel = UiChannelReleaseCoordinator(
-        appContext = appContext,
-        store = store,
-        scope = scope,
-        state = state,
-        showToast = showToast,
-        hostVersionCodeProvider = { currentVersionCode }
-    )
-
-    val themeDocument: StateFlow<ThemeDocument?> get() = uiChannel.themeDocument
-    fun markThemeDisplayed(document: ThemeDocument) = uiChannel.markThemeDisplayed(document)
-
     data class InitialUpdateState(
-        val releaseChannel: ReleaseChannel,
-        val devChannelNotice: String,
-        val appUpdate: AppUpdater.AppUpdateUiState,
-        val uiConfig: UiRemoteConfig,
-        val uiRelease: UiReleaseUiState = UiReleaseUiState(activeConfig = uiConfig)
+        val appUpdate: AppUpdater.AppUpdateUiState
     )
 
-    private fun buildCachedAppUpdateState(channel: ReleaseChannel): AppUpdater.AppUpdateUiState {
-        val dismissedVc = store.get(ReleaseChannel.storeKey("dismissed_update_vc", channel), "0").toLongOrNull() ?: 0L
-        notifiedUpdateVersionCode = store.get(ReleaseChannel.storeKey("notified_update_vc", channel), "0").toLongOrNull() ?: 0L
+    private fun buildCachedAppUpdateState(): AppUpdater.AppUpdateUiState {
+        val dismissedVc = store.get(KEY_DISMISSED_VC, "0").toLongOrNull() ?: 0L
+        notifiedUpdateVersionCode = store.get(KEY_NOTIFIED_VC, "0").toLongOrNull() ?: 0L
         val cachedRel = runCatching {
-            val raw = store.get(ReleaseChannel.storeKey("cached_app_update_manifest", channel), "")
+            val raw = store.get(KEY_CACHED_MANIFEST, "")
             if (raw.isBlank()) null
             else {
                 val json = JSONObject(raw)
@@ -154,13 +127,9 @@ internal class AppUpdateController(
                     currentPackageName = appContext.packageName,
                     currentVersionCode = currentVersionCode,
                     installedSignerSha256 = installedSignerSha256,
-                    expectedChannel = channel.wire
+                    expectedChannel = AppUpdater.MAINLINE_CHANNEL
                 )
-                if (ev.verdict == AppUpdater.CheckVerdict.UPDATE_AVAILABLE) {
-                    val rel = ev.release!!
-                    if (channel.isDev && UpdateDelta.offer(appContext, json, rel, currentVersionCode) == null) null
-                    else rel
-                } else null
+                if (ev.verdict == AppUpdater.CheckVerdict.UPDATE_AVAILABLE) ev.release else null
             }
         }.getOrNull()
         return AppUpdater.AppUpdateUiState(
@@ -174,48 +143,7 @@ internal class AppUpdateController(
 
     fun loadInitialState(): InitialUpdateState {
         ensurePackageInfoLoaded()
-
-        val uiInit = uiChannel.loadInitialState()
-        val appUpdate = buildCachedAppUpdateState(uiInit.releaseChannel)
-
-        return InitialUpdateState(
-            releaseChannel = uiInit.releaseChannel,
-            devChannelNotice = uiInit.devChannelNotice,
-            appUpdate = appUpdate,
-            uiConfig = uiInit.uiConfig,
-            uiRelease = uiInit.uiRelease
-        )
-    }
-
-    @Synchronized
-    fun selectReleaseChannel(target: ReleaseChannel): Boolean {
-        val switched = uiChannel.switchChannel(target)
-        if (!switched.changed) return false
-        channelGeneration.incrementAndGet()
-        activeDownloadJob?.cancel()
-        activeDownloadJob = null
-        val cachedAppUpdate = buildCachedAppUpdateState(target)
-        state.update { cur ->
-            cur.copy(
-                releaseChannel = target,
-                devChannelNotice = switched.devChannelNotice,
-                appUpdate = cachedAppUpdate,
-                uiConfig = if (switched.keepExistingUi) cur.uiConfig else switched.uiRelease.activeConfig,
-                uiRelease = switched.uiRelease
-            )
-        }
-        showToast(
-            appContext.localizedString(
-                when {
-                    switched.keepExistingUi -> R.string.app_update_channel_dev_syncing
-                    target == ReleaseChannel.DEV -> R.string.app_update_channel_dev_switched
-                    else -> R.string.app_update_channel_rel_switched
-                }
-            )
-        )
-        uiChannel.fetchUiConfig(source = "channel_switch", forceIgnoreEtag = true)
-        checkAppUpdate(manual = false)
-        return true
+        return InitialUpdateState(appUpdate = buildCachedAppUpdateState())
     }
 
     fun checkIfDue(minIntervalMs: Long = 60_000L) {
@@ -227,47 +155,37 @@ internal class AppUpdateController(
     fun checkAppUpdate(manual: Boolean = false) {
         val cur = state.value.appUpdate
         if (cur.checking || cur.downloading) return
-        val requestedChannel = uiChannel.currentChannel
-        val requestedGen = channelGeneration.get()
         lastAutoUpdateCheckMs = System.currentTimeMillis()
+        val label = AppUpdater.MAINLINE_DISPLAY_LABEL
         state.update {
             it.copy(
                 appUpdate = it.appUpdate.copy(
                     checking = true,
                     errorMessage = if (manual) "" else it.appUpdate.errorMessage,
-                    statusMessage = if (manual) appContext.localizedString(R.string.app_update_ctrl_checking_channel, requestedChannel.displayLabel) else it.appUpdate.statusMessage
+                    statusMessage = if (manual) appContext.localizedString(R.string.app_update_ctrl_checking_channel, label) else it.appUpdate.statusMessage
                 )
             )
         }
         scope.launch(Dispatchers.IO) {
             try {
-                val res = PocketHttp.request(appContext, store, "GET", ReleaseChannel.updatesCurrentPath(requestedChannel), null)
-                if (!isDownloadCurrent(requestedGen, requestedChannel)) {
-                    return@launch
-                }
+                val res = PocketHttp.request(appContext, store, "GET", AppUpdater.UPDATES_CURRENT_PATH, null)
                 applyIncomingReleaseJson(res, manual = manual, fromSse = false)
             } catch (ae: PocketHttp.ApiError) {
-                if (!isDownloadCurrent(requestedGen, requestedChannel)) {
-                    return@launch
-                }
                 val emptyChannel = ae.status == 404 || ae.code == "APP_RELEASE_NOT_FOUND"
                 state.update {
                     it.copy(
                         appUpdate = it.appUpdate.copy(
                             checking = false,
-                            statusMessage = if (manual && emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel, requestedChannel.displayLabel) else it.appUpdate.statusMessage,
+                            statusMessage = if (manual && emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel, label) else it.appUpdate.statusMessage,
                             errorMessage = if (manual && !emptyChannel) (ae.message ?: appContext.localizedString(R.string.app_update_ctrl_check_failed)) else ""
                         )
                     )
                 }
                 if (manual) showToast(
-                    if (emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel_toast, requestedChannel.displayLabel)
+                    if (emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel_toast, label)
                     else appContext.localizedString(R.string.app_update_ctrl_check_failed_toast, ae.message.orEmpty())
                 )
             } catch (e: Exception) {
-                if (!isDownloadCurrent(requestedGen, requestedChannel)) {
-                    return@launch
-                }
                 state.update {
                     it.copy(
                         appUpdate = it.appUpdate.copy(
@@ -286,59 +204,32 @@ internal class AppUpdateController(
         }
     }
 
-    fun fetchUiConfig(source: String = "home_check", forceIgnoreEtag: Boolean = false) =
-        uiChannel.fetchUiConfig(source = source, forceIgnoreEtag = forceIgnoreEtag)
-
-    suspend fun fetchUiConfigBlocking(source: String = "home_check", forceIgnoreEtag: Boolean = false): Boolean =
-        uiChannel.fetchUiConfigBlocking(source = source, forceIgnoreEtag = forceIgnoreEtag)
-
-    fun applyIncomingUiConfig(envelope: JSONObject?, source: String = "remote") =
-        uiChannel.applyIncomingUiConfig(envelope = envelope, source = source)
-
-    fun beginUiConfigMountAttempt(config: UiRemoteConfig, targetPage: String) =
-        uiChannel.beginMountAttempt(config = config, targetPage = targetPage)
-
-    fun cancelUiConfigMountAttempt(config: UiRemoteConfig? = null) =
-        uiChannel.cancelMountAttempt(config = config)
-
-    fun markUiConfigDisplayed(config: UiRemoteConfig, targetPage: String = "home") =
-        uiChannel.markDisplayed(config = config, targetPage = targetPage)
-
-    fun markUiConfigMountFailed(config: UiRemoteConfig, reason: String) =
-        uiChannel.markMountFailed(config = config, reason = reason)
-
-    fun restorePreviousUiVersion() = uiChannel.restorePreviousUiVersion()
-    fun restoreBuiltinUiVersion() = uiChannel.restoreBuiltinUiVersion()
-    fun followStableUiVersion() = uiChannel.followCurrentChannelUiVersion()
-
     fun applyIncomingReleaseJson(res: JSONObject, manual: Boolean, fromSse: Boolean) {
-        val activeChannel = uiChannel.currentChannel
-        val incomingChannel = res.optString("channel", "stable").trim().lowercase(Locale.ROOT).ifBlank { "stable" }
-        if (incomingChannel != activeChannel.wire) {
+        val incomingChannel = res.optString("channel", AppUpdater.MAINLINE_CHANNEL)
+            .trim()
+            .lowercase(Locale.ROOT)
+            .ifBlank { AppUpdater.MAINLINE_CHANNEL }
+        if (incomingChannel != AppUpdater.MAINLINE_CHANNEL) {
             return
         }
-        uiChannel.applyIncomingUiConfig(res.optJSONObject("uiConfig"), source = if (fromSse) "sse_release" else "update_manifest")
         if (fromSse) {
-            val capturedGen = channelGeneration.get()
             scope.launch(Dispatchers.IO) {
-                if (!isDownloadCurrent(capturedGen, activeChannel)) return@launch
-                applyIncomingReleaseJsonOnIo(res, manual = false, fromSse = true, activeChannel = activeChannel, capturedGen = capturedGen)
+                applyIncomingReleaseJsonOnIo(res, manual = false, fromSse = true)
             }
             return
         }
-        applyIncomingReleaseJsonOnIo(res, manual = manual, fromSse = false, activeChannel = activeChannel, capturedGen = channelGeneration.get())
+        applyIncomingReleaseJsonOnIo(res, manual = manual, fromSse = false)
     }
 
     private fun applyIncomingReleaseJsonOnIo(
         res: JSONObject,
         manual: Boolean,
-        fromSse: Boolean,
-        activeChannel: ReleaseChannel,
-        capturedGen: Long
+        fromSse: Boolean
     ) {
         ensurePackageInfoLoaded()
         val cur = state.value.appUpdate
         if (cur.downloading) return
+        val label = AppUpdater.MAINLINE_DISPLAY_LABEL
         val effectiveVersionCode = currentVersionCode.takeIf { it > 0L } ?: cur.currentVersionCode
         val effectiveVersionName = currentVersionName.ifBlank { cur.currentVersionName }
         val manifest = AppUpdater.parseManifest(res)
@@ -347,57 +238,34 @@ internal class AppUpdateController(
             currentPackageName = appContext.packageName,
             currentVersionCode = effectiveVersionCode,
             installedSignerSha256 = installedSignerSha256,
-            expectedChannel = activeChannel.wire
+            expectedChannel = AppUpdater.MAINLINE_CHANNEL
         )
-        val highestKey = ReleaseChannel.storeKey("highest_signed_update_version", activeChannel)
-        val rejectedDeltaKey = ReleaseChannel.storeKey("rejected_update_delta", activeChannel)
-        val cachedManifestKey = ReleaseChannel.storeKey("cached_app_update_manifest", activeChannel)
-        val notifiedKey = ReleaseChannel.storeKey("notified_update_vc", activeChannel)
 
         when (eval.verdict) {
             AppUpdater.CheckVerdict.UPDATE_AVAILABLE -> {
                 val rel = eval.release!!
-                val highest = store.get(highestKey, "0").toLongOrNull() ?: 0L
+                val highest = store.get(KEY_HIGHEST_SIGNED_VC, "0").toLongOrNull() ?: 0L
                 if (rel.versionCode < highest) {
                     if (!fromSse) state.update {
                         it.copy(
                             appUpdate = it.appUpdate.copy(
                                 checking = false,
-                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_waiting_latest, activeChannel.displayLabel)
+                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_waiting_latest, label)
                             )
                         )
                     }
                     return
                 }
                 val offer = UpdateDelta.offer(appContext, res, rel, effectiveVersionCode)
-                if (activeChannel.isDev && offer == null) {
-                    if (!fromSse) {
-                        val msg = appContext.localizedString(R.string.app_update_ctrl_dev_missing_sig)
-                        state.update {
-                            it.copy(
-                                appUpdate = it.appUpdate.copy(
-                                    checking = false,
-                                    availableRelease = null,
-                                    errorMessage = if (manual) msg else "",
-                                    statusMessage = if (manual) msg else it.appUpdate.statusMessage
-                                )
-                            )
-                        }
-                        if (manual) showToast(msg)
-                    }
-                    return
-                }
-                if (offer != null && rel.versionCode > highest) store.put(highestKey, rel.versionCode.toString())
-                val delta = offer?.delta?.takeUnless { it.sha256 == store.get(rejectedDeltaKey, "") }
-                store.put(cachedManifestKey, res.toString())
-                val cachedApk = File(File(appContext.cacheDir, "app-updates"), "${ReleaseChannel.cacheFilePrefix(activeChannel)}${rel.versionCode}.apk")
+                if (offer != null && rel.versionCode > highest) store.put(KEY_HIGHEST_SIGNED_VC, rel.versionCode.toString())
+                val delta = offer?.delta?.takeUnless { it.sha256 == store.get(KEY_REJECTED_DELTA, "") }
+                store.put(KEY_CACHED_MANIFEST, res.toString())
+                val cachedApk = File(File(appContext.cacheDir, "app-updates"), "${AppUpdater.CACHE_FILE_PREFIX}${rel.versionCode}.apk")
                 val alreadyReady = cachedApk.isFile &&
                     cachedApk.length() == rel.bytes &&
                     runCatching { PocketHttp.sha256File(cachedApk) == rel.sha256 }.getOrDefault(false) &&
                     AppUpdater.verifyDownloadedApkArchive(appContext, cachedApk, rel, installedSignerSha256) == null
-                if (!isDownloadCurrent(capturedGen, activeChannel)) return
                 state.update {
-                    if (!isDownloadCurrent(capturedGen, activeChannel)) return@update it
                     it.copy(
                         appUpdate = it.appUpdate.copy(
                             currentVersionName = effectiveVersionName,
@@ -416,14 +284,14 @@ internal class AppUpdateController(
                 val shouldToastOnce = rel.versionCode > notifiedUpdateVersionCode
                 if (shouldToastOnce) {
                     notifiedUpdateVersionCode = rel.versionCode
-                    store.put(notifiedKey, rel.versionCode.toString())
-                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_toast, activeChannel.displayLabel, rel.versionName))
+                    store.put(KEY_NOTIFIED_VC, rel.versionCode.toString())
+                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_toast, label, rel.versionName))
                 } else if (manual) {
-                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_short, activeChannel.displayLabel, rel.versionName))
+                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_short, label, rel.versionName))
                 }
             }
             AppUpdater.CheckVerdict.UP_TO_DATE -> {
-                store.put(cachedManifestKey, "")
+                store.put(KEY_CACHED_MANIFEST, "")
                 if (!fromSse) {
                     state.update {
                         it.copy(
@@ -431,7 +299,7 @@ internal class AppUpdateController(
                                 checking = false,
                                 availableRelease = null,
                                 downloadedApkPath = "",
-                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_up_to_date_detail, activeChannel.displayLabel, effectiveVersionName),
+                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_up_to_date_detail, label, effectiveVersionName),
                                 errorMessage = ""
                             )
                         )
@@ -458,7 +326,7 @@ internal class AppUpdateController(
     }
 
     fun dismissBanner(versionCode: Long) {
-        store.put(ReleaseChannel.storeKey("dismissed_update_vc", uiChannel.currentChannel), versionCode.toString())
+        store.put(KEY_DISMISSED_VC, versionCode.toString())
         state.update { it.copy(appUpdate = it.appUpdate.copy(dismissedVersionCode = versionCode)) }
     }
 
@@ -466,18 +334,12 @@ internal class AppUpdateController(
         val upd = state.value.appUpdate
         val rel = upd.availableRelease ?: return
         if (upd.downloading) return
-        val downloadChannel = ReleaseChannel.parse(rel.channel)
-        val downloadGen = channelGeneration.get()
-        if (!isDownloadCurrent(downloadGen, downloadChannel)) return
-        val filePrefix = ReleaseChannel.cacheFilePrefix(downloadChannel)
-        val rejectedDeltaKey = ReleaseChannel.storeKey("rejected_update_delta", downloadChannel)
+        val filePrefix = AppUpdater.CACHE_FILE_PREFIX
 
         if (upd.readyToInstall) {
             if (!verifyingReadyApk.compareAndSet(false, true)) return
             val apk = File(upd.downloadedApkPath)
             val binding = ApkVerificationBinding(
-                channel = downloadChannel,
-                channelGeneration = downloadGen,
                 versionCode = rel.versionCode,
                 expectedSha256 = rel.sha256,
                 apkPath = apk.absolutePath,
@@ -488,8 +350,6 @@ internal class AppUpdateController(
                 if (!matchesVerificationBinding(
                         binding = binding,
                         currentState = it.appUpdate,
-                        currentChannel = uiChannel.currentChannel,
-                        currentChannelGen = channelGeneration.get(),
                         currentFileLength = binding.fileLength,
                         currentFileLastModified = binding.fileLastModified
                     )
@@ -512,8 +372,6 @@ internal class AppUpdateController(
                         val shouldDeleteAndApply = matchesVerificationBinding(
                             binding = binding,
                             currentState = state.value.appUpdate,
-                            currentChannel = uiChannel.currentChannel,
-                            currentChannelGen = channelGeneration.get(),
                             currentFileLength = postLen,
                             currentFileLastModified = postMod
                         )
@@ -524,8 +382,6 @@ internal class AppUpdateController(
                                 val (nextUpd, matched) = applyVerificationFailureIfMatched(
                                     binding = binding,
                                     currentState = cur.appUpdate,
-                                    currentChannel = uiChannel.currentChannel,
-                                    currentChannelGen = channelGeneration.get(),
                                     currentFileLength = postLen,
                                     currentFileLastModified = postMod,
                                     errorMessage = err
@@ -540,8 +396,6 @@ internal class AppUpdateController(
                     val stillMatched = matchesVerificationBinding(
                         binding = binding,
                         currentState = state.value.appUpdate,
-                        currentChannel = uiChannel.currentChannel,
-                        currentChannelGen = channelGeneration.get(),
                         currentFileLength = postLen,
                         currentFileLastModified = postMod
                     )
@@ -550,8 +404,6 @@ internal class AppUpdateController(
                             if (!matchesVerificationBinding(
                                     binding = binding,
                                     currentState = cur.appUpdate,
-                                    currentChannel = uiChannel.currentChannel,
-                                    currentChannelGen = channelGeneration.get(),
                                     currentFileLength = postLen,
                                     currentFileLastModified = postMod
                                 )
@@ -586,14 +438,9 @@ internal class AppUpdateController(
         }
         val job = scope.launch(Dispatchers.IO) {
             try {
-                fun ensureDownloadCurrent() {
-                    ensureActive()
-                    if (!isDownloadCurrent(downloadGen, downloadChannel)) throw CancellationException("Release channel switched")
-                }
                 fun progress(done: Long, total: Long) {
-                    ensureDownloadCurrent()
+                    ensureActive()
                     state.update {
-                        if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
                         it.copy(
                             appUpdate = it.appUpdate.copy(
                                 downloadedBytes = done,
@@ -620,15 +467,14 @@ internal class AppUpdateController(
                     val output = File(dir, "$filePrefix${rel.versionCode}.rebuilding.apk")
                     try {
                         val patch = PocketUpdateDownloader.downloadAppUpdate(
-                            appContext, store, selected.path, selected.bytes, selected.sha256, rel.versionCode, downloadChannel.wire, ::progress
+                            appContext, store, selected.path, selected.bytes, selected.sha256, rel.versionCode, rel.channel, ::progress
                         )
-                        ensureDownloadCurrent()
+                        ensureActive()
                         try {
                             state.update {
-                                if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
                                 it.copy(appUpdate = it.appUpdate.copy(statusMessage = appContext.localizedString(R.string.app_update_ctrl_rebuilding)))
                             }
-                            UpdateDelta.rebuild(base, patch, output, rel.bytes) { ensureDownloadCurrent() }
+                            UpdateDelta.rebuild(base, patch, output, rel.bytes) { ensureActive() }
                             if (output.length() != rel.bytes || PocketHttp.sha256File(output) != rel.sha256 ||
                                 AppUpdater.verifyDownloadedApkArchive(appContext, output, rel, installedSignerSha256) != null) {
                                 throw PocketUpdateDownloader.UpdateArtifactRejected(appContext.localizedString(R.string.app_update_ctrl_rebuild_verify_failed))
@@ -649,52 +495,44 @@ internal class AppUpdateController(
                             throw PocketUpdateDownloader.UpdateArtifactRejected(e.message ?: appContext.localizedString(R.string.app_update_ctrl_delta_failed))
                         }
                     } catch (_: PocketUpdateDownloader.UpdateArtifactRejected) {
-                        store.put(rejectedDeltaKey, selected.sha256)
-                        if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                            state.update {
-                                if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
-                                it.copy(
-                                    appUpdate = it.appUpdate.copy(
-                                        delta = null,
-                                        downloadedBytes = 0L,
-                                        totalBytes = rel.bytes,
-                                        statusMessage = appContext.localizedString(R.string.app_update_ctrl_fallback_full)
-                                    )
+                        store.put(KEY_REJECTED_DELTA, selected.sha256)
+                        state.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    delta = null,
+                                    downloadedBytes = 0L,
+                                    totalBytes = rel.bytes,
+                                    statusMessage = appContext.localizedString(R.string.app_update_ctrl_fallback_full)
                                 )
-                            }
+                            )
                         }
                     } finally {
                         output.delete()
                     }
                 }
-                ensureDownloadCurrent()
+                ensureActive()
                 val apkFile = rebuilt ?: PocketUpdateDownloader.downloadAppUpdate(
-                    appContext, store, rel.downloadPath, rel.bytes, rel.sha256, rel.versionCode, downloadChannel.wire, ::progress
+                    appContext, store, rel.downloadPath, rel.bytes, rel.sha256, rel.versionCode, rel.channel, ::progress
                 )
-                ensureDownloadCurrent()
+                ensureActive()
                 val deliveredBytes = if (rebuilt != null) selected?.bytes ?: rel.bytes else rel.bytes
                 val archiveErr = AppUpdater.verifyDownloadedApkArchive(appContext, apkFile, rel, installedSignerSha256)
                 if (archiveErr != null) {
                     apkFile.delete()
-                    if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                        state.update {
-                            if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
-                            it.copy(
-                                appUpdate = it.appUpdate.copy(
-                                    downloading = false,
-                                    downloadedApkPath = "",
-                                    errorMessage = archiveErr,
-                                    statusMessage = archiveErr
-                                )
+                    state.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                downloading = false,
+                                downloadedApkPath = "",
+                                errorMessage = archiveErr,
+                                statusMessage = archiveErr
                             )
-                        }
-                        showToast(archiveErr)
+                        )
                     }
+                    showToast(archiveErr)
                     return@launch
                 }
-                if (!isDownloadCurrent(downloadGen, downloadChannel)) return@launch
                 state.update {
-                    if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
                     it.copy(
                         appUpdate = it.appUpdate.copy(
                             downloading = false,
@@ -707,41 +545,29 @@ internal class AppUpdateController(
                     )
                 }
                 withContext(Dispatchers.Main) {
-                    if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                        triggerSystemInstall(apkFile)
-                    }
+                    triggerSystemInstall(apkFile)
                 }
             } catch (e: CancellationException) {
-                if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                    state.update {
-                        if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
-                        it.copy(appUpdate = it.appUpdate.copy(downloading = false))
-                    }
+                state.update {
+                    it.copy(appUpdate = it.appUpdate.copy(downloading = false))
                 }
                 throw e
             } catch (e: Exception) {
-                if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                    val msg = e.message ?: appContext.localizedString(R.string.app_update_ctrl_download_failed)
-                    state.update {
-                        if (!isDownloadCurrent(downloadGen, downloadChannel)) return@update it
-                        it.copy(
-                            appUpdate = it.appUpdate.copy(
-                                downloading = false,
-                                errorMessage = msg,
-                                statusMessage = msg
-                            )
+                val msg = e.message ?: appContext.localizedString(R.string.app_update_ctrl_download_failed)
+                state.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            downloading = false,
+                            errorMessage = msg,
+                            statusMessage = msg
                         )
-                    }
-                    showToast(appContext.localizedString(R.string.app_update_ctrl_download_failed_toast, msg))
+                    )
                 }
+                showToast(appContext.localizedString(R.string.app_update_ctrl_download_failed_toast, msg))
             }
         }
         synchronized(this) {
-            if (isDownloadCurrent(downloadGen, downloadChannel)) {
-                activeDownloadJob = job
-            } else {
-                job.cancel()
-            }
+            activeDownloadJob = job
         }
     }
 

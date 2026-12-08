@@ -171,7 +171,7 @@ internal class ProjectIdeasHost(
 }
 internal val LocalProjectIdeas = compositionLocalOf<ProjectIdeasHost?> { null }
 
-internal fun supportsBuiltInProjectIdeas(channel: ReleaseChannel, hostVersionCode: Long): Boolean =
+internal fun supportsBuiltInProjectIdeas(hostVersionCode: Long): Boolean =
     hostVersionCode >= 0L
 
 private fun BacklogModels.ProjectHubState.drawerProjectKeys(): Set<String> = sequenceOf(
@@ -212,7 +212,6 @@ internal fun rememberProjectIdeasHost(
     onSelectEdgeHandleSide: ((Boolean) -> Unit)? = null,
 ): ProjectIdeasHost? = rememberProjectIdeasHost(
     store = store,
-    releaseChannel = state.releaseChannel,
     currentVersionCode = state.appUpdate.currentVersionCode,
     projects = state.projects,
     projectHub = state.projectHub,
@@ -227,7 +226,6 @@ internal fun rememberProjectIdeasHost(
 @Composable
 internal fun rememberProjectIdeasHost(
     store: PocketStore,
-    releaseChannel: ReleaseChannel,
     currentVersionCode: Long,
     projects: List<TimelineModel.ProjectGroup>,
     projectHub: BacklogModels.ProjectHubState,
@@ -238,7 +236,7 @@ internal fun rememberProjectIdeasHost(
     onOpenHub: (projectKey: String) -> Unit = { projectKey -> openFullHub(projectKey, HubPage.Overview.tabIndex) },
     onSelectEdgeHandleSide: ((Boolean) -> Unit)? = null,
 ): ProjectIdeasHost? {
-    if (!supportsBuiltInProjectIdeas(releaseChannel, currentVersionCode)) return null
+    if (!supportsBuiltInProjectIdeas(currentVersionCode)) return null
     val prefs = remember(store) { IdeaPanelPreferences(store) }
     val names = remember(projects) { projects.associate { it.id.lowercase() to it.name } }
     return ProjectIdeasHost(continuity, projectHub, prefs, names, refresh, createIdea, openFullHub, onOpenHub, onSelectEdgeHandleSide)

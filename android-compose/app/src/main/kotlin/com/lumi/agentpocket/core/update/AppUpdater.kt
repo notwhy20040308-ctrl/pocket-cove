@@ -19,9 +19,16 @@ import java.util.Locale
  * - Strict packageName, versionCode, downloadPath, SHA-256, and signing certificate verification.
  */
 object AppUpdater {
+    const val MAINLINE_CHANNEL: String = "stable"
+    const val MAINLINE_DISPLAY_LABEL: String = "dev"
+    const val UPDATES_CURRENT_PATH: String = "/api/app/updates/current"
+    const val CACHE_FILE_PREFIX: String = "agent-pocket-"
     private val HEX_SHA256 = Regex("^[a-f0-9]{64}$")
     private val DOWNLOAD_PATH_RE = Regex("^/api/app/updates/([1-9]\\d{0,9})/apk(\\?channel=dev)?$")
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
+
+    internal fun querySuffix(wireChannel: String): String =
+        if (wireChannel.trim().lowercase(Locale.ROOT) == "dev") "?channel=dev" else ""
 
     data class ReleaseManifest(
         val channel: String,
@@ -102,7 +109,7 @@ object AppUpdater {
         if (!HEX_SHA256.matches(sha) || !HEX_SHA256.matches(signer)) return null
         val pathMatch = DOWNLOAD_PATH_RE.matchEntire(dlPath) ?: return null
         if (pathMatch.groupValues[1].toLongOrNull() != vCode) return null
-        val expectedQuery = ReleaseChannel.querySuffix(channel)
+        val expectedQuery = querySuffix(channel)
         if (pathMatch.groupValues[2] != expectedQuery) return null
         val notes = str("notes").ifBlank { str("releaseNotes") }
         return ReleaseManifest(

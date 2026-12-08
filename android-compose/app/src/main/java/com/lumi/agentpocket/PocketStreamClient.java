@@ -296,15 +296,6 @@ public final class PocketStreamClient {
     }
 
     static String buildStreamPath(String encodedSessionId, String lastEventId, java.util.List<String> repairFromTokens) {
-        return buildStreamPath(encodedSessionId, lastEventId, repairFromTokens, "stable");
-    }
-
-    static String buildStreamPath(
-            String encodedSessionId,
-            String lastEventId,
-            java.util.List<String> repairFromTokens,
-            String releaseChannel
-    ) {
         StringBuilder path = new StringBuilder("/api/agents/sessions/")
                 .append(encodedSessionId)
                 .append("/stream");
@@ -332,9 +323,6 @@ public final class PocketStreamClient {
                         .append("repairFrom=")
                         .append(URLEncoder.encode(token, "UTF-8"));
                 hasQuery = true;
-            }
-            if ("dev".equals(releaseChannel)) {
-                path.append(hasQuery ? '&' : '?').append("channel=dev");
             }
         } catch (java.io.UnsupportedEncodingException ignored) {
         }
@@ -437,13 +425,12 @@ public final class PocketStreamClient {
                 boolean sustained = false;
                 long firstActivityMs = -1;
                 try {
-                    String releaseChannel = store.get("release_channel", "stable");
                     boolean changedOrigin = cursorEndpoint != null && !cursorEndpoint.baseUrl.equals(ep.baseUrl);
                     boolean sameGateway = !cursorGateway.isEmpty() && cursorGateway.equals(PocketHttp.knownGatewayId(store, ep));
                     String requestCursor = changedOrigin && !sameGateway ? "" : lastEventId;
                     java.util.List<String> repairs = changedOrigin && !sameGateway
                             ? java.util.Collections.emptyList() : activeRepairTokens;
-                    String path = feedPath != null ? feedPath : buildStreamPath(encodedSessionId, requestCursor, repairs, releaseChannel);
+                    String path = feedPath != null ? feedPath : buildStreamPath(encodedSessionId, requestCursor, repairs);
                     java.util.Map<String,String> headers = requestCursor.isEmpty() ? java.util.Collections.emptyMap()
                             : java.util.Collections.singletonMap("Last-Event-ID", requestCursor);
                     conn = PocketHttp.open(context, store, ep, path, "GET", PocketHttp.connectTimeoutFor(ep), READ_TIMEOUT_MS, headers);

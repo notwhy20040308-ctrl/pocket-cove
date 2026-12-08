@@ -11,7 +11,7 @@ import org.junit.Test
 /**
  * Dual-skin polish verification for:
  * - P1: Unified Liquid Glass `FloatingJumpPill` & Paper Journal `PaperBookmarkJumpTab`
- * - P2: Chronological Process Timeline (`ProgressToolTimeline`, `TurnProcessPage`, `PaperTurnProcessPage`)
+ * - P2: Chronological Process Timeline (`ProgressToolTimeline`, `TurnProcessPage`)
  *       and live downward tool schedule (`RunProgressActivityPreview` / `WorkbenchRunProgress`).
  */
 class ProcessTimelineAndJumpPillTest {

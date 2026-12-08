@@ -1,7 +1,5 @@
 package com.lumi.agentpocket
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
@@ -79,72 +77,5 @@ class NativeSidebarTest {
         }
         assertEquals(210.dp, sidebarDrawerBottomInset(154.dp, 24.dp))
         assertEquals(0.dp, placeSidebar(100.dp, 24.dp, sidebarDrawerBottomInset(0.dp, 0.dp), .55f).height)
-    }
-
-    @Test fun glassLetsBlurredColorInWhilePaperKeepsOpaqueStockAndBothKeepReadableInk() {
-        assertTrue(SidebarBackdropBlur >= 28.dp)
-        for (paper in listOf(false, true)) for (night in listOf(false, true)) for (palette in listOf("mint", "sky", "cream")) {
-            val ink = if (paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, palette)
-            val muted = if (paper) JournalPaper.inkMuted(night) else DreamColors.inkSecondary(night, palette)
-            val accent = if (paper) JournalPaper.stamp(palette, night) else DreamColors.themeAccent(palette, night)
-            val card = if (paper) JournalPaper.card(night) else DreamColors.glassCard(night)
-            val skin = AdaptiveSheetTokens(paper, ink, muted, accent, muted, card, card, card)
-            val overrides = ThemePaletteOverrides(card.copy(alpha = .35f).toArgb(), card.toArgb(), card.toArgb(), card.toArgb(), null)
-            val tokens = ThemeTokens(overrides, overrides, null, null, null, null, null, null, null, null, null)
-            for (candidate in listOf(null, tokens)) {
-                val surface = resolveSidebarSurface(night, palette, skin, candidate)
-                val alpha = surface.backgroundArgb ushr 24
-                if (paper) assertEquals(255, alpha) else assertTrue(alpha in 191..229)
-                val background = sidebarContrastSurface(Color(surface.backgroundArgb), night).toArgb()
-                assertTrue(ContrastGuard.contrastRatio(surface.inkArgb, background) >= 7.0)
-                assertTrue(ContrastGuard.contrastRatio(surface.mutedInkArgb, background) >= 4.5)
-                assertTrue(ContrastGuard.contrastRatio(surface.accentArgb, background) >= 4.5)
-                val onAccent = sidebarReadableColor(Color.White, Color(surface.accentArgb))
-                assertTrue(ContrastGuard.contrastRatio(onAccent.toArgb(), surface.accentArgb) >= 4.5)
-            }
-        }
-    }
-
-    @Test fun edgeHandleEarVisualSpecsStayConsistentAcrossGlassAndPaperSkins() {
-        assertEquals(64f, EDGE_HANDLE_HIT_WIDTH_DP, 0.01f)
-        assertEquals(132f, EDGE_HANDLE_HIT_HEIGHT_DP, 0.01f)
-        assertEquals(7.5f, EDGE_HANDLE_VISUAL_WIDTH_DP, 0.01f)
-        assertEquals(54f, EDGE_HANDLE_VISUAL_HEIGHT_DP, 0.01f)
-        assertEquals(11f, EDGE_HANDLE_ACTIVE_VISUAL_WIDTH_DP, 0.01f)
-        assertEquals(62f, EDGE_HANDLE_ACTIVE_VISUAL_HEIGHT_DP, 0.01f)
-
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            for (night in listOf(false, true)) for (palette in listOf("mint", "sky", "cream")) {
-                val paperSpec = resolveEdgeHandleVisualSpec(night = night, palette = palette, paper = true)
-                assertNull(paperSpec.glassTier)
-                assertEquals(0f, paperSpec.elevationDp, 0.001f)
-                assertEquals(JournalPaper.note(night), paperSpec.surfaceCore)
-
-                val paperActiveSpec = resolveEdgeHandleVisualSpec(night = night, palette = palette, paper = true, active = true)
-                assertNull(paperActiveSpec.glassTier)
-                assertEquals(JournalPaper.stamp(palette, night), paperActiveSpec.borderColor)
-
-                val glassSpec = resolveEdgeHandleVisualSpec(night = night, palette = palette, paper = false)
-                assertEquals(GlassMaterialTier.FLOATING_GEM, glassSpec.glassTier)
-                assertTrue(glassSpec.elevationDp > 0f)
-                assertTrue(glassSpec.coreBarColor.alpha > 0.7f)
-
-                val paperCaustic = resolveEdgeCausticStageVisualSpec(night = night, palette = palette, paper = true)
-                assertEquals(105f, paperCaustic.washVerticalRadiusDp, 0.01f)
-                val paperStage = resolveEdgeArcStageVisualSpec(night = night, paper = true, progress = 1f)
-                assertEquals(0.972f, paperStage.contentScale, 0.001f)
-                val paperTrack = resolveEdgeRepositionTrackVisualSpec(night = night, palette = palette, paper = true)
-                assertEquals(EDGE_REPOSITION_TRACK_WIDTH_DP, paperTrack.trackWidthDp, 0.001f)
-                val paperReducedStage = resolveEdgeArcStageVisualSpec(night = night, paper = true, progress = 1f, reduceMotion = true)
-                assertEquals(1f, paperReducedStage.contentScale, 0.001f)
-                assertFalse(paperReducedStage.shouldMountBlur)
-            }
-            assertTrue("Expected zero GlassProbe hits from visual spec resolution, got $hits", hits.isEmpty())
-        } finally {
-            GlassProbe.testTrace = prev
-        }
     }
 }

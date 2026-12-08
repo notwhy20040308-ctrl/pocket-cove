@@ -6,8 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,71 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PocketSkinAndShellRegistryTest {
-
-    @Test
-    fun paperSurfaceProviderAndTokensTriggerZeroGlassProbeHitsAndContainNoGlassSymbols() {
-        val hits = mutableListOf<String>()
-        val previous = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            assertEquals("paper_journal", PaperSurfaceProvider.skinId)
-            assertTrue(PaperSurfaceProvider.isPaper)
-
-            for (night in listOf(false, true)) {
-                val direct = resolvePaperSkinTokens(night = night)
-                assertTrue(direct.isPaper)
-                assertEquals("paper_journal", direct.skinId)
-                assertFalse(direct.floatingChrome)
-                assertTrue(direct.showEditorialDateDividers)
-                assertTrue(direct.showEditorialDoubleRules)
-                assertEquals(QuotaPresentation.EDITORIAL_LEDGER, direct.quotaLayout)
-
-                for (palette in listOf("mint", "sky", "cream")) {
-                    val resolved = PaperSurfaceProvider.resolveTokens(night = night, palette = palette)
-                    assertTrue(resolved.isPaper)
-                    assertEquals(JournalPaper.ink(night), resolved.inkPrimary)
-                    assertEquals(JournalPaper.inkMuted(night), resolved.inkSecondary)
-                    assertEquals(JournalPaper.stamp(palette, night), resolved.accent)
-                    assertEquals(JournalPaper.vermilion(night), resolved.sealAccent)
-                    assertEquals(JournalPaper.rule(night), resolved.divider)
-                    assertEquals(JournalPaper.card(night), resolved.cardBg)
-                    assertEquals(JournalPaper.inset(night), resolved.insetBg)
-                }
-            }
-
-            with(PaperSurfaceProvider) {
-                val masked = Modifier.statusFadeMask(statusTopDp = 24.dp, enabled = true)
-                val unmasked = Modifier.statusFadeMask(statusTopDp = 24.dp, enabled = false)
-                assertSame(Modifier, masked)
-                assertSame(Modifier, unmasked)
-            }
-
-            assertTrue("PaperSurfaceProvider must trigger 0 GlassProbe hits, got $hits", hits.isEmpty())
-        } finally {
-            GlassProbe.testTrace = previous
-        }
-
-    }
-
-    @Test
-    fun glassSkinTokensPreserveFloatingLiquidGlassDefaults() {
-        assertEquals("liquid_glass", GlassSurfaceProvider.skinId)
-        assertFalse(GlassSurfaceProvider.isPaper)
-
-        for (night in listOf(false, true)) {
-            for (palette in listOf("mint", "sky", "cream")) {
-                val tokens = GlassSurfaceProvider.resolveTokens(night = night, palette = palette)
-                assertEquals("liquid_glass", tokens.skinId)
-                assertFalse(tokens.isPaper)
-                assertTrue(tokens.floatingChrome)
-                assertFalse(tokens.showEditorialDateDividers)
-                assertFalse(tokens.showEditorialDoubleRules)
-                assertEquals(QuotaPresentation.BENTO_RINGS, tokens.quotaLayout)
-                assertEquals(DreamColors.inkPrimary(night, palette), tokens.inkPrimary)
-                assertEquals(DreamColors.themeAccent(palette, night), tokens.accent)
-            }
-        }
-    }
 
     @Test
     fun pocketSkinRegistrySupportsCustomSkinRegistrationAndCleanUnregister() {

@@ -11,27 +11,14 @@ class B0InteractionContractTest {
     fun contrastGuardRescuesUnreadableThemeInkToWcagAa() {
         val darkSurface = Color(0xFF1A1F29)
         val unreadableInk = Color(0xFF232834)
-        val tokens = ThemeTokens(
-            light = null,
-            dark = ThemePaletteOverrides(
-                surface = 0xFF1A1F29.toInt(),
-                ink = 0xFF232834.toInt(),
-                muted = 0xFF262B38.toInt(),
-                accent = 0xFF60A5FA.toInt(),
-                divider = 0xFF2D3646.toInt()
-            ),
-            titleSp = null, bodySp = null, insetDp = null, gapDp = null, radiusDp = null,
-            treatment = null, transition = null, openMs = null, closeMs = null
-        )
         val resolved = ContrastGuard.resolveB0PanelSurface(
-            baseSurface = Color(0xFF0B1324),
+            baseSurface = darkSurface,
             baseInk = unreadableInk,
-            baseMuted = unreadableInk,
+            baseMuted = Color(0xFF262B38),
             baseAccent = Color(0xFF60A5FA),
             baseDivider = Color(0xFF2D3646),
             paperMaterial = false,
-            night = true,
-            tokens = tokens
+            night = true
         )
         assertEquals(0xFF1A1F29.toInt(), resolved.backgroundArgb)
         assertTrue(ContrastGuard.contrastRatio(resolved.inkArgb, darkSurface.value.shr(32).toInt()) >= 4.5)

@@ -30,22 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal suspend fun runHomeUiConfigPolling(
-    vm: AgentPocketViewModel,
-    hubOpenLatest: () -> Boolean,
-) {
-    var unchangedStreak = 0
-    val initialChanged = vm.checkUiConfigForHome(source = "home_enter")
-    unchangedStreak = if (initialChanged) 0 else 1
-    while (true) {
-        delay(UiReleaseManager.nextHomeCheckBackoffMs(unchangedStreak))
-        if (!hubOpenLatest()) {
-            val changed = vm.checkUiConfigForHome(source = "home_backoff")
-            unchangedStreak = if (changed) 0 else (unchangedStreak + 1)
-        }
-    }
-}
-
 internal suspend fun runHomeDirectoryPolling(
     vm: AgentPocketViewModel,
     nextDelayMs: (hasActiveSession: Boolean, consecutiveUnchangedPolls: Int) -> Long?,
@@ -89,20 +73,10 @@ internal suspend fun runProjectHubPolling(
         silent = hub.issues.isNotEmpty() || hub.ideas.isNotEmpty() ||
             hub.missions.isNotEmpty() || hub.batches.isNotEmpty()
     )
-    var hubUiUnchangedStreak = 0
-    val initialChanged = vm.checkUiConfigForHome(source = "hub_enter")
-    hubUiUnchangedStreak = if (initialChanged) 0 else 1
-    var elapsedSinceUiCheckMs = 0L
     while (true) {
         val hubDelayMs = nextHubDelayMs()
         delay(hubDelayMs)
         vm.refreshProjectHub(silent = true)
-        elapsedSinceUiCheckMs += hubDelayMs
-        if (elapsedSinceUiCheckMs >= UiReleaseManager.nextHomeCheckBackoffMs(hubUiUnchangedStreak)) {
-            elapsedSinceUiCheckMs = 0L
-            val changed = vm.checkUiConfigForHome(source = "hub_poll")
-            hubUiUnchangedStreak = if (changed) 0 else (hubUiUnchangedStreak + 1)
-        }
     }
 }
 
@@ -198,11 +172,9 @@ internal fun ObserveForegroundAndNetwork(
     vm: AgentPocketViewModel,
     lifecycle: Lifecycle,
     isResumed: () -> Boolean,
-    onStopAttemptCancel: () -> Unit,
     onRefreshPermissionStates: () -> Unit,
 ) {
     val latestIsResumed by rememberUpdatedState(isResumed)
-    val latestOnStop by rememberUpdatedState(onStopAttemptCancel)
     val latestRefresh by rememberUpdatedState(onRefreshPermissionStates)
     DisposableEffect(lifecycle) {
         var pendingNetworkRecovery = false
@@ -222,7 +194,6 @@ internal fun ObserveForegroundAndNetwork(
                     if (PerformanceDiagnosticsRecorder.isCaptureEnabled()) {
                         PerformanceDiagnosticsRecorder.flushSummaryNow()
                     }
-                    latestOnStop()
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     TaskNotifications.appInForeground = true
@@ -241,7 +212,6 @@ internal fun ObserveForegroundAndNetwork(
                         networkRecovered = recovered,
                         fromForegroundResume = longBackgroundResume,
                     )
-                    vm.fetchUiConfig(source = "resume")
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     AppLogManager.onBackground()

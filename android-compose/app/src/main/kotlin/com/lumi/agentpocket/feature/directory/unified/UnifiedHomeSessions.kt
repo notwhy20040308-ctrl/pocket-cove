@@ -1,15 +1,7 @@
 package com.lumi.agentpocket
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,12 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +31,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 internal fun resolveHomeElapsedTickerIntervalMs(policy: PocketRenderPolicy): Long = when {
@@ -128,6 +113,17 @@ internal fun UnifiedHomeSessionsSection(
         modifier
             .fillMaxWidth()
             .cardSurface(tokens = tokens)
+            .let { mod ->
+                if (tokens.floatingChrome) {
+                    mod.glassTouchLumen(
+                        shape = tokens.cardShape,
+                        night = tokens.night,
+                        accent = tokens.accent,
+                    )
+                } else {
+                    mod
+                }
+            }
     }
 
     Column(
@@ -795,329 +791,6 @@ internal fun UnifiedHomeSessionRow(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun UnifiedRunningSpotlightSection(
-    running: List<SessionProjection>,
-    stale: Boolean,
-    onOpen: (SessionProjection) -> Unit,
-    onShowAll: () -> Unit,
-    modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
-) {
-    if (running.isEmpty()) {
-        val idleMod = with(provider) {
-            modifier
-                .fillMaxWidth()
-                .cardSurface(
-                    tokens = tokens,
-                    note = tokens.showEditorialDoubleRules,
-                    accentEdge = if (stale) tokens.warn else null,
-                    stackedShadow = true,
-                )
-        }
-        Box(modifier = idleMod) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (stale) tokens.warn else tokens.inkSecondary.copy(alpha = 0.42f)),
-                )
-                Text(
-                    text = stringResource(R.string.home_card_running_zero),
-                    fontSize = 12.5.sp,
-                    fontFamily = tokens.bodyFont,
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.inkSecondary,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                if (stale) {
-                    Text(
-                        text = stringResource(R.string.home_card_offline_cache),
-                        fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.warn,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    val renderPolicy = LocalRenderPolicy.current
-    val tickerIntervalMs = resolveHomeElapsedTickerIntervalMs(renderPolicy)
-    var expanded by rememberSaveable { mutableStateOf(true) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running.size, tickerIntervalMs) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(tickerIntervalMs)
-        }
-    }
-
-    val chevronRot by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
-        label = "unifiedPulseChevronRot",
-    )
-
-    val lumiLabel = stringResource(R.string.home_platform_lumi)
-    val runningHeader = if (running.size == 1) {
-        stringResource(R.string.home_card_running_count_one)
-    } else {
-        stringResource(R.string.home_card_running_count, running.size)
-    }
-    val toggleRunningDesc = stringResource(R.string.home_card_cd_toggle_running_tasks)
-
-    fun shortAgentTag(agent: String): String = when (agent.lowercase(Locale.ROOT)) {
-        "antigravity" -> "AGY"
-        "codex" -> "Codex"
-        "lumi" -> lumiLabel
-        else -> platformName(agent)
-    }
-
-    val summaryLine = remember(running, nowMs, runningHeader, lumiLabel) {
-        val items = running.take(3).map { s ->
-            val tag = shortAgentTag(s.agent)
-            val elapsed = RunProgressModels.formatElapsedCompact(s.turnStartedAt, nowMs)
-            if (elapsed.isNotEmpty()) "$tag $elapsed" else tag
-        }
-        if (items.isNotEmpty()) "$runningHeader · ${items.joinToString(" · ")}" else runningHeader
-    }
-
-    val runningMod = with(provider) {
-        modifier
-            .fillMaxWidth()
-            .cardSurface(
-                tokens = tokens,
-                note = tokens.showEditorialDoubleRules,
-                accentEdge = tokens.runningAccent,
-                stackedShadow = true,
-            )
-    }
-
-    Box(modifier = runningMod) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = toggleRunningDesc }
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(7.5.dp)
-                        .clip(CircleShape)
-                        .background(tokens.runningAccent),
-                )
-                Text(
-                    text = summaryLine,
-                    fontSize = 12.5.sp,
-                    fontFamily = tokens.titleFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand),
-                    tint = tokens.inkSecondary,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer { rotationZ = chevronRot },
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    HorizontalDivider(
-                        thickness = 0.65.dp,
-                        color = tokens.divider.copy(alpha = if (tokens.night) 0.24f else 0.55f),
-                    )
-                    running.take(6).forEach { session ->
-                        val elapsed = RunProgressModels.formatElapsedCompact(session.turnStartedAt, nowMs)
-                        val subtitle = session.runHeadline.takeIf { it.isNotBlank() }
-                            ?: session.preview.orEmpty().ifBlank { localizedPlatformName(session.agent) }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(tokens.inputShape)
-                                .background(tokens.insetBg)
-                                .clickable { onOpen(session) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            PocketRoleTile(session.agent, 28.dp, tokens.night)
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.5.dp),
-                            ) {
-                                Text(
-                                    text = session.displayTitle,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.inkPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = rememberPreviewMarkdown(subtitle, tokens.night, tokens.inkPrimary),
-                                    fontSize = 11.sp,
-                                    color = tokens.inkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (elapsed.isNotEmpty()) {
-                                Text(
-                                    text = elapsed,
-                                    fontSize = 11.sp,
-                                    fontFamily = tokens.metaFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.runningAccent,
-                                    style = TabularNumStyle,
-                                    maxLines = 1,
-                                )
-                            }
-                            Chevron(tokens.inkSecondary)
-                        }
-                    }
-                    if (running.size > 6) {
-                        val allMod = with(provider) {
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(tokens.chipShape)
-                                .chipSurface(tokens = tokens, tint = tokens.runningAccent, selected = false)
-                                .clickable(onClick = onShowAll)
-                                .padding(vertical = 5.dp)
-                        }
-                        Row(
-                            modifier = allMod,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.home_card_view_all_running, running.size),
-                                fontSize = 11.sp,
-                                fontFamily = tokens.metaFont,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.runningAccent,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun UnifiedUpdateStrip(
-    update: AppUpdater.AppUpdateUiState,
-    onOpen: () -> Unit,
-    onDismiss: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
-) {
-    val rel = update.availableRelease ?: return
-    if (!update.hasUnreadUpdate && !update.downloading) return
-    val bannerCd = stringResource(R.string.app_update_banner_cd)
-    val stripMod = with(provider) {
-        modifier
-            .fillMaxWidth()
-            .cardSurface(
-                tokens = tokens,
-                note = true,
-                accentEdge = tokens.sealAccent,
-                stackedShadow = false,
-            )
-            .semantics { contentDescription = bannerCd }
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    }
-
-    Row(
-        modifier = stripMod,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(tokens.badgeShape)
-                .background(tokens.sealAccent)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.home_update_badge_new),
-                fontSize = 10.sp,
-                fontFamily = tokens.metaFont,
-                fontWeight = FontWeight.Bold,
-                color = tokens.onAccent,
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(
-                    if (update.downloading) R.string.home_update_downloading else R.string.home_update_available,
-                    rel.versionName,
-                ),
-                fontSize = 13.sp,
-                fontFamily = tokens.titleFont,
-                fontWeight = FontWeight.Bold,
-                color = tokens.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (rel.notes.isNotBlank()) {
-                Text(
-                    text = rel.notes,
-                    fontSize = 11.sp,
-                    color = tokens.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        IconButton(
-            onClick = { onDismiss(rel.versionCode) },
-            modifier = Modifier.size(36.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.home_cd_dismiss_update),
-                tint = tokens.inkSecondary,
-                modifier = Modifier.size(15.dp),
-            )
         }
     }
 }

@@ -51,7 +51,6 @@ internal fun ThemeMount(
     val latestUiSurfaceProvider = rememberUpdatedState(LocalUiSurfaceProvider.current)
     val latestUiSkinTokens = rememberUpdatedState(LocalUiSkinTokens.current)
     val latestUiWidgetSlots = rememberUpdatedState(LocalUiWidgetSlots.current)
-    val latestUiConfig = rememberUpdatedState(LocalUiConfig.current)
     val latestV3Catalog = rememberUpdatedState(LocalV3DynamicCatalog.current)
     val latestMaterialThemeV3 = rememberUpdatedState(LocalMaterialThemeV3.current)
     AndroidView(
@@ -76,7 +75,6 @@ internal fun ThemeMount(
                             LocalUiSurfaceProvider provides latestUiSurfaceProvider.value,
                             LocalUiSkinTokens provides latestUiSkinTokens.value,
                             LocalUiWidgetSlots provides latestUiWidgetSlots.value,
-                            LocalUiConfig provides latestUiConfig.value,
                             LocalV3DynamicCatalog provides latestV3Catalog.value,
                             LocalMaterialThemeV3 provides latestMaterialThemeV3.value,
                         ) {

@@ -31,7 +31,6 @@ internal fun IdeaCard(
     onDiscuss: (BacklogModels.IdeaItem) -> Unit,
     onPromote: (BacklogModels.IdeaItem) -> Unit,
     position: HubGroupPosition = HubGroupPosition.IN_CONTAINER,
-    detail: HubIdeaDetailSpec? = null,
     expanded: Boolean? = null,
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
@@ -117,47 +116,6 @@ internal fun IdeaCard(
                 else -> Unit
             }
         }
-    }
-
-    if (detail != null) {
-        val style = detail.style
-        val original = idea.originalText.orEmpty().trim()
-        if (acceptance != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                HubStatusBadge(badgeLabel, statusColor, statusAccented, theme, night)
-                HubAcceptanceActions(acceptance, theme, night) { onUpdateStatus(idea.id, it) }
-            }
-        }
-        ThemeIdeaDetail(detail.page, style,
-            title = { Text(idea.title, color = style.ink, fontSize = style.titleSize, lineHeight = style.titleSize * 1.25f, fontWeight = FontWeight.Bold) },
-            body = {
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(style.gap)) {
-                        val titleShown = IdeaDetailPart.Title in detail.page.detail
-                        if (original.isNotEmpty() && original != body && (original != idea.title || !titleShown)) {
-                            Text(original, color = style.ink, fontSize = style.bodySize, lineHeight = style.bodySize * 1.45f)
-                        }
-                        if (body.isNotBlank() || (!titleShown && original.isEmpty())) {
-                            Text(body.ifBlank { idea.title }, color = style.ink,
-                                fontSize = style.bodySize, lineHeight = style.bodySize * 1.45f)
-                        }
-                    }
-                }
-                if (refs.isNotEmpty()) HubAttachmentStrip(refs, store, night, style.muted, style.accent, style.divider, onPreview)
-                HubMetadata(listOf(idea.id) + metaLabels, theme, night)
-            },
-            actions = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (acceptance == null) {
-                        HubStatusBadge(badgeLabel, statusColor, statusAccented, theme, night, menuItems = badgeMenuItems)
-                        HubActionChip(primaryLabel, style.accent, night, primary = true) { onDiscuss(idea) }
-                    }
-                    detail.onCopy?.let { copy -> HubActionChip(stringResource(if (detail.copied) R.string.common_copied else R.string.common_copy), style.accent, night, onClick = copy) }
-                    HubCardOverflowMenuButton(overflowItems, night, theme)
-                }
-            }
-        )
-        return
     }
 
     HubDetailCard(

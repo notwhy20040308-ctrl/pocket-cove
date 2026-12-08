@@ -83,7 +83,7 @@ class UpdateDeltaValidationTest {
     }
 
     @Test
-    fun verifiesP384AndLegacyP256OffersAndUiConfigAcrossDualRootTrustRing() {
+    fun verifiesP384AndLegacyP256OffersAcrossDualRootTrustRing() {
         fun genKey(curve: String) = KeyPairGenerator.getInstance("EC").apply {
             initialize(ECGenParameterSpec(curve))
         }.generateKeyPair()
@@ -188,16 +188,27 @@ class UpdateDeltaValidationTest {
         )
         assertNull("Untrusted P-384 root must be rejected", UpdateDelta.offer(dualRoots, badOfferJson, releaseManifest, 262L, nowMs))
 
-        // 4. P-384 signed UI Config envelope verifies against dual-root ring
-        val uiCfgPayload = JSONObject()
-            .put("schema", 1).put("packageName", "com.lumi.agentpocket").put("channel", "stable")
-            .put("revision", 5L).put("publishedAt", "2026-12-03T04:00:00+00:00")
-            .put("strings", JSONObject()).put("glass", JSONObject()).put("flags", JSONObject())
-        val uiEnv = JSONObject()
-            .put("schema", 1).put("revision", 5L).put("publishedAt", "2026-12-03T04:00:00+00:00")
-            .put("grant", grant384)
-            .put("config", signJson(pub384.private, "SHA384withECDSA", uiCfgPayload))
-        val uiResult = UiConfigStore.verifyEnvelope(dualRoots, uiEnv, minRevision = 0L, nowMs = nowMs)
-        assertTrue("P-384 UI config envelope must verify cleanly: $uiResult", uiResult is UiConfigVerificationResult.Verified)
+        // 4. Mainline manifest parse/evaluate rejects mismatched channel & downloadPath query suffix
+        val mainlineManifestJson = JSONObject()
+            .put("channel", AppUpdater.MAINLINE_CHANNEL)
+            .put("packageName", "com.lumi.agentpocket")
+            .put("versionCode", 263L)
+            .put("versionName", "1.0.244")
+            .put("bytes", 12_345_678L)
+            .put("sha256", "a".repeat(64))
+            .put("signerSha256", "b".repeat(64))
+            .put("publishedAt", "2026-12-03T04:00:00+00:00")
+            .put("downloadPath", "/api/app/updates/263/apk")
+        val parsedMainline = AppUpdater.parseManifest(mainlineManifestJson)
+        assertNotNull(parsedMainline)
+        assertEquals(
+            AppUpdater.CheckVerdict.UPDATE_AVAILABLE,
+            AppUpdater.evaluateRelease(parsedMainline, "com.lumi.agentpocket", 262L, "b".repeat(64)).verdict
+        )
+        assertNull(
+            AppUpdater.parseManifest(
+                JSONObject(mainlineManifestJson.toString()).put("downloadPath", "/api/app/updates/263/apk?channel=dev")
+            )
+        )
     }
 }

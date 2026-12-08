@@ -133,6 +133,10 @@ internal fun UnifiedPlatformQuotaCard(
                 onRelease = onReleaseQuick,
                 onCancel = onCancelQuick,
                 onOpenHeatmap = onOpenHeatmap,
+                sectionTitle = sectionTitle,
+                heatmapLabel = heatmapLabel,
+                tokens = pocketTokens,
+                provider = LocalPocketSurfaceProvider.current,
             )
         }
         return

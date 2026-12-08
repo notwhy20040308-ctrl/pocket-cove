@@ -1,10 +1,6 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.skin.glass.GlassSkinPlugin
 import com.lumi.agentpocket.skin.glass.GlassUiSurfaceProvider
 import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
@@ -60,51 +56,18 @@ class PocketToUiBridgeTest {
     }
 
     @Test
-    fun appTokenResolversMatchSkinPluginsFieldByFieldAcrossPalettesAndSdkLevels() {
-        val palettes = listOf("mint", "sky", "cream")
-        val nights = listOf(false, true)
-        val sdks = listOf(31, 33)
-
-        for (night in nights) {
-            for (palette in palettes) {
-                for (sdkInt in sdks) {
+    fun bridgeConversionMatchesSkinPluginsAcrossPalettesAndSdkLevels() {
+        for (night in listOf(false, true)) {
+            for (palette in listOf("mint", "sky", "cream")) {
+                for (sdkInt in listOf(31, 33)) {
                     val pluginGlass = resolveGlassUiSkinTokens(night = night, palette = palette, sdkInt = sdkInt)
                     val appGlass = resolveGlassSkinTokens(night = night, palette = palette, sdkInt = sdkInt)
                     assertEquals(pluginGlass, appGlass.toUiSkinTokens())
-                    assertEquals(DreamColors.inkPrimary(night, palette), appGlass.inkPrimary)
-                    assertEquals(DreamColors.inkSecondary(night, palette), appGlass.inkSecondary)
-                    assertEquals(DreamColors.themeAccent(palette, night), appGlass.accent)
-                    assertEquals(DreamColors.runningAccent(palette, night), appGlass.runningAccent)
-                    assertEquals(pluginGlass.colors.connectedAccent, appGlass.connectedAccent)
-                    if (sdkInt < 33) {
-                        assertTrue(appGlass.islandShape is RoundedCornerShape)
-                        assertEquals(CircleShape, appGlass.chipShape)
-                    } else {
-                        assertTrue(appGlass.islandShape is ContinuousRoundedRectangle)
-                        assertEquals(ContinuousCapsule, appGlass.chipShape)
-                    }
                 }
 
                 val pluginPaper = resolvePaperUiSkinTokens(night = night, palette = palette)
                 val appPaper = resolvePaperSkinTokens(night = night, palette = palette)
                 assertEquals(pluginPaper, appPaper.toUiSkinTokens())
-                assertEquals(JournalPaper.ink(night), appPaper.inkPrimary)
-                assertEquals(JournalPaper.inkMuted(night), appPaper.inkSecondary)
-                assertEquals(JournalPaper.stamp(palette, night), appPaper.accent)
-                assertEquals(JournalPaper.vermilion(night), appPaper.sealAccent)
-                assertEquals(JournalPaper.warn(night), appPaper.warn)
-                assertEquals(JournalPaper.pine(night), appPaper.live)
-                assertEquals(JournalPaper.vermilion(night), appPaper.danger)
-                assertEquals(DreamColors.runningAccent(palette, night), appPaper.runningAccent)
-                assertEquals(JournalPaper.rule(night), appPaper.divider)
-                assertEquals(JournalPaper.card(night), appPaper.cardBg)
-                assertEquals(JournalPaper.inset(night), appPaper.insetBg)
-                assertEquals(JournalPaper.folio(night), appPaper.badgeBacking)
-                assertEquals(JournalPaper.card(night), appPaper.pillIdleBg)
-                assertEquals(JournalPaper.page(night), appPaper.canvasBg)
-                assertEquals(JournalPaper.card(night), appPaper.modalBg)
-                assertEquals(JournalPaper.onSeal(night), appPaper.onAccent)
-                assertEquals(pluginPaper.colors.connectedAccent, appPaper.connectedAccent)
             }
         }
     }

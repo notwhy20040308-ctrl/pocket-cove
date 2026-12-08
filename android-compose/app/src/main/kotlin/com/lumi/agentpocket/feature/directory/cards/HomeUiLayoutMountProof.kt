@@ -4,7 +4,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,16 +11,21 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal data class HomeUiMountObserver(
-    val onBeginMount: (UiRemoteConfig, String) -> Unit = { _, _ -> },
-    val onCancelMount: (UiRemoteConfig) -> Unit = {},
-    val onFirstFrameCommitted: (UiRemoteConfig, String) -> Unit = { _, _ -> }
-)
+/**
+ * Canonical top-level sections of the Platform Home screen across all skins.
+ * Default order strictly preserves the established design: Sessions -> Platforms & Quota -> Project Hub.
+ */
+enum class HomeLayoutSection(val wireId: String, val testTag: String) {
+    SESSIONS("sessions", "home_section_sessions"),
+    PLATFORMS_QUOTA("platforms_quota", "home_section_platforms_quota"),
+    PROJECT_HUB("project_hub", "home_section_project_hub");
 
-internal val LocalHomeUiMountObserver = compositionLocalOf { HomeUiMountObserver() }
+    companion object {
+        val DEFAULT_ORDER: List<HomeLayoutSection> = listOf(SESSIONS, PLATFORMS_QUOTA, PROJECT_HUB)
+    }
+}
 
 /**
  * Snapshot of the outer Platform Home LazyColumn viewport before a hot-pushed layout reorder.
@@ -567,39 +571,6 @@ internal fun HomeUiLayoutViewportAnchor(
                     )
                 }
             }
-        }
-    }
-}
-
-/**
- * Target-page first-frame mount proof for hot-pushed Home UI layouts (`ISS-167 / P-WN`):
- * - Must ONLY be mounted inside actual Platform Home routes (`PlatformWorkbenchScreen` /
- *   `JournalDirectoryScreen` when `route == "home"`), NEVER at activity root or Chat screens.
- * - Records an in-flight mount attempt when Home enters composition for an unverified remote
- *   [uiConfig], cancels it on normal unmount (`onDispose`), and marks the version displayed
- *   ONLY after [homeLaidOut] confirms real target-page layout and [withFrameNanos] commits a frame.
- */
-@Composable
-internal fun HomeUiLayoutMountProof(
-    uiConfig: UiRemoteConfig,
-    targetPage: String,
-    homeLaidOut: Boolean
-) {
-    val observer = LocalHomeUiMountObserver.current
-    DisposableEffect(uiConfig.revision, uiConfig.contentSha256, targetPage, observer) {
-        if (!uiConfig.isBuiltin) {
-            observer.onBeginMount(uiConfig, targetPage)
-        }
-        onDispose {
-            if (!uiConfig.isBuiltin) {
-                observer.onCancelMount(uiConfig)
-            }
-        }
-    }
-    LaunchedEffect(uiConfig.revision, uiConfig.contentSha256, targetPage, homeLaidOut, observer) {
-        if (!uiConfig.isBuiltin && homeLaidOut) {
-            withFrameNanos { }
-            observer.onFirstFrameCommitted(uiConfig, targetPage)
         }
     }
 }

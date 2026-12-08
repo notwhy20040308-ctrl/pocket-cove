@@ -304,8 +304,6 @@ internal fun localizedVersionStatus(
         available != null -> stringResource(R.string.settings_ver_available, available.versionName)
         state.appUpdate.errorMessage.isNotBlank() -> stringResource(R.string.settings_ver_check_failed)
         state.appUpdate.currentVersionName.isBlank() -> stringResource(R.string.settings_ver_reading)
-        state.uiConfig.revision > 0L ->
-            stringResource(R.string.settings_ver_hot_config, state.appUpdate.currentVersionName, state.uiConfig.revision)
         else -> "v${state.appUpdate.currentVersionName}"
     }
 }
@@ -324,24 +322,6 @@ internal fun localizedStreamPaceSummary(preset: StreamingRenderPacer.PacePreset)
     StreamingRenderPacer.PacePreset.BALANCED -> stringResource(R.string.settings_pace_balanced_summary)
     StreamingRenderPacer.PacePreset.FAST -> stringResource(R.string.settings_pace_fast_summary)
     StreamingRenderPacer.PacePreset.RAW -> stringResource(R.string.settings_pace_raw_summary)
-}
-
-@Composable
-internal fun localizedMainlineMode(release: UiReleaseUiState): String = when (release.selectionMode) {
-    UiSelectionMode.FOLLOW_STABLE -> stringResource(R.string.settings_ui_follow_mainline)
-    UiSelectionMode.PINNED_SNAPSHOT -> stringResource(R.string.settings_ui_mode_pinned)
-    UiSelectionMode.BUILTIN_DEFAULT -> stringResource(R.string.settings_ui_mode_builtin)
-}
-
-@Composable
-internal fun localizedMainlineNotice(state: SettingsProjection): String {
-    if (state.devChannelNotice.isBlank()) return ""
-    val online = state.connMeta.online && !state.connMeta.stale
-    return when {
-        online -> stringResource(R.string.settings_ui_notice_waiting_sync)
-        state.uiConfig.isBuiltin -> stringResource(R.string.settings_ui_notice_sync_online)
-        else -> stringResource(R.string.settings_ui_notice_using_cached)
-    }
 }
 
 @Composable

@@ -82,8 +82,15 @@ class LegacyApprovalTurnInteractionTest {
                                 )
                                 val close = { continuity.processTurn.value = null }
                                 ProvideTurnProcessReading(sessionId, reply) {
-                                    if (paper) PaperTurnProcessPage(state, onClose = close)
-                                    else TurnProcessPage(state, onClose = close)
+                                    TurnProcessPage(
+                                        state = state,
+                                        hostTheme = rememberTurnProcessHostTheme(
+                                            night = state.night,
+                                            palette = state.palette,
+                                            surfaceProvider = if (paper) PaperSurfaceProvider else GlassSurfaceProvider,
+                                        ),
+                                        onClose = close,
+                                    )
                                 }
                             }
                         }

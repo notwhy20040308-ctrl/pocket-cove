@@ -121,15 +121,13 @@ internal object ContrastGuard {
         baseAccent: Color,
         baseDivider: Color,
         paperMaterial: Boolean,
-        night: Boolean,
-        tokens: ThemeTokens?
+        @Suppress("UNUSED_PARAMETER") night: Boolean,
     ): B0Surface {
-        val overrides = if (night) tokens?.dark else tokens?.light
-        val surfaceArgb = overrides?.surface ?: baseSurface.toArgb()
-        val rawInkArgb = overrides?.ink ?: baseInk.toArgb()
-        val rawMutedArgb = overrides?.muted ?: baseMuted.toArgb()
-        val accentArgb = overrides?.accent ?: baseAccent.toArgb()
-        val dividerArgb = overrides?.divider ?: baseDivider.toArgb()
+        val surfaceArgb = baseSurface.toArgb()
+        val rawInkArgb = baseInk.toArgb()
+        val rawMutedArgb = baseMuted.toArgb()
+        val accentArgb = baseAccent.toArgb()
+        val dividerArgb = baseDivider.toArgb()
 
         val safeInk = ensureReadableInk(rawInkArgb, surfaceArgb, MIN_BODY_RATIO)
         val safeMuted = ensureReadableInk(

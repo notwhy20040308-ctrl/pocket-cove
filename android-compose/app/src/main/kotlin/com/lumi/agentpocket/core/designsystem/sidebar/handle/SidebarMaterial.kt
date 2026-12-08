@@ -109,36 +109,34 @@ internal fun sidebarReadableColor(preferred: Color, surface: Color, minRatio: Do
     return readable.copy(alpha = high).compositeOver(base)
 }
 
-internal fun resolveSidebarSurface(night: Boolean, palette: String, skin: AdaptiveSheetTokens, tokens: ThemeTokens?): B0Surface {
+internal fun resolveSidebarSurface(night: Boolean, palette: String, skin: AdaptiveSheetTokens): B0Surface {
     val base = if (skin.paper) skin.cardBg else DreamColors.frostedSheetTop(night, palette)
-    val colors = if (night) tokens?.dark else tokens?.light
-    val surface = (colors?.surface?.let(::Color) ?: base).copy(alpha = if (skin.paper) 1f else .82f)
+    val surface = base.copy(alpha = if (skin.paper) 1f else .82f)
     val contrastSurface = sidebarContrastSurface(surface, night)
-    val ink = sidebarReadableColor(colors?.ink?.let(::Color) ?: skin.inkMain, contrastSurface, minRatio = 7.0)
-    val muted = sidebarReadableColor(colors?.muted?.let(::Color) ?: skin.inkSub, contrastSurface, minRatio = 4.8)
-    val accent = sidebarReadableColor(colors?.accent?.let(::Color) ?: skin.accent, contrastSurface, minRatio = 4.8)
+    val ink = sidebarReadableColor(skin.inkMain, contrastSurface, minRatio = 7.0)
+    val muted = sidebarReadableColor(skin.inkSub, contrastSurface, minRatio = 4.8)
+    val accent = sidebarReadableColor(skin.accent, contrastSurface, minRatio = 4.8)
     return B0Surface(surface.toArgb(), ink.toArgb(), muted.toArgb(), accent.toArgb(),
-        colors?.divider ?: skin.edge.toArgb(), if (skin.paper) "paper" else "glass")
+        skin.edge.toArgb(), if (skin.paper) "paper" else "glass")
 }
 
 @Composable
 internal fun sidebarMaterial(night: Boolean, palette: String): SidebarMaterial {
     val skin = rememberAdaptiveSheetTokens(night, palette)
-    val tokens = LocalThemeDocument.current?.tokens
     val type = MaterialTheme.typography
-    val resolved = remember(night, palette, skin, tokens) { resolveSidebarSurface(night, palette, skin, tokens) }
+    val resolved = remember(night, palette, skin) { resolveSidebarSurface(night, palette, skin) }
     val resolvedSurface = Color(resolved.backgroundArgb)
     val resolvedInk = Color(resolved.inkArgb)
     val resolvedMuted = Color(resolved.mutedInkArgb)
     val resolvedAccent = Color(resolved.accentArgb)
     val resolvedDivider = Color(resolved.borderArgb)
 
-    val titleSize = tokens?.titleSp?.sp ?: type.titleMedium.fontSize
-    val bodySize = tokens?.bodySp?.sp ?: type.bodyMedium.fontSize
-    val inset = tokens?.insetDp?.dp ?: 12.dp
-    val gap = tokens?.gapDp?.dp ?: 8.dp
-    val radius = tokens?.radiusDp?.dp ?: if (skin.paper) 8.dp else 22.dp
-    val layered = tokens?.treatment != ThemeTreatment.Plain
+    val titleSize = type.titleMedium.fontSize
+    val bodySize = type.bodyMedium.fontSize
+    val inset = 12.dp
+    val gap = 8.dp
+    val radius = if (skin.paper) 8.dp else 22.dp
+    val layered = true
 
     val style = PanelStyle(
         surface = resolvedSurface,

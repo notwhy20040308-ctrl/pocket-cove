@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -192,28 +196,60 @@ internal fun TurnProcessPage(
 ) {
     val tokens = hostTheme.tokens
     val provider = hostTheme.surfaceProvider
+    val editorial = tokens.showEditorialDoubleRules
     TurnProcessReader(state, hostTheme = hostTheme, onToast = onToast, onClose = onClose) { fullPage, listState, openDiff ->
         Column(
-            (if (fullPage) Modifier.fillMaxSize().padding(top = 12.dp) else Modifier.fillMaxWidth())
-                .padding(horizontal = 20.dp)
+            modifier = (if (fullPage) Modifier.fillMaxSize().padding(top = 12.dp) else Modifier.fillMaxWidth())
+                .padding(horizontal = if (editorial) 18.dp else 20.dp)
                 .padding(bottom = 26.dp),
+            verticalArrangement = if (editorial) Arrangement.spacedBy(12.dp) else Arrangement.Top,
         ) {
             TurnProcessHeaderBar(
                 title = stringResource(R.string.chat_paper_turn_process_title),
                 tokens = tokens,
                 provider = provider,
                 onClose = onClose,
+                eyebrow = if (editorial) "PROCESS LOG" else null,
             )
-            Spacer(Modifier.height(10.dp))
-            TurnProcessContent(
-                state = state,
-                listState = listState,
-                hostTheme = hostTheme,
-                loading = stringResource(R.string.chat_paper_turn_process_loading),
-                modifier = Modifier.weight(1f, fill = false),
-                onOpenFileDiff = openDiff,
-                onToast = onToast,
-            )
+            if (editorial) {
+                HorizontalDivider(thickness = 1.dp, color = tokens.divider)
+                val folioCardMod = with(provider) {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .cardSurface(tokens = tokens)
+                        .drawBehind {
+                            drawLine(
+                                color = tokens.sealAccent.copy(alpha = 0.65f),
+                                start = Offset(10.dp.toPx(), 10.dp.toPx()),
+                                end = Offset(10.dp.toPx(), size.height - 10.dp.toPx()),
+                                strokeWidth = 2.dp.toPx(),
+                            )
+                        }
+                        .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)
+                }
+                Box(modifier = folioCardMod) {
+                    TurnProcessContent(
+                        state = state,
+                        listState = listState,
+                        hostTheme = hostTheme,
+                        loading = stringResource(R.string.chat_paper_turn_process_loading),
+                        onOpenFileDiff = openDiff,
+                        onToast = onToast,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(10.dp))
+                TurnProcessContent(
+                    state = state,
+                    listState = listState,
+                    hostTheme = hostTheme,
+                    loading = stringResource(R.string.chat_paper_turn_process_loading),
+                    modifier = Modifier.weight(1f, fill = false),
+                    onOpenFileDiff = openDiff,
+                    onToast = onToast,
+                )
+            }
         }
     }
 }

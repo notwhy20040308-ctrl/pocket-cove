@@ -98,10 +98,6 @@ internal sealed interface PocketIntent {
     data class SelectSessionCacheRetention(val days: Int) : ControllerIntent
     data object ClearRichMediaCache : ControllerIntent
     data object RefreshRichMediaCacheUsage : ControllerIntent
-    data object RestorePreviousUiVersion : ControllerIntent
-    data object RestoreBuiltinUiVersion : ControllerIntent
-    data object FollowStableUiVersion : ControllerIntent
-    data class SelectReleaseChannel(val channel: ReleaseChannel) : ControllerIntent
     data object Telemetry : PocketIntent
     data object Fixtures : PocketIntent
     data class ToggleDeveloperArchitecture(val enabled: Boolean) : PocketIntent

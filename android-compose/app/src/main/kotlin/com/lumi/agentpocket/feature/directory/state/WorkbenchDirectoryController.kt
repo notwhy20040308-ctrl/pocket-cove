@@ -27,7 +27,6 @@ internal class WorkbenchDirectoryController(
     internal val onOpenChat: (PocketModels.SessionItem) -> Unit,
     internal val onCloseChat: () -> Unit,
     internal val onCheckAutoUpdate: () -> Unit,
-    internal val onFetchUiConfig: () -> Unit,
     internal val onConnectionReset: () -> Unit = {},
     internal val onCacheGatewayChanged: suspend () -> Unit = {},
     internal val onDirectoryRefreshed: (List<PocketModels.SessionItem>) -> Unit = {}

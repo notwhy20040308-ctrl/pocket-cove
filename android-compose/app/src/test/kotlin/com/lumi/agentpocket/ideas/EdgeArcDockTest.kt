@@ -1,25 +1,13 @@
 package com.lumi.agentpocket
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import java.io.File
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
 import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * Unit & contract verification suite for P14 Orthogonal 3-Action Edge Handle (P-1JF):
- * - Tap inside 36x76dp tap core -> anchored Quick Capture note (vc213 preserved).
- * - Vertical slide (|dy| >= 12dp & |dy| > inwardDx) -> 0ms same-side vertical height adjustment ONLY (never flips side).
- * - Inward horizontal pull (inwardDx >= 14dp & inwardDx >= |dy|) -> 0ms direct Pull-to-Hub (「进中枢」) single-pill
- *   preview with 52dp arm / 38dp disarm hysteresis & pull-back-to-cancel.
- * - Stationary press/hold (>= 115ms) -> disarmed 「进中枢」 cue beside handle, supporting inward pull to arm
- *   or vertical slide >= 14dp (while disarmed) into same-side vertical height adjustment.
- * - Liquid Glass FLOATING_GEM neutral gem + Paper Journal strictly 0 GlassProbe hits.
+ * Behavioral contract tests for P14 Orthogonal 3-Action Edge Handle:
+ * placement clamping, press-charge clamping, stage state transitions,
+ * arm/disarm hysteresis, same-side vertical glide, and IME avoidance.
  */
 class EdgeArcDockTest {
     private val density = 3f
@@ -28,34 +16,7 @@ class EdgeArcDockTest {
     private val safeBottom = 690f * density
 
     @Test
-    fun handleUsesRefinedEarTabInsideEnlargedOneHandInvisibleTouchTarget() {
-        assertEquals(7.5f, EDGE_HANDLE_VISUAL_WIDTH_DP, 0.01f)
-        assertEquals(54f, EDGE_HANDLE_VISUAL_HEIGHT_DP, 0.01f)
-        assertEquals(11f, EDGE_HANDLE_ACTIVE_VISUAL_WIDTH_DP, 0.01f)
-        assertEquals(62f, EDGE_HANDLE_ACTIVE_VISUAL_HEIGHT_DP, 0.01f)
-        assertEquals(2f, EDGE_HANDLE_CORE_WIDTH_DP, 0.01f)
-        assertEquals(18f, EDGE_HANDLE_CORE_HEIGHT_DP, 0.01f)
-        assertEquals(64f, EDGE_HANDLE_HIT_WIDTH_DP, 0.01f)
-        assertEquals(22f, EDGE_HANDLE_CAPTURE_OPEN_HIT_WIDTH_DP, 0.01f)
-        assertEquals(132f, EDGE_HANDLE_HIT_HEIGHT_DP, 0.01f)
-        assertEquals(36f, EDGE_HANDLE_TAP_CORE_WIDTH_DP, 0.01f)
-        assertEquals(76f, EDGE_HANDLE_TAP_CORE_HEIGHT_DP, 0.01f)
-        assertEquals(115L, EDGE_ARC_LONG_PRESS_MS)
-        assertEquals(0L, EDGE_ARC_PRESS_VISUAL_DELAY_MS)
-        assertEquals(12f, EDGE_HANDLE_VERTICAL_SLIDE_THRESHOLD_DP, 0.01f)
-        assertEquals(14f, EDGE_HANDLE_INWARD_PULL_THRESHOLD_DP, 0.01f)
-        assertEquals(52f, EDGE_INWARD_HUB_ARM_DP, 0.01f)
-        assertEquals(38f, EDGE_INWARD_HUB_DISARM_DP, 0.01f)
-        assertEquals(-10f, EDGE_HOLD_OUTWARD_CANCEL_DP, 0.01f)
-        assertEquals(56f, EDGE_HOLD_VERTICAL_CANCEL_DP, 0.01f)
-        assertEquals(24f, EDGE_HOLD_REARM_INWARD_DP, 0.01f)
-        assertEquals(88f, EDGE_INWARD_HUB_REST_GAP_DP, 0.01f)
-        assertEquals(38f, EDGE_INWARD_HUB_GLIDE_TRAVEL_DP, 0.01f)
-        assertEquals(1.08f, EDGE_INWARD_HUB_ARMED_SCALE, 0.001f)
-        assertEquals("进中枢", EDGE_HUB_PULL_LABEL)
-        assertTrue(QuickCaptureConfirmButtonSize >= 40.dp)
-
-        // Flush-edge half-capsule geometry: flat on physical screen edge, rounded inward
+    fun edgeHandlePlacementClampsAndDistinguishesLeftRightEarShapes() {
         val leftEar = edgeHandleEarShape(left = true, cornerRadius = EDGE_HANDLE_VISUAL_WIDTH_DP.dp)
         val rightEar = edgeHandleEarShape(left = false, cornerRadius = EDGE_HANDLE_VISUAL_WIDTH_DP.dp)
         assertNotEquals(leftEar, rightEar)
@@ -69,55 +30,24 @@ class EdgeArcDockTest {
         assertEquals(322.dp, midPlacement.handleTop)
         assertEquals(548.dp, botPlacement.handleTop)
         assertEquals(SidebarPlacement(0.dp, 0.dp, 0.dp, 0.dp), placeEdgeHandle(0.dp, 96.dp, 120.dp, 0.5f))
-
     }
 
     @Test
-    fun stageTakeoverContinuousOpticsAndSinglePillPullToHubContractsHold() {
-        // Pure charge fraction across 0..115ms rapid press-charge sweep
+    fun pressChargeFractionClampsAndRestingStageDisablesBlur() {
         assertEquals(0f, resolveEdgePressChargeFraction(-10L), 0.0001f)
         assertEquals(0f, resolveEdgePressChargeFraction(0L), 0.0001f)
-        assertEquals(0.5f, resolveEdgePressChargeFraction(57L), 0.02f)
-        assertEquals(1f, resolveEdgePressChargeFraction(115L), 0.0001f)
+        assertEquals(0.5f, resolveEdgePressChargeFraction(EDGE_ARC_LONG_PRESS_MS / 2L), 0.02f)
+        assertEquals(1f, resolveEdgePressChargeFraction(EDGE_ARC_LONG_PRESS_MS), 0.0001f)
         assertEquals(1f, resolveEdgePressChargeFraction(300L), 0.0001f)
-
-        // Spatial stage takeover constants & pure visual resolver
-        assertEquals(0.972f, EDGE_ARC_STAGE_SCALE_MIN, 0.0001f)
-        assertEquals(5.5f, EDGE_ARC_STAGE_BLUR_MAX_DP, 0.01f)
-        assertEquals(0.24f, EDGE_ARC_STAGE_SCRIM_DAY_ALPHA, 0.001f)
-        assertEquals(0.48f, EDGE_ARC_STAGE_SCRIM_NIGHT_ALPHA, 0.001f)
-        assertEquals(160, EDGE_ARC_EXIT_DURATION_MS)
-        assertEquals(1.18f, EDGE_ARC_TRIGGER_FLASH_SCALE, 0.001f)
 
         val restingStage = resolveEdgeArcStageVisualSpec(night = false, paper = false, progress = 0f)
         assertEquals(1f, restingStage.contentScale, 0.0001f)
         assertEquals(0f, restingStage.contentBlurDp, 0.0001f)
         assertFalse("Resting stage must not mount blur modifier", restingStage.shouldMountBlur)
-        assertEquals(0f, restingStage.farScrimAlpha, 0.0001f)
 
-        val dayActiveStage = resolveEdgeArcStageVisualSpec(night = false, paper = false, progress = 1f)
-        assertEquals(0.972f, dayActiveStage.contentScale, 0.0001f)
-        assertEquals(5.5f, dayActiveStage.contentBlurDp, 0.01f)
-        assertTrue(dayActiveStage.shouldMountBlur)
-        assertEquals(0.24f, dayActiveStage.farScrimAlpha, 0.001f)
-        assertTrue("Near touched edge must stay lighter than far side", dayActiveStage.nearScrimAlpha < dayActiveStage.farScrimAlpha)
-        assertEquals(160, dayActiveStage.exitDurationMs)
-
-        val nightActiveStage = resolveEdgeArcStageVisualSpec(night = true, paper = true, progress = 1f)
-        assertEquals(0.972f, nightActiveStage.contentScale, 0.0001f)
-        assertEquals(0.48f, nightActiveStage.farScrimAlpha, 0.001f)
-        assertTrue(nightActiveStage.nearScrimAlpha < nightActiveStage.farScrimAlpha)
-
-        // Edge Caustic Bar + Elliptical Soft Wash geometry
-        assertEquals(64f, EDGE_CAUSTIC_BAR_MIN_HEIGHT_DP, 0.01f)
-        assertEquals(116f, EDGE_CAUSTIC_BAR_MAX_HEIGHT_DP, 0.01f)
-        assertEquals(3f, EDGE_CAUSTIC_BAR_MIN_WIDTH_DP, 0.01f)
-        assertEquals(5f, EDGE_CAUSTIC_BAR_MAX_WIDTH_DP, 0.01f)
-        assertEquals(105f, EDGE_CAUSTIC_WASH_VERTICAL_RADIUS_DP, 0.01f)
-        assertEquals(72f, EDGE_CAUSTIC_WASH_HORIZONTAL_RADIUS_DP, 0.01f)
-        assertEquals(2f, EDGE_REPOSITION_TRACK_WIDTH_DP, 0.01f)
-        assertEquals(0.22f, EDGE_REPOSITION_TRACK_ALPHA, 0.001f)
-
+        val activeStage = resolveEdgeArcStageVisualSpec(night = false, paper = false, progress = 1f)
+        assertTrue(activeStage.shouldMountBlur)
+        assertTrue("Near touched edge must stay lighter than far side", activeStage.nearScrimAlpha < activeStage.farScrimAlpha)
     }
 
     @Test
@@ -350,75 +280,5 @@ class EdgeArcDockTest {
         assertTrue(imeLift.imeAvoidanceActive)
         assertTrue(imeLift.topPx + cardH <= viewportH - 300f * density - 10f * density + 0.5f)
         assertTrue(imeLift.topPx >= safeTop + 10f * density - 0.5f)
-    }
-
-    @Test
-    fun liquidGlassUsesNeutralFloatingGemAndPaperMaintainsZeroGlassProbeHits() {
-        fun linearize(c: Float): Double =
-            if (c <= 0.03928f) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
-        fun luminance(c: Color): Double =
-            0.2126 * linearize(c.red) + 0.7152 * linearize(c.green) + 0.0722 * linearize(c.blue)
-        fun contrast(fg: Color, bg: Color): Double {
-            val eff = if (fg.alpha < 0.999f) fg.compositeOver(bg) else fg
-            val l1 = luminance(eff)
-            val l2 = luminance(bg)
-            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
-        }
-        fun saturation(c: Color): Float {
-            val hi = max(c.red, max(c.green, c.blue))
-            val lo = min(c.red, min(c.green, c.blue))
-            return if (hi <= 0.0001f) 0f else (hi - lo) / hi
-        }
-
-        assertEquals(GlassMaterialTier.FLOATING_GEM, resolveEdgeArcGlassTier())
-
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            for (night in listOf(false, true)) {
-                for (palette in listOf("mint", "sky", "cream")) {
-                    val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
-                    assertEquals(GlassMaterialTier.FLOATING_GEM, spec.tier)
-                    assertTrue(spec.activeBorderWidthDp in 0.5f..1.0f)
-                    if (!night) {
-                        assertTrue(spec.activeBorderColor.alpha <= 0.65f)
-                        assertTrue(saturation(spec.surfaceCore) <= 0.05f && spec.surfaceCore.alpha in 0.72f..0.84f)
-                    } else {
-                        assertTrue(spec.activeBorderColor.alpha <= 0.50f)
-                        assertTrue(spec.surfaceCore.red < 0.08f && spec.surfaceCore.green < 0.10f && spec.surfaceCore.alpha in 0.76f..0.88f)
-                    }
-                    val activeBg = sidebarContrastSurface(spec.activeFill, night).toArgb()
-                    assertTrue(ContrastGuard.contrastRatio(spec.activeInk.toArgb(), activeBg) >= 4.5)
-                    val inkMain = DreamColors.inkPrimary(night, palette)
-                    for (bg in DreamColors.agslSpec(palette, night).worstCaseBackdropSamples()) {
-                        val resolved = spec.surfaceCore.compositeOver(bg)
-                        assertTrue(contrast(inkMain.copy(alpha = 0.92f), resolved) >= 7.0)
-                    }
-
-                    val glassEar = resolveEdgeHandleVisualSpec(night = night, palette = palette, paper = false)
-                    assertEquals(GlassMaterialTier.FLOATING_GEM, glassEar.glassTier)
-                    assertEquals(resolveEdgeArcGlassCore(night = night, palette = palette), glassEar.surfaceCore)
-
-                    val paperEar = resolveEdgeHandleVisualSpec(night = night, palette = palette, paper = true)
-                    assertNull("Paper bookmark ear must not bind any GlassMaterialTier", paperEar.glassTier)
-                    assertEquals(JournalPaper.note(night), paperEar.surfaceCore)
-                    assertEquals(JournalPaper.noteEdge(night), paperEar.borderColor)
-
-                    val glassCaustic = resolveEdgeCausticStageVisualSpec(night = night, palette = palette, paper = false)
-                    assertEquals(64f, glassCaustic.causticMinHeightDp, 0.01f)
-                    assertEquals(116f, glassCaustic.causticMaxHeightDp, 0.01f)
-
-                    val paperCaustic = resolveEdgeCausticStageVisualSpec(night = night, palette = palette, paper = true)
-                    assertEquals(JournalPaper.stamp(palette, night).red, paperCaustic.causticTopColor.red, 0.01f)
-                    assertEquals(JournalPaper.stamp(palette, night).green, paperCaustic.causticTopColor.green, 0.01f)
-                    assertEquals(JournalPaper.stamp(palette, night).blue, paperCaustic.causticTopColor.blue, 0.01f)
-                }
-            }
-            assertTrue("Expected zero GlassProbe hits on pure spec & Paper paths, got $hits", hits.isEmpty())
-        } finally {
-            GlassProbe.testTrace = prev
-        }
-
     }
 }

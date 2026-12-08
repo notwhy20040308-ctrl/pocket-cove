@@ -87,7 +87,7 @@ MAX_FEATURE_PAPER_BRANCH = 0
 MAX_FEATURE_GLASS_MATERIAL_SOURCE = 0
 MAX_FEATURE_STABLE_GLASS_SHEET = 0
 MAX_FEATURE_KYANT_CAPSULE = 0
-MAX_FEATURE_JOURNAL_SURFACE = 11
+MAX_FEATURE_JOURNAL_SURFACE = 7
 MAX_FEATURE_WHEN_PAPER = 0
 MAX_FEATURE_DIRECT_SKIN_RESOLVE = 0
 
@@ -122,8 +122,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "ui/shell/PadInspectorDock.kt",
     "ui/shell/AdaptiveWorkbenchShell.kt",
     "feature/pending/PendingInteractionSurfaces.kt",
-    "feature/pending/PendingInteractionGlassSurfaces.kt",
-    "feature/pending/PendingInteractionPaperSurfaces.kt",
     "feature/chat/chrome/SendModeChrome.kt",
     "feature/chat/unified/UnifiedChatComposer.kt",
     "feature/chat/screen/ChatInChatSearchBar.kt",
@@ -145,14 +143,12 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/chat/tags/QuestionAnswerHistoryCard.kt",
     "feature/chat/attachments/AttachmentPreview.kt",
     # Wave 2 — Home directory cards & bubble screens (W2-A)
-    "feature/directory/cards/GlassHomeSearchAndPaging.kt",
     "feature/directory/cards/HomeAccountQuotaPanel.kt",
     "feature/directory/cards/HomeDirectoryPack.kt",
     "feature/directory/cards/HomeDirectoryWidgets.kt",
     "feature/directory/cards/HomePlatformQuotaCards.kt",
-    "feature/directory/cards/HomeRecentSessionsCard.kt",
-    "feature/directory/cards/HomeRunningSpotlightCard.kt",
     "feature/directory/cards/WorkbenchDirectoryCards.kt",
+    "feature/journal/directory/JournalPlatformLedger.kt",
     "feature/bubble/LiquidBubbleCards.kt",
     "feature/bubble/LiquidBubbleScreen.kt",
     # Wave 2 — Chat queues, tags, overflow & streaming body (W2-B)
@@ -160,7 +156,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/chat/queue/QueuedOperationsLogic.kt",
     "feature/chat/queue/SessionScheduledTasksCard.kt",
     "feature/chat/tags/QuestionAnswerHistoryModels.kt",
-    "feature/chat/tags/QuestionAnswerHistoryPaperSurface.kt",
     "feature/chat/tags/SessionReferenceBody.kt",
     "feature/chat/tags/XmlTagRuleRow.kt",
     "feature/chat/tags/XmlTagRulesSheet.kt",
@@ -173,7 +168,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/chat/screen/NativeChatSheets.kt",
     "feature/chat/screen/SessionInfoSheet.kt",
     "feature/chat/screen/TurnSheetChrome.kt",
-    "feature/chat/screen/WorkbenchChatChrome.kt",
     "feature/chat/screen/WorkbenchDraftEditorSheet.kt",
     "ui/host/SecondaryChatHost.kt",
     # Wave 2 — Diagnostics & AI Studio sheet (W2-D)
@@ -263,7 +257,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/groups/SessionDeckSessionRow.kt",
     "feature/ideas/HubDrawerControls.kt",
     "feature/ideas/IdeaDrawerContent.kt",
-    "feature/ideas/IdeaThemeComponents.kt",
     "feature/ideas/ProjectIdeasHost.kt",
     "feature/ideas/QuickIdeaCaptureBody.kt",
     "feature/ideas/QuickIdeaCaptureCard.kt",
@@ -306,8 +299,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/progress/subagent/SubagentInspectorSheet.kt",
     "feature/progress/subagent/SubagentRatioText.kt",
     "feature/map/ArchipelagoCanvas.kt",
-    "feature/map/ArchipelagoMessageStream.kt",
-    "feature/map/chat/ArchipelagoMessageBubble.kt",
     "feature/map/chat/ArchipelagoStreamAttachments.kt",
     "feature/map/chat/ArchipelagoStreamBodyChrome.kt",
     "feature/map/chat/ArchipelagoStreamEmptyOverlay.kt",
@@ -324,16 +315,48 @@ def strip_comments_and_strings(text: str) -> str:
     return COMMENT_OR_STRING_RE.sub(" ", text)
 
 
+COMMENT_ONLY_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/", re.M)
+FILE_READ_CALL_RE = re.compile(
+    r"\b(?:readText|readLines|readBytes)\s*\(|\bFiles\.(?:readString|readAllLines|readAllBytes)\s*\("
+)
+STACK_TRACE_ELEM_RE = re.compile(r"\bStackTraceElement\s*\([^)]*\)")
+PROD_SOURCE_REF_RE = re.compile(
+    r"""(?:src[/\\]main[/\\]|src[/\\]main["']|\.(?:kt|java)["']|android-compose[/\\][^"'\n]*src[/\\]main)"""
+)
+
+
 def is_fake_source_grep_test(text: str) -> bool:
-    """Flag tests that grep `.kt` production source strings, while allowing real `.aptheme`/JSON fixture reads."""
-    if "readCode(" in text:
+    """Flag unit tests that read `src/main` or `.kt`/`.java` source files for string-grep assertions.
+
+    Legitimate tests reading JSON/.aptheme fixtures, `File.createTempFile` / temp dirs, or constructing
+    synthetic `StackTraceElement(..., "Foo.kt", line)` frames are NOT flagged.
+    """
+    code = COMMENT_ONLY_RE.sub(" ", text)
+    if "readCode(" in code:
         return True
-    if "readText(" not in text:
+    if not FILE_READ_CALL_RE.search(code):
         return False
-    # Legitimate fixture tests read .aptheme / .json / temp test files; fake tests read .kt or src/main/kotlin.
-    if re.search(r"""(?:src/main/kotlin|\.kt["')]|android-compose/app/src/main)""", text):
-        return True
-    return False
+    scrubbed = STACK_TRACE_ELEM_RE.sub(" ", code)
+    return bool(PROD_SOURCE_REF_RE.search(scrubbed))
+
+
+def check_fake_source_grep_tests() -> list[str]:
+    """Permanent repo-wide hard gate: ban source-grep fake tests across all **/src/test/** files."""
+    errors: list[str] = []
+    for path in sorted(ROOT.rglob("*")):
+        if not path.is_file() or path.suffix not in (".kt", ".java"):
+            continue
+        rel_posix = path.relative_to(ROOT).as_posix()
+        if "/build/" in f"/{rel_posix}" or "/src/test/" not in f"/{rel_posix}":
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if is_fake_source_grep_test(text):
+            errors.append(
+                f"Fake source-grep test forbidden in {rel_posix}: "
+                "unit tests must assert real behavior/contracts instead of reading src/main source files "
+                "(move static architecture guards to android-compose/tools/check_structure.py; see testing-discipline skill)."
+            )
+    return errors
 
 
 def check_gradle_dependencies() -> list[str]:
@@ -383,10 +406,6 @@ def check_strict_modules() -> tuple[list[str], list[str]]:
                 if line_count > ADVISORY_LARGE_FILE_LOC:
                     advisories.append(
                         f"Large cohesive file note ({line_count} LOC): {kt.relative_to(ROOT)}"
-                    )
-                if src_kind == "test" and is_fake_source_grep_test(text):
-                    errors.append(
-                        f"Fake source-grep test forbidden in strict modules: {kt.relative_to(ROOT)}"
                     )
                 if mod.name in ("ui-contract", "ui-components"):
                     code = strip_comments_and_strings(text)
@@ -748,6 +767,7 @@ def main() -> int:
     errors = check_gradle_dependencies()
     mod_errors, advisories = check_strict_modules()
     errors.extend(mod_errors)
+    errors.extend(check_fake_source_grep_tests())
     errors.extend(check_app_ui_layer_isolation())
     errors.extend(check_strict_decoupled_files())
     errors.extend(check_floating_composer_overlays())

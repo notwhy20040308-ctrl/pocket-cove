@@ -212,8 +212,6 @@ private fun EdgeArcCaptureLayer(
     topTuckedSide: ChromeTuckSide,
     updateDraft: (String) -> Unit,
 ) {
-    val document = LocalThemeDocument.current
-    val onThemeDisplayed = LocalThemeDisplayed.current
     val prefs = host.prefs
     val activeSessionId = state.activeSession?.id.orEmpty()
     val defaultProject = sessionProject?.takeIf(choices::containsKey) ?: choices.keys.first()
@@ -256,13 +254,6 @@ private fun EdgeArcCaptureLayer(
 
     LaunchedEffect(prefs, activeSessionId, project, captureOpen) {
         pendingDraftText = prefs.captureDraft(activeSessionId, project)
-    }
-
-    LaunchedEffect(document, captureOpen) {
-        if (document != null && captureOpen) {
-            withFrameNanos { }
-            onThemeDisplayed(document)
-        }
     }
 
     val quickNoteTag = stringResource(R.string.hub_tag_quick_note)

@@ -9,10 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,19 +18,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,10 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.port.HomeRecentGroupingKind
@@ -122,102 +115,6 @@ internal enum class RecentGrouping(val description: String, @StringRes val label
         TIME -> HomeRecentGroupingKind.TIME
         PLATFORM -> HomeRecentGroupingKind.PLATFORM
         PROJECT -> HomeRecentGroupingKind.PROJECT
-    }
-}
-
-@Composable
-internal fun BoxScope.WorkbenchTopChromeOverlay(
-    route: String,
-    state: DirectoryProjection,
-    offline: Boolean,
-    sessionCount: Int,
-    runningCount: Int,
-    grouping: RecentGrouping,
-    statusTopDp: Dp,
-    night: Boolean,
-    palette: String,
-    notificationsReady: Boolean,
-    tokens: AdaptiveSheetTokens,
-    onHeaderHeightChanged: (Int) -> Unit,
-    onBackToHome: () -> Unit,
-    onSelectGrouping: (RecentGrouping) -> Unit,
-    onOpenTelemetry: () -> Unit,
-    onOpenCreateSession: (String) -> Unit,
-    onToggleNotifications: () -> Unit,
-    onToggleNight: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenUsageHeatmap: (String) -> Unit,
-    onRefresh: () -> Unit,
-    search: HomeDirectorySearch
-) {
-    val skinTokens = tokens.skinTokens
-    val flatChrome = !skinTokens.floatingChrome
-    if (flatChrome) {
-        val scrimBg = skinTokens.canvasBg
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(statusTopDp + 42.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to scrimBg,
-                        0.65f to scrimBg,
-                        0.85f to scrimBg.copy(alpha = 0.45f),
-                        1.00f to Color.Transparent
-                    )
-                )
-        )
-    }
-    Column(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .fillMaxWidth()
-            .onSizeChanged { onHeaderHeightChanged(it.height) }
-            .then(if (flatChrome) Modifier.background(skinTokens.canvasBg) else Modifier)
-            .statusBarsPadding()
-    ) {
-        if (route == "home") {
-            WorkbenchHomeHeader(
-                fixtureScenario = state.fixtureScenario,
-                offlineDemoMode = state.offlineDemoMode,
-                offline = offline,
-                rttMs = state.rttMs,
-                hasAvailableUpdate = state.appUpdate.availableRelease != null,
-                night = night,
-                palette = palette,
-                notificationsReady = notificationsReady,
-                onOpenTelemetry = onOpenTelemetry,
-                onOpenCreateSession = { onOpenCreateSession("codex") },
-                onToggleNotifications = onToggleNotifications,
-                onToggleNight = onToggleNight,
-                onOpenSettings = onOpenSettings,
-                onToggleSearch = search.toggle,
-                searchActive = search.expanded,
-                tokens = tokens
-            )
-        } else {
-            WorkbenchSubrouteHeader(
-                route = route,
-                sessionCount = sessionCount,
-                runningCount = runningCount,
-                night = night,
-                palette = palette,
-                tokens = tokens,
-                onBack = onBackToHome,
-                onOpenUsageHeatmap = onOpenUsageHeatmap,
-                onOpenCreateSession = onOpenCreateSession,
-                onRefresh = onRefresh,
-                onToggleSearch = search.toggle,
-                searchActive = search.expanded
-            )
-        }
-
-        HomeDirectorySearchField(search, night, palette, paper = flatChrome, tokens = tokens)
-
-        if (route == "recent" && !search.showingResults) {
-            RecentViewSelector(grouping, night, tokens, onSelectGrouping)
-        }
     }
 }
 
@@ -449,63 +346,6 @@ internal fun WorkbenchOrbButton(
         modifier = btnMod,
         content = content
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun RecentViewSelector(
-    grouping: RecentGrouping,
-    night: Boolean,
-    tokens: AdaptiveSheetTokens,
-    onSelect: (RecentGrouping) -> Unit
-) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val accent = tokens.accent
-    val inkSub = tokens.inkSub
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        RecentGrouping.entries.forEach { mode ->
-            val active = grouping == mode
-            val tint = if (active) accent else inkSub
-            val tabMod = with(provider) {
-                Modifier.controlPillSurface(
-                    tokens = skinTokens,
-                    shape = skinTokens.chipShape,
-                    active = active,
-                    tint = accent
-                )
-            }
-            val label = stringResource(mode.labelRes)
-            Box(
-                modifier = tabMod
-                    .semantics {
-                        contentDescription = label
-                        selected = active
-                    }
-                    .clickable { onSelect(mode) }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                ) {
-                    WorkbenchViewIcon(mode, tint, 15.dp)
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = tint,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

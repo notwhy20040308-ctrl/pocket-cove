@@ -87,13 +87,7 @@ private fun WorkspacePollingEffects(
     val workbenchVisible = activeSessionId == null
     val showProjectHub = hubVisible()
     val hubOpenNonce = currentOpenNonce()
-    val hubOpenLatest by rememberUpdatedState(showProjectHub)
     val homeDirectoryPollActive = AdaptivePollingPolicy.shouldPollHomeDirectory(workbenchVisible, showProjectHub)
-    LaunchedEffect(lifecycle, workbenchVisible, state.releaseChannel) {
-        if (workbenchVisible) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            runHomeUiConfigPolling(vm) { hubOpenLatest }
-        }
-    }
     LaunchedEffect(lifecycle, homeDirectoryPollActive) {
         if (homeDirectoryPollActive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             runHomeDirectoryPolling(vm) { activeNow, streak ->
@@ -101,14 +95,9 @@ private fun WorkspacePollingEffects(
             }
         }
     }
-    LaunchedEffect(lifecycle, showProjectHub, hubOpenNonce, state.releaseChannel) {
+    LaunchedEffect(lifecycle, showProjectHub, hubOpenNonce) {
         if (showProjectHub) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             runProjectHubPolling(vm) { AdaptivePollingPolicy.nextEngineeringHubDelayMs() }
-        }
-    }
-    LaunchedEffect(lifecycle, activeSessionId, state.releaseChannel) {
-        if (!activeSessionId.isNullOrBlank()) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            vm.checkUiConfigForHome(source = "chat_enter")
         }
     }
     LaunchedEffect(lifecycle, homeDirectoryPollActive) {
@@ -268,7 +257,6 @@ class MainActivity : ComponentActivity() {
             ).value
             val activeSession = activeMeta.activeSession
             val activeSessionId = activeSession?.id
-            val themeDocument = vm.themeDocument.collectAsStateWithLifecycle().value
             val ctx = LocalContext.current
             val baseConfiguration = LocalConfiguration.current
             remember { AppLanguageStore.initialize(this@MainActivity) }
@@ -398,7 +386,6 @@ class MainActivity : ComponentActivity() {
             ObserveForegroundAndNetwork(
                 ctx, vm, lifecycle,
                 isResumed = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) },
-                onStopAttemptCancel = { vm.cancelUiConfigMountAttempt() },
                 onRefreshPermissionStates = liveSyncHost::refreshOnResume,
             )
             val rawSessionsForNotify = remember(dir.sessions) { vm.state.value.sessions }
@@ -428,9 +415,6 @@ class MainActivity : ComponentActivity() {
                 runCatching { PocketHttp.knownGatewayId(vm.store, PocketHttp.activeEndpoint(vm.store)) }.getOrNull()
             )
             val homePositionMemory = rememberHomePositionMemory(homeGatewayScope)
-            val homeUiMountObserver = remember(vm) {
-                HomeUiMountObserver(vm::beginUiConfigMountAttempt, vm::cancelUiConfigMountAttempt, vm::markUiConfigDisplayed)
-            }
             ProvideAppLanguageLocals(localizedContext = localizedContext) {
             val baseDensity = LocalDensity.current
             val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, displayPrefs.fontScale) {
@@ -485,11 +469,8 @@ class MainActivity : ComponentActivity() {
                 rememberUiSurfaceProviderAdapter(surfaceProvider)
             }
             val directPluginUiTokens = if (customUiPlugin != null) {
-                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256, v3Catalog.revision) {
-                    applyHotReloadUiSkinOverrides(
-                        uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette),
-                        chrome.uiConfig,
-                    )
+                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, v3Catalog.revision) {
+                    uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
                 }
             } else {
                 null
@@ -497,12 +478,9 @@ class MainActivity : ComponentActivity() {
             val activeV3Theme = remember(v3Catalog, skin.id) {
                 v3Catalog.themeCatalog.resolveActive(V3CatalogRuntime.rawThemeId(skin.id))
             }
-            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256) {
+            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette) {
                 directPluginUiTokens?.toPocketSkinTokens()
-                    ?: applyHotReloadPocketSkinOverrides(
-                        surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette),
-                        chrome.uiConfig,
-                    )
+                    ?: surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
             }
             val perfCaptureEnabled by PerformanceDiagnosticsRecorder.captureEnabledFlow.collectAsStateWithLifecycle()
             val frameMonitor = remember(displayPrefs.showFpsOverlay || perfCaptureEnabled) {
@@ -543,7 +521,6 @@ class MainActivity : ComponentActivity() {
             val forceReconnect = remember(vm) { { vm.forceReconnectAndRefresh() } }
             val reconnecting by vm.reconnecting.collectAsState()
             CompositionLocalProvider(
-                LocalUiConfig provides chrome.uiConfig,
                 LocalV3DynamicCatalog provides v3Catalog,
                 LocalMaterialThemeV3 provides activeV3Theme,
                 LocalPerformanceCaptureEnabled provides perfCaptureEnabled,
@@ -570,7 +547,7 @@ class MainActivity : ComponentActivity() {
                 recoveryGeneration = themeHost.recoveryGeneration,
                 onMounted = { themeHost.engine.mounted(skin) },
                 onFailure = { error ->
-                    themeHost.handleMountFailure(error) { config, reason -> vm.markUiConfigMountFailed(config, reason) }
+                    themeHost.handleMountFailure(error)
                 }
             ) {
                 val workbenchPolicy = remember(renderPolicy, showSettings) {
@@ -591,7 +568,6 @@ class MainActivity : ComponentActivity() {
                             LocalParentSubagentSignal provides (activeSession?.let { active ->
                                 ParentSubagentSignal(active.id, active.activeSubagentCount, active.subagentCount)
                             } ?: ParentSubagentSignal()),
-                            LocalHomeUiMountObserver provides homeUiMountObserver,
                             LocalHomePositionMemory provides homePositionMemory,
                             LocalFullscreenModeController provides fullscreenModeController,
                             LocalSessionNavigationController provides remember(activeMeta.sessionBackStackDepth) {
@@ -600,7 +576,7 @@ class MainActivity : ComponentActivity() {
                             LocalReduceMotion provides reduceMotion,
                         ) {
                             PocketAppRootCompositionLocals(
-                                vm, chrome, dir, modals, activeSession, themeDocument, skin, hostHubController, themeHost.continuity, themeHost.resources,
+                                vm, chrome, dir, modals, activeSession, skin, hostHubController, themeHost.continuity, themeHost.resources,
                                 appLanguageController, engineeringHubController,
                                 openProjectHub = { tab, project -> hubNav.openProjectHub(tab, effectiveHubEnabled, project) },
                                 onHandoffError = { overlays.handoffError = it }, onReopenHubOrigin = hubNav::reopenOrigin,

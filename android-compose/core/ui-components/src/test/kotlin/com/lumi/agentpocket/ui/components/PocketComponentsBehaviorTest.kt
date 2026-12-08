@@ -1,17 +1,11 @@
 package com.lumi.agentpocket.ui.components
 
-import com.lumi.agentpocket.ui.components.code.PocketCodeDiffMath
-import com.lumi.agentpocket.ui.components.code.PocketDiffLineKind
 import com.lumi.agentpocket.ui.components.layout.PocketMasterDetailLayoutMode
 import com.lumi.agentpocket.ui.components.layout.resolvePocketMasterDetailMode
-import com.lumi.agentpocket.ui.components.navigation.PocketTabItem
-import com.lumi.agentpocket.ui.components.navigation.formatPocketTabBadgeCount
 import com.lumi.agentpocket.ui.components.scroll.PocketFastScrollMath
 import com.lumi.agentpocket.ui.components.scroll.PocketScrollStateFastScrollMath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,50 +97,5 @@ class PocketComponentsBehaviorTest {
         assertEquals(PocketMasterDetailLayoutMode.TWO_PANE, resolvePocketMasterDetailMode(720f, minTwoPaneWidthDp = 720f))
         assertEquals(PocketMasterDetailLayoutMode.SINGLE_PANE, resolvePocketMasterDetailMode(Float.NaN))
         assertEquals(PocketMasterDetailLayoutMode.SINGLE_PANE, resolvePocketMasterDetailMode(Float.NEGATIVE_INFINITY))
-    }
-
-    @Test
-    fun tabItemDataSemanticsAndBadgeFormatting() {
-        val defaultTab = PocketTabItem(key = "all", label = "All")
-        assertEquals("all", defaultTab.key)
-        assertEquals("All", defaultTab.label)
-        assertEquals(0, defaultTab.badgeCount)
-
-        val activeTab = defaultTab.copy(badgeCount = 7)
-        assertNotEquals(defaultTab, activeTab)
-        assertEquals(7, activeTab.badgeCount)
-
-        assertNull(formatPocketTabBadgeCount(-3))
-        assertNull(formatPocketTabBadgeCount(0))
-        assertEquals("1", formatPocketTabBadgeCount(1))
-        assertEquals("99", formatPocketTabBadgeCount(99))
-        assertEquals("99+", formatPocketTabBadgeCount(100))
-    }
-
-    @Test
-    fun codeDiffMathFormatsLineNumbersClampsTreeIndentAndResolvesDiffPrefixes() {
-        assertEquals("    ", PocketCodeDiffMath.formatLineNumber(null))
-        assertEquals("    ", PocketCodeDiffMath.formatLineNumber(-1))
-        assertEquals("   0", PocketCodeDiffMath.formatLineNumber(0))
-        assertEquals("   7", PocketCodeDiffMath.formatLineNumber(7))
-        assertEquals("  42", PocketCodeDiffMath.formatLineNumber(42))
-        assertEquals("1234", PocketCodeDiffMath.formatLineNumber(1234))
-        assertEquals("12345", PocketCodeDiffMath.formatLineNumber(12345))
-        assertEquals("  ", PocketCodeDiffMath.formatLineNumber(null, width = 2))
-        assertEquals(" 9", PocketCodeDiffMath.formatLineNumber(9, width = 2))
-        assertEquals(" ", PocketCodeDiffMath.formatLineNumber(null, width = 0))
-
-        assertEquals(0f, PocketCodeDiffMath.treeIndentDp(-3), 1e-5f)
-        assertEquals(0f, PocketCodeDiffMath.treeIndentDp(0), 1e-5f)
-        assertEquals(PocketCodeDiffMath.TREE_INDENT_STEP_DP, PocketCodeDiffMath.treeIndentDp(1), 1e-5f)
-        assertEquals(PocketCodeDiffMath.TREE_INDENT_STEP_DP * 4f, PocketCodeDiffMath.treeIndentDp(4), 1e-5f)
-        assertEquals(PocketCodeDiffMath.TREE_INDENT_STEP_DP * 8f, PocketCodeDiffMath.treeIndentDp(8), 1e-5f)
-        assertEquals(PocketCodeDiffMath.treeIndentDp(8), PocketCodeDiffMath.treeIndentDp(15), 1e-5f)
-
-        assertEquals("+", PocketCodeDiffMath.prefixFor(PocketDiffLineKind.ADDED))
-        assertEquals("-", PocketCodeDiffMath.prefixFor(PocketDiffLineKind.REMOVED))
-        assertEquals(" ", PocketCodeDiffMath.prefixFor(PocketDiffLineKind.CONTEXT))
-        assertEquals("@@", PocketCodeDiffMath.prefixFor(PocketDiffLineKind.HUNK))
-        assertEquals("", PocketCodeDiffMath.prefixFor(PocketDiffLineKind.META))
     }
 }

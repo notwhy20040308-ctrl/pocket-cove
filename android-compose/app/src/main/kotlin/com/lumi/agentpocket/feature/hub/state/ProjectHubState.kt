@@ -174,9 +174,6 @@ internal class HubHostSession(
     val issueFilter: String,
     val ideaFilter: String,
     val openedIdeas: List<String>,
-    val ideaPage: IdeaPage?,
-    val selectedIdeaKey: String?,
-    val showingIdeaDetail: Boolean,
     val overviewProjectId: String,
     val overviewCoordinator: ResolvedProjectCoordinator?,
     val overviewCoordinatorRunning: Boolean,
@@ -194,7 +191,7 @@ internal class HubHostSession(
     val jumpToSession: (String) -> Unit,
 ) {
     val currentPage: HubPage get() = navStack.current
-    val canInterceptBack: Boolean get() = showingIdeaDetail || navStack.canPop
+    val canInterceptBack: Boolean get() = navStack.canPop
 }
 
 @Composable
@@ -247,11 +244,6 @@ internal fun rememberHubHostSession(
 
     val currentPage = navStack.current
     LaunchedEffect(currentPage) { modals.showCreateMenu = false }
-
-    val ideaPage = LocalThemeDocument.current?.ideas
-    val selectedIdeaKey = openedIdeas.lastOrNull()
-    val showingIdeaDetail = currentPage == HubPage.Ideas && ideaPage != null && selectedIdeaKey != null &&
-        hub.ideas.any { it.hubKey == selectedIdeaKey }
 
     val overviewProjectId = remember(initialProject, state.activeSession, hub.issues, hub.ideas, hub.issueDraft.project) {
         initialProject?.takeIf { it.isNotBlank() }?.let(ProjectCoordinatorStore::normalizeProjectKey)
@@ -326,9 +318,6 @@ internal fun rememberHubHostSession(
         issueFilter = issueFilter,
         ideaFilter = ideaFilter,
         openedIdeas = openedIdeas,
-        ideaPage = ideaPage,
-        selectedIdeaKey = selectedIdeaKey,
-        showingIdeaDetail = showingIdeaDetail,
         overviewProjectId = overviewProjectId,
         overviewCoordinator = overviewCoordinator,
         overviewCoordinatorRunning = overviewCoordinatorRunning,
@@ -337,8 +326,8 @@ internal fun rememberHubHostSession(
         onIdeaFilterChange = { ideaFilter = it },
         onOpenedIdeasChange = { openedIdeas = it },
         onPushPage = { navStack = navStack.push(it) },
-        onHeaderBackClick = { if (showingIdeaDetail) openedIdeas = emptyList() else navStack = navStack.goToOverview() },
-        onSystemBackPress = { if (showingIdeaDetail) openedIdeas = emptyList() else navStack = navStack.popOrDismiss().first },
+        onHeaderBackClick = { navStack = navStack.goToOverview() },
+        onSystemBackPress = { navStack = navStack.popOrDismiss().first },
         requestIssueHandoff = requestIssueHandoff,
         requestIdeaHandoff = requestIdeaHandoff,
         requestSettle = requestSettle,

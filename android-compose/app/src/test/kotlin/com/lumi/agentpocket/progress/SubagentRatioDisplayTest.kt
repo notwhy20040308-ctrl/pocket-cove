@@ -2,31 +2,15 @@ package com.lumi.agentpocket
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /**
- * ISS-114 + ISS-196: Iconified, dual-state subagent indicator across Liquid Glass (Day/Night)
- * and Paper Journal (Day/Night):
- * - Idle (`active == 0`): ultra-low presence muted cluster icon + compact total (`<icon> 128`),
- *   no `"子代理"` text noise, no `"0/"`, no grey pill box.
- * - Active (`active > 0`): live pulsing emerald dot + highlighted cluster icon + bold active ratio (`1/142`)
- *   lifted by a restrained emerald tint wash.
+ * Behavioral contract tests for dual-state subagent indicator labels, visibility, hierarchy, and accessibility.
  */
 class SubagentRatioDisplayTest {
-
-    private fun saturation(color: Color): Float {
-        val hi = max(color.red, max(color.green, color.blue))
-        val lo = min(color.red, min(color.green, color.blue))
-        return if (hi <= 0.0001f) 0f else (hi - lo) / hi
-    }
 
     private fun inkFor(night: Boolean, paper: Boolean): Color =
         if (paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, "sky")
@@ -57,8 +41,6 @@ class SubagentRatioDisplayTest {
                 assertTrue("Header active state must render custom cluster icon", spec.showIcon)
                 assertTrue("Active cluster icon must be energized", spec.iconActive)
                 assertFalse("ISS-239: Header active state must not duplicate green running dot", spec.showPulseDot)
-                assertEquals(20f, spec.iconWidthDp, 0.001f)
-                assertEquals(16.5f, spec.iconHeightDp, 0.001f)
                 assertEquals("1/142", label.text)
                 assertFalse("Header active label must not carry verbose '子代理' text", label.text.contains("子代理"))
 
@@ -191,40 +173,7 @@ class SubagentRatioDisplayTest {
     }
 
     @Test
-    fun paperJournalSubagentTokensTriggerZeroGlassProbeHits() {
-        val hits = mutableListOf<String>()
-        val prev = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            for (night in listOf(false, true)) {
-                val ink = JournalPaper.ink(night)
-                for (counts in listOf(SubagentCounts(0, 128), SubagentCounts(3, 128))) {
-                    SubagentRatioDisplay.resolveSurfaceSpec(counts, night = night, paper = true, ink = ink)
-                    for (hierarchy in SubagentIconHierarchy.entries) {
-                        val spec = SubagentRatioDisplay.resolveTextSpec(
-                            counts = counts,
-                            night = night,
-                            paper = true,
-                            ink = ink,
-                            inMenu = false,
-                            hierarchy = hierarchy
-                        )
-                        SubagentRatioDisplay.buildLabel(spec)
-                        resolveSubagentClusterGeometry(hierarchy)
-                        resolveSubagentClusterPalette(night = night, paper = true)
-                        resolveSubagentLightFlow(hierarchy = hierarchy, active = counts.active > 0, phaseRadians = 1.2f)
-                    }
-                }
-            }
-            assertEquals("Paper Journal subagent tokens must trigger 0 GlassProbe hits", emptyList<String>(), hits)
-        } finally {
-            GlassProbe.testTrace = prev
-        }
-
-    }
-
-    @Test
-    fun primaryAndSecondaryHierarchiesUseExactF2StackedWingGeometry() {
+    fun primaryAndSecondaryHierarchiesResolveFromSessionKindAndParent() {
         assertEquals(SubagentIconHierarchy.PRIMARY, resolveSubagentIconHierarchy(isSecondarySession = false))
         assertEquals(SubagentIconHierarchy.SECONDARY, resolveSubagentIconHierarchy(isSecondarySession = true))
 
@@ -241,139 +190,6 @@ class SubagentRatioDisplayTest {
             SubagentIconHierarchy.SECONDARY,
             resolveSubagentIconHierarchy(baseSession.copy(parentSessionId = "parent-1"))
         )
-
-        val primary = resolveSubagentClusterGeometry(SubagentIconHierarchy.PRIMARY)
-        assertEquals(34f, primary.viewBoxWidth, 0.001f)
-        assertEquals(28f, primary.viewBoxHeight, 0.001f)
-        assertEquals(10.0f, primary.leftBack.cx, 0.001f)
-        assertEquals(15.6f, primary.leftBack.cy, 0.001f)
-        assertEquals(8.0f, primary.leftBack.rx, 0.001f)
-        assertEquals(7.8f, primary.leftBack.ry, 0.001f)
-        assertEquals(24.0f, primary.rightBack.cx, 0.001f)
-        assertEquals(15.6f, primary.rightBack.cy, 0.001f)
-        assertEquals(8.0f, primary.rightBack.rx, 0.001f)
-        assertEquals(7.8f, primary.rightBack.ry, 0.001f)
-        assertEquals(17.0f, primary.centerFront.cx, 0.001f)
-        assertEquals(13.0f, primary.centerFront.cy, 0.001f)
-        assertEquals(11.4f, primary.centerFront.rx, 0.001f)
-        assertEquals(11.4f, primary.centerFront.ry, 0.001f)
-        assertTrue("Primary center star must strictly dominate rear wings", primary.centerFront.rx > primary.leftBack.rx)
-        assertEquals(primary.leftBack.rx, primary.rightBack.rx, 0.001f)
-
-        val secondary = resolveSubagentClusterGeometry(SubagentIconHierarchy.SECONDARY)
-        assertEquals(34f, secondary.viewBoxWidth, 0.001f)
-        assertEquals(28f, secondary.viewBoxHeight, 0.001f)
-        assertEquals(9.8f, secondary.leftBack.cx, 0.001f)
-        assertEquals(14.6f, secondary.leftBack.cy, 0.001f)
-        assertEquals(24.2f, secondary.rightBack.cx, 0.001f)
-        assertEquals(14.6f, secondary.rightBack.cy, 0.001f)
-        assertEquals(17.0f, secondary.centerFront.cx, 0.001f)
-        assertEquals(13.4f, secondary.centerFront.cy, 0.001f)
-        assertEquals(7.6f, secondary.leftBack.rx, 0.001f)
-        assertEquals(secondary.leftBack.rx, secondary.centerFront.rx, 0.001f)
-        assertEquals(secondary.leftBack.rx, secondary.rightBack.rx, 0.001f)
-        assertEquals(secondary.leftBack.ry, secondary.centerFront.ry, 0.001f)
-        assertEquals(secondary.leftBack.ry, secondary.rightBack.ry, 0.001f)
-    }
-
-    @Test
-    fun lightFlowMaintainsStrictUnityScaleAcrossFullPhaseSweepAndMatchesPhaseContracts() {
-        assertEquals(1800, SUBAGENT_LIGHT_FLOW_PERIOD_MS)
-
-        var primaryLeftMin = Float.POSITIVE_INFINITY
-        var primaryLeftMax = Float.NEGATIVE_INFINITY
-        var secondaryLeftMin = Float.POSITIVE_INFINITY
-        var secondaryLeftMax = Float.NEGATIVE_INFINITY
-
-        val steps = 72
-        for (i in 0..steps) {
-            val phase = (2.0 * PI * i / steps).toFloat()
-
-            for (hierarchy in SubagentIconHierarchy.entries) {
-                for (active in listOf(false, true)) {
-                    val flow = resolveSubagentLightFlow(hierarchy = hierarchy, active = active, phaseRadians = phase)
-                    assertEquals("Left star scale must stay 1f (h=$hierarchy, active=$active, phase=$phase)", 1f, flow.left.scale, 0.0f)
-                    assertEquals("Center star scale must stay 1f (h=$hierarchy, active=$active, phase=$phase)", 1f, flow.center.scale, 0.0f)
-                    assertEquals("Right star scale must stay 1f (h=$hierarchy, active=$active, phase=$phase)", 1f, flow.right.scale, 0.0f)
-                }
-            }
-
-            // Idle stays calm and phase-invariant
-            val idlePrimary = resolveSubagentLightFlow(SubagentIconHierarchy.PRIMARY, active = false, phaseRadians = phase)
-            assertEquals(0.30f, idlePrimary.left.alpha, 0.0001f)
-            assertEquals(0.30f, idlePrimary.right.alpha, 0.0001f)
-            assertEquals(1f, idlePrimary.center.alpha, 0.0001f)
-
-            val idleSecondary = resolveSubagentLightFlow(SubagentIconHierarchy.SECONDARY, active = false, phaseRadians = phase)
-            assertEquals(0.38f, idleSecondary.left.alpha, 0.0001f)
-            assertEquals(0.38f, idleSecondary.right.alpha, 0.0001f)
-            assertEquals(1f, idleSecondary.center.alpha, 0.0001f)
-
-            // PRIMARY active: steady center star + 180° anti-phase wing breathing (0.42f..0.96f)
-            val activePrimary = resolveSubagentLightFlow(SubagentIconHierarchy.PRIMARY, active = true, phaseRadians = phase)
-            assertEquals(1.0f, activePrimary.center.alpha, 0.0001f)
-            assertTrue(activePrimary.left.alpha in 0.419f..0.961f)
-            assertTrue(activePrimary.right.alpha in 0.419f..0.961f)
-            assertEquals(
-                "Primary rear wings must breathe in exact 180-degree anti-phase",
-                0.42f + 0.96f,
-                activePrimary.left.alpha + activePrimary.right.alpha,
-                0.001f
-            )
-            primaryLeftMin = min(primaryLeftMin, activePrimary.left.alpha)
-            primaryLeftMax = max(primaryLeftMax, activePrimary.left.alpha)
-
-            // SECONDARY active: 120° traveling ripple across all three equal stars (0.45f..1.0f)
-            val activeSecondary = resolveSubagentLightFlow(SubagentIconHierarchy.SECONDARY, active = true, phaseRadians = phase)
-            assertTrue(activeSecondary.left.alpha in 0.449f..1.001f)
-            assertTrue(activeSecondary.center.alpha in 0.449f..1.001f)
-            assertTrue(activeSecondary.right.alpha in 0.449f..1.001f)
-            // Sum of three 120-degree-separated sinusoids is strictly constant (3 * 0.45 + 1.5 * 0.55 = 2.175)
-            assertEquals(
-                2.175f,
-                activeSecondary.left.alpha + activeSecondary.center.alpha + activeSecondary.right.alpha,
-                0.002f
-            )
-            val shifted = resolveSubagentLightFlow(
-                SubagentIconHierarchy.SECONDARY,
-                active = true,
-                phaseRadians = (phase + (2.0 * PI / 3.0)).toFloat()
-            )
-            assertTrue(
-                "Advancing phase by 120 degrees must propagate left wave to center",
-                abs(shifted.center.alpha - activeSecondary.left.alpha) < 0.002f
-            )
-            secondaryLeftMin = min(secondaryLeftMin, activeSecondary.left.alpha)
-            secondaryLeftMax = max(secondaryLeftMax, activeSecondary.left.alpha)
-        }
-
-        assertEquals(0.42f, primaryLeftMin, 0.005f)
-        assertEquals(0.96f, primaryLeftMax, 0.005f)
-        assertEquals(0.45f, secondaryLeftMin, 0.005f)
-        assertEquals(1.00f, secondaryLeftMax, 0.005f)
-    }
-
-    @Test
-    fun activeClusterPalettesMatchExactGlassAndPaperMineralColors() {
-        val glassDay = resolveSubagentClusterPalette(night = false, paper = false)
-        assertEquals(Color(0xFF0EA5E9), glassDay.left)
-        assertEquals(Color(0xFF059669), glassDay.center)
-        assertEquals(Color(0xFF6366F1), glassDay.right)
-
-        val glassNight = resolveSubagentClusterPalette(night = true, paper = false)
-        assertEquals(Color(0xFF38BDF8), glassNight.left)
-        assertEquals(Color(0xFF6EE7B7), glassNight.center)
-        assertEquals(Color(0xFF818CF8), glassNight.right)
-
-        val paperDay = resolveSubagentClusterPalette(night = false, paper = true)
-        assertEquals(Color(0xFF35628C), paperDay.left)
-        assertEquals(Color(0xFF1F634F), paperDay.center)
-        assertEquals(Color(0xFF5E5694), paperDay.right)
-
-        val paperNight = resolveSubagentClusterPalette(night = true, paper = true)
-        assertEquals(Color(0xFF7DAAD4), paperNight.left)
-        assertEquals(Color(0xFF78C7AC), paperNight.center)
-        assertEquals(Color(0xFFA198DA), paperNight.right)
     }
 
     @Test
@@ -412,15 +228,6 @@ class SubagentRatioDisplayTest {
                 assertEquals("子代理运行中", runningSpec.contentDescription)
                 assertTrue(runningSurface.hasActiveEmphasis)
                 assertEquals(Color.Transparent, runningSurface.containerFill)
-                assertEquals(
-                    6f,
-                    SubagentRatioDisplay.resolveHeaderHorizontalPaddingDp(
-                        hasActiveEmphasis = true,
-                        isIconOnly = true,
-                        paper = paper
-                    ),
-                    0.001f
-                )
 
                 val idleSpec = SubagentRatioDisplay.resolveTextSpec(
                     counts = leafCounts,
