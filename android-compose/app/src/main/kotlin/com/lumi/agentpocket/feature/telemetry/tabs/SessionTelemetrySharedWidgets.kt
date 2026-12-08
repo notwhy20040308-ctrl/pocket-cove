@@ -482,24 +482,26 @@ internal fun resolveTelemetrySegmentColors(
             unselectedBadgeInk = inkSub
         )
         night -> TelemetrySegmentColors(
-            trackBg = Color(0xFF0A101E).copy(alpha = 0.72f),
-            trackBorder = Color.White.copy(alpha = 0.13f),
-            pillBg = accent.copy(alpha = 0.28f).compositeOver(Color(0xFF131D30)).copy(alpha = 0.94f),
-            pillHighlightTop = Color(0xFF93C5FD).copy(alpha = 0.50f),
-            pillHighlightBottom = accent.copy(alpha = 0.22f),
-            selectedInk = Color(0xFFF4F8FF),
+            trackBg = tokens.insetBg.copy(alpha = 0.78f),
+            trackBorder = tokens.divider,
+            pillBg = accent.copy(alpha = 0.24f).compositeOver(tokens.cardBg).copy(alpha = 0.94f),
+            pillHighlightTop = accent.copy(alpha = 0.46f),
+            pillHighlightBottom = accent.copy(alpha = 0.18f),
+            selectedInk = inkMain,
             unselectedInk = inkMain.copy(alpha = 0.68f),
-            selectedBadgeBg = Color(0xFF93C5FD).copy(alpha = 0.20f),
-            selectedBadgeInk = Color(0xFFEAF3FF),
-            unselectedBadgeBg = accent.copy(alpha = 0.16f),
+            selectedBadgeBg = accent.copy(alpha = 0.20f),
+            selectedBadgeInk = inkMain,
+            unselectedBadgeBg = accent.copy(alpha = 0.14f),
             unselectedBadgeInk = inkSub
         )
         else -> TelemetrySegmentColors(
             trackBg = inkMain.copy(alpha = 0.055f),
             trackBorder = inkMain.copy(alpha = 0.11f),
-            pillBg = accent.copy(alpha = 0.09f).compositeOver(Color.White).copy(alpha = 0.94f),
-            pillHighlightTop = Color.White.copy(alpha = 0.95f),
-            pillHighlightBottom = accent.copy(alpha = 0.28f),
+            pillBg = accent.copy(alpha = 0.09f).compositeOver(
+                androidx.compose.ui.graphics.lerp(tokens.cardBg, Color.White, 0.55f)
+            ).copy(alpha = 0.96f),
+            pillHighlightTop = Color.White.copy(alpha = 0.92f),
+            pillHighlightBottom = accent.copy(alpha = 0.26f),
             selectedInk = inkMain,
             unselectedInk = inkSub,
             selectedBadgeBg = accent.copy(alpha = 0.14f),
