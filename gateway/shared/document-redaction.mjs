@@ -127,6 +127,7 @@ export function redactInlineSecrets(line) {
   out = out.replace(AUTH_HEADER, "$1[REDACTED]");
   out = out.replace(BEARER_TOKEN, "$1[REDACTED]");
   out = out.replace(KNOWN_TOKENS, "[REDACTED]");
+  if (!/[=:]/.test(out)) return out;
   out = out.replace(QUOTED_ASSIGNMENT, (full, lead, keyOp, quote, val) => {
     if (BENIGN_LITERALS.has(val.trim().toLowerCase())) return full;
     return `${lead}${keyOp}${quote}[REDACTED]${quote}`;

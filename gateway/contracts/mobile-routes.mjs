@@ -12,9 +12,9 @@ export const modelSettingsMaxRequest = 4096;
 export const appUpdatesCurrentPath = "/api/app/updates/current";
 export const appUiConfigPath = "/api/app/ui-config";
 export const appV3CatalogPath = "/api/app/v3/catalog";
-const appChannelReads = new Set([appUpdatesCurrentPath, appUiConfigPath, appV3CatalogPath]);
-function isAppChannelRead(target, path) {
-  return appChannelReads.has(path) && (target === path || target === path + "?channel=dev");
+const appReleaseReads = new Set([appUpdatesCurrentPath, appUiConfigPath, appV3CatalogPath]);
+function isAppReleaseRead(target, path) {
+  return appReleaseReads.has(path) && (target === path || target === path + "?channel=dev");
 }
 const appUpdateArtifactRoute = /^\/api\/app\/updates\/([1-9]\d{0,9})\/(?:apk|delta\/([a-f0-9]{64}))$/;
 export function matchAppUpdateArtifact(path) {
@@ -23,11 +23,9 @@ export function matchAppUpdateArtifact(path) {
 }
 export const apkPath = /^\/api\/app\/updates\/[1-9]\d{0,9}\/apk(?:\?channel=dev)?$/;
 export const deltaPath = /^\/api\/app\/updates\/[1-9]\d{0,9}\/delta\/[a-f0-9]{64}(?:\?channel=dev)?$/;
-// Stable keeps its original URLs. Dev uses the same authenticated resources with a signed selector.
-export function releaseChannel(params) {
+export function acceptsLegacyReleaseChannel(params) {
   const values = params.getAll("channel");
-  if (!values.length) return "stable";
-  return values.length === 1 && values[0] === "dev" ? "dev" : undefined;
+  return values.length === 0 || (values.length === 1 && values[0] === "dev");
 }
 
 export const attachmentUploadPath = "/api/attachments/relay";
@@ -307,6 +305,6 @@ export function permitted(method, target) {
       target === sessionsPath;
   }
   if (method !== "GET") return false;
-  return isAppChannelRead(target, path) || themeFilePath.test(target) || binaryDownload(target) ||
+  return isAppReleaseRead(target, path) || themeFilePath.test(target) || binaryDownload(target) ||
     rootReads.has(path) || operationRead(path);
 }

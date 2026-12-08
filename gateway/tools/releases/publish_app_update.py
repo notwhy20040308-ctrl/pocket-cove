@@ -1,4 +1,4 @@
-"""Verify an AgentPocket APK and publish its channel record atomically."""
+"""Verify an AgentPocket APK and publish its stable release record atomically."""
 
 import argparse
 from datetime import UTC, datetime
@@ -54,19 +54,15 @@ def _load_sibling_module(name, filename):
     return module
 
 
-def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_bases=3, channel="stable",
+def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_bases=3,
             keep_versions=None, prune_grace_seconds=600):
     helper = _load_sibling_module("pocket_update_artifacts", "update_artifacts.py")
-    key_name = "update-publisher-dev" if channel == "dev" else "update-publisher"
     if update_signer is None:
-        configured = directory.parent / "keys" / key_name
+        configured = directory.parent / "keys" / "update-publisher"
         if configured.exists():
             update_signer = configured
-    if channel == "dev" and update_signer is None:
-        raise ValueError("The dev channel requires its authorized publisher")
     if update_signer is not None:
-        helper.load_key(update_signer, channel)
-    directory = helper.release_directory(directory, channel)
+        helper.load_key(update_signer)
     directory.mkdir(parents=True, exist_ok=True)
     current = directory / "current.json"
     token = uuid.uuid4().hex
@@ -76,8 +72,6 @@ def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_base
     try:
         shutil.copyfile(apk, staged)
         record = verify(toolchain, staged, signer)
-        if channel == "dev":
-            record["channel"] = channel
         version = record["versionCode"]
         retention = _load_sibling_module("pocket_ota_retention", "ota_retention.py")
         with retention.ota_publish_lock(directory):
@@ -112,7 +106,7 @@ def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_base
                         os.replace(intermediate, destination)
 
                     record["deltas"], record["signedUpdate"] = helper.make_offer(
-                        directory, staged, record, update_signer, delta_bases, write_patch, channel=channel
+                        directory, staged, record, update_signer, delta_bases, write_patch
                     )
             if not published.exists():
                 os.replace(staged, published)
@@ -152,7 +146,7 @@ def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_base
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
-    parser.add_argument("--channel", choices=("stable", "dev"), default="stable")
+    parser.add_argument("--channel", choices=("stable",), default="stable")
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--build-tools", type=Path, required=True)
     parser.add_argument("--signer-sha256", required=True)
@@ -171,7 +165,7 @@ def main():
     if not re.fullmatch(r"[a-f0-9]{64}", signer):
         parser.error("Provide the SHA-256 fingerprint of the release signing certificate")
     record = publish(args.apk.resolve(strict=True), args.directory.resolve(), args.build_tools.resolve(strict=True), signer,
-                     update_signer=args.update_signer, delta_bases=args.delta_bases, channel=args.channel,
+                     update_signer=args.update_signer, delta_bases=args.delta_bases,
                      keep_versions=args.keep_versions, prune_grace_seconds=args.prune_grace_seconds)
     print(json.dumps(record, ensure_ascii=False))
 

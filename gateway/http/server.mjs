@@ -265,7 +265,10 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       reading.close();
       for (const res of streams) res.destroy();
       await Promise.all([
-        ...[server, runtimeServer].map(listener => new Promise(resolve => listener.close(resolve))),
+        ...[server, runtimeServer].map(listener => new Promise(resolve => {
+          const drain = setTimeout(() => listener.closeAllConnections(), 1000).unref();
+          listener.close(() => { clearTimeout(drain); resolve(); });
+        })),
         ...extensions.map(extension => extension.close?.()),
       ]);
       await pending?.close();

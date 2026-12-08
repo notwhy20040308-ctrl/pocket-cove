@@ -97,7 +97,10 @@ def wait_for_idle():
     return False
 
 def start_desktop():
-    env={**os.environ, "CODEX_CLI_PATH":str(ROOT/"codex-native-control.exe"),"POCKET_PROBE_MODE":"desktop",
+    launcher = ROOT / "codex-native-dispatch.exe"
+    if not launcher.is_file():
+        launcher = ROOT / "codex-native-control.exe"
+    env={**os.environ, "CODEX_CLI_PATH":str(launcher),"POCKET_PROBE_MODE":"desktop",
       "POCKET_PROBE_ROOT":str(ROOT),"CODEX_HOME":CFG["codexHome"],"POCKET_PROBE_NODE":CFG["nodeExe"],"POCKET_PROBE_CODEX":CFG["codexExe"],
       "POCKET_PROBE_MODULE":CFG["broker"],"POCKET_PROBE_GATEWAY_CONFIG":str(GATEWAY)}
     for key in ("CODEX_APP_SERVER_WS_URL","CODEX_APP_SERVER_FORCE_CLI","CODEX_APP_SERVER_USE_LOCAL_DAEMON"):

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFile, utimes, mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
+import { appendFile, rename, stat, utimes, mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { once } from "node:events";
@@ -208,6 +208,61 @@ test("BATCH-001 Antigravity restores matching full steps in pages and SSE and fa
   const next = await reconnected.next("message");
   assert.equal(next.data.id ?? next.data.message?.id, "ag-583");
   reconnected.close();
+});
+
+test("Antigravity history reloads full replies after append, replacement and rewind", async t => {
+  const f = await fixture(t);
+  const full = join(f.agLog, "..", "transcript_full.jsonl");
+  const route = path("antigravity:" + agId) + "?limit=5";
+  const reply = (step, content) => ({
+    step_index: step, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at(step), content,
+  });
+  const filler = Array.from({ length: 160 }, (_, step) => ({
+    ...reply(step, "x".repeat(4096)), type: "GENERIC",
+  }));
+  const original = reply(160, "original body");
+  const rewritten = { ...original, content: "rewritten now" };
+  const compact = { ...original, content: "visible <truncated 32 bytes>" };
+  const late = reply(161, "late restored body");
+  const get = async () => {
+    const res = await f.fetcher(route);
+    assert.equal(res.status, 200);
+    return (await res.json()).messages.map(({ text }) => text);
+  };
+
+  await writeFile(f.agLog, jsonl([compact]));
+  await writeFile(full, jsonl([...filler, original]));
+  assert.deepEqual(await get(), [original.content]);
+  await appendFile(full, jsonl([late]));
+  await appendFile(f.agLog, jsonl([{ ...late, content: "pending <truncated 32 bytes>" }]));
+  assert.deepEqual(await get(), [original.content, late.content]);
+
+  // Growth can also accompany an in-place rewrite of a previously restored row.
+  await writeFile(full, jsonl([...filler, rewritten, late, reply(162, "later")]));
+  assert.deepEqual(await get(), [rewritten.content, late.content]);
+
+  const fixedTime = new Date("2026-11-22T01:00:00Z");
+  await utimes(full, fixedTime, fixedTime);
+  assert.deepEqual(await get(), [rewritten.content, late.content]);
+  const sameSize = { ...original, content: "same size now" };
+  await writeFile(full, jsonl([...filler, sameSize, late, reply(162, "later")]));
+  await utimes(full, fixedTime, fixedTime);
+  assert.deepEqual(await get(), [sameSize.content, late.content]);
+
+  const last = await stat(full);
+  const replacement = full + ".replacement";
+  const replaced = { ...original, content: "replaced body" };
+  await writeFile(replacement, jsonl([...filler, replaced, late, reply(162, "later")]));
+  assert.equal((await stat(replacement)).size, last.size);
+  await utimes(replacement, last.atime, last.mtime);
+  await rename(replacement, full);
+  assert.deepEqual(await get(), [replaced.content, late.content]);
+
+  // A rewind and a partial last line must clear both prior repairs.
+  await writeFile(full, jsonl(filler.slice(0, 2)) + JSON.stringify(rewritten));
+  assert.deepEqual(await get(), [compact.content, "pending <truncated 32 bytes>"]);
+  await appendFile(full, "\n");
+  assert.deepEqual(await get(), [rewritten.content, "pending <truncated 32 bytes>"]);
 });
 
 test("BATCH-001 only repairs older messages on streams registered for that history page", {timeout:10000}, async t => {
@@ -1984,11 +2039,11 @@ test("mobile composition still exposes releases, UI config and their SSE events"
 });
 
 
-test("a theme GET returns only the selected channel's exact bounded bytes", async t => {
+test("both theme URL forms return the stable object's exact bounded bytes", async t => {
   const f = await fixture(t);
   await f.close();
   const releases = join(f.root, "theme-test");
-  const objects = join(releases, "dev", "themes", "objects");
+  const objects = join(releases, "themes", "objects");
   await mkdir(objects, {recursive:true});
   const bytes = Buffer.from(JSON.stringify({ schema: 1, name: "fixture-theme", surfaces: { panel: "drawer" } }));
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -2007,7 +2062,8 @@ test("a theme GET returns only the selected channel's exact bounded bytes", asyn
   assert.equal(same.status,304);
   assert.equal((await same.arrayBuffer()).byteLength,0);
   assert.equal((await fetch(f.url()+dev)).status,401);
-  for (const target of [route, route+"?channel=dev&x=1", dev.replace(hash,hash.toUpperCase())])
+  assert.deepEqual(Buffer.from(await (await f.fetcher(route)).arrayBuffer()), bytes);
+  for (const target of [route+"?channel=dev&x=1", dev.replace(hash,hash.toUpperCase())])
     assert.equal((await f.fetcher(target)).status,404);
   assert.equal(relayPermitted("GET",dev),true);
   assert.equal(relayPermitted("GET",route),true);
@@ -2019,65 +2075,69 @@ test("a theme GET returns only the selected channel's exact bounded bytes", asyn
   }
 });
 
-test("development offers, validators, streams and binaries stay in the selected channel", async t => {
+test("legacy release URLs resolve to stable manifests, APKs, deltas and SSE events", async t => {
   const f = await fixture(t);
   await f.close();
   const root = join(f.root, "paired-releases");
-  await mkdir(join(root, "dev"), {recursive:true});
-  const apk = {packageName:"com.agentpocket.app", versionCode:99, versionName:"99", publishedAt:at(1),
-    signerSha256:"a".repeat(64), sha256:"b".repeat(64), bytes:3};
-  const envelope = value => ({payload:Buffer.from(JSON.stringify(value)).toString("base64url"), signature:"fixture"});
-  const stable = {schema:1, revision:2, grant:envelope({channel:"stable"}), config:envelope({channel:"stable"})};
-  for (const [name, value] of [["current.json",apk],["99.json",apk],["ui-config.json",stable]])
-    await writeFile(join(root,name),JSON.stringify(value));
-  await writeFile(join(root,"99.apk"),"rel");
-  await f.start({appReleaseDirectory:root});
-  const current = "/api/app/updates/current", config = "/api/app/ui-config", query = "?channel=dev";
-  const get = (url, init) => f.fetcher(url, init);
-  for (const p of [current,config,"/api/app/updates/99/apk"]) {
-    assert.equal((await get(p+query)).status,404);
-    assert.equal((await fetch(f.url()+p+query)).status,401);
-    assert.equal((await get(p+"?channel=typo")).status,400);
+  const dev = join(root, "dev");
+  await mkdir(dev, { recursive: true });
+  const stableHash = "d".repeat(64), devHash = "e".repeat(64);
+  const apk = { packageName: "com.agentpocket.app", versionCode: 99, versionName: "99", publishedAt: at(1),
+    signerSha256: "a".repeat(64), sha256: "b".repeat(64), bytes: 3, deltas: [{ sha256: stableHash, bytes: 2 }] };
+  const envelope = value => ({ payload: Buffer.from(JSON.stringify(value)).toString("base64url"), signature: "fixture" });
+  const config = (channel, revision) => {
+    const scope = { channel, packageName: apk.packageName };
+    return { schema: 1, channel, revision, grant: envelope(scope), config: envelope({ ...scope, revision }) };
+  };
+  const stableUi = config("stable", 2);
+  const devUi = config("dev", 7);
+  const devApk = { ...apk, versionCode: 100, channel: "dev", sha256: "c".repeat(64), deltas: [{ sha256: devHash, bytes: 2 }] };
+  devApk.signedUpdate = { grant: devUi.grant, release: envelope({ ...devApk, downloadPath: "/api/app/updates/100/apk?channel=dev" }) };
+  for (const [dir, record, ui, bytes, delta] of [[root, apk, stableUi, "rel", "rx"], [dev, devApk, devUi, "dev", "dx"]]) {
+    const version = record.versionCode;
+    await writeFile(join(dir, "current.json"), JSON.stringify(record));
+    await writeFile(join(dir, version + ".json"), JSON.stringify(record));
+    await writeFile(join(dir, "ui-config.json"), JSON.stringify(ui));
+    await writeFile(join(dir, version + ".apk"), bytes);
+    await writeFile(join(dir, version + "." + record.deltas[0].sha256 + ".bsdiff"), delta);
   }
-  const desc = {channel:"dev",packageName:apk.packageName};
-  const grant = envelope(desc), hash = "d".repeat(64);
-  const dev = {...apk,...desc,sha256:"c".repeat(64), signedUpdate:{grant,release:envelope({...apk,...desc,sha256:"c".repeat(64),downloadPath:"/api/app/updates/99/apk?channel=dev"})},
-    deltas:[{sha256:hash,bytes:2}]};
-  const ui = {...stable, ...desc, grant, config:envelope({...desc,revision:2})};
-  for (const [name, value] of [["current.json",dev],["99.json",dev],["ui-config.json",ui]])
-    await writeFile(join(root,"dev",name),JSON.stringify(value));
-  await writeFile(join(root,"dev","99.apk"),"dev");
-  await writeFile(join(root,"dev","99."+hash+".bsdiff"),"dx");
-  for (const p of [current,config]) {
-    const stableResponse = await get(p), stableTag = stableResponse.headers.get("etag");
-    assert.ok(stableTag);
-    const devResponse = await get(p+query,{headers:{"If-None-Match":stableTag}});
-    assert.equal(devResponse.status,200);
-    assert.equal((await devResponse.json()).channel,"dev");
-    const tag = devResponse.headers.get("etag");assert.ok(tag);assert.notEqual(tag,stableTag);
-    const same = await get(p+query,{headers:{"If-None-Match":tag}});
-    assert.equal(same.status,304); assert.equal((await same.arrayBuffer()).byteLength,0);
+  await f.start({ appReleaseDirectory: root });
+  const current = "/api/app/updates/current", configPath = "/api/app/ui-config", query = "?channel=dev";
+  const apkPath = "/api/app/updates/99/apk", deltaPath = "/api/app/updates/99/delta/" + stableHash;
+  for (const target of [current, configPath, apkPath, deltaPath]) {
+    const canonical = await f.fetcher(target);
+    const alias = await f.fetcher(target + query);
+    assert.equal(canonical.status, 200);
+    assert.equal(alias.status, 200);
+    assert.deepEqual(Buffer.from(await alias.arrayBuffer()), Buffer.from(await canonical.arrayBuffer()));
+    const tag = canonical.headers.get("etag");
+    assert.ok(tag);
+    assert.equal(alias.headers.get("etag"), tag);
+    assert.equal((await f.fetcher(target + query, { headers: { "If-None-Match": tag } })).status, 304);
+    assert.equal((await fetch(f.url() + target + query)).status, 401);
+    assert.equal((await f.fetcher(target + "?channel=typo")).status, 400);
   }
-  const manifest = await (await get(current+query)).json();
-  const binary = await get(manifest.downloadPath);
-  assert.equal(await binary.text(),"dev");
-  const tag = binary.headers.get("etag");
-  const range = await get(manifest.downloadPath,{headers:{"If-Range":tag,Range:"bytes=1-"}});
-  assert.equal(range.status,206);
-  assert.equal(await range.text(),"ev");
-  assert.equal((await get(manifest.downloadPath,{headers:{"If-None-Match":tag}})).status,304);
-  assert.equal((await get("/api/app/updates/99/apk",{headers:{"If-None-Match":tag}})).status,200);
-  assert.equal(await (await get("/api/app/updates/99/apk")).text(),"rel");
-  const delta = "/api/app/updates/99/delta/"+hash;
-  assert.equal(await (await get(delta+query)).text(),"dx");
-  assert.equal((await get(delta)).status,404);
-  const stream = await subscribe(f.fetcher, path("codex:"+id,"stream")+query);
+  const manifest = await (await f.fetcher(current + query)).json();
+  assert.equal(manifest.channel, "stable");
+  assert.equal(manifest.versionCode, 99);
+  assert.equal(manifest.downloadPath, apkPath);
+  assert.deepEqual(manifest.uiConfig, stableUi);
+  const head = await f.fetcher(apkPath + query, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  const range = await f.fetcher(apkPath + query, { headers: { "If-Range": head.headers.get("etag"), Range: "bytes=1-" } });
+  assert.equal(range.status, 206);
+  assert.equal(await range.text(), "el");
+  assert.equal(await (await f.fetcher(deltaPath + query)).text(), "rx");
+  for (const target of ["/api/app/updates/100/apk", "/api/app/updates/100/delta/" + devHash])
+    assert.equal((await f.fetcher(target + query)).status, 404);
+  const stream = await subscribe(f.fetcher, path("codex:" + id, "stream") + query);
   t.after(stream.close);
   await stream.next("status");
-  assert.equal((await stream.next("appUpdate")).data.channel,"dev");
-  assert.equal((await stream.next("uiConfig")).data.channel,"dev");
-  await writeFile(join(root,"dev","ui-config.json"),JSON.stringify({...ui,grant:stable.grant}));
-  assert.equal((await get(config+query)).status,404);
+  const announcement = (await stream.next("appUpdate")).data;
+  assert.equal(announcement.versionCode, 99);
+  assert.equal(announcement.downloadPath, apkPath);
+  assert.deepEqual((await stream.next("uiConfig")).data, stableUi);
+  stream.close();
 });
 
 test("AgentBus v1 discovery, lightweight status, scoped bearer, and idempotent queue interrupt", { timeout: 12000 }, async t => {

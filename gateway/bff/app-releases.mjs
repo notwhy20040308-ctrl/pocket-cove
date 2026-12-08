@@ -16,15 +16,6 @@ function matchesPackage(value, expected) {
   return !expected || value === expected;
 }
 
-// Android verifies the signatures. Also refuse a misplaced stable grant or descriptor in the dev store.
-function devPayload(envelope, expectedPackage) {
-  if (!envelope?.signature || typeof envelope.payload !== "string") return;
-  try {
-    const value = JSON.parse(Buffer.from(envelope.payload, "base64url").toString("utf8"));
-    if (value.channel === "dev" && matchesPackage(value.packageName, expectedPackage)) return value;
-  } catch { /* An incomplete envelope is unavailable. */ }
-}
-
 function watchUiConfig(directory, invalidate) {
   const root = resolve(directory);
   let watcher, debounce, retry;
@@ -74,9 +65,8 @@ function watchUiConfig(directory, invalidate) {
   };
 }
 
-export function appReleases(directory, channel = "stable", expectedPackage) {
+export function appReleases(directory, expectedPackage) {
   if (!directory) return;
-  const suffix = channel === "dev" ? "?channel=dev" : "";
   let current;
   let nextPoll = 0;
   let currentUiConfig;
@@ -100,10 +90,9 @@ export function appReleases(directory, channel = "stable", expectedPackage) {
   async function readUiConfig() {
     try {
       const value = JSON.parse(await readFile(join(directory, "ui-config.json"), "utf8"));
-      if ((value?.channel ?? "stable") === channel && value?.schema === 1 && Number.isSafeInteger(value.revision) && value.revision > 0
+      if ((value?.channel ?? "stable") === "stable" && value?.schema === 1 && Number.isSafeInteger(value.revision) && value.revision > 0
         && value.grant?.payload && value.grant?.signature
-        && value.config?.payload && value.config?.signature
-        && (channel !== "dev" || (devPayload(value.grant, expectedPackage) && devPayload(value.config, expectedPackage)?.revision === value.revision))) {
+        && value.config?.payload && value.config?.signature) {
         return value;
       }
     } catch (error) {
@@ -116,15 +105,7 @@ export function appReleases(directory, channel = "stable", expectedPackage) {
     let value;
     try { value = JSON.parse(await readFile(path, "utf8")); }
     catch (error) { if (error.code === "ENOENT") throw missing(); throw error; }
-    if (channel === "dev") {
-      const signed = devPayload(value.signedUpdate?.release, expectedPackage);
-      const fields = ["versionCode", "versionName", "bytes", "sha256", "signerSha256", "publishedAt"];
-      if (!devPayload(value.signedUpdate?.grant, expectedPackage) || !signed || fields.some(key => signed[key] !== value[key]) ||
-          signed.downloadPath !== "/api/app/updates/" + value.versionCode + "/apk" + suffix) {
-        throw new HttpError(503, "APP_RELEASE_INVALID", "开发频道安装包与签名清单不一致");
-      }
-    }
-    if ((value.channel ?? "stable") !== channel
+    if ((value.channel ?? "stable") !== "stable"
       || !matchesPackage(value.packageName, expectedPackage) || !Number.isSafeInteger(value.versionCode) || value.versionCode <= 0
       || (versionCode && String(value.versionCode) !== versionCode)
       || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > maxApkBytes || !digest.test(value.sha256)
@@ -140,8 +121,7 @@ export function appReleases(directory, channel = "stable", expectedPackage) {
     const { packageName, versionName, bytes, sha256, signerSha256, publishedAt } = value;
     return {
       packageName, versionName, versionCode: value.versionCode, bytes, sha256, signerSha256, publishedAt,
-      downloadPath: "/api/app/updates/" + value.versionCode + "/apk" + suffix,
-      ...(channel === "dev" ? { channel } : {}),
+      downloadPath: "/api/app/updates/" + value.versionCode + "/apk",
       ...(value.signedUpdate ? { signedUpdate: value.signedUpdate } : {}),
       ...(uiConfig ? { uiConfig } : {})
     };

@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { codexAdapter } from "../../../gateway/adapters/codex/adapter.mjs";
 import { codexDatabaseSource } from "../../../gateway/adapters/codex/database-source.mjs";
+import { codexRolloutReader } from "../../../gateway/adapters/codex/rollout-source.mjs";
 
 test("Codex directory reuses parsed rollout tails across refreshes and notices changed files", async t => {
   const home = await mkdtemp(join(tmpdir(), "codex-directory-io-"));
@@ -60,4 +61,40 @@ test("Codex directory reuses parsed rollout tails across refreshes and notices c
   await appendFile(file, reply("second", "appended preview"));
   assert.equal((await catalogue()).preview, "appended preview");
   assert.ok(bytes > 0);
+});
+
+test("Codex backward rollout reads preserve file offsets across read windows", async t => {
+  const root = await mkdtemp(join(tmpdir(), "codex-reverse-rollout-"));
+  const file = join(root, "rollout.jsonl");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const block = 64 * 1024;
+  const bytes = Buffer.alloc(18 * block + 79);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i + Math.floor(i / block)) % 251;
+  await writeFile(file, bytes);
+  const reader = codexRolloutReader(file);
+  const fd = await reader.open();
+  try {
+    const result = Buffer.alloc(block + 3);
+    let end = bytes.length;
+    while (end > 0) {
+      const start = Math.max(0, end - block);
+      const length = end - start;
+      const { bytesRead } = await fd.read(result, 3, length, start);
+      assert.equal(bytesRead, length);
+      assert.deepEqual(result.subarray(3, 3 + length), bytes.subarray(start, end));
+      end = start;
+    }
+  } finally {
+    await fd.close();
+  }
+  await appendFile(file, "tail");
+  const updated = await reader.open();
+  try {
+    const tail = Buffer.alloc(8);
+    const { bytesRead } = await updated.read(tail, 0, tail.length, bytes.length);
+    assert.equal(bytesRead, 4);
+    assert.equal(tail.toString("utf8", 0, bytesRead), "tail");
+  } finally {
+    await updated.close();
+  }
 });

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { rm, mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
+import { connect, createServer } from "node:net";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -26,26 +27,29 @@ function start(t, entry, config) {
   const child = spawn(process.execPath, [fileURLToPath(new URL("../gateway/" + entry, import.meta.url))], {
     env: { ...process.env, AGENT_POCKET_CONFIG: config, AGENT_POCKET_HOST: "127.0.0.1",
       AGENT_POCKET_PORT: "0", CODEX_HOME: join(config, "../isolated-codex") },
-    stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+  });
+  const listening = Promise.withResolvers();
+  child.stdout.setEncoding("utf8");
+  let startupLine = "";
+  child.stdout.on("data", chunk => {
+    startupLine = (startupLine + chunk).slice(-2048);
+    if (startupLine.includes(" listening on ")) listening.resolve();
   });
   let stderr = "";
   child.stderr.on("data", data => stderr += data);
   const exited = new Promise(resolve => child.once("close", code => resolve({ code, stderr })));
   t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await exited; });
-  return { child, exited };
+  return { child, exited, listening: listening.promise };
 }
 
 async function ready(state, marker, process, port = undefined) {
-  for (let i = 0; i < 100; i++) {
-    assert.equal(process.child.exitCode, null, (await Promise.race([process.exited, sleep(1, {})])).stderr);
-    const record = await readFile(join(state, marker), "utf8").then(JSON.parse).catch(() => null);
-    if (record?.pid === process.child.pid) {
-      if (port !== undefined) assert.equal(record.port, port);
-      return record;
-    }
-    await sleep(30);
-  }
-  assert.fail("host did not publish its control marker");
+  const result = await Promise.race([process.listening, process.exited, sleep(18_000, "startup timeout", { ref: false })]);
+  assert.equal(result, undefined, result?.stderr || "host did not announce readiness");
+  const record = JSON.parse(await readFile(join(state, marker), "utf8"));
+  assert.equal(record.pid, process.child.pid);
+  if (port !== undefined) assert.equal(record.port, port);
+  return record;
 }
 
 test("duplicate hosts cannot recover another host's prepared steer; an independent bus recovers after release", async (t) => {
@@ -55,7 +59,8 @@ test("duplicate hosts cannot recover another host's prepared steer; an independe
   const state = join(dir, "state");
   const busPort = await freePort();
   const configFile = join(dir, "gateway.json");
-  const config = { appKey, runtimeToken, port: 0, runtimeDirectory: "state", agentBusUrl: "http://127.0.0.1:" + busPort };
+  const config = { appKey, runtimeToken, port: 0, runtimeDirectory: "state", usageIndexMode: "legacy",
+    antigravityBrain: join(dir, "brain"), agentBusUrl: "http://127.0.0.1:" + busPort };
   await writeFile(configFile, JSON.stringify({ ...config, runtimeToken: "malformed,test-runtime-credential" }));
   await assert.rejects(readConfig(configFile), /without commas/);
   await writeFile(configFile, JSON.stringify(config));
@@ -113,4 +118,30 @@ test("duplicate hosts cannot recover another host's prepared steer; an independe
   assert.equal((await stop.json()).stopped, true);
   assert.equal((await standalone.exited).code, 0);
   await assert.rejects(readFile(join(state, "agentbus-control.json")), { code: "ENOENT" });
+});
+
+test("desktop stop releases a preconnected client and the host process before switch timeout", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pocket-stop-"));
+  const state = join(dir, "state");
+  const configFile = join(dir, "gateway.json");
+  await writeFile(configFile, JSON.stringify({ appKey, runtimeDirectory: state, usageIndexMode: "legacy",
+    antigravityBrain: join(dir, "brain") }));
+  const host = start(t, "main.mjs", configFile);
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const marker = await ready(state, "control.json", host);
+  const socket = connect(marker.port, "127.0.0.1");
+  await once(socket, "connect");
+  const started = performance.now();
+  try {
+    const response = await fetch("http://127.0.0.1:" + marker.port + "/__agent_pocket/stop", {
+      method: "POST", headers: { "X-Pocket-Control": marker.token },
+    });
+    assert.equal((await response.json()).stopped, true);
+    const result = await Promise.race([host.exited, sleep(6000, null, { ref: false })]);
+    t.diagnostic("stop-to-process-exit " + Math.round(performance.now() - started) + " ms");
+    assert.ok(result, "listener accepted stop but the owner process still holds its client");
+    assert.equal(result.code, 0, result.stderr);
+  } finally {
+    socket.destroy();
+  }
 });

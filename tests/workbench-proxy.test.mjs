@@ -127,7 +127,7 @@ test("idea lists and receipts project registered references without crossing pro
   const configFile = join(dir, "gateway.json");
   await writeFile(configFile, JSON.stringify({ appKey, apmConnectionFile: connection, apmIdeaProjectRefs: { "sample-app": ["REG-3"] } }));
   const config = await readConfig(configFile);
-  assert.throws(() => workbenchProxy({ ...config, apmIdeaProjectRefs: { alpha: ["r1"], beta: ["R1"] } }), /multiple projects/);
+  assert.throws(() => workbenchProxy({ ...config, apmProjectRefs: { alpha: ["r1"], beta: ["R1"] } }), /multiple projects/);
   const proxy = workbenchProxy(config);
   const server = createServer((req, res) => proxy(req, res, new URL(req.url, "http://localhost")));
   const address = await listen(server) + "/api/workbench/ideas";
@@ -360,4 +360,41 @@ test("workbench forwards only the agreed APM routes and fails cleanly when the s
   const unconfigured = await send("/issues");
   assert.equal(unconfigured.status, 503);
   assert.equal((await unconfigured.json()).code, "APM_NOT_CONFIGURED");
+});
+
+test("project filters return the complete ledger ID set for historical issues and ideas", async t => {
+  const refs = ["sample-app", "REG-3", "SampleApp"];
+  const rows = {
+    issues: [{ id: "ISS-001", project: refs[0] }, { id: "ISS-152", project: refs[1] }, { id: "ISS-193", project: refs[2] }],
+    ideas: [{ id: "IDEA-001", project: refs[0] }, { id: "IDEA-026", project: refs[1] }, { id: "IDEA-032", project: refs[2] }],
+  };
+  const upstream = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    res.setHeader("content-type", "application/json");
+    const area = url.pathname.split("/").at(-1);
+    const selected = rows[area].filter(row => row.project === url.searchParams.get("project"));
+    const items = [...selected, ...selected, { id: "unrelated", project: "REG-30" }];
+    res.end(JSON.stringify({ ok: true, items, total: items.length }));
+  });
+  const origin = await listen(upstream);
+  t.after(() => upstream.close());
+  const dir = await mkdtemp(join(tmpdir(), "ledger-project-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const connection = join(dir, "apm.json");
+  await writeFile(connection, JSON.stringify({ url: origin, token: apmToken }));
+  const proxy = workbenchProxy({ apmConnectionFile: connection, apmIdeaProjectRefs: { [refs[0]]: refs.slice(1) } });
+  const server = createServer((req, res) => proxy(req, res, new URL(req.url, "http://localhost")));
+  const base = await listen(server);
+  t.after(() => server.close());
+  for (const [area, expected] of Object.entries(rows)) {
+    for (const ref of refs) {
+      const response = await fetch(base + "/api/workbench/" + area + "?project=" + ref);
+      assert.equal(response.status, 200);
+      const page = await response.json();
+      assert.deepEqual(page.items.map(row => row.id), expected.map(row => row.id));
+      assert.equal(page.total, expected.length);
+      assert.deepEqual(page.items.map(row => row.apmProjectRef), refs);
+      assert.ok(page.items.every(row => row.project === refs[0]));
+    }
+  }
 });

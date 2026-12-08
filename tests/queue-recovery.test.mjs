@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { appendFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createAgentControl } from '../gateway/create-agent-control.mjs';
@@ -550,4 +550,45 @@ test("P-36D settles 504-timed-out ticketless steer out of pendingOperations, cap
   assert.equal(skipped.receipt.queueDisposition, "skipped");
   assert.equal(skipped.receipt.nextObservationAt, undefined);
   assert.deepEqual(store.pendingSnapshot(sessionId).pendingOperations, []);
+});
+
+test("interrupted Antigravity steer releases pending visibility and still reconciles a late echo", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "interrupted-steer-"));
+  let now = Date.now();
+  const sessionId = "antigravity:test", operationId = "interrupted", text = "Continue the task";
+  const open = name => operations(join(dir, name), () => now, { observesTicketlessSteer: id => id === sessionId });
+  const source = open("source.sqlite");
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const result = source.send(sessionId, operationId, text, () => {}, () => {
+    entered.resolve();
+    return release.promise;
+  }, { mode: "steer", canReconcile: true, expectedText: text });
+  t.after(async () => { release.resolve({}); await result; await source.close(); });
+  await entered.promise;
+  const snapshot = new DatabaseSync(join(dir, "source.sqlite"));
+  snapshot.prepare("VACUUM INTO ?").run(join(dir, "restart.sqlite"));
+  snapshot.close();
+  const restarted = open("restart.sqlite");
+  t.after(async () => {
+    await restarted.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+
+  assert.equal(restarted.get(operationId).receiptState, "uncertain");
+  assert.equal(restarted.pendingSnapshot(sessionId).pendingOperations.length, 1);
+  now += 180_000;
+  assert.equal(source.settleUnconfirmed(sessionId, operationId), false, "live native call still owns this send");
+  assert.deepEqual(restarted.takeDue(4).map(receipt => receipt.operationId), [operationId]);
+  assert.equal(restarted.settleUnconfirmed(sessionId, operationId), true);
+  assert.equal(restarted.get(operationId).waitReason, "NATIVE_INPUT_UNCONFIRMED");
+  assert.deepEqual(restarted.pendingSnapshot(sessionId).pendingOperations, []);
+
+  now += 60_000;
+  assert.deepEqual(restarted.takeDue(4).map(receipt => receipt.operationId), [operationId]);
+  const evidence = { operationId, sessionId, state: "completed", inputId: "agy-step:321" };
+  restarted.observe(operationId, { ...evidence, observedText: "different text" });
+  assert.equal(restarted.get(operationId).receiptState, "uncertain");
+  restarted.observe(operationId, { ...evidence, observedText: text });
+  assert.equal(restarted.get(operationId).receiptState, "completed");
 });

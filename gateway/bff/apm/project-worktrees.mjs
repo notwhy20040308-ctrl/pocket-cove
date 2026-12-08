@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { containsWorkspace, realWorkspace, workspaceKey } from "../../shared/workspace-path.mjs";
@@ -20,15 +20,20 @@ function repository(path) {
   }
 }
 
-function isRegisteredTree(tree, common) {
+function readGitPath(dir, file) {
+  return resolve(dir, readFileSync(join(dir, file), "utf8").trimEnd());
+}
+
+function registeredTreeCommon(tree) {
   try {
     const marker = join(tree, ".git");
     const pointer = /^gitdir: (.+)$/.exec(readFileSync(marker, "utf8").trimEnd());
-    if (!pointer) return false;
+    if (!pointer) return;
     const admin = resolve(tree, pointer[1]);
-    const target = name => realWorkspace(resolve(admin, readFileSync(join(admin, name), "utf8").trimEnd()));
-    return target("commondir") === common && target("gitdir") === realWorkspace(marker);
-  } catch { return false; }
+    if (realWorkspace(readGitPath(admin, "gitdir")) === realWorkspace(marker)) {
+      return realWorkspace(readGitPath(admin, "commondir"));
+    }
+  } catch { return undefined; }
 }
 
 function stamp(path) {
@@ -36,7 +41,29 @@ function stamp(path) {
   return stat?.mtimeMs ?? 0;
 }
 
+function conventionalRoots(checkout, marker) {
+  const common = workspaceKey(marker);
+  if (realWorkspace(marker) !== common || !existsSync(join(marker, "HEAD")) ||
+      existsSync(join(marker, "commondir"))) return;
+  const config = readFileSync(join(marker, "config"), "utf8");
+  if (/\[\s*include|^\s*(?:worktree\b|bare\b(?![ \t]*=[ \t]*false[ \t]*\r?$))/im.test(config)) return;
+  const worktrees = join(marker, "worktrees");
+  const names = existsSync(worktrees) ? readdirSync(worktrees).sort() : [];
+  const linked = names.flatMap(name => {
+    try {
+      const tree = realWorkspace(dirname(readGitPath(join(worktrees, name), "gitdir")));
+      return tree && registeredTreeCommon(tree) === common ? [tree] : [];
+    } catch { return []; }
+  });
+  return { common, main: checkout, linked };
+}
+
 async function linkedRoots(checkout) {
+  if (registeredTreeCommon(checkout)) return;
+  try {
+    const local = conventionalRoots(checkout, join(checkout, ".git"));
+    if (local) return local;
+  } catch {}
   const common = realWorkspace((await git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")).trimEnd());
   if (!common) return;
   const listing = await git(checkout, "worktree", "list", "--porcelain", "-z");
@@ -106,7 +133,7 @@ export function createWorktreeIndex() {
         if (key) {
           const repo = repository(key);
           const record = trees.get(repo);
-          if (record && isRegisteredTree(repo, record.common)) {
+          if (record && registeredTreeCommon(repo) === record.common) {
             const mapped = record.main + key.slice(repo.length);
             const found = longest(repos.get(record.main), mapped, "worktree_git_root");
             if (found) return found;

@@ -95,43 +95,113 @@ async function atStep(fd, size, original) {
     if (index !== undefined && Number(index) > original.step_index) break;
     if (index !== undefined && Number(index) < original.step_index) continue;
     const row = parsePart(line);
-    if (row?.step_index === original.step_index && row.type === original.type && row.source === original.source &&
-        row.status === original.status && row.created_at === original.created_at) {
-      const patch = {};
-      if (needsAnyFullContent(original) && typeof row.content === "string" && !row.truncated_fields?.includes?.("content")) patch.content = row.content;
-      if (needsFullToolCalls(original) && Array.isArray(row.tool_calls) && !needsFullToolCalls(row)) patch.tool_calls = row.tool_calls;
-      if ((needsFullMedia(original) || (needsAnyFullContent(original) && !Array.isArray(original.media))) &&
-          Array.isArray(row.media) && !needsFullMedia(row)) patch.media = row.media;
-      if (Object.keys(patch).length) return patch;
-    }
+    const patch = matchingPatch(row, original);
+    if (patch) return patch;
   }
+}
+
+function matchingPatch(row, original) {
+  if (row?.step_index === original.step_index && row.type === original.type && row.source === original.source &&
+      row.status === original.status && row.created_at === original.created_at) {
+    const patch = {};
+    if (needsAnyFullContent(original) && typeof row.content === "string" && !row.truncated_fields?.includes?.("content")) patch.content = row.content;
+    if (needsFullToolCalls(original) && Array.isArray(row.tool_calls) && !needsFullToolCalls(row)) patch.tool_calls = row.tool_calls;
+    if ((needsFullMedia(original) || (needsAnyFullContent(original) && !Array.isArray(original.media))) &&
+        Array.isArray(row.media) && !needsFullMedia(row)) patch.media = row.media;
+    if (Object.keys(patch).length) return patch;
+  }
+}
+
+async function transcriptTail(fd, size, previous) {
+  let start = Math.max(0, size - window);
+  if (previous && size - previous.start <= 2 * window) start = previous.start;
+  let data = await bytes(fd, start, size - start);
+  const extended = previous && start === previous.start &&
+    data.subarray(0, previous.data.length).equals(previous.data);
+  if (!extended && data.length > window) {
+    start += data.length - window;
+    data = data.subarray(data.length - window);
+  }
+  const offset = extended ? previous.end : start ? data.indexOf(newline) + 1 : 0;
+  if (start && !offset) return;
+  const rows = extended ? new Map(previous.rows) : new Map();
+  let first = extended ? previous.first : undefined;
+  let last = extended ? previous.last : undefined;
+  let begin = offset;
+  // A step spanning past EOF is reparsed once its newline arrives.
+  for (let end = data.indexOf(newline, begin); end >= 0; end = data.indexOf(newline, begin)) {
+    let line = data.subarray(begin, end);
+    begin = end + 1;
+    const index = stepPrefix.exec(line.toString("utf8", 0, 256))?.[1];
+    if (index === undefined) return;
+    const step = Number(index);
+    if (step < last) return;
+    first ??= step;
+    last = step;
+    // Keep incremental rows without pinning the entire verification buffer for each append.
+    if (extended) line = Buffer.from(line);
+    const group = rows.get(step);
+    if (!group) rows.set(step, [{ line }]);
+    else if (extended && group === previous.rows.get(step)) rows.set(step, [...group, { line }]);
+    else group.push({ line });
+  }
+  return { start, data, end: begin, first, last, rows };
+}
+
+const transcriptIdentity = info => [info.dev, info.ino, info.birthtimeNs].join(":");
+export const fullTranscriptStamp = info => [transcriptIdentity(info), info.ctimeNs, info.mtimeNs, info.size].join(":");
+
+async function readSnapshot(file, signature, read) {
+  const fd = await open(file, "r");
+  try {
+    if (fullTranscriptStamp(await fd.stat({ bigint: true })) !== signature) throw new Error("Transcript changed");
+    const result = await read(fd);
+    if (fullTranscriptStamp(await fd.stat({ bigint: true })) !== signature) throw new Error("Transcript changed");
+    return result;
+  } finally { await fd.close(); }
 }
 
 export function fullTranscriptReader(resolveFile) {
   const sessions = new Map();
   return async (id, original) => {
-    let fd;
     try {
       const file = await resolveFile(id);
       const info = await stat(file, { bigint:true });
-      const signature = [info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size].join(":");
+      const signature = fullTranscriptStamp(info);
+      const identity = transcriptIdentity(info), size = Number(info.size);
       const last = sessions.get(id);
-      const values = last?.signature === signature ? last.values : new Map();
+      const session = last?.file === file && last.signature === signature
+        ? last : { file, signature, identity, size, values: new Map() };
+      const { values } = session;
       sessions.delete(id);
-      sessions.set(id, {signature, values});
+      sessions.set(id, session);
       if (sessions.size > 12) sessions.delete(sessions.keys().next().value);
       const key = JSON.stringify([original.step_index, original.type, original.source, original.status, original.created_at,
         needsAnyFullContent(original), needsFullToolCalls(original), needsFullMedia(original)]);
       if (values.has(key)) return values.get(key);
-      fd = await open(file, "r");
-      const patch = await atStep(fd, Number(info.size), original);
+      const tail = await (session.tail ??= (async () => {
+        const previous = last?.file === file && last.identity === identity && last.size < size
+          ? await last.tail?.catch(() => undefined) : undefined;
+        return readSnapshot(file, signature, fd => transcriptTail(fd, size, previous));
+      })().catch(error => {
+        session.tail = undefined;
+        throw error;
+      }));
+      let patch;
+      // A strictly earlier step at the tail boundary leaves duplicates of the target inside the tail.
+      if (tail && tail.first < original.step_index) {
+        for (const entry of tail.rows.get(original.step_index) ?? []) {
+          patch = matchingPatch(entry.row ??= parsePart(entry.line), original);
+          if (patch) break;
+        }
+      }
+      if (!patch) patch = await readSnapshot(file, signature, fd => atStep(fd, size, original));
       if (!patch || Buffer.byteLength(JSON.stringify(patch)) <= 65536) {
         values.set(key, patch);
         if (values.size > 128) values.delete(values.keys().next().value);
       }
       return patch;
     } catch { /* The compact transcript remains readable on this iteration. */ }
-    finally { await fd?.close(); }
   };
 }
 

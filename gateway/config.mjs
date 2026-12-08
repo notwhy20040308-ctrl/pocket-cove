@@ -109,6 +109,6 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
       ? resolve(dirname(file), cfg.apmConnectionFile.trim())
       : undefined,
     apmProxyTimeoutMs: cfg.apmProxyTimeoutMs,
-    apmIdeaProjectRefs: cfg.apmIdeaProjectRefs,
+    apmProjectRefs: cfg.apmProjectRefs ?? cfg.apmIdeaProjectRefs,
   };
 }

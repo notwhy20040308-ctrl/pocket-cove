@@ -22,7 +22,7 @@ import { executionReceipt } from "./session-commands.mjs";
 import { permissionPatch } from "../contracts/session-permissions.mjs";
 import { modelSettingsPatch } from "../contracts/model-settings.mjs";
 import { validateSlashInput } from "../application/slash-commands.mjs";
-import { attachmentDownload, isSessionWriteHeld, matchPlatformPermissionsPath, matchSessionPath, matchSessionTurnToolsPath, mediaDownload, releaseChannel, requestLimit } from "../contracts/mobile-routes.mjs";
+import { acceptsLegacyReleaseChannel, attachmentDownload, isSessionWriteHeld, matchPlatformPermissionsPath, matchSessionPath, matchSessionTurnToolsPath, mediaDownload, requestLimit } from "../contracts/mobile-routes.mjs";
 
 function withReceiptIdentity(message, history) {
   const id = message.role === "user" && history.operationIds.get(message.reference);
@@ -434,8 +434,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       const result = await mutate(key + ":" + action, input, runtime, () => peer[action]());
       json(res, 200, { ok: true, ...result });
     } else if (req.method === "GET" && action === "stream") {
-      const channel = releaseChannel(url.searchParams);
-      if (!channel) throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
+      if (!acceptsLegacyReleaseChannel(url.searchParams)) throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
       if (res.destroyed || req.aborted || shutdown.aborted) return;
       if (streams.size >= 64) throw new HttpError(503, "STREAM_BUSY", "实时连接已满，请稍后重连");
       const lifetime = new AbortController();
@@ -507,8 +506,8 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           native,
           context: registry.parse(key)?.platform.telemetry?.supported ? () => shared("context", null, () => telemetry.readL1(key)) : undefined,
           publications: executionOnly ? [] : [...publications.map(item => item.subscribe
-            ? { ...item, subscribe: listener => item.subscribe(channel, listener, key) }
-            : { ...item, read: () => readWithin(() => item.read(channel, key)) }),
+            ? { ...item, subscribe: listener => item.subscribe(listener, key) }
+            : { ...item, read: () => readWithin(() => item.read(key)) }),
             scheduledTaskUpdates(readTasks),
             { event: "slashCatalogChanged", revision: value => JSON.stringify(value),
               read: () => catalogs.activeHint(key) }],

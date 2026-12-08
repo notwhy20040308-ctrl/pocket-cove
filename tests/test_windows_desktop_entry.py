@@ -45,7 +45,7 @@ class WindowsDesktopEntryTest(unittest.TestCase):
         before = link.read_bytes()
         root = self.root / "codex-desktop"
         auth = (root / "bridge.auth").read_bytes()
-        self.assertTrue((root / "codex-native-control.exe").is_file())
+        self.assertTrue((root / "codex-native-dispatch.exe").is_file())
         self.assertEqual(action("ensure"), "SHORTCUT_READY")
         self.assertEqual(link.read_bytes(), before)
         link.unlink()
@@ -83,6 +83,51 @@ class WindowsDesktopEntryTest(unittest.TestCase):
         self.assertTrue((self.desktop/"Codex（AgentPocket）.lnk").is_file())
         self.assertFalse((self.root/"codex-desktop").exists())
         self.assertEqual(self.profile.read_bytes(),before)
+
+    def test_app_server_respawn_reads_active_gateway_with_stale_desktop_environment(self):
+        framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework/v4.0.30319/csc.exe"
+        if not framework.is_file():
+            self.skipTest("Windows .NET Framework compiler is unavailable")
+        self.entry.desktop_entry("ensure", self.profile, self.node, shortcuts=self.desktop,
+                                 detector=lambda: Path(sys.executable),
+                                 native_tools=(Path(sys.executable), framework))
+        root = self.root / "codex-desktop"
+        launcher = root / "codex-native-dispatch.exe"
+        def broker(release):
+            entry = self.root / release / "gateway/main.mjs"
+            directory = entry.parent / "tools/codex-desktop-control"
+            directory.mkdir(parents=True)
+            entry.touch()
+            module = directory / "stdio-bridge.mjs"
+            module.write_text(f'console.log(JSON.stringify([{json.dumps(release)}, ...process.argv.slice(2)]));',
+                              encoding="utf-8")
+            return entry, module
+
+        old_entry, old_broker = broker("old release")
+        new_entry, _ = broker("new release")
+        config_file = root / "desktop.json"
+        config = json.loads(config_file.read_text(encoding="utf-8"))
+        config["broker"] = str(old_broker)
+        config_file.write_text(json.dumps(config), encoding="utf-8")
+        desktop = runpy.run_path(str(root / "start-native-desktop.pyw"))
+        with patch("subprocess.Popen") as spawn:
+            desktop["start_desktop"]()
+        environment = spawn.call_args.kwargs["env"]
+        self.assertEqual(Path(environment["CODEX_CLI_PATH"]), launcher)
+        def run(*args):
+            return subprocess.run([launcher, *args], env=environment, input=b"",
+                                  capture_output=True, check=True, timeout=15).stdout
+
+        self.assertEqual(json.loads(run("app-server")), ["old release", "app-server"])
+        self.profile.write_text(json.dumps({"gatewayEntry":str(new_entry.relative_to(self.root))}),
+                                encoding="utf-8-sig")
+        old_entry.unlink()
+        old_broker.unlink()
+        self.assertEqual(json.loads(run("app-server", "--test", "quoted arg")),
+                         ["new release", "app-server", "--test", "quoted arg"])
+        self.profile.write_text(json.dumps({"gatewayEntry":str(new_entry)}), encoding="utf-8")
+        self.assertEqual(json.loads(run("app-server")), ["new release", "app-server"])
+        self.assertIn(b"Python ", run("--version"))
 
     def test_dependency_errors_have_json_receipts(self):
         result = subprocess.run([sys.executable, "-B", self.entry.__file__, "ensure", "--node", self.node,

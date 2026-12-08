@@ -22,7 +22,6 @@ test("linked worktrees map subprojects, junction aliases and multiple roots with
   await mkdir(join(main, "sub"), { recursive: true });
   await mkdir(second);
   git("init");
-  git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "--allow-empty", "-m", "fixture");
   await symlink(main, alias, process.platform === "win32" ? "junction" : "dir");
   const projects = [{ id: "main", workspace: alias }, { id: "sub", workspaceRoots: [join(main, "sub"), second] }];
   const build = createWorktreeIndex();
@@ -34,11 +33,15 @@ test("linked worktrees map subprojects, junction aliases and multiple roots with
   expect(initial, join(alias, "sub"), "sub", "cwd_prefix");
   expect(initial, second, "sub", "cwd_prefix");
   expect(initial, main, "main", "cwd_prefix");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "--allow-empty", "-m", "fixture");
   git("worktree", "add", "--detach", tree);
   await mkdir(join(tree, "sub"));
+  await writeFile(join(main, "untracked.txt"), "dirty");
+  await writeFile(join(tree, "sub", "untracked.txt"), "dirty");
   const attached = await build(projects);
   expect(attached, tree, "main", "worktree_git_root");
   expect(attached, join(tree, "sub"), "sub", "worktree_git_root");
+  expect(await createWorktreeIndex()(projects), join(tree, "sub"), "sub", "worktree_git_root");
   expect(await build([...projects, { id: "physical", workspace: tree }]), tree, "main", "worktree_git_root");
   expect(await build([...projects, { id: "other", workspace: alias }]), tree, null, "unassigned", "root_conflict");
   expect(await build([...projects, { id: "other", workspace: second }]), second, null, "unassigned", "root_conflict");
@@ -58,6 +61,22 @@ test("linked worktrees map subprojects, junction aliases and multiple roots with
   expect(await build(projects), tree, null, "unassigned", "unregistered_path");
   assert.equal(workspaceKey("//?/UNC/Host/Share/"), "//host/share");
   assert.equal(workspaceKey("D:/"), "d:/");
+});
+
+test("a separate administrative directory preserves the registered cwd prefix", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "separate-gitdir-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const main = join(dir, "main"), admin = join(dir, "admin"), linked = join(dir, "linked");
+  await mkdir(main);
+  const git = (...args) => execFileSync("git", ["-C", main, ...args], { windowsHide: true, stdio: "pipe" });
+  git("init", "--separate-git-dir", admin);
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "commit", "--allow-empty", "-m", "fixture");
+  git("worktree", "add", "--detach", linked);
+  const index = await createWorktreeIndex()([{ id: "main", workspace: main }]);
+  assert.deepEqual(index.resolve(main), { projectId: "main", projectSource: "cwd_prefix" });
+  assert.deepEqual(index.resolve(linked), {
+    projectId: null, projectSource: "unassigned", projectReason: "unregistered_path",
+  });
 });
 
 test("a directory fallback keeps the summary workspace when Antigravity history becomes unavailable", async t => {

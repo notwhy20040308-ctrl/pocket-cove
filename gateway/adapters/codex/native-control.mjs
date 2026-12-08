@@ -35,6 +35,7 @@ export function desktopControl({ controlFile, tokenFile }) {
       if (dead) {
         const former = verified ?? await readBinding(verifiedFile).catch(() => undefined);
         if (running(former?.pid) && running(former?.nativePid)) return former;
+        throw new Error("Native desktop registration points to an exited process");
       }
       return current;
     } catch (error) {

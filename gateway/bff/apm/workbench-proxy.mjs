@@ -1,7 +1,7 @@
 import { HttpError } from "../../shared/common.mjs";
 import { json } from "../../http/json-response.mjs";
 import { matchWorkbenchRoute, maxRequest, workbenchCollectionNames, workbenchRoot } from "../../contracts/mobile-routes.mjs";
-import { ideaProjects } from "./idea-projects.mjs";
+import { ledgerProjects } from "./ledger-projects.mjs";
 import { readApmConnection } from "./project-source.mjs";
 
 const root = workbenchRoot;
@@ -127,7 +127,7 @@ async function requestBody(req) {
 }
 
 export function workbenchProxy(config) {
-  const projects = ideaProjects(config.apmIdeaProjectRefs);
+  const projects = ledgerProjects(config.apmProjectRefs ?? config.apmIdeaProjectRefs);
   return async (req, res, url) => {
     const path = workbenchTarget(req.method, url);
     if (!path) return false;
@@ -181,13 +181,14 @@ export function workbenchProxy(config) {
         return failure(503, "APM_OFFLINE", "本机 APM 服务暂未连通");
       }
     }
-    const ideaList = req.method === "GET" && url.pathname === root + "/ideas";
-    const group = ideaList && projects.groupFor(url.searchParams.getAll("project").at(-1));
+    const ledger = ["issues", "ideas"].find(name => url.pathname === root + "/" + name);
+    const ledgerList = req.method === "GET" && ledger;
+    const group = ledgerList && projects.groupFor(url.searchParams.getAll("project").at(-1));
     if (group) {
       const pages = await Promise.all(group.refs.map(ref => {
         const params = new URLSearchParams(url.searchParams);
         params.set("project", ref);
-        return call("/api/ideas?" + params);
+        return call("/api/" + ledger + "?" + params);
       }));
       const error = pages.find(page => page.status >= 400);
       if (error) forward(error);
@@ -199,9 +200,12 @@ export function workbenchProxy(config) {
     }
     const result = await call(path);
     if (result.status < 400) {
-      if (ideaList && Array.isArray(result.body.items)) result.body.items = result.body.items.map(projects.projectIdea);
-      if ((url.pathname === root + "/ideas" || url.pathname.startsWith(root + "/ideas/")) && result.body.idea)
-        result.body.idea = projects.projectIdea(result.body.idea);
+      if (ledgerList && Array.isArray(result.body.items)) result.body.items = result.body.items.map(projects.projectRecord);
+      for (const kind of ["issue", "idea"]) {
+        const collection = root + "/" + kind + "s";
+        if ((url.pathname === collection || url.pathname.startsWith(collection + "/")) && result.body[kind])
+          result.body[kind] = projects.projectRecord(result.body[kind]);
+      }
     }
     if (req.method === "GET" && (path === missions || path.startsWith(missions + "?")) && result.status < 400) {
       const value = result.body;

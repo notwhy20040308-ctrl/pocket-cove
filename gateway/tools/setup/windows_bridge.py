@@ -18,7 +18,7 @@ from windows_shortcut import desktop_directory, ensure_shortcut
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "gateway/tools/codex-desktop-control"
 LAUNCH_FILES = ("open-native-desktop.pyw", "start-native-desktop.pyw", "desktop_recovery.py", "desktop_startup.py",
-                "launch_connectivity.py", "connectivity_notice.py", "desktop_taskbar.py")
+                "launch_connectivity.py", "connectivity_notice.py", "desktop_taskbar.py", "broker-entry.mjs")
 
 
 def atomic_write(path, data):
@@ -137,7 +137,7 @@ def prepare_bridge(config_path, config, node, desktop, *, shortcuts=None, native
         for name in LAUNCH_FILES:
             shutil.copyfile(SOURCE / name, stage / name)
         fingerprint = hashlib.sha256((SOURCE / "launcher.cs").read_bytes()).hexdigest()
-        executable = "codex-native-control.exe"
+        executable = "codex-native-dispatch.exe"
         build = fresh or not (root / executable).is_file() or load(marker).get("sourceSha256") != fingerprint
         if build:
             subprocess.run([compiler, "/nologo", "/target:exe", "/out:" + str(stage / executable),

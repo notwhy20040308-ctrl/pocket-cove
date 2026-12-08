@@ -53,7 +53,8 @@ async function startMockDesktop(t, state) {
         return;
       }
       if (method === "thread/goal/clear-status") {
-        res.end(JSON.stringify({ result: { canClear: true } }));
+        if (state.goalProbe) await state.goalProbe;
+        res.end(JSON.stringify({ result: { canClear: state.canClear ?? true } }));
         return;
       }
       if (method === "thread/goal/clear-checked") {
@@ -258,4 +259,23 @@ test("P0-5b: questions() renders when isBlocking is omitted while still skipping
 
   // Explicit isBlocking: false -> still skipped
   assert.equal(projectRequest(method, { threadId: "t", turnId: "u", itemId: "i", isBlocking: false, questions: [q] }), undefined);
+});
+
+test("message browsing shares a pending goal read for one session and desktop binding", async t => {
+  const release = Promise.withResolvers();
+  const state = { status: { initialized: true, goalClearVersion: 1 }, goalProbe: release.promise };
+  const first = await startMockDesktop(t, state);
+  const second = await startMockDesktop(t, { status: state.status, canClear: false });
+  const browse = () => first.desktop.canClearGoal(THREAD_ID, { browsing: true });
+  const readA = browse();
+  const readB = browse();
+  release.resolve();
+  assert.deepEqual(await Promise.all([readA, readB]), [true, true]);
+  const goalReads = () => first.calls.filter(call => call.body?.method === "thread/goal/clear-status").length;
+  assert.equal(goalReads(), 1);
+  await first.desktop.canClearGoal(THREAD_ID);
+  assert.equal(goalReads(), 2);
+  await first.writeControl({ port: (await second.native.binding()).port });
+  assert.equal(await browse(), false);
+  assert.equal(second.calls.filter(call => call.body?.method === "thread/goal/clear-status").length, 1);
 });

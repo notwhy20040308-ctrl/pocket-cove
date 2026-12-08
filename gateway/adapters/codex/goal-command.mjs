@@ -9,6 +9,26 @@ export function validGoalSnapshot(result, threadId) {
   return goal === null || (goal?.threadId === threadId && typeof goal.objective === "string");
 }
 
+export async function clearDesktopGoal(native, owner, threadId) {
+  try {
+    const result = await native.call("thread/goal/clear-checked", { threadId }, owner);
+    if (result?.cleared === true && result.goal === null) return { cleared: true, goal: null };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    const reasons = {
+      CODEX_GOAL_BUSY: "此会话正在变更，请刷新后重试",
+      CODEX_GOAL_CHANGED: "此会话的目标已变化，请刷新",
+      CODEX_GOAL_CONFLICT: "目标与 Codex 当前状态冲突，请刷新后重试",
+      CODEX_GOAL_REJECTED: "Codex 拒绝了此次目标清除，请刷新",
+      CODEX_GOAL_UNAVAILABLE: "当前桌面会话无法清除目标",
+    };
+    if (Object.hasOwn(reasons, error.code)) throw new HttpError(409, error.code, reasons[error.code]);
+    if (error.upstreamStatus === 422) throw new HttpError(409, "CODEX_GOAL_UNAVAILABLE", reasons.CODEX_GOAL_UNAVAILABLE);
+    if ([403, 409].includes(error.upstreamStatus)) throw new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面连接已变化");
+  }
+  throw new HttpError(502, "CODEX_GOAL_UNCONFIRMED", "目标清除回执待核对，请刷新");
+}
+
 export const desktopGoalEntry = {
   id: "session.goal", name: "goal", description: "在 Codex 桌面设置目标",
   executionKind: "discovery_only", argsSpec: "text", requiresArgs: true,

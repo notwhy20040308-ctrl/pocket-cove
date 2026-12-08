@@ -469,9 +469,12 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         }),
         async page(before, limit, { includeProject = true, signal } = {}) {
           signal?.throwIfAborted();
-          const page = await adapter.page(id, before, limit);
+          const readPage = adapter.page(id, before, limit);
+          const readMetadata = includeProject && projectContext ? projectContext.snapshot().then(projectContext.metadata) : undefined;
+          const [page, metadata] = await Promise.all([readPage, readMetadata]);
           signal?.throwIfAborted();
-          const session = includeProject ? (await projectSessions([page.session]))[0] : await projectExecution(page.session);
+          const session = includeProject ? (await projectSessions([page.session], metadata))[0]
+            : await projectExecution(page.session);
           return { ...page, mediaWorkspace: page.session.workspace, session: { ...session, ...catalogs?.hint(page.session, true) } };
         },
         changes(after, signal) {

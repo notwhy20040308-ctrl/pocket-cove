@@ -26,7 +26,7 @@ import { hasCompletedCompact, nativeHistory, isNativeCursor, restoreCachedPhases
 import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
-import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
+import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
 import { antigravityUserImages } from "./input-media.mjs";
 import { activityOwner, running } from "../../application/run-progress.mjs";
 import { matchesSessionFamily } from "../../contracts/session-family.mjs";
@@ -319,7 +319,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   const coalesceDiff = createInFlightCoalescer();
   const progressSource = progressLog();
   const sessionGoalSource = antigravitySessionGoalHistoryLog();
-  const companionRevision = async id => source.resolveFullTranscript(id).then(file => stat(file)).then(snapshotStamp).catch(() => undefined);
+  const companionRevision = async id => source.resolveFullTranscript(id).then(file => stat(file, { bigint: true })).then(fullTranscriptStamp).catch(() => undefined);
   const readSessionGoalHistory = (row, id) => row?.file
     ? sessionGoalSource(row.file, row.scope + ":goal", {
       resolveFull: record => fullRecord(id, record),

@@ -25,11 +25,14 @@ const expired = () => new HttpError(410, "CURSOR_EXPIRED", "反重力历史来�
 
 export const isNativeCursor = cursor => typeof cursor === "string" && cursor.startsWith("agy-db-");
 
-function history(dbFile, id, read) {
+function history(dbFile, id, read, scanPayloads = false) {
   if (!dbFile) return read(null);
   const db = new DatabaseSync(dbFile, { readOnly: true });
   try {
-    db.exec("PRAGMA busy_timeout=150; BEGIN");
+    db.exec("PRAGMA busy_timeout=150");
+    // Latest pages can inspect many older question payloads. SQLite maps clean DB pages in a read-only transaction.
+    if (scanPayloads) db.exec("PRAGMA mmap_size=1073741824");
+    db.exec("BEGIN");
     if (db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id !== id) {
       throw new HttpError(404, "SESSION_NOT_FOUND", "原生轨迹与请求的会话不符");
     }
@@ -181,5 +184,5 @@ export function nativeHistory(file, id, { before, after, limit = 50, userBody, c
     }
     if (forward) return { events, next: token(next) };
     return { messages: messages.reverse(), latestEventId: token(end), nextBefore };
-  });
+  }, includeQuestions && before == null && after == null && !validateOnly);
 }

@@ -919,10 +919,10 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   });
   return {
     desktop, permissions, scheduledTasks: codexScheduledTasks(config.codexHome),
-    async canClearGoal(id) {
+    async canClearGoal(id, options) {
       if (managed || !desktopCandidate(id)) return false;
       const row = await get(id).catch(() => undefined);
-      return Boolean(row && !row.archived && await desktop?.canClearGoal(id));
+      return Boolean(row && !row.archived && await desktop?.canClearGoal(id, options));
     },
     async clearGoal(id) {
       if (managed || !desktop || !desktopCandidate(id))

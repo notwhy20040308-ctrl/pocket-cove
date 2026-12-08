@@ -29,7 +29,7 @@ async function nextConfig(connection) {
   } finally { clearTimeout(timer); }
 }
 
-test("an idle session gets successive atomic UI replacements in its own channel before the next poll", async t => {
+test("an idle session gets successive atomic UI replacements for both URL forms before the next poll", async t => {
   const f = await fixture(t);
   await f.close();
   const stable = join(f.root, "releases"), dev = join(stable, "dev");
@@ -42,16 +42,14 @@ test("an idle session gets successive atomic UI replacements in its own channel 
   assert.deepEqual(await nextConfig(existing), config("stable", 1));
   const preview = await subscribe(f.fetcher, route + "?channel=dev");
   t.after(preview.close);
-  await preview.next("status");
+  assert.deepEqual(await nextConfig(preview), config("stable", 1));
   await mkdir(dev);
   await publish(dev, config("dev", 2));
-  assert.deepEqual(await nextConfig(preview), config("dev", 2));
   for (const revision of [2, 3]) {
     await publish(stable, config("stable", revision));
     assert.deepEqual(await nextConfig(existing), config("stable", revision));
+    assert.deepEqual(await nextConfig(preview), config("stable", revision));
   }
-  await publish(dev, config("dev", 3));
-  assert.deepEqual(await nextConfig(preview), config("dev", 3));
 });
 
 test("clients share the idle UI file read and release their directory watch on disconnect or gateway close",

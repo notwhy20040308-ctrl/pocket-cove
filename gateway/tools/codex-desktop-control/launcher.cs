@@ -29,10 +29,10 @@ static class CodexRelay {
     static int Main(string[] args) {
         string real = Environment.GetEnvironmentVariable("POCKET_PROBE_CODEX");
         string node = Environment.GetEnvironmentVariable("POCKET_PROBE_NODE");
-        string module = Environment.GetEnvironmentVariable("POCKET_PROBE_MODULE");
-        if (!File.Exists(real) || !File.Exists(node) || !File.Exists(module)) return 2;
         bool control = Array.IndexOf(args, "app-server") >= 0 &&
             Array.IndexOf(args, "daemon") < 0 && Array.IndexOf(args, "proxy") < 0;
+        string module = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "broker-entry.mjs");
+        if (!File.Exists(real) || (control && (!File.Exists(node) || !File.Exists(module)))) return 2;
         var start = new ProcessStartInfo {
             FileName = control ? node : real,
             Arguments = (control ? Argument(module) + " " : "") + String.Join(" ", Array.ConvertAll(args, Argument)),

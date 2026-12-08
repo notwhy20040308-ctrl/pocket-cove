@@ -1,7 +1,7 @@
 import { performanceReports } from "../storage/performance-reports.mjs";
 import { join } from "node:path";
 import { HttpError, sameSecret } from "../shared/common.mjs";
-import { appUiConfigPath, appUpdatesCurrentPath, appV3CatalogPath, matchAppUpdateArtifact, matchSessionPath, performanceReportsPath, performanceReportLimit, projectsPath, releaseChannel, themeFilePath, timelinePath } from "../contracts/mobile-routes.mjs";
+import { appUiConfigPath, appUpdatesCurrentPath, appV3CatalogPath, matchAppUpdateArtifact, matchSessionPath, performanceReportsPath, performanceReportLimit, projectsPath, themeFilePath, timelinePath } from "../contracts/mobile-routes.mjs";
 import { appReleases } from "./app-releases.mjs";
 import { taskNotifications } from "./notifications.mjs";
 import { bodyBytes, body, isLoopback, number, searchQuery } from "../http/request.mjs";
@@ -25,15 +25,10 @@ const apmDisabledBody = {
 
 export function mobileRoutes(config, { coordination, registry }) {
   const directory = config.appReleaseDirectory;
-  const channels = directory && {
-    stable: appReleases(directory, "stable", config.appPackageName),
-    dev: appReleases(join(directory, "dev"), "dev", config.appPackageName),
-  };
-  function selected(url) {
-    const channel = releaseChannel(url.searchParams);
-    if (!channel || (url.search && url.search !== "?channel=dev"))
+  const releases = appReleases(directory, config.appPackageName);
+  function validateReleaseQuery(url) {
+    if (url.search && url.search !== "?channel=dev")
       throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
-    return { channel, releases: channels[channel] };
   }
   const reports = performanceReports(config.stateDir, { enableCompression: true });
   const notifications = taskNotifications(join(config.stateDir, "task-notifications.sqlite"));
@@ -43,9 +38,9 @@ export function mobileRoutes(config, { coordination, registry }) {
   return {
     healthProbes: [],
     publications: [
-      ...(channels ? [
-        { event: "appUpdate", read: channel => channels[channel].announcement(), revision: value => value.versionCode },
-        { event: "uiConfig", subscribe: (channel, listener) => channels[channel].subscribeUiConfig(listener), revision: value => value.revision },
+      ...(releases ? [
+        { event: "appUpdate", read: () => releases.announcement(), revision: value => value.versionCode },
+        { event: "uiConfig", subscribe: listener => releases.subscribeUiConfig(listener), revision: value => value.revision },
       ] : []),
       ...(v3Catalog ? [
         { event: "v3Catalog", read: async () => v3Catalog.getSnapshot().catalog, revision: value => value.contentSha256 },
@@ -80,17 +75,17 @@ export function mobileRoutes(config, { coordination, registry }) {
         json(res, 200, { ok: true, ...notifications.list(after) });
         return true;
       }
-      if (req.method === "GET" && path === appUpdatesCurrentPath && channels) {
-        const { channel, releases } = selected(url);
+      if (req.method === "GET" && path === appUpdatesCurrentPath && releases) {
+        validateReleaseQuery(url);
         const release = await releases.manifest();
-        json(res, 200, { ok: true, channel, ...release }, { validator: true });
+        json(res, 200, { ok: true, channel: "stable", ...release }, { validator: true });
         return true;
       }
-      if (req.method === "GET" && path === appUiConfigPath && channels) {
-        const { channel, releases } = selected(url);
+      if (req.method === "GET" && path === appUiConfigPath && releases) {
+        validateReleaseQuery(url);
         const uiConfig = await releases.uiConfig();
         if (!uiConfig) throw new HttpError(404, "UI_CONFIG_NOT_FOUND", "当前频道暂无远程 UI 配置");
-        json(res, 200, { ok: true, channel, ...uiConfig }, { validator: true });
+        json(res, 200, { ok: true, channel: "stable", ...uiConfig }, { validator: true });
         return true;
       }
       if (req.method === "GET" && path === appV3CatalogPath && v3Catalog) {
@@ -98,13 +93,13 @@ export function mobileRoutes(config, { coordination, registry }) {
         return true;
       }
       const theme = themeFilePath.exec(req.url);
-      if (theme && channels && req.method === "GET") {
-        await selected(url).releases.downloadTheme(theme[1], req, res);
+      if (theme && releases && req.method === "GET") {
+        await releases.downloadTheme(theme[1], req, res);
         return true;
       }
       const apk = matchAppUpdateArtifact(path);
-      if (apk && channels && (req.method === "GET" || req.method === "HEAD")) {
-        const { releases } = selected(url);
+      if (apk && releases && (req.method === "GET" || req.method === "HEAD")) {
+        validateReleaseQuery(url);
         await releases.download(apk.versionCode, req, res, apk.deltaSha256);
         return true;
       }
@@ -131,7 +126,7 @@ export function mobileRoutes(config, { coordination, registry }) {
       return false;
     },
     close() {
-      for (const releases of Object.values(channels ?? {})) releases.close();
+      releases?.close();
       reports.close();
       notifications.close();
       v3Catalog?.close();

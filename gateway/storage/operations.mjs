@@ -12,7 +12,8 @@ const preparedWaitReasons = new Set(["PROJECT_STATE_UNAVAILABLE", "WAITING_FOR_A
   "WAITING_FOR_QUEUE_HEAD", "WAITING_FOR_NATIVE_OWNER"]);
 const lateReceiptReason = "NATIVE_INPUT_UNCONFIRMED";
 const unconfirmedSteer = `dispatch_mode='steer' AND observes_ticketless_steer(session_id)
-  AND phase='recorded' AND (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NULL))
+  AND (phase='dispatching' OR (phase='recorded' AND
+    (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NULL))))
   AND submitted_at IS NOT NULL
   AND admission_id IS NULL AND input_id IS NULL AND turn_id IS NULL
   AND queue_disposition IS NULL AND json_extract(receipt,'$.ticket') IS NULL`;

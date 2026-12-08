@@ -2,7 +2,7 @@ import { codexTurnFacts } from "./turn-actions.mjs";
 import { compactMenuEntry, compactUnavailable, codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
 import { deliverAsyncAnswer } from "./async-question.mjs";
 import { codexInput } from "./input.mjs";
-import { discoverGoalCommand } from "./goal-command.mjs";
+import { clearDesktopGoal, discoverGoalCommand } from "./goal-command.mjs";
 import { mergeDesktopMenu, registeredCommands } from "./registered-commands.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -15,6 +15,7 @@ import { interruptOwnedTurn } from "./interrupt.mjs";
 import { modelSettingsChanged as changed, modelSettingsPatch, modelSettingsSelection, modelSettingLabels as thinkingLabels, modelValue } from "../../contracts/model-settings.mjs";
 
 const threadKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const supportedVersion = (v) => Number.isInteger(v) && v >= 1;
 const ownerUpgradeRequired = () => new HttpError(409, "MODEL_SETTINGS_OWNER_UPGRADE_REQUIRED", "当前 Codex 桌面桥仅开放模型设置读取");
 const unconfirmed = () => new HttpError(409, "MODEL_SETTINGS_UNCONFIRMED", "Codex 设置回执待核对，请刷新状态");
 const unavailable = () => new HttpError(409, "MODEL_SETTINGS_UNAVAILABLE", "当前会话需接入原 Codex App Server");
@@ -65,6 +66,7 @@ export function codexDesktop(config, lookup, options = {}) {
   let modelList;
   let modelExpires = 0;
   let lifecycle;
+  const goalCapabilities = new Map();
   function readLifecycle(owner, options) {
     return native.status(owner, options).then(data => ({
       initialized: data.initialized === true,
@@ -94,6 +96,7 @@ export function codexDesktop(config, lookup, options = {}) {
   rpc.subscribe?.((method) => {
     if (method === "disconnect") {
       modelExpires = 0;
+      goalCapabilities.clear();
       notifyInvalidated();
     }
   });
@@ -443,6 +446,39 @@ export function codexDesktop(config, lookup, options = {}) {
     },
     nativeAvailable: (options) => lifecycleCapabilities(true, options).then(status => status.initialized === true),
     lifecycleCapabilities, pending: native.pending, permissions,
+    async canClearGoal(id, { browsing = false } = {}) {
+      if (!candidate(id)) return false;
+      try {
+        const owner = await native.binding();
+        const probe = async () => {
+          const status = await native.status(owner, { readOnly: true });
+          if (status.initialized !== true || !supportedVersion(status.goalClearVersion)) return false;
+          const availability = await native.call("thread/goal/clear-status", { threadId: id }, owner);
+          return availability?.canClear === true;
+        };
+        if (!browsing) return await probe();
+        const key = ownerKey(owner);
+        let entry = goalCapabilities.get(id);
+        if (entry?.key !== key || entry.until <= Date.now()) {
+          entry = { key, until: Infinity };
+          const current = entry;
+          current.result = probe().catch(() => false).finally(() => { current.until = Date.now() + 1000; });
+          goalCapabilities.delete(id);
+          goalCapabilities.set(id, current);
+          if (goalCapabilities.size > 256) goalCapabilities.delete(goalCapabilities.keys().next().value);
+        }
+        return await entry.result;
+      } catch { return false; }
+    },
+    async clearGoal(id) {
+      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
+      const status = await native.status(owner).catch(() => { throw ownerUnavailable(); });
+      if (!candidate(id) || status.initialized !== true || !supportedVersion(status.goalClearVersion))
+        throw new HttpError(409, "CODEX_GOAL_UNAVAILABLE", "当前桌面桥未开放目标清除");
+      goalCapabilities.delete(id);
+      try { return await clearDesktopGoal(native, owner, id); }
+      finally { goalCapabilities.delete(id); }
+    },
     async turnActionFacts(id, selection, displayedTurnId) {
       const owner = await native.binding();
       const status = await readLifecycle(owner);
