@@ -58,7 +58,6 @@ internal fun JournalMessageBubble(
     onOpenExternalLink: ((String) -> Unit)?,
     onOpenMarkdownDoc: ((ReaderSheetRequest.MessageMarkdownDoc) -> Unit)?
 ) {
-    val bubbleStyle = currentChatPackBubbleStyle()
     val haptic = LocalHapticFeedback.current
     val ink = JournalPaper.ink(nightMode)
     val inkMuted = JournalPaper.inkMuted(nightMode)
@@ -76,10 +75,6 @@ internal fun JournalMessageBubble(
         day?.takeIf { it != older?.let { turn -> journalDay(turn.timestampMs) } }
     }
 
-    val paintMessage = LocalChatMessagePackPaint.current
-    val packInk = if (paintMessage) LocalContentColor.current else null
-    val messageInk = packInk ?: ink
-    val messageInkMuted = packInk ?: inkMuted
     // Editorial centered date divider stamp
     if (date != null) {
         Row(
@@ -96,7 +91,7 @@ internal fun JournalMessageBubble(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.2.sp,
-                color = messageInkMuted
+                color = inkMuted
             )
             HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.7.dp, color = rule)
         }
@@ -127,7 +122,7 @@ internal fun JournalMessageBubble(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
-                    color = packInk ?: seal,
+                    color = seal,
                 )
             }
             if (!isUser && agent.isNotBlank()) {
@@ -146,13 +141,13 @@ internal fun JournalMessageBubble(
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    color = messageInk,
+                    color = ink,
                     maxLines = 1,
                 )
             }
             val badges: @Composable () -> Unit = {
                 presentation.badges.forEach { badge ->
-                    JournalMetaStamp(badge, nightMode, stamp, messageInkMuted)
+                    JournalMetaStamp(badge, nightMode, stamp, inkMuted)
                 }
             }
             if (questionAnswer != null) badges()
@@ -161,7 +156,7 @@ internal fun JournalMessageBubble(
                     text = metaLabel,
                     fontSize = if (isUser) 9.5.sp else 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = if (node.status == "uncertain") JournalPaper.warn(nightMode) else messageInkMuted,
+                    color = if (node.status == "uncertain") JournalPaper.warn(nightMode) else inkMuted,
                     maxLines = if (isUser) Int.MAX_VALUE else 1,
                 )
             }
@@ -227,7 +222,7 @@ internal fun JournalMessageBubble(
                 modifier = row.width(nativeWidth)
                     .then(
                         row.shapedSurface(
-                            JournalChatSurfaces, bubbleStyle, shape, nightMode, seal, ink, isHighlighted, packInk,
+                            JournalChatSurfaces, shape, nightMode, seal, ink, isHighlighted,
                             skinTokens = LocalPocketSkinTokens.current,
                         )
                     )
@@ -275,7 +270,7 @@ internal fun JournalMessageBubble(
                     if (node.fullText.isNotBlank()) {
                         CompositionLocalProvider(
                             LocalParagraphMarkers provides markers,
-                            LocalContentColor provides messageInk,
+                            LocalContentColor provides ink,
                             LocalQuoteBlockJump provides (if (isUser) quoteJumpHandler else LocalQuoteBlockJump.current),
                         ) {
                             val handleLink: ((String) -> Unit)? = remember(
@@ -311,15 +306,15 @@ internal fun JournalMessageBubble(
                                     fullText = node.fullText,
                                     status = node.status,
                                     isUser = isUser,
-                                    onAccentSurface = paintMessage,
+                                    onAccentSurface = false,
                                     canStreamLive = chatActive && isBottomTail,
                                     pacePreset = streamPacePreset,
                                     freezeDisplay = !isUser && userScrolledAway && isBottomTail,
                                     nightMode = nightMode,
                                     palette = palette,
                                     xmlTagRules = xmlTagRules,
-                                    accent = packInk ?: if (isUser) seal else stamp,
-                                    inkSub = messageInkMuted,
+                                    accent = if (isUser) seal else stamp,
+                                    inkSub = inkMuted,
                                     richRefs = node.richRefs,
                                     onOpenExternalLink = handleLink,
                                     isSecondarySession = isSecondarySession,

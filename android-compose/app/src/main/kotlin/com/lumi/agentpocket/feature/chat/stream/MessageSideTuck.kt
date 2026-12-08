@@ -366,9 +366,8 @@ private class TuckLayout {
 internal fun MessageSideTuck(
     node: PocketModels.TurnNode, tucks: MessageTucks, night: Boolean, palette: String,
     gutter: Dp,
-    sessionId: String,
-    allowPackProcess: Boolean,
-    dispatchPackIntent: (PackIntent) -> Boolean,
+    @Suppress("UNUSED_PARAMETER") sessionId: String,
+    @Suppress("UNUSED_PARAMETER") allowPackProcess: Boolean,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     hintGate: OneShotTuckHintGate? = null,
     content: @Composable () -> Unit,
@@ -477,17 +476,8 @@ internal fun MessageSideTuck(
                     .padding(horizontal = gutter),
             ) {
                 CompositionLocalProvider(LocalTuckTouch provides touch) {
-                    ChatPackMessageSurface(
-                        sessionId = sessionId,
-                        node = node,
-                        dark = night,
-                        interactive = allowPackProcess,
-                        ownsGesture = { tucks[node.id] == ChromeTuckSide.NONE && !touch.reachedThreshold },
-                        dispatch = dispatchPackIntent,
-                    ) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontalAlignment) {
-                            content()
-                        }
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontalAlignment) {
+                        content()
                     }
                 }
             }
@@ -601,17 +591,8 @@ internal fun MessageSideTuck(
                 ) {
                     CompositionLocalProvider(LocalTuckTouch provides touch) {
                         holder.SaveableStateProvider("body") {
-                            ChatPackMessageSurface(
-                                sessionId = sessionId,
-                                node = node,
-                                dark = night,
-                                interactive = allowPackProcess && side == shown,
-                                ownsGesture = { tucks[node.id] == ChromeTuckSide.NONE && !touch.reachedThreshold },
-                                dispatch = dispatchPackIntent,
-                            ) {
-                                Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontalAlignment) {
-                                    content()
-                                }
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = horizontalAlignment) {
+                                content()
                             }
                         }
                     }

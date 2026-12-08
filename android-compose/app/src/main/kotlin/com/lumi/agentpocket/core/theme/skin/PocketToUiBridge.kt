@@ -647,11 +647,9 @@ internal class UiSurfaceToPocketAdapter(
         shape: Shape,
         isUser: Boolean,
         highlighted: Boolean,
-        bubbleStyle: ChatPackBubbleStyle?,
-        packInk: Color?,
     ): Modifier {
         val uiTokens = resolveUiTokens(tokens)
-        val resolvedTint = packInk ?: uiTokens.colors.accent
+        val resolvedTint = uiTokens.colors.accent
         return with(delegate) {
             when {
                 isUser -> surfaceRole(
@@ -672,7 +670,7 @@ internal class UiSurfaceToPocketAdapter(
                     role = UiSurfaceRole.CARD,
                     tokens = uiTokens,
                     shape = shape,
-                    tint = packInk ?: Color.Unspecified,
+                    tint = Color.Unspecified,
                     active = false,
                 )
             }
@@ -835,12 +833,6 @@ internal class UiSurfaceToPocketAdapter(
             onDismiss = onDismiss,
             tokens = resolveUiTokens(tokens),
         ) {
-            if (onBackPress != null) {
-                DialogBackPressInterceptor(
-                    enabled = interceptBackPress,
-                    onBack = onBackPress,
-                )
-            }
             content()
         }
     }

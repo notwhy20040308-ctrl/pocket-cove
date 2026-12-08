@@ -39,13 +39,6 @@ class StreamProcessOpticsInteractionTest {
         val surfaces = if (paper) JournalChatSurfaces else GlassChatSurfaces
         val (registry, original) = productionSurveyFixture()
         val (_, withTopPill) = productionSurveyFixture(withSecondProcessUpdate = true)
-        val library = AndroidPocketPackLibrary(context)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        val forms = listOf(StreamPolicy.Form.TERMINAL, StreamPolicy.Form.BUBBLES, StreamPolicy.Form.JOURNAL, StreamPolicy.Form.READER)
-        val packs = forms.associateWith { form ->
-            library.inspect(PocketStudioDraft.copyOf(base, "Survey").copy(streamPolicy = StreamPolicy(form = form)).archive())
-        }
-        var pack by mutableStateOf(packs.getValue(forms.first()))
         var night by mutableStateOf(false)
         var topPillScene by mutableStateOf(false)
         val glassHits = CopyOnWriteArrayList<String>()
@@ -57,8 +50,6 @@ class StreamProcessOpticsInteractionTest {
             compose.setContent {
                 CompositionLocalProvider(
                     LocalChatPlatformRegistry provides registry,
-                    LocalPocketPack provides pack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalChatSurfaces provides surfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true,
@@ -77,10 +68,10 @@ class StreamProcessOpticsInteractionTest {
             val topDesc = context.getString(R.string.chat_process_collapse_expanded_desc)
             for (showTop in listOf(false, true)) {
                 compose.runOnIdle { topPillScene = showTop }
-                for (dark in listOf(false, true)) for (form in forms) {
-                    compose.runOnIdle { pack = packs.getValue(form); night = dark }
+                for (dark in listOf(false, true)) {
+                    compose.runOnIdle { night = dark }
                     val mode = if (dark) "night" else "day"
-                    val prefix = "process-optics-$skin-$mode-${form.name.lowercase()}"
+                    val prefix = "process-optics-$skin-$mode-native"
                     if (showTop) {
                         reveal(collapsedTwo).performClick()
                         reveal(topDesc)

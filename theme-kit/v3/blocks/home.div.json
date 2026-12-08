@@ -1,0 +1,55 @@
+{
+  "id": "home-main",
+  "slot": "home",
+  "version": "3.0.0",
+  "card": {
+    "log_id": "agentpocket_home_v3",
+    "states": [
+      {
+        "state_id": 0,
+        "div": {
+          "type": "container",
+          "orientation": "vertical",
+          "width": { "type": "match_parent" },
+          "paddings": { "left": 16, "right": 16, "top": 12, "bottom": 16 },
+          "items": [
+            {
+              "type": "container",
+              "orientation": "vertical",
+              "background": [
+                { "type": "solid", "color": "@{token_surface_bg}" }
+              ],
+              "border": {
+                "corner_radius": 18,
+                "stroke": { "color": "@{token_divider}", "width": 1 }
+              },
+              "paddings": { "left": 16, "right": 16, "top": 14, "bottom": 14 },
+              "items": [
+                {
+                  "type": "text",
+                  "text": "AgentPocket 积木首页",
+                  "font_size": 17,
+                  "font_weight": "bold",
+                  "text_color": "@{token_ink_primary}"
+                },
+                {
+                  "type": "text",
+                  "text": "主题、材质与布局卡片均由网关热下发，免装 APK 实时同步",
+                  "font_size": 13,
+                  "margins": { "top": 6 },
+                  "text_color": "@{token_ink_secondary}"
+                }
+              ]
+            },
+            {
+              "type": "custom",
+              "custom_type": "native_sessions_list",
+              "margins": { "top": 12 },
+              "width": { "type": "match_parent" }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

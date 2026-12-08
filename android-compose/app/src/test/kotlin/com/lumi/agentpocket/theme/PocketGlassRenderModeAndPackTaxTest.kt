@@ -3,37 +3,22 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousCapsule
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.core.theme.AppDisplayPrefsState
 import com.lumi.agentpocket.core.theme.AppDisplayPrefsStore
-import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 /**
- * Pure JVM unit & invariant tests for M6 (3-tier [PocketGlassRenderMode] + GPU gating)
- * and M7 (zero idle theme-pack tax in [ChatPackSurfaces], [FilePocketPackLibrary], and [PocketPackController]).
+ * Pure JVM unit & invariant tests for M6 (3-tier [PocketGlassRenderMode] + GPU gating + Haze defaults).
  */
 class PocketGlassRenderModeAndPackTaxTest {
-
-    @get:Rule
-    val temp = TemporaryFolder()
-
-    private fun repoFile(path: String): File = generateSequence(File(".").canonicalFile) { it.parentFile }
-        .map { File(it, path) }.first(File::isFile)
-
-    private fun asset(path: String): ByteArray =
-        repoFile("android-compose/app/src/main/assets/$path").readBytes()
 
     @Test
     fun resolvePocketGlassRenderModeClassifiesMatePadFlagshipAndPaperDeterministically() {
@@ -211,64 +196,6 @@ class PocketGlassRenderModeAndPackTaxTest {
         val defaultState = AppDisplayPrefsState()
         assertEquals(GlassQualityPreference.AUTO, defaultState.glassQuality)
         assertEquals("glass_quality_pref", AppDisplayPrefsStore.KEY_GLASS_QUALITY)
-    }
-
-    @Test
-    fun idleColdStartPerformsZeroApthemeReadsUntilCatalogIsExplicitlyRequested() = runBlocking {
-        var assetReads = 0
-        val inspector = PackInspector({ "" }, { PackImage(32, 32, "image/png") }, { 188 })
-        val library = FilePocketPackLibrary(
-            directory = temp.root,
-            readAsset = { path ->
-                assetReads++
-                asset(path)
-            },
-            inspector = inspector,
-            nativeSkin = { "liquid_glass" }
-        )
-
-        // 1. Fresh install (no state.json): 0 asset reads on hasActiveCustomPack + loadInitialState + controller.load()
-        assertFalse(library.hasActiveCustomPack())
-        val initial = library.loadInitialState()
-        assertNull(initial.active)
-        assertFalse(initial.canUndo)
-        assertFalse(initial.hasCustomPacks)
-        assertEquals("Idle loadInitialState must perform zero .aptheme reads", 0, assetReads)
-
-        val controller = PocketPackController(library, Dispatchers.Unconfined)
-        controller.load()
-        assertNull(controller.active)
-        assertTrue(controller.choices.isEmpty())
-        assertFalse(controller.isCatalogLoaded)
-        assertFalse(controller.canUndo)
-        assertEquals("Idle PocketPackController.load() must perform zero .aptheme reads", 0, assetReads)
-
-        // 2. Persisted builtin-only state matching nativeSkin: still 0 asset reads on cold start
-        File(temp.root, "state.json").writeText(
-            """{"confirmed":"builtin:liquid_glass","previous":null,"pending":null,"catalog":{}}"""
-        )
-        val reopened = FilePocketPackLibrary(
-            directory = temp.root,
-            readAsset = { path ->
-                assetReads++
-                asset(path)
-            },
-            inspector = inspector,
-            nativeSkin = { "liquid_glass" }
-        )
-        assertFalse(reopened.hasActiveCustomPack())
-        val reopenedInitial = reopened.loadInitialState()
-        assertNull(reopenedInitial.active)
-        assertEquals("Builtin-only cold start must perform zero .aptheme reads", 0, assetReads)
-
-        // 3. Explicit ensureCatalogLoaded() populates builtin choices lazily
-        val lazyController = PocketPackController(reopened, Dispatchers.Unconfined)
-        lazyController.load()
-        assertEquals(0, assetReads)
-        lazyController.ensureCatalogLoaded()
-        assertTrue(lazyController.isCatalogLoaded)
-        assertEquals(listOf("liquid-glass", "paper-journal"), lazyController.choices.map { it.identity.id })
-        assertTrue("Catalog load should read builtin archives once", assetReads >= 2)
     }
 
     @Test
@@ -465,29 +392,22 @@ class PocketGlassRenderModeAndPackTaxTest {
         )
         assertFalse(paper31.allowDownsampledOpticalBackdrop)
 
-        // MatePad 11 (2560x1600) downsamples cleanly by 0.20x capped at 480px long edge -> 480x300 (1/28 pixel area)
-        assertEquals(IntSize(480, 300), DownsampledBackdropMath.resolveBufferSize(2560, 1600))
-        // Ultra-wide 4K caps long edge at 480px while preserving aspect ratio
-        val capped = DownsampledBackdropMath.resolveBufferSize(4000, 2000, 0.25f)
-        assertEquals(480, capped.width)
-        assertEquals(240, capped.height)
-        // Blur radius scales proportionally and stays within hardware-safe bounds
-        assertEquals(9.0f, DownsampledBackdropMath.resolveScaledBlurRadiusPx(24f, 2.5f, 0.15f), 0.01f)
-        assertEquals(
-            Offset(120f, 540f),
-            DownsampledBackdropMath.resolveRelativeOffset(Offset(0f, 40f), Offset(120f, 580f)),
+        // Unified Haze style clamps blur radius safely and disables extra noise pass for 120Hz fluidity.
+        val hazeStyle = PocketHazeDefaults.resolveStyle(
+            night = false,
+            backgroundColor = Color.White,
+            tintColor = Color.White.copy(alpha = 0.22f),
+            blurRadiusDp = 16.dp,
         )
-        // 120Hz fling throttling: first frame, size change, and scroll-settle always record;
-        // steady updates throttle to 50ms and active flings track at 16ms (60Hz) without clamping to idle interval.
-        assertTrue(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = false, nowMs = 100L, lastRecordMs = 100L, sizeChanged = false))
-        assertFalse(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 120L, lastRecordMs = 100L, sizeChanged = false))
-        assertTrue(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 150L, lastRecordMs = 100L, sizeChanged = false))
-        assertFalse(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 110L, lastRecordMs = 100L, sizeChanged = false, isScrolling = true))
-        assertTrue(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 118L, lastRecordMs = 100L, sizeChanged = false, isScrolling = true))
-        assertTrue(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 110L, lastRecordMs = 100L, sizeChanged = false, isScrolling = false, justSettled = true))
-        assertTrue(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 104L, lastRecordMs = 100L, sizeChanged = true))
-        // Active typing holds the existing stationary blurred texture to eliminate 18ms commandIssue spikes
-        assertFalse(DownsampledBackdropMath.shouldRecordFrame(hasRecordedFrame = true, nowMs = 500L, lastRecordMs = 100L, sizeChanged = false, isTyping = true))
+        assertEquals(16.dp, hazeStyle.blurRadius)
+        assertEquals(0f, hazeStyle.noiseFactor, 0.0001f)
+        val clampedStyle = PocketHazeDefaults.resolveStyle(
+            night = true,
+            backgroundColor = Color.Black,
+            tintColor = Color.Black.copy(alpha = 0.30f),
+            blurRadiusDp = 99.dp,
+        )
+        assertEquals(32.dp, clampedStyle.blurRadius)
 
         // API < 33 hardware analytic shape fast-path eliminates ContinuousRoundedRectangle Path tessellation
         assertTrue(resolveFastGlassShape(ContinuousRoundedRectangle(24.dp), 24.dp, sdkInt = 31) is RoundedCornerShape)

@@ -5,7 +5,6 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import android.os.Build
-import com.lumi.agentpocket.core.designsystem.glass.v2.LocalGlassRendererV2
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -93,7 +92,6 @@ import com.lumi.agentpocket.core.theme.keepSheetOnStatusBarSwipe
 import com.lumi.agentpocket.core.theme.PocketDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import com.kyant.backdrop.Backdrop
 import com.kyant.capsule.ContinuousCapsule
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
@@ -209,7 +207,6 @@ fun StableGlassBottomSheet(
     animateEntrance: Boolean = true,
     highLegibility: Boolean = false,
     preset: GlassSheetPreset = GlassSheetPreset.DENSE_READER,
-    frostedBackdrop: Backdrop? = null,
     containerColor: Color = Color.Unspecified,
     entranceTravel: Dp? = null,
     windowBlur: Boolean = true,
@@ -230,13 +227,10 @@ fun StableGlassBottomSheet(
         )
     }
     val renderPolicy = LocalRenderPolicy.current
-    val captureAllowed = canCaptureGlassBackdrop()
-    val effectiveFrostedBackdrop = frostedBackdrop.takeIf { captureAllowed }
     val effectiveCornerRadius = if (isPadFloatingCard) 24.dp else cornerRadius
-    val material = rememberPocketDrawerMaterial(night, effectiveCornerRadius, ::outline, nativeGlass = true)
-    val glassOptics = material == null || material.recipe.base == PocketMaterialBase.Glass
-    if (glassOptics && TRACE_GLASS) GlassProbe.hit("StableGlassBottomSheet")
-    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current || material?.recipe?.snapMotion == true)
+    val glassOptics = true
+    if (TRACE_GLASS) GlassProbe.hit("StableGlassBottomSheet")
+    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     val effectivePreset = if (highLegibility) GlassSheetPreset.DENSE_READER else preset
     val opticalSpec = remember(effectivePreset, night, palette) {
         resolveGlassSheetOpticalSpec(preset = effectivePreset, night = night, palette = palette)
@@ -437,11 +431,11 @@ fun StableGlassBottomSheet(
     }
 
     val maxScrimAlpha = opticalSpec.scrimMaxAlpha
-    val sheetInk = material?.ink ?: contentColor
+    val sheetInk = contentColor
     val handleColor = sheetInk.copy(alpha = if (night) 0.30f else 0.22f)
-    val sheetShape = material?.shape ?: outline(effectiveCornerRadius)
+    val sheetShape = outline(effectiveCornerRadius)
 
-    val accent = material?.accent ?: DreamColors.themeAccent(palette, night)
+    val accent = DreamColors.themeAccent(palette, night)
     val sheetContext = LocalContext.current
     val allowWindowBlur = windowBlur && glassOptics &&
         (renderPolicy.allowWindowBlur || renderPolicy.allowDownsampledOpticalBackdrop) &&
@@ -466,7 +460,7 @@ fun StableGlassBottomSheet(
                         }
                         alpha = maxScrimAlpha * fraction.coerceIn(0f, 1f) * entryTint
                     }
-                    .background(material?.scrim ?: Color.Black)
+                    .background(Color.Black)
                     .keepSheetOnStatusBarSwipe()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -475,20 +469,8 @@ fun StableGlassBottomSheet(
                     )
             )
 
-            val activeFrostedBackdrop = effectiveFrostedBackdrop?.takeIf { hasHardwareWindowBlur }
-            val activeGlassV2 = if (glassOptics && activeFrostedBackdrop == null) {
-                LocalGlassRendererV2.current?.takeIf { !it.engineDegraded }
-            } else null
-            val activeDownsampledBackdrop = if (
-                glassOptics &&
-                activeFrostedBackdrop == null &&
-                activeGlassV2 == null &&
-                canCaptureDownsampledBackdrop()
-            ) {
-                LocalDownsampledBackdrop.current
-            } else null
-            val useGpuFrost = activeFrostedBackdrop != null
-            val useDownsampledFrost = (activeDownsampledBackdrop != null || activeGlassV2 != null) &&
+            val activeHazeState = if (glassOptics) LocalPocketHazeState.current else null
+            val useDownsampledFrost = activeHazeState != null &&
                 LocalPocketOverlayPortal.current != null
             var restingCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
             // Bottom Sheet / Pad Centered Floating Glass Card Container (ISS-353)
@@ -509,7 +491,7 @@ fun StableGlassBottomSheet(
                     .statusBarsPadding()
                     .then(if (fullBleedTop) Modifier.fillMaxHeight() else if (isPadFloatingCard) Modifier else Modifier.padding(top = 12.dp))
                     .imePadding()
-                    .then(if (useGpuFrost || useDownsampledFrost) Modifier.onGloballyPositioned { restingCoordinates = it } else Modifier)
+                    .then(if (useDownsampledFrost) Modifier.onGloballyPositioned { restingCoordinates = it } else Modifier)
             ) {
                 val sheetMotionMod = Modifier
                     .fillMaxWidth()
@@ -536,8 +518,6 @@ fun StableGlassBottomSheet(
                         }
                     }
                     .graphicsLayer {
-                        // Reuse the composed outline (including text) while only its position changes.
-                        if (useGpuFrost) compositingStrategy = CompositingStrategy.Offscreen
                         if (offsetPx.isNaN()) {
                             alpha = 0f
                             translationY = 4000f
@@ -550,16 +530,9 @@ fun StableGlassBottomSheet(
                     // so scrolling long lists/diffs to the top never accidentally closes the dialog (ISS-358).
                     .then(if (isPadFloatingCard) Modifier else Modifier.nestedScroll(sheetNestedScroll))
 
-                val useUnifiedDialogVeil = glassOptics && !useGpuFrost && !useDownsampledFrost &&
-                    (material != null || containerColor == Color.Unspecified)
+                val useUnifiedDialogVeil = glassOptics && !useDownsampledFrost &&
+                    containerColor == Color.Unspecified
                 val sheetSurfaceMod = when {
-                    activeFrostedBackdrop != null -> sheetMotionMod.clip(sheetShape).frostedSheetSurface(
-                        backdrop = activeFrostedBackdrop,
-                        restingCoordinates = { restingCoordinates },
-                        night = night,
-                        accent = accent,
-                        spec = opticalSpec
-                    )
                     useDownsampledFrost -> sheetMotionMod.unifiedGlassSurface(
                         level = UnifiedGlassLevel.MODAL,
                         shape = sheetShape,
@@ -581,7 +554,7 @@ fun StableGlassBottomSheet(
                 }
 
                 val fallbackSurfaceColor = when {
-                    useGpuFrost || useDownsampledFrost || useUnifiedDialogVeil || material != null -> Color.Transparent
+                    useDownsampledFrost || useUnifiedDialogVeil -> Color.Transparent
                     else -> containerColor
                 }
 
@@ -598,14 +571,13 @@ fun StableGlassBottomSheet(
                             .fillMaxWidth()
                             .clip(sheetShape)
                             .then(if (glassOptics) Modifier.liquidGlassSheetOverlay(
-                                cornerRadius = material?.recipe?.radiusDp?.dp ?: effectiveCornerRadius,
+                                cornerRadius = effectiveCornerRadius,
                                 night = night,
                                 accent = accent,
                                 shape = sheetShape,
                                 topSheenAlpha = opticalSpec.topSheenAlpha,
                                 rimHighlightAlpha = opticalSpec.rimHighlightAlpha
                             ) else Modifier)
-                            .then(material?.modifier ?: Modifier)
                             .then(if (isPadFloatingCard) Modifier else Modifier.navigationBarsPadding())
                     ) {
                         if (isPadFloatingCard) {
@@ -632,7 +604,7 @@ fun StableGlassBottomSheet(
                                 )
                             }
                         }
-                        ProvidePocketMaterialColors(material) { content() }
+                        content()
                     }
                 }
             }
@@ -642,11 +614,7 @@ fun StableGlassBottomSheet(
     val activePortal = LocalPocketOverlayPortal.current
     val hostInPortal = activePortal != null &&
         glassOptics &&
-        (
-            effectiveFrostedBackdrop != null ||
-                LocalGlassRendererV2.current != null ||
-                (canCaptureDownsampledBackdrop() && LocalDownsampledBackdrop.current != null)
-            )
+        LocalPocketHazeState.current != null
 
     if (hostInPortal && activePortal != null) {
         val portalEntryId = remember { "stable-sheet-${System.identityHashCode(scope)}" }
@@ -672,9 +640,6 @@ fun StableGlassBottomSheet(
             activePortal.upsert(entry)
             onDispose { activePortal.remove(portalEntryId) }
         }
-    } else if (effectiveFrostedBackdrop != null) {
-        BackHandler { dismissWithAnimation() }
-        sheetBody()
     } else {
         val blurPx = with(LocalDensity.current) { opticalSpec.dialogBlurBehindDp.dp.roundToPx() }
         PocketDialog(
@@ -710,58 +675,6 @@ fun StableGlassBottomSheet(
                 sheetBody()
             }
         }
-    }
-}
-
-// Record the live backdrop at the sheet's resting position with Kyant-matched vibrancy + preset blur.
-// The render layer and its translucent veil travel with the sheet, so dragging stays locked at 120Hz.
-private fun Modifier.frostedSheetSurface(
-    backdrop: Backdrop,
-    restingCoordinates: () -> LayoutCoordinates?,
-    night: Boolean,
-    accent: Color,
-    spec: GlassSheetOpticalSpec
-): Modifier = drawWithCache {
-    val sampleSize = IntSize(
-        (size.width / 4f).roundToInt().coerceAtLeast(1),
-        (size.height / 4f).roundToInt().coerceAtLeast(1)
-    )
-    val sx = sampleSize.width / size.width.coerceAtLeast(1f)
-    val sy = sampleSize.height / size.height.coerceAtLeast(1f)
-    val layer = obtainGraphicsLayer()
-    val radius = spec.blurRadiusDp.dp.toPx()
-    layer.renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        runCatching {
-            val blur = AndroidRenderEffect.createBlurEffect(radius * sx, radius * sy, Shader.TileMode.CLAMP)
-            val satMatrix = ColorMatrix().apply { setSaturation(spec.vibrancySaturation) }
-            val vibrancy = AndroidRenderEffect.createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
-            AndroidRenderEffect.createChainEffect(blur, vibrancy).asComposeRenderEffect()
-        }.getOrElse {
-            BlurEffect(radius * sx, radius * sy, TileMode.Clamp)
-        }
-    } else {
-        BlurEffect(radius * sx, radius * sy, TileMode.Clamp)
-    }
-    val coordinates = restingCoordinates()
-    layer.record(size = sampleSize) {
-        scale(sx, sy, Offset.Zero) {
-            with(backdrop) { drawBackdrop(this@drawWithCache, coordinates) }
-        }
-    }
-    val veil = Brush.verticalGradient(
-        0f to spec.veilTop,
-        0.48f to spec.veilMid,
-        1f to spec.veilBottom
-    )
-    val glow = if (night) null else Brush.radialGradient(
-        listOf(accent.copy(alpha = 0.06f), Color.Transparent),
-        center = Offset(size.width * 0.85f, size.height * 0.06f),
-        radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.72f
-    )
-    onDrawBehind {
-        scale(1f / sx, 1f / sy, Offset.Zero) { drawLayer(layer) }
-        drawRect(veil)
-        if (glow != null) drawRect(glow)
     }
 }
 

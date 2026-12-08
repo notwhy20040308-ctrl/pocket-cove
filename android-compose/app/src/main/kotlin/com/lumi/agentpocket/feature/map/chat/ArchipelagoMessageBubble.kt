@@ -66,21 +66,17 @@ internal fun ArchipelagoMessageBubble(
     }
     val editorialSurface = !skinTokens.floatingChrome
     val haptic = LocalHapticFeedback.current
-    val paintMessage = LocalChatMessagePackPaint.current
-    val packInk = if (paintMessage) LocalContentColor.current else null
-    val inkMain = packInk ?: skinTokens.inkPrimary
-    val inkSub = packInk ?: skinTokens.inkSecondary
+    val inkMain = skinTokens.inkPrimary
+    val inkSub = skinTokens.inkSecondary
     val accent = skinTokens.accent
     val sealAccent = skinTokens.sealAccent
     val content = rememberStreamMessage(node, platformRenderer)
     val isUser = content.isUser
     val policy = currentStreamPolicy()
     val row = StreamRowPresentation(policy, isUser, pureReadingMode, node.canViewProcess(), requiredMetadata = node.hostNotice() != null)
-    val bubbleStyle = currentChatPackBubbleStyle()
     val nativeForm = row.form == StreamPolicy.Form.NATIVE
-    val onAccentSurface = !paintMessage && isUser &&
-        ((nativeForm && bubbleStyle.userUsesAccentSurface(editorialSurface)) || (row.isConversation && !editorialSurface))
-    val messageInk = packInk ?: if (onAccentSurface && skinTokens.night) {
+    val onAccentSurface = isUser && !editorialSurface && (nativeForm || row.isConversation)
+    val messageInk = if (onAccentSurface && skinTokens.night) {
         skinTokens.onAccent
     } else {
         inkMain
@@ -210,7 +206,7 @@ internal fun ArchipelagoMessageBubble(
             // Always separate the Liquid Glass surface onto a decorative matchParentSize layer for BOTH
             // user and assistant bubbles so tall clips never interfere with descendant hit tests (ISS-250).
             val surface = row.shapedSurface(
-                chatSurfaces, bubbleStyle, bubbleShape, nightMode, accent, inkMain, isHighlighted, packInk,
+                chatSurfaces, bubbleShape, nightMode, accent, inkMain, isHighlighted,
                 skinTokens = LocalPocketSkinTokens.current,
             )
             val separateSurface = !editorialSurface
@@ -219,8 +215,7 @@ internal fun ArchipelagoMessageBubble(
                 shape = bubbleShape,
                 night = nightMode,
                 accent = lumenAccent,
-                enabled = !paintMessage && !editorialSurface && (row.isConversation ||
-                    (nativeForm && (bubbleStyle == null || bubbleStyle == ChatPackBubbleStyle.GlassIsland))),
+                enabled = !editorialSurface && (row.isConversation || nativeForm),
                 paper = editorialSurface,
                 bodyGlowScale = if (onAccentSurface) GLASS_USER_NIGHT_TOUCH_SCALE else 1f
             )
@@ -238,7 +233,7 @@ internal fun ArchipelagoMessageBubble(
                     .then(if (onAccentSurface) Modifier else lumen.light)
                     .combinedClickable(
                         interactionSource = bubbleInteraction,
-                        indication = if (editorialSurface || paintMessage) LocalIndication.current else null,
+                        indication = if (editorialSurface) LocalIndication.current else null,
                         onClick = { onTurnTap(node) },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -332,14 +327,14 @@ internal fun ArchipelagoMessageBubble(
                                     fullText = node.fullText,
                                     status = node.status,
                                     isUser = isUser,
-                                    onAccentSurface = paintMessage || onAccentSurface,
+                                    onAccentSurface = onAccentSurface,
                                     canStreamLive = canStreamLive,
                                     pacePreset = streamPacePreset,
                                     freezeDisplay = !isUser && freezeDisplay,
                                     nightMode = nightMode,
                                     palette = palette,
                                     xmlTagRules = xmlTagRules,
-                                    accent = packInk ?: accent,
+                                    accent = accent,
                                     inkSub = inkSub,
                                     richRefs = node.richRefs,
                                     onOpenExternalLink = handleMessageLink,

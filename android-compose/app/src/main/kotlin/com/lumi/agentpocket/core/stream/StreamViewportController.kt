@@ -856,8 +856,7 @@ internal fun rememberStreamViewport(
 ): StreamViewportController {
     val density = LocalDensity.current
     val context = LocalContext.current
-    val pack = LocalPocketPack.current
-    val policy = pack?.streamPolicy ?: StreamPolicy.Native
+    val policy = StreamPolicy.Native
     val content = rememberUpdatedState<Pair<List<PocketModels.TurnNode>, Boolean>>(mapData.turns to chatActive)
     val input = rememberUpdatedState(StreamViewportInput(
         policy.process, pureReadingMode, LocalReduceMotion.current,
@@ -890,7 +889,7 @@ internal fun rememberStreamViewport(
         }
     }
     val renderedRows = viewport.rows
-    SideEffect { viewport.publishRows(renderedRows, pack?.digest, pureReadingMode) }
+    SideEffect { viewport.publishRows(renderedRows, null, pureReadingMode) }
     LaunchedEffect(viewport) { viewport.observeDrag() }
     LaunchedEffect(viewport) { viewport.observeScroll() }
     LaunchedEffect(viewport, jumpNonce, jumpTargetMessageId) {
@@ -929,6 +928,26 @@ internal fun rememberStreamViewport(
         }
     }
     return viewport
+}
+
+/** Restore the message origin if it scrolled out of view behind the turn process reader. */
+@Composable
+internal fun RestoreChatProcessOrigin(
+    continuity: ChatContinuity,
+    isVisible: (String) -> Boolean,
+    jumpToMessage: suspend (String) -> Unit,
+) {
+    val processId by continuity.processTurn
+    var previousProcessId by remember(continuity) { mutableStateOf(processId) }
+    val currentIsVisible by rememberUpdatedState(isVisible)
+    val currentJumpToMessage by rememberUpdatedState(jumpToMessage)
+    LaunchedEffect(processId) {
+        val origin = previousProcessId
+        previousProcessId = processId
+        if (processId == null && origin != null && !currentIsVisible(origin)) {
+            currentJumpToMessage(origin)
+        }
+    }
 }
 
 internal fun chatPerformancePane(bridge: PadWorkbenchBridgeActions?): String = when {

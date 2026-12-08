@@ -328,6 +328,7 @@ internal class SessionStreamEventProcessor(
                 }
                 "appUpdate" -> updates.applyIncomingReleaseJson(payload, manual = false, fromSse = true)
                 "uiConfig" -> updates.applyIncomingUiConfig(payload, source = "chat_sse")
+                "v3Catalog" -> V3CatalogRuntime.applyIncomingCatalogJson(payload)
                 "telemetry" -> {
                     val cps = payload.optDouble("charsPerSec", 0.0)
                     val ttfb = payload.optLong("ttfbMs", 0L)

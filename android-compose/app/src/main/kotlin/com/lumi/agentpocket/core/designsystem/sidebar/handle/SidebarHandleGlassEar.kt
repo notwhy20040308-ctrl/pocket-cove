@@ -94,7 +94,6 @@ internal fun LiquidGlassEdgeHandleEarBody(
     val goalPerimeterSpec = remember(night) {
         resolveEdgeHandleGoalPerimeterSpec(paper = false, night = night)
     }
-    val backdrop = LocalContentBackdrop.current ?: LocalBgBackdrop.current
     Box(
         modifier = Modifier
             .size(width, height)
@@ -200,7 +199,6 @@ internal fun LiquidGlassEdgeHandleEarBody(
                     shape = earShape,
                     night = night,
                     palette = palette,
-                    backdrop = backdrop,
                     active = active,
                     surfaceCore = spec.surfaceCore,
                     elevation = spec.elevationDp.dp,

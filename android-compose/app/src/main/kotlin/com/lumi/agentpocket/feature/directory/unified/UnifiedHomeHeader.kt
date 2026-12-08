@@ -128,11 +128,7 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
         }
 
         if (search.expanded) {
-            PocketPackSurface(
-                projection = PackSlotProjection(PocketSlot.Search, contentId = "directory-search"),
-                dark = tokens.night,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 UnifiedHomeSearchBar(
                     query = search.query,
                     loading = search.loading,

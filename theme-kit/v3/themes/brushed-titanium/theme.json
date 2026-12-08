@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 3,
+  "id": "brushed-titanium",
+  "displayName": "CNC 拉丝钛金",
+  "version": "3.0.0",
+  "day": {
+    "canvasBg": "#DCE2EB",
+    "surfaceBg": "#EDF1F7",
+    "insetBg": "#C8D1DE",
+    "inkPrimary": "#141B24",
+    "inkSecondary": "#4C596B",
+    "accent": "#2B67D9",
+    "divider": "#384F627A",
+    "scrim": "#550B111A",
+    "cornerRadiusDp": 18,
+    "material": {
+      "sheenGain": 1.0,
+      "rimIntensity": 1.0,
+      "rimWidthDp": 2.8,
+      "grainStrength": 1.0,
+      "roughness": 0.28
+    }
+  },
+  "night": {
+    "canvasBg": "#0E131B",
+    "surfaceBg": "#1B2330",
+    "insetBg": "#101620",
+    "inkPrimary": "#EEF3FA",
+    "inkSecondary": "#99A7BC",
+    "accent": "#6BA6FF",
+    "divider": "#2EAFC3E0",
+    "scrim": "#88000000",
+    "cornerRadiusDp": 18,
+    "material": {
+      "sheenGain": 1.05,
+      "rimIntensity": 0.95,
+      "rimWidthDp": 2.8,
+      "grainStrength": 0.9,
+      "roughness": 0.30
+    }
+  }
+}

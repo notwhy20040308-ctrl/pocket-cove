@@ -34,6 +34,5 @@ dependencyResolutionManagement {
 rootProject.name = "AgentPocket"
 
 include(":app")
-include(":core:ui-contract", ":core:ui-components")
+include(":core:ui-contract", ":core:ui-components", ":core:material-engine", ":core:block-host")
 include(":skins:skin-glass", ":skins:skin-paper")
-include(":theme-sdk")

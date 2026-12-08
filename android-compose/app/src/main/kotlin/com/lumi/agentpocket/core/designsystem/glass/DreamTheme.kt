@@ -368,6 +368,5 @@ fun DreamyStaticBackdrop(
     palette: String = "mint",
     modifier: Modifier = Modifier
 ) {
-    if (PocketPackNativeCanvas(modifier)) return
     Box(modifier.fillMaxSize().dreamyStaticBackdropMaterial(nightMode, palette))
 }

@@ -144,7 +144,6 @@ internal fun PadSplitWorkspace(
                     .fillMaxWidth(),
             ) {
                 CompositionLocalProvider(
-                    LocalShellChatBackdropDemand provides primaryBackdropDemand,
                     LocalChatPaneFocused provides (primaryFocused && !paneCovered),
                     LocalRenderPolicy provides if (primaryFocused && !paneCovered) renderPolicy else quietPolicy,
                     content = primaryContent,

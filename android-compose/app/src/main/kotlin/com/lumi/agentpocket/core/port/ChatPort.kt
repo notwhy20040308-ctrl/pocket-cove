@@ -546,15 +546,6 @@ internal fun canOpenChatProcess(
     !sessionId.isNullOrBlank() && mapData.sessionId == sessionId && messageId.isNotBlank() &&
         mapData.turns.lastOrNull { it.id == messageId }?.canViewProcess() == true
 
-internal fun dispatchChatPackIntent(
-    intent: PackIntent,
-    sessionId: String,
-    mapData: PocketModels.ConversationMapData,
-    openProcess: (String) -> Boolean
-): Boolean =
-    intent.id == PACK_OPEN_PROCESS && canOpenChatProcess(sessionId, mapData, intent.contentId) &&
-        openProcess(intent.contentId)
-
 @Stable
 internal interface ChatInspectActions {
     fun rename(title: String)

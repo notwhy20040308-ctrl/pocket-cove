@@ -346,7 +346,7 @@ internal fun PocketAppDialogsHost(
                 },
                 onDismiss = { overlays.heatmapSheet = false to null },
             ),
-            gatewayId = state.connMeta.via,
+            gatewayId = vm.store.hostId.ifBlank { "default" },
         )
     }
     overlays.handoffError?.let { message ->

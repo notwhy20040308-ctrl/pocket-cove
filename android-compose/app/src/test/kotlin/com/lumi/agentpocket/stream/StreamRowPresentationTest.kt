@@ -76,25 +76,21 @@ class StreamRowPresentationTest {
     }
 
     @Test
-    fun paperRowSurfacesStayGlassFreeAcrossFormsAndLegacyStyles() {
+    fun paperRowSurfacesStayGlassFreeAcrossForms() {
         val hits = mutableListOf<String>()
         val previous = GlassProbe.testTrace
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (form in Form.entries) {
                 for (night in listOf(false, true)) {
-                    for (style in ChatPackBubbleStyle.entries + listOf(null)) {
-                        row(StreamPolicy(form = form), user = true).shapedSurface(
-                            native = JournalChatSurfaces,
-                            bubbleStyle = style,
-                            shape = RoundedCornerShape(18.dp),
-                            night = night,
-                            accent = JournalPaper.margin(night),
-                            ink = JournalPaper.ink(night),
-                            highlighted = true,
-                            packInk = null,
-                        )
-                    }
+                    row(StreamPolicy(form = form), user = true).shapedSurface(
+                        native = JournalChatSurfaces,
+                        shape = RoundedCornerShape(18.dp),
+                        night = night,
+                        accent = JournalPaper.margin(night),
+                        ink = JournalPaper.ink(night),
+                        highlighted = true,
+                    )
                 }
             }
             assertTrue(hits.toString(), hits.isEmpty())

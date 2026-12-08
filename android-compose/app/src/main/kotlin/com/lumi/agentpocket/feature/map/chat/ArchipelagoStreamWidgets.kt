@@ -249,6 +249,7 @@ private fun Modifier.liquidGlassAttachmentContainer(
                 active = false,
                 tint = spec.accentTint,
             )
+            .clip(shape)
             .border(spec.borderWidthDp.dp, spec.borderColor, shape)
     }
 }

@@ -17,7 +17,6 @@ internal data class PocketThemeHostState(
     val engine: NativeThemeEngine,
     val continuity: ChatContinuity,
     val resources: SessionChatResources?,
-    val surfacePack: PocketPack?,
     val processId: String?,
     val processDetail: TurnProcessDetail?,
     val recoveryGeneration: Int,
@@ -36,8 +35,6 @@ internal fun rememberPocketThemeHost(
     activeSession: SessionProjection?,
     chatOpenNonce: Long,
     activeSkinId: String,
-    packController: PocketPackController,
-    packScope: CoroutineScope,
     liveSyncHost: PocketLiveSyncHostState,
     overlays: PocketHostOverlaysState,
     effectiveHubEnabled: Boolean,
@@ -54,11 +51,6 @@ internal fun rememberPocketThemeHost(
     val engine = remember { NativeThemeEngine() }
     val skin = engine.active
     var recoveryGeneration by remember { mutableIntStateOf(0) }
-    val rejectedPacks = remember { mutableStateListOf<String>() }
-    val activeNonBuiltinPack = packController.active?.takeIf { it.origin != PackOrigin.Builtin }
-    val surfacePack = activeNonBuiltinPack
-        ?.takeIf { it.identity.baseSkin == skin.id }
-        ?.takeUnless { it.digest in rejectedPacks }
     val session = activeSession
     val operationKey = remember(vm, session?.id, session?.accountRef, chatOpenNonce) {
         if (session == null) null else vm.state.value.activeSession?.let(vm::turnOperationKey)
@@ -98,34 +90,13 @@ internal fun rememberPocketThemeHost(
             vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_theme_missing, missing.joinToString()))
         }
     }
-    SideEffect {
-        packController.beforeReplacement = { next ->
-            continuity.capture()
-            val live = vm.state.value
-            if (showSettings()) continuity.restoreMenuSelection(live.activeDraft)
-            if (TRACE_GLASS && packageName.endsWith(".themeqa")) {
-                tracePackContinuity("capture", continuity, live)
-            }
-            refocusSession = live.activeSession?.id?.takeIf { !showSettings() && continuity.composerFocused.value }
-            mountNativeSkin(next?.takeIf { it.origin != PackOrigin.Builtin }?.identity?.baseSkin ?: live.activeSkinId)
-        }
-    }
     fun selectSkin(skinId: String) {
         val target = normalizeSkinPreference(skinId, null)
         if (!engine.hasSkin(target)) return
-        val activePack = packController.active
-        if (activePack != null && activePack.origin != PackOrigin.Builtin) {
-            packScope.launch {
-                packController.builtin()
-                vm.setActiveSkin(target)
-            }
-        } else {
-            vm.setActiveSkin(target)
-        }
+        vm.setActiveSkin(target)
     }
-    LaunchedEffect(activeSkinId, activeNonBuiltinPack?.digest) {
-        val family = activeNonBuiltinPack?.identity?.baseSkin ?: activeSkinId
-        mountNativeSkin(family)
+    LaunchedEffect(activeSkinId) {
+        mountNativeSkin(activeSkinId)
     }
     val resources = remember(session?.id) {
         session?.let { SessionChatResources(ctx, vm.store, it.id, it.agent, vm.richMediaClient) }
@@ -253,18 +224,10 @@ internal fun rememberPocketThemeHost(
         if (engine.active == skin) {
             val live = vm.state.value
             when {
-                surfacePack != null && surfacePack.digest !in rejectedPacks -> {
-                    continuity.capture()
-                    rejectedPacks.add(surfacePack.digest)
-                    if (surfacePack.digest == packController.active?.digest) {
-                        packScope.launch { packController.recover(surfacePack.digest) }
-                    }
-                    recoveryGeneration++
-                    vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_theme_fallback))
-                    android.util.Log.e("PocketTheme", surfacePack.digest, error)
-                }
                 !live.uiConfig.isBuiltin && !live.uiRelease.activeDisplayed -> {
+                    continuity.capture()
                     onUiConfigMountFailed(live.uiConfig, error.message ?: error.javaClass.simpleName)
+                    recoveryGeneration++
                     vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_ui_mount_failed))
                     android.util.Log.e("PocketUiRelease", live.uiConfig.uiVersion, error)
                 }
@@ -272,6 +235,7 @@ internal fun rememberPocketThemeHost(
                     if (!engine.failed(skin) { continuity.handoff(vm.state.value, showSettings()) }) throw error
                     restoreHandoff()
                     vm.setActiveSkin(engine.active.id)
+                    recoveryGeneration++
                     vm.showToast(latestLocalizedContext().getString(R.string.settings_toast_theme_fallback))
                     android.util.Log.e("PocketTheme", skin.id, error)
                 }
@@ -283,7 +247,6 @@ internal fun rememberPocketThemeHost(
         engine = engine,
         continuity = continuity,
         resources = resources,
-        surfacePack = surfacePack,
         processId = processId,
         processDetail = processDetail,
         recoveryGeneration = recoveryGeneration,
@@ -293,26 +256,6 @@ internal fun rememberPocketThemeHost(
         handleMountFailure = handleFailure,
         dispatch = ::dispatch,
     )
-}
-
-@Composable
-internal fun ConfirmSurfacePackEffect(
-    surfacePack: PocketPack?,
-    packController: PocketPackController,
-    packageName: String,
-    continuity: ChatContinuity,
-    vm: AgentPocketViewModel,
-) {
-    LaunchedEffect(surfacePack?.digest) {
-        val digest = surfacePack?.digest ?: return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
-        packController.confirm(digest)
-        if (TRACE_GLASS && packageName.endsWith(".themeqa") && android.util.Log.isLoggable("PocketThemeQA", android.util.Log.DEBUG)) {
-            delay(600)
-            tracePackContinuity("visible", continuity, vm.state.value)
-        }
-    }
 }
 
 @Composable

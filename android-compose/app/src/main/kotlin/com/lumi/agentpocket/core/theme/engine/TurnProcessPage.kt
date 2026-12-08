@@ -86,48 +86,9 @@ internal fun TurnProcessPackSurface(
     content: @Composable (fullPage: Boolean) -> Unit,
 ) {
     val tokens = hostTheme.tokens
-    val staticPreset = TurnProcessPresentation.fromWire(
-        LocalPocketPack.current?.layout(PocketSlot.Process)?.optString("presentation"),
-    )
-    val presentation = pocketPresentation(TurnProcessPresentation.entries, staticPreset)
     val reduceMotion = LocalReduceMotion.current
-    val projection = PackSlotProjection(PocketSlot.Process, state.contentId)
-    val sheetBody: @Composable () -> Unit = {
-        ChatPackSurface(projection, state.night, Modifier.fillMaxWidth()) { content(false) }
-    }
+    val sheetBody: @Composable () -> Unit = { content(false) }
     when {
-        presentation == TurnProcessPresentation.Page -> PocketDialog(
-            onDismissRequest = onClose,
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                dismissOnClickOutside = false,
-            ),
-        ) {
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            SideEffect {
-                if (window != null) {
-                    window.setDimAmount(0f)
-                    window.setWindowAnimations(0)
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !state.night
-                        isAppearanceLightNavigationBars = !state.night
-                    }
-                }
-            }
-            ProvideAppLanguageLocals {
-                val bg = if (tokens.canvasBg != Color.Transparent) {
-                    tokens.canvasBg
-                } else {
-                    MaterialTheme.colorScheme.background
-                }
-                Box(Modifier.fillMaxSize().background(bg)) {
-                    ChatPackSurface(projection, state.night, Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().safeDrawingPadding()) { content(true) }
-                    }
-                }
-            }
-        }
         hostTheme.isEditorialPaper -> JournalBottomSheet(
             onDismissRequest = onClose,
             night = state.night,

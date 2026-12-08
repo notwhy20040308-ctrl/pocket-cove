@@ -193,37 +193,11 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
         shape: Shape,
         isUser: Boolean,
         highlighted: Boolean,
-        bubbleStyle: ChatPackBubbleStyle?,
-        packInk: Color?,
-    ): Modifier {
-        if (packInk != null) {
-            return if (highlighted) this.border(0.75.dp, packInk.copy(alpha = 0.7f), shape) else this
-        }
-        return when (bubbleStyle) {
-            ChatPackBubbleStyle.MinimalFlat -> if (isUser || highlighted) {
-                this.background(
-                    tokens.accent.copy(alpha = if (highlighted) 0.19f else 0.10f),
-                    RoundedCornerShape(6.dp),
-                )
-            } else {
-                this
-            }
-            ChatPackBubbleStyle.PaperNote, null -> this.journalEntry(
-                night = tokens.night,
-                user = isUser,
-                highlighted = highlighted,
-            )
-            ChatPackBubbleStyle.GlassIsland -> {
-                val stock = if (isUser || highlighted) {
-                    JournalPaper.note(tokens.night)
-                } else {
-                    JournalPaper.page(tokens.night)
-                }
-                this.background(stock, shape)
-                    .border(0.5.dp, JournalPaper.rule(tokens.night), shape)
-            }
-        }
-    }
+    ): Modifier = this.journalEntry(
+        night = tokens.night,
+        user = isUser,
+        highlighted = highlighted,
+    )
 
     @Composable
     override fun Modifier.floatingOverlaySurface(

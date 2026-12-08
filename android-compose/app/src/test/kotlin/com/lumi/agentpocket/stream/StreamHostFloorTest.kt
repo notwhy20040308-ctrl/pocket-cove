@@ -81,26 +81,17 @@ class StreamHostFloorTest {
         assertEquals(live, resumed.displayed.visibleTurns)
     }
 
-    @Test fun packageIntentOnlyOpensEligibleLiveProcessWithoutDispatchingHostActions() {
+    @Test fun canOpenChatProcessOnlyAllowsEligibleTurnsInActiveSession() {
         val map = PocketModels.ConversationMapData().apply {
             sessionId = "fixture:floor"
             turns.addAll(listOf(question(), reply(), turn("pending", "assistant", "streaming"),
                 turn("delivery-failed", "assistant", "final")))
         }
-        val opened = mutableListOf<String>()
-        fun dispatch(action: String, message: String, session: String = map.sessionId) =
-            dispatchChatPackIntent(PackIntent(action, message), session, map) { opened.add(it) }
-
-        for (action in listOf("approve", "reject", "rollbackTurn", "cancelQueued", "pollReceipt", "retryTurn")) {
-            assertFalse(action, dispatch(action, "reply"))
-        }
         for (message in listOf("question", "pending", "delivery-failed", "stale")) {
-            assertFalse(message, dispatch(PACK_OPEN_PROCESS, message))
+            assertFalse(message, canOpenChatProcess(map.sessionId, map, message))
         }
-        assertFalse(dispatch(PACK_OPEN_PROCESS, "reply", "fixture:other"))
-        assertTrue(opened.isEmpty())
-        assertTrue(dispatch(PACK_OPEN_PROCESS, "reply"))
-        assertEquals(listOf("reply"), opened)
+        assertFalse(canOpenChatProcess("fixture:other", map, "reply"))
+        assertTrue(canOpenChatProcess(map.sessionId, map, "reply"))
     }
 
     @Test fun turnUpdateInvalidatesCachedRollbackPermissionAndUsesTheFreshHostTurnId() {

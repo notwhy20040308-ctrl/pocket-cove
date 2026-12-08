@@ -1,8 +1,6 @@
 package com.lumi.agentpocket
 
-import org.json.JSONObject
-
-/** ABI 1 additive capability. Native defaults preserve each installed skin's original layout. */
+/** Native stream layout policy defaults preserving each installed skin's layout. */
 internal data class StreamPolicy(
     val form: Form = Form.NATIVE,
     val density: Density = Density.NATIVE,
@@ -21,36 +19,6 @@ internal data class StreamPolicy(
     enum class Rhythm { NATIVE, INSTANT, SMOOTH, FADE }
 
     companion object {
-        const val CAPABILITY = "stream.policy.v1"
         val Native = StreamPolicy()
-
-        fun fromManifest(manifest: JSONObject): StreamPolicy {
-            if (!manifest.has("streamPolicy")) return Native
-            val host = manifest.optJSONObject("host")
-            val declared = listOf("required", "optional").any { name ->
-                val caps = host?.optJSONArray(name)
-                caps != null && (0 until caps.length()).any { caps.opt(it) == CAPABILITY }
-            }
-            // ABI 1 permitted private manifest fields. Only an advertised capability opts in.
-            if (!declared) return Native
-            val scope = "manifest.json.streamPolicy"
-            val json = manifest.packObject("streamPolicy", "manifest.json")
-            val known = setOf("form", "density", "process", "grouping", "metadata", "actions", "rhythm")
-            for (name in json.keys()) requirePack(name in known, PackProblem.FieldValue, "$scope.$name")
-            return StreamPolicy(
-                json.choice("form", Form.NATIVE), json.choice("density", Density.NATIVE),
-                json.choice("process", Process.NATIVE), json.choice("grouping", Grouping.NATIVE),
-                json.choice("metadata", Metadata.NATIVE), json.choice("actions", Actions.NATIVE),
-                json.choice("rhythm", Rhythm.NATIVE)
-            )
-        }
-
-        private inline fun <reified E : Enum<E>> JSONObject.choice(name: String, fallback: E): E {
-            if (!has(name)) return fallback
-            val scope = "manifest.json.streamPolicy"
-            val wire = packString(name, scope)
-            return enumValues<E>().firstOrNull { it.name.lowercase() == wire }
-                ?: failPack(PackProblem.FieldValue, "$scope.$name")
-        }
     }
 }

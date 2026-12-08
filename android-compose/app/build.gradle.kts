@@ -76,9 +76,10 @@ kotlin {
 dependencies {
   implementation(project(":core:ui-contract"))
   implementation(project(":core:ui-components"))
+  implementation(project(":core:material-engine"))
+  implementation(project(":core:block-host"))
   implementation(project(":skins:skin-glass"))
   implementation(project(":skins:skin-paper"))
-  implementation(project(":theme-sdk"))
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
 
@@ -99,9 +100,10 @@ dependencies {
   debugImplementation("androidx.compose.ui:ui-test-manifest")
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  // Lean high-craft UI libraries: Apple Continuous Squircle, Real GPU Liquid Glass Backdrop, Full Material 3 Markdown, Coil 3
+  // Lean high-craft UI libraries: Apple Continuous Squircle, Haze 1.7.2 cross-version real-time blur, Full Material 3 Markdown, Coil 3
   implementation(libs.kyant.capsule)
-  implementation(libs.kyant.backdrop)
+  implementation(libs.haze)
+  implementation(libs.haze.materials)
   implementation(libs.markdown.m3)
   implementation(libs.coil.compose)
 

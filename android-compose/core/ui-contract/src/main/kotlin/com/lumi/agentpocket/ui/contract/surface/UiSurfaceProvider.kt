@@ -185,7 +185,14 @@ public interface UiSurfaceProvider {
         shape: Shape,
         active: Boolean,
         tint: Color,
-    ): Modifier = this.chipSurface(tokens = tokens, tint = tint, selected = active)
+    ): Modifier = this
+        .clip(shape)
+        .background(if (active && tint != Color.Unspecified) tokens.colors.softTint(tint, strong = true) else tokens.colors.insetBg)
+        .border(
+            width = if (active) 1.dp else 0.75.dp,
+            color = if (active && tint != Color.Unspecified) tint.copy(alpha = 0.45f) else tokens.colors.divider,
+            shape = shape,
+        )
 
     @Composable
     public fun Modifier.dialogBackdropSurface(

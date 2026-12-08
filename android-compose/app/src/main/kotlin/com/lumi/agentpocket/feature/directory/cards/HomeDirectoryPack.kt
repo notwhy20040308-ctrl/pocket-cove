@@ -39,21 +39,12 @@ private const val SEARCH_RESULTS_STATE_KEY = "search-results"
 
 @Composable
 internal fun HomeDirectoryPackSurface(
-    night: Boolean,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
     modifier: Modifier = Modifier.fillMaxSize(),
     content: @Composable (HomePresentation) -> Unit
 ) {
-    val presentation = HomePresentation.fromPreset(
-        LocalPocketPack.current?.layout(PocketSlot.Home)?.optString("presentation")
-    )
     Box(modifier) {
-        PocketPackSurface(
-            projection = PackSlotProjection(PocketSlot.Home, contentId = "directory"),
-            dark = night,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            content(pocketPresentation(HomePresentation.entries, presentation))
-        }
+        content(HomePresentation.CARDS)
     }
 }
 
@@ -141,11 +132,7 @@ internal fun HomeDirectorySearchField(
 ) {
     if (!search.expanded) return
     val floatingChrome = LocalPocketSkinTokens.current.floatingChrome
-    PocketPackSurface(
-        projection = PackSlotProjection(PocketSlot.Search, contentId = "directory-search"),
-        dark = night,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         if (floatingChrome) {
             GlassHomeSearchBar(
                 query = search.query,
@@ -193,11 +180,7 @@ internal fun HomeDirectoryResults(
     val focus = LocalFocusManager.current
     val tokens = rememberAdaptiveSheetTokens(state.nightMode, state.themePalette)
     savedLists.SaveableStateProvider(SEARCH_RESULTS_STATE_KEY) {
-        PocketPackSurface(
-            projection = PackSlotProjection(PocketSlot.Results, contentId = "directory-search"),
-            dark = state.nightMode,
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             key(route, query.trim()) {
                 SessionDirectory(
                     listState = rememberLazyListState(),

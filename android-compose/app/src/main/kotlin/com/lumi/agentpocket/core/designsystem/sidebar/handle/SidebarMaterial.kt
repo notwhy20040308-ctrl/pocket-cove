@@ -17,9 +17,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.highlight.Highlight
+import com.lumi.agentpocket.PocketHazeDefaults.pocketHazeEffect
 
 internal data class PanelStyle(
     val surface: Color, val ink: Color, val muted: Color, val accent: Color, val divider: Color,
@@ -45,8 +43,7 @@ internal class SidebarMaterial(
             return Modifier.clip(shape).background(style.surface)
                 .journalPaperGrain(night, .45f).border(.5.dp, style.divider, shape)
         }
-        val useFullOptical = canCaptureGlassBackdrop()
-        val backdrop = if (useFullOptical) LocalContentBackdrop.current ?: LocalBgBackdrop.current else null
+        val hazeState = LocalPocketHazeState.current
         val edge = DreamColors.glassBorder(night)
         val shadow = if (floating && LocalRenderPolicy.current.allowLargeShadow) {
             Modifier.exteriorDropShadow(
@@ -58,22 +55,26 @@ internal class SidebarMaterial(
         } else {
             Modifier
         }
-        if (!useFullOptical || backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (hazeState == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return shadow.clip(shape).background(style.surface.copy(alpha = .97f)).border(.5.dp, edge, shape)
         }
-        return shadow.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = { blur(SidebarBackdropBlur.toPx()) },
-            highlight = { Highlight(width = .75.dp, alpha = if (night) .42f else .62f) },
-            onDrawSurface = {
-                drawRect(style.surface)
-                drawRect(Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = if (night) .045f else .12f), Color.Transparent),
-                    endY = size.height * .5f
-                ))
-            }
-        ).clip(shape).border(.5.dp, edge, shape)
+        val hazeStyle = remember(night, style.surface) {
+            PocketHazeDefaults.resolveStyle(
+                night = night,
+                backgroundColor = style.surface.copy(alpha = 0.96f),
+                tintColor = style.surface.copy(alpha = if (night) 0.52f else 0.36f),
+                blurRadiusDp = 24.dp,
+            )
+        }
+        return shadow
+            .clip(shape)
+            .pocketHazeEffect(state = hazeState, style = hazeStyle)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = if (night) .045f else .14f), Color.Transparent),
+                )
+            )
+            .border(.5.dp, edge, shape)
     }
 
     fun tabSurface(left: Boolean = false, active: Boolean = false): Modifier {

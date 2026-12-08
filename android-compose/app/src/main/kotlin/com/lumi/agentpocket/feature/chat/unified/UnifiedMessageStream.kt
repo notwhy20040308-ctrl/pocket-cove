@@ -74,7 +74,6 @@ internal fun UnifiedMessageStream(
     onReEditTurn: (PocketModels.TurnNode) -> Unit,
     onQuoteTurn: (PocketModels.TurnNode) -> Unit,
     onViewProcess: (PocketModels.TurnNode) -> Unit,
-    dispatchPackIntent: (PackIntent) -> Boolean,
     onImageTap: (SharedAttachment) -> Unit,
     onRichMediaTap: (OpenedRichMediaImage) -> Unit = {},
     onOpenExternalLink: ((String) -> Unit)? = null,
@@ -211,7 +210,6 @@ internal fun UnifiedMessageStream(
                 nativeSpacingDp = nativeSpacingDp,
                 topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding,
-                dispatchPackIntent = dispatchPackIntent,
                 stickyHost = stickyHost,
                 alignTucksByRole = tokens.alignTucksByRole,
                 olderContent = if (hasOlder) {

@@ -82,7 +82,6 @@ internal fun UnifiedChatScreen(
     val session = snapshot.session
     val chromeState = snapshot.chromeState
     val pureReadingMode = snapshot.pureReadingMode
-    val dispatchPackIntent = rememberChatPackDispatch(state, continuity, inspect::openProcess)
     val openSubagentDashboard: () -> Unit = remember(orchestrator) { { orchestrator.openSubagentDashboard() } }
     val onOpenOutlineStable: () -> Unit = remember(continuity, inspect) {
         { continuity.openOutline(inspect::fetchOutline) }
@@ -446,30 +445,24 @@ internal fun UnifiedChatScreen(
                     captureContent = true,
                     provideScreenBackdrop = true,
                     content = { onScrollInProgress ->
-                        ChatPackSurface(
-                            projection = PackSlotProjection(PocketSlot.Chat, session.id),
-                            dark = night,
-                            modifier = Modifier.fillMaxSize(),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    with(provider) {
+                                        Modifier.chromeContentFadeMask(
+                                            statusTopDp = if (applyStatusFadeMask) statusTopDp else 0.dp,
+                                            topEnabled = !state.useMapMode,
+                                            navBottomDp = navBottomDp,
+                                            bottomEnabled = !state.useMapMode,
+                                            topChromeHeightPx = readTopChromeFadeHeightPx,
+                                            bottomChromeHeightPx = readBottomChromeFadeHeightPx,
+                                        )
+                                    },
+                                )
+                                .edgeArcStageBackdrop(continuity.edgeArcStage, reduceMotion = reduceMotion),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        with(provider) {
-                                            Modifier.chromeContentFadeMask(
-                                                statusTopDp = if (applyStatusFadeMask) statusTopDp else 0.dp,
-                                                topEnabled = !state.useMapMode,
-                                                navBottomDp = navBottomDp,
-                                                bottomEnabled = !state.useMapMode,
-                                                topChromeHeightPx = readTopChromeFadeHeightPx,
-                                                bottomChromeHeightPx = readBottomChromeFadeHeightPx,
-                                            )
-                                        },
-                                    )
-                                    .edgeArcStageBackdrop(continuity.edgeArcStage, reduceMotion = reduceMotion),
-                            ) {
-                                body(onScrollInProgress)
-                            }
+                            body(onScrollInProgress)
                         }
                     },
                     overlay = {
@@ -536,7 +529,6 @@ internal fun UnifiedChatScreen(
                 onLoadAnchor = inspect::jumpToUnloadedAnchor,
                 onTurnTap = controller::inspectTurn,
                 onViewProcess = onViewProcessStable,
-                dispatchPackIntent = dispatchPackIntent,
                 onReEditTurn = controller::reEditFromStream,
                 onQuoteTurn = controller::quoteFromStream,
                 onImageTap = onImageTapStable,
@@ -614,7 +606,6 @@ private fun UnifiedMessageStreamPaddingHost(
     onLoadAnchor: (String, (Boolean) -> Unit) -> Unit,
     onTurnTap: (PocketModels.TurnNode) -> Unit,
     onViewProcess: (PocketModels.TurnNode) -> Unit,
-    dispatchPackIntent: (PackIntent) -> Boolean,
     onReEditTurn: (PocketModels.TurnNode) -> Unit,
     onQuoteTurn: (PocketModels.TurnNode) -> Unit,
     onImageTap: (SharedAttachment) -> Unit,
@@ -662,7 +653,6 @@ private fun UnifiedMessageStreamPaddingHost(
         onLoadAnchor = onLoadAnchor,
         onTurnTap = onTurnTap,
         onViewProcess = onViewProcess,
-        dispatchPackIntent = dispatchPackIntent,
         onReEditTurn = onReEditTurn,
         onQuoteTurn = onQuoteTurn,
         onImageTap = onImageTap,

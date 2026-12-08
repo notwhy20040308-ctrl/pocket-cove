@@ -58,7 +58,6 @@ internal fun StreamViewportList(
     nativeSpacingDp: Int,
     topContentPadding: Dp,
     bottomContentPadding: Dp,
-    dispatchPackIntent: (PackIntent) -> Boolean,
     stickyHost: StickyThoughtsHost,
     modifier: Modifier = Modifier,
     alignTucksByRole: Boolean = false,
@@ -77,7 +76,7 @@ internal fun StreamViewportList(
         continuity.messageTucks = tucks
         onDispose { if (continuity.messageTucks === tucks) continuity.messageTucks = null }
     }
-    val policy = LocalPocketPack.current?.streamPolicy ?: StreamPolicy.Native
+    val policy = StreamPolicy.Native
     val spacing = remember(policy, nativeSpacingDp, pureReadingMode) {
         streamViewportSpacing(policy, nativeSpacingDp, pureReadingMode)
     }
@@ -212,7 +211,6 @@ internal fun StreamViewportList(
                     MessageSideTuck(
                         node, tucks, nightMode, palette, messageGutter,
                         sessionId = sessionId, allowPackProcess = !pureReadingMode,
-                        dispatchPackIntent = dispatchPackIntent,
                         horizontalAlignment = if (alignTucksByRole && node.role == "user") Alignment.End else Alignment.Start,
                         hintGate = tuckHintGate,
                     ) { renderRow(index, node, older, quoteJump) }

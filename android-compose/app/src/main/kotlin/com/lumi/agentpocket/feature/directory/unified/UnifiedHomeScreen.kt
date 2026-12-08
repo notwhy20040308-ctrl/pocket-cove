@@ -41,9 +41,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.block.host.V3DivBlockHost
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
+import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -301,6 +303,8 @@ internal fun UnifiedHomeScreen(
                                         },
                                         modifier = Modifier.fillMaxSize(),
                                     ) {
+                                        val homeDivBlock = LocalV3DynamicCatalog.current.blockForSlot("home")
+                                        val activeV3Theme = LocalMaterialThemeV3.current
                                         LazyColumn(
                                             state = listState,
                                             modifier = Modifier
@@ -347,6 +351,15 @@ internal fun UnifiedHomeScreen(
                                                         palette = palette,
                                                         onOpenSheet = onOpenUpdate,
                                                         onDismiss = onDismissUpdate,
+                                                    )
+                                                }
+                                            }
+                                            if (homeDivBlock != null) {
+                                                item(key = "v3_divkit_home_${homeDivBlock.id}_${homeDivBlock.version}") {
+                                                    V3DivBlockHost(
+                                                        block = homeDivBlock,
+                                                        tokens = activeV3Theme.tokensFor(night),
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
                                             }
@@ -400,7 +413,6 @@ internal fun UnifiedHomeScreen(
                                                                             horizontalAlignment = Alignment.CenterHorizontally,
                                                                         ) {
                                                                             BrandStarburstEmptyState(
-                                                                                slot = if (offline) PocketSlot.Error else PocketSlot.Empty,
                                                                                 title = stringResource(
                                                                                     when {
                                                                                         offline -> R.string.home_empty_offline_title

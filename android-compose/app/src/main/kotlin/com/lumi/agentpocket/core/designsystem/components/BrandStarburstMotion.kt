@@ -375,24 +375,22 @@ internal fun BrandStarburstLoader(
     reduceMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    PocketPackSurface(PackSlotProjection(PocketSlot.Loading), night) {
-        if (paper) {
-            PaperBrandStarburstLoader(
-                label = label,
-                night = night,
-                palette = palette,
-                reduceMotion = reduceMotion,
-                modifier = modifier
-            )
-        } else {
-            GlassBrandStarburstLoader(
-                label = label,
-                night = night,
-                palette = palette,
-                reduceMotion = reduceMotion,
-                modifier = modifier
-            )
-        }
+    if (paper) {
+        PaperBrandStarburstLoader(
+            label = label,
+            night = night,
+            palette = palette,
+            reduceMotion = reduceMotion,
+            modifier = modifier
+        )
+    } else {
+        GlassBrandStarburstLoader(
+            label = label,
+            night = night,
+            palette = palette,
+            reduceMotion = reduceMotion,
+            modifier = modifier
+        )
     }
 }
 
@@ -409,26 +407,23 @@ internal fun BrandStarburstEmptyState(
     paper: Boolean,
     @Suppress("UNUSED_PARAMETER") reduceMotion: Boolean = false,
     modifier: Modifier = Modifier,
-    slot: PocketSlot = PocketSlot.Empty
 ) {
-    PocketPackSurface(PackSlotProjection(slot), night) {
-        if (paper) {
-            PaperBrandStarburstEmptyState(
-                title = title,
-                subtitle = subtitle,
-                night = night,
-                palette = palette,
-                modifier = modifier
-            )
-        } else {
-            GlassBrandStarburstEmptyState(
-                title = title,
-                subtitle = subtitle,
-                night = night,
-                palette = palette,
-                modifier = modifier
-            )
-        }
+    if (paper) {
+        PaperBrandStarburstEmptyState(
+            title = title,
+            subtitle = subtitle,
+            night = night,
+            palette = palette,
+            modifier = modifier
+        )
+    } else {
+        GlassBrandStarburstEmptyState(
+            title = title,
+            subtitle = subtitle,
+            night = night,
+            palette = palette,
+            modifier = modifier
+        )
     }
 }
 
