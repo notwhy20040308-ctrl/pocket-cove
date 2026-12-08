@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppLanguage
-import com.lumi.agentpocket.material.engine.V3MaterialTheme
 import com.lumi.agentpocket.ui.contract.registry.UiPaletteOption
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 
@@ -84,67 +83,6 @@ internal fun SettingsAppearanceQuickSwitch(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ThemeSkinGallery(state.availableSkins, state.activeSkinId, night, state.themePalette, !skinTokens.floatingChrome, onSelectSkin)
-
-        val v3Catalog = LocalV3DynamicCatalog.current
-        val dynamicV3Themes = remember(v3Catalog) {
-            v3Catalog.themeCatalog.themes.filterNot {
-                it.id == V3MaterialTheme.BUILTIN_DEFAULT.id
-            }
-        }
-        if (dynamicV3Themes.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (v3Theme in dynamicV3Themes) {
-                    val v3SkinId = V3CatalogRuntime.skinIdFor(v3Theme.id)
-                    val selected = state.activeSkinId == v3SkinId
-                    val preview = v3Theme.tokensFor(effectiveNight)
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 104.dp)
-                            .clip(skinTokens.inputShape)
-                            .background(preview.surfaceBg)
-                            .border(
-                                width = if (selected) 1.5.dp else 0.75.dp,
-                                color = if (selected) preview.accent else preview.divider,
-                                shape = skinTokens.inputShape,
-                            )
-                            .selectable(selected = selected, role = Role.RadioButton) { onSelectSkin(v3SkinId) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.accent)
-                            )
-                            Text(
-                                text = v3Theme.displayName,
-                                color = preview.inkPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = if (v3Theme.hasCustomShaders) "GLES 3.0 · 热更" else "v3 · 热更",
-                            color = preview.inkSecondary,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
 
         if (supportsBothModes) {
             val lightLabel = stringResource(R.string.chat_menu_quick_light)

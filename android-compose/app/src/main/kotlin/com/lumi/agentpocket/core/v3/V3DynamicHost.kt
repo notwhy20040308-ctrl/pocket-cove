@@ -11,6 +11,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.block.host.V3DynamicCatalog
@@ -200,10 +201,10 @@ internal class V3DynamicSurfaceProvider(
                 card = RoundedCornerShape(r),
                 dialog = RoundedCornerShape((t.cornerRadiusDp + 2f).coerceAtMost(26f).dp),
                 sheetTopCorner = (t.cornerRadiusDp + 6f).coerceAtMost(28f).dp,
-                control = CircleShape,
-                chip = RoundedCornerShape(999.dp),
-                badge = RoundedCornerShape(999.dp),
-                input = RoundedCornerShape((t.cornerRadiusDp - 2f).coerceAtLeast(10f).dp),
+                control = RoundedCornerShape((t.cornerRadiusDp - 4f).coerceIn(12f, 18f).dp),
+                chip = RoundedCornerShape((t.cornerRadiusDp - 4f).coerceIn(12f, 18f).dp),
+                badge = RoundedCornerShape(10.dp),
+                input = RoundedCornerShape((t.cornerRadiusDp - 4f).coerceIn(12f, 18f).dp),
             ),
             typography = UiTypographyTokens(
                 titleFont = FontFamily.Default,
@@ -249,22 +250,31 @@ internal class V3DynamicSurfaceProvider(
     }
 
     @Composable
-    override fun Modifier.floatingBarSurface(tokens: UiSkinTokens, focused: Boolean): Modifier =
-        this.v3MaterialSurface(
+    override fun Modifier.floatingBarSurface(tokens: UiSkinTokens, focused: Boolean): Modifier {
+        val chromeFill = lerp(tokens.colors.cardBg, tokens.colors.insetBg, 0.28f)
+        return this.v3MaterialSurface(
             night = tokens.night,
             recessed = false,
-            accentEdge = if (focused) tokens.colors.accent else null,
+            accentEdge = null,
             shape = tokens.shapes.island,
+            baseColorOverride = chromeFill,
+            shadowElevationDp = if (tokens.night) 9.0f else 4.5f,
+            focused = false,
         )
+    }
 
     @Composable
-    override fun Modifier.floatingOverlaySurface(tokens: UiSkinTokens, tint: Color, shape: Shape): Modifier =
-        this.v3MaterialSurface(
+    override fun Modifier.floatingOverlaySurface(tokens: UiSkinTokens, tint: Color, shape: Shape): Modifier {
+        val chromeFill = lerp(tokens.colors.cardBg, tokens.colors.insetBg, 0.24f)
+        return this.v3MaterialSurface(
             night = tokens.night,
             recessed = false,
             accentEdge = tint.takeIf { it != Color.Unspecified },
             shape = shape,
+            baseColorOverride = chromeFill,
+            shadowElevationDp = if (tokens.night) 8.5f else 4.2f,
         )
+    }
 
     @Composable
     override fun Modifier.cardSurface(tokens: UiSkinTokens, elevated: Boolean, accentEdge: Color?): Modifier =
@@ -273,6 +283,7 @@ internal class V3DynamicSurfaceProvider(
             recessed = false,
             accentEdge = accentEdge,
             shape = tokens.shapes.card,
+            shadowElevationDp = if (elevated) (if (tokens.night) 7.0f else 3.6f) else (if (tokens.night) 5.0f else 2.5f),
         )
 
     @Composable
@@ -282,16 +293,26 @@ internal class V3DynamicSurfaceProvider(
             recessed = false,
             accentEdge = accentEdge,
             shape = shape,
+            shadowElevationDp = if (elevated) (if (tokens.night) 7.0f else 3.6f) else (if (tokens.night) 5.0f else 2.5f),
         )
 
     @Composable
-    override fun Modifier.chipSurface(tokens: UiSkinTokens, tint: Color, selected: Boolean): Modifier =
-        this.v3MaterialSurface(
+    override fun Modifier.chipSurface(tokens: UiSkinTokens, tint: Color, selected: Boolean): Modifier {
+        val resolvedTint = tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent
+        val plaqueFill = if (selected) {
+            lerp(tokens.colors.cardBg, resolvedTint, if (tokens.night) 0.24f else 0.16f)
+        } else {
+            lerp(tokens.colors.cardBg, tokens.colors.insetBg, 0.35f)
+        }
+        return this.v3MaterialSurface(
             night = tokens.night,
-            recessed = !selected,
-            accentEdge = if (selected) tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent else null,
+            recessed = false,
+            accentEdge = if (selected) resolvedTint else null,
             shape = tokens.shapes.chip,
+            baseColorOverride = plaqueFill,
+            shadowElevationDp = if (selected) (if (tokens.night) 4.0f else 2.0f) else (if (tokens.night) 2.5f else 1.2f),
         )
+    }
 
     @Composable
     override fun Modifier.controlPillSurface(
@@ -299,33 +320,54 @@ internal class V3DynamicSurfaceProvider(
         shape: Shape,
         active: Boolean,
         tint: Color,
-    ): Modifier = this.v3MaterialSurface(
-        night = tokens.night,
-        recessed = !active,
-        accentEdge = if (active) tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent else null,
-        shape = shape,
-    )
+    ): Modifier {
+        val resolvedTint = tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent
+        val plaqueFill = if (active) {
+            lerp(tokens.colors.cardBg, resolvedTint, if (tokens.night) 0.24f else 0.16f)
+        } else {
+            lerp(tokens.colors.cardBg, tokens.colors.insetBg, 0.32f)
+        }
+        return this.v3MaterialSurface(
+            night = tokens.night,
+            recessed = false,
+            accentEdge = if (active) resolvedTint else null,
+            shape = shape,
+            baseColorOverride = plaqueFill,
+            shadowElevationDp = if (active) (if (tokens.night) 4.0f else 2.0f) else (if (tokens.night) 2.5f else 1.2f),
+        )
+    }
 
     @Composable
-    override fun Modifier.toolbarButtonSurface(tokens: UiSkinTokens, active: Boolean, danger: Boolean): Modifier =
-        this.v3MaterialSurface(
+    override fun Modifier.toolbarButtonSurface(tokens: UiSkinTokens, active: Boolean, danger: Boolean): Modifier {
+        val edge = when {
+            danger -> tokens.colors.danger
+            active -> tokens.colors.accent
+            else -> null
+        }
+        val fill = if (edge != null) {
+            lerp(tokens.colors.cardBg, edge, if (tokens.night) 0.24f else 0.16f)
+        } else {
+            lerp(tokens.colors.cardBg, tokens.colors.insetBg, 0.30f)
+        }
+        return this.v3MaterialSurface(
             night = tokens.night,
-            recessed = !active && !danger,
-            accentEdge = when {
-                danger -> tokens.colors.danger
-                active -> tokens.colors.accent
-                else -> null
-            },
+            recessed = false,
+            accentEdge = edge,
             shape = tokens.shapes.control,
+            baseColorOverride = fill,
+            shadowElevationDp = if (active || danger) (if (tokens.night) 4.0f else 2.0f) else (if (tokens.night) 2.5f else 1.2f),
         )
+    }
 
     @Composable
     override fun Modifier.inputFieldSurface(tokens: UiSkinTokens, focused: Boolean): Modifier =
         this.v3MaterialSurface(
             night = tokens.night,
             recessed = true,
-            accentEdge = if (focused) tokens.colors.accent else null,
+            accentEdge = null,
             shape = tokens.shapes.input,
+            shadowElevationDp = 0f,
+            focused = focused,
         )
 
     @Composable
@@ -335,6 +377,7 @@ internal class V3DynamicSurfaceProvider(
             recessed = false,
             accentEdge = null,
             shape = shape,
+            shadowElevationDp = if (tokens.night) 11.0f else 7.5f,
         )
 
     @OptIn(ExperimentalMaterial3Api::class)

@@ -1,6 +1,12 @@
 package com.lumi.agentpocket.material.engine
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -122,5 +128,21 @@ void main() {
         assertEquals("obsidian-carbon", cat2.resolveActive("ceramic-ivory").id)
         assertFalse(cat2.resolveActive("ceramic-ivory").hasCustomShaders)
         assertNotEquals(cat1.revision, cat2.revision)
+    }
+
+    @Test
+    public fun extractShapeCornerRadiiRespectsCallerShapeBounds() {
+        val density = Density(2f)
+        val circle = extractShapeCornerRadiiPx(CircleShape, 80f, 80f, LayoutDirection.Ltr, density, 40f)
+        assertEquals(40f, circle[0], 0.01f)
+        assertEquals(40f, circle[2], 0.01f)
+
+        val rect = extractShapeCornerRadiiPx(RectangleShape, 200f, 100f, LayoutDirection.Ltr, density, 40f)
+        assertEquals(0f, rect[0], 0.01f)
+        assertEquals(0f, rect[3], 0.01f)
+
+        val rounded = extractShapeCornerRadiiPx(RoundedCornerShape(16.dp), 200f, 100f, LayoutDirection.Ltr, density, 10f)
+        assertEquals(32f, rounded[0], 0.01f)
+        assertEquals(32f, rounded[1], 0.01f)
     }
 }
