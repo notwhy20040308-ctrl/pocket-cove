@@ -25,7 +25,7 @@ export function openGatewayIndexWriter(config) {
   try {
     lock.exec("PRAGMA busy_timeout=0; BEGIN IMMEDIATE");
     db = new DatabaseSync(file);
-    db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000");
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=1000");
     transaction(db,() => db.exec(schema));
   } catch (e) {
     db?.close(); lock.close(); throw e;

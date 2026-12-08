@@ -100,16 +100,25 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
 
   async function readEndpoint(file) {
     try {
-      const [contents, metadata] = await Promise.all([readFile(file, "utf8"), stat(file)]);
+      const metadata = await stat(file, { bigint: true });
+      const previous = records.get(file);
+      if (previous && previous.mtimeNs === metadata.mtimeNs && previous.size === metadata.size && previous.expires > clock()) {
+        return previous.connection;
+      }
+      const contents = await readFile(file, "utf8");
       const info = JSON.parse(contents.replace(/^\uFEFF/, ""));
       if (!Number.isInteger(info.httpPort) || info.httpPort < 1 || info.httpPort > 65535 ||
           typeof info.csrfToken !== "string" || !info.csrfToken || typeof info.lsVersion !== "string") return;
-      const key = JSON.stringify([metadata.mtimeMs, info.pid, info.httpPort, info.csrfToken]);
-      const previous = records.get(file);
-      if (previous?.key === key && previous.expires > clock()) return previous.connection;
+      const mtimeMs = Number(metadata.mtimeMs);
+      const key = JSON.stringify([mtimeMs, info.pid, info.httpPort, info.csrfToken]);
+      if (previous?.key === key && previous.expires > clock()) {
+        previous.mtimeNs = metadata.mtimeNs;
+        previous.size = metadata.size;
+        return previous.connection;
+      }
       const available = await probe(info, !config.connectionFile);
-      const connection = available ? { ...info, registeredAt: metadata.mtimeMs } : undefined;
-      records.set(file, { key, connection, expires: clock() + (available ? 2500 : 20000) });
+      const connection = available ? { ...info, registeredAt: mtimeMs } : undefined;
+      records.set(file, { key, mtimeNs: metadata.mtimeNs, size: metadata.size, connection, expires: clock() + (available ? 2500 : 20000) });
       return connection;
     } catch { return undefined; }
   }

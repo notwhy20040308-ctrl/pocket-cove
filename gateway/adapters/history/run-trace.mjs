@@ -541,20 +541,32 @@ export function progressLog(parser) {
   };
 }
 
-function needsGoalCompanion(row) {
+function isDeferredPlannerCompanion(row) {
   if (!row || typeof row !== "object") return false;
   if (!Array.isArray(row.truncated_fields) || !row.truncated_fields.includes("content")) return false;
-  if (
+  return (
     row.source === "MODEL" &&
     row.type === "PLANNER_RESPONSE" &&
     row.status === "DONE" &&
     !row.tool_calls?.length &&
     !row.truncated_fields.includes("tool_calls")
-  ) {
-    return true;
+  );
+}
+
+function needsEagerGoalCompanion(row) {
+  if (!row || typeof row !== "object") return false;
+  if (!Array.isArray(row.truncated_fields) || !row.truncated_fields.includes("content")) return false;
+  if (row.type === "USER_INPUT" && (row.source === "USER_EXPLICIT" || row.source === "USER")) {
+    if (typeof row.content !== "string") return true;
+    // Compact transcripts preserve the opening prefix; only truncated /goal commands (or ultra-short prefixes) need full text.
+    const unwrapped = unwrapAntigravityUserText(row.content);
+    return unwrapped.length < 8 || AG_GOAL_CMD.test(unwrapped);
   }
-  if (row.type === "USER_INPUT" && (row.source === "USER_EXPLICIT" || row.source === "USER")) return true;
-  if (isTrustedSummaryRow(row)) return true;
+  if (isTrustedSummaryRow(row)) {
+    if (row.type === "CONTEXT_SUMMARY") return true;
+    if (typeof row.content !== "string") return true;
+    return row.content.includes("<CONTEXT_SUMMARY>") || row.content.trimStart().length < 20;
+  }
   return false;
 }
 
@@ -578,18 +590,43 @@ export function antigravitySessionGoalHistoryLog() {
     let unresolvedCompanion = false;
     const parseRow = (row) => {
       const direct = antigravityGoalEvent(row);
-      const shouldResolveFull = Boolean(resolveFull && needsGoalCompanion(row));
-      if (!shouldResolveFull) return direct;
-      return {
-        async resolve() {
-          const patch = await resolveFull(row);
+      if (resolveFull && needsEagerGoalCompanion(row)) {
+        return {
+          async resolve() {
+            const patch = await resolveFull(row);
+            if (!patch || typeof patch.content !== "string") {
+              unresolvedCompanion = true;
+              return direct;
+            }
+            return antigravityGoalEvent({ ...row, content: patch.content }) ?? direct;
+          },
+        };
+      }
+      // Defer truncated PLANNER_RESPONSE companion lookups until chronological replay proves a non-released goal exists.
+      if (resolveFull && !direct && isDeferredPlannerCompanion(row)) {
+        return { kind: "deferred_planner", row };
+      }
+      return direct;
+    };
+
+    const replayEvents = async (initialState, events) => {
+      let state = initialState;
+      for (const event of events) {
+        if (!event) continue;
+        if (event.kind === "deferred_planner") {
+          if (!state.goal || state.goal.status === "released") continue;
+          const patch = await resolveFull(event.row);
           if (!patch || typeof patch.content !== "string") {
             unresolvedCompanion = true;
-            return direct;
+            continue;
           }
-          return antigravityGoalEvent({ ...row, content: patch.content }) ?? direct;
-        },
-      };
+          const resolved = antigravityGoalEvent({ ...event.row, content: patch.content });
+          if (resolved) state = applyAntigravityGoalState(state, resolved);
+          continue;
+        }
+        state = applyAntigravityGoalState(state, event);
+      }
+      return state;
     };
 
     const acceptLine = (data) => {
@@ -608,10 +645,10 @@ export function antigravitySessionGoalHistoryLog() {
               if (event?.resolve) return { async resolve() { const resolved = await event.resolve(); return resolved ? { message: resolved } : undefined; } };
               if (event) return { message: event };
             }, before.next, Infinity);
-            let state = { goal: before.goal, pastGoals: before.pastGoals ?? [] };
-            for (const { message } of fresh.events) {
-              state = applyAntigravityGoalState(state, message);
-            }
+            const state = await replayEvents(
+              { goal: before.goal, pastGoals: before.pastGoals ?? [] },
+              fresh.events.map(({ message }) => message),
+            );
             return {
               goal: state.goal,
               pastGoals: state.pastGoals,
@@ -637,10 +674,7 @@ export function antigravitySessionGoalHistoryLog() {
         },
         { budget, accept: acceptLine },
       );
-      let state = { goal: undefined, pastGoals: [] };
-      for (const event of fresh.records) {
-        state = applyAntigravityGoalState(state, event);
-      }
+      const state = await replayEvents({ goal: undefined, pastGoals: [] }, fresh.records);
       return {
         goal: state.goal,
         pastGoals: state.pastGoals,

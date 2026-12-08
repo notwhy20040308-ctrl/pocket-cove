@@ -82,7 +82,7 @@ export function performanceReports(stateDir, {
     mkdirSync(dirname(file), { recursive: true });
     const handle = new DatabaseSync(file);
     try {
-      handle.exec(`PRAGMA auto_vacuum=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;
+      handle.exec(`PRAGMA auto_vacuum=FULL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;
         CREATE TABLE IF NOT EXISTS reports(report_id TEXT PRIMARY KEY COLLATE NOCASE,
           received_ms INTEGER NOT NULL, recorded_ms INTEGER NOT NULL, kind TEXT NOT NULL, version_code INTEGER NOT NULL,
           install_id TEXT NOT NULL, device_model TEXT, raw_json BLOB NOT NULL);
@@ -131,18 +131,23 @@ export function performanceReports(stateDir, {
   function enforceSize() {
     const pages = db.prepare("PRAGMA page_count"), free = db.prepare("PRAGMA freelist_count");
     const oldest = db.prepare("DELETE FROM reports WHERE rowid=(SELECT rowid FROM reports ORDER BY received_ms,rowid LIMIT 1)");
+    let pruned = false;
     while ((pages.get().page_count - free.get().freelist_count) * pageSize > maxBytes) {
       if (!oldest.run().changes) break;
+      pruned = true;
     }
+    return pruned;
   }
   function tick() {
     if (!db && !enableCompression && !existsSync(file)) return false;
     database().exec("BEGIN IMMEDIATE");
+    let pruned = false;
     try {
       if (!migrationCursor) expire(clock());
       const nextCursor = compressionEnabled ? compressLegacyReports() : 0;
-      if (!nextCursor) enforceSize();
+      if (!nextCursor) pruned = enforceSize();
       db.exec("COMMIT");
+      if (pruned) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       migrationCursor = nextCursor;
       return Boolean(nextCursor);
     }
@@ -203,11 +208,12 @@ export function performanceReports(stateDir, {
             encode(JSON.stringify(stats)), encode(JSON.stringify(scene)),
             peak?.totalUs ?? null, peakAction);
         }
-        enforceSize();
+        const pruned = enforceSize();
         if (!db.prepare("SELECT 1 FROM reports WHERE report_id=?").get(r.reportId)) {
           throw new HttpError(507, "REPORT_STORAGE_FULL", "报告超过诊断数据库容量");
         }
         db.exec("COMMIT");
+        if (pruned) db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
         return [200, { ok: true, reportId: r.reportId, status: "stored" }];
       } catch (error) { db.exec("ROLLBACK"); throw error; }
     },

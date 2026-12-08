@@ -127,7 +127,7 @@ export function fullTranscriptReader(resolveFile) {
       const patch = await atStep(fd, Number(info.size), original);
       if (!patch || Buffer.byteLength(JSON.stringify(patch)) <= 65536) {
         values.set(key, patch);
-        if (values.size > 16) values.delete(values.keys().next().value);
+        if (values.size > 128) values.delete(values.keys().next().value);
       }
       return patch;
     } catch { /* The compact transcript remains readable on this iteration. */ }
