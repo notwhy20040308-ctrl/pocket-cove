@@ -463,7 +463,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     }
     return value;
   }
-  return async function read(id, { turnUsageOnly } = {}) {
+  return async function read(id, { turnUsageOnly, mainOnly } = {}) {
     const rounds = { readTurnUsage: query => readTurnUsage(id, query) };
     if (turnUsageOnly) return rounds;
     const cache = await readCache();
@@ -475,6 +475,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     const main = await readOne(id, cache, { ...owner, agentId: "main",
       agentLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理", agentKind: owner.isSubagent ? "subagent" : "main" }, loadCatalog);
     if (!main) return { status: "unavailable", ...rounds };
+    if (mainOnly) return { ...main.view, ...rounds };
     const members = familyMembers(id, cache?.entries, familiesFor());
     const children = [];
     let complete = true;

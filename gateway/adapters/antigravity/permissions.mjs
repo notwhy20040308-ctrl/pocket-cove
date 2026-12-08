@@ -43,6 +43,7 @@ const defaultIdeBaseline = Object.freeze({
 });
 
 export function antigravityPermissionMode(terminalAutoExecution, artifactReviewMode) {
+  if (!terminalAutoExecutions.includes(terminalAutoExecution) || !artifactReviewModes.includes(artifactReviewMode)) return null;
   if (terminalAutoExecution === "off") return artifactReviewMode === "always" ? "readonly" : "approval";
   if (terminalAutoExecution === "auto") return "approval";
   if (terminalAutoExecution === "sandbox") return "workspace";
@@ -99,12 +100,19 @@ function sentinelBool(buffer) {
 export function decodeIdePreferences({ agentPreferences, overrideStore } = {}) {
   const prefs = decodeUnifiedTopic(agentPreferences);
   const overrides = decodeUnifiedTopic(overrideStore);
+  const rawTerminal = sentinelEnum(prefs.get(terminalSentinel));
+  const rawArtifact = sentinelEnum(prefs.get(artifactSentinel));
+  const unknownTerminal = rawTerminal !== undefined && !Object.hasOwn(terminalFromProto, rawTerminal);
+  const unknownArtifact = rawArtifact !== undefined && !Object.hasOwn(artifactFromProto, rawArtifact);
   return {
-    terminalAutoExecution: terminalFromProto[sentinelEnum(prefs.get(terminalSentinel))] ?? defaultIdeBaseline.terminalAutoExecution,
-    artifactReviewMode: artifactFromProto[sentinelEnum(prefs.get(artifactSentinel))] ?? defaultIdeBaseline.artifactReviewMode,
+    terminalAutoExecution: rawTerminal === undefined ? defaultIdeBaseline.terminalAutoExecution
+      : (terminalFromProto[rawTerminal] ?? "unknown"),
+    artifactReviewMode: rawArtifact === undefined ? defaultIdeBaseline.artifactReviewMode
+      : (artifactFromProto[rawArtifact] ?? "unknown"),
     secureMode: sentinelBool(overrides.get(secureModeSentinel)) ?? defaultIdeBaseline.secureMode,
     allowNonWorkspaceFiles: sentinelBool(prefs.get(nonWorkspaceSentinel)) ?? defaultIdeBaseline.allowNonWorkspaceFiles,
     allowGitignoreFiles: sentinelBool(prefs.get(gitignoreSentinel)) ?? defaultIdeBaseline.allowGitignoreFiles,
+    ...((unknownTerminal || unknownArtifact) ? { unknownBaseline: true } : {}),
   };
 }
 
@@ -279,6 +287,9 @@ export function antigravityPermissions(config = {}) {
     }
     const nextTerminal = patch.terminalAutoExecution ?? before.terminalAutoExecution;
     const nextArtifact = patch.artifactReviewMode ?? before.artifactReviewMode;
+    if (!terminalAutoExecutions.includes(nextTerminal) || !artifactReviewModes.includes(nextArtifact)) {
+      throw new HttpError(422, "INVALID_PERMISSIONS", "当前 IDE 权限值不受支持，请同时明确指定终端执行和审查模式");
+    }
     if (before.source !== "gateway_global" ||
       nextTerminal !== before.terminalAutoExecution ||
       nextArtifact !== before.artifactReviewMode) {

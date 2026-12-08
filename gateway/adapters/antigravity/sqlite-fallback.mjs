@@ -120,7 +120,11 @@ function contextBreakdown(data) {
     const name = text(field(group, 1))?.toLowerCase() ?? "";
     const key = types[numeric(group, 2)] ?? (name === "chat messages" || name === "messages" ? "messagesTokens" : undefined);
     const size = numeric(group, 4);
-    if (!key || size === undefined) continue;
+    if (size === undefined) continue;
+    if (!key) {
+      if (size > 0) add("otherTokens", size);
+      continue;
+    }
     let assigned = 0;
     for (const [f, child] of wire(group)) {
       if (f !== 5 || !bytes(child)) continue;

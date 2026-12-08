@@ -32,12 +32,12 @@ export function approvalPayload(step, branch) {
       action === "unsandboxed" && "原生请求在沙箱外访问磁盘与网络"].filter(Boolean).join("\n") || "原生工具请求访问此资源。";
     if (!ruleOnly) offer("allow_once",{ allow:true, scope:once });
     // Persistent grants follow the desktop's exact action(pattern) encoding.
-    // Connect omits empty repeated approvalScopeFilter when all scopes are permitted,
-    // and standard MCP/resource prompts carry triggerSource.type === "TYPE_EFFECTIVE_GRANT".
+    // Connect omits empty repeated approvalScopeFilter when all scopes are permitted;
+    // only explicit FORCE_ASK trigger sources forbid persistent scopes.
     const filter = spec.approvalScopeFilter;
     const suggestion = spec.persistSuggestionType ?? "";
-    const triggerType = spec.triggerSource?.type ?? "";
-    const forceAsk = Boolean(spec.triggerSource) && triggerType !== "TYPE_EFFECTIVE_GRANT";
+    const triggerType = String(spec.triggerSource?.type ?? "");
+    const forceAsk = /FORCE_ASK/i.test(triggerType);
     const scopes = Array.isArray(filter) && filter.length > 0 ? filter : [conversation, global];
     if (!suggestion.endsWith("_BLOCKED") && !forceAsk &&
         !(suggestion.endsWith("_SUGGESTED") && !text(spec.suggestedPersistPattern))) {

@@ -487,7 +487,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         steer({ operationId, expectedTurnId, text, attachmentIds = [] }) {
           const start = expectedTurnId === null;
           const desktopMedia = policy.attachmentMode === "local_path";
-          const modelProfile = start ? adapter.modelSettings?.deliveryProfile?.(id) : undefined;
+          const modelProfile = adapter.modelSettings?.deliveryProfile?.(id);
           return directoryWrite(registry, deliveries.send(key, operationId, text, async (profile, facts) => {
             if (!start && attachmentIds.length && !desktopMedia) {
               throw new HttpError(422, "ATTACHMENTS_UNAVAILABLE", "当前会话的即时引导不支持附件，请选择排队发送");
@@ -515,7 +515,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
                 return { queuedStart: true, selection, items, ...deliveryInput(text, items, fallback, images), observationOffset };
               }
             } else if (!control) throw unavailable();
-            else if (control.prepareSteer) selection = await control.prepareSteer(id, expectedTurnId, { ...facts, operationId });
+            else if (control.prepareSteer) selection = await control.prepareSteer(id, expectedTurnId, { ...facts, operationId, profile });
             else if (await control.activeTurn(id) !== expectedTurnId) {
               throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
             }

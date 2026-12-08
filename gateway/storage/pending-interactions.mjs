@@ -4,7 +4,17 @@ import { fingerprint, summaryOf } from "../contracts/pending-interactions.mjs";
 import { pendingPath } from "../contracts/mobile-routes.mjs";
 import { HttpError, now } from "../shared/common.mjs";
 
-export function pendingStore(file) {
+export const defaultReconcileTimeoutMs = 45_000;
+const unconfirmedReceiptBody = Object.freeze({
+  ok: false,
+  error: "INTERACTION_UNCONFIRMED",
+  code: "INTERACTION_UNCONFIRMED",
+  message: "原平台未确认上次操作，请重试或忽略",
+});
+
+export function pendingStore(file, { reconcileTimeoutMs = defaultReconcileTimeoutMs } = {}) {
+  const reconcileTtlMs = Number.isFinite(reconcileTimeoutMs) && reconcileTimeoutMs >= 0
+    ? reconcileTimeoutMs : defaultReconcileTimeoutMs;
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode=WAL;
@@ -21,10 +31,14 @@ export function pendingStore(file) {
     CREATE INDEX IF NOT EXISTS events_item ON events(id,seq);
     CREATE TABLE IF NOT EXISTS operations(op TEXT PRIMARY KEY, id TEXT NOT NULL, signature TEXT NOT NULL,
       stage TEXT NOT NULL, expectedHash TEXT, acceptedHash TEXT, status INTEGER, receipt TEXT,
-      createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+      createdAt TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      reconciledAt TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS active_dispatch ON operations(id) WHERE stage <> 'finished';
-    UPDATE operations SET stage='reconciling' WHERE stage='dispatching';
   `);
+  if (!db.prepare("PRAGMA table_info(operations)").all().some(col => col.name === "reconciledAt")) {
+    db.exec("ALTER TABLE operations ADD COLUMN reconciledAt TEXT");
+  }
+  db.prepare("UPDATE operations SET stage='reconciling', reconciledAt=COALESCE(reconciledAt, ?) WHERE stage='dispatching'").run(now());
   if (!db.prepare("SELECT 1 FROM feed").get()) db.prepare("INSERT INTO feed VALUES(?)").run(randomUUID());
   const feedId = db.prepare("SELECT id FROM feed").get().id;
   const seq = () => db.prepare("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='events'),0) n").get().n;
@@ -62,7 +76,7 @@ export function pendingStore(file) {
     const id = next.interactionId;
     db.prepare(`INSERT INTO interactions VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
       state=excluded.state, document=excluded.document`).run(id, identity, JSON.stringify(binding), next.state, JSON.stringify(next));
-    const type = next.state === "pending" ? "upsert" : ["expired","superseded"].includes(next.state) ? "cleared" : "resolved";
+    const type = next.state === "pending" ? "upsert" : ["expired","superseded","skipped"].includes(next.state) ? "cleared" : "resolved";
     db.prepare("INSERT INTO events(id,type,summary) VALUES(?,?,?)").run(id, type, JSON.stringify(summaryOf(next)));
     return next;
   }
@@ -74,10 +88,12 @@ export function pendingStore(file) {
       if (parts.length !== 3 || parts[0] !== scope || !/^\d+$/.test(parts[1]) || Number(parts[1]) > pendingRevision ||
           !/^pi_[a-z0-9-]+$/i.test(parts[2])) throw new HttpError(400, "INVALID_CURSOR", "请重新读取待办首页");
       pendingRevision = Number(parts[1]); after = parts[2];
-      if (pendingRevision < floor()) throw new HttpError(409, "SNAPSHOT_EXPIRED", "请重新读取待办首页");
+      if (pendingRevision < floor() || db.prepare("SELECT 1 FROM events WHERE seq>? AND type='cleared' AND json_extract(summary,'$.state')='deleted' LIMIT 1").get(pendingRevision))
+        throw new HttpError(409, "SNAPSHOT_EXPIRED", "请重新读取待办首页");
     }
     const rows = db.prepare(`WITH latest AS (SELECT id,MAX(seq) n FROM events WHERE seq<=? AND id>? GROUP BY id)
       SELECT summary FROM latest JOIN events ON seq=n WHERE (? IS NULL OR json_extract(summary,'$.sessionId')=?)
+      AND json_extract(summary,'$.state')<>'deleted'
       AND (?='all' OR json_extract(summary,'$.state')=?) ORDER BY latest.id LIMIT ?`)
       .all(pendingRevision, after, sessionId, sessionId, status, status, limit + 1);
     const items = [];
@@ -93,8 +109,20 @@ export function pendingStore(file) {
   function eventsAfter(n) {
     return db.prepare("SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT 64").all(n);
   }
+  function erase(row) {
+    const { schemaVersion, interactionId, sessionId, platform, kind, revision } = JSON.parse(row.document);
+    const cleared = { schemaVersion, interactionId, sessionId, platform, kind, revision: revision + 1,
+      state: "deleted", resolvedAt: now(), canAnswer: false };
+    // Older paged snapshots must restart once their event history is removed.
+    db.prepare("UPDATE retention SET floor=MAX(floor,(SELECT MAX(seq) FROM events WHERE id=?))").run(row.id);
+    db.prepare("DELETE FROM events WHERE id=?").run(row.id);
+    db.prepare("DELETE FROM interactions WHERE id=?").run(row.id);
+    db.prepare("INSERT INTO tombstones VALUES(?,?)").run(row.id, row.identity);
+    db.prepare("INSERT INTO events(id,type,summary) VALUES(?,'cleared',?)").run(row.id, JSON.stringify(cleared));
+    return cleared;
+  }
   function reserve(operationId, id, signature) {
-    db.prepare("INSERT INTO operations(op,id,signature,stage) VALUES(?,?,?,'dispatching')").run(operationId, id, signature);
+    db.prepare("INSERT INTO operations(op,id,signature,stage,createdAt) VALUES(?,?,?,'dispatching',?)").run(operationId, id, signature, now());
   }
   function expect(operationId, hash) {
     db.prepare("UPDATE operations SET expectedHash=? WHERE op=?").run(hash, operationId);
@@ -103,7 +131,19 @@ export function pendingStore(file) {
     db.prepare("UPDATE operations SET acceptedHash=? WHERE op=?").run(hash, operationId);
   }
   function reconcile(operationId) {
-    db.prepare("UPDATE operations SET stage='reconciling' WHERE op=? AND stage<>'finished'").run(operationId);
+    db.prepare("UPDATE operations SET stage='reconciling', reconciledAt=COALESCE(reconciledAt, ?) WHERE op=? AND stage<>'finished'").run(now(), operationId);
+  }
+  function reconcileExpired(operation, stamp = Date.now(), timeoutMs = reconcileTtlMs) {
+    if (!operation || operation.stage !== "reconciling") return false;
+    const since = Date.parse(operation.reconciledAt ?? operation.createdAt);
+    return Number.isFinite(since) && stamp - since >= timeoutMs;
+  }
+  function expireReconciling(id, { stamp = Date.now(), timeoutMs = reconcileTtlMs, allowAccepted = false } = {}) {
+    const operation = active(id);
+    if (!reconcileExpired(operation, stamp, timeoutMs)) return false;
+    if (!allowAccepted && operation.acceptedHash != null) return false;
+    finish(operation.op, 503, unconfirmedReceiptBody);
+    return true;
   }
   function reject(operationId, id, signature, status, body) {
     return transaction(() => {
@@ -124,9 +164,14 @@ export function pendingStore(file) {
   function prune(stamp = Date.now()) {
     const cutoff = new Date(stamp - 7 * 86400_000).toISOString();
     transaction(() => {
+      const abandoned = db.prepare(
+        "SELECT op FROM operations WHERE stage='reconciling' AND COALESCE(reconciledAt, createdAt)<?"
+      ).all(cutoff);
+      for (const { op: opId } of abandoned) finish(opId, 503, unconfirmedReceiptBody);
       const expired = db.prepare("SELECT id,identity FROM interactions WHERE state<>'pending' AND json_extract(document,'$.resolvedAt')<?").all(cutoff);
       db.prepare("DELETE FROM operations WHERE stage='finished' AND createdAt<?").run(cutoff);
-      if (!expired.length) return;
+      const deleted = db.prepare("DELETE FROM events WHERE json_extract(summary,'$.state')='deleted' AND json_extract(summary,'$.resolvedAt')<?").run(cutoff);
+      if (!expired.length && !deleted.changes) return;
       const high = seq();
       for (const { id, identity } of expired) {
         db.prepare("INSERT INTO tombstones VALUES(?,?)").run(id, identity);
@@ -138,6 +183,9 @@ export function pendingStore(file) {
     });
     for (const notify of listeners) notify();
   }
-  return { open, byKey, get, gone, op, active, transaction, save, seq, floor, prune, list, feedId, eventsAfter, listeners,
-    reserve, expect, acknowledge, reconcile, finish, reject, receipt, close: () => db.close() };
+  function pendingSessions() {
+    return new Map(db.prepare("SELECT json_extract(document,'$.sessionId') id, json_extract(document,'$.title') title FROM interactions WHERE state='pending'").all().map(row => [row.id, row.title]));
+  }
+  return { pendingSessions, open, byKey, get, gone, op, active, transaction, save, seq, floor, prune, list, feedId, eventsAfter, listeners,
+    erase, reserve, expect, acknowledge, reconcile, expireReconciling, finish, reject, receipt, close: () => db.close() };
 }

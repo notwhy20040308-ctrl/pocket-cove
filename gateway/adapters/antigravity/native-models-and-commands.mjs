@@ -20,9 +20,35 @@ export function createNativeModelsAndCommands(config, connection, execution, mod
   const { endpoint, endpoints, has, invalidateSummary, nativeRequest, owner, summarySnapshot } = connection;
   const { currentExecution, invalidateStepProbe, observedState, probeTrajectoryState } = execution;
   const firstDeliveries = new Map();
+  const firstDeliveryTtlMs = Number.isFinite(config?.firstDeliveryTtlMs) && config.firstDeliveryTtlMs >= 0
+    ? config.firstDeliveryTtlMs : 60_000;
   const modelLabelTtlMs = 60_000;
   const modelLabelOfflineTtlMs = 5_000;
   let modelLabelCache;
+
+  function pruneFirstDeliveries(nowMs = Date.now()) {
+    for (const [key, entry] of firstDeliveries) {
+      if (nowMs >= entry.expiresAt) firstDeliveries.delete(key);
+    }
+  }
+
+  function readFirstDelivery(id) {
+    const entry = firstDeliveries.get(id);
+    if (!entry) return undefined;
+    if (Date.now() >= entry.expiresAt) {
+      firstDeliveries.delete(id);
+      return undefined;
+    }
+    return entry;
+  }
+
+  function rememberFirstDelivery(id, delivery) {
+    const nowMs = Date.now();
+    pruneFirstDeliveries(nowMs);
+    firstDeliveries.delete(id);
+    firstDeliveries.set(id, { ...delivery, expiresAt: nowMs + firstDeliveryTtlMs });
+    if (firstDeliveries.size > 128) firstDeliveries.delete(firstDeliveries.keys().next().value);
+  }
 
   function extractModelLabels(profiles) {
     const labels = new Map();
@@ -133,7 +159,7 @@ export function createNativeModelsAndCommands(config, connection, execution, mod
   }
 
   async function prepareProfileDelivery(id, modelProfile, resident) {
-    const first = firstDeliveries.get(id);
+    const first = readFirstDelivery(id);
     if (first?.profile === modelProfile) return first.selection;
     const { connection, profiles, defaultProfile } = await ownedModelCatalogue(id, resident);
     const profile = deliveryModel(profiles, defaultProfile, modelProfile);
@@ -214,9 +240,12 @@ export function createNativeModelsAndCommands(config, connection, execution, mod
   return {
     modelLabels, readModelSettings, writeModelSettings, prepareProfileDelivery, discoverSlashCommands,
     deliveryModel, profilePlannerConfig, rememberModelLabels, mergePlannerConfig,
-    rememberFirstDelivery: (id, delivery) => firstDeliveries.set(id, delivery),
+    rememberFirstDelivery,
     clearFirstDelivery: id => firstDeliveries.delete(id),
-    sessionInfo: async id => firstDeliveries.has(id) ? { lastModifiedTime: firstDeliveries.get(id).lastModifiedTime } : owner(await summarySnapshot(), id)?.summaries[id],
+    sessionInfo: async id => {
+      const first = readFirstDelivery(id);
+      return first ? { lastModifiedTime: first.lastModifiedTime } : owner(await summarySnapshot(), id)?.summaries[id];
+    },
     deliveryProfile: (id, { firstMessage } = {}) => modelProfiles?.read(id).profile ?? (firstMessage ? nativeDefaultProfile : undefined),
   };
 }

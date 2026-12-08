@@ -76,7 +76,7 @@ export function codexDesktop(config, lookup, options = {}) {
       canResumeThread: data.initialized === true && data.canResumeThread === true,
       canResetSession: data.canResetSession === true,
       canReadTurnQueue: data.initialized === true && data.canReadTurnQueue === true,
-      canRevertHistory: data.initialized === true && data.turnRevertVersion === 1 && data.canRevertHistory === true,
+      canRevertHistory: data.initialized === true && Number.isInteger(data.turnRevertVersion) && data.turnRevertVersion >= 1 && data.canRevertHistory === true,
       canAnswerPending: data.initialized === true && data.canAnswerPending === true,
     }), () => ({}));
   }
@@ -175,7 +175,7 @@ export function codexDesktop(config, lookup, options = {}) {
     const owner = await native.binding().catch(() => undefined);
     const status = owner && await native.status(owner).catch(() => undefined);
     if (status?.initialized !== true) return { reason: "PERMISSIONS_OWNER_UNAVAILABLE" };
-    if (status.permissionSettingsVersion !== 1) return { reason: "PERMISSIONS_OWNER_UPGRADE_REQUIRED" };
+    if (!(Number.isInteger(status.permissionSettingsVersion) && status.permissionSettingsVersion >= 1)) return { reason: "PERMISSIONS_OWNER_UPGRADE_REQUIRED" };
     return { owner };
   }
 

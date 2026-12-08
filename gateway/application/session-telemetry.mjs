@@ -193,6 +193,27 @@ export function sessionTelemetry(registry, hidden, usageIndex) {
     refreshing.set(sessionId,work);
     return work;
   }
+  async function readObservedModel(sessionId) {
+    const hit = cache.get(sessionId);
+    if (hit && Date.now() < hit.until) {
+      const entry = registry.parse(sessionId, { includeDisabled: true });
+      if (entry) return overview(sessionId, entry.platform, hit.value.view, hit.value.observedAt);
+    }
+    const saved = usageIndex?.context?.(sessionId);
+    if (saved && saved.checked > Math.max(invalidAfter.get(sessionId) ?? 0, invalidAfter.get(saved.wire.platform) ?? 0)) {
+      if (Date.now() - saved.checked <= 15_000) return saved.wire;
+    }
+    const entry = registry.parse(sessionId, { includeDisabled: true });
+    if (!entry || hidden?.has(sessionId)) return readL1(sessionId);
+    const { platform: module, id } = entry;
+    if (module.telemetry?.supportsMainOnly && module.telemetry?.read) {
+      const raw = await Promise.resolve().then(() => module.telemetry.read(id, { mainOnly: true })).catch(() => undefined);
+      if (raw) {
+        return overview(sessionId, module, raw, raw.observedAt ?? new Date().toISOString());
+      }
+    }
+    return readL1(sessionId);
+  }
   async function readL1(sessionId) {
     if (!usageIndex || !registry.parse(sessionId,{includeDisabled:true}) || hidden?.has(sessionId))
       return (await read(sessionId)).l1;
@@ -343,7 +364,7 @@ export function sessionTelemetry(registry, hidden, usageIndex) {
     }
     return response;
   }
-  return { readL1, readL2, invalidate,
+  return { readL1, readL2, readObservedModel, invalidate,
     invalidatePlatform: platform => {
       invalidate(platform,true);
       const prefix = platform + ":";

@@ -3,10 +3,24 @@ import { iso, message } from "../../shared/common.mjs";
 import { antigravityBackgroundWait } from "../history/run-trace.mjs";
 import { shortName, toolArgs } from "../history/turn-changes.mjs";
 import { cascadeField, executionId, ownsNativeStep, sameNativeBoundary, inputAnchor } from "./native-step-turn.mjs";
+import { antigravityUserBody } from "./native-turn-actions.mjs";
 import { plannerMeta } from "./planner-phase.mjs";
 
 export { cascadeField, executionId } from "./native-step-turn.mjs";
 const runningStep = new Set(["GENERATING", "RUNNING", "PENDING", "WAITING", "QUEUED"]);
+
+function completedControl(step) {
+  const input = step?.userInput;
+  const items = input?.items ?? [];
+  const command = items.length === 1 ? items[0]?.slashCommand?.info : undefined;
+  if (command) return ["SYSTEM", "SLASH_COMMAND_TYPE_SYSTEM"].includes(command.type);
+  const content = items.length === 1 ? items[0]?.text : !items.length ? input?.userResponse : undefined;
+  return typeof content === "string" && antigravityUserBody({ content }).trim() === "/compact";
+}
+
+function idleAtRevision(local, count) {
+  return local?.status === "CASCADE_RUN_STATUS_IDLE" && local.not_fully_idle === 0 && local.step_count === count;
+}
 
 function foregroundFinished(steps, executionId, completeTail, backgroundCandidate = false) {
   const sameRun = steps.filter(step => step.metadata?.executionId === executionId);
@@ -71,24 +85,25 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
 
   async function recentState(id, { includeTurn = false, fresh = false, preserveReplyOrder = false } = {}) {
     if (!has(id)) return {};
-    const summary = owner(await summarySnapshot(fresh ? 0 : undefined), id)?.summaries?.[id];
+    const views = await summarySnapshot(fresh ? 0 : undefined);
+    const summary = owner(views, id)?.summaries?.[id];
     const view = observedState(id, summary);
     if (view.idleConfirmed && preserveReplyOrder) {
       const cached = turnSnapshots.get(id);
       const closingActive = Boolean(cached?.closing && Date.now() < cached.closing.terminalDeadline);
       if (cached?.last?.activeTurnId || closingActive) {
-        void recentExecution(id, true, fresh);
+        void recentExecution(id, true, fresh, views);
         const status = cached.status ?? "running";
         return { status, idleConfirmed: false, extensions: cached.extensions,
           ...(includeTurn && { currentTurnId: cached.last?.activeTurnId ?? null }) };
       }
-      if (cached?.closing) void recentExecution(id, true, fresh);
+      if (cached?.closing) void recentExecution(id, true, fresh, views);
       if (cached?.status === "error" && cached.terminalStepCount === Number(summary.stepCount)) {
-        return { status: "error", currentTurnId: null, extensions: cached.extensions };
+        return { ...view, status: "error", currentTurnId: null, extensions: cached.extensions };
       }
     }
     if (view.status !== "running") return view;
-    const execution = await recentExecution(id, false, fresh);
+    const execution = await recentExecution(id, false, fresh, views);
     if (execution?.backgroundWaiting && execution.stepCount === Number(summary.stepCount)) {
       return { status: "idle", idleConfirmed: true, extensions: execution.extensions, currentTurnId: null };
     }
@@ -158,7 +173,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
       }
       const recentAt = Date.parse(latest?.metadata?.createdAt ?? latest?.createdAt);
       const freshStep = Number.isFinite(recentAt) && Date.now() - recentAt < 60_000;
-      if (freshStep && (latestType === "USER_INPUT" || (latestType === "PLANNER_RESPONSE" && (pendingCalls.size > 0 || latest?.plannerResponse?.toolCalls?.length > 0)))) {
+      if (freshStep && ((latestType === "USER_INPUT" && !(completedControl(latest) && idleAtRevision(local, stepCount))) || (latestType === "PLANNER_RESPONSE" && (pendingCalls.size > 0 || latest?.plannerResponse?.toolCalls?.length > 0)))) {
         return {
           status: "running",
           executionPhase: "foreground_active",
@@ -264,7 +279,12 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     const result = reply && replyText(reply);
     const emptyReply = reply === lastStep && lastStatus === "DONE" && !reply?.plannerResponse?.toolCalls?.length &&
       [reply?.plannerResponse?.modifiedResponse, reply?.plannerResponse?.response].some(text => typeof text === "string") && !result;
-    if (!error && !interrupted && !emptyReply && !backgroundOnly && !result) return;
+    const compact = completedControl(latestInput);
+    const checkpoint = compact && latestInput === steps.at(-2) && lastStatus === "DONE" &&
+      cascadeField(lastStep?.type) === "CHECKPOINT" && ownsNativeStep(lastStep, id, stepOffset + steps.length - 1);
+    const idleInput = compact && latestInput === lastStep && lastStatus === "DONE" &&
+      idleAtRevision(readActivity(id), stepOffset + steps.length);
+    if (!error && !interrupted && !emptyReply && !backgroundOnly && !result && !checkpoint && !idleInput) return;
     const finished = snapshot => {
       const state = observedState(id, snapshot);
       return state.idleConfirmed || (snapshot?.status === "CASCADE_RUN_STATUS_RUNNING" &&
@@ -318,26 +338,34 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     return messages;
   }
 
-  async function currentExecution(connection, id, supplied, includeMessages = true) {
+  async function currentExecution(connection, id, supplied, includeMessages = true, previous) {
     const summaries = supplied ?? await trajectories(connection);
     const summary = summaries && Object.hasOwn(summaries, id) ? summaries[id] : null;
     const observed = observedState(id, summary);
     if (observed.status !== "running") return null;
     const stepCount = Number(summary.stepCount);
     const count = observed.backgroundCandidate ? 16 : 8;
-    let tail = await executionTail(connection, id, summary, count);
+    const hint = previous?.summaryStepCount === stepCount && previous.observedStepCount > stepCount
+      ? previous.observedStepCount : stepCount;
+    let tail = await executionTail(connection, id, { stepCount: hint }, count);
+    if (!tail.steps.length && hint !== stepCount) tail = await executionTail(connection, id, summary, count);
     if (!latestExecution(tail.steps) && tail.stepOffset > 0 && count < 32) {
-      const wider = await executionTail(connection, id, summary, 32).catch(() => undefined);
+      const wider = await executionTail(connection, id, { stepCount: hint }, 32).catch(() => undefined);
       if (wider?.steps.length) tail = wider;
     }
     const { steps, stepOffset } = tail;
+    const observedStepCount = stepOffset + steps.length;
     const activeTurnId = latestExecution(steps);
     if (!activeTurnId) return null;
-    if (foregroundFinished(steps, activeTurnId, stepOffset + steps.length === stepCount, observed.backgroundCandidate)) {
+    if (foregroundFinished(steps, activeTurnId, observedStepCount === stepCount, observed.backgroundCandidate)) {
       return { activeTurnId: null, backgroundWaiting: true, stepCount, messages: [],
         extensions: { foregroundStatus: "idle", ...(observed.backgroundCandidate ? { backgroundActive: true } : {}) } };
     }
-    return { activeTurnId, messages: includeMessages ? await plannerMessages(connection, id, { steps, stepOffset }, activeTurnId) : [] };
+    const messages = includeMessages ? await plannerMessages(connection, id, tail, activeTurnId) : [];
+    return { activeTurnId, summaryStepCount: stepCount, observedStepCount,
+      replySteps: messages.map(message => Number(message.id.slice(3))),
+      // The steps can already be final while an earlier inventory still says the turn is running.
+      messages: observedStepCount === stepCount ? messages : messages.filter(message => message.status !== "final") };
   }
 
   async function activeTurn(id) {
@@ -382,7 +410,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     return null;
   }
 
-  function recentExecution(id, streaming = false, fresh = false) {
+  function recentExecution(id, streaming = false, fresh = false, inventory) {
     if (!has(id)) return null;
     let cached = turnSnapshots.get(id);
     const delay = !streaming ? 800 : cached?.last?.activeTurnId ? 175 : 250;
@@ -392,16 +420,31 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
         terminalMessages: cached?.terminalMessageExpires > Date.now() ? cached.terminalMessages : undefined,
         terminalMessageExpires: cached?.terminalMessageExpires, terminalStepCount: cached?.terminalStepCount,
         unobserved: cached?.unobserved, ownerPort: cached?.ownerPort, observedAt: cached?.observedAt,
-        value: summarySnapshot(streaming ? delay : undefined).then(async (views) => {
+        // Keep native step reads responsive while discovery uses the shared inventory cadence.
+        value: (inventory ? Promise.resolve(inventory) : summarySnapshot(fresh ? 0 : undefined)).then(async (views) => {
           const view = owner(views, id);
-          const summary = view?.summaries?.[id];
-          const observed = observedState(id, summary);
+          let summary = view?.summaries?.[id];
+          let observed = observedState(id, summary);
           if (turnSnapshots.get(id) !== pending) return null;
           if (!observed.status) {
             const former = views.find(({ connection }) => connection.httpPort === pending.ownerPort);
             return expireObservation(pending, Boolean(former?.summaries && !Object.hasOwn(former.summaries, id)));
           }
-          const execution = observed.status === "running" ? await currentExecution(view.connection, id, view.summaries) : null;
+          let execution;
+          if (observed.status === "running") {
+            try {
+              const previous = pending.ownerPort === view.connection.httpPort ? pending.last : undefined;
+              execution = await currentExecution(view.connection, id, view.summaries, true, previous);
+            } catch (error) {
+              if (!streaming || !pending.last?.activeTurnId || turnSnapshots.get(id) !== pending) throw error;
+              // When the summary predates a slow final write, check the native state before expiring the live turn.
+              const recovered = owner(await summarySnapshot(0), id);
+              if (recovered?.connection.httpPort !== view.connection.httpPort) throw error;
+              summary = recovered.summaries?.[id];
+              observed = observedState(id, summary);
+              if (!observed.idleConfirmed) throw error;
+            }
+          }
           if (turnSnapshots.get(id) !== pending) return null;
           if (observed.idleConfirmed || execution?.backgroundWaiting) {
             const closing = pending.closing ?? (pending.last?.activeTurnId
@@ -419,7 +462,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
             const sameRevision = pending.ownerPort === view.connection.httpPort &&
               pending.terminalStepCount === Number(summary.stepCount);
             const status = confirmed?.status ?? (sameRevision && pending.status === "error" ? "error" : "idle");
-            Object.assign(pending, { status, idleConfirmed: status === "idle",
+            Object.assign(pending, { status, idleConfirmed: true,
               extensions: execution?.extensions ?? observed.extensions,
               last: execution, closing: undefined, unobserved: false, ownerPort: view.connection.httpPort, observedAt,
               ...confirmed });
@@ -427,7 +470,7 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
           }
           if (execution?.activeTurnId) {
             const earlier = pending.last?.activeTurnId === execution.activeTurnId ? pending.last.replySteps ?? [] : [];
-            execution.replySteps = [...new Set([...earlier, ...execution.messages.map(message => Number(message.id.slice(3)))])].slice(-trackedReplyLimit);
+            execution.replySteps = [...new Set([...earlier, ...execution.replySteps])].slice(-trackedReplyLimit);
             const reported = new Set(pending.last?.activeTurnId === execution.activeTurnId ? pending.last.finalReplyIds : []);
             const finalReplies = execution.messages.filter(message => message.status === "final" && !reported.has(message.id));
             rememberReplies(id, finalReplies);

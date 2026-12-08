@@ -283,9 +283,9 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       invalidateListing();
       return result;
     },
-    async prepareSteer(id, expectedTurnId) {
+    async prepareSteer(id, expectedTurnId, context) {
       await get(id);
-      return native.prepareSteer(id, expectedTurnId);
+      return native.prepareSteer(id, expectedTurnId, context?.profile);
     },
     prepareImages(_id, items, selection) {
       if (selection?.supportsImages !== false) return native.prepareImages(items, selection?.connection);

@@ -184,14 +184,14 @@ test("AG force-ask permission excludes persistent scope; clearing without a comp
   assert.equal((await f.port.readPending(row.binding)).closed,true);
 });
 
-test("AG LS 2.x >= 2.34.0 (including 2.36.0 and 2.38.0) answers both questions and approvals while rejecting readOnly, <2.34.0, and 3.x", async () => {
+test("AG LS >= 2.34.0 (including 2.36.0, 2.38.0, and 3.0.0) answers both questions and approvals while rejecting readOnly, <2.34.0, and malformed", async () => {
   const qa = { requestedInteraction: { askQuestion: { questions: [
     { question:"Single",options:[{id:"a",text:"A"},{id:"b",text:"B"}] },
     { question:"Multi",isMultiSelect:true,options:[{id:"a",text:"A"},{id:"b",text:"B"}] },
     { question:"Free",options:[{id:"a",text:"A"}] },
     { question:"Note",options:[{id:"a",text:"A"}] },
   ] } } };
-  for (const lsVersion of ["2.36.0", "2.38.0", "2.42.1"]) {
+  for (const lsVersion of ["2.36.0", "2.38.0", "2.42.1", "3.0.0"]) {
     const f = ag(qa,{lsVersion});
     assert.deepEqual(await f.port.capabilities(), {
       schemaVersion:1, approval:{observe:true,answer:true}, question:{observe:true,answer:true},
@@ -219,7 +219,7 @@ test("AG LS 2.x >= 2.34.0 (including 2.36.0 and 2.38.0) answers both questions a
   const closed = await canceled.port.readPending(waiting.binding);
   assert.equal(closed.closed,true);
   assert.equal(closed.resultHash,undefined);
-  for (const settings of [{lsVersion:"2.38.0",readOnly:true},{lsVersion:"2.33.9"},{lsVersion:"3.0.0"},{lsVersion:""}]) {
+  for (const settings of [{lsVersion:"2.38.0",readOnly:true},{lsVersion:"2.33.9"},{lsVersion:"1.99.0"},{lsVersion:""},{lsVersion:"not-semver"}]) {
     const locked = ag(qa,settings);
     assert.equal((await locked.port.capabilities()).question.answer,false);
     assert.equal((await locked.port.capabilities()).approval.answer,false);

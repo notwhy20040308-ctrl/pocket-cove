@@ -3,6 +3,8 @@ import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { HttpError } from "../../shared/common.mjs";
 
+const supportedVersion = (v) => Number.isInteger(v) && v >= 1;
+
 export function desktopControl({ controlFile, tokenFile }) {
   if (!isAbsolute(controlFile) || typeof tokenFile !== "string" || !isAbsolute(tokenFile)) {
     throw new Error("Codex desktop control requires absolute registration and token paths");
@@ -101,7 +103,7 @@ export function desktopControl({ controlFile, tokenFile }) {
     },
     async liveReply(threadId, turnId) {
       const owner = await binding();
-      if (owner.liveReplyVersion !== 1) return;
+      if (!supportedVersion(owner.liveReplyVersion)) return;
       const query = new URLSearchParams({ threadId, turnId });
       const snapshot = await request("/live-reply?" + query, undefined, 700, owner);
       if (snapshot?.threadId === threadId && snapshot.turnId === turnId && Array.isArray(snapshot.items)) return snapshot.items;

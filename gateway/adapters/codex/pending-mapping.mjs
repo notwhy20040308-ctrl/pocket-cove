@@ -10,16 +10,19 @@ function approval(summary, subject, reason, choices, extra = {}) {
 
 function command(p) {
   if ((p.kind ?? "command") !== "command" || !text(p.command) || !text(p.cwd)) return;
-  const offered = p.availableDecisions;
+  const offered = p.availableDecisions ?? ["accept", "decline"];
   if (!Array.isArray(offered)) return;
   const choices = [];
   if (offered.includes("accept")) choices.push(["allow_once", "accept"]);
   if (offered.includes("decline")) choices.push(["deny", "decline"]);
   if (offered.includes("acceptForSession")) choices.push(["allow_session", "acceptForSession", "本会话原生审批缓存中匹配此命令的请求"]);
-  const amendments = offered.filter(o => o?.acceptWithExecpolicyAmendment);
+  const amendments = offered.filter(o => o && typeof o === "object" &&
+    o.acceptWithExecpolicyAmendment && typeof o.acceptWithExecpolicyAmendment === "object");
   const prefix = p.proposedExecpolicyAmendment;
-  if (amendments.length === 1 && Array.isArray(prefix) && prefix.length && prefix.every(text) &&
-      fingerprint(amendments[0]) === fingerprint({ acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } })) {
+  const amendmentPrefix = amendments.length === 1 ? amendments[0].acceptWithExecpolicyAmendment.execpolicy_amendment : undefined;
+  const validPrefix = (arr) => Array.isArray(arr) && arr.length > 0 && arr.every(text);
+  if (validPrefix(prefix) && validPrefix(amendmentPrefix) &&
+      amendmentPrefix.length === prefix.length && amendmentPrefix.every((part, i) => part === prefix[i])) {
     choices.push(["allow_always", amendments[0], "持久命令规则，将允许以后以这些参数开头的命令：" + JSON.stringify(prefix)]);
   }
   const details = ["工作目录 " + p.cwd, p.reason];
@@ -30,21 +33,25 @@ function command(p) {
 }
 
 function files(p, changes) {
-  const complete = Array.isArray(changes) && changes.length > 0 && changes.every(c => text(c?.path) &&
-    ["add","update","delete"].includes(c.kind?.type) && typeof c.diff === "string");
-  const paths = complete ? changes.map(c => c.path + (c.kind.move_path ? " → " + c.kind.move_path : "")) : [];
+  const valid = Array.isArray(changes) && changes.length > 0 && changes.every(c => text(c?.path));
+  const normalizedChanges = valid ? changes.map(c => ({
+    ...c,
+    kind: c.kind && typeof c.kind === "object" ? c.kind : { type: "unknown" },
+    diff: typeof c.diff === "string" ? c.diff : "",
+  })) : [];
+  const paths = valid ? changes.map(c => c.path + (c.kind?.move_path ? " → " + c.kind.move_path : "")) : [];
   const choices = [];
-  if (complete && !p.grantRoot) choices.push(["allow_once", "accept"]);
+  if (valid && !p.grantRoot) choices.push(["allow_once", "accept"]);
   choices.push(["deny", "decline"]);
-  if (complete && !p.grantRoot) choices.push(["allow_session", "acceptForSession", "原生会话授权，后续匹配的文件修改请求可能直接放行。"]);
+  if (valid && !p.grantRoot) choices.push(["allow_session", "acceptForSession", "原生会话授权，后续匹配的文件修改请求可能直接放行。"]);
   return approval("文件修改审批", paths.length ? "修改文件：" + paths.join("、") : "文件修改请求",
-    [p.reason, p.grantRoot && "原生请求写入根目录 " + p.grantRoot, !complete && "完整文件变更尚未到达，请在原端检查"]
-      .filter(Boolean).join("\n") || "此工具请求写入所列文件。", choices, { preview: complete ? "complete" : "missing",
-        ...(complete ? { changes } : {}) });
+    [p.reason, p.grantRoot && "原生请求写入根目录 " + p.grantRoot, !valid && "完整文件变更尚未到达，请在原端检查"]
+      .filter(Boolean).join("\n") || "此工具请求写入所列文件。", choices, { preview: valid ? "complete" : "missing",
+        ...(valid ? { changes: normalizedChanges } : {}) });
 }
 
 function questions(p) {
-  if (p.isBlocking !== true || !Array.isArray(p.questions) || !p.questions.length) return;
+  if (p.isBlocking === false || !Array.isArray(p.questions) || !p.questions.length) return;
   const items = [];
   for (const q of p.questions) {
     if (!text(q?.id) || !text(q.question) || q.isSecret || items.some(i => i.id === q.id)) return;

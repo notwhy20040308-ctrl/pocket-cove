@@ -155,10 +155,12 @@ export function createNativeDelivery(config, connection, execution, models, mode
     validateDelivery(id, reference);
     // WHEN_IDLE can wait for a child even after the parent has finished its reply.
     await sendNative(selection.connection, id, text, reference, nextInvocation, selection.plannerConfig, media);
+    clearFirstDelivery(id);
     return { deferred: true, idleAdmissionConfirmed: true };
   }
 
-  async function prepareSteer(id) {
+  async function prepareSteer(id, _expectedTurnId, profile) {
+    if (profile) return prepareProfileDelivery(id, profile);
     return { connection: await endpoint(id) };
   }
 
@@ -182,7 +184,8 @@ export function createNativeDelivery(config, connection, execution, models, mode
     if (!execution?.activeTurnId || execution.activeTurnId !== expectedTurnId) {
       throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
     }
-    await sendNative(connection, id, text, reference, nextInvocation, undefined, media);
+    await sendNative(connection, id, text, reference, nextInvocation, selection?.plannerConfig, media);
+    clearFirstDelivery(id);
     return { applied: true, turnId: execution.activeTurnId };
   }
 
@@ -245,20 +248,54 @@ export function createNativeDelivery(config, connection, execution, models, mode
     return { id };
   }
 
+  const parseSemver = v => {
+    const m = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(v ?? "").trim());
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const compareSemver = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+
+  function selectCreateCandidates(available, configured) {
+    const exact = available.filter(({ lsVersion }) => lsVersion === configured);
+    if (exact.length) return exact;
+    if (available.length === 1) {
+      const [fallback] = available;
+      console.warn("Antigravity create IDE version fallback " + JSON.stringify({
+        configured: configured.slice(0, 80), detected: fallback.lsVersion.slice(0, 80),
+      }));
+      return [fallback];
+    }
+    const distinct = [...new Set(available.map(({ lsVersion }) => lsVersion).filter(Boolean))];
+    if (distinct.length === 1) {
+      console.warn("Antigravity create IDE uniform version fallback " + JSON.stringify({
+        configured: configured.slice(0, 80), detected: distinct[0].slice(0, 80), count: available.length,
+      }));
+      return available;
+    }
+    const base = parseSemver(configured);
+    if (base) {
+      const compatible = available
+        .map(conn => ({ conn, ver: parseSemver(conn.lsVersion) }))
+        .filter(({ ver }) => ver && compareSemver(ver, base) >= 0);
+      if (compatible.length) {
+        compatible.sort((a, b) => compareSemver(b.ver, a.ver));
+        const best = compatible[0].ver;
+        const selected = compatible.filter(({ ver }) => compareSemver(ver, best) === 0).map(({ conn }) => conn);
+        console.warn("Antigravity create IDE semver upgrade fallback " + JSON.stringify({
+          configured: configured.slice(0, 80), detected: selected[0].lsVersion.slice(0, 80), count: selected.length,
+        }));
+        return selected;
+      }
+    }
+    return [];
+  }
+
   async function create({ cwd, initialMessage, model, effort, mode, onCreated }) {
     if (config?.connectionFile) {
       return createInIde(await endpoint(), { cwd, model, onCreated });
     }
     if (config?.createIdeVersion) {
       const available = await endpoints();
-      const candidates = available.filter(({ lsVersion }) => lsVersion === config.createIdeVersion);
-      if (!candidates.length && available.length === 1) {
-        const [fallback] = available;
-        console.warn("Antigravity create IDE version fallback " + JSON.stringify({
-          configured: config.createIdeVersion.slice(0, 80), detected: fallback.lsVersion.slice(0, 80),
-        }));
-        return createInIde(fallback, { cwd, model, onCreated });
-      }
+      const candidates = selectCreateCandidates(available, config.createIdeVersion);
       if (!candidates.length) {
         throw new HttpError(503, "ANTIGRAVITY_CREATE_IDE_UNAVAILABLE", "请确认用于新建会话的 Antigravity IDE 实例");
       }

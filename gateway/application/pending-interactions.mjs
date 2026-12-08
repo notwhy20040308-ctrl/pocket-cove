@@ -1,10 +1,10 @@
-import { operationSignature, operationPattern, validateAnswer } from "../contracts/pending-interactions.mjs";
+import { fingerprint, operationSignature, operationPattern, validateAnswer } from "../contracts/pending-interactions.mjs";
 import { HttpError } from "../shared/common.mjs";
 
 const problem = (error, extra = {}) => ({ ok: false, error, ...extra });
 const doc = row => JSON.parse(row.document);
 
-export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
+export function pendingService({ store, registry, holdWrites, pollMs = 3000, reconcileTimeoutMs = 45_000 }) {
   const ports = new Map(registry.values().filter(p => p.pendingInteractions).map(p => [p.id, p.pendingInteractions]));
   const coverage = Object.fromEntries([...ports].map(([id, port]) => [id, { scope: port.scope ?? "active_tail", complete: false, availability: "stale" }]));
   const jobs = new Set();
@@ -49,15 +49,24 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
       coverage[platform].availability = observation.availability;
       store.transaction(() => {
         const seen = new Set();
+        const stamp = Date.now();
         for (const native of observation.rows) {
           const row = store.byKey(native.key);
-          const operation = row && store.active(row.id);
+          let operation = row && store.active(row.id);
           seen.add(native.key);
-          if (operation?.stage === "dispatching" || (operation && !native.closed)) continue;
+          if (operation?.stage === "dispatching") continue;
+          if (operation && !native.closed) {
+            if (!store.expireReconciling?.(row.id, { stamp, timeoutMs: reconcileTimeoutMs, allowAccepted: true })) continue;
+            operation = undefined;
+          }
           apply(native, row, operation);
         }
-        for (const row of known) if (!seen.has(row.identity) && !store.active(row.id))
-          unavailable(store.get(row.id), observation.availability === "unavailable" ? "unavailable" : "stale");
+        for (const row of known) {
+          if (seen.has(row.identity)) continue;
+          store.expireReconciling?.(row.id, { stamp, timeoutMs: reconcileTimeoutMs, allowAccepted: false });
+          if (!store.active(row.id))
+            unavailable(store.get(row.id), observation.availability === "unavailable" ? "unavailable" : "stale");
+        }
       });
     }));
   }
@@ -138,6 +147,7 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
     const reject = (status, code, extra) => store.reject(operationId, id, signature, status, problem(code, extra));
     if (item.state !== "pending") return reject(409, "INTERACTION_RESOLVED", { interaction: item });
     if (item.revision !== expectedRevision) return reject(409, "INTERACTION_CHANGED", { interaction: item });
+    store.expireReconciling?.(id, { timeoutMs: reconcileTimeoutMs, allowAccepted: false });
     if (store.active(id)) return reject(409, "INTERACTION_IN_FLIGHT");
     if (holdWrites || !port || !item.canAnswer) return reject(503, "INTERACTION_UNAVAILABLE");
     try { validateAnswer(item, answer); }
@@ -155,7 +165,40 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000 }) {
     finally { clearTimeout(deadline); }
     return store.receipt(store.op(operationId));
   }
-  return { store, coverage, initialRead, answer, detail: id => doc(find(id)),
+  function dismiss(id, input) {
+    const { operationId, expectedRevision, mode } = input ?? {};
+    if (typeof operationId !== "string" || !operationPattern.test(operationId) ||
+        !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !["skip", "delete"].includes(mode))
+      throw new HttpError(400, "INVALID_OPERATION", "请提交操作号、待办版本和清理方式");
+    const signature = fingerprint(["dismiss", id, expectedRevision, mode]);
+    const old = store.op(operationId);
+    if (old) {
+      if (old.signature !== signature) throw new HttpError(409, "OPERATION_CONFLICT", "操作编号已用于其他内容");
+      return store.receipt(old);
+    }
+    const row = store.get(id);
+    if (!row) {
+      const gone = store.gone(id);
+      return store.reject(operationId, id, signature, gone ? 410 : 404, problem(gone ? "INTERACTION_GONE" : "INTERACTION_NOT_FOUND"));
+    }
+    const item = doc(row);
+    const reject = (code, extra) => store.reject(operationId, id, signature, 409, problem(code, extra));
+    if (item.revision !== expectedRevision) return reject("INTERACTION_CHANGED", { interaction: item });
+    store.expireReconciling?.(id, { timeoutMs: reconcileTimeoutMs, allowAccepted: false });
+    if (store.active(id)) return reject("INTERACTION_IN_FLIGHT");
+    if (mode === "skip" && item.state !== "pending") return reject("INTERACTION_RESOLVED", { interaction: item });
+    if (item.kind !== "question" && (item.state === "pending" || mode !== "delete"))
+      return reject("DISMISS_NOT_ALLOWED");
+    const result = store.transaction(() => {
+      store.reserve(operationId, id, signature);
+      const interaction = mode === "delete" ? store.erase(row) : store.save(row, JSON.parse(row.binding), row.identity,
+        { state: "skipped", resolvedBy: "mobile", terminalReason: "user_skipped" });
+      return store.finish(operationId, 200, { ok: true, interaction, replayed: false });
+    });
+    generation++;
+    return result;
+  }
+  return { store, coverage, initialRead, answer, dismiss, detail: id => doc(find(id)),
     async close() {
       stopping = true; clearInterval(timer); clearInterval(cleanup);
       await Promise.allSettled([scanning, ...jobs]);

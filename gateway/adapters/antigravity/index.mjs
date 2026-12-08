@@ -20,7 +20,7 @@ export const antigravityPlatform = {
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.INLINE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "gateway",
     isTransientError: (error) => ["ANTIGRAVITY_BRIDGE_OFFLINE", "ANTIGRAVITY_BRIDGE_AMBIGUOUS"].includes(error?.code),
   },
-  telemetry: { supported: true, source: "antigravity.sqlite", inputBasis: "excludes_cache_read" },
+  telemetry: { supported: true, source: "antigravity.sqlite", inputBasis: "excludes_cache_read", supportsMainOnly: true },
   usage: { heatmapMeta: { source: "antigravity.usage_monitor", coverage: "local_measurements", inputBasis: "as_reported" }, recapInputBasis: "as_reported" },
 };
 

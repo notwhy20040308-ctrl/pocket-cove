@@ -5,13 +5,15 @@ import { approvalPayload, approvalHash } from "./pending-approval.mjs";
 const stateOf = step => String(step.status ?? "").replace(/^CORTEX_STEP_STATUS_/, "");
 const ownerId = c => fingerprint([c.pid ?? null, c.httpPort, c.csrfToken, c.lsVersion]);
 const nonempty = s => typeof s === "string" && Boolean(s.trim());
-// Enable native interaction writeback for Antigravity LS 2.x >= 2.34.0 (reject <2.34.0, malformed, or 3.x+ major breaks).
+// Enable native interaction writeback for Antigravity LS >= 2.34.0 (including 3.x+, rejecting <2.34.0 or malformed).
 function supportsWritableVersion(lsVersion) {
   const m = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(lsVersion ?? "").trim());
   if (!m) return false;
   const major = Number(m[1]), minor = Number(m[2]);
-  return major === 2 && minor >= 34;
+  return major > 2 || (major === 2 && minor >= 34);
 }
+const knownBranches = ["askQuestion", "permission", "runCommand", "filePermission"];
+const interactionEnvelopeKeys = new Set(["trajectoryId", "stepIndex", "cascadeId", "executionId"]);
 const keyOf = ({ session, ...source }) => fingerprint(source);
 const sameSlot = (x, y) => x.owner === y.owner && x.cascadeId === y.cascadeId &&
   x.trajectoryId === y.trajectoryId && x.stepIndex === y.stepIndex;
@@ -67,8 +69,14 @@ export function decodeQuestion(step, session, owner, writable) {
       !Number.isSafeInteger(loc.stepIndex) || loc.stepIndex < 0) return;
   const executionId = step.metadata.executionId ?? null;
   const lastResponse = step.completedInteractions?.at(-1)?.response;
-  const branch = Object.keys(step.requestedInteraction ?? lastResponse ?? {}).find(k =>
-    ["askQuestion","permission","runCommand","filePermission"].includes(k)) ?? "askQuestion";
+  const rawBranchSource = step.requestedInteraction ?? lastResponse;
+  const rawKeys = rawBranchSource && typeof rawBranchSource === "object"
+    ? Object.keys(rawBranchSource).filter(k =>
+        !interactionEnvelopeKeys.has(k) && rawBranchSource[k] != null && typeof rawBranchSource[k] === "object")
+    : [];
+  const knownBranch = rawKeys.find(k => knownBranches.includes(k));
+  const unknownBranch = !knownBranch ? rawKeys[0] : undefined;
+  const branch = knownBranch ?? unknownBranch ?? "askQuestion";
   const binding = { owner, session, cascadeId: loc.cascadeId, trajectoryId: loc.trajectoryId,
     stepIndex: loc.stepIndex, executionId, branch,
     callId: step.metadata.toolCall?.id ?? null,
@@ -81,7 +89,17 @@ export function decodeQuestion(step, session, owner, writable) {
     if (!["DONE","CLEARED","ERROR","CANCELED","CANCELLED"].includes(status)) return;
     return { key, binding, closed: true, untypedClosure: !step.requestedInteraction && !lastResponse,
       desktop: Boolean(completed && !completed.cancelled),
-      resultHash: completed && !completed.cancelled ? branch === "askQuestion" ? nativeAnswerHash(completed.responses) : approvalHash(branch, completed) : undefined };
+      resultHash: completed && !completed.cancelled && !unknownBranch
+        ? (branch === "askQuestion" ? nativeAnswerHash(completed.responses) : approvalHash(branch, completed))
+        : undefined };
+  }
+  if (unknownBranch) {
+    if (completed) return;
+    return { key, binding, readOnlyFallback: true,
+      item: { sessionId: "antigravity:" + loc.cascadeId, platform: "antigravity", turnId: executionId, kind: "approval",
+        summary: "原生交互待处理（" + unknownBranch + "）",
+        approval: { subject: unknownBranch, reason: "原 IDE 发起了新版交互请求，当前暂不支持移动端直答，请在桌面端处理。", decisions: [] },
+        availability: "available", canAnswer: false } };
   }
   // A prior response on the same waiting step cannot identify a new callback.
   if (completed) {
@@ -129,7 +147,7 @@ export function questionPort({ config, sessions, has, connections, views, owner,
     const source = ownerId(resident.connection);
     const decoded = steps.flatMap(step => {
       const row = decodeQuestion(step, session, source, false);
-      if (row?.item) row.item.canAnswer = canWrite(resident.connection, row.item.kind);
+      if (row?.item) row.item.canAnswer = !row.readOnlyFallback && canWrite(resident.connection, row.item.kind);
       return row ?? [];
     });
     const hasOpen = decoded.some(row => row?.item && !row.closed);
