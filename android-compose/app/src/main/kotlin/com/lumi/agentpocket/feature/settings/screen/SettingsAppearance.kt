@@ -88,7 +88,7 @@ internal fun SettingsAppearanceQuickSwitch(
         val v3Catalog = LocalV3DynamicCatalog.current
         val dynamicV3Themes = remember(v3Catalog) {
             v3Catalog.themeCatalog.themes.filterNot {
-                it.id == V3MaterialTheme.BUILTIN_DEFAULT.id && v3Catalog.revision == "builtin"
+                it.id == V3MaterialTheme.BUILTIN_DEFAULT.id
             }
         }
         if (dynamicV3Themes.isNotEmpty()) {

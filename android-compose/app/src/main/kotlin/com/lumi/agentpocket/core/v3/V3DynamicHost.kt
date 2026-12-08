@@ -129,7 +129,8 @@ internal object V3CatalogRuntime {
     private fun syncDynamicSkinsLocked(catalog: V3DynamicCatalog) {
         val nextIds = LinkedHashSet<String>()
         for (theme in catalog.themeCatalog.themes) {
-            if (theme.id == V3MaterialTheme.BUILTIN_DEFAULT.id && catalog.revision == "builtin") continue
+            // Never expose the internal fallback placeholder theme as a selectable dynamic skin.
+            if (theme.id == V3MaterialTheme.BUILTIN_DEFAULT.id) continue
             val skinId = skinIdFor(theme.id)
             nextIds.add(skinId)
             UiSkinRegistry.register(V3DynamicSkinPlugin(skinId = skinId, theme = theme))
@@ -291,6 +292,19 @@ internal class V3DynamicSurfaceProvider(
             accentEdge = if (selected) tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent else null,
             shape = tokens.shapes.chip,
         )
+
+    @Composable
+    override fun Modifier.controlPillSurface(
+        tokens: UiSkinTokens,
+        shape: Shape,
+        active: Boolean,
+        tint: Color,
+    ): Modifier = this.v3MaterialSurface(
+        night = tokens.night,
+        recessed = !active,
+        accentEdge = if (active) tint.takeIf { it != Color.Unspecified } ?: tokens.colors.accent else null,
+        shape = shape,
+    )
 
     @Composable
     override fun Modifier.toolbarButtonSurface(tokens: UiSkinTokens, active: Boolean, danger: Boolean): Modifier =

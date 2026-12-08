@@ -81,6 +81,10 @@ void main() { fragColor = vec4(0.9, 0.85, 0.8, 1.0); }
         }
         val state3 = V3CatalogRuntime.applyIncomingCatalogJson(catalog3, persist = false)
         assertFalse("Deleted v3 skin must unregister cleanly", UiSkinRegistry.isRegistered(skinId))
+        assertFalse(
+            "Empty gateway catalog must never register builtin-titanium placeholder skin",
+            UiSkinRegistry.isRegistered(V3CatalogRuntime.skinIdFor("builtin-titanium")),
+        )
         assertNull(state3.blockForSlot("home"))
     }
 }
