@@ -13,7 +13,7 @@ import org.junit.Test
 class SubagentRatioDisplayTest {
 
     private fun inkFor(night: Boolean, paper: Boolean): Color =
-        if (paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, "sky")
+        if (paper) resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary else resolveGlassSkinTokens(night = night, palette = "sky").inkPrimary
 
     @Test
     fun activeStateOverwhelmsLargeResidualTotalWithEmeraldClusterIconAndPulseAcrossAllSkins() {

@@ -25,15 +25,29 @@ internal fun JournalProjectUpdateStrip(
     onDismiss: (Long) -> Unit
 ) {
     val rel = update.availableRelease ?: return
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night) {
+        if (activeTokens.night == night) activeTokens
+        else provider.resolveTokens(night = night, palette = activeTokens.palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val seal = tokens.sealAccent
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .journalCard(night = night, cornerRadius = 5.dp, note = true, accentEdge = seal)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier = with(provider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(
+                    tokens = tokens,
+                    note = true,
+                    accentEdge = seal,
+                    stackedShadow = true,
+                    shape = RoundedCornerShape(5.dp),
+                )
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
@@ -43,7 +57,7 @@ internal fun JournalProjectUpdateStrip(
                 .background(seal)
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-            Text(stringResource(R.string.home_update_badge_new), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = JournalPaper.onSeal(night))
+            Text(stringResource(R.string.home_update_badge_new), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = tokens.onAccent)
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(

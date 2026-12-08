@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import androidx.compose.ui.graphics.Color
 import com.lumi.agentpocket.core.theme.AppLanguage
 import com.lumi.agentpocket.core.theme.AppLanguageStore
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import java.io.File
 import java.util.Locale
 import org.json.JSONObject
@@ -486,12 +487,13 @@ class R3LocaleContextAndGoalTest {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
                 for (palette in listOf("mint", "sky", "cream")) {
+                    val paperStock = PaperMaterialSource.resolve(night)
                     val paperSpec = resolveGoalTaskCardVisualSpec(paper = true, night = night, palette = palette)
                     assertTrue(paperSpec.paper)
                     assertNull("Paper GoalTaskStatusCard must never bind GlassMaterialTier", paperSpec.glassTier)
-                    assertEquals(JournalPaper.note(night), paperSpec.containerColor)
-                    assertEquals(JournalPaper.margin(night), paperSpec.paperLeftRuleColor)
-                    assertEquals(JournalPaper.margin(night), paperSpec.beaconColor)
+                    assertEquals(paperStock.note, paperSpec.containerColor)
+                    assertEquals(paperStock.vermilion, paperSpec.paperLeftRuleColor)
+                    assertEquals(paperStock.vermilion, paperSpec.beaconColor)
                     assertEquals(Color.Transparent, paperSpec.beaconHaloColor)
 
                     val glassSpec = resolveGoalTaskCardVisualSpec(paper = false, night = night, palette = palette)

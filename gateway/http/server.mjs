@@ -32,7 +32,7 @@ import { applySetupSecurityHeaders, isSetupRoutePath, localSetupUiRoutes, resolv
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
 import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
-  isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
+  platformsPath, isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
 const gatewayVersion = "0.1.0-coordination.206";
 
@@ -163,8 +163,14 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       if (path === missionsPath && req.method === "GET") {
         res.setHeader("X-Pocket-Gateway-Version", gatewayVersion);
       }
-      if (req.method === "GET" && path === "/api/agents/platforms") {
-        json(res, 200, { ok: true, platforms: await discoverPlatforms(registry, runtime ? undefined : Boolean(pins && !config.holdSessionWrites)) });
+      if (req.method === "GET" && path === platformsPath) {
+        const readOnly = url.searchParams.get("readonly") === "1" || url.searchParams.get("readonly") === "true";
+        const healthOptions = readOnly ? { readOnly: true } : undefined;
+        json(res, 200, {
+          ok: true,
+          schemaVersion: 1,
+          platforms: await discoverPlatforms(registry, runtime ? undefined : Boolean(pins && !config.holdSessionWrites), healthOptions),
+        });
         return;
       }
       if (req.method === "GET" && path === "/api/metrics") {

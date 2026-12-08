@@ -73,7 +73,7 @@ internal fun AdaptiveThemeBottomSheet(
     night: Boolean,
     palette: String,
     cornerRadius: Dp = 28.dp,
-    contentColor: Color = DreamColors.inkPrimary(night, palette),
+    contentColor: Color = Color.Unspecified,
     peekFraction: Float? = null,
     fullBleedTop: Boolean = false,
     interceptBackPress: Boolean = false,
@@ -109,11 +109,12 @@ internal fun AdaptiveThemeBottomSheet(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
+    val effectiveContentColor = if (contentColor != Color.Unspecified) contentColor else resolvedTokens.inkPrimary
     provider.AdaptiveBottomSheet(
         onDismiss = onDismissRequest,
         tokens = resolvedTokens,
         cornerRadius = cornerRadius,
-        contentColor = contentColor,
+        contentColor = effectiveContentColor,
         peekFraction = peekFraction,
         fullBleedTop = fullBleedTop,
         interceptBackPress = interceptBackPress,

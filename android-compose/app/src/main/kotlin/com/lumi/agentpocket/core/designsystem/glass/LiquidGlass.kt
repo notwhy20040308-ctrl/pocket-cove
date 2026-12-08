@@ -79,13 +79,15 @@ fun resolveGlassMaterialSpec(
     palette: String = "mint",
     chromaticAberrationOverride: Boolean? = null
 ): GlassMaterialSpec {
-    val accent = DreamColors.themeAccent(palette, night)
-    val inkMain = DreamColors.inkPrimary(night, palette)
+    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+    val recipe = GlassMaterialSource.resolve(night = night, palette = palette)
+    val accent = glassTokens.accent
+    val inkMain = glassTokens.inkPrimary
     val inlayIdle = if (night) Color.White.copy(alpha = 0.08f) else inkMain.copy(alpha = 0.055f)
     val inlayActive = accent.copy(alpha = if (night) 0.22f else 0.14f)
-    val veilTop = DreamColors.frostedSheetTop(night, palette)
-    val veilMid = DreamColors.frostedSheetMid(night, palette)
-    val veilBot = DreamColors.frostedSheetBottom(night, palette)
+    val veilTop = recipe.sheetTop
+    val veilMid = recipe.sheetMid
+    val veilBot = recipe.sheetBottom
 
     return when (tier) {
         GlassMaterialTier.FLOATING_ISLAND -> {

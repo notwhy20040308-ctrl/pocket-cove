@@ -230,17 +230,17 @@ class ForceReconnectLogicTest {
 
     @Test
     fun localizedPaletteLabelResMapsDistinctResourcesForGlassNightPaperNightAndDay() {
-        val glassNightMint = DreamColors.localizedPaletteLabelRes("liquid_glass", "mint", nightMode = true)
-        val glassNightSky = DreamColors.localizedPaletteLabelRes("liquid_glass", "sky", nightMode = true)
-        val glassNightCream = DreamColors.localizedPaletteLabelRes("liquid_glass", "cream", nightMode = true)
+        val glassNightMint = localizedPaletteLabelRes("liquid_glass", "mint", nightMode = true)
+        val glassNightSky = localizedPaletteLabelRes("liquid_glass", "sky", nightMode = true)
+        val glassNightCream = localizedPaletteLabelRes("liquid_glass", "cream", nightMode = true)
 
-        val paperNightMint = DreamColors.localizedPaletteLabelRes("paper_journal", "mint", nightMode = true)
-        val paperNightSky = DreamColors.localizedPaletteLabelRes("paper_journal", "sky", nightMode = true)
-        val paperNightCream = DreamColors.localizedPaletteLabelRes("paper_journal", "cream", nightMode = true)
+        val paperNightMint = localizedPaletteLabelRes("paper_journal", "mint", nightMode = true)
+        val paperNightSky = localizedPaletteLabelRes("paper_journal", "sky", nightMode = true)
+        val paperNightCream = localizedPaletteLabelRes("paper_journal", "cream", nightMode = true)
 
-        val dayMint = DreamColors.localizedPaletteLabelRes("liquid_glass", "mint", nightMode = false)
-        val daySky = DreamColors.localizedPaletteLabelRes("liquid_glass", "sky", nightMode = false)
-        val dayCream = DreamColors.localizedPaletteLabelRes("liquid_glass", "cream", nightMode = false)
+        val dayMint = localizedPaletteLabelRes("liquid_glass", "mint", nightMode = false)
+        val daySky = localizedPaletteLabelRes("liquid_glass", "sky", nightMode = false)
+        val dayCream = localizedPaletteLabelRes("liquid_glass", "cream", nightMode = false)
 
         assertEquals(R.string.settings_palette_glass_night_mint, glassNightMint)
         assertEquals(R.string.settings_palette_glass_night_sky, glassNightSky)
@@ -253,9 +253,9 @@ class ForceReconnectLogicTest {
         assertEquals(R.string.settings_palette_mint, dayMint)
         assertEquals(R.string.settings_palette_sky, daySky)
         assertEquals(R.string.settings_palette_cream, dayCream)
-        assertEquals(dayMint, DreamColors.localizedPaletteLabelRes("paper_journal", "mint", nightMode = false))
-        assertEquals(daySky, DreamColors.localizedPaletteLabelRes("paper_journal", "sky", nightMode = false))
-        assertEquals(dayCream, DreamColors.localizedPaletteLabelRes("paper_journal", "cream", nightMode = false))
+        assertEquals(dayMint, localizedPaletteLabelRes("paper_journal", "mint", nightMode = false))
+        assertEquals(daySky, localizedPaletteLabelRes("paper_journal", "sky", nightMode = false))
+        assertEquals(dayCream, localizedPaletteLabelRes("paper_journal", "cream", nightMode = false))
 
         val allNine = setOf(
             glassNightMint, glassNightSky, glassNightCream,

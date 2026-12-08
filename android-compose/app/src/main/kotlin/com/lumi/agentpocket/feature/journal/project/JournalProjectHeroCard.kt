@@ -35,19 +35,33 @@ internal fun JournalProjectHeroCard(
     onOpenMilestones: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val rule = tokens.divider
+    val stamp = tokens.accent
+    val seal = tokens.sealAccent
+    val live = tokens.live
     val isLive = orb.activeCount > 0
-    val stripeColor = if (isLive) JournalPaper.pine(night) else stamp
+    val stripeColor = if (isLive) live else stamp
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .journalCard(night = night, cornerRadius = 6.dp, accentEdge = if (isLive) JournalPaper.pine(night) else null)
-            .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+        modifier = with(provider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(
+                    tokens = tokens,
+                    accentEdge = if (isLive) live else null,
+                    stackedShadow = true,
+                    shape = RoundedCornerShape(6.dp),
+                )
+                .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+        }
     ) {
         // Folio top binding stripe
         Box(
@@ -62,14 +76,16 @@ internal fun JournalProjectHeroCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    modifier = Modifier
-                        .paperStateInk(orb.id, isLive, stripeColor)
-                        .clip(RoundedCornerShape(4.dp))
-                        .journalStamp(night = night, tint = if (isLive) JournalPaper.pine(night) else inkMuted, selected = isLive, cornerRadius = 4.dp)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = with(provider) {
+                        Modifier
+                            .paperStateInk(orb.id, isLive, stripeColor)
+                            .clip(RoundedCornerShape(4.dp))
+                            .chipSurface(tokens = tokens, tint = if (isLive) live else inkMuted, selected = isLive, cornerRadius = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Box(Modifier.size(5.5.dp).clip(CircleShape).background(if (isLive) JournalPaper.pine(night) else inkMuted))
+                        Box(Modifier.size(5.5.dp).clip(CircleShape).background(if (isLive) live else inkMuted))
                         Text(
                             text = if (isLive) {
                                 stringResource(R.string.home_hero_live_badge, orb.activeCount)
@@ -78,7 +94,7 @@ internal fun JournalProjectHeroCard(
                             },
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isLive) JournalPaper.pine(night) else inkMuted,
+                            color = if (isLive) live else inkMuted,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -124,12 +140,7 @@ internal fun JournalProjectHeroCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(JournalPaper.note(night).copy(alpha = if (night) 0.72f else 0.65f))
-                        .drawBehind {
-                            drawRect(color = seal, size = Size(3.dp.toPx(), size.height))
-                        }
-                        .border(0.75.dp, JournalPaper.noteEdge(night).copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                        .paperQuoteNoteSurface(night = night, accentRule = seal)
                         .padding(start = 12.dp, end = 11.dp, top = 9.dp, bottom = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -156,10 +167,10 @@ internal fun JournalProjectHeroCard(
             if (orb.topMilestoneTitle.isNotBlank()) {
                 val stMeta = orb.topMilestoneStatus
                 val msColor = when (stMeta?.tone) {
-                    SessionCapabilities.ApmTone.ACTIVE -> JournalPaper.pine(night)
-                    SessionCapabilities.ApmTone.DELIVERED -> JournalPaper.platformInk("apm", night)
-                    SessionCapabilities.ApmTone.WAITING -> JournalPaper.warn(night)
-                    SessionCapabilities.ApmTone.BLOCKED -> JournalPaper.margin(night)
+                    SessionCapabilities.ApmTone.ACTIVE -> live
+                    SessionCapabilities.ApmTone.DELIVERED -> tokens.platformAccent("apm")
+                    SessionCapabilities.ApmTone.WAITING -> tokens.warn
+                    SessionCapabilities.ApmTone.BLOCKED -> seal
                     else -> stamp
                 }
                 Row(
@@ -168,7 +179,7 @@ internal fun JournalProjectHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(JournalPaper.inset(night).copy(alpha = 0.65f))
+                        .background(tokens.insetBg.copy(alpha = 0.65f))
                         .border(0.75.dp, rule, RoundedCornerShape(4.dp))
                         .clickable(onClick = onOpenMilestones)
                         .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -185,10 +196,12 @@ internal fun JournalProjectHeroCard(
                     )
                     if (stMeta != null) {
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .journalStamp(night = night, tint = msColor, selected = true, cornerRadius = 3.dp)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = with(provider) {
+                                Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .chipSurface(tokens = tokens, tint = msColor, selected = true, cornerRadius = 3.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            }
                         ) {
                             Text(stMeta.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = msColor)
                         }
@@ -235,7 +248,7 @@ internal fun JournalProjectHeroCard(
                         ),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = JournalPaper.onSeal(night),
+                        color = tokens.onAccent,
                         maxLines = 1,
                         softWrap = false
                     )

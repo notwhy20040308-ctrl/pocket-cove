@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiPlatformColorTokens
@@ -20,7 +21,6 @@ internal enum class QuotaPresentation {
 @Immutable
 internal data class PocketSkinTokens(
     val skinId: String,
-    val isPaper: Boolean,
     val night: Boolean,
     val palette: String,
     val inkPrimary: Color,
@@ -29,7 +29,7 @@ internal data class PocketSkinTokens(
     val sealAccent: Color,
     val warn: Color,
     val live: Color,
-    val danger: Color = DreamColors.Danger,
+    val danger: Color = Color(0xFFD94A54),
     val runningAccent: Color,
     val divider: Color,
     val cardBg: Color,
@@ -52,14 +52,14 @@ internal data class PocketSkinTokens(
     val badgeShape: Shape,
     val inputShape: Shape,
     val floatingChrome: Boolean,
-    val supportsLiveBackdrop: Boolean = !isPaper,
+    val supportsLiveBackdrop: Boolean = floatingChrome,
     val chromeHorizontalMargin: Dp,
     val streamGutter: Dp,
     val streamPureReadingGutter: Dp,
     val streamItemSpacing: Dp,
     val homeSectionSpacing: Dp,
-    val userBubbleMaxWidthFraction: Float = if (isPaper) 1f else 0.86f,
-    val sheetTopPaddingDp: Dp = if (isPaper) 8.dp else 4.dp,
+    val userBubbleMaxWidthFraction: Float = if (!floatingChrome) 1f else 0.86f,
+    val sheetTopPaddingDp: Dp = if (!floatingChrome) 8.dp else 4.dp,
     val alignTucksByRole: Boolean,
     val userBubbleUnboxedAi: Boolean,
     val userMetadataInsideCard: Boolean,
@@ -70,16 +70,20 @@ internal data class PocketSkinTokens(
     val platforms: UiPlatformColorTokens = UiPlatformColorTokens(),
 ) {
     val connectedAccent: Color
-        get() = connectedAccentOverride ?: when {
-            !DreamColors.hasGreenPalette(palette) -> live
-            night -> Color(0xFFD8BDF3)
-            else -> Color(0xFF604077)
+        get() = connectedAccentOverride ?: run {
+            val hue = GlassMaterialSource.resolve(night = false, palette = palette).accent
+            val hasGreenPalette = hue.green > hue.red && hue.green > hue.blue
+            when {
+                !hasGreenPalette -> live
+                night -> Color(0xFFD8BDF3)
+                else -> Color(0xFF604077)
+            }
         }
 
     fun platformAccent(agent: String): Color = platforms.forPlatform(agent)
 
     val scrimColor: Color
-        get() = if (isPaper) Color(0xFF14110E) else Color.Black
+        get() = if (!floatingChrome) Color(0xFF14110E) else Color.Black
 
     fun softTint(tone: Color, strong: Boolean = false): Color {
         val alpha = when {

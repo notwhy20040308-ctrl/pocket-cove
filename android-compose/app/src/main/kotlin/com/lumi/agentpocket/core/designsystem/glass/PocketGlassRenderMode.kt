@@ -43,7 +43,7 @@ internal const val LIGHTWEIGHT_FROST_TABLET_SW_DP = 600
 
 /**
  * Pure deterministic resolver for [PocketGlassRenderMode].
- * - Paper skin ALWAYS resolves to [PocketGlassRenderMode.ZERO_GLASS].
+ * - Skins without live backdrop support ALWAYS resolve to [PocketGlassRenderMode.ZERO_GLASS].
  * - [GlassQualityPreference.FULL] forces [PocketGlassRenderMode.FULL_OPTICAL].
  * - [GlassQualityPreference.SMOOTH] forces [PocketGlassRenderMode.LIGHTWEIGHT_FROST].
  * - [GlassQualityPreference.AUTO] enables [PocketGlassRenderMode.FULL_OPTICAL] on Android 13+
@@ -52,14 +52,14 @@ internal const val LIGHTWEIGHT_FROST_TABLET_SW_DP = 600
  *   tablets) so they never waste 50% GPU frame budget on ineffective offscreen captures.
  */
 internal fun resolvePocketGlassRenderMode(
-    isPaper: Boolean,
+    supportsLiveBackdrop: Boolean,
     preference: GlassQualityPreference,
     sdkInt: Int = Build.VERSION.SDK_INT,
     screenWidthPx: Int,
     screenHeightPx: Int,
     smallestScreenWidthDp: Int = 0
 ): PocketGlassRenderMode {
-    if (isPaper) return PocketGlassRenderMode.ZERO_GLASS
+    if (!supportsLiveBackdrop) return PocketGlassRenderMode.ZERO_GLASS
     return when (preference) {
         GlassQualityPreference.FULL -> PocketGlassRenderMode.FULL_OPTICAL
         GlassQualityPreference.SMOOTH -> PocketGlassRenderMode.LIGHTWEIGHT_FROST

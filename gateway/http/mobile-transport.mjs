@@ -1,24 +1,11 @@
-import { apkPath, attachmentDownload, clientLogsMaxBytes, clientLogsPath, deltaPath, gatewayPermitted, mediaDownload, requestLimit, streamPath } from "../contracts/mobile-routes.mjs";
+import { clientLogsMaxBytes, clientLogsPath, requestLimit, resolveMobileOperation } from "../contracts/mobile-routes.mjs";
 import { requestHeaders, resolveMobileTarget, transportVersion, wireError, wireHeaders } from "../contracts/transport-contract.mjs";
 import { localMobileAdmission } from "../contracts/local-mobile-admission.mjs";
 import { boundedProxyRequest } from "./request.mjs";
 import { requestAuth } from "./runtime-routes.mjs";
 import { json } from "./json-response.mjs";
 
-export function registeredMobileOperation(method, resource, query, trailingQuery = false) {
-  const path = "/api/" + resource;
-  const target = path + (query || trailingQuery ? "?" + query : "");
-  if (!gatewayPermitted(method, target)) return;
-  if (streamPath.test(path)) return { kind:"stream", target };
-  let profile;
-  if (apkPath.test(target) || deltaPath.test(target)) profile = "package";
-  else if (attachmentDownload(target)) profile = "attachment";
-  else {
-    const variant = mediaDownload(target)?.variant;
-    if (variant) profile = ({ thumb:"thumb", poster:"thumb", full:"inline", clip:"artifact", lossless:"artifact" })[variant];
-  }
-  return profile ? { kind:"download", profile, target } : { kind:"json", target };
-}
+export const registeredMobileOperation = resolveMobileOperation;
 
 export function mobileTransport(config, gatewayId) {
   const reserve = localMobileAdmission();

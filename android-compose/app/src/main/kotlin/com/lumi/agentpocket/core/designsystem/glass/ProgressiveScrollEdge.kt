@@ -268,13 +268,13 @@ internal object ProgressiveScrollEdgeMath {
     }
 
     internal fun topAtmosphereColor(palette: String, night: Boolean): Color {
-        val edge = DreamColors.backdropSpec(palette, night).edgeAtmosphereTop
+        val edge = buildDreamBackdropSpec(palette, night).edgeAtmosphereTop
         // In Night mode, harmonize with the deep oceanic cobalt-teal aurora instead of pure black (#030712).
         return if (night) lerp(edge, Color(0xFF0A2236), 0.62f) else lerp(edge, Color.White, 0.28f)
     }
 
     internal fun bottomAtmosphereColor(palette: String, night: Boolean): Color {
-        val edge = DreamColors.backdropSpec(palette, night).edgeAtmosphereBottom
+        val edge = buildDreamBackdropSpec(palette, night).edgeAtmosphereBottom
         return if (night) edge else lerp(edge, Color.White, 0.16f)
     }
 }
@@ -580,7 +580,7 @@ internal fun BoxScope.ProgressiveScrollEdgeTop(
             } else {
                 // Keep top status-bar feather strictly confined to the system status bar band
                 // so Home cards & chat headers stay 100% crisp with zero foggy curtain.
-                val silk = DreamColors.agslSpec(palette, nightMode = false)
+                val silk = buildDreamAgslSpec(palette, nightMode = false)
                 lerp(silk.baseColor, silk.silkSheenColor, 0.42f)
             }
             Brush.verticalGradient(

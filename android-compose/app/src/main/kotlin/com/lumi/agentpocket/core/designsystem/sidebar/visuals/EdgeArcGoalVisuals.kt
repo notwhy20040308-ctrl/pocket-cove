@@ -6,6 +6,7 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 internal data class EdgeArcGoalPillVisualSpec(
     val paper: Boolean,
@@ -37,11 +38,12 @@ internal fun resolveEdgeArcGoalPillVisualSpec(
     neonSpec: EdgeNeonSpectrumSpec = resolveEdgeNeonSpectrumSpec(night = night, paper = paper, palette = palette),
 ): EdgeArcGoalPillVisualSpec {
     if (paper) {
-        val ink = JournalPaper.ink(night)
-        val inkMuted = JournalPaper.inkMuted(night)
-        val onSeal = JournalPaper.onSeal(night)
-        val noteBg = JournalPaper.note(night)
-        val activeTone = if (goalModeActive) JournalPaper.margin(night) else JournalPaper.stamp(palette, night)
+        val stock = PaperMaterialSource.resolve(night)
+        val ink = stock.ink
+        val inkMuted = stock.inkMuted
+        val onSeal = stock.onSeal
+        val noteBg = stock.note
+        val activeTone = if (goalModeActive) stock.vermilion else stock.stamp(palette)
         return if (armed) {
             EdgeArcGoalPillVisualSpec(
                 paper = true,
@@ -64,12 +66,12 @@ internal fun resolveEdgeArcGoalPillVisualSpec(
                 useActiveGoalAccent = goalModeActive,
                 surfaceFill = noteBg,
                 borderColor = if (goalModeActive) {
-                    JournalPaper.margin(night).copy(alpha = if (night) 0.66f else 0.58f)
+                    stock.vermilion.copy(alpha = if (night) 0.66f else 0.58f)
                 } else {
-                    JournalPaper.noteEdge(night)
+                    stock.noteEdge
                 },
                 borderWidthDp = 1.0f,
-                iconColor = if (goalModeActive) JournalPaper.margin(night) else inkMuted,
+                iconColor = if (goalModeActive) stock.vermilion else inkMuted,
                 labelColor = ink,
                 haloPrimaryColor = Color.Transparent,
                 haloSecondaryColor = Color.Transparent,
@@ -77,7 +79,7 @@ internal fun resolveEdgeArcGoalPillVisualSpec(
         }
     }
     val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
-    val inkMain = DreamColors.inkPrimary(night, palette)
+    val inkMain = resolveGlassSkinTokens(night = night, palette = palette).inkPrimary
     val goalAmber = if (night) Color(0xFFFFC46B) else Color(0xFFD97B1E)
     val amberInk = if (night) Color(0xFF1A1205) else Color.White
     return if (goalModeActive) {
@@ -154,14 +156,14 @@ internal data class EdgeHandleGoalPerimeterSpec(
 /**
  * Pure dual-skin token resolver for the P-1Q1 flowing peripheral Goal rim on the edge handle:
  * - Liquid Glass: rotating warm amber-gold sweep gradient + subtle peripheral ambient aura (zero center dot).
- * - Paper Journal: flowing vermilion [JournalPaper.margin] ink perimeter stroke, strictly 0 neon halo / 0 GlassProbe.
+ * - Paper Journal: flowing vermilion [PaperMaterialSource] ink perimeter stroke, strictly 0 neon halo / 0 GlassProbe.
  */
 internal fun resolveEdgeHandleGoalPerimeterSpec(
     paper: Boolean,
     night: Boolean,
 ): EdgeHandleGoalPerimeterSpec {
     if (paper) {
-        val seal = JournalPaper.margin(night)
+        val seal = PaperMaterialSource.resolve(night).vermilion
         return EdgeHandleGoalPerimeterSpec(
             paper = true,
             sweepColors = listOf(
@@ -206,9 +208,10 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
 ): EdgeArcGoalPillVisualSpec {
     val visual = resolveScheduledTasksVisualSpec(paper = paper, night = night)
     if (paper) {
-        val ink = JournalPaper.ink(night)
-        val onSeal = JournalPaper.onSeal(night)
-        val noteBg = JournalPaper.note(night)
+        val stock = PaperMaterialSource.resolve(night)
+        val ink = stock.ink
+        val onSeal = stock.onSeal
+        val noteBg = stock.note
         return if (armed) {
             EdgeArcGoalPillVisualSpec(
                 paper = true,
@@ -240,7 +243,7 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
         }
     }
     val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
-    val inkMain = DreamColors.inkPrimary(night, palette)
+    val inkMain = resolveGlassSkinTokens(night = night, palette = palette).inkPrimary
     val armedInk = if (night) Color(0xFF041C1A) else Color.White
     return if (armed) {
         EdgeArcGoalPillVisualSpec(

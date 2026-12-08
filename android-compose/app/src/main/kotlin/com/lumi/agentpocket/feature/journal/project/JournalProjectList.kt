@@ -32,8 +32,14 @@ internal fun ColumnScope.JournalProjectList(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val ink = JournalPaper.ink(night)
-    val stamp = JournalPaper.stamp(palette, night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val stamp = tokens.accent
     val toggleViewDesc = stringResource(R.string.home_cd_toggle_view)
 
     // Full List View Mode (toggled via "All N")
@@ -53,12 +59,14 @@ internal fun ColumnScope.JournalProjectList(
                 modifier = Modifier.weight(1f)
             )
             Box(
-                modifier = Modifier
-                    .semantics { contentDescription = toggleViewDesc }
-                    .clip(RoundedCornerShape(4.dp))
-                    .journalStamp(night = night, tint = stamp, selected = true, cornerRadius = 4.dp)
-                    .clickable(onClick = onToggleList)
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                modifier = with(provider) {
+                    Modifier
+                        .semantics { contentDescription = toggleViewDesc }
+                        .clip(RoundedCornerShape(4.dp))
+                        .chipSurface(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
+                        .clickable(onClick = onToggleList)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                }
             ) {
                 Text(
                     text = stringResource(R.string.home_project_back_to_focus),
@@ -79,7 +87,13 @@ internal fun ColumnScope.JournalProjectList(
             contentPadding = PaddingValues(top = 2.dp, bottom = 104.dp)
         ) {
             items(sessions, key = { it.id }) { session ->
-                Box(modifier = Modifier.fillMaxWidth().journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)) {
+                Box(
+                    modifier = with(provider) {
+                        Modifier
+                            .fillMaxWidth()
+                            .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                    }
+                ) {
                     JournalProjectSessionRow(session, session.id in state.draftSessionIds, night) { onOpenSession(session) }
                 }
             }

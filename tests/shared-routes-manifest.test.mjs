@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createGateway } from "../gateway/create-gateway.mjs";
-import { permitted, requestLimit } from "../gateway/contracts/mobile-routes.mjs";
+import * as mobileRoutes from "../gateway/contracts/mobile-routes.mjs";
+import { registeredMobileOperation } from "../gateway/http/mobile-transport.mjs";
+
+const { permitted, requestLimit } = mobileRoutes;
 
 const key = "isolated-routes-key";
 const session = "/api/agents/sessions/codex%3Afixture/";
@@ -33,14 +36,15 @@ after(async () => {
 });
 
 async function outcome(method, path, body) {
-  const response = await fetch(direct + path, { method, headers: { "x-pocket-app-key": key }, body });
+  const headers = body !== undefined ? { "content-type": "application/json", "x-pocket-app-key": key } : { "x-pocket-app-key": key };
+  const response = await fetch(direct + path, { method, headers, body });
   const code = (await response.json()).error;
   return { status: response.status, code, gatewayId: response.headers.get("x-pocket-gateway-id") };
 }
 
 test("every mobile route reaches its gateway handler", async () => {
   const paths = {
-    GET: ["/api/health", "/api/agents/sessions", "/api/agents/workspaces", "/api/timeline?view=notifications",
+    GET: ["/api/health", "/api/agents/platforms", "/api/agents/sessions", "/api/agents/workspaces", "/api/timeline?view=notifications",
       ...["messages", "operations", "stream", "status", "context", "telemetry", "model-settings?observed=1"].map(a => session + a),
       ...["messages", "status"].map(a => agSession + a),
       "/api/operations/fixture", "/api/app/ui-config", "/api/app/updates/current",
@@ -55,11 +59,29 @@ test("every mobile route reaches its gateway handler", async () => {
     for (const target of targets) {
       const label = method + " " + target;
       assert.equal(permitted(method, target), true, label);
+      assert.equal(mobileRoutes.gatewayPermitted(method, target), true, label);
+      const [rawPath, rawQuery = ""] = target.split(/\?(.*)/s);
+      const resource = rawPath.slice("/api/".length);
+      const op = registeredMobileOperation(method, resource, rawQuery);
+      assert.ok(op, "mobile operation registered: " + label);
+      assert.equal(op.target, target, "mobile operation target: " + label);
+      const classified = mobileRoutes.classifyMobileTransfer(target);
+      assert.equal(classified.kind, op.kind, "classify vs m-v1 kind: " + label);
+      assert.equal(classified.profile, op.profile ?? null, "classify vs m-v1 profile: " + label);
       const result = await outcome(method, target, method === "GET" ? undefined : "{}");
       assert.ok(result.gatewayId, label);
       assert.ok(!["NOT_FOUND", "METHOD_NOT_ALLOWED", "PRIVATE_ROUTE"].includes(result.code), label);
+      if (op.kind === "json") {
+        const mobileTarget = "/m/v1/json/" + resource + (rawQuery ? "?" + rawQuery : "");
+        const mobileResult = await outcome(method, mobileTarget, method === "GET" ? undefined : "{}");
+        assert.deepEqual(mobileResult, result, "m-v1 JSON parity: " + label);
+      }
     }
   }
+});
+
+test("mobile transport delegates directly to mobile-routes single source of truth", () => {
+  assert.equal(registeredMobileOperation, mobileRoutes.resolveMobileOperation);
 });
 
 test("gateway session actions have an explicit mobile exposure decision", async () => {

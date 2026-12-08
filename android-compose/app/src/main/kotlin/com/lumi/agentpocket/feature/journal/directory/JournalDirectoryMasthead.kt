@@ -51,18 +51,24 @@ internal fun JournalEditorialMasthead(
     searchActive: Boolean = false,
     offlineDemoMode: Boolean = false
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val stamp = tokens.accent
+    val seal = tokens.sealAccent
     val locale = Locale.getDefault()
     val dateStamp = remember(locale) {
         SimpleDateFormat("MM·dd EEE", locale).format(Date()).uppercase(locale)
     }
     val dotCol = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> stamp
-        !offline -> JournalPaper.pine(night)
-        else -> JournalPaper.warn(night)
+        !offline -> tokens.live
+        else -> tokens.warn
     }
     val statusWord = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> stringResource(R.string.home_status_demo)
@@ -112,7 +118,7 @@ internal fun JournalEditorialMasthead(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.6.sp,
-                        color = if (offline) JournalPaper.warn(night) else inkMuted,
+                        color = if (offline) tokens.warn else inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -140,7 +146,7 @@ internal fun JournalEditorialMasthead(
                             modifier = Modifier
                                 .size(5.5.dp)
                                 .clip(CircleShape)
-                                .background(if (otherPending > 0) JournalPaper.warn(night) else stamp)
+                                .background(if (otherPending > 0) tokens.warn else stamp)
                         )
                     }
                 }
@@ -182,7 +188,7 @@ internal fun JournalEditorialMasthead(
                             .size(7.dp)
                             .clip(CircleShape)
                             .background(seal)
-                            .border(1.dp, JournalPaper.page(night), CircleShape)
+                            .border(1.dp, tokens.canvasBg, CircleShape)
                     )
                 }
             }

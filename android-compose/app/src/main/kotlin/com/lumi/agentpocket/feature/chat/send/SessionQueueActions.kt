@@ -478,7 +478,7 @@ internal class SessionQueueActions(
                         )
                     } else it
                 }
-                showToast("操作 $shortRef：${parsed.detail.ifBlank { DreamColors.statusLabel(st) }}")
+                showToast("操作 $shortRef：${parsed.detail.ifBlank { SessionDisplayStatusResolver.statusLabel(st) }}")
                 if ((action == "skip" || action == "cancel") && state.value.activeSession?.id == sid) {
                     history.fetchSessionMapAndLatest(sid)
                 }

@@ -30,8 +30,11 @@ dependencies {
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.foundation)
+  implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.graphics.core)
   implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.yandex.div)
+  implementation(libs.yandex.div.core)
   testImplementation(libs.junit)
   testImplementation("org.json:json:20240303")
 }

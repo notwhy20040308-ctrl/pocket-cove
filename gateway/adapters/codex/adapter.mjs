@@ -563,6 +563,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     return cliProbe.ready;
   }
   let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot, readVersion;
+  const activeCountCaches = { readTurns: versionedRead(512), readTail: versionedRead(1024) };
   const titles = codexTitles(join(config.codexHome, "session_index.jsonl"));
   function database() {
     workspaceColumn ??= data.threadColumns().has("cwd") ? ",cwd" : "";
@@ -596,7 +597,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const families = new Map(rows.map(row => [row.id, codexFamily(row, edges.get(row.id))]).filter(([, family]) => family));
     return (familySnapshot = { version, directoryRows: new Map(), ids: rows.map(row => row.id), families, edges,
       counts: countSubagents(families.values()),
-      activeCount: codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt),
+      activeCount: codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt, activeCountCaches),
       expires: Date.now() + 1000 });
   }
   async function project(row, title, file, opts, lightweight = false, snapshot = activeFamilies()) {
@@ -701,7 +702,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   const ownerOffline = Symbol("ownerOffline");
   const readOwnerTurn = (id, endedTurn) => desktop.activeTurn(id, undefined, endedTurn)
     .then(turn => turn === undefined ? activeWithoutTurn : turn).catch(() => ownerOffline);
-  function desktopActiveTurn(id, boundary, lightweight = false) {
+  function desktopActiveTurn(id, boundary, lightweight = false, staleIdle = false) {
     const observed = boundary.turn ?? boundary.endedTurn ?? null;
     const generation = currentOwnerGeneration(id);
     let check = ownerChecks.get(id);
@@ -721,14 +722,15 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         }
         next.active = active && active === next.endedTurn ? undefined : active;
         // Idle desktop checks are immediately busted by invalidateOwnerCheck() on desktop events
-        // and by boundary.observed changes on rollout writes; avoid firing 50 idle RPCs every 250ms.
-        const idleTtl = lightweight ? 15_000 : 1_500;
+        // and by boundary.observed changes on rollout writes; avoid firing 300 idle RPCs every 15s.
+        const idleTtl = lightweight ? (staleIdle ? 120_000 : 15_000) : 1_500;
         next.expires = Date.now() + (next.active && next.active !== ownerOffline ? 1000 : next.active === ownerOffline ? 1000 : idleTtl);
         next.pending = undefined;
         return next.active;
       });
       check = next;
       ownerChecks.set(id, check);
+      if (ownerChecks.size > 2048) ownerChecks.delete(ownerChecks.keys().next().value);
     }
     // Keep the owner's answer when it arrives after the snapshot's latency budget.
     if ((check.active !== undefined && check.active !== ownerOffline) || !check.pending) return check.active;
@@ -739,7 +741,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const { id } = row;
     const boundary = await boundaryState(row, file, lightweight).catch(() => ({ status: "unknown" }));
     const localSteer = useStop(id);
-    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary, lightweight)) : undefined;
+    const updatedMs = row.updated_at_ms > 0 ? row.updated_at_ms : (Number(row.updated_at) || 0) * 1000;
+    const staleIdle = lightweight && boundary.status === "idle" && !desktop?.has(id) && updatedMs > 0 && staleRunning(updatedMs);
+    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary, lightweight, staleIdle)) : undefined;
     const desktopRecoverable = Boolean(desktopCandidate(id) && !localSteer && ownerState !== undefined && ownerState !== ownerOffline);
     const registered = Boolean(desktop?.has(id) || desktopRecoverable);
     const steerOwnerOffline = registered && ownerState === ownerOffline;
@@ -893,7 +897,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       return { last, cursor: first.latestEventId };
     })();
     const entry = { file, size, mtimeMs, identity, result };
+    boundaryTurns.delete(id);
     boundaryTurns.set(id, entry);
+    if (boundaryTurns.size > 2048) boundaryTurns.delete(boundaryTurns.keys().next().value);
     try {
       return await state(entry);
     } catch (error) {
@@ -1075,7 +1081,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       const sessionTitles = await titles();
       const sessions = [];
       for (let i = 0; i < selected.length && sessions.length < limit;) {
-        const keys = selected.slice(i, i + Math.min(6, limit - sessions.length));
+        const keys = selected.slice(i, i + Math.min(24, limit - sessions.length));
         i += keys.length;
         const byId = snapshot.directoryRows;
         const missing = keys.filter(id => !byId.has(id));

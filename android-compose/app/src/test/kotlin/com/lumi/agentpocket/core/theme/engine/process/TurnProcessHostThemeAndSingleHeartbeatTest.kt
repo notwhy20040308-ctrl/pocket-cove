@@ -19,7 +19,7 @@ class TurnProcessHostThemeAndSingleHeartbeatTest {
         val customAccent = Color(0xFF4F46E5)
         val customProvider = object : PocketSurfaceProvider by GlassSurfaceProvider {
             override val skinId: String = "custom_indigo_host"
-            override val isPaper: Boolean = false
+            override val supportsLiveBackdrop: Boolean = true
             override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
                 GlassSurfaceProvider.resolveTokens(night = night, palette = palette).copy(
                     skinId = "custom_indigo_host",

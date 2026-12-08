@@ -24,10 +24,10 @@ function latestTurns(file, children) {
   }
 }
 
-export function codexActiveCounter(home, rows, families, data, boundaryRecord, activityAt) {
+export function codexActiveCounter(home, rows, families, data, boundaryRecord, activityAt, caches) {
   const candidates = new Map(), explicit = new Map();
-  const readTurns = versionedRead(256);
-  const readTail = versionedRead();
+  const readTurns = caches?.readTurns ?? versionedRead(256);
+  const readTail = caches?.readTail ?? versionedRead();
   const file = join(home, "thread_history_1.sqlite");
   const stamp = async path => stat(path, { bigint: true })
     .then(info => [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":"))

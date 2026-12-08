@@ -476,7 +476,7 @@ class SubagentScreenAdaptationTest {
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
-                val ink = JournalPaper.ink(night)
+                val ink = resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary
                 for (running in listOf(false, true)) {
                     val counts = SubagentCounts(active = 0, total = 0)
                     SubagentRatioDisplay.resolveSurfaceSpec(

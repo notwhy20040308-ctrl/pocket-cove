@@ -2,6 +2,7 @@ package com.lumi.agentpocket
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -255,11 +256,13 @@ class AntigravityPermissionsTest {
         for (paper in listOf(false, true)) {
             for (night in listOf(false, true)) {
                 for (palette in listOf("mint", "sky", "cream")) {
-                    val greenColor = if (paper) JournalPaper.pine(night) else DreamColors.presenceMint(night)
-                    val warnColor = if (paper) JournalPaper.warn(night) else DreamColors.presenceAmber(night)
-                    val alertColor = if (paper) JournalPaper.vermilion(night) else DreamColors.Danger
-                    val blueColor = if (paper) JournalPaper.blue(night) else DreamColors.presenceSky(night)
-                    val mutedColor = if (paper) JournalPaper.inkMuted(night) else DreamColors.chatSecondary(night, palette)
+                    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+                    val paperStock = PaperMaterialSource.resolve(night)
+                    val greenColor = if (paper) paperStock.pine else if (night) SessionDisplayStatusResolver.RunningDark else SessionDisplayStatusResolver.RunningLight
+                    val warnColor = if (paper) paperStock.warn else if (night) SessionDisplayStatusResolver.WaitingDark else SessionDisplayStatusResolver.WaitingLight
+                    val alertColor = if (paper) paperStock.vermilion else glassTokens.danger
+                    val blueColor = if (paper) paperStock.blue else if (night) SessionDisplayStatusResolver.BackgroundActiveDark else SessionDisplayStatusResolver.BackgroundActiveLight
+                    val mutedColor = if (paper) paperStock.inkMuted else glassTokens.inkPrimary.copy(alpha = 0.84f)
 
                     val fullAutoTint = resolvePermissionPostureTint(PermissionPostureTone.FULL_AUTO, paper, night, palette)
                     val highRiskTint = resolvePermissionPostureTint(PermissionPostureTone.FULL_HIGH_RISK, paper, night, palette)

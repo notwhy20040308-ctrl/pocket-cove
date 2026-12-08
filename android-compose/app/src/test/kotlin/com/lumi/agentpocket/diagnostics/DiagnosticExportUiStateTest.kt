@@ -201,14 +201,15 @@ class DiagnosticExportUiStateTest {
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
-                JournalPaper.page(night)
-                JournalPaper.card(night)
-                JournalPaper.inset(night)
-                JournalPaper.ink(night)
-                JournalPaper.inkMuted(night)
-                JournalPaper.rule(night)
                 for (palette in listOf("mint", "sky", "cream")) {
-                    JournalPaper.stamp(palette, night)
+                    val tokens = resolvePaperSkinTokens(night = night, palette = palette)
+                    tokens.canvasBg
+                    tokens.cardBg
+                    tokens.insetBg
+                    tokens.inkPrimary
+                    tokens.inkSecondary
+                    tokens.divider
+                    tokens.accent
                 }
             }
             val s = DiagnosticExportUiState().selectRecentPreset(3).beginSave().first

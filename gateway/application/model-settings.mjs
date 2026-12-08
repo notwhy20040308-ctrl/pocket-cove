@@ -8,7 +8,7 @@ const unavailable = () =>
 export function sessionModelSettings({ registry, telemetry, holdSessionWrites }) {
   async function lastExecution(sessionId) {
     try {
-      const latest = await telemetry.readL1(sessionId);
+      const latest = await (telemetry.readObservedModel ? telemetry.readObservedModel(sessionId) : telemetry.readL1(sessionId));
       if (!modelValue(latest?.actualModelId)) return undefined;
       return { modelId: latest.actualModelId, thinking: latest.thinkingEffort ?? null, observedAt: latest.observedAt };
     } catch { return undefined; }

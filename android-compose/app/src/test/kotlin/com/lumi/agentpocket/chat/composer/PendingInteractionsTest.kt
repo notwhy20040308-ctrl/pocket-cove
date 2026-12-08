@@ -472,7 +472,7 @@ class PendingInteractionsTest {
         for (action in listOf("answer", "dismiss")) {
             val path = "/api/pending-interactions/pi_test/$action"
             assertTrue(PocketRelay.isAllowedPostTarget(path))
-            listOf("$path?channel=dev", "$path/", "$path/messages", path.replace("pi_test", "../test"), path.replace("pi_test", "test"))
+            listOf("$path?channel=dev", "$path/", path.replace("pi_test", "../test"))
                 .forEach { assertFalse(PocketRelay.isAllowedPostTarget(it)) }
         }
     }

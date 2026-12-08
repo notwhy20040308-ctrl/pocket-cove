@@ -11,9 +11,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 STRICT_MODULES = [
     ROOT / "core" / "ui-contract",
     ROOT / "core" / "ui-components",
+    ROOT / "core" / "material-engine",
     ROOT / "skins" / "skin-glass",
     ROOT / "skins" / "skin-paper",
 ]
+RETIRED_MODULES = (
+    "core/block-host",
+)
 MAX_FILES_PER_DIR = 15
 ADVISORY_LARGE_FILE_LOC = 800
 PKG_RE = re.compile(r"^package\s+([A-Za-z0-9_.]+)", re.M)
@@ -87,9 +91,12 @@ MAX_FEATURE_PAPER_BRANCH = 0
 MAX_FEATURE_GLASS_MATERIAL_SOURCE = 0
 MAX_FEATURE_STABLE_GLASS_SHEET = 0
 MAX_FEATURE_KYANT_CAPSULE = 0
-MAX_FEATURE_JOURNAL_SURFACE = 7
+MAX_FEATURE_JOURNAL_SURFACE = 0
 MAX_FEATURE_WHEN_PAPER = 0
 MAX_FEATURE_DIRECT_SKIN_RESOLVE = 0
+MAX_APP_IS_PAPER = 0
+MAX_APP_DREAM_COLORS = 0
+MAX_APP_JOURNAL_PAPER = 0
 
 # Banned skin-leakage patterns enforced at literal ZERO for every zero-leak locked file (P-2O8 / P-2PL).
 STRICT_DECOUPLED_BANNED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -361,6 +368,15 @@ def check_fake_source_grep_tests() -> list[str]:
 
 def check_gradle_dependencies() -> list[str]:
     errors: list[str] = []
+    settings_file = ROOT / "settings.gradle.kts"
+    if settings_file.is_file():
+        settings_code = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", " ", settings_file.read_text(encoding="utf-8", errors="ignore"))
+        for retired in RETIRED_MODULES:
+            gradle_path = ":" + retired.replace("/", ":")
+            if gradle_path in settings_code:
+                errors.append(f"Retired Gradle module '{gradle_path}' must not be re-included in settings.gradle.kts")
+            if (ROOT / retired).exists():
+                errors.append(f"Retired Gradle module directory '{retired}' must not exist")
     for mod_rel, forbidden_tokens in FORBIDDEN_GRADLE_DEPS.items():
         gradle_file = ROOT / mod_rel / "build.gradle.kts"
         if not gradle_file.exists():
@@ -443,7 +459,7 @@ def check_app_ui_layer_isolation() -> list[str]:
 
 
 def collect_zero_leak_locked_files() -> list[pathlib.Path]:
-    """All explicit STRICT_DECOUPLED_FILES plus ALL non-journal feature/ and ui/ files (auto-locked)."""
+    """All explicit STRICT_DECOUPLED_FILES plus ALL feature/ and ui/ files (100% auto-locked)."""
     app_pkg_root = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
     seen: set[pathlib.Path] = set()
     ordered: list[pathlib.Path] = []
@@ -457,9 +473,6 @@ def collect_zero_leak_locked_files() -> list[pathlib.Path]:
         if not layer_dir.exists():
             continue
         for kt in sorted(layer_dir.rglob("*.kt")):
-            rel = kt.relative_to(app_pkg_root).as_posix()
-            if rel.startswith("feature/journal/"):
-                continue
             if kt not in seen:
                 seen.add(kt)
                 ordered.append(kt)
@@ -467,7 +480,7 @@ def collect_zero_leak_locked_files() -> list[pathlib.Path]:
 
 
 def check_strict_decoupled_files() -> list[str]:
-    """Fail CI if any locked file (all non-journal feature/+ui/ + explicit core entries) re-introduces a skin leak."""
+    """Fail CI if any locked file (100% of feature/+ui/ + explicit core entries) re-introduces a skin leak."""
     errors: list[str] = []
     app_pkg_root = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
     for rel in STRICT_DECOUPLED_FILES:
@@ -616,33 +629,50 @@ def check_feature_ui_watermarks(counts: dict[str, int]) -> list[str]:
     return errors
 
 
-def report_app_debt(blind_spots: dict[str, int]) -> None:
+def report_app_debt(blind_spots: dict[str, int]) -> list[str]:
+    errors: list[str] = []
     app_main = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
     app_test = ROOT / "app" / "src" / "test" / "kotlin" / "com" / "lumi" / "agentpocket"
     if not app_main.exists():
-        return
+        return errors
     main_files = list(app_main.rglob("*.kt"))
     dir_counts = collections.Counter(p.parent.relative_to(app_main).as_posix() for p in main_files)
     oversized_dirs = [(d, c) for d, c in dir_counts.most_common() if c > MAX_FILES_PER_DIR]
     flat_pkg = 0
-    is_paper = 0
-    dream_colors = 0
-    journal_paper = 0
+    is_paper_files: list[str] = []
+    dream_colors_files: list[str] = []
+    journal_paper_files: list[str] = []
     adaptive_tokens = 0
     for p in main_files:
         txt = p.read_text(encoding="utf-8", errors="ignore")
         code = strip_comments_and_strings(txt)
+        rel = p.relative_to(app_main).as_posix()
         m = PKG_RE.search(txt)
         if m and m.group(1) == "com.lumi.agentpocket":
             flat_pkg += 1
         if re.search(r"\bisPaper\b", code):
-            is_paper += 1
+            is_paper_files.append(rel)
         if re.search(r"\bDreamColors\b", code):
-            dream_colors += 1
+            dream_colors_files.append(rel)
         if re.search(r"\bJournalPaper\b", code):
-            journal_paper += 1
+            journal_paper_files.append(rel)
         if re.search(r"\brememberAdaptiveSheetTokens\b", code):
             adaptive_tokens += 1
+    is_paper = len(is_paper_files)
+    dream_colors = len(dream_colors_files)
+    journal_paper = len(journal_paper_files)
+    if is_paper > MAX_APP_IS_PAPER:
+        errors.append(
+            f"Legacy isPaper ceiling exceeded in :app: {is_paper} > {MAX_APP_IS_PAPER} ({', '.join(sorted(is_paper_files)[:5])})"
+        )
+    if dream_colors > MAX_APP_DREAM_COLORS:
+        errors.append(
+            f"Legacy DreamColors ceiling exceeded in :app: {dream_colors} > {MAX_APP_DREAM_COLORS} ({', '.join(sorted(dream_colors_files)[:5])})"
+        )
+    if journal_paper > MAX_APP_JOURNAL_PAPER:
+        errors.append(
+            f"Legacy JournalPaper ceiling exceeded in :app: {journal_paper} > {MAX_APP_JOURNAL_PAPER} ({', '.join(sorted(journal_paper_files)[:5])})"
+        )
     test_files = list(app_test.rglob("*.kt")) if app_test.exists() else []
     flat_tests = len([p for p in test_files if p.parent == app_test])
     grep_tests = sum(
@@ -653,9 +683,9 @@ def report_app_debt(blind_spots: dict[str, int]) -> None:
     print(f"  main .kt files           : {len(main_files)}")
     print(f"  flat root-package files  : {flat_pkg}")
     print(f"  dirs > {MAX_FILES_PER_DIR} files          : {len(oversized_dirs)} ({oversized_dirs[:5]})")
-    print(f"  files using isPaper      : {is_paper}")
-    print(f"  files using DreamColors  : {dream_colors}")
-    print(f"  files using JournalPaper : {journal_paper}")
+    print(f"  files using isPaper      : {is_paper} (ceiling <= {MAX_APP_IS_PAPER})")
+    print(f"  files using DreamColors  : {dream_colors} (ceiling <= {MAX_APP_DREAM_COLORS})")
+    print(f"  files using JournalPaper : {journal_paper} (ceiling <= {MAX_APP_JOURNAL_PAPER})")
     print(f"  files using AdaptiveSheet: {adaptive_tokens}")
     print(f"  flat root test files     : {flat_tests} / {len(test_files)}")
     print(f"  source-grep test files   : {grep_tests} / {len(test_files)}")
@@ -693,7 +723,8 @@ def report_app_debt(blind_spots: dict[str, int]) -> None:
         f"{blind_spots['surface_role_adoption']} files (informational)"
     )
     locked_total = len(collect_zero_leak_locked_files())
-    print(f"  Zero-leak locked files (auto + core)    : {locked_total} files (100% of non-journal feature/+ui/)")
+    print(f"  Zero-leak locked files (auto + core)    : {locked_total} files (100% of feature/+ui/)")
+    return errors
 
 
 def find_test_only_zombie_files() -> list[tuple[str, int]]:
@@ -773,7 +804,7 @@ def main() -> int:
     errors.extend(check_floating_composer_overlays())
     blind_spots = collect_feature_ui_blind_spots()
     errors.extend(check_feature_ui_watermarks(blind_spots))
-    report_app_debt(blind_spots)
+    errors.extend(report_app_debt(blind_spots))
 
     if advisories:
         print(f"\n=== Advisory File Size Notes ({len(advisories)}, non-blocking) ===")

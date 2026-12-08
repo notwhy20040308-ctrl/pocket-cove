@@ -94,8 +94,8 @@ class UiV2Wave3RegressionTest {
         assertFalse("Glass skin does not align tucks by role", glass.alignTucksByRole)
         assertTrue("Paper skin uses unboxed AI reading layout", paper.userBubbleUnboxedAi)
         assertTrue("Paper skin aligns tucks by role", paper.alignTucksByRole)
-        assertFalse(glass.isPaper)
-        assertTrue(paper.isPaper)
+        assertTrue(glass.floatingChrome)
+        assertFalse(paper.floatingChrome)
     }
 
     @Test
@@ -107,7 +107,8 @@ class UiV2Wave3RegressionTest {
             val provider = PocketSkinRegistry.resolve("paper_journal")
             assertEquals("paper_journal", provider.skinId)
             val tokens = provider.resolveTokens(night = false, palette = "mint")
-            assertTrue(tokens.isPaper)
+            assertFalse(tokens.floatingChrome)
+            assertFalse(tokens.supportsLiveBackdrop)
             assertTrue("Resolving PaperSurfaceProvider must record 0 GlassProbe hits, got $hits", hits.isEmpty())
         } finally {
             GlassProbe.testTrace = prev

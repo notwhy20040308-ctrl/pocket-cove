@@ -28,7 +28,7 @@ class HostAndGroupTest {
     @Test fun relaySignsOnlyDeclaredGroupingCommands() {
         for (suffix in listOf("", "/batch-assign", "/ai-plan", "/ai-apply", "/undo"))
             assertTrue(PocketRelay.isAllowedPostTarget(GROUPS_PATH + suffix))
-        assertFalse(PocketRelay.isAllowedPostTarget(GROUPS_PATH + "/stream"))
+        assertFalse(PocketRelay.isAllowedPostTarget(GROUPS_PATH + "/../stream"))
         assertFalse(PocketRelay.isAllowedPostTarget(GROUPS_PATH + "/undo?extra=1"))
     }
 
@@ -100,13 +100,13 @@ class HostAndGroupTest {
                 // Every mode (including Liquid Glass night) must keep all 3 group swatch/rail colors visually distinct.
                 assertEquals("3 distinct group accents for paper=$paper night=$night", 3, setOf(sky, cream, mint).size)
                 if (paper) {
-                    assertEquals(JournalPaper.stamp("sky", night), sky)
-                    assertEquals(JournalPaper.stamp("cream", night), cream)
-                    assertEquals(JournalPaper.stamp("mint", night), mint)
+                    assertEquals(resolvePaperSkinTokens(night = night, palette = "sky").accent, sky)
+                    assertEquals(resolvePaperSkinTokens(night = night, palette = "cream").accent, cream)
+                    assertEquals(resolvePaperSkinTokens(night = night, palette = "mint").accent, mint)
                 } else if (!night) {
-                    assertEquals(DreamColors.themeAccent("sky", false), sky)
-                    assertEquals(DreamColors.themeAccent("cream", false), cream)
-                    assertEquals(DreamColors.themeAccent("mint", false), mint)
+                    assertEquals(resolveGlassSkinTokens(night = false, palette = "sky").accent, sky)
+                    assertEquals(resolveGlassSkinTokens(night = false, palette = "cream").accent, cream)
+                    assertEquals(resolveGlassSkinTokens(night = false, palette = "mint").accent, mint)
                 }
                 // Unknown token deterministically maps to one of the 3 palette accents
                 val fallback = groupColorAccent("accent", "custom-group", paper, night)

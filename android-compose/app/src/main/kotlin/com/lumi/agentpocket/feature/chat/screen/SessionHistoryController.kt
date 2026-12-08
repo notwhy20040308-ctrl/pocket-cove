@@ -82,6 +82,10 @@ internal class SessionHistoryController(
     private var lastBackgroundedElapsedMs: Long = 0L
     @Volatile
     private var lastBackgroundDurationMs: Long = 0L
+    @Volatile
+    private var lastForegroundSyncSid: String? = null
+    @Volatile
+    private var lastForegroundSyncElapsedMs: Long = 0L
     private val mediaRefreshOnceKeys = java.util.Collections.synchronizedSet(HashSet<String>())
     private val offlineDemoConversations = ConcurrentHashMap<String, MutableList<JSONObject>>()
     private val offlineDemoQueuedOps = ConcurrentHashMap<String, List<QueuedOperationItem>>()
@@ -95,6 +99,14 @@ internal class SessionHistoryController(
         directory = directory,
         activeSessionIdProvider = { state.value.activeSession?.id }
     )
+
+    internal fun hasRecentForegroundSync(sid: String?, windowMs: Long = 4_000L): Boolean {
+        if (sid.isNullOrBlank() || lastForegroundSyncSid != sid) return false
+        val started = lastForegroundSyncElapsedMs
+        if (started <= 0L) return false
+        val age = android.os.SystemClock.elapsedRealtime() - started
+        return age in 0L..windowMs
+    }
 
     internal fun refreshDirectoryAfterChatUpdate() = refreshWorkbenchAfterStreamRecovery()
 
@@ -796,6 +808,8 @@ internal class SessionHistoryController(
             }
             prewarm.cancelForForeground()
             directory.bumpConnectionGeneration()
+            lastForegroundSyncSid = sid
+            lastForegroundSyncElapsedMs = nowElapsed
             if (isOfflineOrStale && persistWorkbenchActiveSession) {
                 directory.refreshDirectory(includeTimeline = true)
             }
@@ -1310,7 +1324,7 @@ internal class SessionHistoryController(
 
         internal const val BUSY_BACKGROUND_GRACE_MS = 90_000L
         internal const val FOREGROUND_RESUME_SILENT_SKIP_MAX_BG_MS = 1_500L
-        internal val FOREGROUND_RESUME_SSE_FRESH_MS = PocketStreamClient.READ_TIMEOUT_MS.toLong()
+        internal const val FOREGROUND_RESUME_SSE_FRESH_MS = 26_000L
 
         internal fun shouldForceForegroundSyncOnResume(
             streamAlreadyLive: Boolean,

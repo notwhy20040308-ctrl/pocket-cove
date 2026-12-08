@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -95,15 +96,15 @@ fun AppUpdateBanner(
     val accent = theme.accent
     val bannerShape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(20.dp)
     val pillShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-    val liveInk = if (paper) JournalPaper.pine(night) else DreamColors.Live
-    val onAccentInk = if (paper) JournalPaper.onSeal(night) else Color.White
+    val liveInk = theme.live
+    val onAccentInk = theme.onAccent
 
     val bannerCd = stringResource(R.string.app_update_banner_cd)
     val dismissCd = stringResource(R.string.app_update_dismiss_cd)
 
     Surface(
         shape = bannerShape,
-        color = if (paper) JournalPaper.note(night) else accent.copy(alpha = if (night) 0.18f else 0.11f),
+        color = if (paper) PaperMaterialSource.resolve(night).note else accent.copy(alpha = if (night) 0.18f else 0.11f),
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, accent.copy(alpha = 0.38f), bannerShape)
@@ -254,10 +255,10 @@ fun AppUpdateSheet(
     val pillShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
     val cardShape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(18.dp)
     val alertShape = if (paper) RoundedCornerShape(6.dp) else ContinuousRoundedRectangle(14.dp)
-    val liveInk = if (paper) JournalPaper.pine(night) else DreamColors.Live
-    val warnInk = if (paper) JournalPaper.warn(night) else DreamColors.Warn
-    val dangerInk = if (paper) JournalPaper.margin(night) else DreamColors.Danger
-    val onAccentInk = if (paper) JournalPaper.onSeal(night) else Color.White
+    val liveInk = theme.live
+    val warnInk = theme.warn
+    val dangerInk = theme.danger
+    val onAccentInk = theme.onAccent
     val rel = update.availableRelease
 
     AdaptiveThemeBottomSheet(
@@ -399,7 +400,7 @@ fun AppUpdateSheet(
             if (update.needsInstallPermission) {
                 Surface(
                     shape = alertShape,
-                    color = if (paper) JournalPaper.note(night) else warnInk.copy(alpha = 0.14f),
+                    color = if (paper) PaperMaterialSource.resolve(night).note else warnInk.copy(alpha = 0.14f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -424,7 +425,7 @@ fun AppUpdateSheet(
             if (update.errorMessage.isNotBlank()) {
                 Surface(
                     shape = alertShape,
-                    color = if (paper) JournalPaper.note(night) else dangerInk.copy(alpha = 0.12f),
+                    color = if (paper) PaperMaterialSource.resolve(night).note else dangerInk.copy(alpha = 0.12f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(

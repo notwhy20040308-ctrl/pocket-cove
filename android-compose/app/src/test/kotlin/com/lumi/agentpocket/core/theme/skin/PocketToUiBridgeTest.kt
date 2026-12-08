@@ -38,7 +38,8 @@ class PocketToUiBridgeTest {
         assertEquals("paper_journal", uiPaper.skinId)
         assertEquals(paper.connectedAccent, uiPaper.colors.connectedAccent)
         assertFalse(uiPaper.capabilities.supportsLiveBackdrop)
-        assertTrue(uiPaper.toPocketSkinTokens().isPaper)
+        assertFalse(uiPaper.toPocketSkinTokens().floatingChrome)
+        assertFalse(uiPaper.toPocketSkinTokens().supportsLiveBackdrop)
     }
 
     @Test
@@ -121,17 +122,17 @@ class PocketToUiBridgeTest {
     @Test
     fun appRenderPolicyMatchesContractRenderPolicyOnApi31TabletAndApi35Phone() {
         val cases = listOf(
-            Triple(RenderPerformanceTier.BALANCED, false, 31) to 800,
-            Triple(RenderPerformanceTier.QUALITY_FIRST, false, 31) to 800,
-            Triple(RenderPerformanceTier.SMOOTH_FIRST, false, 31) to 800,
-            Triple(RenderPerformanceTier.BALANCED, false, 35) to 411,
+            Triple(RenderPerformanceTier.BALANCED, true, 31) to 800,
             Triple(RenderPerformanceTier.QUALITY_FIRST, true, 31) to 800,
+            Triple(RenderPerformanceTier.SMOOTH_FIRST, true, 31) to 800,
+            Triple(RenderPerformanceTier.BALANCED, true, 35) to 411,
+            Triple(RenderPerformanceTier.QUALITY_FIRST, false, 31) to 800,
         )
         for ((triple, swDp) in cases) {
-            val (tier, isPaper, sdk) = triple
+            val (tier, supportsLiveBackdrop, sdk) = triple
             val appPolicy = resolvePocketRenderPolicy(
                 tier = tier,
-                isPaper = isPaper,
+                supportsLiveBackdrop = supportsLiveBackdrop,
                 sdkInt = sdk,
                 smallestScreenWidthDp = swDp,
             ).toUiRenderPolicy()
@@ -143,7 +144,7 @@ class PocketToUiBridgeTest {
             }
             val contractPolicy = resolveUiRenderPolicy(
                 tier = contractTier,
-                supportsLiveBackdrop = !isPaper,
+                supportsLiveBackdrop = supportsLiveBackdrop,
                 sdkInt = sdk,
                 smallestScreenWidthDp = swDp,
             )
@@ -151,7 +152,7 @@ class PocketToUiBridgeTest {
         }
         assertEquals(
             UiBackdropMode.LIGHTWEIGHT_FROST,
-            resolvePocketRenderPolicy(RenderPerformanceTier.BALANCED, isPaper = false, sdkInt = 31, smallestScreenWidthDp = 800)
+            resolvePocketRenderPolicy(RenderPerformanceTier.BALANCED, supportsLiveBackdrop = true, sdkInt = 31, smallestScreenWidthDp = 800)
                 .toUiRenderPolicy().backdropMode,
         )
     }

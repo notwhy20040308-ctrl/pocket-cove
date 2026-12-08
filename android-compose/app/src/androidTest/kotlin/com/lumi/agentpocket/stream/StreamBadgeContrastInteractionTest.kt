@@ -31,19 +31,29 @@ class StreamBadgeContrastInteractionTest {
         val backdrops = mapOf(
             "light-image" to Color(0xFFFAFBFC),
             "code-panel" to Color(0xFF202734),
-            "night-canvas" to DreamColors.agslSpec("mint", true).worstCaseBackdropSamples().first()
+            "night-canvas" to buildDreamAgslSpec("mint", true).worstCaseBackdropSamples().first()
         )
         val backdrop = mutableStateOf(backdrops.values.first())
         val paper = mutableStateOf(false)
         val night = mutableStateOf(false)
         compose.setContent {
-            CompositionLocalProvider(LocalPaperJournal provides paper.value) {
+            val activeTokens = if (paper.value) {
+                resolvePaperSkinTokens(night = night.value, palette = "mint")
+            } else {
+                resolveGlassSkinTokens(night = night.value, palette = "mint")
+            }
+            val activeProvider = if (paper.value) PaperSurfaceProvider else GlassSurfaceProvider
+            CompositionLocalProvider(
+                LocalPaperJournal provides paper.value,
+                LocalPocketSkinTokens provides activeTokens,
+                LocalPocketSurfaceProvider provides activeProvider,
+            ) {
                 AgentPocketTheme(night.value) {
                     Box(Modifier.testTag("badge-on-backdrop").background(backdrop.value).padding(16.dp)) {
                         if (paper.value) {
-                            JournalMetaStamp(badge, night.value, JournalPaper.stamp("mint", night.value), JournalPaper.ink(night.value))
+                            JournalMetaStamp(badge, night.value, activeTokens.accent, activeTokens.inkPrimary)
                         } else {
-                            PlatformMetaBadgePill(badge, night.value, DreamColors.themeAccent("mint", night.value), DreamColors.inkSecondary(night.value))
+                            PlatformMetaBadgePill(badge, night.value, activeTokens.accent, activeTokens.inkSecondary)
                         }
                     }
                 }

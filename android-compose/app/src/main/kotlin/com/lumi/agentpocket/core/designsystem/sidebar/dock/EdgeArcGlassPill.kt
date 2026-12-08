@@ -48,8 +48,9 @@ internal fun LiquidGlassEdgeArcPill(
             else -> null
         }
     }
-    val inkMain = DreamColors.inkPrimary(night, palette)
-    val accent = DreamColors.themeAccent(palette, night)
+    val glassTokens = remember(night, palette) { resolveGlassSkinTokens(night = night, palette = palette) }
+    val inkMain = glassTokens.inkPrimary
+    val accent = glassTokens.accent
     val surfaceFill = goalSpec?.surfaceFill ?: if (armed) spec.activeFill else spec.surfaceCore
     val labelColor = goalSpec?.labelColor ?: if (armed) spec.activeInk else inkMain.copy(alpha = 0.92f)
     val iconColor = goalSpec?.iconColor ?: if (armed) spec.activeInk else accent

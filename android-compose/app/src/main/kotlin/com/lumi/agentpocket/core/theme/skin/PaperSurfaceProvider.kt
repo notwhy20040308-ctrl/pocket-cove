@@ -19,10 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 internal object PaperSurfaceProvider : PocketSurfaceProvider {
     override val skinId: String = "paper_journal"
-    override val isPaper: Boolean = true
     override val supportsLiveBackdrop: Boolean = false
 
     override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
@@ -51,7 +51,7 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
     ) {
         if (!applyStatusFadeMask) return
         val feather = remember(night) {
-            val page = JournalPaper.page(night)
+            val page = PaperMaterialSource.resolve(night).page
             Brush.verticalGradient(
                 0.00f to page,
                 0.65f to page,
@@ -124,7 +124,7 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
     ): Modifier = when {
         danger -> this.journalStamp(
             night = tokens.night,
-            tint = JournalPaper.vermilion(tokens.night),
+            tint = tokens.danger,
             selected = true,
             cornerRadius = 6.dp,
         )
@@ -161,7 +161,7 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
     ): Modifier = if (note && !stackedShadow && shape == tokens.cardShape) {
         this.journalStickyNote(
             night = tokens.night,
-            accent = accentEdge ?: JournalPaper.margin(tokens.night),
+            accent = accentEdge ?: tokens.sealAccent,
             highlighted = accentEdge != null,
         )
     } else {
@@ -185,6 +185,19 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
         tint = tint,
         selected = selected,
         cornerRadius = 5.dp,
+    )
+
+    @Composable
+    override fun Modifier.chipSurface(
+        tokens: PocketSkinTokens,
+        tint: Color,
+        selected: Boolean,
+        cornerRadius: Dp,
+    ): Modifier = this.journalStamp(
+        night = tokens.night,
+        tint = tint,
+        selected = selected,
+        cornerRadius = cornerRadius,
     )
 
     @Composable
@@ -226,7 +239,7 @@ internal object PaperSurfaceProvider : PocketSurfaceProvider {
         hasWindowBlur: Boolean,
     ): Modifier = this
         .clip(shape)
-        .background(JournalPaper.page(tokens.night))
+        .background(tokens.canvasBg)
         .journalPaperGrain(tokens.night)
         .border(1.dp, tokens.divider, shape)
 

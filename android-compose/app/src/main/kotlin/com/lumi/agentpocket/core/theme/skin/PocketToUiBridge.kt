@@ -101,7 +101,6 @@ internal fun PocketSkinTokens.toUiSkinTokens(): UiSkinTokens = UiSkinTokens(
 
 internal fun UiSkinTokens.toPocketSkinTokens(): PocketSkinTokens = PocketSkinTokens(
     skinId = skinId,
-    isPaper = skinId == "paper_journal" || !capabilities.floatingChrome,
     night = night,
     palette = palette,
     inkPrimary = colors.inkPrimary,
@@ -435,10 +434,6 @@ internal class UiSurfaceToPocketAdapter(
 
     override val supportsLiveBackdrop: Boolean
         get() = delegate.supportsLiveBackdrop
-
-    override val isPaper: Boolean
-        get() = plugin.id == "paper_journal" ||
-            !delegate.resolveTokens(night = false, palette = "mint").capabilities.floatingChrome
 
     override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
         delegate.resolveTokens(night = night, palette = palette).toPocketSkinTokens()

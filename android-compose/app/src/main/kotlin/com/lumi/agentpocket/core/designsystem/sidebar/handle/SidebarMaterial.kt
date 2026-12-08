@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import com.lumi.agentpocket.PocketHazeDefaults.pocketHazeEffect
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 internal data class PanelStyle(
     val surface: Color, val ink: Color, val muted: Color, val accent: Color, val divider: Color,
@@ -44,7 +46,7 @@ internal class SidebarMaterial(
                 .journalPaperGrain(night, .45f).border(.5.dp, style.divider, shape)
         }
         val hazeState = LocalPocketHazeState.current
-        val edge = DreamColors.glassBorder(night)
+        val edge = GlassMaterialSource.resolve(night = night).borderColor
         val shadow = if (floating && LocalRenderPolicy.current.allowLargeShadow) {
             Modifier.exteriorDropShadow(
                 shape = shape,
@@ -110,7 +112,7 @@ internal fun sidebarReadableColor(preferred: Color, surface: Color, minRatio: Do
 }
 
 internal fun resolveSidebarSurface(night: Boolean, palette: String, skin: AdaptiveSheetTokens): B0Surface {
-    val base = if (skin.paper) skin.cardBg else DreamColors.frostedSheetTop(night, palette)
+    val base = if (skin.paper) skin.cardBg else GlassMaterialSource.resolve(night = night, palette = palette).sheetTop
     val surface = base.copy(alpha = if (skin.paper) 1f else .82f)
     val contrastSurface = sidebarContrastSurface(surface, night)
     val ink = sidebarReadableColor(skin.inkMain, contrastSurface, minRatio = 7.0)
@@ -151,7 +153,7 @@ internal fun sidebarMaterial(night: Boolean, palette: String): SidebarMaterial {
         radius = radius,
         layered = layered
     )
-    val onAccent = sidebarReadableColor(if (skin.paper) JournalPaper.onSeal(night) else Color.White, resolvedAccent)
+    val onAccent = sidebarReadableColor(if (skin.paper) PaperMaterialSource.resolve(night).onSeal else Color.White, resolvedAccent)
     return SidebarMaterial(
         night, palette, skin.paper, style,
         type.titleMedium.copy(fontSize = titleSize),

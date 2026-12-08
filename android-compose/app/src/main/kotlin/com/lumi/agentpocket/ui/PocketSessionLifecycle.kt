@@ -318,7 +318,11 @@ internal class PocketSessionLifecycle(
                     directory.refreshDirectory(includeTimeline = true)
                 } else if (needsAuthoritativeCheck) {
                     directory.refreshDirectory(includeTimeline = true)
-                    if (activeSessionId != null && (!directory.hasFreshChatStream(activeSessionId) || currentlyOffline || networkRecovered)) {
+                    val alreadySyncingFromResume = !networkRecovered && !currentlyOffline &&
+                        history.hasRecentForegroundSync(activeSessionId)
+                    if (activeSessionId != null && !alreadySyncingFromResume &&
+                        (!directory.hasFreshChatStream(activeSessionId) || currentlyOffline || networkRecovered)
+                    ) {
                         history.resumeStreamIfActive()
                     }
                 }

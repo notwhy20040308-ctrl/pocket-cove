@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 /** Mobile wire selection is scoped to the paired host and the actual HTTP origin. */
 final class MobileTransport {
     static final String PROBE = "/m/v1/json/_transport/capabilities";
-    private static final long TTL = TimeUnit.SECONDS.toNanos(60);
+    private static final long TTL = TimeUnit.SECONDS.toNanos(600);
     private final Map<List<String>, Lease> leases = new HashMap<>();
 
     private static final class Lease {
@@ -71,6 +71,24 @@ final class MobileTransport {
             boolean standard = port == -1 || port == ("http".equals(scheme) ? 80 : 443);
             return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (standard ? "" : ":" + port);
         } catch (RuntimeException error) { return ""; }
+    }
+
+    static boolean hasIdentityMismatch(String expectedId, String gatewayHeader, JSONObject body) {
+        if (expectedId == null || expectedId.isEmpty()) return true;
+        String headerId = gatewayHeader == null ? "" : gatewayHeader.trim();
+        String bodyId = body == null ? "" : body.optString("gatewayId", "").trim();
+        if (!headerId.isEmpty() && !expectedId.equals(headerId)) return true;
+        if (!bodyId.isEmpty() && !expectedId.equals(bodyId)) return true;
+        return false;
+    }
+
+    static boolean matchesGatewayIdentity(String expectedId, String gatewayHeader, JSONObject body) {
+        if (expectedId == null || expectedId.isEmpty() || hasIdentityMismatch(expectedId, gatewayHeader, body)) {
+            return false;
+        }
+        String headerId = gatewayHeader == null ? "" : gatewayHeader.trim();
+        String bodyId = body == null ? "" : body.optString("gatewayId", "").trim();
+        return expectedId.equals(headerId) || expectedId.equals(bodyId);
     }
 
     static boolean accepts(String entry, String expectedId, String versionHeader, String gatewayHeader, JSONObject body) {
@@ -159,7 +177,7 @@ final class MobileTransport {
         } catch (Exception malformed) { return false; }
     }
 
-    private static String decoded(String raw) throws Exception {
+    static String decoded(String raw) throws Exception {
         ByteBuffer bytes = ByteBuffer.allocate(raw.length());
         for (int i=0; i<raw.length(); i++) {
             char c=raw.charAt(i);
@@ -187,10 +205,15 @@ final class MobileTransport {
         return responseCode(conn, Collections.emptyMap());
     }
 
+    private static boolean isMimeType(String mime, String prefix) {
+        return mime.startsWith(prefix) && mime.matches("[a-z0-9.+-]+/[a-z0-9.+-]+");
+    }
+
     static int responseCode(HttpURLConnection conn, Map<String,String> requestHeaders) throws IOException {
         int status = conn.getResponseCode();
         String path = conn.getURL().getPath();
         if (!path.startsWith("/m/v1/") || status < 200 || status >= 300) return status;
+        if (status == 204 && path.startsWith("/m/v1/json/")) return status;
         String mime = String.valueOf(conn.getContentType()).split(";",2)[0].trim().toLowerCase(Locale.ROOT);
         if (path.startsWith("/m/v1/json/")) {
             if (status > 202 || !"application/json".equals(mime)) throw new IOException("Expected mobile JSON");
@@ -206,10 +229,10 @@ final class MobileTransport {
         long size=conn.getContentLengthLong(), max;
         boolean accepted;
         switch (profile) {
-            case "thumb": max=65536; accepted=mime.equals("image/webp") && status==200; break;
-            case "inline": max=4194304; accepted=mime.equals("image/webp"); break;
+            case "thumb": max=65536; accepted=isMimeType(mime, "image/") && status==200; break;
+            case "inline": max=4194304; accepted=isMimeType(mime, "image/"); break;
             case "attachment": max=20971520; accepted=mime.matches("[a-z0-9.+-]+/[a-z0-9.+-]+"); break;
-            case "artifact": max=33554432; accepted=Arrays.asList("image/jpeg","image/png","video/mp4").contains(mime); break;
+            case "artifact": max=33554432; accepted=isMimeType(mime, "image/") || isMimeType(mime, "video/"); break;
             case "package": max=209715200; accepted=mime.equals(path.endsWith("/apk")?"application/vnd.android.package-archive":"application/octet-stream"); break;
             default: throw new IOException("Unknown mobile download profile");
         }

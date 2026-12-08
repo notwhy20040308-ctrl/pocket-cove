@@ -77,7 +77,6 @@ dependencies {
   implementation(project(":core:ui-contract"))
   implementation(project(":core:ui-components"))
   implementation(project(":core:material-engine"))
-  implementation(project(":core:block-host"))
   implementation(project(":skins:skin-glass"))
   implementation(project(":skins:skin-paper"))
   val composeBom = platform(libs.androidx.compose.bom)

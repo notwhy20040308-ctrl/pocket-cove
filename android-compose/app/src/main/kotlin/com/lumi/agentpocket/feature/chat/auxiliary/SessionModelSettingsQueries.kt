@@ -154,8 +154,6 @@ internal class SessionModelSettingsQueries(
             scope.launch(Dispatchers.Main) { onDone(true) }
             return
         }
-        val selectedOpt = cur.options.firstOrNull { it.id == modelId }
-        val isProfileThinking = cur.controls.thinking == "profile" || (selectedOpt != null && selectedOpt.thinking.isEmpty())
         val serverSnap = modelSettingsMachine.currentServerSnapshot(sid)
         val baseRevision = serverSnap?.revision?.ifBlank { cur.revision } ?: cur.revision
         val baseModelId = serverSnap?.modelId ?: cur.currentModelId
@@ -175,13 +173,14 @@ internal class SessionModelSettingsQueries(
         scope.launch(Dispatchers.IO) {
             try {
                 val encoded = URLEncoder.encode(sid, "UTF-8")
-                val body = JSONObject().put("revision", baseRevision)
-                if (modelId.isNotBlank() && (modelId != baseModelId || thinking == baseThinking)) {
-                    body.put("modelId", modelId)
-                }
-                if (!isProfileThinking && thinking.isNotBlank()) {
-                    body.put("thinking", thinking)
-                }
+                val body = SessionCapabilities.buildModelSettingsPatchBody(
+                    ms = cur,
+                    modelId = modelId,
+                    thinking = thinking,
+                    baseRevision = baseRevision,
+                    baseModelId = baseModelId,
+                    baseThinking = baseThinking
+                )
                 val res = PocketHttp.request(appContext, store, "PATCH", "/api/agents/sessions/$encoded/model-settings", body)
                 val curConnGen = connectionGenerationProvider()
                 if (reqConnGen != curConnGen) {

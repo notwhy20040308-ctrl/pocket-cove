@@ -69,7 +69,7 @@ class ChatTopBarMenuPolishTest {
                 action = ChatTopBarMenuAction.CYCLE_PALETTE,
                 onSessionMenu = { menuOpen = it }
             ) {
-                palette = DreamColors.nextDayPalette(palette)
+                palette = nextDefaultPalette(palette)
             }
             assertTrue("Overflow menu must remain open after palette cycle tap #${it + 1}", menuOpen)
         }
@@ -176,7 +176,7 @@ class ChatTopBarMenuPolishTest {
 
         for (paper in listOf(false, true)) {
             for (night in listOf(false, true)) {
-                val ink = if (paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, "sky")
+                val ink = if (paper) resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary else resolveGlassSkinTokens(night = night, palette = "sky").inkPrimary
 
                 for ((counts, expectedStatus) in activeCases) {
                     val spec = SubagentRatioDisplay.resolveTextSpec(
@@ -266,7 +266,7 @@ class ChatTopBarMenuPolishTest {
                 for (night in listOf(false, true)) {
                     for (palette in listOf("mint", "sky", "cream")) {
                         val tint = resolvePermissionPostureTint(spec.posture, paper, night, palette)
-                        val green = if (paper) JournalPaper.pine(night) else DreamColors.presenceMint(night)
+                        val green = if (paper) resolvePaperSkinTokens(night = night, palette = palette).live else if (night) SessionDisplayStatusResolver.RunningDark else SessionDisplayStatusResolver.RunningLight
                         assertFalse(
                             "High-privilege header icon must NEVER be green (paper=$paper, night=$night, $palette)",
                             tint == green

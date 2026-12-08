@@ -94,7 +94,7 @@ object PocketPerformanceHost {
     private val _profileFlow = MutableStateFlow(
         resolveProfile(
             tier = RenderPerformanceTier.DEFAULT,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             prewarmEnabled = true,
             downsampledBackdropEnabled = true,
         )
@@ -119,7 +119,7 @@ object PocketPerformanceHost {
      */
     fun resolveProfile(
         tier: RenderPerformanceTier,
-        isPaper: Boolean,
+        supportsLiveBackdrop: Boolean,
         prewarmEnabled: Boolean = true,
         downsampledBackdropEnabled: Boolean = true,
         sdkInt: Int = Build.VERSION.SDK_INT,
@@ -131,14 +131,14 @@ object PocketPerformanceHost {
         val isTablet = smallestScreenWidthDp >= LIGHTWEIGHT_FROST_TABLET_SW_DP
         val baseRenderPolicy = resolvePocketRenderPolicy(
             tier = tier,
-            isPaper = isPaper,
+            supportsLiveBackdrop = supportsLiveBackdrop,
             sdkInt = sdkInt,
             screenWidthPx = screenWidthPx,
             screenHeightPx = screenHeightPx,
             smallestScreenWidthDp = smallestScreenWidthDp,
             reduceMotion = reduceMotion,
         )
-        val allowHaze = !isPaper &&
+        val allowHaze = supportsLiveBackdrop &&
             tier != RenderPerformanceTier.BATTERY_SAVER &&
             sdkInt >= Build.VERSION_CODES.S &&
             downsampledBackdropEnabled

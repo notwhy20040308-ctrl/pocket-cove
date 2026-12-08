@@ -17,10 +17,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 /**
  * Paper Journal cotton-paper bookmark ear tab.
- * Strictly pure stationery surfaces ([JournalPaper] / [journalPaperGrain]) with zero Liquid Glass.
+ * Strictly pure stationery surfaces ([PaperMaterialSource] / [journalPaperGrain]) with zero Liquid Glass.
  */
 @Composable
 internal fun PaperEdgeHandleEarBody(
@@ -57,11 +58,12 @@ internal fun PaperEdgeHandleEarBody(
     val goalPerimeterSpec = remember(night) {
         resolveEdgeHandleGoalPerimeterSpec(paper = true, night = night)
     }
+    val paperStock = PaperMaterialSource.resolve(night)
     val shadowLiftDp = if (active) 2.dp else 1.dp
     val shadowColor = if (active) {
-        JournalPaper.shadowInk(night).copy(alpha = if (night) 0.72f else 0.24f)
+        paperStock.shadowInk.copy(alpha = if (night) 0.72f else 0.24f)
     } else {
-        JournalPaper.shadow(night)
+        paperStock.shadow
     }
     Box(
         modifier = Modifier

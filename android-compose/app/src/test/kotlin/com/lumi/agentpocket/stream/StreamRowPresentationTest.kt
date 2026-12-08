@@ -83,12 +83,13 @@ class StreamRowPresentationTest {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (form in Form.entries) {
                 for (night in listOf(false, true)) {
+                    val paperTokens = resolvePaperSkinTokens(night = night, palette = "mint")
                     row(StreamPolicy(form = form), user = true).shapedSurface(
                         native = JournalChatSurfaces,
                         shape = RoundedCornerShape(18.dp),
                         night = night,
-                        accent = JournalPaper.margin(night),
-                        ink = JournalPaper.ink(night),
+                        accent = paperTokens.sealAccent,
+                        ink = paperTokens.inkPrimary,
                         highlighted = true,
                     )
                 }

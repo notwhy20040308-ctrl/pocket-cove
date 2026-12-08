@@ -25,7 +25,6 @@ import dev.chrisbanes.haze.rememberHazeState
 
 internal object GlassSurfaceProvider : PocketSurfaceProvider {
     override val skinId: String = "liquid_glass"
-    override val isPaper: Boolean = false
     override val supportsLiveBackdrop: Boolean = true
 
     override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
@@ -224,7 +223,7 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
             .composerTopSpecularRim(
                 shape = tokens.controlShape,
                 night = tokens.night,
-                accent = if (danger) DreamColors.Danger else tokens.accent,
+                accent = if (danger) tokens.danger else tokens.accent,
                 emphasized = true,
             )
     } else {
@@ -286,6 +285,22 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
         accent = tint,
         emphasized = selected,
         fallbackCornerDp = 16.dp,
+    )
+
+    @Composable
+    override fun Modifier.chipSurface(
+        tokens: PocketSkinTokens,
+        tint: Color,
+        selected: Boolean,
+        cornerRadius: Dp,
+    ): Modifier = this.unifiedGlassSurface(
+        level = UnifiedGlassLevel.SURFACE,
+        shape = RoundedCornerShape(cornerRadius),
+        night = tokens.night,
+        palette = tokens.palette,
+        accent = tint,
+        emphasized = selected,
+        fallbackCornerDp = cornerRadius,
     )
 
     @Composable

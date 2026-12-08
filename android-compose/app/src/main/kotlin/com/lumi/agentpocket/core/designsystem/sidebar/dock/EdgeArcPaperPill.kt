@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 @Composable
 internal fun PaperEdgeArcPill(
@@ -47,9 +48,10 @@ internal fun PaperEdgeArcPill(
             else -> null
         }
     }
-    val stamp = JournalPaper.stamp(palette, night)
-    val ink = JournalPaper.ink(night)
-    val onSeal = JournalPaper.onSeal(night)
+    val paperStock = PaperMaterialSource.resolve(night)
+    val stamp = paperStock.stamp(palette)
+    val ink = paperStock.ink
+    val onSeal = paperStock.onSeal
     val pillShape = RoundedCornerShape(10.dp)
     val labelColor = goalSpec?.labelColor ?: if (armed) onSeal else ink
     val iconColor = goalSpec?.iconColor ?: if (armed) onSeal else stamp
@@ -62,7 +64,7 @@ internal fun PaperEdgeArcPill(
         else -> null
     }
     val bevelColor = if (night) Color(0xFFFFF6E5).copy(alpha = 0.14f) else Color(0xFFFFFDF8).copy(alpha = 0.72f)
-    val curlShadow = JournalPaper.shadow(night).copy(alpha = if (armed) 0.24f else 0.16f)
+    val curlShadow = paperStock.shadow.copy(alpha = if (armed) 0.24f else 0.16f)
 
     Box(
         modifier = Modifier

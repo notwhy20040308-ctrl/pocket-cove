@@ -182,8 +182,8 @@ class SessionGroupsDualSkinVisualTest {
             if (paper) GlassProbe.testTrace = GlassTrace { hits.add(it) }
             compose.setContent {
                 val bg = when {
-                    paper && night -> JournalPaper.page(true)
-                    paper -> JournalPaper.page(false)
+                    paper && night -> resolvePaperSkinTokens(night = true, palette = "mint").canvasBg
+                    paper -> resolvePaperSkinTokens(night = false, palette = "mint").canvasBg
                     night -> Color(0xFF0E1520)
                     else -> Color(0xFFE7F3EE)
                 }

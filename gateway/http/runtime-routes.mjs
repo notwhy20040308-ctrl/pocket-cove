@@ -2,19 +2,17 @@ import { HttpError, sameSecret } from "../shared/common.mjs";
 import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
 import { bearerToken } from "../contracts/runtime-token.mjs";
 import { unsupportedPending } from "../contracts/pending-interactions.mjs";
+import { platformDescriptor } from "../contracts/platform-descriptor.mjs";
+import { isRuntimeSessionPath, matchOperationPath, matchSessionTurnToolsPath } from "../contracts/mobile-routes.mjs";
 
 const runtimePrefix = "/api/runtime/v1";
-const sessionAction = "(?:messages(?:/search)?|steer|stream|stop|interrupt|status|operations|model-settings|model|telemetry|context|archive|unarchive|slash-commands(?:/execute)?)";
-const sessionPath = new RegExp("^/sessions(?:/[^/]+(?:/" + sessionAction + ")?)?$");
-const turnToolsPath = /^\/sessions\/[^/]+\/turns\/[^/]+\/tools$/;
 const accountPath = /^\/accounts\/[^/]+$/;
-const operationsPath = /^\/operations\/(?:by-ref\/)?[^/]+$/;
 
 export function resolveRuntimeRoute(url) {
   if (!isRuntimePath(url.pathname)) return false;
   const suffix = url.pathname.slice(runtimePrefix.length);
-  if (suffix === "/health" || suffix === "/metrics" || operationsPath.test(suffix)) url.pathname = "/api" + suffix;
-  else if (suffix === "/platforms" || suffix === "/workspaces" || sessionPath.test(suffix) || turnToolsPath.test(suffix) || accountPath.test(suffix)) {
+  if (suffix === "/health" || suffix === "/metrics" || matchOperationPath("/api" + suffix, { allowByRef: true })) url.pathname = "/api" + suffix;
+  else if (suffix === "/platforms" || suffix === "/workspaces" || isRuntimeSessionPath(suffix) || matchSessionTurnToolsPath("/api/agents" + suffix) || accountPath.test(suffix)) {
     url.pathname = "/api/agents" + suffix.replace(/\/model$/, "/model-settings");
   } else throw new HttpError(404, "NOT_FOUND", "执行接口不存在");
   return true;
@@ -39,7 +37,16 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       catch { health = { ready: false, detail: "本机适配器暂不可用" }; }
     }
     const { canCreate, canSteer, canInterrupt, canArchive, supportsModelSwitch, attachmentMode, modelSettingsScope, firstMessage } = { ...capabilities, ...health.capabilities };
-    return { id, label, ...health, capabilities: {
+    const descriptor = platformDescriptor({ label, capabilities }, active?.account?.ref);
+    return {
+      id,
+      label,
+      displayName: descriptor.platformMeta.displayName,
+      ready: Boolean(health?.ready),
+      detail: typeof health?.detail === "string" ? health.detail : "",
+      ...health,
+      ...descriptor,
+      capabilities: {
       ...(mobilePins !== undefined && { sessionPin: {
         mobileWrite: Boolean(active && mobilePins), nativeRead: Boolean(active?.session.pinnedSessions),
         nativeWrite: false, nativeTimestamp: false,

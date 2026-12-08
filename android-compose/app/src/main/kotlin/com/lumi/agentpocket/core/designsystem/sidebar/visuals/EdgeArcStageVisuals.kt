@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 // Spatial Stage Takeover & Continuous Optics constants
 internal const val EDGE_ARC_STAGE_SCALE_MIN = 0.972f
@@ -151,9 +153,10 @@ internal fun resolveEdgeCausticStageVisualSpec(
     paper: Boolean,
 ): EdgeCausticStageVisualSpec {
     if (paper) {
-        val stamp = JournalPaper.stamp(palette, night)
-        val note = JournalPaper.note(night)
-        val onSeal = JournalPaper.onSeal(night)
+        val stock = PaperMaterialSource.resolve(night)
+        val stamp = stock.stamp(palette)
+        val note = stock.note
+        val onSeal = stock.onSeal
         val warmInk = lerp(stamp, note, 0.34f)
         return EdgeCausticStageVisualSpec(
             causticTopColor = stamp.copy(alpha = if (night) 0.78f else 0.72f),
@@ -167,7 +170,7 @@ internal fun resolveEdgeCausticStageVisualSpec(
             bounceGlowOuterColor = stamp.copy(alpha = if (night) 0.08f else 0.06f),
         )
     }
-    val accent = DreamColors.themeAccent(palette, night)
+    val accent = GlassMaterialSource.resolve(night = night, palette = palette).accent
     val harmonicShift = when (palette) {
         "mint" -> Color(0xFF6DD5FA)
         "sky" -> Color(0xFF22D3EE)
@@ -217,7 +220,7 @@ internal fun resolveEdgeRepositionTrackVisualSpec(
     paper: Boolean,
 ): EdgeRepositionTrackVisualSpec {
     if (paper) {
-        val stamp = JournalPaper.stamp(palette, night)
+        val stamp = PaperMaterialSource.resolve(night).stamp(palette)
         return EdgeRepositionTrackVisualSpec(
             trackColor = stamp.copy(alpha = EDGE_REPOSITION_TRACK_ALPHA),
             endpointDotColor = stamp.copy(alpha = 0.32f),
@@ -225,7 +228,7 @@ internal fun resolveEdgeRepositionTrackVisualSpec(
             activeSegmentColor = stamp.copy(alpha = if (night) 0.74f else 0.68f),
         )
     }
-    val accent = DreamColors.themeAccent(palette, night)
+    val accent = GlassMaterialSource.resolve(night = night, palette = palette).accent
     val railTint = if (night) lerp(accent, Color.White, 0.24f) else accent
     return EdgeRepositionTrackVisualSpec(
         trackColor = railTint.copy(alpha = EDGE_REPOSITION_TRACK_ALPHA),

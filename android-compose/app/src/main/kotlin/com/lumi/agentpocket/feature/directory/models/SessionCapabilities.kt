@@ -270,6 +270,49 @@ object SessionCapabilities {
         return ""
     }
 
+    /**
+     * Resolves initial draft `(modelId, thinking)` for model/thinking selector sheets.
+     * For profile-based thinking platforms (`controls.thinking == "profile"`, e.g. Antigravity),
+     * thinking effort is encoded inside the option ID itself so `draftThinking` stays blank.
+     */
+    fun resolveDraftModelSelection(ms: ModelSettingsState): Pair<String, String> {
+        val draftModelId = resolveActiveProfileOptionId(ms)
+        val isProfile = ms.controls.thinking == "profile"
+        val draftThinking = if (isProfile) {
+            ""
+        } else {
+            ms.currentThinking.ifBlank { ms.lastExecution?.thinking.orEmpty() }
+        }
+        return draftModelId to draftThinking
+    }
+
+    /**
+     * Builds the `PATCH /model-settings` JSON payload for both profile-based platforms (Antigravity)
+     * and separate model+thinking platforms (Codex).
+     * Always includes `modelId` for profile-based platforms when non-blank so PATCH never degrades
+     * into an empty `{"revision": "..."}` 422 payload.
+     */
+    fun buildModelSettingsPatchBody(
+        ms: ModelSettingsState,
+        modelId: String,
+        thinking: String,
+        baseRevision: String,
+        baseModelId: String,
+        baseThinking: String
+    ): org.json.JSONObject {
+        val selectedOpt = ms.options.firstOrNull { it.id == modelId }
+        val isProfileThinking = ms.controls.thinking == "profile" ||
+            (selectedOpt != null && selectedOpt.thinking.isEmpty())
+        val body = org.json.JSONObject().put("revision", baseRevision)
+        if (modelId.isNotBlank() && (isProfileThinking || modelId != baseModelId || thinking == baseThinking)) {
+            body.put("modelId", modelId)
+        }
+        if (!isProfileThinking && thinking.isNotBlank()) {
+            body.put("thinking", thinking)
+        }
+        return body
+    }
+
     fun isRelayRouteBlocked(errorMessage: String?): Boolean {
         val msg = errorMessage?.trim().orEmpty()
         if (msg.isEmpty()) return false

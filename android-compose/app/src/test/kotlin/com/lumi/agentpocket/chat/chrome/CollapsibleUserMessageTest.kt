@@ -66,9 +66,10 @@ class CollapsibleUserMessageTest {
         assertTrue(onGlass.text.contains("验收标准"))
         assertTrue("Inline code span must keep white ink on blue Glass bubble", onGlass.spanStyles.any { it.item.color == Color.White })
 
-        val onPaper = formatCollapsedUserMessagePreview(dispatch, ink = JournalPaper.ink(false), onAccentSurface = false)
+        val paperInk = resolvePaperSkinTokens(night = false, palette = "mint").inkPrimary
+        val onPaper = formatCollapsedUserMessagePreview(dispatch, ink = paperInk, onAccentSurface = false)
         assertFalse(onPaper.text.contains("`"))
-        assertTrue(onPaper.spanStyles.any { it.item.color == JournalPaper.ink(false) })
+        assertTrue(onPaper.spanStyles.any { it.item.color == paperInk })
 
     }
 }

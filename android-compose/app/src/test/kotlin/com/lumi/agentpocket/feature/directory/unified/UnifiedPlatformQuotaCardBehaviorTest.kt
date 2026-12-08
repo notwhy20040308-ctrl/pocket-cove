@@ -141,12 +141,12 @@ class UnifiedPlatformQuotaCardBehaviorTest {
 
         val normalPolicy = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 34,
         )
         val saverPolicy = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BATTERY_SAVER,
-            isPaper = true,
+            supportsLiveBackdrop = false,
             sdkInt = 34,
         )
         assertEquals(1_000L, resolveHomeElapsedTickerIntervalMs(normalPolicy))

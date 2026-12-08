@@ -4,6 +4,7 @@ import { safeCopies } from "../application/rich-text.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
 import { validOperationId } from "../storage/operations.mjs";
 import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
+import { matchOperationPath } from "../contracts/mobile-routes.mjs";
 import { validateRuntimeOperation } from "./runtime-routes.mjs";
 
 export function workReference(value) {
@@ -152,13 +153,13 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
       }
     },
     lookup(req, res, path, runtime, executionOnly) {
-      const operation = /^\/api\/operations\/(by-ref\/)?([^/]+)$/.exec(path);
+      const operation = matchOperationPath(path, { allowByRef: true });
       if (operation && req.method === "GET") {
         let operationId;
-        try { operationId = decodeURIComponent(operation[2]); }
+        try { operationId = decodeURIComponent(operation.segment); }
         catch { throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误"); }
         if (!validPublicOperation(operationId)) throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误");
-        const receipt = delivery.receipt(operationId, Boolean(operation[1])) ?? (!operation[1] ? lifecycle.receipt?.(operationId) : undefined);
+        const receipt = delivery.receipt(operationId, operation.byRef) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
         if (!receipt) throw new HttpError(404, "OPERATION_NOT_FOUND", "没有找到此操作的回执");
         const view = executionOnly ? executionReceipt(receipt) : richMessageSource(receipt.sessionId) ? safeCopies(receipt) : receipt;
         json(res, 200, runtime ? { ok: true, ...view, sessionKey: view.sessionId ?? view.result?.session?.id } : { ok: true, ...view });

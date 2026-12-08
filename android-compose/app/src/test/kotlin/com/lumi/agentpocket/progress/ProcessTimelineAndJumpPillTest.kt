@@ -153,23 +153,25 @@ class ProcessTimelineAndJumpPillTest {
                 assertEquals(0.5f, jumpSpec.dividerWidthDp, 0.001f)
                 assertEquals(13f, jumpSpec.dividerHeightDp, 0.001f)
                 assertEquals(if (night) 0.14f else 0.12f, jumpSpec.dividerAlpha, 0.001f)
-                assertEquals(DreamColors.themeAccent(palette, night), jumpSpec.accentTint)
+                val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+                assertEquals(glassTokens.accent, jumpSpec.accentTint)
 
-                val paperInk = JournalPaper.ink(night)
-                val paperMuted = JournalPaper.inkMuted(night)
+                val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
+                val paperInk = paperTokens.inkPrimary
+                val paperMuted = paperTokens.inkSecondary
                 for (state in TimelineStepVisualState.entries) {
                     val paperNode = resolveTimelineNodeColors(state, paperInk, paperMuted, night, palette, paper = true)
                     val glassNode = resolveTimelineNodeColors(
                         state,
-                        DreamColors.inkPrimary(night, palette),
-                        DreamColors.inkSecondary(night, palette),
+                        glassTokens.inkPrimary,
+                        glassTokens.inkSecondary,
                         night,
                         palette,
                         paper = false
                     )
                     if (state == TimelineStepVisualState.FAILED) {
-                        assertEquals(JournalPaper.margin(night), paperNode.numberInk)
-                        assertEquals(DreamColors.Danger, glassNode.numberInk)
+                        assertEquals(paperTokens.sealAccent, paperNode.numberInk)
+                        assertEquals(glassTokens.danger, glassNode.numberInk)
                     }
                     if (state == TimelineStepVisualState.RUNNING) {
                         assertNotEquals(0f, paperNode.haloColor.alpha, 0.001f)

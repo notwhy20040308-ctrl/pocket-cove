@@ -33,12 +33,18 @@ internal fun JournalProjectArchiveSheet(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val seal = JournalPaper.margin(night)
-    JournalBottomSheet(onDismissRequest = onDismiss, night = night, palette = palette) {
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val rule = tokens.divider
+    val stamp = tokens.accent
+    val seal = tokens.sealAccent
+    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -67,7 +73,7 @@ internal fun JournalProjectArchiveSheet(
             if (milestones.isNotEmpty()) {
                 val apmNodeFallback = stringResource(R.string.home_sheet_apm_node_fallback)
                 val noSummaryLabel = stringResource(R.string.home_sheet_no_summary)
-                Text(stringResource(R.string.home_sheet_apm_milestones), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = JournalPaper.platformInk("apm", night))
+                Text(stringResource(R.string.home_sheet_apm_milestones), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = tokens.platformAccent("apm"))
                 Spacer(Modifier.height(6.dp))
                 milestones.forEachIndexed { idx, m ->
                     val mId = PocketStore.fact(m, "id").ifBlank { "apm-$idx" }
@@ -76,21 +82,29 @@ internal fun JournalProjectArchiveSheet(
                     val timeStr = PocketModels.shortTime(PocketStore.fact(m, "time"))
                     val stMeta = SessionCapabilities.resolveApmStatus(PocketStore.fact(m, "status"), PocketStore.fact(m, "apmStage"))
                     val accentColor = when (stMeta.tone) {
-                        SessionCapabilities.ApmTone.ACTIVE -> JournalPaper.pine(night)
-                        SessionCapabilities.ApmTone.DELIVERED -> JournalPaper.platformInk("apm", night)
-                        SessionCapabilities.ApmTone.WAITING -> JournalPaper.warn(night)
-                        SessionCapabilities.ApmTone.BLOCKED -> JournalPaper.margin(night)
+                        SessionCapabilities.ApmTone.ACTIVE -> tokens.live
+                        SessionCapabilities.ApmTone.DELIVERED -> tokens.platformAccent("apm")
+                        SessionCapabilities.ApmTone.WAITING -> tokens.warn
+                        SessionCapabilities.ApmTone.BLOCKED -> seal
                         SessionCapabilities.ApmTone.NEUTRAL -> inkMuted
                     }
                     val isExpanded = expandedMilestoneId == mId
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp)
-                            .journalCard(night = night, cornerRadius = 5.dp, note = stMeta.tone == SessionCapabilities.ApmTone.ACTIVE, accentEdge = accentColor, stackedShadow = false)
-                            .semantics { contentDescription = "apm_card:${stMeta.label}:$title" }
-                            .clickable { expandedMilestoneId = if (isExpanded) null else mId }
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .cardSurface(
+                                    tokens = tokens,
+                                    note = stMeta.tone == SessionCapabilities.ApmTone.ACTIVE,
+                                    accentEdge = accentColor,
+                                    stackedShadow = false,
+                                    shape = RoundedCornerShape(5.dp),
+                                )
+                                .semantics { contentDescription = "apm_card:${stMeta.label}:$title" }
+                                .clickable { expandedMilestoneId = if (isExpanded) null else mId }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -104,10 +118,12 @@ internal fun JournalProjectArchiveSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .journalStamp(night = night, tint = accentColor, selected = true, cornerRadius = 4.dp)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = with(provider) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .chipSurface(tokens = tokens, tint = accentColor, selected = true, cornerRadius = 4.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                }
                             ) {
                                 Text(stMeta.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
                             }
@@ -135,11 +151,13 @@ internal fun JournalProjectArchiveSheet(
                 Spacer(Modifier.height(6.dp))
                 projChanges.forEach { ch ->
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp)
-                            .journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(ch.resourceKey, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -161,7 +179,13 @@ internal fun JournalProjectArchiveSheet(
                     modifier = Modifier.heightIn(max = 360.dp)
                 ) {
                     items(list, key = { it.id }) { s ->
-                        Box(modifier = Modifier.fillMaxWidth().journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)) {
+                        Box(
+                            modifier = with(provider) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                            }
+                        ) {
                             JournalProjectSessionRow(s, s.id in state.draftSessionIds, night) {
                                 onDismiss()
                                 onOpenSession(s)
@@ -182,9 +206,15 @@ internal fun JournalProjectQuickSheet(
     onDismiss: () -> Unit,
     onSelect: (BubbleSatItem) -> Unit
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    JournalBottomSheet(onDismissRequest = onDismiss, night = night, palette = palette) {
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.home_sheet_quick_jump, orb.title), fontSize = 16.5.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.weight(1f))
@@ -195,11 +225,13 @@ internal fun JournalProjectQuickSheet(
                 orb.satellites.forEach { sat ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)
-                            .clickable { onSelect(sat) }
-                            .padding(vertical = 13.dp, horizontal = 8.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .weight(1f)
+                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                .clickable { onSelect(sat) }
+                                .padding(vertical = 13.dp, horizontal = 8.dp)
+                        }
                     ) {
                         PocketRoleTile(roleKey = sat.key, size = 28.dp, nightMode = night)
                         Spacer(Modifier.height(6.dp))
@@ -222,8 +254,14 @@ internal fun JournalProjectPlatformSheet(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val ink = JournalPaper.ink(night)
-    JournalBottomSheet(onDismissRequest = onDismiss, night = night, palette = palette) {
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(title, fontSize = 16.5.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.weight(1f))
@@ -235,7 +273,13 @@ internal fun JournalProjectPlatformSheet(
                 modifier = Modifier.heightIn(max = 360.dp)
             ) {
                 items(list, key = { it.id }) { s ->
-                    Box(modifier = Modifier.fillMaxWidth().journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)) {
+                    Box(
+                        modifier = with(provider) {
+                            Modifier
+                                .fillMaxWidth()
+                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                        }
+                    ) {
                         JournalProjectSessionRow(s, s.id in state.draftSessionIds, night) {
                             onDismiss()
                             onOpenSession(s)

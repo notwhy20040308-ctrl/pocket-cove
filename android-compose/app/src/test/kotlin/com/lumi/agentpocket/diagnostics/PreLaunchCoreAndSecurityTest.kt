@@ -317,14 +317,11 @@ class PreLaunchCoreAndSecurityTest {
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio%3Aabc_1.2-3/turn-action"))
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio%3aXYZ/turn-action"))
 
-        // Non-aistudio platforms and malformed paths MUST be rejected (strictly aligned with gateway/contracts/mobile-routes.mjs)
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex%3A123/turn-action"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex:123/turn-action"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/antigravity:sess_1.2-3/turn-action"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/lumi%3amain/turn-action"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/unknown:abc/turn-action"))
+        // Malformed paths, query strings, traversal, and non-/api/ prefixes MUST still be rejected client-side;
+        // business-route and platform authorization is enforced by the gateway (P1-11).
         assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio:abc/turn-action?foo=bar"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio:abc/other-action"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/../turn-action"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/agents/sessions/aistudio:abc/turn-action"))
     }
 
     @Test

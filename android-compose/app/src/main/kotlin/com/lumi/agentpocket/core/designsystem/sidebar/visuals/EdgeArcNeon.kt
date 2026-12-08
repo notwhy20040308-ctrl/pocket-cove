@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 
 // Calm 6.8s Liquid Glass aurora drift (Paper stays strictly 0 neon & 0 GlassProbe)
 internal const val EDGE_NEON_FLOW_DURATION_MS = 6800
@@ -66,7 +67,7 @@ internal fun sampleEdgeNeonSpectrumColor(
  * - `mint`: Day `[#34D399, #2DD4BF, #38BDF8, #6EE7B7]` / Night `[#34D399, #2DD4BF, #22D3EE, #A7F3D0]`.
  * - `cream` / `warm`: Day `[#F59E0B, #FB923C, #FBBF24, #FDE68A]` / Night `[#FBBF24, #FB923C, #FCD34D, #FEF08A]`.
  * - `sky` / default: Day `[#38BDF8, #0EA5E9, #22D3EE, #7DD3FC]` / Night `[#38BDF8, #60A5FA, #2DD4BF, #93C5FD]`.
- * - Custom palettes: derived smoothly from `DreamColors.themeAccent(palette, night)` blended with
+ * - Custom palettes: derived smoothly from `GlassMaterialSource.resolve(night, palette).accent` blended with
  *   luminous pearl/sky highlights.
  * - Paper Journal (`paper = true`): strictly disabled (`enabled = false`, zero neon glow, zero [GlassProbe] hits).
  */
@@ -136,7 +137,7 @@ internal fun resolveEdgeNeonSpectrumSpec(
             )
         }
         else -> {
-            val accent = DreamColors.themeAccent(palette, night)
+            val accent = GlassMaterialSource.resolve(night = night, palette = palette).accent
             val aqua = if (night) Color(0xFF38BDF8) else Color(0xFF22D3EE)
             val pearl = if (night) Color(0xFFE0F2FE) else Color(0xFFF0F9FF)
             listOf(

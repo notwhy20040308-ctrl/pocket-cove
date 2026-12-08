@@ -92,8 +92,9 @@ class SubagentInspectorModelsTest {
                     val paperSpec = resolveSubagentInspectorBottomBarSpec(paper = true, night = night, palette = palette)
                     assertEquals("只读审阅态", paperSpec.readOnlyLabel)
                     assertEquals("进入对话", paperSpec.ctaLabel)
-                    assertEquals(JournalPaper.stamp(palette, night), paperSpec.ctaBgStart)
-                    assertEquals(JournalPaper.onSeal(night), paperSpec.ctaInk)
+                    val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
+                    assertEquals(paperTokens.accent, paperSpec.ctaBgStart)
+                    assertEquals(paperTokens.onAccent, paperSpec.ctaInk)
 
                     val glassSpec = resolveSubagentInspectorBottomBarSpec(paper = false, night = night, palette = palette)
                     assertEquals("只读审阅态", glassSpec.readOnlyLabel)

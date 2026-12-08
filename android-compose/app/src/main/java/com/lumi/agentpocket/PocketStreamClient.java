@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * event-source reporting, and HTTP 410 / cursorExpired recovery.
  */
 public final class PocketStreamClient {
-    public static final int READ_TIMEOUT_MS = 26_000;
+    public static final int READ_TIMEOUT_MS = 35_000;
     public static final AtomicInteger sseReconnects = new AtomicInteger(0);
 
     public interface SseListener {
@@ -401,7 +401,8 @@ public final class PocketStreamClient {
         PocketHttp.Endpoint cursorEndpoint = null;
         try {
             while (!activeHandle.isClosed()) {
-                java.util.List<PocketHttp.Endpoint> routes = pendingEndpoint == null ? PocketHttp.candidateEndpoints(store)
+                java.util.List<PocketHttp.Endpoint> routes = pendingEndpoint == null
+                        ? PocketHttpRouting.orderedCandidates(context, store)
                         : java.util.Collections.singletonList(pendingEndpoint);
                 if (routes.isEmpty()) {
                     listener.onError("尚未配置服务地址");
@@ -505,7 +506,7 @@ public final class PocketStreamClient {
                             if (firstActivityMs < 0) {
                                 firstActivityMs = now;
                                 PocketHttp.rememberSuccessfulRoute(store, routes.get(0), ep);
-                                if (!"lan".equals(ep.channel) && pendingEndpoint == null) {
+                                if (!"lan".equals(PocketHttp.displayRouteKind(ep, store)) && pendingEndpoint == null) {
                                     PocketHttp.maybeScheduleLanPromotion(context, store);
                                 }
                                 if (connectedOnce) sseReconnects.incrementAndGet();
@@ -557,7 +558,7 @@ public final class PocketStreamClient {
                             continue;
                         }
                         if (line.startsWith(":")) {
-                            if (pendingEndpoint == null && !"lan".equals(ep.channel)) {
+                            if (pendingEndpoint == null && !"lan".equals(PocketHttp.displayRouteKind(ep, store))) {
                                 if (PocketHttp.shouldSwitchStreamToFasterRoute(store, ep)) {
                                     promotedToFasterRoute = true;
                                     break;

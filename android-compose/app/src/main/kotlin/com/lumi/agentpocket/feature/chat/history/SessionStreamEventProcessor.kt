@@ -77,30 +77,48 @@ internal class SessionStreamEventProcessor(
         }
     }
 
+    private fun buildDeltaMapSnapshotIfCurrent(
+        current: AgentPocketUiState,
+        expectedEpoch: Long,
+        pureTailMessageId: String?,
+    ): PocketModels.ConversationMapData? {
+        if (!isStreamCurrent()) return null
+        val epochCurrent = synchronized(deltaCoalesceLock) { deltaBarrierEpoch == expectedEpoch }
+        if (!epochCurrent) return null
+        return with(history) {
+            if (pureTailMessageId != null) {
+                synchronized(controller) {
+                    if (current.activeSession?.id == sid) {
+                        tryBuildIncrementalTailMapData(
+                            prevMap = current.mapData,
+                            sid = sid,
+                            tailMessage = activeMessages.lastOrNull(),
+                            expectedMessageId = pureTailMessageId
+                        )
+                    } else null
+                } ?: controller.buildMapData(sid)
+            } else {
+                controller.buildMapData(sid)
+            }
+        }
+    }
+
     private fun publishDeltaMapSnapshot(expectedEpoch: Long, pureTailMessageId: String? = null) {
         with(history) {
-            state.update { current ->
-                if (!isStreamCurrent()) return@update current
-                val epochCurrent = synchronized(deltaCoalesceLock) { deltaBarrierEpoch == expectedEpoch }
-                if (!epochCurrent) return@update current
-                val nextMapData = if (pureTailMessageId != null) {
-                    synchronized(controller) {
-                        if (current.activeSession?.id == sid) {
-                            tryBuildIncrementalTailMapData(
-                                prevMap = current.mapData,
-                                sid = sid,
-                                tailMessage = activeMessages.lastOrNull(),
-                                expectedMessageId = pureTailMessageId
-                            )
-                        } else null
-                    } ?: controller.buildMapData(sid)
-                } else {
-                    controller.buildMapData(sid)
+            val publisher = state as? PocketUiStatePublisher
+            if (publisher != null) {
+                publisher.publishStreamMapDelta { current ->
+                    buildDeltaMapSnapshotIfCurrent(current, expectedEpoch, pureTailMessageId)
                 }
-                current.copy(
-                    mapData = nextMapData,
-                    chatStatus = "streaming"
-                )
+            } else {
+                state.update { current ->
+                    val nextMapData = buildDeltaMapSnapshotIfCurrent(current, expectedEpoch, pureTailMessageId)
+                        ?: return@update current
+                    current.copy(
+                        mapData = nextMapData,
+                        chatStatus = "streaming"
+                    )
+                }
             }
         }
     }

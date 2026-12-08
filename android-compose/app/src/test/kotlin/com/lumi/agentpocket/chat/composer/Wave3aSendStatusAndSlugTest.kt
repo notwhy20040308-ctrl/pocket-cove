@@ -195,8 +195,8 @@ class Wave3aSendStatusAndSlugTest {
         assertEquals(SessionDisplayKind.RUNNING, running.kind)
         assertEquals("运行中", running.directoryLabel)
         assertEquals("运行中", running.topBarLabel)
-        assertEquals(DreamColors.presenceMint(false), SessionDisplayStatusResolver.accentColor(running, night = false, idleColor = idleColor))
-        assertEquals(DreamColors.presenceMint(true), SessionDisplayStatusResolver.accentColor(running, night = true, idleColor = idleColor))
+        assertEquals(SessionDisplayStatusResolver.RunningLight, SessionDisplayStatusResolver.accentColor(running, night = false, idleColor = idleColor))
+        assertEquals(SessionDisplayStatusResolver.RunningDark, SessionDisplayStatusResolver.accentColor(running, night = true, idleColor = idleColor))
 
         val streaming = SessionDisplayStatusResolver.resolve("streaming", activeSubagentCount = 1, backgroundActive = true)
         assertEquals(SessionDisplayKind.RUNNING, streaming.kind)
@@ -206,8 +206,8 @@ class Wave3aSendStatusAndSlugTest {
         assertEquals(SessionDisplayKind.WAITING, waiting.kind)
         assertEquals("等待中", waiting.directoryLabel)
         assertEquals("等待中", waiting.topBarLabel)
-        assertEquals(DreamColors.presenceAmber(false), SessionDisplayStatusResolver.accentColor(waiting, night = false, idleColor = idleColor))
-        assertEquals(DreamColors.presenceAmber(true), SessionDisplayStatusResolver.accentColor(waiting, night = true, idleColor = idleColor))
+        assertEquals(SessionDisplayStatusResolver.WaitingLight, SessionDisplayStatusResolver.accentColor(waiting, night = false, idleColor = idleColor))
+        assertEquals(SessionDisplayStatusResolver.WaitingDark, SessionDisplayStatusResolver.accentColor(waiting, night = true, idleColor = idleColor))
 
         // 3. SUBAGENT_ACTIVE takes priority over BACKGROUND_ACTIVE when protocol status is idle
         val subagent = SessionDisplayStatusResolver.resolve("idle", activeSubagentCount = 2, backgroundActive = true)

@@ -30,10 +30,16 @@ internal fun JournalProjectFolderSection(
     onOpenArchitecture: () -> Unit,
     onOpenTab: (Int) -> Unit
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val stamp = tokens.accent
+    val seal = tokens.sealAccent
     val swarmCount = summary.attentionMembers + summary.workingMembers + summary.standbyMembers
     val archDesc = stringResource(R.string.home_cd_open_architecture)
     val hubDesc = stringResource(R.string.home_cd_open_project_hub)
@@ -59,12 +65,14 @@ internal fun JournalProjectFolderSection(
             }
             if (showArchitecture) {
                 Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .journalStamp(night = night, tint = stamp, selected = true, cornerRadius = 4.dp)
-                        .semantics { contentDescription = archDesc }
-                        .clickable(onClick = onOpenArchitecture)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = with(provider) {
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .chipSurface(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
+                            .semantics { contentDescription = archDesc }
+                            .clickable(onClick = onOpenArchitecture)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    }
                 ) {
                     Text(
                         text = stringResource(R.string.home_project_hub_arch),
@@ -78,12 +86,14 @@ internal fun JournalProjectFolderSection(
                 Spacer(Modifier.width(6.dp))
             }
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .journalStamp(night = night, tint = seal, selected = false, cornerRadius = 4.dp)
-                    .semantics { contentDescription = hubDesc }
-                    .clickable { onOpenTab(0) }
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                modifier = with(provider) {
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .chipSurface(tokens = tokens, tint = seal, selected = false, cornerRadius = 4.dp)
+                        .semantics { contentDescription = hubDesc }
+                        .clickable { onOpenTab(0) }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                }
             ) {
                 Text(
                     text = if (summary.activeBatches > 0) {
@@ -116,8 +126,11 @@ internal fun JournalProjectFolderSection(
                     summary.activeBatches > 0 -> stringResource(R.string.home_project_hub_batches_active)
                     else -> stringResource(R.string.home_project_hub_issues_sub)
                 },
-                stripeColor = if (summary.p0Issues > 0) JournalPaper.margin(night) else seal,
-                night = night,
+                stripeColor = seal,
+                ink = ink,
+                inkMuted = inkMuted,
+                tokens = tokens,
+                provider = provider,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onOpenTab(1) }
             )
@@ -130,7 +143,10 @@ internal fun JournalProjectFolderSection(
                     else R.string.home_project_hub_ideas_sub
                 ),
                 stripeColor = stamp,
-                night = night,
+                ink = ink,
+                inkMuted = inkMuted,
+                tokens = tokens,
+                provider = provider,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onOpenTab(2) }
             )
@@ -143,8 +159,11 @@ internal fun JournalProjectFolderSection(
                     summary.workingMembers > 0 -> stringResource(R.string.home_project_hub_working_count, summary.workingMembers)
                     else -> stringResource(R.string.home_project_hub_swarm_sub)
                 },
-                stripeColor = if (summary.attentionMembers > 0) JournalPaper.warn(night) else JournalPaper.platformInk("antigravity", night),
-                night = night,
+                stripeColor = if (summary.attentionMembers > 0) tokens.warn else tokens.platformAccent("antigravity"),
+                ink = ink,
+                inkMuted = inkMuted,
+                tokens = tokens,
+                provider = provider,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onOpenTab(3) }
             )
@@ -159,18 +178,21 @@ private fun JournalFolderIndexCard(
     count: Int,
     sub: String,
     stripeColor: Color,
-    night: Boolean,
+    ink: Color,
+    inkMuted: Color,
+    tokens: PocketSkinTokens,
+    provider: PocketSurfaceProvider,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
     val cardDesc = stringResource(R.string.home_cd_project_hub_card, title)
     Column(
-        modifier = modifier
-            .journalCard(night = night, cornerRadius = 5.dp)
-            .semantics { contentDescription = cardDesc }
-            .clickable(onClick = onClick)
+        modifier = with(provider) {
+            modifier
+                .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(5.dp))
+                .semantics { contentDescription = cardDesc }
+                .clickable(onClick = onClick)
+        }
     ) {
         // Folder-tab colored binding edge along top
         Box(

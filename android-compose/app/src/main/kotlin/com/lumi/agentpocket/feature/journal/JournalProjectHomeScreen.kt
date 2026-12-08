@@ -100,11 +100,17 @@ internal fun JournalProjectHomeScreen(
     val haptic = LocalHapticFeedback.current
     val night = state.nightMode
     val palette = state.themePalette
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val stamp = JournalPaper.stamp(palette, night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val rule = tokens.divider
+    val stamp = tokens.accent
+    val seal = tokens.sealAccent
     val heroOrb = orbs.firstOrNull { it.id == heroId } ?: orbs.firstOrNull()
 
     val group = heroOrb?.projectGroup
@@ -177,7 +183,7 @@ internal fun JournalProjectHomeScreen(
                                 Column(
                                     modifier = Modifier
                                         .clip(tabShape)
-                                        .background(if (isSelected) JournalPaper.card(night) else JournalPaper.folderTabIdle(night))
+                                        .paperFolderTabBackground(night = night, selected = isSelected)
                                         .border(
                                             if (isSelected) 1.2.dp else 0.85.dp,
                                             if (isSelected) stamp else rule,
@@ -265,10 +271,12 @@ internal fun JournalProjectHomeScreen(
                         }
                     } else {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .journalCard(night = night, cornerRadius = 6.dp)
-                                .padding(20.dp)
+                            modifier = with(provider) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(6.dp))
+                                    .padding(20.dp)
+                            }
                         ) {
                             Text(stringResource(R.string.home_project_syncing_folio), color = inkMuted, fontSize = 13.5.sp)
                         }
@@ -299,7 +307,7 @@ internal fun JournalProjectHomeScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onSizeChanged { headerHeightPx = it.height }
-                .background(JournalPaper.folio(night))
+                .background(tokens.badgeBacking)
                 .statusBarsPadding()
         ) {
             JournalEditorialMasthead(

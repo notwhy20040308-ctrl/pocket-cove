@@ -145,25 +145,26 @@ public final class PocketRelay {
     }
 
     static boolean isAllowedPostTarget(String target) {
-        if (target == null) return false;
-        if (target.startsWith("/api/pending-interactions/")) {
-            return target.matches("/api/pending-interactions/pi_[A-Za-z0-9_-]{1,128}/(?:answer|dismiss)");
+        if (target == null || target.length() > 3000 || !target.startsWith("/api/")) return false;
+        String[] parts = target.split("/", -1);
+        if (parts.length < 3) return false;
+        try {
+            for (int i = 2; i < parts.length; i++) {
+                String raw = parts[i];
+                if (!raw.matches("[A-Za-z0-9._~!$&'()*+,;=:@%\\-]+") || raw.equals(".") || raw.equals("..")
+                        || raw.toLowerCase(java.util.Locale.ROOT).contains("%2e")
+                        || MobileTransport.decoded(raw).matches("(?s).*[/%\\\\?#].*")) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception malformed) {
+            return false;
         }
-        return target.matches("/api/agents/session-groups(?:/(?:ai-plan|ai-apply|batch-assign|undo))?")
-                || target.matches("/api/agents/session-groups/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/archive-completed")
-                || target.endsWith("/messages")
-                || "/api/ext/fridge/v1/commands".equals(target)
-                || "/api/attachments/relay".equals(target)
-                || "/api/agents/sessions".equals(target)
-                || target.matches("/api/agents/sessions/(?:codex|antigravity)(?::|%3[aA])[a-zA-Z0-9_.-]{1,128}/slash-commands/execute")
-                || target.matches("/api/agents/sessions/(?:codex|antigravity)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/(?:archive|unarchive)")
-                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/stop")
-                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/goal/clear")
-                || target.matches("/api/agents/sessions/(?:codex|antigravity|lumi)(?::|%3[aA])[a-zA-Z0-9_-]{1,128}/turn-actions")
-                || target.matches("/api/agents/sessions/aistudio(?::|%3[aA])[a-zA-Z0-9_.-]{1,128}/turn-action")
-                || target.matches("/api/workbench/(?:issues|ideas|batches)")
-                || target.matches("/api/workbench/(?:ideas/[A-Za-z0-9_-]{1,128}/promote|batches/[A-Za-z0-9_-]{1,128}/(?:issues|l1|freeze|verify|release))")
-                || target.matches("/api/workbench/missions/[A-Za-z0-9_-]{1,128}/(?:settle|halt)");
+    }
+
+    static boolean validOperationId(String operation) {
+        return operation != null && operation.matches("[A-Za-z0-9._:-]{1,128}");
     }
 
     static String extractPostOperationId(JSONObject json) {
@@ -220,6 +221,7 @@ public final class PocketRelay {
             if (json == null || !isAllowedPostTarget(target)) throw new IOException("当前中继不支持该操作");
             operation = extractPostOperationId(json);
             if (operation.isEmpty()) throw new IOException("缺少操作编号");
+            if (!validOperationId(operation)) throw new IOException("操作编号格式无效");
         }
         String node = mac(invite, "agent-pocket/relay/node/v1");
         String bearer = mac(invite, "agent-pocket/relay/bearer/v1");

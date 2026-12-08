@@ -33,6 +33,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -226,10 +227,11 @@ internal fun JournalBottomSheet(
         offsetPx = (offsetPx + delta).coerceIn(0f, sheetHeightPx)
     }
 
+    val paperStock = PaperMaterialSource.resolve(night)
     val maxScrimAlpha = if (night) 0.62f else 0.34f
     val sheetShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
-    val stampAccent = JournalPaper.stamp(palette, night)
-    val ruleCol = JournalPaper.rule(night)
+    val stampAccent = paperStock.stamp(palette)
+    val ruleCol = paperStock.rule
 
     PocketDialog(
         onDismissRequest = {
@@ -284,8 +286,8 @@ internal fun JournalBottomSheet(
             ) {
                 Surface(
                     shape = sheetShape,
-                    color = JournalPaper.page(night),
-                    contentColor = JournalPaper.ink(night),
+                    color = paperStock.page,
+                    contentColor = paperStock.ink,
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
                     modifier = Modifier
@@ -356,7 +358,7 @@ internal fun JournalBottomSheet(
                                     .width(40.dp)
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(JournalPaper.ruleStrong(night))
+                                    .background(paperStock.ruleStrong)
                             )
                         }
                         content()
@@ -386,7 +388,7 @@ internal fun JournalCloseButton(
         Icon(
             Icons.Rounded.Close,
             contentDescription = null,
-            tint = JournalPaper.ink(night),
+            tint = PaperMaterialSource.resolve(night).ink,
             modifier = Modifier.size(15.dp)
         )
     }

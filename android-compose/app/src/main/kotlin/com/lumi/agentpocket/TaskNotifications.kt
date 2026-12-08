@@ -466,9 +466,18 @@ internal object TaskNotifications {
         .replace(Regex("\\s+"), " ")
         .trim()
 
+    private fun agentDisplayLabel(agent: String): String = when (agent.trim().lowercase()) {
+        "antigravity" -> "Antigravity"
+        "aistudio" -> "AI Studio"
+        "lumi" -> "露米"
+        "apm" -> "APM"
+        "codex" -> "Codex"
+        else -> agent.trim().ifEmpty { "Agent" }
+    }
+
     private fun showSessionAlert(context: Context, hostId: String, alert: TaskNotificationTracker.CompletedAlert) {
         ensureChannel(context)
-        val agentName = DreamColors.agentLabel(alert.agent).ifBlank { context.localizedString(R.string.app_name) }
+        val agentName = agentDisplayLabel(alert.agent).ifBlank { context.localizedString(R.string.app_name) }
         val heading = context.localizedString(
             if (alert.isError) R.string.task_notify_heading_error else R.string.task_notify_heading_done,
             agentName,

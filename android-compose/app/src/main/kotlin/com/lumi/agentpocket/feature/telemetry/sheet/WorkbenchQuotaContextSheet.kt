@@ -121,19 +121,22 @@ internal fun SessionTelemetryInspectorContent(
     var showAntigravityPermissionsSheet by remember(session.id) { mutableStateOf(false) }
     val isCodex = remember(session.agent, session.id) { isCodexSession(session.agent, session.id) }
     val isAntigravity = remember(session.agent, session.id) { isAntigravitySession(session.agent, session.id) }
-    var draftModelId by remember(session.id) { mutableStateOf(ms?.currentModelId.orEmpty()) }
-    var draftThinking by remember(session.id) { mutableStateOf(ms?.currentThinking.orEmpty()) }
-    var lastSyncedRevision by remember(session.id) { mutableStateOf("") }
+    val initialDraft = remember(session.id) { ms?.let { SessionCapabilities.resolveDraftModelSelection(it) } }
+    var draftModelId by remember(session.id) { mutableStateOf(initialDraft?.first.orEmpty()) }
+    var draftThinking by remember(session.id) { mutableStateOf(initialDraft?.second.orEmpty()) }
+    var lastSyncedKey by remember(session.id) { mutableStateOf("") }
 
     LaunchedEffect(session.id) {
         onFetchSessionTelemetry(state.sessionTelemetryAgentScope, false)
     }
 
-    LaunchedEffect(ms?.revision, ms?.currentModelId, ms?.currentThinking, state.modelSettingsConflict) {
-        if (ms != null && state.modelSettingsConflict == null && ms.revision != lastSyncedRevision) {
-            draftModelId = ms.currentModelId
-            draftThinking = ms.currentThinking
-            lastSyncedRevision = ms.revision
+    LaunchedEffect(ms?.revision, ms?.currentModelId, ms?.currentThinking, ms?.lastExecution, state.modelSettingsConflict) {
+        val syncKey = ms?.let { "${it.revision}:${it.currentModelId}:${it.currentThinking}:${it.lastExecution?.modelId}:${it.lastExecution?.thinking}" }.orEmpty()
+        if (ms != null && state.modelSettingsConflict == null && syncKey != lastSyncedKey) {
+            val (resolvedModel, resolvedThinking) = SessionCapabilities.resolveDraftModelSelection(ms)
+            draftModelId = resolvedModel
+            draftThinking = resolvedThinking
+            lastSyncedKey = syncKey
         }
     }
 
@@ -155,7 +158,7 @@ internal fun SessionTelemetryInspectorContent(
         val refreshing = state.modelSettingsLoading || state.sessionTelemetryLoading ||
             (selectedTab == 1 && reading?.inRounds == true && (reading.rounds.loading || reading.agents.loading))
         val onRefreshAll = {
-            lastSyncedRevision = ""
+            lastSyncedKey = ""
             if (hasModelSettings) onFetchModelSettings()
             onRefreshStatus()
             onFetchSessionTelemetry(state.sessionTelemetryAgentScope, true)
@@ -459,8 +462,9 @@ internal fun QuickModelThinkingSheet(
     val ms = state.modelSettings
     val theme = rememberAdaptiveSheetTokens(night, palette)
 
-    var draftModelId by remember(session.id) { mutableStateOf(ms?.let { SessionCapabilities.resolveActiveProfileOptionId(it) }.orEmpty()) }
-    var draftThinking by remember(session.id) { mutableStateOf(ms?.currentThinking?.ifBlank { ms.lastExecution?.thinking.orEmpty() }.orEmpty()) }
+    val initialDraft = remember(session.id) { ms?.let { SessionCapabilities.resolveDraftModelSelection(it) } }
+    var draftModelId by remember(session.id) { mutableStateOf(initialDraft?.first.orEmpty()) }
+    var draftThinking by remember(session.id) { mutableStateOf(initialDraft?.second.orEmpty()) }
     var lastSyncedKey by remember(session.id) { mutableStateOf("") }
 
     LaunchedEffect(session.id) {
@@ -469,8 +473,9 @@ internal fun QuickModelThinkingSheet(
     LaunchedEffect(ms?.revision, ms?.currentModelId, ms?.currentThinking, ms?.lastExecution, state.modelSettingsConflict) {
         val syncKey = ms?.let { "${it.revision}:${it.currentModelId}:${it.currentThinking}:${it.lastExecution?.modelId}:${it.lastExecution?.thinking}" }.orEmpty()
         if (ms != null && state.modelSettingsConflict == null && syncKey != lastSyncedKey) {
-            draftModelId = SessionCapabilities.resolveActiveProfileOptionId(ms)
-            draftThinking = ms.currentThinking.ifBlank { ms.lastExecution?.thinking.orEmpty() }
+            val (resolvedModel, resolvedThinking) = SessionCapabilities.resolveDraftModelSelection(ms)
+            draftModelId = resolvedModel
+            draftThinking = resolvedThinking
             lastSyncedKey = syncKey
         }
     }

@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -220,10 +221,11 @@ class GoalLifecycleAndRoundBreakdownTest {
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
+                val paperStock = PaperMaterialSource.resolve(night)
                 val paperBadge = resolveGoalTopBadgeVisualSpec(paper = true, night = night)
                 assertTrue(paperBadge.paper)
-                assertEquals(JournalPaper.note(night), paperBadge.containerFill)
-                assertEquals(JournalPaper.margin(night), paperBadge.iconColor)
+                assertEquals(paperStock.note, paperBadge.containerFill)
+                assertEquals(paperStock.vermilion, paperBadge.iconColor)
                 assertEquals(4f, paperBadge.cornerRadiusDp, 0.01f)
 
                 val glassBadge = resolveGoalTopBadgeVisualSpec(paper = false, night = night)
@@ -231,7 +233,7 @@ class GoalLifecycleAndRoundBreakdownTest {
                 assertTrue(glassBadge.borderColor.alpha > 0f)
 
                 val paperPalette = resolveCurrentWindowBreakdownPalette(paper = true, night = night)
-                assertEquals(JournalPaper.inkMuted(night), paperPalette.baseColor)
+                assertEquals(paperStock.inkMuted, paperPalette.baseColor)
                 assertEquals(6, paperPalette.turnColors.size)
             }
             assertEquals("Paper visual spec resolvers must trigger 0 GlassProbe hits", emptyList<String>(), hits)
@@ -1026,8 +1028,8 @@ class GoalLifecycleAndRoundBreakdownTest {
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex:01a223b4-1e38-7833-b171-125021d55fb0/goal/clear"))
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/antigravity%3A7f40ead3-3a19-4240-84d4-8bc0931f01ce/goal/clear"))
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/lumi:main-session/goal/clear"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio:1Y_3IQx2d5gT0Ug6uxt/goal/clear"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex:abc/goal/delete"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio:1Y_3IQx2d5gT0Ug6uxt/goal/clear?force=1"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/../goal/delete"))
 
         val item = PocketModels.SessionItem().apply {
             id = "codex:iss333-test"

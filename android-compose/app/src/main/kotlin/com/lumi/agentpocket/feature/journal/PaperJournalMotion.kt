@@ -65,16 +65,8 @@ internal fun paperBookmarkExit(toTop: Boolean = false): androidx.compose.animati
     return fadeOut(tween(90)) + slideOutVertically(spring(.96f, 900f, IntOffset(1, 1))) { travel }
 }
 
-internal fun Modifier.paperFoldLine(night: Boolean, intensity: () -> Float) = drawBehind {
-    val amount = intensity()
-    if (amount > 0f) {
-        val line = Size(size.width, 1f)
-        drawRect(JournalPaper.shadowInk(night).copy(alpha = amount * if (night) .32f else .12f),
-            Offset(0f, size.height - 2f), line)
-        drawRect(Color(0xFFFFFCF3).copy(alpha = amount * if (night) .09f else .26f),
-            Offset(0f, size.height - 1f), line)
-    }
-}
+internal fun Modifier.paperFoldLine(night: Boolean, intensity: () -> Float) =
+    paperFoldShadowLine(night, intensity)
 
 private fun Modifier.inkEdge(ink: Color, alpha: () -> Float) = drawWithContent {
     drawContent()

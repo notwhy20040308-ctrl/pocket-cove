@@ -46,7 +46,7 @@ private fun PreviewGlassHost(
     val renderPolicy = remember {
         resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
         )
     }
     val uiSkinTokens = remember(tokens) { tokens.toUiSkinTokens() }

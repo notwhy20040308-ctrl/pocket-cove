@@ -86,7 +86,7 @@ export function codexDesktop(config, lookup, options = {}) {
       return readLifecycle(undefined, { readOnly: true });
     }
     if (fresh || !lifecycle || Date.now() >= lifecycle.until) {
-      lifecycle = { value: readLifecycle(), until: Date.now() + 600 };
+      lifecycle = { value: readLifecycle(), until: Date.now() + 3000 };
     }
     return lifecycle.value;
   }

@@ -149,7 +149,7 @@ internal class SessionSendReceipts(
                 }
                 if (notify) {
                     val label = WorkbenchModels.formatDisplayRef(reference, operationId)
-                    showToast("回执 $label：${DreamColors.statusLabel(status)}")
+                    showToast("回执 $label：${SessionDisplayStatusResolver.statusLabel(status)}")
                 }
             } catch (error: Exception) {
                 if (notify) showToast("查询失败：${error.message}")

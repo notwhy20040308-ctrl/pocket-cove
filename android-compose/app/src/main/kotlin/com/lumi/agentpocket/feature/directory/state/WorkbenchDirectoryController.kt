@@ -418,5 +418,9 @@ internal data class ChatStreamConnectionEvidence(
 ) {
     fun isFresh(activeSessionId: String?, currentGeneration: Long, nowElapsedMs: Long): Boolean =
         sessionId == activeSessionId && generation == currentGeneration &&
-            nowElapsedMs - activityElapsedMs in 0 until PocketStreamClient.READ_TIMEOUT_MS.toLong()
+            nowElapsedMs - activityElapsedMs in 0 until FRESH_WINDOW_MS
+
+    companion object {
+        internal const val FRESH_WINDOW_MS = 26_000L
+    }
 }

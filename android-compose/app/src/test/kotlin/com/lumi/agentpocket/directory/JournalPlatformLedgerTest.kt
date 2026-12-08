@@ -397,8 +397,9 @@ class JournalPlatformLedgerTest {
                 "Glass 5h vs 7d night=$night RGB distance should be >= 0.35, got ${rgbDistance(glass5h, glass7d)}",
                 rgbDistance(glass5h, glass7d) >= 0.35f
             )
-            assertEquals(DreamColors.Warn, glassWarn)
-            assertEquals(DreamColors.Danger, glassCrit)
+            val glassTokens = resolveGlassSkinTokens(night = night, palette = "mint")
+            assertEquals(glassTokens.warn, glassWarn)
+            assertEquals(glassTokens.danger, glassCrit)
             assertTrue(hueDistance(glass7d, glassWarn) >= 120f)
             assertTrue(hueDistance(glass7d, glassCrit) >= 120f)
         }

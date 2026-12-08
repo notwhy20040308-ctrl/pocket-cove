@@ -33,7 +33,7 @@ function structuralProgress(snapshot) {
 }
 
 export async function stream(req, res, opts) {
-  const { after, change, latest, initialState, initialTurnId, initialProgress, initialExtensions, progress, ping = 20000, backpressure = 1500,
+  const { after, change, latest, initialState, initialTurnId, initialProgress, initialExtensions, progress, ping = 12000, backpressure = 1500,
     sessionId, metrics, queueDepth, activeStreams, deliveries, native, publications = [], context, writable: initialWritable, holdSessionWrites = false, capabilities = [], initialSendModes, cancelQueued } = opts;
   const copyEvents = new Set(["progress", "plan", "activity", "status"]);
   const packet = (type, value, id) => eventPacket(type, opts.copies && copyEvents.has(type) ? opts.copies(value) : value, id);

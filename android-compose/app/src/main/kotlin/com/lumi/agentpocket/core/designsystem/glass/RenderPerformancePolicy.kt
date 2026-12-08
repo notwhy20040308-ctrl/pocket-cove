@@ -81,7 +81,7 @@ data class PocketRenderPolicy(
  */
 internal fun resolvePocketRenderPolicy(
     tier: RenderPerformanceTier,
-    isPaper: Boolean,
+    supportsLiveBackdrop: Boolean,
     sdkInt: Int = Build.VERSION.SDK_INT,
     screenWidthPx: Int = 1080,
     screenHeightPx: Int = 2400,
@@ -89,11 +89,11 @@ internal fun resolvePocketRenderPolicy(
     reduceMotion: Boolean = false,
 ): PocketRenderPolicy {
     val isTablet = smallestScreenWidthDp >= LIGHTWEIGHT_FROST_TABLET_SW_DP
-    val supportsOptical = !isPaper && sdkInt >= Build.VERSION_CODES.TIRAMISU
-    val supportsDownsampledBlur = !isPaper && sdkInt >= Build.VERSION_CODES.S
+    val supportsOptical = supportsLiveBackdrop && sdkInt >= Build.VERSION_CODES.TIRAMISU
+    val supportsDownsampledBlur = supportsLiveBackdrop && sdkInt >= Build.VERSION_CODES.S
     val allowBalancedWindowBlur = supportsOptical && !isTablet
     val isCompactHighApiPhone = sdkInt >= Build.VERSION_CODES.TIRAMISU && !isTablet
-    if (isPaper) {
+    if (!supportsLiveBackdrop) {
         return PocketRenderPolicy(
             tier = tier,
             glassRenderMode = PocketGlassRenderMode.ZERO_GLASS,
@@ -190,6 +190,6 @@ internal fun canCaptureDownsampledBackdrop(): Boolean {
 internal val LocalRenderPolicy = staticCompositionLocalOf {
     resolvePocketRenderPolicy(
         tier = RenderPerformanceTier.BALANCED,
-        isPaper = false,
+        supportsLiveBackdrop = true,
     )
 }

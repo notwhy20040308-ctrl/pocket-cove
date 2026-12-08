@@ -1,7 +1,7 @@
 import { performanceReports } from "../storage/performance-reports.mjs";
 import { join } from "node:path";
 import { HttpError, sameSecret } from "../shared/common.mjs";
-import { performanceReportsPath, performanceReportLimit, matchSessionPath, projectsPath, releaseChannel, themeFilePath } from "../contracts/mobile-routes.mjs";
+import { appUiConfigPath, appUpdatesCurrentPath, appV3CatalogPath, matchAppUpdateArtifact, matchSessionPath, performanceReportsPath, performanceReportLimit, projectsPath, releaseChannel, themeFilePath, timelinePath } from "../contracts/mobile-routes.mjs";
 import { appReleases } from "./app-releases.mjs";
 import { taskNotifications } from "./notifications.mjs";
 import { bodyBytes, body, isLoopback, number, searchQuery } from "../http/request.mjs";
@@ -71,7 +71,7 @@ export function mobileRoutes(config, { coordination, registry }) {
         return true;
       }
       const path = url.pathname;
-      if (req.method === "GET" && path === "/api/timeline" && url.searchParams.get("view") === "notifications") {
+      if (req.method === "GET" && path === timelinePath && url.searchParams.get("view") === "notifications") {
         const raw = url.searchParams.get("after") ?? "0";
         const after = Number(raw);
         if (!/^\d+$/.test(raw) || !Number.isSafeInteger(after)) {
@@ -80,20 +80,20 @@ export function mobileRoutes(config, { coordination, registry }) {
         json(res, 200, { ok: true, ...notifications.list(after) });
         return true;
       }
-      if (req.method === "GET" && path === "/api/app/updates/current" && channels) {
+      if (req.method === "GET" && path === appUpdatesCurrentPath && channels) {
         const { channel, releases } = selected(url);
         const release = await releases.manifest();
         json(res, 200, { ok: true, channel, ...release }, { validator: true });
         return true;
       }
-      if (req.method === "GET" && path === "/api/app/ui-config" && channels) {
+      if (req.method === "GET" && path === appUiConfigPath && channels) {
         const { channel, releases } = selected(url);
         const uiConfig = await releases.uiConfig();
         if (!uiConfig) throw new HttpError(404, "UI_CONFIG_NOT_FOUND", "当前频道暂无远程 UI 配置");
         json(res, 200, { ok: true, channel, ...uiConfig }, { validator: true });
         return true;
       }
-      if (req.method === "GET" && path === "/api/app/v3/catalog" && v3Catalog) {
+      if (req.method === "GET" && path === appV3CatalogPath && v3Catalog) {
         json(res, 200, { ok: true, ...v3Catalog.getSnapshot().catalog }, { validator: true });
         return true;
       }
@@ -102,13 +102,13 @@ export function mobileRoutes(config, { coordination, registry }) {
         await selected(url).releases.downloadTheme(theme[1], req, res);
         return true;
       }
-      const apk = /^\/api\/app\/updates\/([1-9]\d{0,9})\/(?:apk|delta\/([a-f0-9]{64}))$/.exec(path);
+      const apk = matchAppUpdateArtifact(path);
       if (apk && channels && (req.method === "GET" || req.method === "HEAD")) {
         const { releases } = selected(url);
-        await releases.download(apk[1], req, res, apk[2]);
+        await releases.download(apk.versionCode, req, res, apk.deltaSha256);
         return true;
       }
-      if (req.method === "GET" && path === "/api/timeline") {
+      if (req.method === "GET" && path === timelinePath) {
         const q = searchQuery(url.searchParams, { required: false, maxLength: 200 });
         const timeline = await readProjectTimeline({ registry, coordination },
           url.searchParams.get("groupBy") ?? "project", url.searchParams.get("projectId"), number(url.searchParams, "limit", 60, 300),

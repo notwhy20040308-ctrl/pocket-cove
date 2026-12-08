@@ -61,30 +61,6 @@ internal class PocketPreferences(
         showToast(appContext.localizedString(R.string.vm_toast_palette, label))
     }
 
-    private fun nextDefaultPalette(current: String): String = when (current) {
-        "mint" -> "sky"
-        "sky" -> "cream"
-        else -> "mint"
-    }
-
-    private fun localizedPaletteLabelRes(skinId: String, palette: String, nightMode: Boolean): Int = when {
-        !nightMode -> when (palette) {
-            "sky" -> R.string.settings_palette_sky
-            "cream" -> R.string.settings_palette_cream
-            else -> R.string.settings_palette_mint
-        }
-        skinId == "paper_journal" -> when (palette) {
-            "sky" -> R.string.settings_palette_paper_night_sky
-            "cream" -> R.string.settings_palette_paper_night_cream
-            else -> R.string.settings_palette_paper_night_mint
-        }
-        else -> when (palette) {
-            "sky" -> R.string.settings_palette_glass_night_sky
-            "cream" -> R.string.settings_palette_glass_night_cream
-            else -> R.string.settings_palette_glass_night_mint
-        }
-    }
-
     fun setActiveSkin(skinId: String) {
         val resolved = normalizeSkinPreference(storedSkinId = skinId, legacyChatSkin = "")
         userModifiedPrefs.add("active_skin_id")
@@ -222,4 +198,28 @@ internal class PocketPreferences(
         showToast(appContext.localizedString(R.string.vm_toast_xml_rules_reset))
     }
 
+}
+
+internal fun nextDefaultPalette(current: String): String = when (current) {
+    "mint" -> "sky"
+    "sky" -> "cream"
+    else -> "mint"
+}
+
+internal fun localizedPaletteLabelRes(skinId: String, palette: String, nightMode: Boolean): Int = when {
+    !nightMode -> when (palette) {
+        "sky" -> R.string.settings_palette_sky
+        "cream" -> R.string.settings_palette_cream
+        else -> R.string.settings_palette_mint
+    }
+    skinId == "paper_journal" -> when (palette) {
+        "sky" -> R.string.settings_palette_paper_night_sky
+        "cream" -> R.string.settings_palette_paper_night_cream
+        else -> R.string.settings_palette_paper_night_mint
+    }
+    else -> when (palette) {
+        "sky" -> R.string.settings_palette_glass_night_sky
+        "cream" -> R.string.settings_palette_glass_night_cream
+        else -> R.string.settings_palette_glass_night_mint
+    }
 }

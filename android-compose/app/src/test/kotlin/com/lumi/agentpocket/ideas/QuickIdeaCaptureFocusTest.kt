@@ -358,7 +358,7 @@ class QuickIdeaCaptureFocusTest {
             assertEquals(4.5f, paperBead.beadSizeDp, 0.01f)
             assertNull("Paper draft bead must not render glass halo", paperBead.haloColor)
             assertEquals(0f, paperBead.haloRadiusDp, 0.01f)
-            assertEquals(JournalPaper.pine(night), paperBead.beadColor)
+            assertEquals(resolvePaperSkinTokens(night = night, palette = "mint").live, paperBead.beadColor)
         }
 
         // Reduce motion durations stay shorter than normal motion

@@ -90,7 +90,7 @@ internal object ContrastGuard {
 
         val solid = preferred.copy(alpha = 1f)
         if (legible(solid)) return solid
-        val primary = DreamColors.inkPrimary(night)
+        val primary = resolveGlassSkinTokens(night = night, palette = "mint").inkPrimary
         val shaded = lerp(solid, primary, 0.66f)
         return if (legible(shaded)) shaded else primary
     }

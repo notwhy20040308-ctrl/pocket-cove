@@ -326,7 +326,7 @@ class HomeSessionsPagerTest {
                 // Liquid Glass over CONTENT_CARD & worst-case AGSL backdrop samples
                 val glassColors = resolveHomeSessionsTabBarColors(night = night, paper = false, palette = palette)
                 val cardSpec = resolveGlassMaterialSpec(GlassMaterialTier.CONTENT_CARD, night = night, palette = palette)
-                val backdrops = DreamColors.agslSpec(palette, night).worstCaseBackdropSamples()
+                val backdrops = buildDreamAgslSpec(palette, night).worstCaseBackdropSamples()
                 for (bg in backdrops) {
                     val cardSurface = compositeOver(cardSpec.surfaceCore, bg)
                     val trackSurface = compositeOver(glassColors.trackBg, cardSurface)
@@ -348,7 +348,7 @@ class HomeSessionsPagerTest {
 
                 // Paper Journal over pure cotton card stock
                 val paperColors = resolveHomeSessionsTabBarColors(night = night, paper = true, palette = palette)
-                val cardBg = JournalPaper.card(night)
+                val cardBg = resolvePaperSkinTokens(night = night, palette = palette).cardBg
                 val activeWash = compositeOver(paperColors.pillBg, cardBg)
                 assertTrue("Paper $palette night=$night selected ink >= 7.0", contrastRatio(paperColors.selectedInk, activeWash) >= 7.0)
                 assertTrue("Paper $palette night=$night unselected ink >= 4.5", contrastRatio(paperColors.unselectedInk, cardBg) >= 4.5)
@@ -424,7 +424,7 @@ class HomeSessionsPagerTest {
                     resolveHomeSessionsTabBarColors(night = night, paper = true, palette = palette)
                     resolveHomeSessionsFixedBodyHeightDp(fontScale = 1.0f, paper = true)
                     Modifier.journalCard(night = night, cornerRadius = 5.dp)
-                        .journalStamp(night = night, tint = JournalPaper.stamp(palette, night), selected = true)
+                        .journalStamp(night = night, tint = resolvePaperSkinTokens(night = night, palette = palette).accent, selected = true)
                 }
             }
             buildHomeSessionsTabsProjection(

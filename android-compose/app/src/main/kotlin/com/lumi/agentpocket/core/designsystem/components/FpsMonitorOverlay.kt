@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import android.os.Build
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -522,23 +523,24 @@ fun FpsMonitorOverlay(
 
     val snapshot = LocalPocketFrameMonitor.current?.snapshot ?: return
 
+    val paperStock = if (paper) PaperMaterialSource.resolve(night) else null
     val pillShape = RoundedCornerShape(999.dp)
     val pillBg = when {
-        paper -> JournalPaper.card(night).copy(alpha = 0.92f)
+        paperStock != null -> paperStock.card.copy(alpha = 0.92f)
         night -> Color(0xCC0D131F)
         else -> Color(0xCC121A24)
     }
     val pillBorder = when {
-        paper -> JournalPaper.rule(night)
+        paperStock != null -> paperStock.rule
         night -> Color.White.copy(alpha = 0.16f)
         else -> Color.White.copy(alpha = 0.22f)
     }
-    val textInk = if (paper) JournalPaper.ink(night) else Color(0xFFF4F7FB)
+    val textInk = paperStock?.ink ?: Color(0xFFF4F7FB)
     val dotColor = when {
-        snapshot.sampleCount == 0 -> if (paper) JournalPaper.inkMuted(night) else Color(0xFF94A3B8)
-        snapshot.tier == FpsHealthTier.SMOOTH -> if (paper) JournalPaper.pine(night) else Color(0xFF34D399)
-        snapshot.tier == FpsHealthTier.WARN -> if (paper) JournalPaper.warn(night) else Color(0xFFFBBF24)
-        else -> if (paper) JournalPaper.margin(night) else Color(0xFFF87171)
+        snapshot.sampleCount == 0 -> paperStock?.inkMuted ?: Color(0xFF94A3B8)
+        snapshot.tier == FpsHealthTier.SMOOTH -> paperStock?.pine ?: Color(0xFF34D399)
+        snapshot.tier == FpsHealthTier.WARN -> paperStock?.warn ?: Color(0xFFFBBF24)
+        else -> paperStock?.vermilion ?: Color(0xFFF87171)
     }
     val stageLabel = when (snapshot.bottleneckStage) {
         FrameBottleneckStage.LAYOUT -> stringResource(R.string.fps_stage_layout)

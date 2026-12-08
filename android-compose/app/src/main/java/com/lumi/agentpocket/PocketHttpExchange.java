@@ -144,32 +144,64 @@ final class PocketHttpExchange {
             String version = conn.getHeaderField("X-Pocket-Transport-Version");
             String gateway = conn.getHeaderField("X-Pocket-Gateway-Id");
             if (id.isEmpty() || (status == 404 && gateway == null)) {
-                HttpURLConnection health = wire.open("/api/health?readonly=1");
-                try {
-                    JSONObject body = PocketHttpJsonAndCrypto.readJsonResponse(health, ep.channel);
-                    String actual = PocketHttpRouting.cleanGatewayId(body.optString("gatewayId"));
-                    if (!"agent-pocket-gateway".equals(body.optString("app")) || actual.isEmpty()
-                            || !actual.equals(health.getHeaderField("X-Pocket-Gateway-Id")) || (!id.isEmpty() && !actual.equals(id))) {
-                        throw invalidProbe(ep);
-                    }
-                    id = actual;
-                } finally {
-                    health.disconnect();
-                }
+                id = verifyGatewayViaHealth(ep, entry, id, wire);
             }
             if (status == 404) {
-                if (gateway != null && !id.equals(gateway)) throw invalidProbe(ep);
+                if (gateway != null && !id.equals(gateway.trim())) throw invalidProbe(ep);
                 verified.accept(id);
                 return false;
             }
             JSONObject probe = new JSONObject(new String(
                     PocketHttpJsonAndCrypto.readBoundedBytes(conn.getInputStream(), 8192),
                     StandardCharsets.UTF_8));
-            if (!MobileTransport.accepts(entry, id, version, gateway, probe)) throw invalidProbe(ep);
-            verified.accept(id);
-            return true;
+            if (MobileTransport.accepts(entry, id, version, gateway, probe)) {
+                verified.accept(id);
+                return true;
+            }
+            if (MobileTransport.hasIdentityMismatch(id, gateway, probe)) {
+                throw invalidProbe(ep);
+            }
+            if (!"relay".equals(entry)) {
+                // Direct origin (e.g. self-hosted HTTPS proxy lacking tailscale_edge headers/hops):
+                // downgrade this origin cleanly to /api/ once gateway identity is confirmed.
+                if (MobileTransport.matchesGatewayIdentity(id, gateway, probe)) {
+                    verified.accept(id);
+                    return false;
+                }
+                String verifiedId = verifyGatewayViaHealth(ep, entry, id, wire);
+                verified.accept(verifiedId);
+                return false;
+            }
+            throw invalidProbe(ep);
         } finally {
             conn.disconnect();
+        }
+    }
+
+    private static String verifyGatewayViaHealth(PocketHttp.Endpoint ep, String entry, String id,
+                                                 PocketHttp.ProbeConnection wire) throws Exception {
+        HttpURLConnection health = wire.open("/api/health?readonly=1");
+        try {
+            JSONObject body = PocketHttpJsonAndCrypto.readJsonResponse(health, ep.channel);
+            String actual = PocketHttpRouting.cleanGatewayId(body.optString("gatewayId"));
+            String header = health.getHeaderField("X-Pocket-Gateway-Id");
+            String trimmedHeader = header == null ? "" : header.trim();
+            if (!"agent-pocket-gateway".equals(body.optString("app")) || actual.isEmpty()) {
+                if ("relay".equals(entry)) throw invalidProbe(ep);
+                throw new IOException("Unexpected gateway health response during capability probe");
+            }
+            if (!trimmedHeader.isEmpty() && !actual.equals(trimmedHeader)) {
+                throw invalidProbe(ep);
+            }
+            if ("relay".equals(entry) && trimmedHeader.isEmpty()) {
+                throw invalidProbe(ep);
+            }
+            if (!id.isEmpty() && !actual.equals(id)) {
+                throw invalidProbe(ep);
+            }
+            return actual;
+        } finally {
+            health.disconnect();
         }
     }
 
@@ -252,7 +284,7 @@ final class PocketHttpExchange {
             Context context, PocketStore store, String path, boolean observeNetworkRtt,
             EndpointCall<T> call, Predicate<T> isNotModified
     ) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.candidateEndpoints(store);
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidates(context, store);
         if (eps.isEmpty()) throw new Exception("尚未配置电脑网关地址，请点击右上角「连接」填写");
         Exception lastErr = null;
         ArrayList<String> routeTrace = new ArrayList<>();
@@ -266,7 +298,7 @@ final class PocketHttpExchange {
                     if (observeNetworkRtt) PocketHttpRouting.recordObservedRtt(path, elapsed, isNotModified.test(res));
                     else PocketHttp.lastRttMs = Math.max(1, elapsed);
                     PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
-                    if (!"lan".equals(ep.channel)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
+                    if (!PocketHttpRouting.isDirectLan(ep, store)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
                     return res;
                 } catch (PocketHttp.ApiError apiErr) {
                     PocketHttpRouting.markRouteHealthy(ep);
@@ -393,14 +425,14 @@ final class PocketHttpExchange {
     static JSONObject requestInternal(Context context, PocketStore store, String method, String path, JSONObject body,
                                       String ifNoneMatch, ArrayList<ConnectionProbe.Attempt> attempts,
                                       BooleanSupplier canWrite) throws Exception {
-        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.candidateEndpoints(store);
+        ArrayList<PocketHttp.Endpoint> eps = PocketHttpRouting.orderedCandidates(context, store);
         byte[] bytes = encodeBody(method, body);
         return requestRoutes(eps, method, canWrite, ep -> {
             long t0 = System.currentTimeMillis();
             JSONObject res = requestOnce(context, store, ep, path, method, body, ifNoneMatch, attempts, bytes, canWrite);
             PocketHttpRouting.recordObservedRtt(path, System.currentTimeMillis() - t0, res == null);
             PocketHttpRouting.rememberSuccessfulRoute(store, eps.get(0), ep);
-            if (!"lan".equals(ep.channel)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
+            if (!PocketHttpRouting.isDirectLan(ep, store)) PocketHttpRouting.maybeScheduleLanPromotion(context, store);
             return res;
         }, (ep, error) -> attachReceipt(body, error, receiptPath ->
                 requestOnce(context, store, ep, receiptPath, "GET", null)));

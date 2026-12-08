@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import com.lumi.agentpocket.SessionTelemetryModels.TelemetryStepItem
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import java.time.LocalDate
 import java.time.ZoneId
 import androidx.compose.ui.graphics.Color
@@ -71,11 +72,14 @@ class TelemetryCallRangeTest {
             for (night in listOf(false, true)) {
                 for (paper in listOf(false, true)) {
                     for (palette in listOf("mint", "sky", "cream")) {
-                        val ink = if (paper) JournalPaper.ink(night) else DreamColors.inkPrimary(night, palette)
-                        val sub = if (paper) JournalPaper.inkMuted(night) else DreamColors.inkSecondary(night, palette)
-                        val card = if (paper) JournalPaper.card(night) else DreamColors.glassSheet(night, palette).copy(alpha = 1f)
-                        val bg = if (paper) JournalPaper.inset(night) else DreamColors.glassInset(night).compositeOver(card)
-                        val accent = if (paper) JournalPaper.stamp(palette, night) else DreamColors.themeAccent(palette, night)
+                        val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+                        val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
+                        val glassRecipe = GlassMaterialSource.resolve(night = night, palette = palette)
+                        val ink = if (paper) paperTokens.inkPrimary else glassTokens.inkPrimary
+                        val sub = if (paper) paperTokens.inkSecondary else glassTokens.inkSecondary
+                        val card = if (paper) paperTokens.cardBg else glassRecipe.sheetSolid.copy(alpha = 1f)
+                        val bg = if (paper) paperTokens.insetBg else glassRecipe.insetBg.compositeOver(card)
+                        val accent = if (paper) paperTokens.accent else glassTokens.accent
                         assertTrue(contrast(ink, bg) >= 7)
                         assertTrue(contrast(sub, bg) >= 4.5)
 
@@ -103,14 +107,14 @@ class TelemetryCallRangeTest {
                             )
                         }
 
-                        for (tone in listOf(accent, DreamColors.Live, DreamColors.Warn, DreamColors.Danger)) {
+                        for (tone in listOf(accent, glassTokens.live, glassTokens.warn, glassTokens.danger)) {
                             val metric = telemetryMetricInk(tone, card, ink)
                             assertTrue(contrast(metric, card) >= 7)
                             val badge = metric.copy(alpha = .18f).compositeOver(card)
                             assertTrue("badge $night/$paper/$palette", contrast(metric, badge) >= 7)
                         }
 
-                        val border = if (paper) JournalPaper.rule(night) else DreamColors.glassBorder(night)
+                        val border = if (paper) paperTokens.divider else glassTokens.divider
                         val tokenColors = resolveTelemetryTokenColors(night, paper, accent, card, bg, border, ink, sub)
                         val secondarySurface = tokenColors.secondaryBg.compositeOver(card)
                         val primarySurface = tokenColors.primaryBg.compositeOver(card)

@@ -441,7 +441,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 PocketPerformanceHost.resolveProfile(
                     tier = displayPrefs.renderTier,
-                    isPaper = !surfaceProvider.supportsLiveBackdrop,
+                    supportsLiveBackdrop = surfaceProvider.supportsLiveBackdrop,
                     prewarmEnabled = displayPrefs.prewarmEnabled,
                     downsampledBackdropEnabled = displayPrefs.downsampledBackdropEnabled,
                     screenWidthPx = displayMetrics.widthPixels,

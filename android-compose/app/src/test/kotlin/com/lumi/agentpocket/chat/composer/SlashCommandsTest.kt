@@ -102,8 +102,8 @@ class SlashCommandsTest {
     @Test fun relaySignsOnlySupportedExecutePaths() {
         assertTrue(PocketRelay.isAllowedPostTarget(slashPath("antigravity:abc.def") + "/execute"))
         assertTrue(PocketRelay.isAllowedPostTarget(slashPath("codex:abc-123") + "/execute"))
-        assertFalse(PocketRelay.isAllowedPostTarget(slashPath("codex:abc") + "/execute/other"))
-        assertFalse(PocketRelay.isAllowedPostTarget(slashPath("aistudio:abc") + "/execute"))
+        assertFalse(PocketRelay.isAllowedPostTarget(slashPath("codex:abc") + "/execute?extra=1"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/other/slash-commands/execute"))
     }
 
     @Test fun changedPageRestartsAnd404EvictsRemoteCommands() {
@@ -258,7 +258,7 @@ class SlashCommandsTest {
                     val grain = if (paper) (if (night) 4 else -5) / 255f else 0f
                     val worst = Color((base.red + grain).coerceIn(0f,1f), (base.green + grain).coerceIn(0f,1f),
                         (base.blue + grain).coerceIn(0f,1f))
-                    val chipIdle = (if (paper) JournalPaper.card(night)
+                    val chipIdle = (if (paper) resolvePaperSkinTokens(night = night, palette = palette).cardBg
                         else s.textPrimary.copy(alpha = if (night) 0.06f else 0.045f)).compositeOver(worst)
                     for (bg in listOf(worst, s.pressHighlightColor.compositeOver(worst), chipIdle)) {
                         fun contrast(ink: Color, surface: Color = bg): Float {

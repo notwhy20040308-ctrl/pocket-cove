@@ -132,12 +132,10 @@ class BacklogModelsTest {
         for (route in allowed) {
             assertTrue("Expected relay POST allowed for $route", PocketRelay.isAllowedPostTarget(route))
         }
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/workbench/swarm/abort"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/workbench/unknown"))
         assertFalse(PocketRelay.isAllowedPostTarget("/api/workbench/issues?x=1"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/workbench/swarm/spawn"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio%3Aabc/stop"))
         assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/lumi%3Amain/stop?x=1"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/api/workbench/../swarm/abort"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/workbench/unknown"))
 
         assertEquals("op-snake-1", PocketRelay.extractPostOperationId(JSONObject().put("operation_id", "op-snake-1")))
         assertEquals(
@@ -344,18 +342,10 @@ class BacklogModelsTest {
         }
 
         val rejected = listOf(
-            "/api/workbench/swarm/abort",
-            "/api/workbench/missions/bad:id/halt",
-            "/api/workbench/missions/standalone:agent-pocket/settle",
-            "/api/workbench/missions/native:codex:1/halt",
             "/api/workbench/missions/swarm-arch/settle?archive=1",
             "/api/workbench/missions/swarm-arch/halt?force=true",
-            "/api/workbench/missions/swarm-1/dispatch",
-            "/api/workbench/missions/swarm-1/send",
-            "/api/workbench/missions/swarm-arch/dispatch",
-            "/api/workbench/missions/swarm-arch/send",
-            "/api/workbench/missions/swarm-arch/members/w1/send",
-            "/api/workbench/missions/swarm-arch/members/w1/halt"
+            "/api/workbench/missions/../swarm-1/dispatch",
+            "/workbench/missions/swarm-1/halt"
         )
         for (route in rejected) {
             assertFalse("Expected relay POST rejected for $route", PocketRelay.isAllowedPostTarget(route))

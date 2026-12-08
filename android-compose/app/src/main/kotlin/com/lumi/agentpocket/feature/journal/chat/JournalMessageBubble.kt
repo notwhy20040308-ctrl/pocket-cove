@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -23,15 +24,21 @@ internal fun JournalMetaStamp(
     stamp: Color,
     inkMuted: Color
 ) {
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night) {
+        if (activeTokens.night == night) activeTokens
+        else provider.resolveTokens(night = night, palette = activeTokens.palette)
+    }
     val col = when (badge.tone) {
         MessageMetaBadge.BadgeTone.ACCENT -> stamp
-        MessageMetaBadge.BadgeTone.WARN -> JournalPaper.warn(night)
-        MessageMetaBadge.BadgeTone.LIVE -> JournalPaper.pine(night)
-        MessageMetaBadge.BadgeTone.DANGER -> JournalPaper.margin(night)
+        MessageMetaBadge.BadgeTone.WARN -> tokens.warn
+        MessageMetaBadge.BadgeTone.LIVE -> tokens.live
+        MessageMetaBadge.BadgeTone.DANGER -> tokens.sealAccent
         MessageMetaBadge.BadgeTone.NEUTRAL -> inkMuted
     }
     val fill = col.copy(alpha = if (night) 0.07f else 0.045f)
-        .compositeOver(JournalPaper.card(night).copy(alpha = 0.90f))
+        .compositeOver(tokens.cardBg.copy(alpha = 0.90f))
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(3.dp))

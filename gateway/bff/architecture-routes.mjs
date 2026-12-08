@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { json } from "../http/json-response.mjs";
+import { architecturePath } from "../contracts/mobile-routes.mjs";
 import { HttpError, sha } from "../shared/common.mjs";
 
 const defaultArchitectureDir = fileURLToPath(new URL("../../docs/architecture", import.meta.url));
@@ -9,7 +10,7 @@ const defaultArchitectureDir = fileURLToPath(new URL("../../docs/architecture", 
 export function architectureRoutes(directory = defaultArchitectureDir) {
   return {
     async handle(req, res, url) {
-      if (req.method !== "GET" || url.pathname !== "/api/workbench/architecture") return false;
+      if (req.method !== "GET" || url.pathname !== architecturePath) return false;
       const project = url.searchParams.get("project");
       const audience = url.searchParams.get("audience") ?? "all";
       if (!project || !["all", "human", "agent"].includes(audience)) {

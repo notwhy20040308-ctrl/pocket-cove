@@ -22,7 +22,7 @@ import { executionReceipt } from "./session-commands.mjs";
 import { permissionPatch } from "../contracts/session-permissions.mjs";
 import { modelSettingsPatch } from "../contracts/model-settings.mjs";
 import { validateSlashInput } from "../application/slash-commands.mjs";
-import { attachmentDownload, matchSessionPath, mediaDownload, releaseChannel, requestLimit } from "../contracts/mobile-routes.mjs";
+import { attachmentDownload, isSessionWriteHeld, matchPlatformPermissionsPath, matchSessionPath, matchSessionTurnToolsPath, mediaDownload, releaseChannel, requestLimit } from "../contracts/mobile-routes.mjs";
 
 function withReceiptIdentity(message, history) {
   const id = message.role === "user" && history.operationIds.get(message.reference);
@@ -103,19 +103,20 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     const asset = !runtime && req.method === "GET" && mediaDownload(req.url);
     if (asset) return downloadMedia(media, asset, req, res, shutdown);
     if (sessionCommands.lookup(req, res, path, runtime, executionOnly)) return;
-    const trace = /^\/api\/agents\/sessions\/([^/]+)\/turns\/([^/]+)\/tools$/.exec(path);
+    const trace = matchSessionTurnToolsPath(path);
     if (trace && req.method === "GET") {
       let sessionId, messageId;
-      try { [sessionId, messageId] = trace.slice(1).map(decodeURIComponent); }
-      catch { throw new HttpError(400, "INVALID_TURN", "请选择实际消息"); }
+      try {
+        sessionId = decodeURIComponent(trace.key);
+        messageId = decodeURIComponent(trace.messageId);
+      } catch { throw new HttpError(400, "INVALID_TURN", "请选择实际消息"); }
       if (!/^[\w.:|-]{1,200}$/.test(messageId)) throw new HttpError(400, "INVALID_TURN", "请选择实际消息");
       const result = await turnTools(sessionId, messageId, runtime);
       json(res, 200, { ok: true, sessionId, messageId, ...result });
       return;
     }
-    const platformPerms = !runtime && /^\/api\/agents\/([a-z][a-z0-9_-]{0,31})\/permissions$/.exec(path);
-    if (platformPerms) {
-      const platformId = platformPerms[1];
+    const platformId = !runtime && matchPlatformPermissionsPath(path);
+    if (platformId) {
       const platform = registry.get(platformId);
       if (!platform && !registry.declaration(platformId)) throw new HttpError(404, "NOT_FOUND", "入口不存在");
       if (req.method !== "GET" && req.method !== "PATCH") {
@@ -150,8 +151,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     try { key = decodeURIComponent(match.key); }
     catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
     const action = match.action;
-    if (config.holdSessionWrites && (req.method === "POST" && ["messages", "steer", "stop", "interrupt", "turn-action", "turn-actions", "archive", "unarchive"].includes(action) ||
-        req.method === "PATCH" && ["model-settings", "studio-config", "permissions"].includes(action))) {
+    if (config.holdSessionWrites && isSessionWriteHeld(req.method, action)) {
       throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，原回执可继续查看");
     }
     const peer = coordination.peer(key);

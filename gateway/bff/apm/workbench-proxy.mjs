@@ -1,15 +1,14 @@
 import { HttpError } from "../../shared/common.mjs";
 import { json } from "../../http/json-response.mjs";
+import { matchWorkbenchRoute, maxRequest, workbenchCollectionNames, workbenchRoot } from "../../contracts/mobile-routes.mjs";
 import { ideaProjects } from "./idea-projects.mjs";
 import { readApmConnection } from "./project-source.mjs";
 
-const root = "/api/workbench";
-const collections = new Set(["issues", "ideas", "batches"]);
-const batchActions = new Set(["issues", "l1", "freeze", "verify", "release"]);
-const id = /^[A-Za-z0-9_-]{1,128}$/;
+const root = workbenchRoot;
+const collections = new Set(workbenchCollectionNames);
 const missionQuery = ["project", "state", "include_ended", "include_native", "after", "limit"];
 const missions = "/api/swarm/missions";
-const maxBody = 128 * 1024;
+const maxBody = maxRequest;
 const maxResponse = 2 * 1024 * 1024;
 
 const failure = (status, error, message, upstreamStatus = null, hop = "gateway_bff") =>
@@ -106,23 +105,14 @@ function missionList(searchParams) {
 }
 
 export function workbenchTarget(method, { pathname, search, searchParams }) {
-  if (!pathname.startsWith(root + "/") || (method !== "GET" && search)) return;
-  const [area, item, action, ...extra] = pathname.slice(root.length + 1).split("/");
-  if (extra.length) return;
-  if (area === "missions") {
-    if (method === "GET" && item === undefined) return missionList(searchParams);
-    if (method === "POST" && id.test(item ?? "") && (action === "settle" || action === "halt")) {
-      return missions + "/" + item + "/" + action;
-    }
-    return;
+  const match = matchWorkbenchRoute(method, pathname + search);
+  if (!match?.proxy) return;
+  if (match.area === "missions") {
+    return match.kind === "collection" ? missionList(searchParams) : missions + "/" + match.item + "/" + match.action;
   }
-  if (!collections.has(area)) return;
-  if (item === undefined && (method === "GET" || method === "POST")) return "/api/" + area + search;
-  if (!id.test(item ?? "")) return;
-  if (method === "PATCH" && action === undefined && area !== "batches") return "/api/" + area + "/" + item;
-  if (method === "POST" && (
-    area === "ideas" && action === "promote" || area === "batches" && batchActions.has(action)
-  )) return "/api/" + area + "/" + item + "/" + action;
+  if (match.kind === "collection") return "/api/" + match.area + search;
+  if (match.kind === "item") return "/api/" + match.area + "/" + match.item;
+  return "/api/" + match.area + "/" + match.item + "/" + match.action;
 }
 
 async function requestBody(req) {

@@ -54,7 +54,7 @@ internal fun rememberAdaptiveSheetTokens(night: Boolean, palette: String): Adapt
         }
     }
     return AdaptiveSheetTokens(
-        paper = resolved.isPaper,
+        paper = resolved.skinId == "paper_journal" || !resolved.floatingChrome,
         inkMain = resolved.inkPrimary,
         inkSub = resolved.inkSecondary,
         accent = resolved.accent,

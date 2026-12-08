@@ -338,7 +338,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   }
   function invalidateListing() { listing = undefined; }
   function recordDirectoryStatus(id, status) {
-    if (!listing || status === undefined) return;
+    if (status === undefined) return;
+    if (familyCounts?.childStatuses) {
+      const prevChild = familyCounts.childStatuses.get(id);
+      if (prevChild !== undefined && prevChild !== status) {
+        familyCounts.childStatuses.set(id, status);
+        const parent = familyCounts.families?.get(id)?.family?.parentSessionId;
+        if (parent?.startsWith("antigravity:")) familyCounts.active.delete(parent.slice("antigravity:".length));
+      }
+    }
+    if (!listing) return;
     const previous = listing.statuses.get(id);
     if (previous !== undefined && previous !== status) invalidateListing();
     else listing.statuses.set(id, status);
@@ -374,21 +383,31 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     let count = 0;
     const candidates = children.filter(child => {
       if (child.killed) return false;
+      const s = childSummaryStatus(child);
+      const stale = Boolean(child.lastActiveAt && staleRunning(Date.parse(child.lastActiveAt)));
       if (!useNative(child.id)) {
-        const s = childSummaryStatus(child);
         if (s === "idle" || s === "error") return false;
-        if (child.lastActiveAt && staleRunning(Date.parse(child.lastActiveAt))) return false;
+        if (stale) return false;
+      } else if ((s === "idle" || s === "error") && stale) {
+        return false;
       }
       return true;
     });
-    for (let i = 0; i < candidates.length; i += 6) {
-      const states = await Promise.all(candidates.slice(i, i + 6).map(child =>
-        readStatus(child.id, { child }).catch(() => undefined)));
+    for (let i = 0; i < candidates.length; i += 12) {
+      const states = await Promise.all(candidates.slice(i, i + 12).map(async child => {
+        const state = await readStatus(child.id, { child }).catch(() => undefined);
+        if (state?.status !== undefined) familyCounts?.childStatuses?.set(child.id, state.status);
+        return state;
+      }));
       count += states.filter(state => state?.status === "running").length;
     }
     return count;
   }
-  async function visibleFamily(id) {
+  async function visibleFamily(id, preloadedChild) {
+    if (preloadedChild?.family) {
+      const role = preloadedChild.dispatch?.role;
+      return role ? { ...preloadedChild.family, subagentRole: role, subagentMeta: { ...preloadedChild.family.subagentMeta, role } } : preloadedChild.family;
+    }
     const families = titles.families();
     const child = families.get(id);
     if (child) {
@@ -398,23 +417,31 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     if (familyCounts?.families !== families) {
       const groups = new Map();
-      for (const [id, { family, status, killed }] of families) {
+      for (const [id, { family, status, killed, lastActiveAt }] of families) {
         const parent = family.parentSessionId;
         if (!parent || hidden?.has("antigravity:" + id)) continue;
         if (!groups.has(parent)) groups.set(parent, []);
-        groups.get(parent).push({ id, status, killed });
+        groups.get(parent).push({ id, status, killed, lastActiveAt });
       }
-      familyCounts = { families, groups, active: new Map() };
+      familyCounts = { families, groups, active: new Map(), childStatuses: new Map() };
     }
     const children = familyCounts.groups.get("antigravity:" + id);
-    let active = familyCounts.active.get(id);
-    if (children && !active) {
+    const now = Date.now();
+    let entry = familyCounts.active.get(id);
+    if (children && (!entry || entry.expiresAt <= now)) {
       const { active: pending } = familyCounts;
-      active = activeChildren(children).finally(() => pending.delete(id));
-      pending.set(id, active);
+      const promise = activeChildren(children).then(value => {
+        if (pending.get(id)?.promise === promise) pending.set(id, { promise, value, expiresAt: Date.now() + 2000 });
+        return value;
+      }, error => {
+        if (pending.get(id)?.promise === promise) pending.delete(id);
+        throw error;
+      });
+      entry = { promise, expiresAt: Infinity };
+      pending.set(id, entry);
     }
     return { sessionKind: "primary", subagentCount: children?.length ?? 0,
-      activeSubagentCount: (await active) ?? 0 };
+      activeSubagentCount: (entry ? await entry.promise : 0) ?? 0 };
   }
   async function get(id, retainReadError = false) {
     if (!nativeId.test(id)) throw missing();
@@ -461,8 +488,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const progress = await readProgress(row, id).catch(() => undefined);
     return progress?.turn?.hasForegroundWork() ? { ...state, status: "running" } : state;
   }
-  async function project(id, updatedAt, result, file, version) {
-    const family = await visibleFamily(id);
+  async function project(id, updatedAt, result, file, version, preloadedChild) {
+    const family = await visibleFamily(id, preloadedChild);
     const platformTitle = family.subagentMeta?.role || titles.read(id) || family.subagentMeta?.nickname;
     const readPrompt = () => firstPrompt(file, antigravityRecord);
     const cleanedFirstPrompt = platformTitle || !file ? "" : await (version
@@ -636,7 +663,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const goal = goalHistory?.goal;
     const pastGoals = goalHistory?.pastGoals;
     recordDirectoryStatus(id, status);
-    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion);
+    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion, child);
     return { ...parsed, status, unexportedMessages, session: {
       ...session, extensions: statusExtensions(session, extensions), writable: session.writable && !hidden?.has(row.scope),
       idleQueueStart: !killed && queuedStartState(status, currentTurnId),
@@ -683,8 +710,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         .slice(0, limit);
       const results = [];
       // A short tail preview per selected session, with bounded file concurrency.
-      for (let i = 0; i < rows.length; i += 6) {
-        results.push(...await Promise.all(rows.slice(i, i + 6).map(async ({ id, date }) => {
+      for (let i = 0; i < rows.length; i += 24) {
+        results.push(...await Promise.all(rows.slice(i, i + 24).map(async ({ id, date }) => {
           try { return (await page(id, null, 2, statusBudget)).session; }
           catch {
             const child = families.get(id);

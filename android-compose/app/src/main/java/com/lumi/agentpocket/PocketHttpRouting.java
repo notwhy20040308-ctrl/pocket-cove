@@ -64,6 +64,68 @@ final class PocketHttpRouting {
         }
     }
 
+    static boolean isPrivateLanUrl(String rawUrl) {
+        String base = cleanUrl(rawUrl);
+        if (base.isEmpty() || isTailscaleUrl(base)) return false;
+        try {
+            String host = URI.create(base).getHost();
+            if (host == null) return false;
+            String lower = host.trim().toLowerCase(Locale.ROOT);
+            if (lower.startsWith("[") && lower.endsWith("]") && lower.length() > 2) {
+                lower = lower.substring(1, lower.length() - 1);
+            }
+            if (lower.endsWith(".local")) return true;
+            int[] octets = PocketHttpTls.parseStrictIpv4Octets(lower);
+            if (octets == null) return false;
+            return octets[0] == 10
+                    || (octets[0] == 192 && octets[1] == 168)
+                    || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31)
+                    || (octets[0] == 169 && octets[1] == 254);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static boolean isLocalLanTransportAvailable(Context context) {
+        if (context == null) return true;
+        try {
+            android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+            if (cm == null) return true;
+            android.net.Network active = cm.getActiveNetwork();
+            if (active == null) return true;
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+            if (caps == null) return true;
+            boolean hasWifiOrEth = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET);
+            boolean hasCellular = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR);
+            return hasWifiOrEth || !hasCellular;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    static ArrayList<PocketHttp.Endpoint> demoteUnreachablePrivateLan(
+            ArrayList<PocketHttp.Endpoint> candidates, PocketStore store, boolean localLanAvailable) {
+        if (localLanAvailable || candidates == null || candidates.size() <= 1) return candidates;
+        String tailBase = store != null ? store.get("tailscale_base", "") : "";
+        ArrayList<PocketHttp.Endpoint> reachable = new ArrayList<>(candidates.size());
+        ArrayList<PocketHttp.Endpoint> privateLan = new ArrayList<>();
+        for (PocketHttp.Endpoint ep : candidates) {
+            if ("lan".equals(displayRouteKind(ep, tailBase)) && isPrivateLanUrl(ep.baseUrl)) {
+                privateLan.add(ep);
+            } else {
+                reachable.add(ep);
+            }
+        }
+        if (reachable.isEmpty() || privateLan.isEmpty()) return candidates;
+        reachable.addAll(privateLan);
+        return reachable;
+    }
+
+    static ArrayList<PocketHttp.Endpoint> orderedCandidates(Context context, PocketStore store) {
+        return demoteUnreachablePrivateLan(candidateEndpoints(store), store, isLocalLanTransportAvailable(context));
+    }
+
     static boolean isTailscaleUrl(String rawUrl) {
         String base = cleanUrl(rawUrl);
         if (base.isEmpty()) return false;
@@ -82,18 +144,39 @@ final class PocketHttpRouting {
         }
     }
 
-    static String displayRouteKind(PocketHttp.Endpoint ep, PocketStore store) {
+    static String displayRouteKind(PocketHttp.Endpoint ep, String tailscaleBase) {
         if (ep == null || ep.channel == null) return "none";
         if ("relay".equals(ep.channel)) return "relay";
         if ("direct_mtls".equals(ep.channel)) return "direct_mtls";
         if ("lan".equals(ep.channel)) {
             String base = cleanUrl(ep.baseUrl);
-            String tail = store != null ? cleanUrl(store.get("tailscale_base", "")) : "";
+            String tail = cleanUrl(tailscaleBase);
             if (!tail.isEmpty() && base.equals(tail)) return "tailscale";
             if (isTailscaleUrl(base)) return "tailscale";
             return "lan";
         }
         return ep.channel;
+    }
+
+    static String displayRouteKind(PocketHttp.Endpoint ep, PocketStore store) {
+        return displayRouteKind(ep, store != null ? store.get("tailscale_base", "") : "");
+    }
+
+    static boolean isDirectLan(PocketHttp.Endpoint ep, PocketStore store) {
+        return "lan".equals(displayRouteKind(ep, store));
+    }
+
+    private static String routeKindFromReader(BiFunction<String, String, String> read, PocketHttp.Endpoint ep) {
+        if (ep == null) return "none";
+        return displayRouteKind(ep, read != null ? read.apply("tailscale_base", "") : "");
+    }
+
+    private static String lastGoodRouteKind(BiFunction<String, String, String> read) {
+        if (read == null) return "none";
+        String lastBase = cleanUrl(read.apply("last_good_base", ""));
+        String lastCh = read.apply("last_good_channel", "");
+        if (lastBase.isEmpty() || lastCh == null || lastCh.isEmpty()) return "none";
+        return routeKindFromReader(read, new PocketHttp.Endpoint(lastBase, lastCh));
     }
 
     static int pingConnectTimeoutFor(PocketHttp.Endpoint ep, PocketStore store) {
@@ -151,14 +234,14 @@ final class PocketHttpRouting {
     }
 
     static PocketHttp.PingResult pingAnyHealthyEndpoint(Context context, PocketStore store) {
-        ArrayList<PocketHttp.Endpoint> candidates = candidateEndpoints(store);
+        ArrayList<PocketHttp.Endpoint> candidates = orderedCandidates(context, store);
         if (candidates.isEmpty()) {
             return new PocketHttp.PingResult(false, "none", "", "", -1, "", "未配置网关地址");
         }
         PocketHttp.Endpoint first = candidates.get(0);
         PocketHttp.PingResult lastFailure = null;
         for (PocketHttp.Endpoint ep : candidates) {
-            boolean isLan = "lan".equals(ep.channel);
+            boolean isLan = isDirectLan(ep, store);
             int connectTimeoutMs = pingConnectTimeoutFor(ep, store);
             int readTimeoutMs = pingReadTimeoutFor(ep, store);
             int maxAttempts = pingAttemptsFor(ep, store);
@@ -400,51 +483,83 @@ final class PocketHttpRouting {
                 conn.disconnect();
             }
         };
-        if (probeAndPreferFasterEndpoint(store, store::get, (key, value) -> {
+        boolean localLanAvailable = isLocalLanTransportAvailable(context);
+        String lanBase = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        boolean skipUnreachablePrivateLan = !localLanAvailable && isPrivateLanUrl(lanBase);
+        if (!skipUnreachablePrivateLan && probeAndPreferFasterEndpoint(store, store::get, (key, value) -> {
             store.put(key, value);
-            if ("last_good_channel".equals(key)) PREFERRED_LAN.put(store, store.get("last_good_base", ""));
+            if ("last_good_channel".equals(key)) {
+                String promotedBase = cleanUrl(store.get("last_good_base", ""));
+                if (!promotedBase.isEmpty()
+                        && "lan".equals(displayRouteKind(new PocketHttp.Endpoint(promotedBase, value), store))) {
+                    PREFERRED_LAN.put(store, promotedBase);
+                }
+            }
         }, probe)) {
             return true;
         }
-        // Fallback: if home LAN is unreachable, try Tailscale private direct address before staying on Relay.
+        // Fallback: if home LAN is unreachable (or phone is on cellular-only 5G), try Tailscale private direct address before staying on Relay.
+        return probeTailscaleFallback(store, store::get, store::put, probe);
+    }
+
+    static boolean probeTailscaleFallback(Object lock, BiFunction<String, String, String> read,
+                                          BiConsumer<String, String> write, PocketHttp.LanHealthProbe probe) {
         final String tail;
-        synchronized (store) {
-            tail = cleanUrl(store.get("tailscale_base", ""));
-            if (!"auto".equals(store.get("net_mode", "auto")) || tail.isEmpty()
-                    || "lan".equals(store.get("last_good_channel", ""))) return false;
+        synchronized (lock) {
+            tail = cleanUrl(read.apply("tailscale_base", ""));
+            String lastGood = cleanUrl(read.apply("last_good_base", ""));
+            String lastKind = lastGoodRouteKind(read);
+            if (!"auto".equals(read.apply("net_mode", "auto")) || tail.isEmpty()
+                    || "lan".equals(lastKind)
+                    || ("tailscale".equals(lastKind) && tail.equals(lastGood))) return false;
         }
         try {
             if (!probe.isHealthy(new PocketHttp.Endpoint(tail, "lan"))) return false;
         } catch (Exception unreachable) {
             return false;
         }
-        synchronized (store) {
-            if (!"auto".equals(store.get("net_mode", "auto"))
-                    || !tail.equals(cleanUrl(store.get("tailscale_base", "")))
-                    || "lan".equals(store.get("last_good_channel", ""))) return false;
-            store.put("last_good_base", tail);
-            store.put("last_good_channel", "lan");
-            PREFERRED_LAN.put(store, tail);
+        synchronized (lock) {
+            String lastGood = cleanUrl(read.apply("last_good_base", ""));
+            String lastKind = lastGoodRouteKind(read);
+            if (!"auto".equals(read.apply("net_mode", "auto"))
+                    || !tail.equals(cleanUrl(read.apply("tailscale_base", "")))
+                    || "lan".equals(lastKind)
+                    || ("tailscale".equals(lastKind) && tail.equals(lastGood))) return false;
+            write.accept("last_good_base", tail);
+            write.accept("last_good_channel", "lan");
+        }
+        return true;
+    }
+
+    static boolean shouldScheduleLanPromotion(BiFunction<String, String, String> read) {
+        if (read == null || !"auto".equals(read.apply("net_mode", "auto"))) return false;
+        String lan = cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL));
+        String tail = cleanUrl(read.apply("tailscale_base", ""));
+        if (lan.isEmpty() && tail.isEmpty()) return false;
+        String lastGood = cleanUrl(read.apply("last_good_base", ""));
+        String lastKind = lastGoodRouteKind(read);
+        if ("lan".equals(lastKind) && !lan.isEmpty() && lan.equals(lastGood)) return false;
+        if ("tailscale".equals(lastKind)) {
+            return !lan.isEmpty() && !lan.equals(lastGood)
+                    && "lan".equals(routeKindFromReader(read, new PocketHttp.Endpoint(lan, "lan")));
         }
         return true;
     }
 
     /**
      * Non-blocking, rate-limited background probe that automatically promotes the connection back
-     * to LAN / Tailscale when currently serving traffic over Relay or direct_mtls in auto mode.
+     * to LAN / Tailscale when currently serving traffic over Tailscale, Relay, or direct_mtls in auto mode.
      */
     static void maybeScheduleLanPromotion(Context context, PocketStore store) {
         if (context == null || store == null) return;
-        final String lan;
-        final String tail;
         synchronized (store) {
-            if (!"auto".equals(store.get("net_mode", "auto"))) return;
-            lan = cleanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL));
-            tail = cleanUrl(store.get("tailscale_base", ""));
-            String lastGood = cleanUrl(store.get("last_good_base", ""));
-            if (!lan.isEmpty() && lan.equals(lastGood) && "lan".equals(store.get("last_good_channel", ""))) return;
+            if (!shouldScheduleLanPromotion(store::get)) return;
+            if ("tailscale".equals(lastGoodRouteKind(store::get))
+                    && !isLocalLanTransportAvailable(context)
+                    && isPrivateLanUrl(store.get("lan_base", BuildConfigLocal.LAN_BASE_URL))) {
+                return;
+            }
         }
-        if (lan.isEmpty() && tail.isEmpty()) return;
         String hostKey = store.hostId == null ? "default" : store.hostId;
         long now = System.currentTimeMillis();
         Long nextAt = LAN_AUTO_PROBE_NEXT_MS.get(hostKey);
@@ -475,11 +590,20 @@ final class PocketHttpRouting {
     }
 
     static boolean shouldSwitchStreamToFasterRoute(PocketStore store, PocketHttp.Endpoint current) {
-        if (store == null || current == null || "lan".equals(current.channel)) return false;
+        if (store == null || current == null) return false;
         synchronized (store) {
-            return "auto".equals(store.get("net_mode", "auto"))
-                    && "lan".equals(store.get("last_good_channel", ""));
+            return shouldSwitchStreamToFasterRoute(store::get, current);
         }
+    }
+
+    static boolean shouldSwitchStreamToFasterRoute(BiFunction<String, String, String> read, PocketHttp.Endpoint current) {
+        if (read == null || current == null) return false;
+        if (!"auto".equals(read.apply("net_mode", "auto"))) return false;
+        String currentKind = routeKindFromReader(read, current);
+        if ("lan".equals(currentKind)) return false;
+        String targetKind = lastGoodRouteKind(read);
+        if ("lan".equals(targetKind)) return true;
+        return "tailscale".equals(targetKind) && !"tailscale".equals(currentKind);
     }
 
     static boolean probeAndPreferFasterEndpoint(Object lock, BiFunction<String, String, String> read,
@@ -488,8 +612,10 @@ final class PocketHttpRouting {
         synchronized (lock) {
             lan = cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL));
             String lastGood = cleanUrl(read.apply("last_good_base", ""));
+            String lastKind = lastGoodRouteKind(read);
+            String lanKind = lan.isEmpty() ? "none" : routeKindFromReader(read, new PocketHttp.Endpoint(lan, "lan"));
             if (!"auto".equals(read.apply("net_mode", "auto")) || lan.isEmpty()
-                    || (lan.equals(lastGood) && "lan".equals(read.apply("last_good_channel", "")))) return false;
+                    || (lan.equals(lastGood) && lanKind.equals(lastKind))) return false;
         }
         try {
             if (!probe.isHealthy(new PocketHttp.Endpoint(lan, "lan"))) return false;
@@ -498,9 +624,11 @@ final class PocketHttpRouting {
         }
         synchronized (lock) {
             String lastGood = cleanUrl(read.apply("last_good_base", ""));
+            String lastKind = lastGoodRouteKind(read);
+            String lanKind = routeKindFromReader(read, new PocketHttp.Endpoint(lan, "lan"));
             if (!"auto".equals(read.apply("net_mode", "auto"))
                     || !lan.equals(cleanUrl(read.apply("lan_base", BuildConfigLocal.LAN_BASE_URL)))
-                    || (lan.equals(lastGood) && "lan".equals(read.apply("last_good_channel", "")))) return false;
+                    || (lan.equals(lastGood) && lanKind.equals(lastKind))) return false;
             write.accept("last_good_base", lan);
             write.accept("last_good_channel", "lan");
         }
@@ -508,14 +636,26 @@ final class PocketHttpRouting {
     }
 
     static void rememberSuccessfulRoute(PocketStore store, PocketHttp.Endpoint first, PocketHttp.Endpoint used) {
-        synchronized (store) {
-            // A request already in flight on relay must not undo a more recent LAN promotion.
-            if ("auto".equals(store.get("net_mode", "auto"))
-                    && "lan".equals(store.get("last_good_channel", ""))
-                    && !"lan".equals(first.channel) && !"lan".equals(used.channel)) return;
-            if ("lan".equals(first.channel) && !"lan".equals(used.channel)) clearPreferredLan(store);
-            store.put("last_good_base", used.baseUrl);
-            store.put("last_good_channel", used.channel);
+        rememberSuccessfulRoute(store, store::get, store::put, () -> clearPreferredLan(store), first, used);
+    }
+
+    static void rememberSuccessfulRoute(Object lock, BiFunction<String, String, String> read,
+                                        BiConsumer<String, String> write, Runnable clearPreferredLan,
+                                        PocketHttp.Endpoint first, PocketHttp.Endpoint used) {
+        synchronized (lock) {
+            String firstKind = routeKindFromReader(read, first);
+            String usedKind = routeKindFromReader(read, used);
+            String lastKind = lastGoodRouteKind(read);
+            // A request already in flight on a slower route (Tailscale or Relay) must not undo a more recent promotion.
+            if ("auto".equals(read.apply("net_mode", "auto"))) {
+                if ("lan".equals(lastKind) && !"lan".equals(firstKind) && !"lan".equals(usedKind)) return;
+                if ("tailscale".equals(lastKind)
+                        && !"lan".equals(firstKind) && !"tailscale".equals(firstKind)
+                        && !"lan".equals(usedKind) && !"tailscale".equals(usedKind)) return;
+            }
+            if ("lan".equals(firstKind) && !"lan".equals(usedKind)) clearPreferredLan.run();
+            write.accept("last_good_base", used.baseUrl);
+            write.accept("last_good_channel", used.channel);
         }
     }
 

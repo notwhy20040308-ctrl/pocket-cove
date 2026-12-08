@@ -52,38 +52,7 @@ import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 internal val LocalPaperJournal = staticCompositionLocalOf { false }
 internal val LocalActiveSkinId = staticCompositionLocalOf { "liquid_glass" }
 
-internal object JournalPaper {
-    fun page(night: Boolean) = PaperMaterialSource.resolve(night).page
-    fun card(night: Boolean) = PaperMaterialSource.resolve(night).card
-    fun note(night: Boolean) = PaperMaterialSource.resolve(night).note
-    fun noteEdge(night: Boolean) = PaperMaterialSource.resolve(night).noteEdge
-    fun noteHighlight(night: Boolean) = PaperMaterialSource.resolve(night).noteHighlight
-    fun tape(night: Boolean) = PaperMaterialSource.resolve(night).tape
-    fun inset(night: Boolean) = PaperMaterialSource.resolve(night).inset
-    fun folderTabIdle(night: Boolean) = PaperMaterialSource.resolve(night).folderTabIdle
-    fun ink(night: Boolean) = PaperMaterialSource.resolve(night).ink
-    fun inkMuted(night: Boolean) = PaperMaterialSource.resolve(night).inkMuted
-    fun rule(night: Boolean) = PaperMaterialSource.resolve(night).rule
-    fun ruleStrong(night: Boolean) = PaperMaterialSource.resolve(night).ruleStrong
-    fun margin(night: Boolean) = PaperMaterialSource.resolve(night).vermilion
-    fun vermilion(night: Boolean) = PaperMaterialSource.resolve(night).vermilion
-    fun folio(night: Boolean) = PaperMaterialSource.resolve(night).folio
-    fun warn(night: Boolean) = PaperMaterialSource.resolve(night).warn
-    fun pine(night: Boolean) = PaperMaterialSource.resolve(night).pine
-    fun blue(night: Boolean) = PaperMaterialSource.resolve(night).blue
-    fun onSeal(night: Boolean) = PaperMaterialSource.resolve(night).onSeal
-    fun shadowInk(night: Boolean) = PaperMaterialSource.resolve(night).shadowInk
-    fun shadow(night: Boolean) = PaperMaterialSource.resolve(night).shadow
-    fun cutLight(night: Boolean) = PaperMaterialSource.resolve(night).cutLight
-    fun inlineCodeBg(night: Boolean) = inset(night)
-    fun inlineCodeInk(night: Boolean) = ink(night)
-    fun cap(night: Boolean) = if (night) 4 else 5
-
-    fun stamp(palette: String, night: Boolean): Color = PaperMaterialSource.resolve(night).stamp(palette)
-
-    fun platformInk(agent: String, night: Boolean): Color =
-        PaperMaterialSource.resolve(night).platforms.forPlatform(agent)
-}
+private fun paperFiberCap(night: Boolean): Int = if (night) 4 else 5
 
 internal const val PAPER_FIBER_SHADER = """
 uniform float2 uSize;
@@ -210,8 +179,8 @@ internal object PaperTextureCache {
 
     private fun buildStocks(night: Boolean): Stocks? =
         runCatching {
-            val base = JournalPaper.page(night)
-            val cap = JournalPaper.cap(night)
+            val base = PaperMaterialSource.resolve(night).page
+            val cap = paperFiberCap(night)
             val period = longField.period
             fun tile(overlay: Boolean): ShaderBrush {
                 val px = IntArray(period * period) { i ->
@@ -246,8 +215,9 @@ internal object PaperTextureCache {
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val row = IntArray(width)
             val step = (2 / (scale * density)).toFloat()
-            val cap = JournalPaper.cap(night)
-            val colors = IntArray(2 * cap + 1) { shiftedPaper(JournalPaper.page(night), it - cap) }
+            val cap = paperFiberCap(night)
+            val pageColor = PaperMaterialSource.resolve(night).page
+            val colors = IntArray(2 * cap + 1) { shiftedPaper(pageColor, it - cap) }
             for (y in 0 until height) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 for (x in row.indices) {
@@ -271,9 +241,9 @@ internal object PaperTextureCache {
 private object PaperApi33 {
     fun compile(night: Boolean): ((Size, Float) -> Brush?)? = runCatching {
         val shader = android.graphics.RuntimeShader(PAPER_FIBER_SHADER)
-        val stock = JournalPaper.page(night)
+        val stock = PaperMaterialSource.resolve(night).page
         shader.setFloatUniform("uBase8", stock.red * 255, stock.green * 255, stock.blue * 255)
-        shader.setFloatUniform("uCap", JournalPaper.cap(night).toFloat())
+        shader.setFloatUniform("uCap", paperFiberCap(night).toFloat())
         shader.setFloatUniform("uStock", 1f)
         val bind: (Size, Float) -> Brush? = { size, density ->
             runCatching {
@@ -311,7 +281,7 @@ internal fun JournalBackdrop(night: Boolean, modifier: Modifier = Modifier) {
         }
         Box(modifier.fillMaxSize().onSizeChanged { viewport = it }.drawWithCache {
             val brush = bind?.invoke(size, density)
-            val page = JournalPaper.page(night)
+            val page = PaperMaterialSource.resolve(night).page
             onDrawBehind {
                 val hardware = brush != null && runCatching { drawContext.canvas.nativeCanvas.isHardwareAccelerated }.getOrDefault(false)
                 val image = fallback
@@ -331,9 +301,10 @@ internal fun Modifier.journalPaperGrain(night: Boolean, stock: Float = .45f): Mo
 }
 
 internal fun Modifier.journalImpression(night: Boolean): Modifier = drawBehind {
+    val stock = PaperMaterialSource.resolve(night)
     val edge = Size(size.width, 1f)
-    drawRect(JournalPaper.shadowInk(night).copy(alpha = if (night) .45f else .14f), size = edge)
-    drawRect(JournalPaper.cutLight(night).copy(alpha = if (night) .08f else .30f), Offset(0f, size.height - 1f), edge)
+    drawRect(stock.shadowInk.copy(alpha = if (night) .45f else .14f), size = edge)
+    drawRect(stock.cutLight.copy(alpha = if (night) .08f else .30f), Offset(0f, size.height - 1f), edge)
 }
 
 internal fun Modifier.journalCard(
@@ -354,21 +325,22 @@ internal fun Modifier.journalCard(
     customShape: Shape? = null,
     faceColor: Color,
 ): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
     val shape = customShape ?: RoundedCornerShape(cornerRadius)
     val bg = when {
         faceColor != Color.Unspecified -> faceColor
-        note -> JournalPaper.note(night)
-        else -> JournalPaper.card(night)
+        note -> stock.note
+        else -> stock.card
     }
     val face = drawBehind {
         if (stackedShadow) {
             if (customShape != null) {
                 translate(top = 1.dp.toPx()) {
-                    drawOutline(shape.createOutline(size, layoutDirection, this), JournalPaper.shadow(night))
+                    drawOutline(shape.createOutline(size, layoutDirection, this), stock.shadow)
                 }
             } else {
                 drawRoundRect(
-                    JournalPaper.shadow(night),
+                    stock.shadow,
                     Offset(0f, 1.dp.toPx()),
                     size,
                     CornerRadius(cornerRadius.toPx()),
@@ -377,7 +349,7 @@ internal fun Modifier.journalCard(
         }
     }.clip(shape).background(bg).journalPaperGrain(night, if (note) .55f else .45f)
     val cut = if (note) face.journalImpression(night) else face.drawBehind {
-        drawRect(JournalPaper.cutLight(night), size = Size(size.width, .5.dp.toPx().coerceAtLeast(1f)))
+        drawRect(stock.cutLight, size = Size(size.width, .5.dp.toPx().coerceAtLeast(1f)))
     }
     return if (accentEdge != null) cut.border(1.dp, accentEdge, shape) else cut
 }
@@ -389,11 +361,12 @@ internal fun Modifier.journalStickyNote(night: Boolean, accent: Color, highlight
 
 @Composable
 internal fun JournalEditorialRule(night: Boolean, modifier: Modifier = Modifier) {
+    val stock = PaperMaterialSource.resolve(night)
     val pixel = with(LocalDensity.current) { 1.toDp() }
     Column(modifier.fillMaxWidth()) {
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(JournalPaper.ruleStrong(night)))
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(stock.ruleStrong))
         Spacer(Modifier.height(2.dp))
-        Spacer(Modifier.fillMaxWidth().height(pixel).background(JournalPaper.rule(night)))
+        Spacer(Modifier.fillMaxWidth().height(pixel).background(stock.rule))
     }
 }
 
@@ -413,8 +386,9 @@ internal fun journalEdgeLevels(
 }
 
 /** Both bands extend into the list, with the contact line nearest the stock. */
-internal fun Modifier.journalFolio(night: Boolean, topBar: Boolean, level: () -> Int): Modifier =
-    background(JournalPaper.folio(night)).drawBehind {
+internal fun Modifier.journalFolio(night: Boolean, topBar: Boolean, level: () -> Int): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
+    return background(stock.folio).drawBehind {
         val weight = level().coerceIn(0, 16) / 16f
         if (weight > 0f) {
             val width = 2.5.dp.toPx() * weight
@@ -422,18 +396,20 @@ internal fun Modifier.journalFolio(night: Boolean, topBar: Boolean, level: () ->
             fun band(start: Float, end: Float, alpha: Float) {
                 if (end <= start) return
                 val y = if (topBar) size.height + start else -end
-                drawRect(JournalPaper.shadowInk(night).copy(alpha = alpha * weight),
+                drawRect(stock.shadowInk.copy(alpha = alpha * weight),
                     Offset(0f, y), Size(size.width, end - start))
             }
             band(0f, contact, if (night) .52f else .12f)
             band(contact, width, if (night) .24f else .06f)
         }
     }
+}
 
 internal fun Modifier.journalInset(night: Boolean, quote: Boolean = false): Modifier {
-    val stock = background(JournalPaper.inset(night)).journalImpression(night)
+    val paper = PaperMaterialSource.resolve(night)
+    val stock = background(paper.inset).journalImpression(night)
     return if (quote) stock.drawBehind {
-        drawRect(JournalPaper.margin(night), size = Size(2.dp.toPx(), size.height))
+        drawRect(paper.vermilion, size = Size(2.dp.toPx(), size.height))
     } else stock
 }
 
@@ -446,9 +422,10 @@ internal fun Modifier.journalStamp(
     selected: Boolean,
     cornerRadius: Dp = 5.dp
 ): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
     val shape = RoundedCornerShape(cornerRadius)
-    val bg = if (selected) tint.copy(alpha = if (night) 0.09f else 0.055f) else JournalPaper.card(night)
-    val edge = if (selected) tint else JournalPaper.rule(night)
+    val bg = if (selected) tint.copy(alpha = if (night) 0.09f else 0.055f) else stock.card
+    val edge = if (selected) tint else stock.rule
     return background(bg, shape).border(if (selected) 1.3.dp else 0.9.dp, edge, shape)
 }
 
@@ -456,23 +433,62 @@ internal fun Modifier.journalStamp(
  * Crisp ink-framed square tool button for Paper Journal headers.
  */
 internal fun Modifier.journalIconButton(night: Boolean, cornerRadius: Dp = 6.dp): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
     val shape = RoundedCornerShape(cornerRadius)
-    return background(JournalPaper.card(night), shape)
-        .border(1.dp, JournalPaper.rule(night), shape)
+    return background(stock.card, shape)
+        .border(1.dp, stock.rule, shape)
 }
 
-internal fun Modifier.journalEntry(night: Boolean, user: Boolean, highlighted: Boolean): Modifier =
-    if (user) {
-        journalStickyNote(night = night, accent = JournalPaper.margin(night), highlighted = highlighted)
+internal fun Modifier.journalEntry(night: Boolean, user: Boolean, highlighted: Boolean): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
+    return if (user) {
+        journalStickyNote(night = night, accent = stock.vermilion, highlighted = highlighted)
     } else if (highlighted) {
         drawBehind {
-            drawRect(JournalPaper.note(night).copy(alpha = 0.45f))
+            drawRect(stock.note.copy(alpha = 0.45f))
             val stroke = 3.dp.toPx()
-            drawLine(JournalPaper.margin(night), Offset(stroke / 2, 0f), Offset(stroke / 2, size.height), stroke)
+            drawLine(stock.vermilion, Offset(stroke / 2, 0f), Offset(stroke / 2, size.height), stroke)
         }
     } else {
         this
     }
+}
+
+internal fun Modifier.paperFolderTabBackground(night: Boolean, selected: Boolean): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
+    return background(if (selected) stock.card else stock.folderTabIdle)
+}
+
+internal fun Modifier.paperQuoteNoteSurface(night: Boolean, accentRule: Color): Modifier {
+    val stock = PaperMaterialSource.resolve(night)
+    val shape = RoundedCornerShape(4.dp)
+    return clip(shape)
+        .background(stock.note.copy(alpha = if (night) 0.72f else 0.65f))
+        .drawBehind {
+            drawRect(color = accentRule, size = Size(3.dp.toPx(), size.height))
+        }
+        .border(0.75.dp, stock.noteEdge.copy(alpha = 0.65f), shape)
+}
+
+internal fun Modifier.paperFoldShadowLine(night: Boolean, intensity: () -> Float): Modifier {
+    val shadowInk = PaperMaterialSource.resolve(night).shadowInk
+    return drawBehind {
+        val amount = intensity()
+        if (amount > 0f) {
+            val line = Size(size.width, 1f)
+            drawRect(
+                shadowInk.copy(alpha = amount * if (night) .32f else .12f),
+                Offset(0f, size.height - 2f),
+                line,
+            )
+            drawRect(
+                Color(0xFFFFFCF3).copy(alpha = amount * if (night) .09f else .26f),
+                Offset(0f, size.height - 1f),
+                line,
+            )
+        }
+    }
+}
 
 internal fun journalDay(timestampMs: Long): java.time.LocalDate? =
     timestampMs.takeIf { it > 0 }?.let {

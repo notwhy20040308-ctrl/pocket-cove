@@ -29,43 +29,75 @@ export function subagentInvocation(receipt, id, parent) {
   if (role || prompt.trim()) return { role, prompt, parent };
 }
 
-export function subagentAssignments(brain, source) {
+export function subagentAssignments(brain, source, options = {}) {
+  const maxEntries = options.maxEntries ?? 2048;
+  const missTtlMs = options.missTtlMs ?? 30_000;
+  const clock = options.clock ?? Date.now;
   const cache = new Map();
   async function read(id, parent) {
     const file = await source.resolveNative(id).catch(() => undefined);
     if (file) {
       try {
         const result = subagentInvocation(storedReceipt(file, id), id, parent);
-        if (result) return result;
+        if (result) return { result };
       } catch { /* The immutable message receipt also exists in transcript-only exports. */ }
     }
+    const mailFiles = [];
     const childMail = join(id, ".system_generated", "messages");
     const root = await realpath(brain);
     const folder = await realpath(join(root, childMail)).catch(() => undefined);
-    if (!folder || relative(root, folder) !== childMail) return;
+    if (!folder || relative(root, folder) !== childMail) return { result: undefined, mailFiles };
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json") || !nativeId.test(entry.name.slice(0, -5))) continue;
       const path = await safePath(join(folder, entry.name), folder).catch(() => undefined);
       if (!path) continue;
       try {
-        if ((await stat(path)).size > 1024 * 1024) continue;
+        const info = await stat(path);
+        mailFiles.push([path, info.size, info.mtimeMs]);
+        if (info.size > 1024 * 1024) continue;
         const receipt = JSON.parse(await readFile(path, "utf8"));
         if (receipt.id !== entry.name.slice(0, -5)) continue;
         const result = subagentInvocation(receipt, id, parent);
-        if (result) return result;
+        if (result) return { result };
       } catch { /* A receipt can still be arriving. */ }
     }
+    return { result: undefined, mailFiles };
+  }
+  async function mailUnchanged(mailFiles) {
+    if (!mailFiles?.length) return true;
+    const checks = await Promise.all(mailFiles.map(([path, size, mtimeMs]) =>
+      stat(path).then(info => info.size === size && info.mtimeMs === mtimeMs, () => false)));
+    return checks.every(Boolean);
   }
   return async (id, family) => {
     const parent = family?.parentSessionId?.slice("antigravity:".length);
     if (!parent || !nativeId.test(parent) || id === parent) return;
     const key = parent + ":" + id;
-    if (cache.has(key)) return cache.get(key);
-    const task = read(id, parent).catch(() => undefined);
-    cache.set(key, task);
-    if (cache.size > 128) cache.delete(cache.keys().next().value);
-    const result = await task;
-    if (!result && cache.get(key) === task) cache.delete(key);
+    const now = clock();
+    const cached = cache.get(key);
+    if (cached && cached.expiresAt > now && await mailUnchanged(cached.mailFiles)) {
+      cache.delete(key);
+      cache.set(key, cached);
+      return cached.value;
+    }
+    const task = read(id, parent).catch(() => ({ result: undefined, mailFiles: [] }));
+    const entry = { value: task.then(outcome => outcome.result), expiresAt: Infinity };
+    cache.delete(key);
+    cache.set(key, entry);
+    if (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+    const { result, mailFiles } = await task;
+    if (cache.get(key) === entry) {
+      if (result) {
+        entry.value = result;
+        entry.expiresAt = Infinity;
+      } else if (missTtlMs > 0) {
+        entry.value = undefined;
+        entry.mailFiles = mailFiles;
+        entry.expiresAt = clock() + missTtlMs;
+      } else {
+        cache.delete(key);
+      }
+    }
     return result;
   };
 }

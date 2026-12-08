@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 
 internal const val EDGE_ARC_ACTIVE_RIM_WIDTH_DP = 0.85f
 internal const val EDGE_ARC_ACTIVE_RIM_DAY_ALPHA = 0.56f
@@ -38,7 +40,7 @@ internal fun resolveEdgeArcGlassCore(night: Boolean, palette: String): Color =
     }
 
 internal fun resolveEdgeArcGlassSpec(night: Boolean, palette: String): EdgeArcGlassSpec {
-    val accent = DreamColors.themeAccent(palette, night)
+    val accent = GlassMaterialSource.resolve(night = night, palette = palette).accent
     val activeFill = accent.copy(alpha = if (night) 0.90f else 0.92f)
     val activeInk = sidebarReadableColor(Color.White, sidebarContrastSurface(activeFill, night))
     return EdgeArcGlassSpec(
@@ -99,13 +101,14 @@ internal fun resolveEdgeHandleVisualSpec(
     goalModeActive: Boolean = false,
 ): EdgeHandleVisualSpec {
     if (paper) {
-        val stamp = JournalPaper.stamp(palette, night)
-        val seal = JournalPaper.margin(night)
-        val noteBg = JournalPaper.note(night)
+        val stock = PaperMaterialSource.resolve(night)
+        val stamp = stock.stamp(palette)
+        val seal = stock.vermilion
+        val noteBg = stock.note
         val edge = when {
             goalModeActive -> if (active) seal else seal.copy(alpha = if (night) 0.78f else 0.72f)
             active -> stamp
-            else -> JournalPaper.noteEdge(night)
+            else -> stock.noteEdge
         }
         val topBevel = if (night) Color(0xFFFFF6E5).copy(alpha = 0.14f) else Color(0xFFFFFDF8).copy(alpha = 0.78f)
         val centerLine = if (goalModeActive) {
@@ -128,8 +131,9 @@ internal fun resolveEdgeHandleVisualSpec(
         )
     }
 
-    val accent = DreamColors.themeAccent(palette, night)
-    val inkMain = DreamColors.inkPrimary(night, palette)
+    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+    val accent = glassTokens.accent
+    val inkMain = glassTokens.inkPrimary
     val goalAmber = if (night) Color(0xFFFFC46B) else Color(0xFFE88B2B)
     val baseGlassCore = resolveEdgeArcGlassCore(night = night, palette = palette)
     val resolvedCore = when {
@@ -189,12 +193,13 @@ internal fun resolveEdgeHandleDraftBeadVisualSpec(
     paper: Boolean,
 ): EdgeHandleDraftBeadVisualSpec {
     if (paper) {
+        val stock = PaperMaterialSource.resolve(night)
         return EdgeHandleDraftBeadVisualSpec(
             beadSizeDp = EDGE_HANDLE_DRAFT_BEAD_SIZE_DP,
-            beadColor = JournalPaper.pine(night),
+            beadColor = stock.pine,
             haloColor = null,
             haloRadiusDp = 0f,
-            rimColor = JournalPaper.note(night),
+            rimColor = stock.note,
         )
     }
     val skyBlue = if (night) Color(0xFF7CC4FA) else Color(0xFF2B8CEE)

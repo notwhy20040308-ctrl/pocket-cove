@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import android.provider.Settings
+import com.lumi.agentpocket.skin.paper.PaperMaterialSource
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -207,23 +208,25 @@ internal fun resolveBrandStarburstSurfaceSpec(
     paper: Boolean
 ): BrandStarburstSurfaceSpec {
     if (paper) {
-        val stamp = JournalPaper.stamp(palette, night)
-        val leftInk = if (palette == "cream") JournalPaper.pine(night) else JournalPaper.margin(night)
-        val rightInk = if (palette == "sky") JournalPaper.pine(night) else JournalPaper.blue(night)
+        val stock = PaperMaterialSource.resolve(night)
+        val stamp = stock.stamp(palette)
+        val leftInk = if (palette == "cream") stock.pine else stock.vermilion
+        val rightInk = if (palette == "sky") stock.pine else stock.blue
         return BrandStarburstSurfaceSpec(
             paper = true,
             primaryStar = stamp,
             leftSatellite = leftInk,
             rightSatellite = rightInk,
             auraColor = stamp,
-            badgeFill = JournalPaper.note(night),
+            badgeFill = stock.note,
             badgeBorder = stamp.copy(alpha = if (night) 0.44f else 0.34f),
-            titleInk = JournalPaper.ink(night),
-            subtitleInk = JournalPaper.inkMuted(night),
-            hairlineColor = JournalPaper.rule(night)
+            titleInk = stock.ink,
+            subtitleInk = stock.inkMuted,
+            hairlineColor = stock.rule
         )
     }
-    val accent = DreamColors.themeAccent(palette, night)
+    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+    val accent = glassTokens.accent
     val leftStar = when {
         night -> Color(0xFF38BDF8)
         palette == "sky" -> Color(0xFF0EA5E9)
@@ -244,9 +247,9 @@ internal fun resolveBrandStarburstSurfaceSpec(
         auraColor = accent,
         badgeFill = if (night) Color(0xFF0E1729).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.56f),
         badgeBorder = if (night) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.88f),
-        titleInk = DreamColors.inkPrimary(night, palette),
-        subtitleInk = DreamColors.inkSecondary(night, palette),
-        hairlineColor = DreamColors.glassBorder(night).copy(alpha = if (night) 0.24f else 0.46f)
+        titleInk = glassTokens.inkPrimary,
+        subtitleInk = glassTokens.inkSecondary,
+        hairlineColor = glassTokens.divider.copy(alpha = if (night) 0.24f else 0.46f)
     )
 }
 

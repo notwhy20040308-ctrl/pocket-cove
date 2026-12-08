@@ -26,7 +26,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.LIGHTWEIGHT_FROST,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 31,
                 screenWidthPx = 2560,
@@ -37,7 +37,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.LIGHTWEIGHT_FROST,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 32,
                 screenWidthPx = 2560,
@@ -50,7 +50,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 34,
                 screenWidthPx = 2560,
@@ -61,7 +61,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 34,
                 screenWidthPx = 2560,
@@ -74,7 +74,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 35,
                 screenWidthPx = 1280,
@@ -87,7 +87,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 35,
                 screenWidthPx = 1080,
@@ -100,7 +100,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 35,
                 screenWidthPx = 1260,
@@ -111,7 +111,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 35,
                 screenWidthPx = 1440,
@@ -124,7 +124,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.LIGHTWEIGHT_FROST,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.AUTO,
                 sdkInt = 30,
                 screenWidthPx = 1080,
@@ -137,7 +137,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.LIGHTWEIGHT_FROST,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.SMOOTH,
                 sdkInt = 35,
                 screenWidthPx = 1080,
@@ -150,7 +150,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(
             PocketGlassRenderMode.FULL_OPTICAL,
             resolvePocketGlassRenderMode(
-                isPaper = false,
+                supportsLiveBackdrop = true,
                 preference = GlassQualityPreference.FULL,
                 sdkInt = 31,
                 screenWidthPx = 2560,
@@ -166,7 +166,7 @@ class PocketGlassRenderModeAndPackTaxTest {
                     "Paper must ALWAYS resolve to ZERO_GLASS for $pref on API $sdk",
                     PocketGlassRenderMode.ZERO_GLASS,
                     resolvePocketGlassRenderMode(
-                        isPaper = true,
+                        supportsLiveBackdrop = false,
                         preference = pref,
                         sdkInt = sdk,
                         screenWidthPx = 1080,
@@ -202,7 +202,7 @@ class PocketGlassRenderModeAndPackTaxTest {
     fun resolvePocketRenderPolicyCoversAllFourTiersOnApi33PlusPhone() {
         val smooth = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.SMOOTH_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -222,7 +222,7 @@ class PocketGlassRenderModeAndPackTaxTest {
 
         val balanced = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -241,7 +241,7 @@ class PocketGlassRenderModeAndPackTaxTest {
 
         val quality = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -260,7 +260,7 @@ class PocketGlassRenderModeAndPackTaxTest {
 
         val battery = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BATTERY_SAVER,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -279,7 +279,7 @@ class PocketGlassRenderModeAndPackTaxTest {
 
         val balancedReduceMotion = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -293,7 +293,7 @@ class PocketGlassRenderModeAndPackTaxTest {
     fun resolvePocketRenderPolicyUsesHighDetailLightweightFrostByDefaultOnApi33PlusTablets() {
         val balancedPad = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 2880,
             screenHeightPx = 1800,
@@ -310,7 +310,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         // Explicit QUALITY_FIRST opt-in on API 33+ tablet preserves FULL_OPTICAL without downscale
         val qualityPad = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 2880,
             screenHeightPx = 1800,
@@ -329,7 +329,7 @@ class PocketGlassRenderModeAndPackTaxTest {
             for (tier in RenderPerformanceTier.entries) {
                 val policy = resolvePocketRenderPolicy(
                     tier = tier,
-                    isPaper = false,
+                    supportsLiveBackdrop = true,
                     sdkInt = sdk,
                     screenWidthPx = 2560,
                     screenHeightPx = 1600,
@@ -353,7 +353,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         // API 33+ phones stay on FULL_OPTICAL (never downsampled)
         val phoneBalanced = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 1080,
             screenHeightPx = 2400,
@@ -364,7 +364,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         // API 33+ tablet in BALANCED uses downsampled optical instead of static white frost
         val padBalanced35 = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 35,
             screenWidthPx = 2880,
             screenHeightPx = 1800,
@@ -375,7 +375,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         // API 30 (pre-RenderEffect) and Paper skin NEVER enable downsampled optical
         val api30 = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = 30,
             screenWidthPx = 2560,
             screenHeightPx = 1600,
@@ -384,7 +384,7 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertFalse(api30.allowDownsampledOpticalBackdrop)
         val paper31 = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = true,
+            supportsLiveBackdrop = false,
             sdkInt = 31,
             screenWidthPx = 2560,
             screenHeightPx = 1600,
@@ -428,7 +428,7 @@ class PocketGlassRenderModeAndPackTaxTest {
             for (tier in RenderPerformanceTier.entries) {
                 val policy = resolvePocketRenderPolicy(
                     tier = tier,
-                    isPaper = true,
+                    supportsLiveBackdrop = false,
                     sdkInt = sdk,
                     screenWidthPx = 1080,
                     screenHeightPx = 2400,

@@ -53,12 +53,12 @@ data class SessionDisplayStatus(
 object SessionDisplayStatusResolver {
     val BackgroundActiveLight = Color(0xFF2684F0)
     val BackgroundActiveDark = Color(0xFF3294FF)
-    private val RunningLight = Color(0xFF14B88A)
-    private val RunningDark = Color(0xFF4EF6B8)
-    private val WaitingLight = Color(0xFFE58D2E)
-    private val WaitingDark = Color(0xFFF2A650)
+    internal val RunningLight = Color(0xFF14B88A)
+    internal val RunningDark = Color(0xFF4EF6B8)
+    internal val WaitingLight = Color(0xFFE58D2E)
+    internal val WaitingDark = Color(0xFFF2A650)
 
-    private fun statusLabel(status: String): String = when (status) {
+    internal fun statusLabel(status: String): String = when (status) {
         "running" -> "运行中"
         "unknown" -> "状态待同步"
         "waiting" -> "等待中"

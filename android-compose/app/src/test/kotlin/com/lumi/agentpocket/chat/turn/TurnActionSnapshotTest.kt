@@ -29,7 +29,7 @@ class TurnActionSnapshotTest {
         assertTrue(body.has("expectedTurnId") && body.isNull("expectedTurnId"))
         assertFalse(body.has("messageId") || body.has("text"))
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex%3Afixture/turn-actions"))
-        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex%3Afixture/turn-actions/extra"))
+        assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex%3Afixture/turn-actions?extra=1"))
     }
 
     @Test fun revertAndResendPreviewParsesFilesAndForwardsConfirmFlags() {

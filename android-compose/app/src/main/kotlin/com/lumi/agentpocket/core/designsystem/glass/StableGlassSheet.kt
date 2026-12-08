@@ -201,7 +201,7 @@ fun StableGlassBottomSheet(
     night: Boolean,
     palette: String,
     cornerRadius: Dp = 28.dp,
-    contentColor: Color = DreamColors.inkPrimary(night, palette),
+    contentColor: Color = resolveGlassSkinTokens(night = night, palette = palette).inkPrimary,
     peekFraction: Float? = null,
     fullBleedTop: Boolean = false,
     animateEntrance: Boolean = true,
@@ -435,7 +435,7 @@ fun StableGlassBottomSheet(
     val handleColor = sheetInk.copy(alpha = if (night) 0.30f else 0.22f)
     val sheetShape = outline(effectiveCornerRadius)
 
-    val accent = DreamColors.themeAccent(palette, night)
+    val accent = GlassMaterialSource.resolve(night = night, palette = palette).accent
     val sheetContext = LocalContext.current
     val allowWindowBlur = windowBlur && glassOptics &&
         (renderPolicy.allowWindowBlur || renderPolicy.allowDownsampledOpticalBackdrop) &&
@@ -730,13 +730,14 @@ fun SheetCloseButton(
     onClick: () -> Unit
 ) {
     if (TRACE_GLASS) GlassProbe.hit("SheetCloseButton")
-    val glassEdge = DreamColors.glassBorder(night)
+    val glassRecipe = GlassMaterialSource.resolve(night = night)
+    val glassEdge = glassRecipe.borderColor
     val closeDesc = stringResource(R.string.common_close_panel)
     Box(
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(DreamColors.glassPillIdle(night))
+            .background(glassRecipe.pillIdleBg)
             .border(0.85.dp, glassEdge, CircleShape)
             .semantics { contentDescription = closeDesc }
             .clickable(onClick = onClick),

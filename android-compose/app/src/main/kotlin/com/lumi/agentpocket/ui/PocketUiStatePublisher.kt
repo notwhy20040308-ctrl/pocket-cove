@@ -179,11 +179,64 @@ internal class PocketUiStatePublisher private constructor(
         synchronized(publicationLock) { nativeWrites.remove(authorization) }
     }
 
-    private fun publish(next: AgentPocketUiState) {
+    /**
+     * Hot-path publisher for ~16ms streaming `mapData` deltas where `chatStatus` is already `"streaming"`
+     * and only [AgentPocketUiState.mapData] changes.
+     *
+     * Runs [buildNextMapData] outside [publicationLock] (matching `StateFlow.update` CAS semantics),
+     * skips [captureTurnAccess] allocations and the 5 unrelated slice diff predicates, and emits ONLY
+     * [_chatStreamSlice] while still running AI Studio [nativeWrites] revocation checks faithfully.
+     * Falls back to full [publish] if `chatStatus` is not yet `"streaming"` or if reentrant publishing
+     * occurs during emission.
+     */
+    internal fun publishStreamMapDelta(
+        buildNextMapData: (AgentPocketUiState) -> PocketModels.ConversationMapData?,
+    ) {
+        while (true) {
+            val prevValue = backing.value
+            val nextMapData = buildNextMapData(prevValue) ?: return
+            if (compareAndSetStreamMapDelta(prevValue, nextMapData)) {
+                return
+            }
+        }
+    }
+
+    private fun compareAndSetStreamMapDelta(
+        expect: AgentPocketUiState,
+        nextMapData: PocketModels.ConversationMapData,
+    ): Boolean = synchronized(publicationLock) {
         val previous = backing.value
-        val access = next.captureTurnAccess()
-        val revision = if (committedAccess == access) previous.turnWriteRevision else previous.turnWriteRevision + 1
-        val nativeAccess = access?.nativeAccess()
+        if (previous !== expect && previous != expect) return@synchronized false
+        if (previous.chatStatus != "streaming") {
+            publish(previous.copy(mapData = nextMapData, chatStatus = "streaming"))
+            return@synchronized true
+        }
+        val publication = evaluateNativeWrites(
+            nativeAccess = committedAccess?.nativeAccess(),
+            mapData = nextMapData,
+            refreshIndex = nextMapData === previous.mapData,
+            previousPublication = previous.nativeTurnWrites,
+        )
+        if (nextMapData === previous.mapData && publication === previous.nativeTurnWrites) {
+            return@synchronized true
+        }
+        val committed = if (previous.nativeTurnWrites === publication) {
+            previous.copy(mapData = nextMapData)
+        } else {
+            previous.copy(mapData = nextMapData, nativeTurnWrites = publication)
+        }
+        backing.value = committed
+        emitChatStreamSliceFastPath(previous = previous, committed = committed)
+        true
+    }
+
+    private fun evaluateNativeWrites(
+        nativeAccess: NativeTurnAccess?,
+        mapData: PocketModels.ConversationMapData,
+        refreshIndex: Boolean,
+        previousPublication: NativeTurnWritePublication?,
+    ): NativeTurnWritePublication? {
+        if (nativeWrites.isEmpty()) return previousPublication
         var nativeWriteRevoked = false
         val active = nativeWrites.entries.iterator()
         while (active.hasNext()) {
@@ -192,20 +245,62 @@ internal class PocketUiStatePublisher private constructor(
                 active.remove()
                 continue
             }
-            val reason = observation.block(nativeAccess, next.mapData,
-                refreshIndex = next === previous || next.chatLoadedNonce != previous.chatLoadedNonce)
+            val reason = observation.block(nativeAccess, mapData, refreshIndex = refreshIndex)
             if (reason != null) {
                 authorization.revoke(reason)
                 active.remove()
                 nativeWriteRevoked = true
             }
         }
-        val publication = if (nativeWriteRevoked) NativeTurnWritePublication(this) else previous.nativeTurnWrites
+        return if (nativeWriteRevoked) NativeTurnWritePublication(this) else previousPublication
+    }
+
+    private fun publish(next: AgentPocketUiState) {
+        val previous = backing.value
+        val access = next.captureTurnAccess()
+        val revision = if (committedAccess == access) previous.turnWriteRevision else previous.turnWriteRevision + 1
+        val publication = evaluateNativeWrites(
+            nativeAccess = access?.nativeAccess(),
+            mapData = next.mapData,
+            refreshIndex = next === previous || next.chatLoadedNonce != previous.chatLoadedNonce,
+            previousPublication = previous.nativeTurnWrites,
+        )
         // Update the committed baseline before the flow can resume a reentrant publisher.
         committedAccess = access
         val committed = if (next.turnWriteRevision == revision && next.nativeTurnWrites === publication) next
             else next.copy(turnWriteRevision = revision, nativeTurnWrites = publication)
         backing.value = committed
+        fanOutSlices()
+    }
+
+    private fun emitChatStreamSliceFastPath(
+        previous: AgentPocketUiState,
+        committed: AgentPocketUiState,
+    ) {
+        if (fanOutActive) return
+        if (backing.value !== committed || lastBroadcast !== previous) {
+            fanOutSlices()
+            return
+        }
+        fanOutActive = true
+        try {
+            lastDirectoryState = committed
+            lastChatStreamState = committed
+            lastComposerState = committed
+            lastRunProgressState = committed
+            lastChromeSettingsState = committed
+            lastModalsHubState = committed
+            _chatStreamSlice.value = _chatStreamSlice.value.copy(
+                mapData = committed.mapData,
+                nativeTurnWrites = committed.nativeTurnWrites,
+            )
+            if (backing.value === committed) {
+                lastBroadcast = committed
+                return
+            }
+        } finally {
+            fanOutActive = false
+        }
         fanOutSlices()
     }
 

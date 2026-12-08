@@ -13,7 +13,7 @@ class PocketPerformanceHostAndSilkParityTest {
         // Unified Haze real-time synchronous blur applies across BOTH API 31 tablets and API 33+ phones.
         val tabletDefault = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             sdkInt = Build.VERSION_CODES.S,
             screenWidthPx = 2560,
             screenHeightPx = 1600,
@@ -30,7 +30,7 @@ class PocketPerformanceHostAndSilkParityTest {
         // Turning off master prewarm disables BOTH viewport and session prewarm cleanly.
         val prewarmOff = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.QUALITY_FIRST,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             prewarmEnabled = false,
             downsampledBackdropEnabled = true,
             sdkInt = Build.VERSION_CODES.S,
@@ -45,7 +45,7 @@ class PocketPerformanceHostAndSilkParityTest {
         // Turning off backdrop blur toggle disables Haze backdrop cleanly.
         val backdropOff = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             prewarmEnabled = true,
             downsampledBackdropEnabled = false,
             sdkInt = Build.VERSION_CODES.S,
@@ -61,7 +61,7 @@ class PocketPerformanceHostAndSilkParityTest {
     fun balancedTabletAndPhoneShareUnifiedHazeBudgetWithoutAsyncThrottle() {
         val tabletBalanced = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             prewarmEnabled = true,
             downsampledBackdropEnabled = true,
             sdkInt = Build.VERSION_CODES.S,
@@ -71,7 +71,7 @@ class PocketPerformanceHostAndSilkParityTest {
         )
         val phoneBalanced = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.BALANCED,
-            isPaper = false,
+            supportsLiveBackdrop = true,
             prewarmEnabled = true,
             downsampledBackdropEnabled = true,
             sdkInt = Build.VERSION_CODES.TIRAMISU,

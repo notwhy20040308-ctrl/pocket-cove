@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -18,9 +19,8 @@ import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 @Stable
 internal interface PocketSurfaceProvider {
     val skinId: String
-    val isPaper: Boolean
     val supportsLiveBackdrop: Boolean
-        get() = !isPaper
+        get() = false
 
     fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens
 
@@ -176,6 +176,18 @@ internal interface PocketSurfaceProvider {
         tint: Color,
         selected: Boolean,
     ): Modifier
+
+    @Composable
+    fun Modifier.chipSurface(
+        tokens: PocketSkinTokens,
+        tint: Color,
+        selected: Boolean,
+        cornerRadius: Dp,
+    ): Modifier = this.clip(RoundedCornerShape(cornerRadius)).chipSurface(
+        tokens = tokens,
+        tint = tint,
+        selected = selected,
+    )
 
     @Composable
     fun Modifier.messageSurface(

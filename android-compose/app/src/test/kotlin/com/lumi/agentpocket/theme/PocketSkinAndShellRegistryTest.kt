@@ -25,7 +25,7 @@ class PocketSkinAndShellRegistryTest {
 
         val fakeEInkProvider = object : PocketSurfaceProvider {
             override val skinId: String = "e_ink"
-            override val isPaper: Boolean = true
+            override val supportsLiveBackdrop: Boolean = false
             override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
                 resolvePaperSkinTokens(night = night, palette = palette).copy(skinId = "e_ink")
             @Composable

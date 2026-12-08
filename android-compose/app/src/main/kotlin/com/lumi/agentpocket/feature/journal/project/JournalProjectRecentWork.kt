@@ -40,10 +40,16 @@ internal fun JournalProjectRecentWork(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val rule = JournalPaper.rule(night)
-    val stamp = JournalPaper.stamp(palette, night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night, palette) {
+        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
+        else provider.resolveTokens(night = night, palette = palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val rule = tokens.divider
+    val stamp = tokens.accent
 
     // Recent Work Section + Stamp Platform Filters
     val recentPeers = remember(filteredSessions) { filteredSessions.take(6) }
@@ -115,12 +121,14 @@ internal fun JournalProjectRecentWork(
                     else -> lbl
                 }
                 Box(
-                    modifier = Modifier
-                        .semantics { contentDescription = "filter_platform_$key" }
-                        .paperStampAction(stamp) { onPlatformFilterChange(key) }
-                        .clip(RoundedCornerShape(5.dp))
-                        .journalStamp(night = night, tint = stamp, selected = active, cornerRadius = 5.dp)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = with(provider) {
+                        Modifier
+                            .semantics { contentDescription = "filter_platform_$key" }
+                            .paperStampAction(stamp) { onPlatformFilterChange(key) }
+                            .clip(RoundedCornerShape(5.dp))
+                            .chipSurface(tokens = tokens, tint = stamp, selected = active, cornerRadius = 5.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    }
                 ) {
                     Text(
                         text = chipLabel,
@@ -136,18 +144,22 @@ internal fun JournalProjectRecentWork(
 
         if (recentPeers.isEmpty()) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)
-                    .padding(16.dp)
+                modifier = with(provider) {
+                    Modifier
+                        .fillMaxWidth()
+                        .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                        .padding(16.dp)
+                }
             ) {
                 Text(stringResource(R.string.home_recent_work_empty), fontSize = 12.5.sp, color = inkMuted)
             }
         } else {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .journalCard(night = night, cornerRadius = 5.dp)
+                modifier = with(provider) {
+                    Modifier
+                        .fillMaxWidth()
+                        .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(5.dp))
+                }
             ) {
                 recentPeers.forEachIndexed { idx, s ->
                     if (idx > 0) {
@@ -176,9 +188,11 @@ internal fun JournalProjectRecentWork(
                 color = inkMuted
             )
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .journalCard(night = night, cornerRadius = 5.dp, stackedShadow = false)
+                modifier = with(provider) {
+                    Modifier
+                        .fillMaxWidth()
+                        .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                }
             ) {
                 state.platformSchedules.forEachIndexed { idx, sched ->
                     if (idx > 0) {
@@ -205,10 +219,12 @@ internal fun JournalProjectRecentWork(
                             )
                         }
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .journalStamp(night = night, tint = stamp, selected = false, cornerRadius = 4.dp)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = with(provider) {
+                                Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .chipSurface(tokens = tokens, tint = stamp, selected = false, cornerRadius = 4.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            }
                         ) {
                             Text(
                                 text = stringResource(
@@ -239,11 +255,19 @@ internal fun JournalProjectSessionRow(
     night: Boolean,
     onClick: () -> Unit
 ) {
-    val ink = JournalPaper.ink(night)
-    val inkMuted = JournalPaper.inkMuted(night)
-    val seal = JournalPaper.margin(night)
+    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalPocketSurfaceProvider.current
+    val tokens = remember(activeTokens, provider, night) {
+        if (activeTokens.night == night) activeTokens
+        else provider.resolveTokens(night = night, palette = activeTokens.palette)
+    }
+    val ink = tokens.inkPrimary
+    val inkMuted = tokens.inkSecondary
+    val seal = tokens.sealAccent
+    val warn = tokens.warn
+    val live = tokens.live
     val isRunning = session.status in setOf("running", "streaming")
-    val pInk = JournalPaper.platformInk(session.agent, night)
+    val pInk = tokens.platformAccent(session.agent)
     val ts = PocketModels.shortTime(session.updatedAt)
 
     Row(
@@ -280,21 +304,25 @@ internal fun JournalProjectSessionRow(
                 )
                 if (hasLocalDraft) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .journalStamp(night = night, tint = JournalPaper.warn(night), selected = true, cornerRadius = 3.dp)
-                            .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .chipSurface(tokens = tokens, tint = warn, selected = true, cornerRadius = 3.dp)
+                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        }
                     ) {
-                        Text(stringResource(R.string.home_badge_draft), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = JournalPaper.warn(night), maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.home_badge_draft), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = warn, maxLines = 1, softWrap = false)
                     }
                 } else if (isRunning) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .journalStamp(night = night, tint = JournalPaper.pine(night), selected = true, cornerRadius = 3.dp)
-                            .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        modifier = with(provider) {
+                            Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .chipSurface(tokens = tokens, tint = live, selected = true, cornerRadius = 3.dp)
+                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                        }
                     ) {
-                        Text(stringResource(R.string.status_running), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = JournalPaper.pine(night), maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.status_running), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = live, maxLines = 1, softWrap = false)
                     }
                 }
             }
