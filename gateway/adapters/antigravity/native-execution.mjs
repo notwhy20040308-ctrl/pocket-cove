@@ -324,7 +324,13 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     const observed = observedState(id, summary);
     if (observed.status !== "running") return null;
     const stepCount = Number(summary.stepCount);
-    const { steps, stepOffset } = await executionTail(connection, id, summary, observed.backgroundCandidate ? 16 : 8);
+    const count = observed.backgroundCandidate ? 16 : 8;
+    let tail = await executionTail(connection, id, summary, count);
+    if (!latestExecution(tail.steps) && tail.stepOffset > 0 && count < 32) {
+      const wider = await executionTail(connection, id, summary, 32).catch(() => undefined);
+      if (wider?.steps.length) tail = wider;
+    }
+    const { steps, stepOffset } = tail;
     const activeTurnId = latestExecution(steps);
     if (!activeTurnId) return null;
     if (foregroundFinished(steps, activeTurnId, stepOffset + steps.length === stepCount, observed.backgroundCandidate)) {
