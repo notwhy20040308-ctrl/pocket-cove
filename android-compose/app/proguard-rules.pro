@@ -21,9 +21,14 @@
 -keep public class * extends android.content.ContentProvider
 -keep class com.lumi.agentpocket.theme.sdk.** { *; }
 
-# Keep Kyant backdrop / capsule & Markdown runtime classes safely
+# Keep Kyant backdrop / capsule, Markdown, graphics-core EGL JNI, and DivKit runtime classes safely
 -keep class com.kyant.** { *; }
+-keep class dev.chrisbanes.haze.** { *; }
 -keep class org.intellij.markdown.** { *; }
+-keep class androidx.opengl.** { *; }
+-keep class androidx.graphics.opengl.** { *; }
+-keep class com.yandex.div.** { *; }
+-keep class com.yandex.div2.** { *; }
 
 # Suppress benign warnings from optional transitive JVM references
 -dontwarn org.jetbrains.annotations.**

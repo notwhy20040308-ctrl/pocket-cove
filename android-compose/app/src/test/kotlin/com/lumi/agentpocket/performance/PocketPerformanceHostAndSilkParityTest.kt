@@ -9,9 +9,8 @@ import org.junit.Test
 class PocketPerformanceHostAndSilkParityTest {
 
     @Test
-    fun unifiedHostControlsPrewarmAndDownsampledBackdropAcrossTiers() {
-        // Default API 31 tablet profile uses real-pixel downsampled hardware RenderEffect blur
-        // (0.20x capped at 480px long edge, 10dp blur matching Phone Path A, throttled scroll refresh).
+    fun unifiedHostControlsPrewarmAndHazeBackdropAcrossTiers() {
+        // Unified Haze real-time synchronous blur applies across BOTH API 31 tablets and API 33+ phones.
         val tabletDefault = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.QUALITY_FIRST,
             isPaper = false,
@@ -23,12 +22,7 @@ class PocketPerformanceHostAndSilkParityTest {
         assertTrue(tabletDefault.isTablet)
         assertTrue(tabletDefault.supportsDownsampledBackdropToggle)
         assertTrue(tabletDefault.backdropCapture.enabled)
-        assertTrue(tabletDefault.backdropCapture.useGlassRendererV2)
-        assertTrue(tabletDefault.renderPolicy.allowDownsampledOpticalBackdrop)
-        assertEquals(0.20f, tabletDefault.backdropCapture.scale, 0.001f)
-        assertEquals(10f, tabletDefault.backdropCapture.blurRadiusDp, 0.01f)
-        assertTrue(tabletDefault.backdropCapture.idleRecordIntervalMs in 20L..60L)
-        assertTrue(tabletDefault.backdropCapture.scrollRecordIntervalMs in 8L..24L)
+        assertEquals(18f, tabletDefault.backdropCapture.blurRadiusDp, 0.01f)
         assertTrue(tabletDefault.streamPrewarm.enabled)
         assertTrue(tabletDefault.streamPrewarm.scrollDebounceMs <= 20L)
         assertTrue(tabletDefault.sessionPrewarm.enabled)
@@ -48,7 +42,7 @@ class PocketPerformanceHostAndSilkParityTest {
         assertFalse(prewarmOff.sessionPrewarm.enabled)
         assertEquals(0, prewarmOff.sessionPrewarm.maxCandidates)
 
-        // Turning off tablet downsampled backdrop disables capture and renderPolicy flag together.
+        // Turning off backdrop blur toggle disables Haze backdrop cleanly.
         val backdropOff = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.BALANCED,
             isPaper = false,
@@ -64,7 +58,7 @@ class PocketPerformanceHostAndSilkParityTest {
     }
 
     @Test
-    fun balancedTabletThrottlesRealPixelBackdropDuringScrollAndRefreshesOnSettle() {
+    fun balancedTabletAndPhoneShareUnifiedHazeBudgetWithoutAsyncThrottle() {
         val tabletBalanced = PocketPerformanceHost.resolveProfile(
             tier = RenderPerformanceTier.BALANCED,
             isPaper = false,
@@ -75,54 +69,19 @@ class PocketPerformanceHostAndSilkParityTest {
             screenHeightPx = 1600,
             smallestScreenWidthDp = 640,
         )
-        val cap = tabletBalanced.backdropCapture
-        assertTrue(cap.enabled)
-        assertTrue(cap.useGlassRendererV2)
-        assertFalse(cap.pauseDuringScroll)
-
-        // During active scroll, BALANCED skips intermediate frames within scrollRecordIntervalMs (16ms = 60Hz)
-        // without being clamped up by idleRecordIntervalMs (50ms).
-        assertFalse(
-            DownsampledBackdropMath.shouldRecordFrame(
-                hasRecordedFrame = true,
-                nowMs = 1_010L,
-                lastRecordMs = 1_000L,
-                sizeChanged = false,
-                minIntervalMs = cap.idleRecordIntervalMs,
-                isScrolling = true,
-                justSettled = false,
-                scrollIntervalMs = cap.scrollRecordIntervalMs,
-                pauseDuringScroll = cap.pauseDuringScroll,
-            )
+        val phoneBalanced = PocketPerformanceHost.resolveProfile(
+            tier = RenderPerformanceTier.BALANCED,
+            isPaper = false,
+            prewarmEnabled = true,
+            downsampledBackdropEnabled = true,
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            smallestScreenWidthDp = 390,
         )
-        // Once the 16ms scroll interval elapses, allows immediate 60Hz real-pixel refresh so blur locks to finger.
-        assertTrue(
-            DownsampledBackdropMath.shouldRecordFrame(
-                hasRecordedFrame = true,
-                nowMs = 1_018L,
-                lastRecordMs = 1_000L,
-                sizeChanged = false,
-                minIntervalMs = cap.idleRecordIntervalMs,
-                isScrolling = true,
-                justSettled = false,
-                scrollIntervalMs = cap.scrollRecordIntervalMs,
-                pauseDuringScroll = cap.pauseDuringScroll,
-            )
-        )
-        // Immediately refreshes when scroll settles regardless of interval.
-        assertTrue(
-            DownsampledBackdropMath.shouldRecordFrame(
-                hasRecordedFrame = true,
-                nowMs = 10_016L,
-                lastRecordMs = 10_000L,
-                sizeChanged = false,
-                minIntervalMs = cap.idleRecordIntervalMs,
-                isScrolling = false,
-                justSettled = true,
-                scrollIntervalMs = cap.scrollRecordIntervalMs,
-                pauseDuringScroll = cap.pauseDuringScroll,
-            )
-        )
+        assertTrue(tabletBalanced.backdropCapture.enabled)
+        assertTrue(phoneBalanced.backdropCapture.enabled)
+        assertEquals(tabletBalanced.backdropCapture.blurRadiusDp, phoneBalanced.backdropCapture.blurRadiusDp, 0.01f)
     }
 
     @Test

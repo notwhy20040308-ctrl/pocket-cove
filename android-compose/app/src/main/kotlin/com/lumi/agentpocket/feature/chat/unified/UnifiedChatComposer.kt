@@ -377,19 +377,10 @@ internal fun BoxScope.UnifiedChatComposer(
             }
         }
 
-        val packedComposer: @Composable () -> Unit = {
-            ChatPackSurface(
-                projection = PackSlotProjection(PocketSlot.Composer, session.id),
-                dark = night,
-                modifier = Modifier.fillMaxWidth(),
-                content = composerContainer,
-            )
-        }
-
         if (chromeTuck != null) {
-            ImmersiveTuckableChromeBar(binding = chromeTuck, content = packedComposer)
+            ImmersiveTuckableChromeBar(binding = chromeTuck, content = composerContainer)
         } else {
-            packedComposer()
+            composerContainer()
         }
     }
 }

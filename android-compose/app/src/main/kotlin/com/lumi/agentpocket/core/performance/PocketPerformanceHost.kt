@@ -8,18 +8,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Host-owned backdrop capture cadence & quality budget for API 31-32 / tablet downsampled glass.
- * Centralizes all offscreen capture thresholds so UI glass surfaces never hardcode timing values.
+ * Host-owned real-time Haze backdrop blur budget shared identically across Android 12 (API 31)
+ * tablets and Android 13-16 phones (zero async capture throttle or platform fork).
  */
 @Immutable
 data class BackdropCaptureBudget(
     val enabled: Boolean,
-    val scale: Float = DownsampledBackdropMath.DEFAULT_SCALE,
-    val blurRadiusDp: Float = DownsampledBackdropMath.DEFAULT_BLUR_RADIUS_DP,
-    val idleRecordIntervalMs: Long = DownsampledBackdropMath.MIN_RECORD_INTERVAL_MS,
-    val scrollRecordIntervalMs: Long = DownsampledBackdropMath.SCROLL_RECORD_INTERVAL_MS,
-    val pauseDuringScroll: Boolean = false,
-    val useGlassRendererV2: Boolean = enabled,
+    val blurRadiusDp: Float = PocketHazeDefaults.DEFAULT_BLUR_RADIUS_DP,
 )
 
 /**
@@ -143,6 +138,10 @@ object PocketPerformanceHost {
             smallestScreenWidthDp = smallestScreenWidthDp,
             reduceMotion = reduceMotion,
         )
+        val allowHaze = !isPaper &&
+            tier != RenderPerformanceTier.BATTERY_SAVER &&
+            sdkInt >= Build.VERSION_CODES.S &&
+            downsampledBackdropEnabled
         val allowDownsampled = baseRenderPolicy.allowDownsampledOpticalBackdrop && downsampledBackdropEnabled
         val effectiveRenderPolicy = if (allowDownsampled == baseRenderPolicy.allowDownsampledOpticalBackdrop) {
             baseRenderPolicy
@@ -151,24 +150,14 @@ object PocketPerformanceHost {
         }
 
         val backdropCapture = when {
-            !allowDownsampled -> BackdropCaptureBudget(enabled = false)
+            !allowHaze -> BackdropCaptureBudget(enabled = false)
             tier == RenderPerformanceTier.QUALITY_FIRST -> BackdropCaptureBudget(
                 enabled = true,
-                scale = DownsampledBackdropMath.DEFAULT_SCALE,
-                blurRadiusDp = DownsampledBackdropMath.DEFAULT_BLUR_RADIUS_DP,
-                idleRecordIntervalMs = 33L,
-                scrollRecordIntervalMs = 8L,
-                pauseDuringScroll = false,
-                useGlassRendererV2 = true,
+                blurRadiusDp = 18f,
             )
             else -> BackdropCaptureBudget(
                 enabled = true,
-                scale = DownsampledBackdropMath.DEFAULT_SCALE,
-                blurRadiusDp = DownsampledBackdropMath.DEFAULT_BLUR_RADIUS_DP,
-                idleRecordIntervalMs = 50L,
-                scrollRecordIntervalMs = 16L,
-                pauseDuringScroll = false,
-                useGlassRendererV2 = true,
+                blurRadiusDp = 14f,
             )
         }
 

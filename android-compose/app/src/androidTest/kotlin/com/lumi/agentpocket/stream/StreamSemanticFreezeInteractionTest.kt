@@ -78,11 +78,6 @@ class StreamSemanticFreezeInteractionTest {
             status = "idle"
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val library = AndroidPocketPackLibrary(context)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        val pack = library.inspect(PocketStudioDraft.copyOf(base, "Frozen survey").copy(
-            streamPolicy = StreamPolicy(process = StreamPolicy.Process.INLINE)
-        ).archive())
         val continuity = ChatContinuity().apply {
             reading = ReadingAnchor("anchor", data.turns.asReversed().map { it.id }, null, 0, 0, false)
         }
@@ -93,8 +88,6 @@ class StreamSemanticFreezeInteractionTest {
             compose.setContent {
                 CompositionLocalProvider(
                     LocalChatPlatformRegistry provides registry,
-                    LocalPocketPack provides pack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true,

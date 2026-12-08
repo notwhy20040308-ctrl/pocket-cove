@@ -35,7 +35,7 @@ internal interface PocketSurfaceProvider {
     /**
      * Skin-owned backdrop stage separating captured viewport content from floating chrome/overlays.
      * UI shells & screens (`PadWorkbenchShell`, `UnifiedChatScreen`, `UnifiedHomeScreen`) call ONLY
-     * this contract and never import or manage `Backdrop` / `captureDownsampledBackdrop` directly.
+     * this contract and never import or manage `HazeState` / `Backdrop` directly.
      */
     @Composable
     fun ViewportBackdropHost(
@@ -183,24 +183,7 @@ internal interface PocketSurfaceProvider {
         shape: Shape,
         isUser: Boolean,
         highlighted: Boolean,
-        bubbleStyle: ChatPackBubbleStyle?,
-        packInk: Color?,
     ): Modifier
-
-    @Composable
-    fun Modifier.messageSurface(
-        tokens: PocketSkinTokens,
-        shape: Shape,
-        isUser: Boolean,
-        highlighted: Boolean,
-    ): Modifier = messageSurface(
-        tokens = tokens,
-        shape = shape,
-        isUser = isUser,
-        highlighted = highlighted,
-        bubbleStyle = null,
-        packInk = null,
-    )
 
     @Composable
     fun Modifier.floatingOverlaySurface(

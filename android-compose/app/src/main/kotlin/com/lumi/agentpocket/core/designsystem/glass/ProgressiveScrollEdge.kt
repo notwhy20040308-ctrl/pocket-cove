@@ -598,8 +598,8 @@ internal fun BoxScope.ProgressiveScrollEdgeTop(
         )
         return
     }
-    val backdrop = LocalContentBackdrop.current
-    val useOpticalBlur = backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useOpticalBlur = LocalPocketHazeState.current != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val spec = remember(compact, night, useOpticalBlur) {
         ProgressiveScrollEdgeMath.resolveTopSpec(
             compact = compact,

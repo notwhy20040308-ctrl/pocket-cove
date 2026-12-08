@@ -151,8 +151,6 @@ class PocketSkinAndShellRegistryTest {
                 shape: Shape,
                 isUser: Boolean,
                 highlighted: Boolean,
-                bubbleStyle: ChatPackBubbleStyle?,
-                packInk: Color?,
             ): Modifier = this
             @Composable
             override fun Modifier.floatingOverlaySurface(tokens: PocketSkinTokens, tint: Color): Modifier = this

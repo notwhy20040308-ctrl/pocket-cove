@@ -98,10 +98,8 @@ internal fun UnifiedMessageBubble(
     val night = tokens.night
     val palette = tokens.palette
     val haptic = LocalHapticFeedback.current
-    val paintMessage = LocalChatMessagePackPaint.current
-    val packInk = if (paintMessage) LocalContentColor.current else null
-    val inkMain = packInk ?: tokens.inkPrimary
-    val inkSub = packInk ?: tokens.inkSecondary
+    val inkMain = tokens.inkPrimary
+    val inkSub = tokens.inkSecondary
     val accent = tokens.accent
     val seal = tokens.sealAccent
 
@@ -123,18 +121,9 @@ internal fun UnifiedMessageBubble(
         canViewProcess = canViewProcess && !processInMetadata,
         requiredMetadata = node.hostNotice() != null,
     )
-    val bubbleStyle = currentChatPackBubbleStyle()
     val nativeForm = row.form == StreamPolicy.Form.NATIVE
-    val onAccentSurface = !paintMessage && isUser &&
-        ((nativeForm && bubbleStyle.userUsesAccentSurface(!tokens.floatingChrome)) || (row.isConversation && tokens.floatingChrome))
-    val messageInk = packInk ?: when {
-        onAccentSurface -> glassUserMessageInk(night)
-        tokens.floatingChrome && nativeForm && bubbleStyle == ChatPackBubbleStyle.PaperNote ->
-            remember(night, palette) {
-                PocketSkinRegistry.resolveTokens(skinId = "paper_journal", night = night, palette = palette).inkPrimary
-            }
-        else -> inkMain
-    }
+    val onAccentSurface = isUser && tokens.floatingChrome && (nativeForm || row.isConversation)
+    val messageInk = if (onAccentSurface) glassUserMessageInk(night) else inkMain
     val qaRecord = content.questionAnswer
     val presentation = content.platform
     val metaLabel = streamMessageMetadata(node)
@@ -278,7 +267,7 @@ internal fun UnifiedMessageBubble(
                     fontFamily = tokens.metaFont,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
-                    color = packInk ?: seal,
+                    color = seal,
                 )
             }
             if (showAgentAttribution) {
@@ -471,11 +460,9 @@ internal fun UnifiedMessageBubble(
                     provider = provider,
                     tokens = tokens,
                     form = row.form,
-                    bubbleStyle = bubbleStyle,
                     shape = bubbleShape,
                     isUser = isUser,
                     highlighted = isHighlighted,
-                    packInk = packInk,
                 )
                 // Keep floating-chrome ContinuousRoundedRectangle outlines on a decorative layer so tall bubbles
                 // never clip descendant hit tests (ISS-250).
@@ -490,10 +477,7 @@ internal fun UnifiedMessageBubble(
                     shape = bubbleShape,
                     night = night,
                     accent = lumenAccent,
-                    enabled = allowBubbleLumen && !paintMessage && tokens.supportsLiveBackdrop && (
-                        row.isConversation ||
-                            (nativeForm && (bubbleStyle == null || bubbleStyle == ChatPackBubbleStyle.GlassIsland))
-                        ),
+                    enabled = allowBubbleLumen && tokens.supportsLiveBackdrop && (row.isConversation || nativeForm),
                     paper = !tokens.floatingChrome,
                     bodyGlowScale = if (onAccentSurface) GLASS_USER_NIGHT_TOUCH_SCALE else 1f,
                 )
@@ -517,7 +501,7 @@ internal fun UnifiedMessageBubble(
                     .then(if (onAccentSurface) Modifier else lumen.light)
                     .combinedClickable(
                         interactionSource = bubbleInteraction,
-                        indication = if (!tokens.floatingChrome || paintMessage) LocalIndication.current else null,
+                        indication = if (!tokens.floatingChrome) LocalIndication.current else null,
                         onClick = { onTurnTap(node) },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -619,14 +603,14 @@ internal fun UnifiedMessageBubble(
                                     fullText = node.fullText,
                                     status = node.status,
                                     isUser = isUser,
-                                    onAccentSurface = paintMessage || onAccentSurface,
+                                    onAccentSurface = onAccentSurface,
                                     canStreamLive = canStreamLive,
                                     pacePreset = streamPacePreset,
                                     freezeDisplay = !isUser && freezeDisplay,
                                     nightMode = night,
                                     palette = palette,
                                     xmlTagRules = xmlTagRules,
-                                    accent = packInk ?: if (isUser) seal else accent,
+                                    accent = if (isUser) seal else accent,
                                     inkSub = inkSub,
                                     richRefs = node.richRefs,
                                     onOpenExternalLink = handleMessageLink,
@@ -756,17 +740,15 @@ private fun resolveUnifiedBubbleSurface(
     provider: PocketSurfaceProvider,
     tokens: PocketSkinTokens,
     form: StreamPolicy.Form,
-    bubbleStyle: ChatPackBubbleStyle?,
     shape: Shape,
     isUser: Boolean,
     highlighted: Boolean,
-    packInk: Color?,
 ): Modifier {
     val accent = tokens.sealAccent
     val rule = if (tokens.showEditorialDoubleRules) tokens.divider else tokens.inkPrimary.copy(alpha = 0.19f)
     val glow = if (tokens.showEditorialDoubleRules) tokens.insetBg else accent.copy(alpha = 0.13f)
     val focus = if (highlighted) {
-        Modifier.border(0.75.dp, (packInk ?: accent).copy(alpha = 0.7f), shape)
+        Modifier.border(0.75.dp, accent.copy(alpha = 0.7f), shape)
     } else {
         Modifier
     }
@@ -777,12 +759,9 @@ private fun resolveUnifiedBubbleSurface(
                 shape = shape,
                 isUser = isUser,
                 highlighted = highlighted,
-                bubbleStyle = bubbleStyle,
-                packInk = packInk,
             )
         }
         StreamPolicy.Form.BUBBLES -> when {
-            packInk != null -> focus
             !tokens.floatingChrome -> Modifier
                 .background(if (isUser) tokens.insetBg else tokens.cardBg, shape)
                 .border(0.5.dp, rule, shape)
@@ -793,18 +772,16 @@ private fun resolveUnifiedBubbleSurface(
                     shape = shape,
                     isUser = isUser,
                     highlighted = highlighted,
-                    bubbleStyle = null,
-                    packInk = null,
                 )
             }
         }
         StreamPolicy.Form.TERMINAL -> {
             val terminalShape = RoundedCornerShape(4.dp)
             val stock = if (tokens.showEditorialDoubleRules) tokens.insetBg else tokens.inkPrimary.copy(alpha = 0.055f)
-            (if (packInk == null) Modifier.background(stock, terminalShape) else Modifier)
+            Modifier.background(stock, terminalShape)
                 .border(0.5.dp, if (highlighted) accent else rule, terminalShape)
         }
-        StreamPolicy.Form.JOURNAL -> (if (highlighted && packInk == null) Modifier.background(glow) else Modifier)
+        StreamPolicy.Form.JOURNAL -> (if (highlighted) Modifier.background(glow) else Modifier)
             .drawBehind {
                 val stroke = (if (isUser) 1.5.dp else 0.75.dp).toPx()
                 val x = if (layoutDirection == LayoutDirection.Ltr) {
@@ -819,7 +796,7 @@ private fun resolveUnifiedBubbleSurface(
                     strokeWidth = stroke,
                 )
             }
-        StreamPolicy.Form.READER -> (if (highlighted && packInk == null) Modifier.background(glow, shape) else Modifier)
+        StreamPolicy.Form.READER -> (if (highlighted) Modifier.background(glow, shape) else Modifier)
             .then(focus)
     }
 }

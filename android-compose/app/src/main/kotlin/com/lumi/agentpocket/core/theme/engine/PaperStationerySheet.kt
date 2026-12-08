@@ -65,13 +65,7 @@ internal fun JournalBottomSheet(
     entranceTravel: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val material = rememberPocketDrawerMaterial(
-        dark = night,
-        defaultRadius = 14.dp,
-        shape = { radius -> RoundedCornerShape(topStart = radius, topEnd = radius) },
-        nativeGlass = false
-    )
-    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current || material?.recipe?.snapMotion == true)
+    val reduceMotion by rememberUpdatedState(LocalReduceMotion.current)
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
     val latestInterceptBack by rememberUpdatedState(interceptBackPress)
@@ -233,9 +227,9 @@ internal fun JournalBottomSheet(
     }
 
     val maxScrimAlpha = if (night) 0.62f else 0.34f
-    val sheetShape = material?.shape ?: RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
-    val stampAccent = material?.accent ?: JournalPaper.stamp(palette, night)
-    val ruleCol = material?.divider ?: JournalPaper.rule(night)
+    val sheetShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+    val stampAccent = JournalPaper.stamp(palette, night)
+    val ruleCol = JournalPaper.rule(night)
 
     PocketDialog(
         onDismissRequest = {
@@ -272,7 +266,7 @@ internal fun JournalBottomSheet(
                         }
                         alpha = maxScrimAlpha * fraction * entryTint
                     }
-                    .background(material?.scrim ?: Color(0xFF14110E))
+                    .background(Color(0xFF14110E))
                     .keepSheetOnStatusBarSwipe()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -290,8 +284,8 @@ internal fun JournalBottomSheet(
             ) {
                 Surface(
                     shape = sheetShape,
-                    color = if (material == null) JournalPaper.page(night) else Color.Transparent,
-                    contentColor = material?.ink ?: JournalPaper.ink(night),
+                    color = JournalPaper.page(night),
+                    contentColor = JournalPaper.ink(night),
                     tonalElevation = 0.dp,
                     shadowElevation = 0.dp,
                     modifier = Modifier
@@ -333,9 +327,9 @@ internal fun JournalBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(sheetShape)
-                            .then(material?.modifier ?: Modifier.drawBehind {
+                            .drawBehind {
                                 PaperTextureCache.baseBrush(night)?.let { drawRect(brush = it) }
-                            })
+                            }
                             .border(1.dp, ruleCol, sheetShape)
                             .navigationBarsPadding()
                     ) {
@@ -365,7 +359,7 @@ internal fun JournalBottomSheet(
                                     .background(JournalPaper.ruleStrong(night))
                             )
                         }
-                        ProvidePocketMaterialColors(material) { content() }
+                        content()
                     }
                 }
             }

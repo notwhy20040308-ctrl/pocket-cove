@@ -2,8 +2,12 @@ package com.lumi.agentpocket
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import java.util.TimeZone
 import com.lumi.agentpocket.ui.contract.plugin.FrozenUiFeaturePanelTable
 import com.lumi.agentpocket.ui.contract.plugin.UiFeaturePanelMeta
 import com.lumi.agentpocket.ui.contract.plugin.UiFeaturePanelPlugin
@@ -74,9 +78,9 @@ internal data class PermissionsPanelBinding(
     val onDismiss: () -> Unit,
 )
 
-internal val LocalRecapPanelBinding = staticCompositionLocalOf<RecapPanelBinding?> { null }
-internal val LocalTelemetryPanelBinding = staticCompositionLocalOf<TelemetryPanelBinding?> { null }
-internal val LocalPermissionsPanelBinding = staticCompositionLocalOf<PermissionsPanelBinding?> { null }
+internal val LocalRecapPanelBinding = compositionLocalOf<RecapPanelBinding?> { null }
+internal val LocalTelemetryPanelBinding = compositionLocalOf<TelemetryPanelBinding?> { null }
+internal val LocalPermissionsPanelBinding = compositionLocalOf<PermissionsPanelBinding?> { null }
 
 internal object UsageRecapFeaturePanelPlugin : UiFeaturePanelPlugin {
     const val PANEL_ID: String = "usage_recap"
@@ -220,21 +224,35 @@ internal fun RenderRecapPanelPlugin(
     isCompactWidth: Boolean = true,
 ) {
     BuiltInFeaturePanelAssembly.ensureFrozen()
+    val scopeKey = UiPanelScopeKey.Recap(
+        gatewayId = gatewayId,
+        timeZone = TimeZone.getDefault().id,
+        period = binding.recapPeriod,
+        periodKey = binding.recap?.key.orEmpty(),
+    )
+    val fence = remember { ScopedPanelResponseFence<UiPanelScopeKey.Recap>(scopeKey) }
+    SideEffect { fence.switchScope(scopeKey) }
+    DisposableEffect(fence) {
+        onDispose {
+            if (!UsageRecapFeaturePanelPlugin.preserveInFlightWritesOnClose) {
+                fence.switchScope(null)
+            }
+        }
+    }
     val ctx = UiPanelHostContext(
         gatewayId = gatewayId,
-        activeScope = UiPanelScopeKey.Recap(
-            gatewayId = gatewayId,
-            timeZone = "Asia/Shanghai",
-            period = binding.recapPeriod,
-            periodKey = binding.recap?.key.orEmpty(),
-        ),
+        activeScope = scopeKey,
         activePlacement = placement,
         isCompactWidth = isCompactWidth,
         onClose = binding.onDismiss,
         onOpenSession = binding.onOpenSession,
     )
     val plugin = UiFeaturePanelRegistry.resolveAvailable(UsageRecapFeaturePanelPlugin.PANEL_ID, ctx) ?: return
-    CompositionLocalProvider(LocalRecapPanelBinding provides binding) {
+    val gatedBinding = binding.copy(
+        onRefresh = { if (fence.accepts(scopeKey)) binding.onRefresh() },
+        onFetchRecap = { period, key, refresh -> if (fence.accepts(scopeKey)) binding.onFetchRecap(period, key, refresh) },
+    )
+    CompositionLocalProvider(LocalRecapPanelBinding provides gatedBinding) {
         plugin.Content(ctx)
     }
 }
@@ -248,21 +266,35 @@ internal fun RenderTelemetryPanelPlugin(
 ) {
     BuiltInFeaturePanelAssembly.ensureFrozen()
     val sessionKey = binding.state.activeSession?.id ?: return
+    val scopeKey = UiPanelScopeKey.Telemetry(
+        gatewayId = gatewayId,
+        sessionKey = sessionKey,
+        agentScope = binding.state.sessionTelemetryAgentScope,
+        revision = binding.state.sessionTelemetry?.telemetryRevision,
+    )
+    val fence = remember { ScopedPanelResponseFence<UiPanelScopeKey.Telemetry>(scopeKey) }
+    SideEffect { fence.switchScope(scopeKey) }
+    DisposableEffect(fence) {
+        onDispose {
+            if (!SessionTelemetryFeaturePanelPlugin.preserveInFlightWritesOnClose) {
+                fence.switchScope(null)
+            }
+        }
+    }
     val ctx = UiPanelHostContext(
         gatewayId = gatewayId,
         activeSessionKey = sessionKey,
-        activeScope = UiPanelScopeKey.Telemetry(
-            gatewayId = gatewayId,
-            sessionKey = sessionKey,
-            agentScope = binding.state.sessionTelemetryAgentScope,
-            revision = binding.state.sessionTelemetry?.telemetryRevision,
-        ),
+        activeScope = scopeKey,
         activePlacement = placement,
         isCompactWidth = isCompactWidth,
         onClose = binding.onDismiss,
     )
     val plugin = UiFeaturePanelRegistry.resolveAvailable(SessionTelemetryFeaturePanelPlugin.PANEL_ID, ctx) ?: return
-    CompositionLocalProvider(LocalTelemetryPanelBinding provides binding) {
+    val gatedBinding = binding.copy(
+        onFetchSessionTelemetry = { agent, force -> if (fence.accepts(scopeKey)) binding.onFetchSessionTelemetry(agent, force) },
+        onLoadMoreTelemetrySteps = { if (fence.accepts(scopeKey)) binding.onLoadMoreTelemetrySteps() },
+    )
+    CompositionLocalProvider(LocalTelemetryPanelBinding provides gatedBinding) {
         plugin.Content(ctx)
     }
 }

@@ -32,6 +32,5 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
   implementation(libs.kyant.capsule)
-  implementation(libs.kyant.backdrop)
   testImplementation(libs.junit)
 }

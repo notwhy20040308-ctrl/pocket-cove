@@ -16,14 +16,11 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 @OptIn(ExperimentalTestApi::class)
 class StreamHostFloorInteractionTest {
@@ -104,9 +101,8 @@ class StreamHostFloorInteractionTest {
                     "input":{"messageId":"original-message","text":"Original input"}}""")
             }
         }
-        val pack = packs(paper).second
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 MenuChat(
                     paper, live.value, continuity.value, continuity.value.turnActionConfirmation, client,
                     readCurrent = { signal(live.value) }, finished = { finished.add(it) }
@@ -208,9 +204,8 @@ class StreamHostFloorInteractionTest {
             }
         }
         val customRegistry = ChatPlatformRegistry(mapOf("survey" to ChatPlatformPolicy(declaresGatewayTurnActions = true)))
-        val pack = packs(paper).second
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 key(mount.value) {
                     val input = live.value
                     CompositionLocalProvider(LocalChatPlatformRegistry provides
@@ -327,9 +322,8 @@ class StreamHostFloorInteractionTest {
                 else -> snapshot("same-turn", available = true)
             }
         }
-        val pack = packs(paper).second
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 if (entered.value) MenuChat(
                     paper, live.value, continuity.value, confirmationState, client,
                     readCurrent = { if (entered.value) signal(live.value) else null }
@@ -444,9 +438,8 @@ class StreamHostFloorInteractionTest {
             }
         }
 
-        val pack = packs(paper).second
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 val projection = live.value.chatProjection()
                 key(mount.value) {
                     ProvideTurnActions(
@@ -551,9 +544,8 @@ class StreamHostFloorInteractionTest {
                     .put("available", read !in setOf(6, 7))
                     .put("reason", reason)))
         }
-        val pack = packs(paper).second
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 val projection = live.value.chatProjection()
                 ProvideTurnActions(
                     SESSION_ID, client, night = false, palette = "mint",
@@ -647,7 +639,6 @@ class StreamHostFloorInteractionTest {
     }
 
     private fun verifyChangedReceipt(paper: Boolean) = traceGlass(paper) {
-        val pack = packs(paper).second
         val receipt = turn("queued", "queued-op")
         val sibling = queued("other-op")
         val continuity = ChatContinuity().apply {
@@ -658,7 +649,7 @@ class StreamHostFloorInteractionTest {
             queue = listOf(queued(receipt.operationId), sibling)
         ))
         compose.setContent {
-            WithPack(pack, paper) {
+            WithStreamEnv(paper) {
                 Inspector(
                     paper, live.value, continuity,
                     poll = { fail("Inactive receipt was polled") },
@@ -693,8 +684,6 @@ class StreamHostFloorInteractionTest {
     }
 
     private fun verifyTurnActions(paper: Boolean) = traceGlass(paper) {
-        val (native, customized) = packs(paper)
-        val activePack = mutableStateOf(native)
         val message = turn("final")
         val live = mutableStateOf(state(chatStatus = "running", message = message))
         val continuity = ChatContinuity().apply {
@@ -724,7 +713,7 @@ class StreamHostFloorInteractionTest {
             }
         }
         compose.setContent {
-            WithPack(activePack.value, paper) {
+            WithStreamEnv(paper) {
                 ProvideTurnActions(SESSION_ID, client, night = false, palette = "mint", refreshSignal = signal(live.value),
                     finished = { completed.add(it) }) {
                     Inspector(paper, live.value, continuity)
@@ -738,7 +727,6 @@ class StreamHostFloorInteractionTest {
         compose.onNodeWithText(retry).assertIsDisplayed().performClick()
         compose.waitUntilAtLeastOneExists(hasText(DISABLED_REASON, substring = true))
         assertEquals(2, reads.get())
-        compose.runOnIdle { activePack.value = customized }
 
         val rollback = label(R.string.turn_rollback)
         val disabled = (hasText(rollback) or hasAnyDescendant(hasText(rollback))) and isNotEnabled()
@@ -805,7 +793,6 @@ class StreamHostFloorInteractionTest {
     }
 
     private fun verifyRecall(paper: Boolean) = traceGlass(paper) {
-        val customized = packs(paper).second
         val receipt = turn("queued", "queued-op")
         val continuity = ChatContinuity().apply {
             turnInspectorSelection.value = TurnInspectorSelection.from(SESSION_ID, receipt)
@@ -815,7 +802,7 @@ class StreamHostFloorInteractionTest {
         var recall: Pair<String?, String>? = null
         var onRestored: ((String) -> Unit)? = null
         compose.setContent {
-            WithPack(customized, paper) {
+            WithStreamEnv(paper) {
                 Inspector(paper, live.value, continuity,
                     poll = { polled.add(it) },
                     recall = { operation, text, restored ->
@@ -855,8 +842,6 @@ class StreamHostFloorInteractionTest {
     }
 
     private fun verifyStreamNotices(paper: Boolean) = traceGlass(paper) {
-        val (native, customized) = packs(paper)
-        val activePack = mutableStateOf(native)
         val continuity = ChatContinuity()
         val history = PocketModels.buildMapFromMessages(SESSION_ID, listOf(
             record("question", "user", "Review this file"),
@@ -867,7 +852,7 @@ class StreamHostFloorInteractionTest {
             record("reply", "assistant", "Review is ready").put("meta", JSONObject("""{"phase":"final_answer"}"""))
         ))
         compose.setContent {
-            WithPack(activePack.value, paper) {
+            WithStreamEnv(paper) {
                 Box(Modifier.fillMaxSize()) {
                     if (paper) JournalMessageStream(
                         onOpenOutline = {}, continuity = continuity, mapData = history, resources = resources,
@@ -877,7 +862,7 @@ class StreamHostFloorInteractionTest {
                         pureReadingMode = false, streamPacePreset = StreamingRenderPacer.PacePreset.BALANCED,
                         onEdgeLevels = {}, topContentPadding = 0.dp, bottomContentPadding = 0.dp,
                         onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) }, onTurnTap = {}, onReEditTurn = {},
-                        onQuoteTurn = {}, onViewProcess = {}, dispatchPackIntent = { false }, onImageTap = {}
+                        onQuoteTurn = {}, onViewProcess = {}, onImageTap = {}
                     ) else VerticalMarkdownStream(
                         onOpenOutline = {}, continuity = continuity, mapData = history, resources = resources,
                         agent = "codex", chatActive = false, nightMode = false, palette = "mint",
@@ -885,20 +870,15 @@ class StreamHostFloorInteractionTest {
                         chatOpenNonce = 1L, chatLoadedNonce = 1L, jumpTargetMessageId = null, jumpNonce = 0L,
                         streamPacePreset = StreamingRenderPacer.PacePreset.BALANCED,
                         onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) }, onTurnTap = {}, onReEditTurn = {},
-                        onQuoteTurn = {}, onViewProcess = {}, dispatchPackIntent = { false }, onImageTap = {}
+                        onQuoteTurn = {}, onViewProcess = {}, onImageTap = {}
                     )
                 }
             }
         }
 
-        fun assertNotices() {
-            compose.onNodeWithText("Review is ready", useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText("Q-17", substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText(label(R.string.platform_badge_approval_pending), useUnmergedTree = true).assertIsDisplayed()
-        }
-        assertNotices()
-        compose.runOnIdle { activePack.value = customized }
-        assertNotices()
+        compose.onNodeWithText("Review is ready", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Q-17", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.platform_badge_approval_pending), useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun record(id: String, role: String, text: String) = JSONObject().put("id", id).put("role", role)
@@ -931,42 +911,15 @@ class StreamHostFloorInteractionTest {
     }
 
     @Composable
-    private fun WithPack(pack: PocketPack, paper: Boolean, content: @Composable () -> Unit) {
+    private fun WithStreamEnv(paper: Boolean, content: @Composable () -> Unit) {
         MaterialTheme {
             CompositionLocalProvider(
-                LocalPocketPack provides pack,
-                LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                 LocalPaperJournal provides paper,
                 LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                 LocalReduceMotion provides true,
                 content = content
             )
         }
-    }
-
-    private fun packs(paper: Boolean): Pair<PocketPack, PocketPack> {
-        val library = AndroidPocketPackLibrary(context)
-        val skin = if (paper) "paper_journal" else "liquid_glass"
-        val base = library.builtins().single { it.identity.baseSkin == skin }
-        val files = PackArchive(base.archive).read()
-        val manifest = JSONObject(files.getValue("manifest.json").decodeToString()).apply {
-            remove("origin")
-            put("id", "stream-floor-fixture")
-            put("host", JSONObject("""{"abi":1,"optional":["stream.policy.v1"]}"""))
-            put("streamPolicy", JSONObject("""{"form":"terminal","density":"compact","process":"capsule",
-                "grouping":"compact","metadata":"leading","actions":"header","rhythm":"instant"}"""))
-        }
-        val output = ByteArrayOutputStream()
-        ZipOutputStream(output).use { zip ->
-            for ((name, contents) in files) {
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(if (name == "manifest.json") manifest.toString().encodeToByteArray() else contents)
-                zip.closeEntry()
-            }
-        }
-        val customized = library.inspect(output.toByteArray())
-        assertEquals(StreamPolicy.Form.TERMINAL, customized.streamPolicy.form)
-        return base to customized
     }
 
     private fun state(

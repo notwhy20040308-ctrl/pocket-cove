@@ -16,10 +16,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
 class StreamReadingInteractionTest {
@@ -36,10 +33,6 @@ class StreamReadingInteractionTest {
 
     private fun exerciseProcessModes(paper: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val library = AndroidPocketPackLibrary(context)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        fun pack(process: String) = policyArchive(library, base, "compact", "native", process)
-        var selectedPack by mutableStateOf(pack("inline"))
         val continuity = ChatContinuity()
         val sessionId = "fixture:local-process"
         val answer = "The merged survey is ready."
@@ -73,8 +66,6 @@ class StreamReadingInteractionTest {
                 CompositionLocalProvider(
                     LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
-                    LocalPocketPack provides selectedPack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalReduceMotion provides true
                 ) {
                     MaterialTheme {
@@ -91,7 +82,7 @@ class StreamReadingInteractionTest {
                                 topContentPadding = 10.dp, bottomContentPadding = 10.dp,
                                 onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) },
                                 onTurnTap = {}, onReEditTurn = {}, onQuoteTurn = {}, onViewProcess = onViewProcess,
-                                dispatchPackIntent = { false }, onImageTap = {}, onEdgeLevels = {}
+                                onImageTap = {}, onEdgeLevels = {}
                             ) else VerticalMarkdownStream(
                                 onOpenOutline = {}, continuity = continuity, mapData = data, resources = streamResources,
                                 agent = "codex", chatActive = false, nightMode = false, palette = "mint",
@@ -100,7 +91,7 @@ class StreamReadingInteractionTest {
                                 jumpTargetMessageId = jumpId, jumpNonce = jumpNonce,
                                 onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) },
                                 onTurnTap = {}, onReEditTurn = {}, onQuoteTurn = {}, onViewProcess = onViewProcess,
-                                dispatchPackIntent = { false }, onImageTap = {}
+                                onImageTap = {}
                             )
                             continuity.processTurn.value?.let { id ->
                                 val process = TurnProcessProjection(
@@ -126,13 +117,11 @@ class StreamReadingInteractionTest {
             }
             val collapse = context.getString(R.string.chat_process_collapse_desc, 3)
             val expand = context.getString(R.string.chat_process_expand_desc, 3)
-            assertMainRows(expanded = true)
-            compose.onNodeWithContentDescription(collapse).performClick()
-            assertMainRows(expanded = false)
-            compose.runOnIdle { selectedPack = pack("capsule") }
             assertMainRows(expanded = false)
             compose.onNodeWithContentDescription(expand).performClick()
             assertMainRows(expanded = true)
+            compose.onNodeWithContentDescription(collapse).performClick()
+            assertMainRows(expanded = false)
 
             compose.runOnIdle {
                 jumpId = "first"
@@ -140,14 +129,6 @@ class StreamReadingInteractionTest {
             }
             val beforeFold = compose.runOnIdle { requireNotNull(continuity.captureReading?.invoke()) }
             assertFalse(beforeFold.following)
-            compose.runOnIdle { selectedPack = pack("detail") }
-            assertMainRows(expanded = false)
-            val afterFold = compose.runOnIdle { requireNotNull(continuity.captureReading?.invoke()) }
-            assertFalse(afterFold.following)
-            assertEquals(if (beforeFold.messageId in setOf("first", "steer", "second")) "answer" else beforeFold.messageId,
-                afterFold.messageId)
-            compose.onNodeWithText(first, substring = true, useUnmergedTree = true).assertDoesNotExist()
-            compose.onNodeWithText(second, substring = true, useUnmergedTree = true).assertDoesNotExist()
 
             // Search and outline pass the original message id to the mounted stream.
             compose.runOnIdle {
@@ -158,20 +139,19 @@ class StreamReadingInteractionTest {
                 jumpNonce++
             }
             compose.onNodeWithText(answer, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            val processButton = context.getString(
-                if (paper) R.string.chat_paper_process_chevron else R.string.chat_turn_process_chevron
-            )
-            compose.onNode(hasText(processButton) and hasTestTag("stream-process-$sessionId:answer")).performClick()
-            compose.runOnIdle { assertEquals("answer", continuity.processTurn.value) }
-            compose.onNodeWithText(first, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText(followUp, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText(second, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.runOnIdle { remoteTrace = TurnProcessDetail("Server trace arrived.") }
-            compose.onNodeWithText("Server trace arrived.").assertIsDisplayed()
-            compose.onNodeWithText(first, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.common_close_panel)).performClick()
-            assertMainRows(expanded = false)
-            if (paper) assertTrue(hits.toString(), hits.isEmpty())
+            if (paper) {
+                val processButton = context.getString(R.string.chat_paper_process_chevron)
+                compose.onNode(hasText(processButton) and hasTestTag("stream-process-$sessionId:answer")).performClick()
+                compose.runOnIdle { assertEquals("answer", continuity.processTurn.value) }
+                compose.onNodeWithText(first, substring = true, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithText(followUp, substring = true, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithText(second, substring = true, useUnmergedTree = true).assertIsDisplayed()
+                compose.runOnIdle { remoteTrace = TurnProcessDetail("Server trace arrived.") }
+                compose.onNodeWithText("Server trace arrived.").assertIsDisplayed()
+                compose.onNodeWithText(first, substring = true, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithContentDescription(context.getString(R.string.common_close_panel)).performClick()
+                assertTrue(hits.toString(), hits.isEmpty())
+            }
         } finally {
             GlassProbe.testTrace = trace
         }
@@ -183,9 +163,6 @@ class StreamReadingInteractionTest {
         val original = data.turns.last().fullText
         val hits = CopyOnWriteArrayList<String>()
         val skin = if (paper) "paper" else "glass"
-        val library = AndroidPocketPackLibrary(InstrumentationRegistry.getInstrumentation().targetContext)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        var pack by mutableStateOf(base)
         val previous = GlassProbe.testTrace
         GlassProbe.testTrace = GlassTrace { hits.add(it) }
         try {
@@ -193,8 +170,6 @@ class StreamReadingInteractionTest {
                 CompositionLocalProvider(
                     LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
-                    LocalPocketPack provides pack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalReduceMotion provides true
                 ) {
                     MaterialTheme {
@@ -209,7 +184,7 @@ class StreamReadingInteractionTest {
                                 topContentPadding = 10.dp, bottomContentPadding = 10.dp,
                                 onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) },
                                 onTurnTap = {}, onReEditTurn = {}, onQuoteTurn = {}, onViewProcess = {},
-                                dispatchPackIntent = { false }, onImageTap = {}, onEdgeLevels = {}
+                                onImageTap = {}, onEdgeLevels = {}
                             ) else VerticalMarkdownStream(
                                 onOpenOutline = {}, continuity = continuity, mapData = data, resources = streamResources,
                                 agent = "Cove Lab", chatActive = true, nightMode = false, palette = "mint",
@@ -220,7 +195,7 @@ class StreamReadingInteractionTest {
                                 topContentPadding = 10.dp, bottomContentPadding = 10.dp,
                                 onLoadOlder = {}, onLoadAnchor = { _, done -> done(false) },
                                 onTurnTap = {}, onReEditTurn = {}, onQuoteTurn = {}, onViewProcess = {},
-                                dispatchPackIntent = { false }, onImageTap = {}
+                                onImageTap = {}
                             )
                         }
                     }
@@ -232,26 +207,8 @@ class StreamReadingInteractionTest {
             val list = compose.onNode(hasScrollAction())
             compose.onNodeWithText(original, substring = true, useUnmergedTree = true).assertExists()
             if (withPolicy) {
-                fun spaceBetweenTurns(): Float {
-                    fun top(text: String) = compose.onNodeWithText(text, substring = true, useUnmergedTree = true)
-                        .getUnclippedBoundsInRoot().top.value
-                    return top(original) - top("Where was sample 18 collected?")
-                }
-                val roomy = policyArchive(library, base, "comfortable", "native")
-                val tight = policyArchive(library, base, "compact", "native")
-                compose.runOnIdle { pack = roomy }
-                val before = spaceBetweenTurns()
-                compose.runOnIdle { pack = tight }
-                val after = spaceBetweenTurns()
-                assertTrue("Compact spacing $after must be smaller than comfortable spacing $before", after < before)
-                val terminal = policyArchive(library, base, "compact", "terminal")
-                compose.runOnIdle { pack = terminal }
                 compose.waitForIdle()
-                saveViewport("policy-$skin-terminal")
-                val reader = policyArchive(library, base, "comfortable", "reader")
-                compose.runOnIdle { pack = reader }
-                compose.waitForIdle()
-                saveViewport("policy-$skin-reader")
+                saveViewport("policy-$skin-native")
             }
             list.performTouchInput { swipeDown(durationMillis = 500) }
             compose.waitForIdle()
@@ -268,32 +225,6 @@ class StreamReadingInteractionTest {
         } finally {
             GlassProbe.testTrace = previous
         }
-    }
-
-    private fun policyArchive(
-        library: PocketPackLibrary, base: PocketPack, density: String, form: String, process: String? = null
-    ): PocketPack {
-        val manifest = JSONObject(base.manifest.toString()).apply {
-            put("id", "field-notes")
-            put("name", "Field Notes")
-            remove("origin")
-            getJSONObject("host").getJSONArray("required").put(StreamPolicy.CAPABILITY)
-            put("streamPolicy", JSONObject().put("form", form).put("density", density).apply {
-                process?.let { put("process", it) }
-            })
-        }
-        val layouts = if (process == null) base.layouts else JSONObject(base.layouts.toString()).apply {
-            put("process", JSONObject().put("presentation", "page"))
-        }
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { archive ->
-            for ((path, json) in mapOf("manifest.json" to manifest, "tokens.json" to base.tokens, "layouts.json" to layouts)) {
-                archive.putNextEntry(ZipEntry(path))
-                archive.write(json.toString().encodeToByteArray())
-                archive.closeEntry()
-            }
-        }
-        return library.inspect(bytes.toByteArray())
     }
 
     private fun history(lastText: String): PocketModels.ConversationMapData {

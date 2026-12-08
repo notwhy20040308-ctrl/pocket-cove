@@ -288,7 +288,6 @@ private object PaperApi33 {
 
 @Composable
 internal fun JournalBackdrop(night: Boolean, modifier: Modifier = Modifier) {
-    if (PocketPackNativeCanvas(modifier)) return
     val view = LocalView.current
     val accelerated = Build.VERSION.SDK_INT >= 33 && runCatching { view.isHardwareAccelerated }.getOrDefault(false)
     val density = LocalDensity.current.density

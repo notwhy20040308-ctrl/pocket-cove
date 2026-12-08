@@ -188,6 +188,6 @@ export function permitted(method, target) {
       target === sessionsPath;
   }
   if (method !== "GET") return false;
-  return /^\/api\/app\/(?:updates\/current|ui-config)(?:\?channel=dev)?$/.test(target) || themeFilePath.test(target) || binaryDownload(target) ||
+  return /^\/api\/app\/(?:updates\/current|ui-config|v3\/catalog)(?:\?channel=dev)?$/.test(target) || themeFilePath.test(target) || binaryDownload(target) ||
     rootReads.has(path) || operationRead(path);
 }

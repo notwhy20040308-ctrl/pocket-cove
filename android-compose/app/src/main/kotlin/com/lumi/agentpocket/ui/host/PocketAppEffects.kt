@@ -193,34 +193,6 @@ internal fun ObserveMotionAndResumeHooks(
 }
 
 @Composable
-internal fun ObserveIncomingPocketPack(
-    contentResolver: ContentResolver,
-    incomingTheme: Uri?,
-    packController: PocketPackController,
-    vm: AgentPocketViewModel,
-    onPreviewReady: () -> Unit,
-    onClearIncoming: (Uri) -> Unit,
-) {
-    LaunchedEffect(incomingTheme) {
-        val uri = incomingTheme ?: return@LaunchedEffect
-        try {
-            val bytes = withContext(Dispatchers.IO) { readIncomingPocketPack(contentResolver, uri) }
-            if (packController.preview(bytes)) {
-                onPreviewReady()
-            } else {
-                packController.error?.let(vm::showToast)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            vm.showToast(e.localizedMessage.orEmpty())
-        } finally {
-            onClearIncoming(uri)
-        }
-    }
-}
-
-@Composable
 internal fun ObserveForegroundAndNetwork(
     ctx: Context,
     vm: AgentPocketViewModel,

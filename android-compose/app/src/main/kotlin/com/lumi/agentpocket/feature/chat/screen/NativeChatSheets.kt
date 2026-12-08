@@ -303,7 +303,7 @@ private fun NativeChatModelSheets(controller: ChatScreenController) {
                 onToast = controller.actions.shell::toast,
                 onDismiss = { showModelSettingsSheet = false },
             ),
-            gatewayId = state.connMeta.via,
+            gatewayId = state.activeSession?.accountRef?.ifBlank { null } ?: "default",
         )
     }
 }

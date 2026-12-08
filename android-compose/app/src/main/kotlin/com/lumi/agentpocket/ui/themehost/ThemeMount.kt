@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import com.lumi.agentpocket.core.theme.LocalAppLanguageContext
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
+import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
@@ -51,6 +52,8 @@ internal fun ThemeMount(
     val latestUiSkinTokens = rememberUpdatedState(LocalUiSkinTokens.current)
     val latestUiWidgetSlots = rememberUpdatedState(LocalUiWidgetSlots.current)
     val latestUiConfig = rememberUpdatedState(LocalUiConfig.current)
+    val latestV3Catalog = rememberUpdatedState(LocalV3DynamicCatalog.current)
+    val latestMaterialThemeV3 = rememberUpdatedState(LocalMaterialThemeV3.current)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -74,6 +77,8 @@ internal fun ThemeMount(
                             LocalUiSkinTokens provides latestUiSkinTokens.value,
                             LocalUiWidgetSlots provides latestUiWidgetSlots.value,
                             LocalUiConfig provides latestUiConfig.value,
+                            LocalV3DynamicCatalog provides latestV3Catalog.value,
+                            LocalMaterialThemeV3 provides latestMaterialThemeV3.value,
                         ) {
                             latestContent.value()
                         }

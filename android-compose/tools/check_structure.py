@@ -312,10 +312,7 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/map/chat/ArchipelagoStreamBodyChrome.kt",
     "feature/map/chat/ArchipelagoStreamEmptyOverlay.kt",
     "feature/map/chat/ArchipelagoStreamWidgets.kt",
-    "feature/themestudio/PocketPackStudioPanel.kt",
-    "feature/themestudio/PocketStudioPreview.kt",
-    "feature/themestudio/PocketStudioStreamEditor.kt",
-    "feature/themestudio/PocketStudioStreamSample.kt",
+    # Deleted feature/themestudio/* retired in Phase 2 v3 consolidation.
     # Step 3 — Draggable Pad Split + Code Pane & Multi-Port Home Bento Lego
     "ui/shell/pad/PadSplitDragHandle.kt",
     "ui/shell/pad/PadSplitWorkspace.kt",

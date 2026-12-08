@@ -49,7 +49,6 @@ internal fun VerticalMarkdownStream(
     onReEditTurn: (PocketModels.TurnNode) -> Unit,
     onQuoteTurn: (PocketModels.TurnNode) -> Unit,
     onViewProcess: (PocketModels.TurnNode) -> Unit,
-    dispatchPackIntent: (PackIntent) -> Boolean,
     onImageTap: (SharedAttachment) -> Unit,
     onRichMediaTap: (OpenedRichMediaImage) -> Unit = {},
     onOpenExternalLink: ((String) -> Unit)? = null,
@@ -98,7 +97,7 @@ internal fun VerticalMarkdownStream(
                 pureReadingMode = pureReadingMode, messageGutter = messageGutter,
                 nativeSpacingDp = if (pureReadingMode) 10 else 14,
                 topContentPadding = topContentPadding, bottomContentPadding = bottomContentPadding,
-                dispatchPackIntent = dispatchPackIntent, stickyHost = stickyHost,
+                stickyHost = stickyHost,
                 modifier = Modifier,
                 olderContent = if (hasOlder) {
                     {

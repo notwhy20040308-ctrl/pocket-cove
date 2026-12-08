@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 3,
+  "id": "ceramic-ivory",
+  "displayName": "温润釉面陶瓷",
+  "version": "3.0.0",
+  "day": {
+    "canvasBg": "#ECE7DE",
+    "surfaceBg": "#F8F5EE",
+    "insetBg": "#E3DDD2",
+    "inkPrimary": "#1D1915",
+    "inkSecondary": "#625A50",
+    "accent": "#9E5C32",
+    "divider": "#305B4E40",
+    "scrim": "#5516120D",
+    "cornerRadiusDp": 22,
+    "material": {
+      "sheenGain": 0.75,
+      "rimIntensity": 0.65,
+      "rimWidthDp": 3.4,
+      "grainStrength": 0.2,
+      "roughness": 0.18
+    }
+  },
+  "night": {
+    "canvasBg": "#161412",
+    "surfaceBg": "#221F1B",
+    "insetBg": "#191613",
+    "inkPrimary": "#F3ECE2",
+    "inkSecondary": "#A89E91",
+    "accent": "#D89362",
+    "divider": "#2BE0D2C0",
+    "scrim": "#88000000",
+    "cornerRadiusDp": 22,
+    "material": {
+      "sheenGain": 0.8,
+      "rimIntensity": 0.6,
+      "rimWidthDp": 3.4,
+      "grainStrength": 0.18,
+      "roughness": 0.20
+    }
+  }
+}

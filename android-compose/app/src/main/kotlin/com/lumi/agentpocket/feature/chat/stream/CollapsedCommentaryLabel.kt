@@ -152,7 +152,7 @@ internal fun TurnProcessToggleBar(
 ) {
     if (processCount <= 0) return
     val viewport = LocalStreamViewport.current
-    val process = viewport?.processPolicy ?: LocalPocketPack.current?.streamPolicy?.process
+    val process = viewport?.processPolicy ?: StreamPolicy.Native.process
     if (process == StreamPolicy.Process.DETAIL) return
     val expanded = viewport?.isProcessExpanded(mainId) ?: (mainId in uiState.expandedTurnProcessKeys)
     val reduceMotion = LocalReduceMotion.current

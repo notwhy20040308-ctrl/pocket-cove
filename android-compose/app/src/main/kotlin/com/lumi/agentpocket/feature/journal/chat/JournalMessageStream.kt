@@ -47,7 +47,6 @@ internal fun JournalMessageStream(
     onReEditTurn: (PocketModels.TurnNode) -> Unit,
     onQuoteTurn: (PocketModels.TurnNode) -> Unit,
     onViewProcess: (PocketModels.TurnNode) -> Unit,
-    dispatchPackIntent: (PackIntent) -> Boolean,
     onImageTap: (SharedAttachment) -> Unit,
     onRichMediaTap: (OpenedRichMediaImage) -> Unit = {},
     onOpenExternalLink: ((String) -> Unit)? = null,
@@ -92,7 +91,7 @@ internal fun JournalMessageStream(
                 pureReadingMode = pureReadingMode, messageGutter = messageGutter,
                 nativeSpacingDp = if (pureReadingMode) 14 else 18,
                 topContentPadding = topContentPadding, bottomContentPadding = bottomContentPadding,
-                dispatchPackIntent = dispatchPackIntent, stickyHost = stickyHost, alignTucksByRole = true,
+                stickyHost = stickyHost, alignTucksByRole = true,
                 olderContent = if (hasOlder) {
                     { JournalStreamLoadOlder(nightMode, palette, messageGutter, loadingHistory, loadingHistoryHint, viewport::loadOlder) }
                 } else null

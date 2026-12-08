@@ -299,8 +299,6 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                                         shape = RoundedCornerShape(20.dp),
                                         isUser = true,
                                         highlighted = false,
-                                        bubbleStyle = null,
-                                        packInk = null,
                                     )
                                 }
                             )

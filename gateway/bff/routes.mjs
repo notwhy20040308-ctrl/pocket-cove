@@ -5,6 +5,7 @@ import { appReleases } from "./app-releases.mjs";
 import { taskNotifications } from "./notifications.mjs";
 import { body, isLoopback, number, searchQuery } from "../http/request.mjs";
 import { json, observedAt } from "../http/json-response.mjs";
+import { createV3CatalogStore } from "../http/v3-catalog-store.mjs";
 import { readProjectTimeline } from "./project-timeline.mjs";
 import { hasApmConnection } from "./apm/project-source.mjs";
 import { workbenchTarget } from "./apm/workbench-proxy.mjs";
@@ -34,12 +35,20 @@ export function mobileRoutes(config, { coordination, registry }) {
     return { channel, releases: channels[channel] };
   }
   const notifications = taskNotifications(join(config.stateDir, "task-notifications.sqlite"));
+  const v3CatalogDir = config.v3CatalogDirectory || (directory ? join(directory, "v3-catalog") : null);
+  const v3Catalog = v3CatalogDir ? createV3CatalogStore(v3CatalogDir) : null;
+  if (v3Catalog) v3Catalog.startWatch();
   return {
     healthProbes: [],
-    publications: channels ? [
-      { event: "appUpdate", read: channel => channels[channel].announcement(), revision: value => value.versionCode },
-      { event: "uiConfig", read: channel => channels[channel].uiConfigAnnouncement(), revision: value => value.revision },
-    ] : [],
+    publications: [
+      ...(channels ? [
+        { event: "appUpdate", read: channel => channels[channel].announcement(), revision: value => value.versionCode },
+        { event: "uiConfig", read: channel => channels[channel].uiConfigAnnouncement(), revision: value => value.revision },
+      ] : []),
+      ...(v3Catalog ? [
+        { event: "v3Catalog", read: async () => v3Catalog.getSnapshot().catalog, revision: value => value.contentSha256 },
+      ] : []),
+    ],
     async local(req, res, url) {
       const path = url.pathname;
       const local = isLoopback(req);
@@ -77,6 +86,10 @@ export function mobileRoutes(config, { coordination, registry }) {
         json(res, 200, { ok: true, channel, ...uiConfig }, { validator: true });
         return true;
       }
+      if (req.method === "GET" && path === "/api/app/v3/catalog" && v3Catalog) {
+        json(res, 200, { ok: true, ...v3Catalog.getSnapshot().catalog }, { validator: true });
+        return true;
+      }
       const theme = themeFilePath.exec(req.url);
       if (theme && channels && req.method === "GET") {
         await selected(url).releases.downloadTheme(theme[1], req, res);
@@ -110,6 +123,6 @@ export function mobileRoutes(config, { coordination, registry }) {
       }
       return false;
     },
-    close: () => notifications.close(),
+    close() { notifications.close(); v3Catalog?.close(); },
   };
 }

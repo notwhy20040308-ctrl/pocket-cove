@@ -22,11 +22,6 @@ class LegacyApprovalTurnInteractionTest {
 
     private fun exercise(paper: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val library = AndroidPocketPackLibrary(context)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        val detail = library.inspect(PocketStudioDraft.copyOf(base, "Legacy approvals").copy(
-            streamPolicy = StreamPolicy(process = StreamPolicy.Process.DETAIL)
-        ).archive())
         val sessionId = "fixture:approvals"
         val first = "Where did the first survey begin?"
         val second = "Where did the second survey begin?"
@@ -57,7 +52,6 @@ class LegacyApprovalTurnInteractionTest {
             chatStatus = "idle"
         ).chatProjection()
         val continuity = ChatContinuity()
-        var pack by mutableStateOf(base)
         val dispatch: PocketDispatch = { intent ->
             when (intent) {
                 is PocketIntent.SessionMenu -> continuity.showHeaderMenu.value = intent.open
@@ -73,8 +67,6 @@ class LegacyApprovalTurnInteractionTest {
         try {
             compose.setContent {
                 CompositionLocalProvider(
-                    LocalPocketPack provides pack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true
@@ -99,26 +91,25 @@ class LegacyApprovalTurnInteractionTest {
                 }
             }
 
-            for (candidate in listOf(base, detail)) {
-                compose.runOnIdle { pack = candidate }
-                val order = compose.runOnIdle { requireNotNull(continuity.captureReading?.invoke()).order }
-                assertEquals(listOf("a2", "u2", "a1", "u1"), order)
-                compose.onNodeWithText(second, substring = true, useUnmergedTree = true).assertIsDisplayed()
-                compose.onNodeWithText(process, substring = true, useUnmergedTree = true).assertDoesNotExist()
-                compose.onNodeWithContentDescription(context.getString(R.string.chat_topbar_more_actions)).performClick()
-                compose.onNodeWithText(context.getString(R.string.chat_menu_quick_outline)).performClick()
-                compose.onNodeWithText(context.getString(R.string.chat_outline_turn_count, 2)).assertIsDisplayed()
-                compose.onNode(hasClickAction() and hasText("#1") and hasText(first)).assertIsDisplayed()
-                compose.onNode(hasClickAction() and hasText("#2") and hasText(second)).assertIsDisplayed()
-                compose.onNodeWithContentDescription(context.getString(R.string.chat_outline_close)).performClick()
-            }
+            val order = compose.runOnIdle { requireNotNull(continuity.captureReading?.invoke()).order }
+            assertEquals(listOf("a2", "u2", "a1", "u1"), order)
+            compose.onNodeWithText(second, substring = true, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText(process, substring = true, useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.chat_topbar_more_actions)).performClick()
+            compose.onNodeWithText(context.getString(R.string.chat_menu_quick_outline)).performClick()
+            compose.onNodeWithText(context.getString(R.string.chat_outline_turn_count, 2)).assertIsDisplayed()
+            compose.onNode(hasClickAction() and hasText("#1") and hasText(first)).assertIsDisplayed()
+            compose.onNode(hasClickAction() and hasText("#2") and hasText(second)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.chat_outline_close)).performClick()
 
-            compose.onNodeWithTag("stream-process-$sessionId:a1").performClick()
-            compose.runOnIdle { assertEquals("a1", continuity.processTurn.value) }
-            compose.onNodeWithText(process, substring = true, useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.common_close_panel)).performClick()
-            compose.runOnIdle { assertEquals(null, continuity.processTurn.value) }
-            if (paper) assertTrue(hits.toString(), hits.isEmpty())
+            if (paper) {
+                compose.onNodeWithTag("stream-process-$sessionId:a1").performClick()
+                compose.runOnIdle { assertEquals("a1", continuity.processTurn.value) }
+                compose.onNodeWithText(process, substring = true, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithContentDescription(context.getString(R.string.common_close_panel)).performClick()
+                compose.runOnIdle { assertEquals(null, continuity.processTurn.value) }
+                assertTrue(hits.toString(), hits.isEmpty())
+            }
         } finally {
             GlassProbe.testTrace = savedTrace
         }

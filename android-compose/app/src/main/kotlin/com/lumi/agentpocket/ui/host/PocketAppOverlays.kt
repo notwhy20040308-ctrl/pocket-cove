@@ -628,25 +628,23 @@ internal fun PocketAppChatCenter(
             ),
             LocalSlashHint provides composer.slashHint,
         ) {
-            key(themeHost.surfacePack?.digest) {
-                Box(Modifier.fillMaxSize().then(
-                    if (chatRouteProbe != null) Modifier.performanceDraw(chatRouteProbe) else Modifier
-                )) {
-                    skin.Chat(
-                        state = projection,
-                        resources = requireNotNull(themeHost.resources),
-                        continuity = themeHost.continuity,
-                        dispatch = { intent -> vm.chatStreamSlice.value.activeSession?.id == sessionId && themeHost.dispatch(intent) },
-                    )
-                }
-                LaunchedEffect(themeHost.surfacePack?.digest, sessionId) {
-                    if (themeHost.refocusSession == sessionId) {
-                        withFrameNanos { }
-                        if (paneFocused && !showSettings() && vm.chatStreamSlice.value.activeSession?.id == sessionId) {
-                            themeHost.continuity.composerFocus.requestFocus()
-                        }
-                        themeHost.clearRefocus()
+            Box(Modifier.fillMaxSize().then(
+                if (chatRouteProbe != null) Modifier.performanceDraw(chatRouteProbe) else Modifier
+            )) {
+                skin.Chat(
+                    state = projection,
+                    resources = requireNotNull(themeHost.resources),
+                    continuity = themeHost.continuity,
+                    dispatch = { intent -> vm.chatStreamSlice.value.activeSession?.id == sessionId && themeHost.dispatch(intent) },
+                )
+            }
+            LaunchedEffect(sessionId) {
+                if (themeHost.refocusSession == sessionId) {
+                    withFrameNanos { }
+                    if (paneFocused && !showSettings() && vm.chatStreamSlice.value.activeSession?.id == sessionId) {
+                        themeHost.continuity.composerFocus.requestFocus()
                     }
+                    themeHost.clearRefocus()
                 }
             }
         }
@@ -796,8 +794,6 @@ internal fun PocketSettingsOverlayHost(
     vm: AgentPocketViewModel,
     skin: NativeSkin,
     engine: NativeThemeEngine,
-    packController: PocketPackController,
-    surfacePack: PocketPack?,
     reduceMotion: Boolean,
     appLanguageController: AppLanguageController,
     engineeringHubController: EngineeringHubController,
@@ -816,26 +812,9 @@ internal fun PocketSettingsOverlayHost(
 ) {
     val state = vm.settingsOverlaySlice.collectAsStateWithLifecycle().value
     val goBack = { onNavigate(SettingsDestination.Overview) }
-    val studioScope = rememberCoroutineScope()
-    val lazyStudio = remember(packController, studioScope) {
-        var catalogRequested = false
-        object : PocketPackStudio by packController {
-            override val choices: List<PocketPack>
-                get() {
-                    if (!catalogRequested && !packController.isCatalogLoaded) {
-                        catalogRequested = true
-                        studioScope.launch { packController.ensureCatalogLoaded() }
-                    }
-                    return packController.choices
-                }
-        }
-    }
     val hostSkinTokens = LocalPocketSkinTokens.current
     AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
         CompositionLocalProvider(
-            LocalPocketStudio provides lazyStudio,
-            LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
-            LocalPocketPack provides surfacePack,
             LocalReduceMotion provides reduceMotion,
             LocalChatSurfaces provides skin.controls,
             LocalAppLanguageController provides appLanguageController,
@@ -853,8 +832,7 @@ internal fun PocketSettingsOverlayHost(
                 settingsProbe = settingsProbe,
                 onDismissStarted = onDismissStarted,
             ) { page ->
-                PocketPackSurface(PackSlotProjection(PocketSlot.Settings, page.name), state.nightMode) {
-                    when (page) {
+                when (page) {
                         SettingsDestination.Overview -> skin.Settings(
                             state = state.settingsProjection(engine.availableMetas, skin),
                             taskNotifications = reminders,
@@ -911,7 +889,6 @@ internal fun PocketSettingsOverlayHost(
             }
         }
     }
-}
 
 @Composable
 internal fun PocketQrScannerOverlayHost(

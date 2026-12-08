@@ -21,30 +21,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.highlight.HighlightStyle
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import com.kyant.capsule.ContinuousRoundedRectangle
+import com.lumi.agentpocket.PocketHazeDefaults.pocketHazeEffect
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
-
-/**
- * Layer A: Atmospheric backdrop (DreamyStaticBackdrop) captured via `layerBackdrop(bgBackdrop)`.
- * Safe for scrolling cards, session rows, and chat bubbles inside `contentBackdrop` to sample without recursion.
- */
-val LocalBgBackdrop = staticCompositionLocalOf<Backdrop?> { null }
-
-/**
- * Layer B: Live scrolling content + atmospheric backdrop captured via `layerBackdrop(contentBackdrop)`.
- * Sampled by floating Liquid Glass chrome (top headers, orb buttons, bottom dock, floating chat composer, jump pills)
- * so scrolled cards and text visibly bend, refract, and blur underneath the glass lens!
- */
-val LocalContentBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 enum class LiquidGlassStyle {
     /** Curved crystal glass card sampling the luminous atmospheric backdrop with lens rim refraction. */
@@ -459,7 +438,6 @@ fun Modifier.liquidGlassTier(
     night: Boolean,
     palette: String = LocalThemePalette.current,
     tint: Color = Color.Unspecified,
-    backdrop: Backdrop? = null,
     active: Boolean = false,
     chromaticAberration: Boolean? = null,
     elevation: Dp = Dp.Unspecified,
@@ -537,7 +515,6 @@ fun Modifier.liquidGlass(
     night: Boolean,
     tint: Color = Color.Unspecified,
     style: LiquidGlassStyle = LiquidGlassStyle.CARD,
-    backdrop: Backdrop? = null,
     tier: GlassSurfaceTier = GlassSurfaceTier.GLASS_GEM,
     chromaticAberration: Boolean? = null,
     borderWidth: Dp = when (style) {
@@ -555,9 +532,6 @@ fun Modifier.liquidGlass(
 ): Modifier {
     if (!isGlassRenderingEnabled()) return this
     if (TRACE_GLASS) GlassProbe.hit("liquidGlass")
-    // Route all content cards (Home platform cards, account panels, etc.) through the single
-    // sculpted cut-crystal UnifiedGlassSurface(SURFACE) engine so cards share unified shadow,
-    // 2-layer Fresnel refraction bevel, and clean crystalline depth instead of flat pastel tints.
     if (style == LiquidGlassStyle.CARD && surfaceCore == Color.Unspecified) {
         return this.unifiedGlassSurface(
             level = UnifiedGlassLevel.SURFACE,
@@ -585,169 +559,42 @@ fun Modifier.liquidGlass(
         )
     }
     val effectiveTint = if (tint != Color.Unspecified && tint.alpha > 0.01f) tint else materialSpec.accentTint
-    val renderPolicy = LocalRenderPolicy.current
-    // Scrolling CARD surfaces use cached Canvas optical glass (120Hz, zero per-frame GPU blur/lens passes),
-    // reserving full hardware backdrop refraction for floating DOCK / ACTIVE_LENS chrome in FULL_OPTICAL mode.
-    val resolvedBackdrop = if (!canCaptureGlassBackdrop() || style == LiquidGlassStyle.CARD) {
-        null
-    } else {
-        backdrop ?: (LocalContentBackdrop.current ?: LocalBgBackdrop.current)
-    }
-
-    if (resolvedBackdrop != null) {
-        val dayChrome = !night && style != LiquidGlassStyle.CARD
-        val hasTint = effectiveTint != Color.Unspecified && effectiveTint.alpha > 0.01f
-        val optical = remember(style, tier, night, chromaticAberration) {
-            resolveLiquidGlassOpticalSpec(
-                style = style,
-                tier = tier,
+    val hazeState = if (style != LiquidGlassStyle.CARD) LocalPocketHazeState.current else null
+    if (hazeState != null) {
+        val fastShape = remember(shape) { resolveFastGlassShape(shape = shape, fallbackCornerDp = 24.dp) }
+        val hazeStyle = remember(night, effectiveTint, style, materialSpec.surfaceCore, surfaceCore) {
+            val baseBg = if (surfaceCore != Color.Unspecified) surfaceCore else materialSpec.surfaceCore
+            val tintAlpha = when {
+                style == LiquidGlassStyle.ACTIVE_LENS -> if (night) 0.28f else 0.22f
+                night -> 0.42f
+                else -> 0.24f
+            }
+            val tintColor = if (effectiveTint != Color.Unspecified && effectiveTint.alpha > 0.01f) {
+                lerp(baseBg.copy(alpha = 1f), effectiveTint.copy(alpha = 1f), 0.22f).copy(alpha = tintAlpha)
+            } else {
+                baseBg.copy(alpha = tintAlpha)
+            }
+            PocketHazeDefaults.resolveStyle(
                 night = night,
-                chromaticAberrationOverride = chromaticAberration
+                backgroundColor = baseBg.copy(alpha = 0.96f),
+                tintColor = tintColor,
+                blurRadiusDp = if (style == LiquidGlassStyle.ACTIVE_LENS) 18.dp else 15.dp,
             )
         }
-        val isQualityFirst = renderPolicy.tier == RenderPerformanceTier.QUALITY_FIRST
-        val isTabletDownscale = renderPolicy.tabletDownscaleOptical
-        val effectiveBlurScale = uiCfg.blurScale * when {
-            isTabletDownscale -> 0.62f
-            isQualityFirst -> 1f
-            else -> 0.85f
-        }
-        val blurRadiusDp = optical.blurRadiusDp.dp * effectiveBlurScale
-        val effectiveRefractionScale = uiCfg.refractionScale * if (isTabletDownscale) 0.78f else 1f
-        val refractHeightDp = optical.refractionHeightDp.dp * effectiveRefractionScale
-        val refractAmountDp = optical.refractionAmountDp.dp * effectiveRefractionScale
-
-        val glassSurfaceColor = when (style) {
-            LiquidGlassStyle.DOCK, LiquidGlassStyle.CARD -> materialSpec.surfaceCore
-            LiquidGlassStyle.ACTIVE_LENS -> when {
-                hasTint && night -> effectiveTint.copy(alpha = 0.24f)
-                hasTint && !night -> effectiveTint.copy(alpha = 0.18f)
-                night -> Color.White.copy(alpha = 0.14f)
-                else -> Color.White.copy(alpha = 0.44f)
-            }
-        }
-
-        val rawCore = if (surfaceCore != Color.Unspecified) surfaceCore else if (hasTint && style != LiquidGlassStyle.ACTIVE_LENS) {
-            effectiveTint.copy(alpha = if (night) 0.085f else 0.075f).compositeOver(glassSurfaceColor)
-        } else glassSurfaceColor
-        val maxDayVeilAlpha = if (isTabletDownscale) 0.48f else 0.44f
-        val maxNightVeilAlpha = if (isTabletDownscale) 0.64f else 0.62f
-        val core = rawCore.copy(alpha = rawCore.alpha.coerceAtMost(if (night) maxNightVeilAlpha else maxDayVeilAlpha))
-
-        val topSheenAlpha = when (style) {
-            LiquidGlassStyle.DOCK, LiquidGlassStyle.CARD -> materialSpec.topSheenAlpha
-            LiquidGlassStyle.ACTIVE_LENS -> if (night) 0.06f else 0.26f
-        }
-
-        // Restrained silver-slate specular edge in night mode (avoids harsh neon-white BlendMode.Plus outlines).
-        val highlightColor = when {
-            style == LiquidGlassStyle.ACTIVE_LENS && hasTint && night -> lerp(Color(0xFFC8D6E8), effectiveTint, 0.26f)
-            hasTint && night -> lerp(Color(0xFFC8D6E8), effectiveTint, 0.14f)
-            night -> Color(0xFFC8D6E8)
-            else -> Color.White
-        }
-        val nightHighlightDamp = if (night) 0.40f else 1f
-        val highlightAlpha = (optical.highlightAlpha * nightHighlightDamp * (if (night) uiCfg.nightHighlightAlpha else 1f)).coerceIn(0f, 1f)
-        val highlightSpec = remember(optical, highlightAlpha, highlightColor, night) {
-            Highlight(
-                width = (if (night) optical.highlightWidthDp * 0.80f else optical.highlightWidthDp).dp,
-                blurRadius = optical.highlightBlurDp.dp,
-                alpha = highlightAlpha,
-                style = HighlightStyle.Default(
-                    color = highlightColor,
-                    blendMode = if (night) BlendMode.SrcOver else BlendMode.Plus,
-                    angle = 45f,
-                    falloff = optical.highlightFalloff
-                )
+        return this
+            .clip(fastShape)
+            .pocketHazeEffect(state = hazeState, style = hazeStyle)
+            .liquidGlassCardLite(
+                shape = fastShape,
+                night = night,
+                tint = effectiveTint,
+                style = style,
+                borderWidth = borderWidth,
+                elevation = 0.dp,
+                tier = tier,
+                surfaceCore = if (surfaceCore != Color.Unspecified) surfaceCore.copy(alpha = surfaceCore.alpha.coerceAtMost(0.32f)) else Color.Transparent,
+                nightCardAlpha = (uiCfg.nightCardAlpha * 0.45f).coerceIn(0.18f, 0.36f)
             )
-        }
-
-        val effectiveElevation = glassElevationWithinBudget(elevation, tier, renderPolicy.allowLargeShadow)
-        val shadowSpec = remember(effectiveElevation, night) {
-            if (effectiveElevation > 0.dp) {
-                Shadow(
-                    radius = effectiveElevation * 1.40f,
-                    offset = DpOffset(0.dp, (effectiveElevation * 0.40f).coerceAtMost(6.5.dp)),
-                    color = if (night) Color.Black.copy(alpha = 0.58f) else Color(0xFF0A192F).copy(alpha = 0.13f)
-                )
-            } else null
-        }
-
-        val innerShadowSpec = remember(optical.innerShadowRadiusDp, night) {
-            InnerShadow(
-                radius = optical.innerShadowRadiusDp.dp,
-                offset = DpOffset(0.dp, 0.75.dp),
-                color = Color.White.copy(alpha = if (night) 0.055f else 0.14f)
-            )
-        }
-
-        val topSheenBrush = if (dayChrome) null else remember(topSheenAlpha) {
-            Brush.verticalGradient(
-                0.00f to Color.White.copy(alpha = topSheenAlpha),
-                0.20f to Color.White.copy(alpha = topSheenAlpha * 0.14f),
-                0.45f to Color.Transparent,
-                1.00f to Color.Transparent
-            )
-        }
-
-        val frame = this
-            .drawBackdrop(
-                backdrop = resolvedBackdrop,
-                shape = { shape },
-                effects = {
-                    if (!night) vibrancy()
-                    blur(blurRadiusDp.toPx())
-                    val safeRefractHeight = minOf(refractHeightDp.toPx(), size.minDimension * 0.44f).coerceAtLeast(1f)
-                    lens(
-                        refractionHeight = safeRefractHeight,
-                        refractionAmount = refractAmountDp.toPx(),
-                        depthEffect = !isTabletDownscale,
-                        chromaticAberration = optical.chromaticAberration && isQualityFirst && !isTabletDownscale
-                    )
-                },
-                highlight = { if (dayChrome) null else highlightSpec },
-                shadow = { shadowSpec },
-                innerShadow = { if (dayChrome) null else innerShadowSpec },
-                onDrawSurface = {
-                    if (topSheenBrush == null) return@drawBackdrop
-                    drawRect(core)
-                    drawRect(topSheenBrush)
-                }
-            )
-            .clip(shape)
-        return if (dayChrome) {
-            val meniscus = remember(shape, effectiveTint, style, surfaceCore, optical.bevelWidthDp, maxDayVeilAlpha, isTabletDownscale) {
-                Modifier.dayGlassSurface(
-                    shape = shape,
-                    tint = effectiveTint,
-                    active = style == LiquidGlassStyle.ACTIVE_LENS,
-                    surfaceCore = surfaceCore,
-                    bevel = optical.bevelWidthDp.dp,
-                    maxLiveVeilAlpha = maxDayVeilAlpha,
-                    reducedBevelBands = isTabletDownscale,
-                )
-            }
-            frame.then(meniscus)
-        } else frame
-    }
-
-    // Real-time quarter-resolution hardware RenderEffect Liquid Glass for API 31-32 & BALANCED tablets (IDEA-046).
-    val downsampledBackdrop = if (style != LiquidGlassStyle.CARD && renderPolicy.allowDownsampledOpticalBackdrop) {
-        LocalDownsampledBackdrop.current
-    } else {
-        null
-    }
-    if (downsampledBackdrop != null) {
-        return this.drawDownsampledLiquidGlass(
-            backdrop = downsampledBackdrop,
-            shape = shape,
-            night = night,
-            tint = effectiveTint,
-            style = style,
-            surfaceCore = surfaceCore,
-            borderWidth = borderWidth,
-            fallbackCornerDp = if (tier == GlassSurfaceTier.LARGE_PANEL) 24.dp else 18.dp,
-        )
     }
 
     return this.liquidGlassCardLite(

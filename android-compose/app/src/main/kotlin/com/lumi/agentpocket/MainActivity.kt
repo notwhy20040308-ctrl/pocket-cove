@@ -44,6 +44,7 @@ import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import com.lumi.agentpocket.core.theme.SessionNavigationController
 import com.lumi.agentpocket.core.theme.SyncWindowStatusBar
 import com.lumi.agentpocket.core.theme.applyFullscreenStatusBar
+import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.plugin.UiWidgetSlotOverrides
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
@@ -230,7 +231,6 @@ class MainActivity : ComponentActivity() {
         )
         receiveNotification(intent)
         receivePairingIntent(intent)
-        if (savedInstanceState == null) incomingTheme = incomingPocketPack(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -270,14 +270,18 @@ class MainActivity : ComponentActivity() {
             val activeSessionId = activeSession?.id
             val themeDocument = vm.themeDocument.collectAsStateWithLifecycle().value
             val ctx = LocalContext.current
-            val packController = remember { PocketPackController(AndroidPocketPackLibrary(applicationContext)) }
-            val packScope = rememberCoroutineScope()
-            LaunchedEffect(packController) { packController.load() }
             val baseConfiguration = LocalConfiguration.current
             remember { AppLanguageStore.initialize(this@MainActivity) }
             val currentAppLanguage by AppLanguageStore.languageFlow.collectAsStateWithLifecycle()
             remember { AppDisplayPrefsStore.initialize(this@MainActivity) }
             val displayPrefs by AppDisplayPrefsStore.stateFlow.collectAsStateWithLifecycle()
+            remember { V3CatalogRuntime.initialize(applicationContext) }
+            val v3Catalog by V3CatalogRuntime.catalogFlow.collectAsStateWithLifecycle()
+            LaunchedEffect(dir.connMeta.online) {
+                if (dir.connMeta.online) {
+                    V3CatalogRuntime.refreshFromGateway(applicationContext, vm.store)
+                }
+            }
             val localizedContext = remember(currentAppLanguage, baseConfiguration) {
                 AppLanguageStore.createLocalizedContext(this@MainActivity, currentAppLanguage)
             }
@@ -354,11 +358,6 @@ class MainActivity : ComponentActivity() {
                 restartForHost = ::restartForHost,
                 overlays = overlays,
             )
-            ObserveIncomingPocketPack(
-                contentResolver, incomingTheme, packController, vm,
-                onPreviewReady = { settingsDestination = SettingsDestination.Overview; changeSettings(true, "system") },
-                onClearIncoming = { uri -> if (incomingTheme == uri) incomingTheme = null }
-            )
             ObserveActivityWindowEffects(
                 activity = this@MainActivity,
                 ctx = ctx,
@@ -416,7 +415,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val themeHost = rememberPocketThemeHost(
-                ctx, packageName, vm, activeSession, activeMeta.chatOpenNonce, chrome.activeSkinId, packController, packScope, liveSyncHost, overlays, effectiveHubEnabled,
+                ctx, packageName, vm, activeSession, activeMeta.chatOpenNonce, chrome.activeSkinId, liveSyncHost, overlays, effectiveHubEnabled,
                 openProjectHub = { tab -> hubNav.openProjectHub(tab, effectiveHubEnabled) },
                 showSettings = { showSettings }, setShowSettings = { showSettings = it },
                 onChangeSettings = { changeSettings(it) }, onSelectChat = ::openChatFromUi,
@@ -441,10 +440,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val hasNativeSurfaceOverride = remember(skin.id) { PocketSkinRegistry.hasNativeDescriptor(skin.id) }
-            val customUiPlugin = remember(skin.id, hasNativeSurfaceOverride) {
+            val customUiPlugin = remember(skin.id, hasNativeSurfaceOverride, v3Catalog.revision) {
                 if (hasNativeSurfaceOverride) null else UiSkinRegistry.resolve(skin.id)
             }
-            val surfaceProvider = remember(skin.id, customUiPlugin) { PocketSkinRegistry.resolve(skin.id) }
+            val surfaceProvider = remember(skin.id, customUiPlugin, v3Catalog.revision) { PocketSkinRegistry.resolve(skin.id) }
             val displayMetrics = resources.displayMetrics
             val performanceProfile = remember(
                 displayPrefs.renderTier,
@@ -481,12 +480,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val uiSurfaceProvider = if (customUiPlugin != null) {
-                remember(skin.id, customUiPlugin) { UiSkinRegistry.resolveProvider(skin.id) }
+                remember(skin.id, customUiPlugin, v3Catalog.revision) { UiSkinRegistry.resolveProvider(skin.id) }
             } else {
                 rememberUiSurfaceProviderAdapter(surfaceProvider)
             }
             val directPluginUiTokens = if (customUiPlugin != null) {
-                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256) {
+                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256, v3Catalog.revision) {
                     applyHotReloadUiSkinOverrides(
                         uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette),
                         chrome.uiConfig,
@@ -494,6 +493,9 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 null
+            }
+            val activeV3Theme = remember(v3Catalog, skin.id) {
+                v3Catalog.themeCatalog.resolveActive(V3CatalogRuntime.rawThemeId(skin.id))
             }
             val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette, chrome.uiConfig.revision, chrome.uiConfig.contentSha256) {
                 directPluginUiTokens?.toPocketSkinTokens()
@@ -542,6 +544,8 @@ class MainActivity : ComponentActivity() {
             val reconnecting by vm.reconnecting.collectAsState()
             CompositionLocalProvider(
                 LocalUiConfig provides chrome.uiConfig,
+                LocalV3DynamicCatalog provides v3Catalog,
+                LocalMaterialThemeV3 provides activeV3Theme,
                 LocalPerformanceCaptureEnabled provides perfCaptureEnabled,
                 LocalPocketFrameMonitor provides frameMonitor,
                 LocalDecorativeClock provides rememberPocketDecorativeClock(),
@@ -581,11 +585,7 @@ class MainActivity : ComponentActivity() {
                     LocalPocketPerformanceProfile provides workbenchProfile,
                     LocalRenderPolicy provides workbenchPolicy,
                     LocalUiRenderPolicy provides uiWorkbenchPolicy,
-                    LocalPocketStudio provides packController,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
-                    LocalPocketPack provides themeHost.surfacePack
                 ) {
-                    ConfirmSurfacePackEffect(themeHost.surfacePack, packController, packageName, themeHost.continuity, vm)
                     AgentPocketTheme(nightMode = chrome.nightMode, palette = chrome.themePalette) {
                         CompositionLocalProvider(
                             LocalParentSubagentSignal provides (activeSession?.let { active ->
@@ -644,7 +644,7 @@ class MainActivity : ComponentActivity() {
                 ) { liveSyncHost.buildController() }
                 CompositionLocalProvider(LocalFullscreenModeController provides fullscreenModeController) {
                     PocketSettingsOverlayHost(
-                        vm, skin, themeHost.engine, packController, themeHost.surfacePack, reduceMotion,
+                        vm, skin, themeHost.engine, reduceMotion,
                         appLanguageController, engineeringHubController, liveSyncController,
                         liveSyncHost.reminders, liveSyncHost.canNotify,
                         settingsDestination = settingsDestination, scrollState = settingsScroll, embedded = true,
@@ -675,7 +675,7 @@ class MainActivity : ComponentActivity() {
                             onToast = vm::showToast,
                             onDismiss = { overlays.showAntigravityPermissionsSheet = false },
                         ),
-                        gatewayId = vm.state.value.connMeta.via,
+                        gatewayId = vm.store.hostId.ifBlank { "default" },
                     )
                 }
             }
@@ -715,7 +715,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         receiveNotification(intent)
         receivePairingIntent(intent)
-        incomingPocketPack(intent)?.let { incomingTheme = it }
     }
 
     private fun receiveNotification(intent: Intent?) {

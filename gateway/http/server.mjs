@@ -9,6 +9,7 @@ import { loadGatewayId } from "../storage/gateway-identity.mjs";
 import { sessionMutations } from "../storage/session-mutations.mjs";
 import { attachmentStorage } from "../storage/attachments.mjs";
 import { createMetrics } from "./metrics.mjs";
+import { createOverloadGuard } from "./overload-guard.mjs";
 import { hiddenSessions } from "../storage/hidden-sessions.mjs";
 import { usageHeatmap } from "../application/usage-heatmap.mjs";
 import { sessionModelProfiles } from "../storage/session-model-profiles.mjs";
@@ -72,6 +73,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const pendingRoute = pendingRoutes(pending, streams);
   const shutdown = new AbortController();
   const metrics = createMetrics(config.streamWindowMs ?? 200);
+  const overloadGuard = createOverloadGuard(config.overloadGuard);
   const reading = streamReads({ milliseconds: config.streamReadTimeoutMs, concurrencyPerSource: 4 });
   const sharedRead = reading.read;
   const localControl = localControlRoutes({ config, close, coordination, files });
@@ -126,6 +128,19 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           throw new HttpError(401, "AUTH_REQUIRED", "需要 AgentPocket App Key");
         }
       }
+      const overloadDecision = overloadGuard.checkRequest(req, url.pathname);
+      if (overloadDecision.shed) {
+        res.setHeader("Retry-After", String(overloadDecision.retryAfterSec));
+        json(res, overloadDecision.status, {
+          ok: false,
+          error: "GATEWAY_OVERLOADED",
+          reason: overloadDecision.reason,
+          retryAfterSec: overloadDecision.retryAfterSec,
+          phase: "overload",
+          message: "网关当前负载过高，请稍后重试",
+        });
+        return;
+      }
       if (!runtime && await pendingRoute?.(req, res, url, () => { isStream = true; })) return;
       const path = url.pathname;
       const expectedGateway = req.headers["x-pocket-expected-gateway-id"];
@@ -155,12 +170,20 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           })),
           Promise.all(registry.values().map((port) => port.healthDetails?.(healthOptions))),
         ]);
+        const overload = overloadGuard.snapshot();
         json(res, 200, {
           ok: true, app: "agent-pocket-gateway", version: gatewayVersion, time: now(),
           ...(config.hostMode ? { hostMode: config.hostMode } : {}),
           ...Object.assign({}, ...healthDetails),
           gatewayId,
           sessionWritesHeld: config.holdSessionWrites === true,
+          runtime: {
+            eventLoopLagP99Ms: overload.eventLoopLagP99Ms,
+            eventLoopLagMeanMs: overload.eventLoopLagMeanMs,
+            rssMiB: overload.rssMiB,
+            heapUsedMiB: overload.heapUsedMiB,
+            overload,
+          },
           capabilities: {
             apm: false, ...Object.assign({}, ...extensions.map(extension => extension.capabilities?.())),
           },
@@ -211,6 +234,8 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   function close() {
     if (!closing) closing = (async () => {
       delivery.stop();
+      overloadGuard.stop();
+      metrics.close?.();
       shutdown.abort();
       reading.close();
       for (const res of streams) res.destroy();

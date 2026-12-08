@@ -55,7 +55,6 @@ class StreamProcessInteractionTest {
     @Test fun inlineCapsuleAndDetailUseTheSameThoughtAndHostToolRecords() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val header = context.getString(R.string.stream_tool_activity)
-        val base = AndroidPocketPackLibrary(context).builtins().first()
         val node = PocketModels.buildMapFromMessages("stream:check", listOf(
             JSONObject("""{"id":"observed","role":"assistant","status":"final","text":"Done",
                 "meta":{"thoughts":"Depth at the western pier"}}""")
@@ -73,12 +72,8 @@ class StreamProcessInteractionTest {
         var policy by mutableStateOf(StreamPolicy(process = StreamPolicy.Process.CAPSULE))
         var detail by mutableStateOf(false)
         compose.setContent {
-            val pack = remember(policy) {
-                PocketPack(base.identity, base.digest, base.origin, base.manifest, base.tokens, base.layouts,
-                    base.assets, base.module, base.archive, policy)
-            }
             MaterialTheme {
-                CompositionLocalProvider(LocalPocketPack provides pack, LocalReduceMotion provides true) {
+                CompositionLocalProvider(LocalReduceMotion provides true) {
                     val presentation = rememberStreamMessage(node, PlatformRendererRegistry.resolve("codex")).platform
                     Column {
                         if (detail) {
@@ -169,12 +164,6 @@ class StreamProcessInteractionTest {
             }
             true
         }
-        val library = AndroidPocketPackLibrary(context)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        val pack = library.inspect(PocketStudioDraft.copyOf(base, "Wire tool trace").copy(
-            streamPolicy = StreamPolicy(process = process)
-        ).archive())
-
         val hostId = UUID.randomUUID().toString()
         val fixture = TurnToolsHttpFixture(sessionId, messageId)
         val store = PocketStore(context, hostId)
@@ -188,8 +177,6 @@ class StreamProcessInteractionTest {
             if (paper) GlassProbe.testTrace = GlassTrace { glassHits.add(it) }
             compose.setContent {
                 CompositionLocalProvider(
-                    LocalPocketPack provides pack,
-                    LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                     LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true,

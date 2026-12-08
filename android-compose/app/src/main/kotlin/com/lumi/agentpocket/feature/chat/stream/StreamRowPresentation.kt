@@ -85,25 +85,22 @@ internal class StreamRowPresentation(
 
     fun shapedSurface(
         native: ChatSurfaces,
-        bubbleStyle: ChatPackBubbleStyle?,
         shape: Shape,
         night: Boolean,
         accent: Color,
         ink: Color,
         highlighted: Boolean,
-        packInk: Color?,
         skinTokens: PocketSkinTokens? = null,
     ): Modifier {
         val editorialTokens = skinTokens?.takeIf { !it.floatingChrome }
         val rule = editorialTokens?.divider ?: ink.copy(alpha = 0.19f)
         val glow = editorialTokens?.insetBg ?: accent.copy(alpha = 0.13f)
         val focus = if (highlighted) {
-            Modifier.border(0.75.dp, (packInk ?: accent).copy(alpha = 0.7f), shape)
+            Modifier.border(0.75.dp, accent.copy(alpha = 0.7f), shape)
         } else Modifier
         return when (form) {
-            StreamPolicy.Form.NATIVE -> bubbleStyle.messageSurface(native, shape, night, isUser, accent, highlighted, packInk)
+            StreamPolicy.Form.NATIVE -> native.message(shape, night, isUser, accent, highlighted)
             StreamPolicy.Form.BUBBLES -> when {
-                packInk != null -> focus
                 editorialTokens != null -> Modifier
                     .background(if (isUser) editorialTokens.insetBg else editorialTokens.cardBg, shape)
                     .border(0.5.dp, rule, shape)
@@ -113,10 +110,10 @@ internal class StreamRowPresentation(
             StreamPolicy.Form.TERMINAL -> {
                 val terminal = RoundedCornerShape(4.dp)
                 val stock = editorialTokens?.insetBg ?: ink.copy(alpha = 0.055f)
-                (if (packInk == null) Modifier.background(stock, terminal) else Modifier)
+                Modifier.background(stock, terminal)
                     .border(0.5.dp, if (highlighted) accent else rule, terminal)
             }
-            StreamPolicy.Form.JOURNAL -> (if (highlighted && packInk == null) Modifier.background(glow) else Modifier)
+            StreamPolicy.Form.JOURNAL -> (if (highlighted) Modifier.background(glow) else Modifier)
                 .drawBehind {
                     val stroke = (if (isUser) 1.5.dp else 0.75.dp).toPx()
                     val x = if (layoutDirection == LayoutDirection.Ltr) {
@@ -127,15 +124,14 @@ internal class StreamRowPresentation(
                         Offset(x, 0f), Offset(x, size.height), stroke,
                     )
                 }
-            StreamPolicy.Form.READER -> (if (highlighted && packInk == null) Modifier.background(glow, shape) else Modifier)
+            StreamPolicy.Form.READER -> (if (highlighted) Modifier.background(glow, shape) else Modifier)
                 .then(focus)
         }
     }
 }
 
 @Composable
-internal fun currentStreamPolicy(): StreamPolicy =
-    LocalPocketPack.current?.streamPolicy ?: StreamPolicy.Native
+internal fun currentStreamPolicy(): StreamPolicy = StreamPolicy.Native
 
 @Composable
 internal fun StreamRowTypography(form: StreamPolicy.Form, content: @Composable () -> Unit) {

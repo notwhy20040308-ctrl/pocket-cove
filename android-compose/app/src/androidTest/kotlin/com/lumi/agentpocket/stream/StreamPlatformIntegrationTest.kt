@@ -24,15 +24,11 @@ class StreamPlatformIntegrationTest {
         val map = requireNotNull(state.mapData)
         val sid = requireNotNull(state.activeSession).id
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val library = AndroidPocketPackLibrary(instrumentation.targetContext)
-        val base = library.builtins().single { it.identity.baseSkin == if (paper) "paper_journal" else "liquid_glass" }
-        var pack by mutableStateOf(base)
         var night by mutableStateOf(false)
         val continuity = ChatContinuity()
         compose.setContent {
             CompositionLocalProvider(
                 LocalChatPlatformRegistry provides registry,
-                LocalPocketPack provides pack, LocalPocketRenderer provides DefaultPocketSurfaceRenderer,
                 LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                 LocalPaperJournal provides paper, LocalReduceMotion provides true
             ) {
@@ -53,23 +49,17 @@ class StreamPlatformIntegrationTest {
             GlassProbe.testTrace = GlassTrace { trace.add(it) }
             try {
                 for (dark in listOf(false, true)) {
-                    for (form in listOf(StreamPolicy.Form.BUBBLES, StreamPolicy.Form.JOURNAL,
-                        StreamPolicy.Form.TERMINAL, StreamPolicy.Form.READER)) {
-                        val candidate = library.inspect(PocketStudioDraft.copyOf(base, "Survey").copy(
-                            streamPolicy = StreamPolicy(form = form)
-                        ).archive())
-                        compose.runOnIdle { pack = candidate; night = dark }
-                        compose.onNodeWithText("Due north.", substring = true, useUnmergedTree = true).assertIsDisplayed()
-                        val mode = if (dark) "night" else "day"
-                        compose.mainClock.advanceTimeBy(400)
-                        compose.waitForIdle()
-                        val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
-                        try {
-                            instrumentation.targetContext.openFileOutput("survey-$skin-$mode-${form.name.lowercase()}.png", 0).use {
-                                check(bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
-                            }
-                        } finally { bmp.recycle() }
-                    }
+                    compose.runOnIdle { night = dark }
+                    compose.onNodeWithText("Due north.", substring = true, useUnmergedTree = true).assertIsDisplayed()
+                    val mode = if (dark) "night" else "day"
+                    compose.mainClock.advanceTimeBy(400)
+                    compose.waitForIdle()
+                    val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
+                    try {
+                        instrumentation.targetContext.openFileOutput("survey-$skin-$mode-native.png", 0).use {
+                            check(bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    } finally { bmp.recycle() }
                 }
                 if (paper) org.junit.Assert.assertTrue(trace.toString(), trace.isEmpty())
             } finally { GlassProbe.testTrace = previous }
