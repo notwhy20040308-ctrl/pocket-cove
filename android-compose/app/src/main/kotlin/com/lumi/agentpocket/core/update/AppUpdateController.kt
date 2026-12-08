@@ -156,13 +156,12 @@ internal class AppUpdateController(
         val cur = state.value.appUpdate
         if (cur.checking || cur.downloading) return
         lastAutoUpdateCheckMs = System.currentTimeMillis()
-        val label = AppUpdater.MAINLINE_DISPLAY_LABEL
         state.update {
             it.copy(
                 appUpdate = it.appUpdate.copy(
                     checking = true,
                     errorMessage = if (manual) "" else it.appUpdate.errorMessage,
-                    statusMessage = if (manual) appContext.localizedString(R.string.app_update_ctrl_checking_channel, label) else it.appUpdate.statusMessage
+                    statusMessage = if (manual) appContext.localizedString(R.string.app_update_ctrl_checking_channel) else it.appUpdate.statusMessage
                 )
             )
         }
@@ -176,13 +175,13 @@ internal class AppUpdateController(
                     it.copy(
                         appUpdate = it.appUpdate.copy(
                             checking = false,
-                            statusMessage = if (manual && emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel, label) else it.appUpdate.statusMessage,
+                            statusMessage = if (manual && emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel) else it.appUpdate.statusMessage,
                             errorMessage = if (manual && !emptyChannel) (ae.message ?: appContext.localizedString(R.string.app_update_ctrl_check_failed)) else ""
                         )
                     )
                 }
                 if (manual) showToast(
-                    if (emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel_toast, label)
+                    if (emptyChannel) appContext.localizedString(R.string.app_update_ctrl_empty_channel_toast)
                     else appContext.localizedString(R.string.app_update_ctrl_check_failed_toast, ae.message.orEmpty())
                 )
             } catch (e: Exception) {
@@ -229,7 +228,6 @@ internal class AppUpdateController(
         ensurePackageInfoLoaded()
         val cur = state.value.appUpdate
         if (cur.downloading) return
-        val label = AppUpdater.MAINLINE_DISPLAY_LABEL
         val effectiveVersionCode = currentVersionCode.takeIf { it > 0L } ?: cur.currentVersionCode
         val effectiveVersionName = currentVersionName.ifBlank { cur.currentVersionName }
         val manifest = AppUpdater.parseManifest(res)
@@ -250,7 +248,7 @@ internal class AppUpdateController(
                         it.copy(
                             appUpdate = it.appUpdate.copy(
                                 checking = false,
-                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_waiting_latest, label)
+                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_waiting_latest)
                             )
                         )
                     }
@@ -285,9 +283,9 @@ internal class AppUpdateController(
                 if (shouldToastOnce) {
                     notifiedUpdateVersionCode = rel.versionCode
                     store.put(KEY_NOTIFIED_VC, rel.versionCode.toString())
-                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_toast, label, rel.versionName))
+                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_toast, rel.versionName))
                 } else if (manual) {
-                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_short, label, rel.versionName))
+                    showToast(appContext.localizedString(R.string.app_update_ctrl_found_update_short, rel.versionName))
                 }
             }
             AppUpdater.CheckVerdict.UP_TO_DATE -> {
@@ -299,7 +297,7 @@ internal class AppUpdateController(
                                 checking = false,
                                 availableRelease = null,
                                 downloadedApkPath = "",
-                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_up_to_date_detail, label, effectiveVersionName),
+                                statusMessage = appContext.localizedString(R.string.app_update_ctrl_up_to_date_detail, effectiveVersionName),
                                 errorMessage = ""
                             )
                         )

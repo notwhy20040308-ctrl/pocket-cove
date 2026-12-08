@@ -209,6 +209,26 @@ internal class SessionSendDrafts(
         }
     }
 
+    fun unlockPendingDraft(sid: String, operationId: String): Boolean {
+        val diskFallback = if (draftCache.containsKey(sid)) null else loadDraft(sid)
+        val toPersist = synchronized(draftMemLock) {
+            val current = draftCache[sid]
+                ?: state.value.activeDraft.takeIf { it.sessionId == sid }
+                ?: diskFallback
+                ?: return@synchronized null
+            if (current.pendingOperationId != operationId) return@synchronized null
+            val next = current.copy(pendingSubmitRevision = null, pendingOperationId = null)
+            applyDraftInMemoryLocked(next, acceptedSubmission = false)
+        }
+        if (toPersist != null) {
+            draftStateSyncJob?.cancel()
+            synchronized(pendingDraftQueueLock) { pendingAsyncDraftSids.remove(sid) }
+            writeDraftToStore(toPersist.first)
+            return true
+        }
+        return false
+    }
+
     fun settleDraft(sid: String, operationId: String, receiptState: String) {
         val diskFallback = if (draftCache.containsKey(sid)) null else loadDraft(sid)
         val toPersist = synchronized(draftMemLock) {

@@ -11,6 +11,7 @@ import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/
 const scopedId = /^[A-Za-z0-9_-]{1,128}$/;
 export const antigravityPlatform = {
   id: "antigravity", label: "Antigravity", sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
+  observesTicketlessSteer: true,
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
     turnActions: { retryTurn: true, editAndResend: true, rollbackTurn: true, resetSession: "新建会话需要首条消息" },

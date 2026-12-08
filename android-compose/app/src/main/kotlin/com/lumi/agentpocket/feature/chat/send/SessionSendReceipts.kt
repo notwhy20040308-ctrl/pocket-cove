@@ -12,6 +12,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal fun effectiveDraftReceiptState(
+    status: String,
+    waitReason: String,
+    queueDisposition: String,
+): String = if (
+    status == "uncertain" &&
+    (waitReason == "NATIVE_INPUT_UNCONFIRMED" || queueDisposition in setOf("released", "skipped"))
+) {
+    "skipped"
+} else {
+    status
+}
+
 internal class SessionSendReceipts(
     private val appContext: Context,
     private val store: PocketStore,
@@ -94,7 +107,9 @@ internal class SessionSendReceipts(
                         if (reference.isNotBlank()) message.put("reference", reference)
                     }
                 }
-                drafts.settleDraft(sid, operationId, status)
+                val effectiveState = effectiveDraftReceiptState(status, waitReason, parsed.queueDisposition)
+                val settledByGateway = status == "uncertain" && effectiveState == "skipped"
+                drafts.settleDraft(sid, operationId, effectiveState)
                 if (pending != null && status in setOf("rejected", "cancelled")) drafts.restoreSubmittedAttachments(sid, pending)
                 val receiptText = firstNonBlankField(opObj, "text", receipt, "text")
                 val pendingText = pending?.optString("text", "")?.trim().orEmpty()
@@ -149,7 +164,11 @@ internal class SessionSendReceipts(
                 }
                 if (notify) {
                     val label = WorkbenchModels.formatDisplayRef(reference, operationId)
-                    showToast("回执 $label：${SessionDisplayStatusResolver.statusLabel(status)}")
+                    if (settledByGateway) {
+                        showToast("回执 $label：未确认送达，已解除发送锁")
+                    } else {
+                        showToast("回执 $label：${SessionDisplayStatusResolver.statusLabel(status)}")
+                    }
                 }
             } catch (error: Exception) {
                 if (notify) showToast("查询失败：${error.message}")

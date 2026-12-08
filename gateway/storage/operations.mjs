@@ -11,6 +11,11 @@ const lateReceiptIntervalMs = 60_000;
 const preparedWaitReasons = new Set(["PROJECT_STATE_UNAVAILABLE", "WAITING_FOR_ACTIVE_TURN",
   "WAITING_FOR_QUEUE_HEAD", "WAITING_FOR_NATIVE_OWNER"]);
 const lateReceiptReason = "NATIVE_INPUT_UNCONFIRMED";
+const unconfirmedSteer = `dispatch_mode='steer' AND observes_ticketless_steer(session_id)
+  AND phase='recorded' AND (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NULL))
+  AND submitted_at IS NOT NULL
+  AND admission_id IS NULL AND input_id IS NULL AND turn_id IS NULL
+  AND queue_disposition IS NULL AND json_extract(receipt,'$.ticket') IS NULL`;
 const terminal = new Set(["completed", "rejected"]);
 const statuses = { accepted: "waiting", queued: "waiting", applied: "running",
   completed: "final", uncertain: "waiting", rejected: "error" };
@@ -31,9 +36,10 @@ function transaction(db, fn) {
   }
 }
 
-function open(file, clock) {
+function open(file, clock, observesTicketlessSteer) {
   const db = new DatabaseSync(file);
   try {
+    db.function("observes_ticketless_steer", { deterministic: true }, session => Number(observesTicketlessSteer(session)));
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=100");
     transaction(db, () => {
       db.exec("CREATE TABLE IF NOT EXISTS operations (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, receipt TEXT)");
@@ -68,6 +74,9 @@ function open(file, clock) {
           AND ((dispatch_mode='steer' AND outcome IN ('accepted','queued') AND coalesce(updated, created) <= :hourAgo)
             OR (outcome IN ('accepted','queued') AND coalesce(updated, created) <= :dayAgo))`)
         .run({ dayAgo: clock() - day, hourAgo: clock() - hour });
+      db.prepare(`UPDATE operations SET next_check=?, next_observation_at=?
+        WHERE ${unconfirmedSteer} AND next_check IS NULL
+          AND json_extract(receipt,'$.terminalTracking')='paused'`).run(clock(), clock());
     });
     return db;
   } catch (error) {
@@ -142,18 +151,19 @@ function receiptView(row, attempt, id) {
   };
 }
 
-export function operations(file, clock = Date.now) {
-  const db = open(file, clock);
+export function operations(file, clock = Date.now, { observesTicketlessSteer = () => false } = {}) {
+  const db = open(file, clock, observesTicketlessSteer);
   const batches = queueBatches(db);
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
-  const read = db.prepare("SELECT * FROM operations WHERE key=?");
+  const read = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer FROM operations WHERE key=?`);
   const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
   const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=:visibleAt
     WHERE session_id=:session AND history_visible_at IS NULL
       AND (key=:key OR coalesced_batch_id=:batch)`);
   const nextReference = db.prepare("UPDATE operation_serial SET value=value+1 WHERE id=1 RETURNING value");
   const allocate = () => "P-" + nextReference.get().value.toString(36).toUpperCase();
-  const due = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
+  const due = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer
+    FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
   const lateDue = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND late_check<=? AND outcome IN ('uncertain','applied') ORDER BY late_check LIMIT 1`);
   db.prepare(`UPDATE operations SET late_check=? WHERE outcome='uncertain'
     AND wait_reason='${lateReceiptReason}' AND next_check IS NULL AND late_check IS NULL AND updated>?
@@ -351,7 +361,10 @@ export function operations(file, clock = Date.now) {
       const original = read.get(sha(id));
       const key = original?.coalesced_batch_id ? sha(original.coalesced_batch_id) : sha(id);
       const row = read.get(key), at = clock();
-      if (!row || row.session_id !== session || row.phase === "prepared" || row.dispatch_mode !== "queue" || pending.has(key)) return false;
+      if (!row || row.session_id !== session || row.phase === "prepared" || pending.has(key)) return false;
+      const dismissibleSteer = row.dispatch_mode === "steer" && disposition === "skipped" &&
+        (row.outcome === "uncertain" || row.unconfirmed_steer);
+      if (row.dispatch_mode !== "queue" && !dismissibleSteer && (!row.unconfirmed_steer || disposition)) return false;
       const saved = row.receipt ? JSON.parse(row.receipt) : {};
       if (row.admission_id || row.input_id || !["accepted","queued","uncertain"].includes(row.outcome ?? "uncertain")) return false;
       if (row.queue_disposition === "skipped") return false;
@@ -360,9 +373,13 @@ export function operations(file, clock = Date.now) {
         if (row.wait_reason === lateReceiptReason || at - (row.submitted_at ?? row.updated ?? at) < windowMs) return false;
         if (saved.ticket && !saved.startUnconfirmed && !blockedSuccessor.get(session, row.reference ?? row.operation_id)) return false;
       }
-      const queueDisposition = disposition ?? "released";
-      const detail = { ...saved, ok:false, status:409, error:failure, message:uncertainMessage, queueDisposition };
-      markUncertain.run({ receipt: JSON.stringify(detail), at, lateCheck: at + lateReceiptIntervalMs, disposition: queueDisposition, key });
+      const queueDisposition = dismissibleSteer ? "skipped" : row.unconfirmed_steer ? null : disposition ?? "released";
+      // The legacy pause covered input observation, so it cannot pause a later proven turn.
+      if (row.unconfirmed_steer) delete saved.terminalTracking;
+      const detail = { ...saved, ok:false, status: saved.status ?? 409, error: saved.error ?? failure,
+        message: saved.message ?? uncertainMessage,
+        ...(queueDisposition ? { queueDisposition } : {}) };
+      markUncertain.run({ receipt: JSON.stringify(detail), at, lateCheck: dismissibleSteer ? null : at + lateReceiptIntervalMs, disposition: queueDisposition, key });
       wake(row, at);
       touchWake();
       return true;
@@ -728,7 +745,7 @@ export function operations(file, clock = Date.now) {
           }
           const age = at - (row.updated ?? row.created);
           // Pause background observation after age limit without mutating outcome or idempotency.
-          if ((row.outcome === "accepted" || row.outcome === "queued") &&
+          if (!row.unconfirmed_steer && (row.outcome === "accepted" || row.outcome === "queued") &&
               age >= (row.dispatch_mode === "steer" ? hour : day)) {
             pauseObservationCheck.run(row.key);
             continue;
@@ -738,13 +755,14 @@ export function operations(file, clock = Date.now) {
             continue;
           }
           const interval = Math.min(30000, 1000 * 2 ** Math.min((row.checks ?? 0),5));
-          reschedule.run({ at: at + interval, key: row.key });
+          const deadline = row.unconfirmed_steer && row.submitted_at + queueConfirmationWindowMs;
+          reschedule.run({ at: deadline > at ? Math.min(at + interval, deadline) : at + interval, key: row.key });
           work.push(receiptView(row,"uncertain"));
         }
         const late = work.length < limit && lateDue.get(at);
         if (!late || pending.has(late.key) || inObservation.has(late.operation_id)) return work;
         const age = at - late.updated;
-        if (age >= (late.outcome === "applied" ? hour : day)) {
+        if (age >= (late.outcome === "applied" || late.dispatch_mode === "steer" ? hour : day)) {
           if (late.outcome === "applied") pauseLateTerminalCheck.run(late.key);
           else scheduleLateCheck.run({ at: null, key: late.key });
         } else {

@@ -20,15 +20,11 @@ import java.util.Locale
  */
 object AppUpdater {
     const val MAINLINE_CHANNEL: String = "stable"
-    const val MAINLINE_DISPLAY_LABEL: String = "dev"
     const val UPDATES_CURRENT_PATH: String = "/api/app/updates/current"
     const val CACHE_FILE_PREFIX: String = "agent-pocket-"
     private val HEX_SHA256 = Regex("^[a-f0-9]{64}$")
-    private val DOWNLOAD_PATH_RE = Regex("^/api/app/updates/([1-9]\\d{0,9})/apk(\\?channel=dev)?$")
+    private val DOWNLOAD_PATH_RE = Regex("^/api/app/updates/([1-9]\\d{0,9})/apk$")
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
-
-    internal fun querySuffix(wireChannel: String): String =
-        if (wireChannel.trim().lowercase(Locale.ROOT) == "dev") "?channel=dev" else ""
 
     data class ReleaseManifest(
         val channel: String,
@@ -103,14 +99,12 @@ object AppUpdater {
         val signer = str("signerSha256").lowercase(Locale.ROOT)
         val pubAt = str("publishedAt")
         val dlPath = str("downloadPath")
-        val channel = str("channel").ifBlank { "stable" }.lowercase(Locale.ROOT)
-        if (channel != "stable" && channel != "dev") return null
+        val channel = str("channel").ifBlank { MAINLINE_CHANNEL }.lowercase(Locale.ROOT)
+        if (channel != MAINLINE_CHANNEL) return null
         if (pkg.isEmpty() || vName.isEmpty() || vCode <= 0L || bytes !in 1..MAX_APK_BYTES) return null
         if (!HEX_SHA256.matches(sha) || !HEX_SHA256.matches(signer)) return null
         val pathMatch = DOWNLOAD_PATH_RE.matchEntire(dlPath) ?: return null
         if (pathMatch.groupValues[1].toLongOrNull() != vCode) return null
-        val expectedQuery = querySuffix(channel)
-        if (pathMatch.groupValues[2] != expectedQuery) return null
         val notes = str("notes").ifBlank { str("releaseNotes") }
         return ReleaseManifest(
             channel = channel,
@@ -136,9 +130,9 @@ object AppUpdater {
         if (release == null) {
             return UpdateEvaluation(CheckVerdict.INVALID_MANIFEST, null, "更新清单格式校验未通过")
         }
-        val normalizedExpected = expectedChannel.trim().ifBlank { "stable" }.lowercase(Locale.ROOT)
+        val normalizedExpected = expectedChannel.trim().ifBlank { MAINLINE_CHANNEL }.lowercase(Locale.ROOT)
         if (!release.channel.equals(normalizedExpected, ignoreCase = true)) {
-            return UpdateEvaluation(CheckVerdict.INVALID_MANIFEST, null, "更新包频道与当前选择不匹配")
+            return UpdateEvaluation(CheckVerdict.INVALID_MANIFEST, null, "更新包非主线发布包")
         }
         if (release.packageName != currentPackageName) {
             return UpdateEvaluation(CheckVerdict.INVALID_MANIFEST, null, "更新包应用标识不匹配")

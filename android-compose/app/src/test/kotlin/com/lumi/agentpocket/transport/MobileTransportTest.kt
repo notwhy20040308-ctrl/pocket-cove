@@ -77,7 +77,7 @@ class MobileTransportTest {
     @Test fun allPhysicalClassesPreserveTargetAndBinaryUploadStaysDirect() {
         assertEquals("/m/v1/json/demo?q=A%2Fb&x=1&x=2",MobileTransport.target("GET","/api/demo?q=A%2Fb&x=1&x=2"))
         assertEquals("/m/v1/stream/pending-interactions/stream",MobileTransport.target("GET","/api/pending-interactions/stream"))
-        assertEquals("/m/v1/download/package/app/updates/10/apk?channel=dev",MobileTransport.target("GET","/api/app/updates/10/apk?channel=dev"))
+        assertEquals("/m/v1/download/package/app/updates/10/apk",MobileTransport.target("GET","/api/app/updates/10/apk"))
         assertEquals("/m/v1/download/inline/agents/sessions/codex:s/media/image/full",MobileTransport.target("GET","/api/agents/sessions/codex:s/media/image/full"))
         assertEquals("/api/attachments",MobileTransport.target("POST","/api/attachments"))
         for (resource in listOf("metrics","health?readonly=1","agents/platforms","runtime/v1/capabilities",

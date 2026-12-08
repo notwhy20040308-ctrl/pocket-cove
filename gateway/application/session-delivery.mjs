@@ -94,8 +94,9 @@ export function sessionDelivery({ coordination, lifecycle, sends, holdSessionWri
     },
     async queueAction(session, operationId, action) {
       const previous = sends.get(operationId);
-      if (previous?.sessionId !== session ||
-          !(previous.requestedMode === "queue" || (previous.requestedMode == null && previous.admissionId))) return;
+      const isQueueOp = previous?.requestedMode === "queue" || (previous?.requestedMode == null && Boolean(previous?.admissionId));
+      const isDismissibleSteer = previous?.requestedMode === "steer" && (action === "skip" || action === "check");
+      if (previous?.sessionId !== session || (!isQueueOp && !isDismissibleSteer)) return;
       let change = {};
       if (action === "check") {
         const fact = await coordination.peer(session).observe(operationId);

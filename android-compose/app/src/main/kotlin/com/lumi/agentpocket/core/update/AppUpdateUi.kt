@@ -319,20 +319,6 @@ fun AppUpdateSheet(
                                 color = inkMain,
                                 modifier = Modifier.weight(1f)
                             )
-                            val channelInk = if (rel.channel == "dev") warnInk else liveInk
-                            Box(
-                                modifier = Modifier
-                                    .clip(if (paper) RoundedCornerShape(4.dp) else ContinuousCapsule)
-                                    .background(channelInk.copy(alpha = 0.16f))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = if (rel.channel == "dev") "dev" else "rel",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = channelInk
-                                )
-                            }
                         }
                         val pubTime = PocketModels.shortTime(rel.publishedAt)
                         val estDownload = stringResource(

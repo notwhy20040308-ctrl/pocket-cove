@@ -807,4 +807,36 @@ class SendAndSessionP1FixTest {
         assertNull(afterConfirmed.pendingSubmitRevision)
         assertEquals("", afterConfirmed.text)
     }
+
+    @Test
+    fun p36d_uncertainPendingDraftNeverDeadlocksEditedNewMessageOrGatewaySettledSteer() {
+        val original = WorkbenchModels.SessionDraft(
+            sessionId = "antigravity:abcd",
+            text = "连网关都连不上呢",
+            revision = 4L,
+            pendingSubmitRevision = 4L,
+            pendingOperationId = "op-p36d"
+        )
+        // Same unedited draft stays protected against accidental duplicate double-tap
+        assertFalse(shouldUnlockEditedPendingDraft(original, "antigravity:abcd"))
+
+        // Once the user edits the draft to a new message, composer must unlock instead of looping on P-36D
+        val editedNewMsg = original.copy(text = "……升级不了啊", revision = 5L)
+        assertTrue(shouldUnlockEditedPendingDraft(editedNewMsg, "antigravity:abcd"))
+        assertFalse(shouldUnlockEditedPendingDraft(editedNewMsg, "antigravity:other"))
+
+        // When gateway settles an uncertain op to NATIVE_INPUT_UNCONFIRMED or released/skipped, draft unlocks while keeping text
+        assertEquals("uncertain", effectiveDraftReceiptState("uncertain", "", ""))
+        assertEquals("skipped", effectiveDraftReceiptState("uncertain", "NATIVE_INPUT_UNCONFIRMED", ""))
+        assertEquals("skipped", effectiveDraftReceiptState("uncertain", "", "released"))
+        assertEquals("skipped", effectiveDraftReceiptState("uncertain", "", "skipped"))
+        val unlocked = WorkbenchModels.reconcileSubmittedDraft(
+            editedNewMsg,
+            "op-p36d",
+            effectiveDraftReceiptState("uncertain", "NATIVE_INPUT_UNCONFIRMED", "")
+        )
+        assertNull(unlocked.pendingOperationId)
+        assertNull(unlocked.pendingSubmitRevision)
+        assertEquals("……升级不了啊", unlocked.text)
+    }
 }

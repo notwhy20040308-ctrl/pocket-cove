@@ -40,7 +40,9 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
   const gatewayId = await loadGatewayId(config.stateDir);
   const modelProfiles = sessionModelProfiles(join(config.stateDir, "session-model-profiles.sqlite"));
-  const sends = operations(join(config.stateDir, "operations.sqlite"));
+  const sends = operations(join(config.stateDir, "operations.sqlite"), undefined, {
+    observesTicketlessSteer: session => directory.parse(session, { includeDisabled: true })?.platform.observesTicketlessSteer === true,
+  });
   const lifecycle = sessionMutations(join(config.stateDir, "session-mutations.sqlite"));
   const hidden = await hiddenSessions(join(config.stateDir, "hidden-sessions.json"));
   const files = await attachmentStorage(config.attachmentsDirectory ?? join(config.stateDir, "attachments"), {

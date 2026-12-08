@@ -58,6 +58,12 @@ internal fun resolveEffectiveSendWirePayload(
     )
 }
 
+internal fun shouldUnlockEditedPendingDraft(draft: WorkbenchModels.SessionDraft, sessionId: String): Boolean =
+    draft.sessionId == sessionId &&
+        draft.pendingOperationId != null &&
+        draft.pendingSubmitRevision != null &&
+        draft.revision > draft.pendingSubmitRevision
+
 internal class SessionMessageSubmission(
     private val appContext: Context,
     private val store: PocketStore,
@@ -85,8 +91,11 @@ internal class SessionMessageSubmission(
         val draft = drafts.latestDraft(sid)
         val pendingId = draft.pendingOperationId
         if (draft.sessionId == sid && pendingId != null) {
-            receipts.pollOperationReceipt(pendingId)
-            return false
+            if (!shouldUnlockEditedPendingDraft(draft, sid)) {
+                receipts.pollOperationReceipt(pendingId)
+                return false
+            }
+            drafts.unlockPendingDraft(sid, pendingId)
         }
         validateMessageLengthError(text)?.let {
             showToast(it)

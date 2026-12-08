@@ -492,3 +492,62 @@ test("ISS-034 retires legacy unmonitored queued rows older than 24h while keepin
     await reopened.close();
   }
 });
+
+
+test("P-36D settles 504-timed-out ticketless steer out of pendingOperations, caps late_check at 1h, and allows explicit skip", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let now = Date.now();
+  const sessionId = "antigravity:p36d-session";
+  const store = operations(":memory:", () => now, { observesTicketlessSteer: id => id === sessionId });
+  const delivery = sessionDelivery({
+    sends: store,
+    coordination: {
+      peer: () => ({
+        async observe() { return undefined; },
+      }),
+    },
+  });
+  t.after(async () => {
+    delivery.stop();
+    await store.close();
+  });
+
+  // 1. Simulate 504 UPSTREAM_TIMEOUT on a ticketless steer (P-36D exact failure shape)
+  await assert.rejects(
+    () => store.send(sessionId, "op-timeout-steer", "连网关都连不上呢", () => {}, () => {
+      throw new HttpError(504, "UPSTREAM_TIMEOUT", "等待本机服务超时");
+    }, { mode: "steer", canReconcile: true, expectedText: "连网关都连不上呢" }),
+    (err) => err.status === 504 && err.code === "UPSTREAM_TIMEOUT",
+  );
+  assert.equal(store.get("op-timeout-steer").receiptState, "uncertain");
+  assert.equal(store.pendingSnapshot(sessionId).pendingOperations.length, 1);
+
+  // After 180s confirmation window, worker settles it to NATIVE_INPUT_UNCONFIRMED and drops it from pendingOperations
+  now += 181_000;
+  t.mock.timers.tick(250);
+  await delivery.settled();
+  const settled = store.get("op-timeout-steer");
+  assert.equal(settled.receiptState, "uncertain");
+  assert.equal(settled.waitReason, "NATIVE_INPUT_UNCONFIRMED");
+  assert.deepEqual(store.pendingSnapshot(sessionId).pendingOperations, []);
+
+  // After 1h, late_check stops polling a steer instead of zombie-polling for 24h (P-34K)
+  now += 61 * 60 * 1000;
+  t.mock.timers.tick(250);
+  await delivery.settled();
+  assert.equal(store.get("op-timeout-steer").nextObservationAt, undefined);
+
+  // 2. Explicit queueAction(skip) immediately dismisses a fresh uncertain steer and stops observation
+  await assert.rejects(
+    () => store.send(sessionId, "op-dismiss-steer", "另一条超时插队", () => {}, () => {
+      throw new HttpError(504, "UPSTREAM_TIMEOUT", "等待本机服务超时");
+    }, { mode: "steer", canReconcile: true, expectedText: "另一条超时插队" }),
+    { code: "UPSTREAM_TIMEOUT" },
+  );
+  assert.equal(store.pendingSnapshot(sessionId).pendingOperations.length, 1);
+  const skipped = await delivery.queueAction(sessionId, "op-dismiss-steer", "skip");
+  assert.equal(skipped.changed, true);
+  assert.equal(skipped.receipt.queueDisposition, "skipped");
+  assert.equal(skipped.receipt.nextObservationAt, undefined);
+  assert.deepEqual(store.pendingSnapshot(sessionId).pendingOperations, []);
+});

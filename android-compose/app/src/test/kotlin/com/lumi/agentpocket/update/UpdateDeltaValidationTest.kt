@@ -210,5 +210,17 @@ class UpdateDeltaValidationTest {
                 JSONObject(mainlineManifestJson.toString()).put("downloadPath", "/api/app/updates/263/apk?channel=dev")
             )
         )
+        assertNull(
+            AppUpdater.parseManifest(
+                JSONObject(mainlineManifestJson.toString())
+                    .put("channel", "dev")
+                    .put("downloadPath", "/api/app/updates/263/apk?channel=dev")
+            )
+        )
+        assertNull(
+            AppUpdater.parseManifest(
+                JSONObject(mainlineManifestJson.toString()).put("channel", "dev")
+            )
+        )
     }
 }
