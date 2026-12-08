@@ -1,14 +1,17 @@
+import { HttpError } from "../../shared/common.mjs";
 import { fingerprint } from "../../contracts/pending-interactions.mjs";
 import { approvalPayload, approvalHash } from "./pending-approval.mjs";
 
 const stateOf = step => String(step.status ?? "").replace(/^CORTEX_STEP_STATUS_/, "");
 const ownerId = c => fingerprint([c.pid ?? null, c.httpPort, c.csrfToken, c.lsVersion]);
 const nonempty = s => typeof s === "string" && Boolean(s.trim());
-// Enable each kind on the LS versions with a verified native response readback.
-const writableVersions = {
-  approval: new Set(["2.34.0"]),
-  question: new Set(["2.34.0", "2.36.0"]),
-};
+// Enable native interaction writeback for Antigravity LS 2.x >= 2.34.0 (reject <2.34.0, malformed, or 3.x+ major breaks).
+function supportsWritableVersion(lsVersion) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(lsVersion ?? "").trim());
+  if (!m) return false;
+  const major = Number(m[1]), minor = Number(m[2]);
+  return major === 2 && minor >= 34;
+}
 const keyOf = ({ session, ...source }) => fingerprint(source);
 const sameSlot = (x, y) => x.owner === y.owner && x.cascadeId === y.cascadeId &&
   x.trajectoryId === y.trajectoryId && x.stepIndex === y.stepIndex;
@@ -103,7 +106,8 @@ export function decodeQuestion(step, session, owner, writable) {
 export function questionPort({ config, sessions, has, connections, views, owner, executionTail, nativeRequest }) {
   if (config?.pendingInteractions?.enabled !== true || !(config.connectionFile || config.daemonDirectory)) return;
   const writeEnabled = config.pendingInteractions.readOnly === false;
-  const canWrite = (connection, kind) => writeEnabled && writableVersions[kind].has(connection.lsVersion);
+  const canWrite = (connection, kind) =>
+    writeEnabled && (kind === "approval" || kind === "question") && supportsWritableVersion(connection?.lsVersion);
 
   async function capabilities() {
     const active = writeEnabled ? await connections() : [];
@@ -160,6 +164,7 @@ export function questionPort({ config, sessions, has, connections, views, owner,
       if (!stamp || !saved || saved.stamp !== stamp || now >= saved.expiresAt) active.add(id);
     }
     const ids = [...active].sort();
+    if (offset >= ids.length) offset = 0;
     const batch = ids.slice(offset, offset + 4);
     offset = offset + 4 < ids.length ? offset + 4 : 0;
     const tracked = [...new Set([...knownSessions, ...batch])];
@@ -184,9 +189,12 @@ export function questionPort({ config, sessions, has, connections, views, owner,
     if (row) return { ...row, connection: resident.connection };
   }
   function responsesFor(current, answer) {
-    const byId = new Map(answer.items.map(a => [a.id, a]));
+    if (!Array.isArray(answer?.items)) throw new HttpError(422, "INVALID_ANSWER", "请检查回答格式");
+    const byId = new Map(answer.items.map(a => [a?.id, a]));
     return current.templates.map((entry, i) => {
-      const a = byId.get(current.item.question.items[i].id);
+      const id = current.item.question.items[i].id;
+      const a = byId.get(id);
+      if (!a) throw new HttpError(422, "INVALID_ANSWER", "缺少题目的回答：" + id);
       return { ...entry, selectedOptionIds: a.optionIds ?? [], skipped: a.skipped ?? false, writeInResponse: a.text ?? "" };
     });
   }

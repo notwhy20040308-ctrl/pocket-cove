@@ -31,19 +31,24 @@ export function approvalPayload(step, branch) {
     reason = [spec.actionDescription, spec.reason, spec.shellName, spec.triggerSource?.detail,
       action === "unsandboxed" && "原生请求在沙箱外访问磁盘与网络"].filter(Boolean).join("\n") || "原生工具请求访问此资源。";
     if (!ruleOnly) offer("allow_once",{ allow:true, scope:once });
-    offer("deny",{ allow:false, scope:once });
-    // Persistent grants follow the desktop's exact action(pattern) encoding. Require an explicit native scope filter.
+    // Persistent grants follow the desktop's exact action(pattern) encoding.
+    // Connect omits empty repeated approvalScopeFilter when all scopes are permitted,
+    // and standard MCP/resource prompts carry triggerSource.type === "TYPE_EFFECTIVE_GRANT".
     const filter = spec.approvalScopeFilter;
     const suggestion = spec.persistSuggestionType ?? "";
-    if (Array.isArray(filter) && !suggestion.endsWith("_BLOCKED") && !spec.triggerSource &&
+    const triggerType = spec.triggerSource?.type ?? "";
+    const forceAsk = Boolean(spec.triggerSource) && triggerType !== "TYPE_EFFECTIVE_GRANT";
+    const scopes = Array.isArray(filter) && filter.length > 0 ? filter : [conversation, global];
+    if (!suggestion.endsWith("_BLOCKED") && !forceAsk &&
         !(suggestion.endsWith("_SUGGESTED") && !text(spec.suggestedPersistPattern))) {
       const pattern = suggestion.endsWith("_SUGGESTED") ? spec.suggestedPersistPattern : target;
       const rule = action + "(" + pattern + ")";
-      if (filter.includes(conversation) && action !== "custom")
+      if (scopes.includes(conversation) && action !== "custom")
         offer("allow_session",{ allow:true,scope:conversation,persistGrants:{allow:[rule]} }, "本次对话：" + rule);
-      if (filter.includes(global))
+      if (scopes.includes(global))
         offer("allow_always",{ allow:true,scope:global,persistGrants:{allow:[rule]} }, "所有项目的全局持久规则：" + rule);
     }
+    offer("deny",{ allow:false, scope:once });
   } else if (branch === "filePermission") {
     if (!text(spec.absolutePathUri)) return;
     subject = (spec.isDirectory ? "访问目录 " : "访问文件 ") + spec.absolutePathUri;
