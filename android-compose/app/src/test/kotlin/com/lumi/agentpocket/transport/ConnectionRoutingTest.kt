@@ -98,13 +98,28 @@ class ConnectionRoutingTest {
         val probe = org.json.JSONObject(
             """{"version":"m-v1","gatewayId":"2b593ae7-79a9-4151-9d6e-40e9cb16d759","entry":"tailscale","hops":["gateway","tailscale_edge"]}"""
         )
+        val directGatewayProbe = org.json.JSONObject(
+            """{"version":"m-v1","gatewayId":"2b593ae7-79a9-4151-9d6e-40e9cb16d759","entry":"lan","hops":["gateway"]}"""
+        )
+        assertEquals("tailscale", PocketHttpExchange.mobileTransportEntry(tsServe, null, MobileTransport.origin(tsServe.baseUrl)))
+        assertEquals("lan", PocketHttpExchange.mobileTransportEntry(tsCgnat, null, MobileTransport.origin(tsCgnat.baseUrl)))
+        assertEquals("lan", PocketHttpExchange.mobileTransportEntry(homeLan, null, MobileTransport.origin(homeLan.baseUrl)))
         assertTrue(
             MobileTransport.accepts(
-                PocketHttp.displayRouteKind(tsServe, null),
+                PocketHttpExchange.mobileTransportEntry(tsServe, null, MobileTransport.origin(tsServe.baseUrl)),
                 "2b593ae7-79a9-4151-9d6e-40e9cb16d759",
                 "m-v1",
                 "2b593ae7-79a9-4151-9d6e-40e9cb16d759",
                 probe
+            )
+        )
+        assertTrue(
+            MobileTransport.accepts(
+                PocketHttpExchange.mobileTransportEntry(tsCgnat, null, MobileTransport.origin(tsCgnat.baseUrl)),
+                "2b593ae7-79a9-4151-9d6e-40e9cb16d759",
+                "m-v1",
+                "2b593ae7-79a9-4151-9d6e-40e9cb16d759",
+                directGatewayProbe
             )
         )
     }

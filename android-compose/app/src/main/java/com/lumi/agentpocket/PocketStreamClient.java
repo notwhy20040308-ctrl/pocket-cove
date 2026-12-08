@@ -433,7 +433,7 @@ public final class PocketStreamClient {
                     String path = feedPath != null ? feedPath : buildStreamPath(encodedSessionId, requestCursor, repairs);
                     java.util.Map<String,String> headers = requestCursor.isEmpty() ? java.util.Collections.emptyMap()
                             : java.util.Collections.singletonMap("Last-Event-ID", requestCursor);
-                    conn = PocketHttp.open(context, store, ep, path, "GET", PocketHttp.connectTimeoutFor(ep), READ_TIMEOUT_MS, headers);
+                    conn = PocketHttp.open(context, store, ep, path, "GET", PocketHttp.connectTimeoutFor(ep, store), READ_TIMEOUT_MS, headers);
                     activeHandle.attachConnection(conn);
                     if (activeHandle.isClosed()) {
                         break;

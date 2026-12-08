@@ -64,6 +64,24 @@ final class PocketHttpRouting {
         }
     }
 
+    static boolean isTailscaleUrl(String rawUrl) {
+        String base = cleanUrl(rawUrl);
+        if (base.isEmpty()) return false;
+        try {
+            String host = URI.create(base).getHost();
+            if (host == null) return false;
+            String lower = host.trim().toLowerCase(Locale.ROOT);
+            if (lower.startsWith("[") && lower.endsWith("]") && lower.length() > 2) {
+                lower = lower.substring(1, lower.length() - 1);
+            }
+            if (lower.endsWith(".ts.net") || lower.startsWith("fd7a:115c:a1e0:")) return true;
+            int[] octets = PocketHttpTls.parseStrictIpv4Octets(lower);
+            return octets != null && octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static String displayRouteKind(PocketHttp.Endpoint ep, PocketStore store) {
         if (ep == null || ep.channel == null) return "none";
         if ("relay".equals(ep.channel)) return "relay";
@@ -72,24 +90,29 @@ final class PocketHttpRouting {
             String base = cleanUrl(ep.baseUrl);
             String tail = store != null ? cleanUrl(store.get("tailscale_base", "")) : "";
             if (!tail.isEmpty() && base.equals(tail)) return "tailscale";
-            try {
-                String host = URI.create(base).getHost();
-                if (host != null) {
-                    String lower = host.trim().toLowerCase(Locale.ROOT);
-                    if (lower.startsWith("[") && lower.endsWith("]") && lower.length() > 2) {
-                        lower = lower.substring(1, lower.length() - 1);
-                    }
-                    if (lower.endsWith(".ts.net") || lower.startsWith("fd7a:115c:a1e0:")) return "tailscale";
-                    int[] octets = PocketHttpTls.parseStrictIpv4Octets(lower);
-                    if (octets != null && octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127) {
-                        return "tailscale";
-                    }
-                }
-            } catch (Exception ignored) {
-            }
+            if (isTailscaleUrl(base)) return "tailscale";
             return "lan";
         }
         return ep.channel;
+    }
+
+    static int pingConnectTimeoutFor(PocketHttp.Endpoint ep, PocketStore store) {
+        boolean isDirectLan = "lan".equals(displayRouteKind(ep, store));
+        return isDirectLan
+                ? Math.min(connectTimeoutFor(ep, store), PocketHttp.LAN_CONNECT_TIMEOUT_MS)
+                : Math.min(connectTimeoutFor(ep, store), 5000);
+    }
+
+    static int pingReadTimeoutFor(PocketHttp.Endpoint ep, PocketStore store) {
+        return "lan".equals(displayRouteKind(ep, store)) ? 2600 : 6000;
+    }
+
+    static int pingAttemptsFor(PocketHttp.Endpoint ep, PocketStore store) {
+        return "lan".equals(displayRouteKind(ep, store)) ? 1 : 2;
+    }
+
+    static int fasterProbeTimeoutFor(PocketHttp.Endpoint ep, PocketStore store) {
+        return "lan".equals(displayRouteKind(ep, store)) ? 1400 : 4000;
     }
 
     static String probeGatewayIdFast(Context context, PocketStore store) {
@@ -97,7 +120,12 @@ final class PocketHttpRouting {
         if (ep == null) return null;
         HttpURLConnection conn = null;
         try {
-            conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", Math.min(connectTimeoutFor(ep), 2000), 2500);
+            boolean isDirectLan = "lan".equals(displayRouteKind(ep, store));
+            int connectMs = isDirectLan
+                    ? Math.min(connectTimeoutFor(ep, store), 2000)
+                    : Math.min(connectTimeoutFor(ep, store), 4500);
+            int readMs = isDirectLan ? 2500 : 4500;
+            conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", connectMs, readMs);
             conn.setRequestProperty("Connection", "close");
             conn.setUseCaches(false);
             if (conn.getResponseCode() == 200) {
@@ -118,7 +146,8 @@ final class PocketHttpRouting {
         if (ep == null) {
             return new PocketHttp.PingResult(false, "none", "", "", -1, "", "未配置网关地址");
         }
-        return pingSingleEndpoint(context, store, ep, connectTimeoutFor(ep), 3500);
+        int readMs = "lan".equals(displayRouteKind(ep, store)) ? 3500 : 6000;
+        return pingSingleEndpoint(context, store, ep, connectTimeoutFor(ep, store), readMs);
     }
 
     static PocketHttp.PingResult pingAnyHealthyEndpoint(Context context, PocketStore store) {
@@ -130,9 +159,9 @@ final class PocketHttpRouting {
         PocketHttp.PingResult lastFailure = null;
         for (PocketHttp.Endpoint ep : candidates) {
             boolean isLan = "lan".equals(ep.channel);
-            int connectTimeoutMs = isLan ? Math.min(connectTimeoutFor(ep), 1600) : Math.min(connectTimeoutFor(ep), 5000);
-            int readTimeoutMs = isLan ? 2600 : 6000;
-            int maxAttempts = isLan ? 1 : 2;
+            int connectTimeoutMs = pingConnectTimeoutFor(ep, store);
+            int readTimeoutMs = pingReadTimeoutFor(ep, store);
+            int maxAttempts = pingAttemptsFor(ep, store);
             PocketHttp.PingResult res = null;
             for (int attempt = 0; attempt < maxAttempts; attempt++) {
                 res = pingSingleEndpoint(context, store, ep, connectTimeoutMs, readTimeoutMs);
@@ -193,7 +222,12 @@ final class PocketHttpRouting {
     }
 
     static int connectTimeoutFor(PocketHttp.Endpoint ep) {
+        return connectTimeoutFor(ep, null);
+    }
+
+    static int connectTimeoutFor(PocketHttp.Endpoint ep, PocketStore store) {
         if (ep == null || !"lan".equals(ep.channel)) return PocketHttp.CONNECT_TIMEOUT_MS;
+        if ("tailscale".equals(displayRouteKind(ep, store))) return PocketHttp.CONNECT_TIMEOUT_MS;
         String url = ep.baseUrl == null ? "" : ep.baseUrl.toLowerCase(Locale.ROOT);
         return url.startsWith("http://") ? PocketHttp.LAN_CONNECT_TIMEOUT_MS : PocketHttp.CONNECT_TIMEOUT_MS;
     }
@@ -345,7 +379,8 @@ final class PocketHttpRouting {
     static boolean probeAndPreferFasterEndpoint(Context context, PocketStore store) {
         PocketHttp.LanHealthProbe probe = ep -> {
             long started = android.os.SystemClock.elapsedRealtime();
-            HttpURLConnection conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", 1400, 1400);
+            int probeMs = fasterProbeTimeoutFor(ep, store);
+            HttpURLConnection conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", probeMs, probeMs);
             try {
                 if (conn.getResponseCode() != 200) return false;
                 JSONObject health;

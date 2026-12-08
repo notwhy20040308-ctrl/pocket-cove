@@ -126,7 +126,7 @@ internal class PocketHttpRichMediaTransport(
                         headers["If-Range"] = ir
                     }
                 }
-                conn = PocketHttp.open(context, store, ep, request.path, "GET", PocketHttp.connectTimeoutFor(ep), readTimeout, headers)
+                conn = PocketHttp.open(context, store, ep, request.path, "GET", PocketHttp.connectTimeoutFor(ep, store), readTimeout, headers)
                 val active = conn
                 request.onConnect?.invoke(Closeable { active.disconnect() })
                 if (isCancelled()) throw CancellationException("Media request closed")

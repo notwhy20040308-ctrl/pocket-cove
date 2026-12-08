@@ -33,15 +33,36 @@ class ConnectionProbeTest {
         assertFalse(success.contains("localhost"))
     }
 
-    @Test fun lanTimeoutUsesFastWindowForPlainHttpAndFullWindowForHttpsTailscale() {
-        val localLan = PocketHttp.Endpoint("http://192.168.1.6:8899", "lan")
+    @Test fun lanTimeoutUsesFastWindowForPlainHttpAndFullWindowForTailscaleHttpAndHttps() {
+        val localLan = PocketHttp.Endpoint("http://10.0.0.6:8899", "lan")
+        val localTen = PocketHttp.Endpoint("http://10.0.0.5:8899", "lan")
         val tailscaleHttps = PocketHttp.Endpoint("https://dev-host.tail1234.ts.net", "lan")
+        val tailscaleHttpIp = PocketHttp.Endpoint("http://100.88.12.34:8899", "lan")
+        val tailscaleHttpDomain = PocketHttp.Endpoint("http://work-pc.tail1234.ts.net:8899", "lan")
+        val tailscaleHttpIpv6 = PocketHttp.Endpoint("http://[fd7a:115c:a1e0::1234]:8899", "lan")
+
         assertEquals(PocketHttp.LAN_CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(localLan))
+        assertEquals(PocketHttp.LAN_CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(localTen))
         assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttps))
+        assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttpIp))
+        assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttpDomain))
+        assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttpIpv6))
+
+        assertEquals(1600, PocketHttpRouting.pingConnectTimeoutFor(localLan, null))
+        assertEquals(2600, PocketHttpRouting.pingReadTimeoutFor(localLan, null))
+        assertEquals(1, PocketHttpRouting.pingAttemptsFor(localLan, null))
+        assertEquals(1400, PocketHttpRouting.fasterProbeTimeoutFor(localLan, null))
+
+        for (ts in listOf(tailscaleHttps, tailscaleHttpIp, tailscaleHttpDomain, tailscaleHttpIpv6)) {
+            assertEquals(5000, PocketHttpRouting.pingConnectTimeoutFor(ts, null))
+            assertEquals(6000, PocketHttpRouting.pingReadTimeoutFor(ts, null))
+            assertEquals(2, PocketHttpRouting.pingAttemptsFor(ts, null))
+            assertEquals(4000, PocketHttpRouting.fasterProbeTimeoutFor(ts, null))
+        }
 
         val localAttempt = ConnectionProbe.failed(localLan, "TCP 建连", SocketTimeoutException("timeout"), 0, 1605)
         assertTrue(localAttempt.detail.contains("1600 ms"))
-        val tsAttempt = ConnectionProbe.failed(tailscaleHttps, "TCP 建连", SocketTimeoutException("timeout"), 0, 5505)
+        val tsAttempt = ConnectionProbe.failed(tailscaleHttpIp, "TCP 建连", SocketTimeoutException("timeout"), 0, 5505)
         assertTrue(tsAttempt.detail.contains("5500 ms"))
     }
 }

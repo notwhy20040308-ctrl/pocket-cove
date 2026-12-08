@@ -256,6 +256,10 @@ public final class PocketHttp {
         return PocketHttpRouting.connectTimeoutFor(ep);
     }
 
+    static int connectTimeoutFor(Endpoint ep, PocketStore store) {
+        return PocketHttpRouting.connectTimeoutFor(ep, store);
+    }
+
     static String cleanGatewayId(String value) {
         return PocketHttpRouting.cleanGatewayId(value);
     }

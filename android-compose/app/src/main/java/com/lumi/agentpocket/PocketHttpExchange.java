@@ -91,6 +91,14 @@ final class PocketHttpExchange {
         return open(context, store, ep, path, method, connectMs, readMs, null, null, headers);
     }
 
+    static String mobileTransportEntry(PocketHttp.Endpoint ep, PocketStore store, String origin) {
+        if (ep != null && "relay".equals(ep.channel)) return "relay";
+        boolean isTailscale = "tailscale".equals(PocketHttpRouting.displayRouteKind(ep, store))
+                || (store != null && !origin.isEmpty() && origin.equals(MobileTransport.origin(store.get("tailscale_base", ""))));
+        // Only HTTPS Tailscale Serve endpoints traverse tailscale_edge; direct http://100.x.y.z:8899 connects straight to gateway.
+        return isTailscale && origin.startsWith("https://") ? "tailscale" : "lan";
+    }
+
     private static HttpURLConnection open(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
                                           String method, int connectMs, int readMs, JSONObject json, byte[] body,
                                           Map<String, String> headers) throws Exception {
@@ -100,9 +108,7 @@ final class PocketHttpExchange {
             boolean relay = "relay".equals(ep.channel);
             String pair = relay ? (ep.boundRelayInvite != null ? ep.boundRelayInvite : store.get("relay_invite", ""))
                     : PocketHttp.activeAppKey(store);
-            String entry = relay ? "relay"
-                    : ("tailscale".equals(PocketHttpRouting.displayRouteKind(ep, store))
-                    || origin.equals(MobileTransport.origin(store.get("tailscale_base", "")))) ? "tailscale" : "lan";
+            String entry = mobileTransportEntry(ep, store, origin);
             String id = PocketHttpRouting.knownGatewayId(store, ep);
             if (!pair.isEmpty()) {
                 android.net.ConnectivityManager networks = context.getSystemService(android.net.ConnectivityManager.class);
@@ -315,7 +321,7 @@ final class PocketHttpExchange {
         String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
         HttpURLConnection conn = null;
         try {
-            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep), 14000, MobileTransport.etag(ifNoneMatch));
+            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep, store), 14000, MobileTransport.etag(ifNoneMatch));
             conn.setRequestProperty("Accept", "application/json");
             int code = MobileTransport.responseCode(conn);
             String respEtag = conn.getHeaderField("ETag");
@@ -347,7 +353,7 @@ final class PocketHttpExchange {
         String action = PocketHttpJsonAndCrypto.diagnosticAction(path);
         HttpURLConnection conn = null;
         try {
-            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep), 14000, MobileTransport.etag(ifNoneMatch));
+            conn = open(context, store, ep, path, "GET", PocketHttpRouting.connectTimeoutFor(ep, store), 14000, MobileTransport.etag(ifNoneMatch));
             conn.setRequestProperty("Accept", "application/json");
             int code = MobileTransport.responseCode(conn);
             String respEtag = conn.getHeaderField("ETag");
@@ -538,7 +544,7 @@ final class PocketHttpExchange {
         try {
             int readTimeoutMs = ("POST".equals(method) && "/api/agents/sessions".equals(path)) ? 25000 : 14000;
             conn = beforeRequest(method, PocketHttp.RequestStage.PREPARE,
-                    () -> open(context, store, ep, path, method, PocketHttpRouting.connectTimeoutFor(ep), readTimeoutMs, body, bytes,
+                    () -> open(context, store, ep, path, method, PocketHttpRouting.connectTimeoutFor(ep, store), readTimeoutMs, body, bytes,
                             "GET".equals(method) ? MobileTransport.etag(ifNoneMatch) : Collections.emptyMap()));
             HttpURLConnection prepared = conn;
             beforeRequest(method, PocketHttp.RequestStage.PREPARE, () -> {
