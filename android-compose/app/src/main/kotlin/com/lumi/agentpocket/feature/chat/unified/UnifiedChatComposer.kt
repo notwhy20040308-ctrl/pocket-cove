@@ -939,7 +939,13 @@ private fun UnifiedComposerInputBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .let { mod -> with(provider) { mod.composerInputSurface(tokens, composerFocused) } }
+                    .then(
+                        if (!tokens.floatingChrome) {
+                            with(provider) { Modifier.composerInputSurface(tokens, composerFocused) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .graphicsLayer {},
             ) {
                 UnifiedComposerTextFieldLeaf(
@@ -980,7 +986,13 @@ private fun UnifiedComposerInputBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .let { mod -> with(provider) { mod.composerInputSurface(tokens, composerFocused) } }
+                    .then(
+                        if (!tokens.floatingChrome) {
+                            with(provider) { Modifier.composerInputSurface(tokens, composerFocused) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .graphicsLayer {},
             ) {
                 UnifiedComposerTextFieldLeaf(

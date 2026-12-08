@@ -258,8 +258,8 @@ internal class V3DynamicSurfaceProvider(
             accentEdge = null,
             shape = tokens.shapes.island,
             baseColorOverride = chromeFill,
-            shadowElevationDp = if (tokens.night) 9.0f else 4.5f,
-            focused = false,
+            shadowElevationDp = if (tokens.night) 11.0f else 6.8f,
+            focused = focused,
         )
     }
 
