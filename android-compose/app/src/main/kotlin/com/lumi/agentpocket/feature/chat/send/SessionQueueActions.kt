@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+internal fun shouldTreatQueueSkipNotFoundAsLocalCleanup(error: PocketHttp.ApiError): Boolean =
+    error.status == 404 && !error.retryable
+
 internal class SessionQueueActions(
     private val appContext: Context,
     private val store: PocketStore,
@@ -394,6 +397,86 @@ internal class SessionQueueActions(
         }
     }
 
+    fun dismissFailedOperation(operationId: String) {
+        val sid = state.value.activeSession?.id ?: return
+        val cleanId = operationId.trim()
+        if (cleanId.isEmpty()) return
+        val shortRef = WorkbenchModels.formatShortRef(cleanId)
+        scope.launch(Dispatchers.IO) {
+            val existing = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == cleanId }
+            val closed = (existing ?: JSONObject().put("operationId", cleanId)).apply {
+                put("status", "rejected")
+                put("receiptState", "rejected")
+            }
+            runCatching { store.upsertOperation(cleanId, sid, "rejected", closed) }
+            drafts.unlockPendingDraft(sid, cleanId)
+            val removed = history.removeLocalOptimisticOperation(cleanId, sid)
+            if (removed) history.persistActiveMessagesCache(sid)
+            state.update {
+                if (it.activeSession?.id == sid) {
+                    it.copy(
+                        queuedOperations = QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, cleanId),
+                        mapData = history.buildMapData(sid)
+                    )
+                } else it
+            }
+            showToast("已清除未发送消息 $shortRef")
+        }
+    }
+
+    fun retryFailedOperation(operationId: String, submission: SessionMessageSubmission) {
+        val currentState = state.value
+        val session = currentState.activeSession ?: return
+        val sid = session.id
+        val cleanId = operationId.trim()
+        if (cleanId.isEmpty()) return
+        if (!currentState.connMeta.online) {
+            showToast("当前离线，恢复连接后可重新发送")
+            return
+        }
+        if (!session.writable) {
+            showToast("当前会话不可发送")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val existing = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == cleanId }
+            val fallbackNode = state.value.mapData.turns.lastOrNull { it.operationId == cleanId }
+            val retryText = existing?.optString("text", "")?.trim().orEmpty()
+                .ifBlank { fallbackNode?.fullText?.trim().orEmpty() }
+            val retryAttachments = existing?.optJSONArray("attachments")?.takeIf { it.length() > 0 }
+            if (retryText.isEmpty() && retryAttachments == null) {
+                showToast("未找到可重发的原消息内容")
+                return@launch
+            }
+            val preferredMode = existing?.optString("mode", "")?.trim().orEmpty()
+            val retryMode = if (preferredMode == "steer" && state.value.liveSteerAvailable == true) "steer" else "queue"
+            drafts.unlockPendingDraft(sid, cleanId)
+            val started = submission.sendMessage(
+                rawText = retryText,
+                mode = retryMode,
+                detachFromDraft = true,
+                overrideAttachments = retryAttachments
+            )
+            if (started) {
+                val closed = (existing ?: JSONObject().put("operationId", cleanId)).apply {
+                    put("status", "rejected")
+                    put("receiptState", "rejected")
+                }
+                runCatching { store.upsertOperation(cleanId, sid, "rejected", closed) }
+                val removed = history.removeLocalOptimisticOperation(cleanId, sid)
+                if (removed) history.persistActiveMessagesCache(sid)
+                state.update {
+                    if (it.activeSession?.id == sid) {
+                        it.copy(
+                            queuedOperations = QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, cleanId),
+                            mapData = history.buildMapData(sid)
+                        )
+                    } else it
+                }
+            }
+        }
+    }
+
     fun skipPendingOperation(operationId: String) = performQueueAction(operationId, "skip")
 
     fun performQueueAction(operationId: String, action: String) {
@@ -481,6 +564,29 @@ internal class SessionQueueActions(
                 showToast("操作 $shortRef：${parsed.detail.ifBlank { SessionDisplayStatusResolver.statusLabel(st) }}")
                 if ((action == "skip" || action == "cancel") && state.value.activeSession?.id == sid) {
                     history.fetchSessionMapAndLatest(sid)
+                }
+            } catch (ae: PocketHttp.ApiError) {
+                if (action == "skip" && shouldTreatQueueSkipNotFoundAsLocalCleanup(ae)) {
+                    val existing = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
+                    val closed = (existing ?: JSONObject().put("operationId", operationId)).apply {
+                        put("receiptState", "skipped")
+                        put("status", "skipped")
+                    }
+                    runCatching { store.upsertOperation(operationId, sid, "completed", closed) }
+                    drafts.settleDraft(sid, operationId, "skipped")
+                    val removed = history.removeLocalOptimisticOperation(operationId, sid)
+                    if (removed) history.persistActiveMessagesCache(sid)
+                    state.update {
+                        if (it.activeSession?.id == sid) {
+                            it.copy(
+                                queuedOperations = QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, operationId),
+                                mapData = history.buildMapData(sid)
+                            )
+                        } else it
+                    }
+                    showToast("已清除本地未送达记录 $shortRef")
+                } else {
+                    showToast("${actionLabel} $shortRef 失败：${ae.message}")
                 }
             } catch (e: Exception) {
                 showToast("${actionLabel} $shortRef 失败：${e.message}")

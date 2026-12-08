@@ -245,7 +245,7 @@ internal fun streamMessageMetadata(node: PocketModels.TurnNode): String {
         "", "final" -> ""
         "streaming" -> stringResource(R.string.status_running)
         "sending", "pending" -> stringResource(R.string.chat_composer_sending)
-        "failed" -> stringResource(R.string.status_error)
+        "failed" -> stringResource(if (node.role == "user") R.string.chat_send_failed else R.string.status_error)
         "delivered" -> stringResource(R.string.settings_status_accepted)
         "running", "unknown", "waiting", "accepted", "queued", "applied", "uncertain", "cancelled",
         "rejected", "error", "done", "verified", "completed", "idle" -> stringResource(streamStatusLabelRes(wire))

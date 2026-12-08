@@ -320,7 +320,7 @@ public final class PocketStore extends SQLiteOpenHelper {
     synchronized ArrayList<JSONObject> pendingOperations(String sessionId) {
         ArrayList<JSONObject> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT payload_json FROM operations_tbl WHERE session_id=? AND state IN ('sending','accepted','queued','applied','uncertain') ORDER BY updated_ms ASC",
+                "SELECT payload_json FROM operations_tbl WHERE session_id=? AND state IN ('sending','accepted','queued','applied','uncertain','failed') ORDER BY updated_ms ASC",
                 new String[]{sessionId})) {
             while (c.moveToNext()) {
                 try {

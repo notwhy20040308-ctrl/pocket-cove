@@ -136,7 +136,7 @@ internal sealed interface ChatEditBannerState {
     ) : ChatEditBannerState
 
     companion object {
-        internal val NOT_SENT_STATUSES: Set<String> = setOf("rejected", "cancelled")
+        internal val NOT_SENT_STATUSES: Set<String> = setOf("rejected", "cancelled", "failed")
     }
 }
 
@@ -534,6 +534,8 @@ internal interface ChatQueueControlActions {
     fun pauseAndEditLastInput(queuedOpId: String?, fallbackText: String, onRestored: (String) -> Unit)
     fun skipPendingOp(opId: String)
     fun pollReceipt(opId: String)
+    fun retryFailedSend(opId: String) {}
+    fun dismissFailedSend(opId: String) {}
 }
 
 internal const val PACK_OPEN_PROCESS = "openProcess"
@@ -633,6 +635,8 @@ private class DispatchChatPortActions(
         }
         override fun skipPendingOp(opId: String) { dispatch(PocketIntent.SkipPendingOp(opId)) }
         override fun pollReceipt(opId: String) { dispatch(PocketIntent.PollReceipt(opId)) }
+        override fun retryFailedSend(opId: String) { dispatch(PocketIntent.RetryFailedSend(opId)) }
+        override fun dismissFailedSend(opId: String) { dispatch(PocketIntent.DismissFailedSend(opId)) }
     }
 
     override val inspect: ChatInspectActions = object : ChatInspectActions {

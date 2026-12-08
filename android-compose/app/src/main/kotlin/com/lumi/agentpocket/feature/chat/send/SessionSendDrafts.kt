@@ -327,30 +327,39 @@ internal class SessionSendDrafts(
     }
 
     fun releaseMissingReceipt(sid: String, operationId: String): Boolean {
+        if (state.value.sendingOperations[sid] == operationId) return false
         val fallback = loadDraft(sid)
+        var unlockedDraft = false
         val pending = synchronized(draftMemLock) {
             val current = draftCache[sid] ?: state.value.activeDraft.takeIf { it.sessionId == sid } ?: fallback
-            val next = unlockMissingDraft(current, operationId, state.value.sendingOperations[sid]) ?: return false
+            val next = unlockMissingDraft(current, operationId, state.value.sendingOperations[sid])
             val row = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
+            if (next == null && row == null) return false
             if (row != null) {
-                // Close local tracking. A missing receipt leaves the delivery outcome unknown.
-                row.put("receiptState", "uncertain").put("status", "uncertain")
-                store.upsertOperation(operationId, sid, "completed", row)
+                // Gateway explicitly returned 404 for this operation: convert local tracking to
+                // actionable failed state so the user can retry or clear it instead of hanging on uncertain.
+                row.put("receiptState", "failed").put("status", "failed")
+                store.upsertOperation(operationId, sid, "failed", row)
             }
-            applyDraftInMemoryLocked(next)
+            if (next != null) {
+                applyDraftInMemoryLocked(next)
+                unlockedDraft = true
+            }
             row
         }
-        writeDraftToStore(loadDraft(sid))
-        if (pending != null) restoreSubmittedAttachments(sid, pending)
-        val removedLocal = history.removeLocalOptimisticOperation(operationId, sid)
-        if (removedLocal) {
-            history.persistActiveMessagesCache(sid)
-        } else {
-            history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
-                if (message.optString("id").startsWith("local-") || message.optString("id").startsWith("pending-")) {
-                    message.put("receiptState", "uncertain").put("status", "uncertain")
-                }
+        if (unlockedDraft) {
+            writeDraftToStore(loadDraft(sid))
+            if (pending != null) restoreSubmittedAttachments(sid, pending)
+        }
+        var updatedInStream = false
+        history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
+            if (message.optString("id").startsWith("local-") || message.optString("id").startsWith("pending-")) {
+                message.put("receiptState", "failed").put("status", "failed")
+                updatedInStream = true
             }
+        }
+        if (updatedInStream) {
+            history.persistActiveMessagesCache(sid)
         }
         state.update {
             if (it.activeSession?.id != sid) it else it.copy(
@@ -358,6 +367,6 @@ internal class SessionSendDrafts(
                 mapData = history.buildMapData(sid)
             )
         }
-        return true
+        return unlockedDraft || pending != null || updatedInStream
     }
 }

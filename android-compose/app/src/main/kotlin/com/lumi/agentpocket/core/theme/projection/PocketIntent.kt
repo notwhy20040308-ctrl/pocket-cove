@@ -32,6 +32,8 @@ internal sealed interface PocketIntent {
         val onRestored: (String) -> Unit = {}
     ) : ControllerIntent
     data class SkipPendingOp(val id: String) : ControllerIntent
+    data class RetryFailedSend(val id: String) : ControllerIntent
+    data class DismissFailedSend(val id: String) : ControllerIntent
     data class EditTurnAndResend(val messageId: String, val text: String) : ControllerIntent
     data object FetchOutline : ControllerIntent
     data class JumpToUnloadedAnchor(val id: String, val complete: (Boolean) -> Unit) : ControllerIntent

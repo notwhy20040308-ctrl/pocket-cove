@@ -90,6 +90,8 @@ internal fun UnifiedMessageBubble(
     onRichMediaTap: (OpenedRichMediaImage) -> Unit = {},
     onOpenExternalLink: ((String) -> Unit)? = null,
     onOpenMarkdownDoc: ((ReaderSheetRequest.MessageMarkdownDoc) -> Unit)? = null,
+    onRetryFailedSend: ((String) -> Unit)? = null,
+    onDismissFailedSend: ((String) -> Unit)? = null,
     isSecondarySession: Boolean = false,
     isFoldedProcessChild: Boolean = false,
 ) {
@@ -220,12 +222,11 @@ internal fun UnifiedMessageBubble(
                         text = metaLabel,
                         fontSize = if (tokens.userMetadataInsideCard) 10.sp else 10.5.sp,
                         fontFamily = tokens.metaFont,
-                        color = if (node.status == "uncertain") {
-                            tokens.warn
-                        } else if (tokens.floatingChrome) {
-                            inkSub.copy(alpha = 0.75f)
-                        } else {
-                            inkSub
+                        color = when {
+                            node.status == "failed" -> tokens.danger
+                            node.status == "uncertain" -> tokens.warn
+                            tokens.floatingChrome -> inkSub.copy(alpha = 0.75f)
+                            else -> inkSub
                         },
                         maxLines = 1,
                     )
@@ -315,12 +316,11 @@ internal fun UnifiedMessageBubble(
                         else -> 10.5.sp
                     },
                     fontFamily = tokens.metaFont,
-                    color = if (node.status == "uncertain") {
-                        tokens.warn
-                    } else if (tokens.floatingChrome) {
-                        inkSub.copy(alpha = if (isUser) 0.72f else 0.75f)
-                    } else {
-                        inkSub
+                    color = when {
+                        node.status == "failed" -> tokens.danger
+                        node.status == "uncertain" -> tokens.warn
+                        tokens.floatingChrome -> inkSub.copy(alpha = if (isUser) 0.72f else 0.75f)
+                        else -> inkSub
                     },
                     maxLines = if (isUser) Int.MAX_VALUE else 1,
                 )
@@ -650,6 +650,53 @@ internal fun UnifiedMessageBubble(
             process = process,
             metadata = metadata,
         )
+
+        if (isUser && node.status == "failed" && node.operationId.isNotBlank() &&
+            (onRetryFailedSend != null || onDismissFailedSend != null)
+        ) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onRetryFailedSend != null) {
+                    with(provider) {
+                        Box(
+                            modifier = Modifier
+                                .clip(tokens.chipShape)
+                                .chipSurface(tokens = tokens, tint = tokens.accent, selected = true)
+                                .clickable(role = Role.Button) { onRetryFailedSend(node.operationId) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.chat_send_failed_retry),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accent,
+                            )
+                        }
+                    }
+                }
+                if (onDismissFailedSend != null) {
+                    with(provider) {
+                        Box(
+                            modifier = Modifier
+                                .clip(tokens.chipShape)
+                                .chipSurface(tokens = tokens, tint = tokens.danger, selected = false)
+                                .clickable(role = Role.Button) { onDismissFailedSend(node.operationId) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.chat_send_failed_clear),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.danger,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

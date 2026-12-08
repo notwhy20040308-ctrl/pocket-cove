@@ -50,6 +50,9 @@ internal class SessionSendController(
     fun reconcileObservedSubmission(sid: String, operationId: String) =
         receipts.reconcileObservedSubmission(sid, operationId)
 
+    fun reconcileFailedSubmission(sid: String, operationId: String) =
+        drafts.settleDraft(sid, operationId, "failed")
+
     fun clearSteerConflict() {
         state.update { it.copy(steerConflict = null) }
     }
@@ -81,6 +84,12 @@ internal class SessionSendController(
 
     fun skipPendingOperation(operationId: String) =
         queue.skipPendingOperation(operationId)
+
+    fun retryFailedOperation(operationId: String) =
+        queue.retryFailedOperation(operationId, submission)
+
+    fun dismissFailedOperation(operationId: String) =
+        queue.dismissFailedOperation(operationId)
 
     fun performQueueAction(operationId: String, action: String) =
         queue.performQueueAction(operationId, action)

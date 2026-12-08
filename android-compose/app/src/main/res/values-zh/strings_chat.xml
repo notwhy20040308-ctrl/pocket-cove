@@ -457,8 +457,12 @@
     <string name="chat_turn_action_untuck">展开气泡</string>
     <string name="chat_turn_badge_ai">AI · 第 %1$d 轮</string>
     <string name="chat_turn_badge_user">我 · 第 %1$d 轮</string>
+    <string name="chat_send_failed">发送失败</string>
+    <string name="chat_send_failed_clear">清除</string>
+    <string name="chat_send_failed_retry">重新发送</string>
     <string name="chat_turn_check_receipt">核对回执</string>
     <string name="chat_turn_dismiss_uncertain">暂不重发</string>
+    <string name="chat_turn_failed_notice">该消息未送达网关，可重新发送或清除。</string>
     <string name="chat_turn_process_chevron">本轮过程 ›</string>
     <string name="chat_turn_query_receipt">查询投递回执</string>
     <string name="chat_turn_recall_and_edit">撤回并修改（%1$s）</string>

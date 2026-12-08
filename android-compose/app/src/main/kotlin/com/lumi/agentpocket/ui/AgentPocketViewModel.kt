@@ -315,6 +315,7 @@ class AgentPocketViewModel private constructor(
             onObservedSubmission = { sid, op -> sender.reconcileObservedSubmission(sid, op) },
             persistWorkbenchActiveSession = workbench == null,
             refreshWorkbenchAfterStreamRecovery = { workbench?.refreshWorkbenchStatus() ?: refreshWorkbenchStatus() },
+            onFailedSubmission = { sid, op -> sender.reconcileFailedSubmission(sid, op) },
         ).also { historyRef = it }
         sender = SessionSendController(
             appContext = appContext,
@@ -582,6 +583,8 @@ class AgentPocketViewModel private constructor(
         onRestored: (String) -> Unit = {}
     ) = sender.pauseAndEditLastInput(queuedOperationId, fallbackText, onRestored)
     fun skipPendingOperation(operationId: String) = sender.skipPendingOperation(operationId)
+    fun retryFailedSend(operationId: String) = sender.retryFailedOperation(operationId)
+    fun dismissFailedSend(operationId: String) = sender.dismissFailedOperation(operationId)
     fun stopActiveSession() = demo.stopActiveSession()
     fun clearActiveSessionGoal() = sender.clearActiveSessionGoal()
 

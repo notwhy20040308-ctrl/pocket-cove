@@ -2,7 +2,7 @@ package com.lumi.agentpocket
 
 internal enum class TurnInspectorAction {
     COPY, QUOTE, PROCESS, CHECK_RECEIPT, EDIT_IN_PLACE, EDIT_AND_RESEND,
-    RECALL_AND_EDIT, DISMISS_UNCERTAIN, TOGGLE_TUCK
+    RECALL_AND_EDIT, DISMISS_UNCERTAIN, RETRY_FAILED_SEND, DISMISS_FAILED_SEND, TOGGLE_TUCK
 }
 
 /** Shared availability rules for the native detail sheets and the stream's edit entry. */
@@ -54,4 +54,7 @@ internal class TurnInspectorPolicy(
 
     fun hasUncertainReceipt(node: PocketModels.TurnNode): Boolean =
         node.operationId.isNotEmpty() && node.status == "uncertain"
+
+    fun isFailedLocalSend(node: PocketModels.TurnNode): Boolean =
+        node.role == "user" && node.operationId.isNotEmpty() && node.status == "failed"
 }

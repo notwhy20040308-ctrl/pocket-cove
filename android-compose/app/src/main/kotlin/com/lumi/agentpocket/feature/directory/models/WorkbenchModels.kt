@@ -626,7 +626,7 @@ object WorkbenchModels {
     }
 
     private val acceptedSubmissionStates = setOf("accepted", "queued", "applied", "completed")
-    private val rejectedSubmissionStates = setOf("rejected", "cancelled", "skipped")
+    private val rejectedSubmissionStates = setOf("rejected", "cancelled", "skipped", "failed")
 
     fun reconcileSubmittedDraft(current: SessionDraft, operationId: String, receiptState: String): SessionDraft {
         val submitted = current.pendingSubmitRevision ?: return current

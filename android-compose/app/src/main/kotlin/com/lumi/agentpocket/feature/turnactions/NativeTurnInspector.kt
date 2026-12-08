@@ -25,6 +25,7 @@ internal class TurnInspectorUi(
     val canTuck: Boolean,
     val canRecall: Boolean,
     val uncertainReceipt: Boolean,
+    val failedLocalSend: Boolean = false,
     val dock: List<TurnInspectorAction>,
     val gatewayActions: (@Composable (Boolean) -> Unit)?,
     val remoteActions: Set<RemoteTurnAction>,
@@ -93,6 +94,7 @@ internal fun NativeTurnInspector(
             canTuck = tucks != null,
             canRecall = controller.canRecallTurn(node),
             uncertainReceipt = policy.hasUncertainReceipt(node),
+            failedLocalSend = policy.isFailedLocalSend(node),
             dock = policy.dockActions(
                 node = node,
                 hasQuestionAnswer = qa != null,
@@ -147,6 +149,16 @@ internal fun NativeTurnInspector(
                     TurnInspectorAction.DISMISS_UNCERTAIN -> {
                         if (!latestController.turnPolicy.hasUncertainReceipt(currentNode)) return@dispatch
                         latestController.actions.queue.skipPendingOp(currentNode.operationId)
+                        dismiss()
+                    }
+                    TurnInspectorAction.RETRY_FAILED_SEND -> {
+                        if (!latestController.turnPolicy.isFailedLocalSend(currentNode)) return@dispatch
+                        latestController.actions.queue.retryFailedSend(currentNode.operationId)
+                        dismiss()
+                    }
+                    TurnInspectorAction.DISMISS_FAILED_SEND -> {
+                        if (!latestController.turnPolicy.isFailedLocalSend(currentNode)) return@dispatch
+                        latestController.actions.queue.dismissFailedSend(currentNode.operationId)
                         dismiss()
                     }
                     TurnInspectorAction.TOGGLE_TUCK -> {

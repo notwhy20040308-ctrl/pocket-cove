@@ -78,6 +78,8 @@ internal fun UnifiedMessageStream(
     onRichMediaTap: (OpenedRichMediaImage) -> Unit = {},
     onOpenExternalLink: ((String) -> Unit)? = null,
     onOpenMarkdownDoc: ((ReaderSheetRequest.MessageMarkdownDoc) -> Unit)? = null,
+    onRetryFailedSend: ((String) -> Unit)? = null,
+    onDismissFailedSend: ((String) -> Unit)? = null,
     isSecondarySession: Boolean = false,
     sessionRunning: Boolean = false,
     liveProgressTitle: String = "",
@@ -274,6 +276,8 @@ internal fun UnifiedMessageStream(
                         onRichMediaTap = onRichMediaTap,
                         onOpenExternalLink = onOpenExternalLink,
                         onOpenMarkdownDoc = onOpenMarkdownDoc,
+                        onRetryFailedSend = onRetryFailedSend,
+                        onDismissFailedSend = onDismissFailedSend,
                         isSecondarySession = isSecondarySession,
                         isFoldedProcessChild = isFoldedProcessChild,
                     )

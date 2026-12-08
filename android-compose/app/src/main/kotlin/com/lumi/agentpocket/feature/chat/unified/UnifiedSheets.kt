@@ -533,6 +533,46 @@ internal fun UnifiedTurnInspectContent(
                 }
             }
         }
+
+        if (ui.failedLocalSend) {
+            with(provider) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(tokens.cardShape)
+                        .cardSurface(
+                            tokens = tokens,
+                            note = true,
+                            accentEdge = dangerTint,
+                            stackedShadow = false,
+                        )
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_turn_failed_notice),
+                        fontSize = 12.5.sp,
+                        color = dangerTint,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { ui.dispatch(TurnInspectorAction.RETRY_FAILED_SEND) }) {
+                            Text(
+                                text = stringResource(R.string.chat_send_failed_retry),
+                                color = tokens.accent,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        TextButton(onClick = { ui.dispatch(TurnInspectorAction.DISMISS_FAILED_SEND) }) {
+                            Text(
+                                text = stringResource(R.string.chat_send_failed_clear),
+                                color = dangerTint,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

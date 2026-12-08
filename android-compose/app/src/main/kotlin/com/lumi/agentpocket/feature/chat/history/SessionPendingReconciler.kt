@@ -192,7 +192,14 @@ internal fun SessionHistoryState.scheduleDebouncedPendingReconcile(
         ) {
             return@launch
         }
-        if (state.value.queuedOperations.isEmpty()) return@launch
+        val hasInlineUnconfirmed = synchronized(controller) {
+            state.value.activeSession?.id == sid && activeMessages.any { m ->
+                val mid = m.optString("id", "")
+                val st = m.optString("receiptState", m.optString("status", "")).trim().lowercase()
+                (mid.startsWith("local-") || mid.startsWith("pending-")) && (st == "uncertain" || st == "sending")
+            }
+        }
+        if (state.value.queuedOperations.isEmpty() && !hasInlineUnconfirmed) return@launch
         reconcilePendingOpsWithServerAuthoritative(sid, expectedConnGen, expectedChatGen)
     }
 }
@@ -237,7 +244,10 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                 }
             }
             val retiredOpIds = mutableListOf<String>()
-            var removedAny = false
+            val failedOpIds = mutableListOf<String>()
+            val activeSendingOpId = state.value.sendingOperations[sid]
+            val reconcileNowMs = System.currentTimeMillis()
+            var mutatedActiveMessages = false
             var formalSigs: List<MessageReconcile.MessageSig> = emptyList()
             var latestFormalMs = 0L
             synchronized(controller) {
@@ -260,6 +270,7 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                     val mid = m.optString("id", "")
                     if (!mid.startsWith("local-") && !mid.startsWith("pending-")) continue
                     val opId = m.optString("operationId", "").trim()
+                    val opRef = if (m.isNull("reference")) "" else m.optString("reference", "").trim()
                     val alreadyCommitted = MessageReconcile.isPendingAlreadyCommitted(formalSigs, toMessageSig(m))
                     val rawCreatedTs = m.optLong("timestampMs", 0L)
                     val createdMs = if (rawCreatedTs > 0L) rawCreatedTs else PocketModels.parseIsoMs(m.optString("createdAt", ""))
@@ -274,17 +285,32 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                             hasAuthoritativePendingList = authoritativeList,
                             serverPendingOpIds = serverPendingOpIds,
                             latestFormalMessageMs = latestFormalMs,
+                            nowMs = reconcileNowMs,
                             keepInStream = m.optBoolean("keepInStream", false),
-                            pendingListTruncated = pendingListTruncated
+                            pendingListTruncated = pendingListTruncated,
+                            opReference = opRef,
+                            isActivelySending = opId.isNotEmpty() && opId == activeSendingOpId
                         )
                     }
-                    if (decision == MessageReconcile.PendingSyncDecision.MARK_COMPLETED) {
-                        iter.remove()
-                        removedAny = true
-                        if (opId.isNotEmpty()) {
-                            retiredOpIds.add(opId)
-                            runCatching { store.upsertOperation(opId, sid, "completed", m) }
+                    when (decision) {
+                        MessageReconcile.PendingSyncDecision.MARK_COMPLETED -> {
+                            iter.remove()
+                            mutatedActiveMessages = true
+                            if (opId.isNotEmpty()) {
+                                retiredOpIds.add(opId)
+                                runCatching { store.upsertOperation(opId, sid, "completed", m) }
+                            }
                         }
+                        MessageReconcile.PendingSyncDecision.MARK_FAILED -> {
+                            m.put("status", "failed")
+                            m.put("receiptState", "failed")
+                            mutatedActiveMessages = true
+                            if (opId.isNotEmpty()) {
+                                failedOpIds.add(opId)
+                                runCatching { store.upsertOperation(opId, sid, "failed", m) }
+                            }
+                        }
+                        MessageReconcile.PendingSyncDecision.RETAIN -> Unit
                     }
                 }
             }
@@ -292,6 +318,7 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
             for (op in localPendingOps) {
                 val opId = op.optString("operationId", "").trim()
                 if (opId.isEmpty() || opId in serverPendingOpIds) continue
+                val opRef = if (op.isNull("reference")) "" else op.optString("reference", "").trim()
                 val alreadyCommitted = MessageReconcile.isPendingAlreadyCommitted(formalSigs, toMessageSig(op))
                 val rawCreatedTs = op.optLong("timestampMs", 0L)
                 val createdMs = if (rawCreatedTs > 0L) rawCreatedTs else PocketModels.parseIsoMs(op.optString("createdAt", ""))
@@ -306,13 +333,25 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                         hasAuthoritativePendingList = authoritativeList,
                         serverPendingOpIds = serverPendingOpIds,
                         latestFormalMessageMs = latestFormalMs,
+                        nowMs = reconcileNowMs,
                         keepInStream = op.optBoolean("keepInStream", false),
-                        pendingListTruncated = pendingListTruncated
+                        pendingListTruncated = pendingListTruncated,
+                        opReference = opRef,
+                        isActivelySending = opId == activeSendingOpId
                     )
                 }
-                if (decision == MessageReconcile.PendingSyncDecision.MARK_COMPLETED) {
-                    retiredOpIds.add(opId)
-                    runCatching { store.upsertOperation(opId, sid, "completed", op) }
+                when (decision) {
+                    MessageReconcile.PendingSyncDecision.MARK_COMPLETED -> {
+                        retiredOpIds.add(opId)
+                        runCatching { store.upsertOperation(opId, sid, "completed", op) }
+                    }
+                    MessageReconcile.PendingSyncDecision.MARK_FAILED -> {
+                        op.put("status", "failed")
+                        op.put("receiptState", "failed")
+                        failedOpIds.add(opId)
+                        runCatching { store.upsertOperation(opId, sid, "failed", op) }
+                    }
+                    MessageReconcile.PendingSyncDecision.RETAIN -> Unit
                 }
             }
             val nextQueued = buildHistoryQueuedList(
@@ -324,7 +363,10 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
             for (opId in retiredOpIds.distinct()) {
                 onObservedSubmission(sid, opId)
             }
-            if (removedAny) {
+            for (opId in failedOpIds.distinct()) {
+                onFailedSubmission(sid, opId)
+            }
+            if (mutatedActiveMessages) {
                 controller.persistActiveMessagesCache(sid)
             }
             state.update { st ->
@@ -332,9 +374,9 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                     expectedChatGen == chatGeneration.get() &&
                     st.activeSession?.id == sid
                 ) {
-                    if (removedAny || st.queuedOperations != nextQueued) {
+                    if (mutatedActiveMessages || st.queuedOperations != nextQueued) {
                         st.copy(
-                            mapData = if (removedAny) controller.buildMapData(sid) else st.mapData,
+                            mapData = if (mutatedActiveMessages) controller.buildMapData(sid) else st.mapData,
                             queuedOperations = nextQueued
                         )
                     } else st

@@ -46,10 +46,15 @@ internal class SessionSendReceipts(
 
     fun scheduleUncertainReceiptReconcile(sid: String, operationId: String) {
         scope.launch(Dispatchers.IO) {
-            for (delayMs in longArrayOf(350L, 1000L, 2400L)) {
+            for (delayMs in longArrayOf(500L, 1500L, 4000L, 10_000L)) {
                 delay(delayMs)
-                val stillPending = drafts.isPending(sid, operationId)
-                if (!stillPending || state.value.activeSession?.id != sid) return@launch
+                val stillTracked = drafts.isPending(sid, operationId) ||
+                    store.pendingOperations(sid).any { op ->
+                        op.optString("operationId") == operationId &&
+                            op.optString("receiptState", op.optString("status", ""))
+                                .trim().lowercase() in setOf("sending", "uncertain")
+                    }
+                if (!stillTracked || state.value.activeSession?.id != sid) return@launch
                 pollOperationReceipt(operationId, notify = false)
             }
         }
@@ -63,8 +68,8 @@ internal class SessionSendReceipts(
                 val pending = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
                 val receipt = readOperationReceipt { PocketHttp.getOperationReceipt(appContext, store, operationId) }
                 if (receipt == null) {
-                    val unlocked = drafts.releaseMissingReceipt(sid, operationId)
-                    if (notify) showToast(if (unlocked) UNBLOCKED_MISSING_RECEIPT_TOAST else "网关未找到这条操作回执")
+                    val released = drafts.releaseMissingReceipt(sid, operationId)
+                    if (notify) showToast(if (released) UNBLOCKED_MISSING_RECEIPT_TOAST else "网关未找到这条操作回执")
                     return@launch
                 }
                 val parsed = parseOperationReceipt(receipt, fallbackState = "uncertain")

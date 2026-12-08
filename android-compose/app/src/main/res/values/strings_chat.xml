@@ -457,8 +457,12 @@
     <string name="chat_turn_action_untuck">Untuck</string>
     <string name="chat_turn_badge_ai">AI · Turn #%1$d</string>
     <string name="chat_turn_badge_user">Me · Turn #%1$d</string>
+    <string name="chat_send_failed">Send failed</string>
+    <string name="chat_send_failed_clear">Clear</string>
+    <string name="chat_send_failed_retry">Resend</string>
     <string name="chat_turn_check_receipt">Check Receipt</string>
     <string name="chat_turn_dismiss_uncertain">Dismiss</string>
+    <string name="chat_turn_failed_notice">This message did not reach the gateway. You can resend or clear it.</string>
     <string name="chat_turn_process_chevron">Process ›</string>
     <string name="chat_turn_query_receipt">Query Receipt</string>
     <string name="chat_turn_recall_and_edit">Recall &amp; Edit (%1$s)</string>

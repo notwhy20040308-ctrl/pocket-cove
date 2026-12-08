@@ -445,7 +445,7 @@ class SendAndSessionP1FixTest {
             )
         )
 
-        // 4. Uncertain send with NO newer formal messages on server yet -> keep visible so user can recheck
+        // 4. Server-receipted uncertain send (has P-xxx reference) with NO newer formal messages yet -> keep visible so user can recheck
         assertEquals(
             MessageReconcile.PendingSyncDecision.RETAIN,
             MessageReconcile.reconcileLocalPendingWithServerTruth(
@@ -456,7 +456,8 @@ class SendAndSessionP1FixTest {
                 hasAuthoritativePendingList = true,
                 serverPendingOpIds = emptySet(),
                 latestFormalMessageMs = t0 - 5_000L,
-                nowMs = now
+                nowMs = now,
+                opReference = "P-LOST"
             )
         )
 
@@ -838,5 +839,149 @@ class SendAndSessionP1FixTest {
         assertNull(unlocked.pendingOperationId)
         assertNull(unlocked.pendingSubmitRevision)
         assertEquals("……升级不了啊", unlocked.text)
+    }
+
+    @Test
+    fun p374_orphanLocalUncertainWithoutServerReceiptConvergesToFailedWithRetryAndClear() {
+        val t0 = 1_796_730_420_000L // 19:47 during gateway switch downtime
+
+        // 1. Within 15s grace window after submit -> retain briefly so brief reconnect races don't falsely fail
+        assertEquals(
+            MessageReconcile.PendingSyncDecision.RETAIN,
+            MessageReconcile.reconcileLocalPendingWithServerTruth(
+                opId = "383a55aa-0000-0000-0000-000000000001",
+                opStatus = "uncertain",
+                opReceiptState = "uncertain",
+                opCreatedAtMs = t0,
+                hasAuthoritativePendingList = true,
+                serverPendingOpIds = emptySet(),
+                latestFormalMessageMs = t0 - 60_000L,
+                nowMs = t0 + 8_000L,
+                opReference = ""
+            )
+        )
+
+        // 2. Actively in-flight POST or truncated server pending list -> must retain
+        assertEquals(
+            MessageReconcile.PendingSyncDecision.RETAIN,
+            MessageReconcile.reconcileLocalPendingWithServerTruth(
+                opId = "383a55aa-0000-0000-0000-000000000001",
+                opStatus = "sending",
+                opReceiptState = "sending",
+                opCreatedAtMs = t0,
+                hasAuthoritativePendingList = true,
+                serverPendingOpIds = emptySet(),
+                latestFormalMessageMs = t0 - 60_000L,
+                nowMs = t0 + 30_000L,
+                opReference = "",
+                isActivelySending = true
+            )
+        )
+        assertEquals(
+            MessageReconcile.PendingSyncDecision.RETAIN,
+            MessageReconcile.reconcileLocalPendingWithServerTruth(
+                opId = "383a55aa-0000-0000-0000-000000000001",
+                opStatus = "uncertain",
+                opReceiptState = "uncertain",
+                opCreatedAtMs = t0,
+                hasAuthoritativePendingList = true,
+                serverPendingOpIds = emptySet(),
+                latestFormalMessageMs = t0 - 60_000L,
+                nowMs = t0 + 26L * 60_000L,
+                pendingListTruncated = true,
+                opReference = ""
+            )
+        )
+
+        // 3. P-374 exact counterexample: NO server P-xxx reference (only local #383A55), authoritative
+        //    pendingOperations=[] and absent from formal history past grace -> converges to MARK_FAILED!
+        assertEquals(
+            MessageReconcile.PendingSyncDecision.MARK_FAILED,
+            MessageReconcile.reconcileLocalPendingWithServerTruth(
+                opId = "383a55aa-0000-0000-0000-000000000001",
+                opStatus = "uncertain",
+                opReceiptState = "uncertain",
+                opCreatedAtMs = t0,
+                hasAuthoritativePendingList = true,
+                serverPendingOpIds = emptySet(),
+                latestFormalMessageMs = t0 - 60_000L,
+                nowMs = t0 + 26L * 60_000L,
+                opReference = ""
+            )
+        )
+
+        // 4. Once failed, stays overlaid across reloads until user retries or clears; draft unlocks keeping text
+        assertEquals(
+            MessageReconcile.PendingSyncDecision.RETAIN,
+            MessageReconcile.reconcileLocalPendingWithServerTruth(
+                opId = "383a55aa-0000-0000-0000-000000000001",
+                opStatus = "failed",
+                opReceiptState = "failed",
+                opCreatedAtMs = t0,
+                hasAuthoritativePendingList = true,
+                serverPendingOpIds = emptySet(),
+                latestFormalMessageMs = t0 - 60_000L,
+                nowMs = t0 + 30L * 60_000L,
+                opReference = ""
+            )
+        )
+        assertTrue(
+            MessageReconcile.shouldOverlayPendingOnOpen(
+                opStatus = "failed",
+                opReceiptState = "failed",
+                hasDisplayedCache = true,
+                alreadyInCache = false,
+                isOnline = true
+            )
+        )
+        val stuckDraft = WorkbenchModels.SessionDraft(
+            sessionId = "antigravity:7242",
+            text = "gpt给副统筹就好了啊",
+            revision = 3L,
+            pendingSubmitRevision = 3L,
+            pendingOperationId = "383a55aa-0000-0000-0000-000000000001"
+        )
+        val failedDraft = WorkbenchModels.reconcileSubmittedDraft(
+            stuckDraft,
+            "383a55aa-0000-0000-0000-000000000001",
+            "failed"
+        )
+        assertNull(failedDraft.pendingOperationId)
+        assertNull(failedDraft.pendingSubmitRevision)
+        assertEquals("gpt给副统筹就好了啊", failedDraft.text)
+
+        // 5. Failed bubble metadata, inspector actions, and 404 skip local cleanup
+        assertEquals("发送失败 · #383A55", formatTurnInspectorMeta("failed", "#383A55"))
+        assertTrue("failed" in ChatEditBannerState.NOT_SENT_STATUSES)
+        val policy = TurnInspectorPolicy(
+            platform = ChatPlatformRegistry.Native.resolve("antigravity"),
+            online = true,
+            writable = true,
+            canInPlaceEdit = true,
+            canCancelQueued = true
+        )
+        val failedNode = PocketModels.TurnNode().apply {
+            id = "local-383a55aa"
+            role = "user"
+            fullText = "gpt给副统筹就好了啊"
+            status = "failed"
+            operationId = "383a55aa-0000-0000-0000-000000000001"
+        }
+        assertTrue(policy.isFailedLocalSend(failedNode))
+        assertFalse(policy.hasUncertainReceipt(failedNode))
+        val dock = policy.dockActions(
+            node = failedNode,
+            hasQuestionAnswer = false,
+            hasCopyText = true,
+            gatewayCoversResend = false
+        )
+        assertTrue(TurnInspectorAction.EDIT_AND_RESEND in dock)
+        assertFalse(TurnInspectorAction.EDIT_IN_PLACE in dock)
+        assertFalse(TurnInspectorAction.CHECK_RECEIPT in dock)
+
+        val notFound404 = PocketHttp.ApiError(404, JSONObject().put("code", "OPERATION_NOT_FOUND"))
+        val retryable503 = PocketHttp.ApiError(503, JSONObject().put("code", "UPSTREAM_UNAVAILABLE").put("retryable", true))
+        assertTrue(shouldTreatQueueSkipNotFoundAsLocalCleanup(notFound404))
+        assertFalse(shouldTreatQueueSkipNotFoundAsLocalCleanup(retryable503))
     }
 }

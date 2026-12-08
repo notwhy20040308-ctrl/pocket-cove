@@ -81,16 +81,23 @@ internal class SessionMessageSubmission(
     fun editTurnAndResend(messageId: String, rawText: String): Boolean =
         composerEdits.editTurnAndResend(messageId, rawText)
 
-    fun sendMessage(rawText: String, mode: String = "queue", explicitExpectedTurnId: String? = null, operationId: String? = null): Boolean {
+    fun sendMessage(
+        rawText: String,
+        mode: String = "queue",
+        explicitExpectedTurnId: String? = null,
+        operationId: String? = null,
+        detachFromDraft: Boolean = false,
+        overrideAttachments: JSONArray? = null
+    ): Boolean {
         if (WorkbenchModels.parseSendActionKind(mode)?.wireMode != mode) return false
         val session = state.value.activeSession ?: return false
         val sid = session.id
         val text = rawText.trim()
         if (sid in state.value.sendingOperations) return false
-        if (composerEdits.checkPendingReceipt(session, text)) return false
+        if (!detachFromDraft && composerEdits.checkPendingReceipt(session, text)) return false
         val draft = drafts.latestDraft(sid)
         val pendingId = draft.pendingOperationId
-        if (draft.sessionId == sid && pendingId != null) {
+        if (!detachFromDraft && draft.sessionId == sid && pendingId != null) {
             if (!shouldUnlockEditedPendingDraft(draft, sid)) {
                 receipts.pollOperationReceipt(pendingId)
                 return false
@@ -101,18 +108,36 @@ internal class SessionMessageSubmission(
             showToast(it)
             return false
         }
-        val atts = state.value.pendingAttachments
-        val attValidation = AttachmentController.validateForSubmit(atts)
-        if (attValidation.blockingError != null) {
-            showToast(attValidation.blockingError)
-            return false
+        val readyAtts = if (detachFromDraft) {
+            emptyList()
+        } else {
+            val atts = state.value.pendingAttachments
+            val attValidation = AttachmentController.validateForSubmit(atts)
+            if (attValidation.blockingError != null) {
+                showToast(attValidation.blockingError)
+                return false
+            }
+            attValidation.readyAttachments
         }
-        val readyAtts = attValidation.readyAttachments
         val attIds = JSONArray()
         val attObjs = JSONArray()
-        readyAtts.forEach {
-            attIds.put(it.serverId)
-            it.serverObj?.let { o -> attObjs.put(o) }
+        val attIdList = mutableListOf<String>()
+        if (detachFromDraft && overrideAttachments != null) {
+            for (i in 0 until overrideAttachments.length()) {
+                val obj = overrideAttachments.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                if (id.isNotEmpty()) {
+                    attIds.put(id)
+                    attObjs.put(obj)
+                    attIdList.add(id)
+                }
+            }
+        } else {
+            readyAtts.forEach {
+                attIds.put(it.serverId)
+                it.serverObj?.let { o -> attObjs.put(o) }
+                attIdList.add(it.serverId)
+            }
         }
         if (text.isEmpty() && attIds.length() == 0) return false
 
@@ -150,8 +175,8 @@ internal class SessionMessageSubmission(
             sendModes = effectiveSendModes,
         )
         val effectiveWireMode = resolvedWire.wireMode
-        if (effectiveWireMode == "steer" && !controls.canSend(WorkbenchModels.SendActionKind.STEER, readyAtts.isNotEmpty())) {
-            val reason = controls.reason(WorkbenchModels.SendActionKind.STEER, readyAtts.isNotEmpty())
+        if (effectiveWireMode == "steer" && !controls.canSend(WorkbenchModels.SendActionKind.STEER, attIds.length() > 0)) {
+            val reason = controls.reason(WorkbenchModels.SendActionKind.STEER, attIds.length() > 0)
             state.update { it.copy(steerConflict = "$reason，草稿已保留。") }
             showToast(reason)
             return false
@@ -165,7 +190,7 @@ internal class SessionMessageSubmission(
         val chatStatusAtSend = state.value.chatStatus
         val opId = operationId ?: UUID.randomUUID().toString()
         val shortRef = WorkbenchModels.formatShortRef(opId)
-        val requestSig = buildSendRequestSignature(text, effectiveWireMode, readyAtts.map { it.serverId })
+        val requestSig = buildSendRequestSignature(text, effectiveWireMode, attIdList)
         val sortedAttIdsJson = JSONArray().apply { requestSig.sortedAttachmentIds.forEach { put(it) } }
         val optimistic = JSONObject().apply {
             put("id", "local-$opId")
@@ -187,8 +212,8 @@ internal class SessionMessageSubmission(
             it.copy(
                 sendingOperations = it.sendingOperations + (sid to opId),
                 steerConflict = null,
-                pendingAttachments = if (isActive) emptyList() else it.pendingAttachments,
-                pendingAttachmentsBySession = if (isActive) it.pendingAttachmentsBySession - sid else it.pendingAttachmentsBySession
+                pendingAttachments = if (isActive && !detachFromDraft) emptyList() else it.pendingAttachments,
+                pendingAttachmentsBySession = if (isActive && !detachFromDraft) it.pendingAttachmentsBySession - sid else it.pendingAttachmentsBySession
             )
         }
 
@@ -302,7 +327,9 @@ internal class SessionMessageSubmission(
 
             // Persist draft link and local pending operation BEFORE network submit, always scoped by sid.
             runCatching { TaskNotifications.trackUserSent(store, sid, session.agent, session.displayTitle) }
-            drafts.linkSubmission(sid, draft, submitRevision, opId)
+            if (!detachFromDraft) {
+                drafts.linkSubmission(sid, draft, submitRevision, opId)
+            }
             runCatching { store.upsertOperation(opId, sid, "sending", optimistic) }
             if (state.value.activeSession?.id == sid) {
                 history.upsertMessage(optimistic, sid)
@@ -385,6 +412,29 @@ internal class SessionMessageSubmission(
             }
 
             fun settleNotForwardedSubmission(toastText: String?) {
+                if (detachFromDraft) {
+                    optimistic.put("status", "failed")
+                    optimistic.put("receiptState", "failed")
+                    runCatching { store.upsertOperation(opId, sid, "failed", optimistic) }
+                    history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+                        m.put("status", "failed")
+                        m.put("receiptState", "failed")
+                    }
+                    history.persistActiveMessagesCache(sid)
+                    state.update {
+                        val nextSending = it.sendingOperations - sid
+                        if (it.activeSession?.id != sid) {
+                            it.copy(sendingOperations = nextSending)
+                        } else {
+                            it.copy(
+                                sendingOperations = nextSending,
+                                mapData = history.buildMapData(sid)
+                            )
+                        }
+                    }
+                    if (toastText != null) showToast(toastText)
+                    return
+                }
                 optimistic.put("status", "rejected")
                 optimistic.put("receiptState", "rejected")
                 runCatching { store.upsertOperation(opId, sid, "rejected", optimistic) }

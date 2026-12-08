@@ -37,6 +37,7 @@ private val VISIBLE_TURN_STATUSES = setOf(
     "accepted",
     "applied",
     "uncertain",
+    "failed",
     "cancelled",
     "rejected",
     "error",
@@ -51,6 +52,7 @@ private fun turnInspectorStatusLabel(norm: String): String = when (norm) {
     "queued" -> "等待发送"
     "applied" -> "窗口接手"
     "uncertain" -> "结果待核对"
+    "failed" -> "发送失败"
     "cancelled" -> "已撤回"
     "rejected", "error" -> "异常"
     else -> ""

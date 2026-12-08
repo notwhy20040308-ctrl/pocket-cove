@@ -264,13 +264,14 @@ object MessageReconcile {
     ): Boolean {
         if (alreadyInCache) return false
         val st = opReceiptState.ifBlank { opStatus }.trim().lowercase()
-        val isUnconfirmed = st == "sending" || st == "uncertain"
+        val isUnconfirmed = st == "sending" || st == "uncertain" || st == "failed"
         if (!isUnconfirmed) return false
         return hasDisplayedCache || !isOnline
     }
 
     const val RECENT_QUEUED_RETENTION_MS = 30L * 60L * 1000L
     const val UNCERTAIN_SUPERSEDED_GRACE_MS = 15_000L
+    const val ORPHAN_LOCAL_UNCERTAIN_GRACE_MS = 15_000L
     const val ACCEPTED_ECHO_GRACE_MS = 20_000L
 
     /**
@@ -299,6 +300,7 @@ object MessageReconcile {
 
     enum class PendingSyncDecision {
         MARK_COMPLETED,
+        MARK_FAILED,
         RETAIN
     }
 
@@ -306,8 +308,10 @@ object MessageReconcile {
      * Establishes server history + authoritative `pendingOperations` as the single source of truth
      * during session sync. Prevents locally persisted `queued`/`accepted`/`uncertain` rows from
      * sticking as zombie bubbles when the user edited the message on desktop or later turns landed,
-     * while preserving a short echo grace window (ISS-319) for just-accepted inline messages whose
-     * upstream native transcript has not flushed yet and honoring truncated server pending lists.
+     * converges un-receipted orphan local sends (no server `P-xxx` reference, absent from both
+     * authoritative `pendingOperations` and formal history past grace) to `MARK_FAILED` so the user
+     * gets explicit Retry/Clear actions instead of hanging forever on "结果待核对" (P-374),
+     * while preserving a short echo grace window (ISS-319) and honoring truncated pending lists.
      */
     fun reconcileLocalPendingWithServerTruth(
         opId: String,
@@ -319,13 +323,18 @@ object MessageReconcile {
         latestFormalMessageMs: Long,
         nowMs: Long = System.currentTimeMillis(),
         keepInStream: Boolean = false,
-        pendingListTruncated: Boolean = false
+        pendingListTruncated: Boolean = false,
+        opReference: String = "",
+        isActivelySending: Boolean = false
     ): PendingSyncDecision {
         val cleanOpId = opId.trim()
         if (cleanOpId.isNotEmpty() && cleanOpId in serverPendingOpIds) {
             return PendingSyncDecision.RETAIN
         }
         val st = opReceiptState.ifBlank { opStatus }.trim().lowercase()
+        if (st == "failed") {
+            return PendingSyncDecision.RETAIN
+        }
         if (st == "rejected" || st == "cancelled" || st == "skipped" || st == "completed") {
             return PendingSyncDecision.MARK_COMPLETED
         }
@@ -349,10 +358,20 @@ object MessageReconcile {
                 return PendingSyncDecision.MARK_COMPLETED
             }
             if (st == "uncertain" || st == "sending") {
-                val pastGrace = opCreatedAtMs > 0L && (nowMs - opCreatedAtMs) >= UNCERTAIN_SUPERSEDED_GRACE_MS
+                if (isActivelySending) {
+                    return PendingSyncDecision.RETAIN
+                }
+                val ageMs = if (opCreatedAtMs > 0L) nowMs - opCreatedAtMs else Long.MAX_VALUE
+                val pastGrace = ageMs >= UNCERTAIN_SUPERSEDED_GRACE_MS
                 val newerFormalLanded = opCreatedAtMs > 0L && latestFormalMessageMs > opCreatedAtMs + 2_000L
                 if (pastGrace && newerFormalLanded) {
                     return PendingSyncDecision.MARK_COMPLETED
+                }
+                // P-374: An un-receipted local send (no server P-xxx reference, only local #shortHash)
+                // absent from both authoritative pendingOperations and formal history past grace never
+                // reached the gateway — converge it to actionable failed state instead of hanging forever.
+                if (opReference.trim().isEmpty() && ageMs >= ORPHAN_LOCAL_UNCERTAIN_GRACE_MS) {
+                    return PendingSyncDecision.MARK_FAILED
                 }
                 return PendingSyncDecision.RETAIN
             }
@@ -377,7 +396,7 @@ object MessageReconcile {
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         val st = opReceiptState.ifBlank { opStatus }.trim().lowercase()
-        if (st == "sending" || st == "uncertain") return true
+        if (st == "sending" || st == "uncertain" || st == "failed") return true
         if (st == "queued" || st == "accepted") {
             if (createdAtMs <= 0L) return false
             val ageMs = nowMs - createdAtMs

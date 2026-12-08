@@ -67,6 +67,7 @@ internal class SessionHistoryController(
     private val onObservedSubmission: (String, String) -> Unit,
     private val persistWorkbenchActiveSession: Boolean = true,
     private val refreshWorkbenchAfterStreamRecovery: () -> Unit = { directory.refreshDirectory(includeTimeline = false) },
+    private val onFailedSubmission: (String, String) -> Unit = { _, _ -> },
 ) {
     private val streamLock = Any()
     @Volatile
@@ -90,7 +91,7 @@ internal class SessionHistoryController(
     private val offlineDemoConversations = ConcurrentHashMap<String, MutableList<JSONObject>>()
     private val offlineDemoQueuedOps = ConcurrentHashMap<String, List<QueuedOperationItem>>()
     private val history = SessionHistoryState(
-        this, appContext, store, scope, state, directory, updates, aux, showToast, onObservedSubmission, ::startStream
+        this, appContext, store, scope, state, directory, updates, aux, showToast, onObservedSubmission, ::startStream, onFailedSubmission
     )
     private val prewarm = SessionPrewarmController.create(
         appContext = appContext,

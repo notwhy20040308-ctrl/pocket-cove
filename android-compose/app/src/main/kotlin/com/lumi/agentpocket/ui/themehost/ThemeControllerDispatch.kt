@@ -39,6 +39,8 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
                 intent.onRestored
             )
             is PocketIntent.SkipPendingOp -> vm.skipPendingOperation(intent.id)
+            is PocketIntent.RetryFailedSend -> vm.retryFailedSend(intent.id)
+            is PocketIntent.DismissFailedSend -> vm.dismissFailedSend(intent.id)
             is PocketIntent.EditTurnAndResend -> {
                 val state = vm.state.value
                 if (state.activeSession?.writable != true || !state.connMeta.online) return false

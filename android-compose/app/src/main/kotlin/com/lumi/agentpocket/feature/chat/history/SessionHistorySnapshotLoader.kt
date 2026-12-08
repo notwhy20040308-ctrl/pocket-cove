@@ -178,6 +178,9 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
             val inlineLocalIds = localPendingOps.filter(SessionPendingReconciler::staysInline)
                 .map { it.optString("operationId") }.toSet()
             val overlaidOpIds = mutableSetOf<String>()
+            val activeSendingOpId = state.value.sendingOperations[sid]
+            val reconcileNowMs = System.currentTimeMillis()
+            var earliestOrphanGraceDelayMs = Long.MAX_VALUE
             for ((index, op) in localPendingOps.withIndex()) {
                 val opId = op.optString("operationId", "")
                 if (opId !in serverPendingOpIds && MessageReconcile.isPendingAlreadyCommitted(formalSigs, pendingSigs[index], pendingSigs)) {
@@ -189,6 +192,7 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 }
                 val rawCreatedTs = op.optLong("timestampMs", 0L)
                 val createdMs = if (rawCreatedTs > 0L) rawCreatedTs else PocketModels.parseIsoMs(op.optString("createdAt", ""))
+                val opRef = if (op.isNull("reference")) "" else op.optString("reference", "").trim()
                 val decision = MessageReconcile.reconcileLocalPendingWithServerTruth(
                     opId = opId,
                     opStatus = op.optString("status", ""),
@@ -197,8 +201,11 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                     hasAuthoritativePendingList = hasAuthoritativePendingList,
                     serverPendingOpIds = serverPendingOpIds,
                     latestFormalMessageMs = latestFormalMessageMs,
+                    nowMs = reconcileNowMs,
                     keepInStream = op.optBoolean("keepInStream", false),
-                    pendingListTruncated = pendingListTruncated
+                    pendingListTruncated = pendingListTruncated,
+                    opReference = opRef,
+                    isActivelySending = opId.isNotEmpty() && opId == activeSendingOpId
                 )
                 if (decision == MessageReconcile.PendingSyncDecision.MARK_COMPLETED) {
                     if (opId.isNotEmpty()) {
@@ -206,6 +213,14 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                         onObservedSubmission(sid, opId)
                     }
                     continue
+                }
+                if (decision == MessageReconcile.PendingSyncDecision.MARK_FAILED) {
+                    op.put("status", "failed")
+                    op.put("receiptState", "failed")
+                    if (opId.isNotEmpty()) {
+                        store.upsertOperation(opId, sid, "failed", op)
+                        onFailedSubmission(sid, opId)
+                    }
                 }
                 val opSt = op.optString("status", "")
                 val opRState = op.optString("receiptState", "")
@@ -217,6 +232,19 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 val effWaitingAhead = srvMatch?.takeIf { !it.isNull("waitingAhead") }?.optString("waitingAhead", "").orEmpty().trim()
                     .ifBlank { op.optString("waitingAhead", "").trim() }
                 val effState = opRState.ifBlank { opSt }.trim().lowercase(Locale.ROOT)
+                if (hasAuthoritativePendingList && !pendingListTruncated &&
+                    opId !in serverPendingOpIds &&
+                    opRef.isEmpty() &&
+                    (effState == "uncertain" || effState == "sending") &&
+                    opId != activeSendingOpId &&
+                    createdMs > 0L
+                ) {
+                    val remaining = (MessageReconcile.ORPHAN_LOCAL_UNCERTAIN_GRACE_MS - (reconcileNowMs - createdMs))
+                        .coerceAtLeast(500L) + 500L
+                    if (remaining < earliestOrphanGraceDelayMs) {
+                        earliestOrphanGraceDelayMs = remaining
+                    }
+                }
                 val inlineSend = SessionPendingReconciler.staysInline(op) || SessionPendingReconciler.staysInline(srvMatch)
                 val awaitingEchoInline = effState == "accepted" && opId !in serverPendingOpIds &&
                     effWaitReason.isEmpty() && effWaitingAhead.isEmpty()
@@ -232,7 +260,7 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 if (QueuedOperationsLogic.isQueuedWaitState(opSt, opRState) && !keepInline) {
                     continue
                 }
-                if (effState == "sending" || effState == "uncertain" || keepInline) {
+                if (effState == "sending" || effState == "uncertain" || effState == "failed" || keepInline) {
                     if (opId.isNotEmpty()) overlaidOpIds.add(opId)
                     controller.upsertMessage(op, sid)
                 }
@@ -364,6 +392,14 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 } else it
             }
             startStream(sid, reqToken.connectionGeneration, reqToken.chatGeneration, snapshotScope)
+            if (earliestOrphanGraceDelayMs < Long.MAX_VALUE) {
+                scheduleDebouncedPendingReconcile(
+                    sid = sid,
+                    expectedConnGen = reqToken.connectionGeneration,
+                    expectedChatGen = reqToken.chatGeneration,
+                    minIntervalMs = earliestOrphanGraceDelayMs
+                )
+            }
         } catch (e: Exception) {
             if (!isHistoryTokenCurrent(reqToken, sid)) return@launch
             AppLogManager.log("net_conn", "fetch_messages_failed sid=$sid err=${e.javaClass.simpleName}: ${e.message}")
