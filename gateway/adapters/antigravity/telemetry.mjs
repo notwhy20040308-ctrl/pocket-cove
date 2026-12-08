@@ -408,13 +408,46 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     }
     const useNative = Boolean(native && (native.replaced || !fresh));
     let chosen = useNative ? native : valid ? entry : undefined;
-    if (!useNative && valid && native) {
-      const samples = new Map(entry.steps.flatMap(step => {
-        const key = step && antigravityStepKey(step);
-        return key ? [[key, step]] : [];
-      }));
-      chosen = { ...entry, activeSteps: native.activeSteps.map(step => samples.get(antigravityStepKey(step)) ?? step),
-        compactionCount: native.compactionCount, lastCompactedAt: native.lastCompactedAt };
+    if (valid && native && !native.replaced) {
+      const samplesByKey = new Map();
+      const samplesByIndex = new Map();
+      for (const step of entry.steps) {
+        if (!step) continue;
+        const stepKey = antigravityStepKey(step);
+        if (stepKey) samplesByKey.set(stepKey, step);
+        if (count(step.stepIndex) !== undefined) {
+          const prev = samplesByIndex.get(step.stepIndex);
+          if (!prev || (!prev.contextBreakdown && step.contextBreakdown)) samplesByIndex.set(step.stepIndex, step);
+        }
+      }
+      const matchedKeys = new Set();
+      let lastNativeIdx = -1;
+      const mergedActive = native.activeSteps.map(step => {
+        const stepKey = antigravityStepKey(step);
+        if (stepKey) matchedKeys.add(stepKey);
+        if (count(step?.stepIndex) !== undefined) lastNativeIdx = Math.max(lastNativeIdx, step.stepIndex);
+        const sample = (stepKey && samplesByKey.get(stepKey))
+          ?? (count(step?.stepIndex) !== undefined ? samplesByIndex.get(step.stepIndex) : undefined);
+        if (!sample) return step;
+        if (useNative) {
+          return step.contextBreakdown || !sample.contextBreakdown
+            ? step
+            : { ...step, contextBreakdown: sample.contextBreakdown };
+        }
+        return { ...step, ...sample, contextBreakdown: sample.contextBreakdown ?? step.contextBreakdown };
+      });
+      for (const step of entry.steps) {
+        if (!step || count(step.stepIndex) === undefined) continue;
+        const stepKey = antigravityStepKey(step);
+        if (stepKey && matchedKeys.has(stepKey)) continue;
+        const newerThanNative = lastNativeIdx >= 0
+          ? step.stepIndex > lastNativeIdx
+          : !native.compactionCount || (step.createdAtMs && native.lastCompactedAt && step.createdAtMs >= native.lastCompactedAt);
+        if (newerThanNative) mergedActive.push(step);
+      }
+      chosen = useNative
+        ? { ...native, activeSteps: mergedActive }
+        : { ...entry, activeSteps: mergedActive, compactionCount: native.compactionCount, lastCompactedAt: native.lastCompactedAt };
     }
     const needsCatalog = Boolean(chosen && needsModelCatalog(chosen));
     const catalog = needsCatalog && loadCatalog ? await loadCatalog() : undefined;
