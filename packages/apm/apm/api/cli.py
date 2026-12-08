@@ -20,7 +20,10 @@ from ..storage.sync_store import install
 from .agent_cli import format_agent_text, handle_apm_agent_command, register_apm_agent_command, wants_text_output
 from .backlog_cli import handle_backlog_command, register_backlog_subcommands
 from .config import default_session_id
+from .coordinator_cli import handle_coordinator_command, register_coordinator_subcommands
 from .swarm_cli import handle_swarm_command, register_swarm_subcommands
+
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def call(connection, route, body=None, method=None):
@@ -30,7 +33,7 @@ def call(connection, route, body=None, method=None):
         headers={"Authorization": "Bearer " + connection["token"], "Content-Type": "application/json"},
         method=method or ("POST" if body is not None else "GET"),
     )
-    with urllib.request.urlopen(req, timeout=10) as response:
+    with _DIRECT_OPENER.open(req, timeout=10) as response:
         return json.load(response)
 
 
@@ -227,6 +230,9 @@ def build_parser():
     create_cmd.add_argument("--unblocks", help="此事项验收完成后可接续的下游事项 ID 或 T 短引用")
     create_cmd.add_argument("--parent", help="父任务 ID 或 T 短引用")
     create_cmd.add_argument("--depends-on", action="append", help="前置依赖事项 ID 或 T 短引用，可重复")
+    create_cmd.add_argument("--verifier-cmd", help="可选独立只读验收命令，合入前自动在 worktree 执行")
+    create_cmd.add_argument("--verifier-protect", action="append", help="受保护的相对文件路径，可重复，建单时锁定 SHA-256")
+    create_cmd.add_argument("--verifier-timeout", type=int, help="独立只读验收命令超时秒数，默认 120")
     for name in ("title", "project", "next", "source", "approval"):
         create_cmd.add_argument("--" + name, required=True)
     create_cmd.add_argument("--criterion", action="append", required=True, help="每次一个验收条件文本，可重复 --criterion；自动编号c1、c2…")
@@ -270,6 +276,7 @@ def build_parser():
             p.add_argument("--verifier", required=True)
     register_swarm_subcommands(sub)
     register_backlog_subcommands(sub)
+    register_coordinator_subcommands(sub)
     register_apm_agent_command(sub)
 
     text_fields = {"title", "next", "source", "approval", "summary", "result", "validated_scope", "on", "condition", "receipt", "verifier", "blocker", "query", "reason"}
@@ -292,7 +299,7 @@ def build_parser():
 def main(*, caller=call):
     parser = build_parser()
     args = parser.parse_args()
-    repeated = {"blocker", "related_tasks", "depends_on", "write_scope", "tags", "issue_ids", "add", "remove", "failed_issue_ids", "members", "issue_projects"}
+    repeated = {"blocker", "related_tasks", "depends_on", "write_scope", "tags", "issue_ids", "add", "remove", "failed_issue_ids", "members", "issue_projects", "verifier_protect", "coord_aliases"}
     if args.command in {"create", "swarm-spawn"}:
         repeated.add("criterion")
     if args.command == "accept":
@@ -351,7 +358,7 @@ def main(*, caller=call):
         intent_args.pop("text", None)
         intent_args.pop("output_json", None)
         if args.command == "create":
-            for opt in ("write_root", "unblocks", "parent", "depends_on"):
+            for opt in ("write_root", "unblocks", "parent", "depends_on", "verifier_cmd", "verifier_protect", "verifier_timeout"):
                 if intent_args.get(opt) is None:
                     intent_args.pop(opt, None)
         intent = json.dumps(intent_args, sort_keys=True, ensure_ascii=False)
@@ -375,6 +382,11 @@ def main(*, caller=call):
             result = handle_swarm_command(args, connection, caller)
         elif args.command in {"issue", "issues", "idea", "ideas", "batch", "batches"}:
             result = handle_backlog_command(args, connection, caller)
+            if isinstance(result, str):
+                print(result)
+                return 0
+        elif args.command in {"coordinator", "coordinators"}:
+            result = handle_coordinator_command(args, connection, caller)
             if isinstance(result, str):
                 print(result)
                 return 0
@@ -501,6 +513,13 @@ def _build_command_body(args, connection, snapshot, operation, *, caller=call):
             body["change"]["parent_id"] = current_change(snapshot, args.session, args.parent)["id"]
         if args.depends_on:
             body["change"]["depends_on"] = [current_change(snapshot, args.session, dep)["id"] for dep in args.depends_on]
+        if args.verifier_cmd:
+            verifier = {"command": args.verifier_cmd}
+            if args.verifier_protect:
+                verifier["protected_files"] = args.verifier_protect
+            if args.verifier_timeout is not None:
+                verifier["timeout_seconds"] = args.verifier_timeout
+            body["change"]["verifier"] = verifier
         return body
 
     change = session_change(connection, snapshot, args.session, args.id, include_closed=args.command == "release", caller=caller)

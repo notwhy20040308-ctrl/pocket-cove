@@ -9,8 +9,13 @@ description: 使用或维护 Pocket Cove 配套 APM 服务（packages/apm）：�
 
 ## 1. Issue / Idea 分离与批次列车（L1 / L2 / L3 测试解耦）
 
-- **Issue（`ISS-001`）**：`open → in_batch → fixed_unverified → verified → closed / wontfix`
-- **Idea（`IDEA-001`）**：`inbox / exploring / planned / shipped / parked`，可晋升为 Issue 或关联 Change
+- **Issue（`ISS-001`）**：`open → in_batch → fixed_unverified → verified → pending_acceptance → closed / wontfix`
+- **按项目热主统筹与一键交接（无需改脚本/重启）**：
+  - `APM.cmd coordinator list [--table]` / `show --project <项目>`
+  - `APM.cmd coordinator set --project <项目> --session <会话ID> [--label <名>] [--alias <别名>...]`
+  - `APM.cmd coordinator handoff --project <项目> --to <新会话ID> [--label <名>] [--include-assigned] [--note <说明>] [--notify] [--text]`
+  - `APM.cmd coordinator unset --project <项目>`
+- **Idea（`IDEA-001`）**：`inbox / exploring / planned / pending_acceptance / shipped / parked`，可晋升为 Issue 或关联 Change
 - **Batch（`BATCH-001`）**：`collecting → developing → frozen → verifying → released / failed`（`batch create` → `batch l1` → `batch freeze` → `batch verify` → `batch release`）
 
 ## 2. 异构蜂群编排（DAG + Worktree Saga + 60s 哨兵）

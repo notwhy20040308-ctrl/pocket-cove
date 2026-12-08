@@ -95,6 +95,7 @@ def extract_headline(state, state_reason, outcome, facts):
         return {
             "stop_pending": "已发急停，等待平台确认停止",
             "budget_exceeded": "Token 消耗已超预算上限",
+            "failure_breaker": "连续失败触发熔断，已急停并保留现场",
             "session_lost": "工蜂会话失联，请检查存活状态",
             "stalled": "工蜂长时间无进展，请核对进度",
         }.get(state_reason)
@@ -212,13 +213,13 @@ def derive_member_state(facts, *, now=None):
         p4_reason = "task_blocked"
     elif change_state == "paused":
         p4_reason = "paused"
-    elif watchdog_state in {"budget_exceeded", "session_lost", "stalled"}:
+    elif watchdog_state in {"budget_exceeded", "failure_breaker", "session_lost", "stalled"}:
         p4_reason = watchdog_state
     elif session_status == "error" or spawn_edge == "failed":
         p4_reason = "execution_error"
     if p4_reason:
         outcome = "delivered" if has_candidate else "pending"
-        if p4_reason == "budget_exceeded":
+        if p4_reason in {"budget_exceeded", "failure_breaker"}:
             acts = [*view_act, "retry_halt"]
         elif p4_reason in {"paused", "merge_conflict", "delivery_uncertain"}:
             acts = [*view_act, "send"]

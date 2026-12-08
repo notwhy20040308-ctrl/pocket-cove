@@ -209,6 +209,8 @@ def handle_backlog_command(args, connection, caller):
             }
             if args.no_notify:
                 body["notify_coordinator"] = False
+            if getattr(args, "session", None) and args.session != "local-cli":
+                body["actor_session_id"] = args.session
             return caller(connection, "/api/issues", {k: v for k, v in body.items() if v is not None})
         if act == "update":
             body = {
@@ -232,6 +234,8 @@ def handle_backlog_command(args, connection, caller):
             }
             if args.no_notify:
                 body["notify_coordinator"] = False
+            if getattr(args, "session", None) and args.session != "local-cli":
+                body["actor_session_id"] = args.session
             return caller(connection, "/api/issues/" + urllib.parse.quote(args.id, safe=""), body, method="PATCH")
 
     if args.command in {"idea", "ideas"}:

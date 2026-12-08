@@ -8,7 +8,7 @@ import uuid
 from ..domain.dag import prerequisites_for, validate_depends_on, validate_parent
 from ..domain.errors import InputError, digest, fail, now, realpath, text
 from ..domain.swarm_projection import project_swarm_snapshot
-from ..domain.task_rules import assert_claimable, required_criteria, validate_budget
+from ..domain.task_rules import assert_claimable, required_criteria, validate_budget, validate_verifier
 from ..domain.write_scopes import check_logical_conflict, normalize as normalize_write_scope
 from ..storage.ledger import Runtime
 from ..storage.swarm_store import (
@@ -116,6 +116,7 @@ def dispatch_mission_member(ledger_root, mission_id, req, *, worktree_root, vcs=
 
             stamp = now()
             validated_budget = validate_budget(req.get("budget")) if "budget" in req and req.get("budget") is not None else None
+            validated_verifier = validate_verifier(req.get("verifier"), root_dir=base_repo) if "verifier" in req and req.get("verifier") is not None else None
             existing_ch = all_changes.get(task_id)
             if existing_ch is None:
                 title = text(req.get("title"), "title")
@@ -138,6 +139,8 @@ def dispatch_mission_member(ledger_root, mission_id, req, *, worktree_root, vcs=
                     change["depends_on"] = depends_on
                 if validated_budget is not None:
                     change["budget"] = validated_budget
+                if validated_verifier is not None:
+                    change["verifier"] = validated_verifier
                 assert_claimable(change, {**all_changes, task_id: change})
                 runtime.put("changes", change)
             else:
@@ -147,6 +150,8 @@ def dispatch_mission_member(ledger_root, mission_id, req, *, worktree_root, vcs=
                 assert_claimable(change, {**all_changes, task_id: change})
                 if validated_budget is not None:
                     change["budget"] = validated_budget
+                if validated_verifier is not None:
+                    change["verifier"] = validated_verifier
                 runtime.put("changes", change)
 
             resolved_mid = parent_id or (mission_id if not is_standalone else f"standalone--{project}")

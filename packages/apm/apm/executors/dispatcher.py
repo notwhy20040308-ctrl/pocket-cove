@@ -152,8 +152,16 @@ def _drain(root, limit, deliver_stage, *, legacy_ops=None, bus_client=None, mono
             return project_in_sync_scope(runtime, change)
 
         replayed = replay(root, limit=limit, predicate=opted_in)
-        rows = [json.loads(x[0]) for x in runtime.db.execute("SELECT payload FROM sync_outbox ORDER BY rowid")]
-        for value in [x for x in rows if x["projection"] == "pending"][:limit]:
+        rows = [
+            json.loads(x[0])
+            for x in runtime.db.execute(
+                """SELECT payload FROM sync_outbox
+                WHERE json_extract(payload,'$.projection')='pending'
+                ORDER BY json_extract(payload,'$.sequence'), rowid LIMIT ?""",
+                (limit,),
+            )
+        ]
+        for value in rows:
             try:
                 project_event(runtime, value)
                 projected.append(value["id"])

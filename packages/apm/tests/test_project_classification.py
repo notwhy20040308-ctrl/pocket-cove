@@ -29,12 +29,12 @@ def test_catalog_keeps_all_roots_and_legacy_workspace(tmp_path):
     registered = [{"project": "SampleApp", "write_root": p} for p in paths]
     registered += [{"project": "SAMPLEAPP", "write_root": paths[0] + "/."},
                    {"project": "Empty", "write_root": main}]
-    history = [{"id": "sampleapp", "title": "SampleApp PI", "root": main},
+    history = [{"id": "sampleapp", "title": "SampleApp Core", "root": main},
                {"id": "history", "title": "Archive", "root": main}]
     state = build_project_state(history, registered, [change("scratch", "AdHoc", write_root=main)], [], [])
     projects = {p["id"]: p for p in state["projects"]}
     assert projects["sampleapp"] == {
-        "id": "sampleapp", "name": "SampleApp PI", "registered": True, "selectable": True,
+        "id": "sampleapp", "name": "SampleApp Core", "registered": True, "selectable": True,
         "workspace": main, "workspaceRoots": sorted(map(realpath, [main, *paths])),
     }
     assert projects["empty"] == {"id": "empty", "name": "Empty", "registered": True, "selectable": True,

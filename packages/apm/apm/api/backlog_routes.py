@@ -27,19 +27,28 @@ from ..storage.backlog_store import (
     update_issue_with_previous_status,
     verify_batch_l2,
 )
+from ..storage.coordinator_store import resolve_project_coordinator
 from ..storage.ledger import Runtime
 
 LOGGER = logging.getLogger("apm.backlog")
 
 
-def _should_notify_coordinator(cfg, body: dict, issue: dict, *, is_create: bool) -> bool:
+def _resolve_notify_target(db, cfg, issue: dict) -> str | None:
+    record = resolve_project_coordinator(db, issue.get("project")) if db is not None else None
+    if record and record.get("session_id"):
+        return record["session_id"]
+    return issue.get("coordinator_session_id") or cfg.coordinator_session_id
+
+
+def _should_notify_coordinator(target: str | None, body: dict, issue: dict, *, is_create: bool) -> bool:
     explicit = body.get("notify_coordinator")
     if explicit is False:
         return False
     if explicit is True:
-        return True
-    target = cfg.coordinator_session_id or issue.get("coordinator_session_id")
-    if target and (body.get("created_by") == target or body.get("actor_session_id") == target):
+        return bool(target)
+    if not target:
+        return False
+    if body.get("created_by") == target or body.get("actor_session_id") == target:
         return False
     if is_create:
         if issue.get("assignee_session_id") or issue.get("dispatch_state") != "unassigned":
@@ -50,8 +59,7 @@ def _should_notify_coordinator(cfg, body: dict, issue: dict, *, is_create: bool)
     return True
 
 
-def _notify_coordinator_async(cfg, event_label: str, issue: dict) -> None:
-    target = cfg.coordinator_session_id or issue.get("coordinator_session_id")
+def _notify_coordinator_async(cfg, event_label: str, issue: dict, target: str | None) -> None:
     if not target:
         return
     try:
@@ -138,11 +146,18 @@ def mount_backlog_routes(app, cfg):
             return body
         runtime = Runtime(cfg.ledger_root)
         try:
-            issue, replayed = create_issue_with_receipt(runtime, body)
+            payload = dict(body)
+            proj_coord = resolve_project_coordinator(runtime.db, payload.get("project"))
+            if proj_coord and not payload.get("coordinator_session_id"):
+                payload["coordinator_session_id"] = proj_coord["session_id"]
+                if proj_coord.get("label") and not payload.get("coordinator_label"):
+                    payload["coordinator_label"] = proj_coord["label"]
+            issue, replayed = create_issue_with_receipt(runtime, payload)
+            target = (proj_coord["session_id"] if proj_coord else None) or issue.get("coordinator_session_id") or cfg.coordinator_session_id
         finally:
             runtime.close()
-        if not replayed and _should_notify_coordinator(cfg, body, issue, is_create=True):
-            _notify_coordinator_async(cfg, "新建", issue)
+        if not replayed and _should_notify_coordinator(target, body, issue, is_create=True):
+            _notify_coordinator_async(cfg, "新建", issue, target)
         return {"ok": True, "issue": issue, "replayed": replayed}
 
     @app.patch("/api/issues/{issue_id}")
@@ -152,10 +167,11 @@ def mount_backlog_routes(app, cfg):
         runtime = Runtime(cfg.ledger_root)
         try:
             issue, prev_status = update_issue_with_previous_status(runtime, issue_id, body)
+            target = _resolve_notify_target(runtime.db, cfg, issue)
         finally:
             runtime.close()
-        if prev_status != "open" and issue["status"] == "open" and _should_notify_coordinator(cfg, body, issue, is_create=False):
-            _notify_coordinator_async(cfg, "重开", issue)
+        if prev_status != "open" and issue["status"] == "open" and _should_notify_coordinator(target, body, issue, is_create=False):
+            _notify_coordinator_async(cfg, "重开", issue, target)
         return {"ok": True, "issue": issue}
 
     # --- Ideas ---

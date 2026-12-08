@@ -29,6 +29,11 @@ def register_swarm_subcommands(sub):
     spawn.add_argument("--evidence-root")
     spawn.add_argument("--max-tokens", type=int)
     spawn.add_argument("--stall-timeout", type=int)
+    spawn.add_argument("--budget-auto-stop", action="store_true", help="预算超限时允许哨兵自动暂停并急停工蜂")
+    spawn.add_argument("--max-consecutive-failures", type=int, help="连续失败熔断阈值，达到后哨兵自动暂停并急停工蜂")
+    spawn.add_argument("--verifier-cmd", help="可选独立只读验收命令，合入前自动在 worktree 执行")
+    spawn.add_argument("--verifier-protect", action="append", help="受保护的相对文件路径，可重复，建单时锁定 SHA-256")
+    spawn.add_argument("--verifier-timeout", type=int, help="独立只读验收命令超时秒数，默认 120")
     spawn.add_argument("--auto-wake", action="store_true")
     spawn.add_argument("--reuse-session")
 
@@ -99,8 +104,19 @@ def handle_swarm_command(args, connection, caller):
             budget["max_total_tokens"] = args.max_tokens
         if args.stall_timeout:
             budget["stall_timeout_seconds"] = args.stall_timeout
+        if args.budget_auto_stop:
+            budget["auto_stop"] = True
+        if args.max_consecutive_failures:
+            budget["max_consecutive_failures"] = args.max_consecutive_failures
         if budget:
             body["budget"] = budget
+        if args.verifier_cmd:
+            verifier = {"command": args.verifier_cmd}
+            if args.verifier_protect:
+                verifier["protected_files"] = args.verifier_protect
+            if args.verifier_timeout is not None:
+                verifier["timeout_seconds"] = args.verifier_timeout
+            body["verifier"] = verifier
         return caller(
             connection,
             f"/api/swarm/missions/{urllib.parse.quote(mission_id, safe='')}/dispatch",

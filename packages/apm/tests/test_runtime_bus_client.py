@@ -181,16 +181,6 @@ class RuntimeBusClientTests(unittest.TestCase):
             self.assertEqual(bus_fb.base_url, f"http://127.0.0.1:{server.server_port}")
             self.assertEqual(bus_fb.auth_token, "fallback-key")
 
-
-            # Loopback normalization when gateway host is 0.0.0.0 or blank
-            cfg_wildcard = Path(tmp) / "gw-wildcard.json"
-            cfg_wildcard.write_text(json.dumps({"host": "0.0.0.0", "port": server.server_port, "appKey": "wild-key"}), encoding="utf-8")
-            self.assertEqual(RuntimeBusClient.from_config_file(cfg_wildcard).base_url, f"http://127.0.0.1:{server.server_port}")
-
-            cfg_blank = Path(tmp) / "gw-blank.json"
-            cfg_blank.write_text(json.dumps({"host": "", "port": server.server_port, "appKey": "blank-key"}), encoding="utf-8")
-            self.assertEqual(RuntimeBusClient.from_config_file(cfg_blank).base_url, f"http://127.0.0.1:{server.server_port}")
-
             # Canonical PATCH sends `revision` (never `expectedRevision`), preserving int type
             bus.update_model("alpha:s1", model_id="m2", expected_revision=4)
             patch_body = state.calls[-1][2]

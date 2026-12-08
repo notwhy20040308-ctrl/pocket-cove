@@ -20,6 +20,7 @@ from .ledger_actions import (
 )
 from .ledger_indexes import LATEST_ACTIVITY, ensure_indexes
 from .observation_retention import maintain_retention
+from .swarm_store import apply_set_verifier
 from .sync_store import (
     acknowledge_delivery, boundary_handoff, check_boundary, enqueue, installed,
     record_release, register_session, registrations, resolve_registered,
@@ -61,6 +62,7 @@ class Runtime:
             fail("store_missing", "Initialize the isolated A0 root first")
         self.db = sqlite3.connect(path, timeout=timeout)
         self.db.row_factory = sqlite3.Row
+        self.db.execute(f"PRAGMA busy_timeout={max(1000, int(timeout * 1000))}")
         try:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
             app = self.db.execute("PRAGMA application_id").fetchone()[0]
@@ -404,6 +406,8 @@ class Runtime:
             return apply_create(self, request)
         if action == "set_dependencies":
             return apply_set_dependencies(self, request)
+        if action == "set_verifier":
+            return apply_set_verifier(self, request)
         if action == "start":
             return apply_start(self, request, stamp)
         if action in {"pause", "resume", "authorize_resume", "rework"}:

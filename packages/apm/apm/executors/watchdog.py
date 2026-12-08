@@ -18,20 +18,21 @@ from . import git_worktree
 from .swarm_land import is_stop_confirmed
 
 
-def _safe_float(value, default):
+def _safe_pos(value, default, cast):
+    if value is None or isinstance(value, bool):
+        return default
     try:
-        num = float(value)
+        num = cast(value)
         return num if num > 0 else default
     except (TypeError, ValueError):
         return default
 
+
+def _safe_float(value, default):
+    return _safe_pos(value, default, float)
 
 def _safe_int(value, default):
-    try:
-        num = int(value)
-        return num if num > 0 else default
-    except (TypeError, ValueError):
-        return default
+    return _safe_pos(value, default, int)
 
 
 def _safe_nonneg_int(value):
@@ -43,13 +44,9 @@ def _safe_nonneg_int(value):
     except (TypeError, ValueError):
         return None
 
-_WEBHOOK_OPENER = build_opener(ProxyHandler({}))
 
-APPROVAL_COOLDOWN_S = 300
-STALL_COOLDOWN_S = 600
-LOST_COOLDOWN_S = 600
-DEFAULT_STALL_TIMEOUT_S = 300
-CATALOG_LIMIT = 100
+_WEBHOOK_OPENER = build_opener(ProxyHandler({}))
+APPROVAL_COOLDOWN_S, STALL_COOLDOWN_S, LOST_COOLDOWN_S, DEFAULT_STALL_TIMEOUT_S, CATALOG_LIMIT = 300, 600, 600, 300, 100
 
 
 def _parse_iso(value):
@@ -121,6 +118,9 @@ class SwarmWatchdog:
             "payload": {"unreachable_count": 0, "stalled_rounds": 0, "budget_warned": False}, "updated_at": now_iso,
         }
         state_payload = dict(prior.get("payload") or {})
+        if state_payload.get("generation") not in (None, change.get("generation")):
+            state_payload["turn_aborted_count"] = 0
+        state_payload["generation"] = change.get("generation")
         new_state = "healthy"
         try:
             status_doc = self.bus.get_status(session_key)
@@ -201,7 +201,8 @@ class SwarmWatchdog:
         if max_tokens > 0 and isinstance(tokens_used, (int, float)):
             if tokens_used >= max_tokens:
                 new_state = "budget_exceeded"
-                if self.auto_stop_on_budget:
+                auto_stop = budget["auto_stop"] if isinstance(budget.get("auto_stop"), bool) else self.auto_stop_on_budget
+                if auto_stop:
                     self._trip_budget_breaker(runtime, change, lease, int(tokens_used), int(max_tokens), now_iso)
                     detail = f"Token 消耗 {int(tokens_used)}/{int(max_tokens)} 已达上限，已自动暂停锁写域并急停工蜂"
                 else:
@@ -234,7 +235,16 @@ class SwarmWatchdog:
         session_status = status_doc.get("status")
         last_event = max([dt for dt in (_parse_iso(status_doc.get("lastEventAt")), _parse_iso(change.get("last_progress_at"))) if dt is not None], default=_parse_iso(lease.get("updated_at")))
         silent_s = (now_dt - last_event).total_seconds() if last_event else 0
-        fail_count = self._recent_failure_count(runtime, change["id"]) + int(state_payload.get("turn_aborted_count", 0))
+        max_failures = _safe_int(budget.get("max_consecutive_failures"), 0)
+        fail_count = self._recent_failure_count(runtime, change["id"], limit=max(20, max_failures + 10)) + int(state_payload.get("turn_aborted_count", 0))
+        if max_failures > 0 and fail_count >= max_failures:
+            new_state = "failure_breaker"
+            self._trip_breaker(runtime, change, lease, now_iso, pause_source="watchdog:failure_breaker", abort_mode="failure_breaker", resume_condition=f"Consecutive failures reached limit ({fail_count}/{max_failures}); inspect worktree and resume explicitly", op_prefix="wd-fail-", interrupt_reason="consecutive_failures_exceeded")
+            detail = f"连续失败/中断 {fail_count}/{max_failures} 次已达熔断阈值，已自动暂停并急停工蜂（保留 worktree 现场）"
+            self._notify_coordinator(runtime, change, f"【APM 连续失败熔断】任务 {reference(change['id'])} 连续失败 {fail_count}/{max_failures} 次，已自动暂停并急停工蜂。")
+            emitted.append(self._emit(runtime, change, lease, "failure_breaker", "critical", detail, now_iso))
+            self._save_wd(runtime, change["id"], session_key, new_state, telemetry_etag, state_payload, now_iso)
+            return
         if (session_status == "running" and silent_s >= stall_timeout) or fail_count >= 3:
             new_state = "stalled"
             rounds = int(state_payload.get("stalled_rounds", 0)) + 1
@@ -367,30 +377,24 @@ class SwarmWatchdog:
             git_worktree.remove_worktree(lease["base_repo"], lease["worktree_path"], force=True)
 
     def _trip_budget_breaker(self, runtime, change, lease, used, limit, stamp):
+        self._trip_breaker(runtime, change, lease, stamp, pause_source="watchdog:budget_exceeded", abort_mode="budget_exceeded", resume_condition=f"Token budget exceeded ({used}/{limit}); raise budget and resume explicitly", op_prefix="wd-budget-", interrupt_reason="token_budget_exceeded")
+
+    def _trip_breaker(self, runtime, change, lease, stamp, *, pause_source, abort_mode, resume_condition, op_prefix, interrupt_reason):
+        """Pause change and emergency-stop worker while preserving worktree untouched for forensics."""
         runtime.db.execute("BEGIN IMMEDIATE")
         try:
             fresh = runtime.get("changes", change["id"])
             if fresh["state"] not in {"paused", "done", "cancelled"}:
-                fresh.update(
-                    resume_state=fresh["state"],
-                    state="paused",
-                    pause_source="watchdog:budget_exceeded",
-                    resume_condition=f"Token budget exceeded ({used}/{limit}); raise budget and resume explicitly",
-                    active_run_id=None,
-                    generation=fresh["generation"] + 1,
-                    revision=fresh["revision"] + 1,
-                )
+                fresh.update(resume_state=fresh["state"], state="paused", pause_source=pause_source, resume_condition=resume_condition, active_run_id=None, generation=fresh["generation"] + 1, revision=fresh["revision"] + 1)
                 runtime.put("changes", fresh)
-            lease.update(status="stop_pending", abort_mode="budget_exceeded", updated_at=stamp)
+            lease.update(status="stop_pending", abort_mode=abort_mode, updated_at=stamp)
             put_lease(runtime.db, lease)
             runtime.db.commit()
         except BaseException:
             runtime.db.rollback()
             raise
-        stop_ok = False
         try:
-            res = self.bus.interrupt(lease["session_key"], operation_id="wd-budget-" + digest({"c": change["id"], "t": stamp})[:12], mode="emergency_stop", clear_queue=True, reason="token_budget_exceeded")
-            stop_ok = is_stop_confirmed(res)
+            stop_ok = is_stop_confirmed(self.bus.interrupt(lease["session_key"], operation_id=op_prefix + digest({"c": change["id"], "t": stamp})[:12], mode="emergency_stop", clear_queue=True, reason=interrupt_reason))
         except Exception:
             stop_ok = False
         if stop_ok:
@@ -403,13 +407,13 @@ class SwarmWatchdog:
                 runtime.db.rollback()
                 raise
 
-    def _recent_failure_count(self, runtime, change_id):
-        rows = runtime.db.execute("SELECT kind FROM events WHERE json_extract(payload,'$.request.change_id')=? ORDER BY sequence DESC LIMIT 6", (change_id,)).fetchall()
+    def _recent_failure_count(self, runtime, change_id, limit=20):
+        rows = runtime.db.execute("SELECT kind FROM events WHERE json_extract(payload,'$.request.change_id')=? ORDER BY sequence DESC LIMIT ?", (change_id, limit)).fetchall()
         count = 0
         for (kind,) in rows:
             if kind == "report_failure":
                 count += 1
-            elif kind in {"progress", "submit", "complete"}:
+            elif kind in {"progress", "submit", "complete", "resume"}:
                 break
         return count
 

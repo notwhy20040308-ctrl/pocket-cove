@@ -6,7 +6,7 @@ from pathlib import Path
 from ..domain.dag import newly_unlocked_dependents, validate_depends_on, validate_parent
 from ..domain.errors import canonical, contained, fail, file_digest, normalized_identity, realpath, text, timestamp
 from ..domain.handoff import validate_handoff
-from ..domain.task_rules import assert_claimable, reopen_candidate, required_criteria, resume_authorization, validate_budget
+from ..domain.task_rules import assert_claimable, reopen_candidate, required_criteria, resume_authorization, validate_budget, validate_verifier
 from ..domain.write_scopes import check_physical_conflict, normalize as normalize_write_scope
 from .swarm_store import lease_for_change, put_lease, swarm_installed
 from .sync_store import artifact_roots, bind_claimed_project, registrations
@@ -70,6 +70,8 @@ def apply_create(runtime, request):
         data["write_scope"] = normalize_write_scope(data["write_root"], data["write_scope"])
     if "budget" in data and data["budget"] is not None:
         data["budget"] = validate_budget(data["budget"])
+    if "verifier" in data and data["verifier"] is not None:
+        data["verifier"] = validate_verifier(data["verifier"], root_dir=data["write_root"])
     if runtime.db.execute("SELECT 1 FROM changes WHERE id=?", (data["id"],)).fetchone():
         fail("already_exists", data["id"])
     unblocks_id = None

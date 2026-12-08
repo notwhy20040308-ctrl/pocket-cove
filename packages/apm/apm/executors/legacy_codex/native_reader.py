@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import time
@@ -81,6 +82,7 @@ class NativeReader:
 
 
 def open_legacy_reader(policy, log_root):
-    if policy.get("native_reader") and policy.get("codex_cli"):
-        return NativeReader(policy["codex_cli"], log_root)
+    exe = policy.get("codex_cli") if policy.get("native_reader") else None
+    if exe and (os.path.isfile(exe) or shutil.which(exe)):
+        return NativeReader(exe, log_root)
     return None

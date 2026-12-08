@@ -31,6 +31,7 @@ from ..executors.release_verifier import verify_release
 from ..executors.session_catalog import decorate_changes, decorate_history, resolve_catalog
 from ..executors.watchdog import SwarmWatchdog
 from ..storage.backlog_store import list_issues
+from ..storage.coordinator_store import list_project_coordinators
 from ..storage.files import read_json, write_json
 from ..storage.history_store import History
 from ..storage.ledger import Runtime
@@ -38,6 +39,7 @@ from ..storage.swarm_store import list_mission_records
 from ..storage.sync_store import inbox_items, registrations
 from .backlog_routes import mount_backlog_routes
 from .config import fetch_local_http, load_config, local_project_scope, project_scopes
+from .coordinator_routes import mount_coordinator_routes
 from .swarm_routes import mount_swarm_routes
 
 
@@ -129,25 +131,35 @@ def create_app(root, token, port=8766, *, config=None, startfile_fn=None):
         async def recover():
             reader = None
             legacy_ops = LegacyCodexOps()
+            last_worker_error = None
             try:
                 while not stop.is_set():
                     try:
                         policy_file = root / "sync/policy.json"
                         policy = await asyncio.to_thread(read_json, policy_file)
                         if policy is not None:
-                            if reader and reader.process.poll() is not None:
-                                await asyncio.to_thread(reader.close)
-                                reader = None
-                            if reader is None:
-                                reader = await asyncio.to_thread(open_legacy_reader, policy, root / "sync")
-                            if reader:
-                                if policy.get("native_item_scan"):
-                                    await asyncio.to_thread(scan_registered, root, reader, 50)
-                                await asyncio.to_thread(read_native, root, reader, 20)
+                            try:
+                                if reader and reader.process.poll() is not None:
+                                    await asyncio.to_thread(reader.close)
+                                    reader = None
+                                if reader is None:
+                                    reader = await asyncio.to_thread(open_legacy_reader, policy, root / "sync")
+                                if reader:
+                                    if policy.get("native_item_scan"):
+                                        await asyncio.to_thread(scan_registered, root, reader, 50)
+                                    await asyncio.to_thread(read_native, root, reader, 20)
+                            except (OSError, ValueError, KeyError, sqlite3.Error, __import__("queue").Empty):
+                                if reader:
+                                    await asyncio.to_thread(reader.close)
+                                    reader = None
                             bus = await asyncio.to_thread(cfg.build_bus_client)
                             await asyncio.to_thread(drain, root, 20, True, legacy_ops=legacy_ops, bus_client=bus)
+                        last_worker_error = None
                     except (OSError, ValueError, KeyError, sqlite3.Error, __import__("queue").Empty) as error:
-                        await asyncio.to_thread(write_json, root / "sync/worker-error.json", {"detail": str(error)})
+                        detail = str(error)
+                        if detail != last_worker_error:
+                            await asyncio.to_thread(write_json, root / "sync/worker-error.json", {"detail": detail})
+                            last_worker_error = detail
                     try:
                         await asyncio.wait_for(stop.wait(), timeout=2)
                     except TimeoutError:
@@ -185,6 +197,7 @@ def create_app(root, token, port=8766, *, config=None, startfile_fn=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     mount_swarm_routes(app, cfg)
     mount_backlog_routes(app, cfg)
+    mount_coordinator_routes(app, cfg)
 
     def _apm_error(status: int, code: str, detail: str | None = None, *, retryable: bool = False):
         msg = detail or code
@@ -220,9 +233,9 @@ def create_app(root, token, port=8766, *, config=None, startfile_fn=None):
     @app.exception_handler(InputError)
     async def domain_error(request, error):
         code = getattr(error, "error_code", "invalid_input")
-        not_found_codes = {"issue_not_found", "idea_not_found", "batch_not_found", "mission_not_found"}
+        not_found_codes = {"issue_not_found", "idea_not_found", "batch_not_found", "mission_not_found", "coordinator_not_found"}
         conflict_codes = {
-            "revision_conflict", "claim_conflict", "idempotency_conflict",
+            "revision_conflict", "claim_conflict", "idempotency_conflict", "alias_conflict",
             "binding_in_use", "write_scope_conflict", "dependency_blocked",
             "dependency_cycle", "merge_conflict", "landing_in_progress",
             "write_scope_violation", "spawn_uncertain", "lease_already_active",
@@ -389,7 +402,10 @@ def create_app(root, token, port=8766, *, config=None, startfile_fn=None):
         runtime = _open_runtime(cfg)
         try:
             changes = runtime.project_changes()
-            return {"projects": project_scopes(changes, cfg.project_root, evidence_root, runtime.registered_projects())}
+            return {
+                "projects": project_scopes(changes, cfg.project_root, evidence_root, runtime.registered_projects()),
+                "coordinators": list_project_coordinators(runtime.db, include_counts=True),
+            }
         finally:
             runtime.close()
 

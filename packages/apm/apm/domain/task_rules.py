@@ -1,6 +1,8 @@
 """Task state machine, criteria validation, and lifecycle transition rules."""
 
-from .errors import fail, require_text, text, text_list, timestamp
+from pathlib import Path
+
+from .errors import contained, fail, file_digest, realpath, require_text, text, text_list, timestamp
 
 STATES = {"ready", "active", "waiting", "failed", "paused", "done", "cancelled"}
 WAITS = {"decision", "validation", "review", "return", "adoption", "other"}
@@ -150,12 +152,24 @@ def validate_budget(budget):
         return None
     if not isinstance(budget, dict):
         fail("invalid_budget", "budget must be an object")
-    allowed = {"max_total_tokens", "warn_ratio", "stall_timeout_seconds", "max_calls"}
+    allowed = {
+        "max_total_tokens",
+        "warn_ratio",
+        "stall_timeout_seconds",
+        "max_calls",
+        "auto_stop",
+        "max_consecutive_failures",
+    }
     unknown = set(budget) - allowed
     if unknown:
         fail("invalid_budget", f"Unsupported budget fields: {', '.join(sorted(unknown))}")
     cleaned = {}
-    for int_key, min_val in (("max_total_tokens", 1), ("stall_timeout_seconds", 10), ("max_calls", 1)):
+    for int_key, min_val in (
+        ("max_total_tokens", 1),
+        ("stall_timeout_seconds", 10),
+        ("max_calls", 1),
+        ("max_consecutive_failures", 1),
+    ):
         if int_key in budget and budget[int_key] is not None:
             val = budget[int_key]
             if isinstance(val, bool) or not isinstance(val, int) or val < min_val:
@@ -166,6 +180,89 @@ def validate_budget(budget):
         if isinstance(val, bool) or not isinstance(val, (int, float)) or not (0 < float(val) <= 1.0):
             fail("invalid_budget", "budget.warn_ratio must be a number in (0, 1]")
         cleaned["warn_ratio"] = float(val)
+    if "auto_stop" in budget and budget["auto_stop"] is not None:
+        val = budget["auto_stop"]
+        if not isinstance(val, bool):
+            fail("invalid_budget", "budget.auto_stop must be a boolean")
+        cleaned["auto_stop"] = val
+    return cleaned
+
+
+def _normalize_verifier_rel_path(raw):
+    if not isinstance(raw, str) or not raw.strip():
+        fail("invalid_verifier", "protected_files entries must be non-empty relative paths")
+    cleaned = raw.strip().replace("\\", "/")
+    path = Path(cleaned)
+    if path.is_absolute() or ".." in path.parts or cleaned.startswith("/"):
+        fail("invalid_verifier", f"protected_files path must stay relative inside worktree: {raw}")
+    norm = path.as_posix()
+    if norm in {"", "."}:
+        fail("invalid_verifier", f"protected_files path must reference a file: {raw}")
+    return norm
+
+
+def _is_sha256_hex(value):
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdefABCDEF" for ch in value)
+
+
+def validate_verifier(verifier, *, root_dir=None):
+    """Validate optional independent read-only verifier spec and lock protected_files SHA-256 baselines."""
+    if verifier is None:
+        return None
+    if not isinstance(verifier, dict):
+        fail("invalid_verifier", "verifier must be an object")
+    allowed = {"command", "protected_files", "timeout_seconds"}
+    unknown = set(verifier) - allowed
+    if unknown:
+        fail("invalid_verifier", f"Unsupported verifier fields: {', '.join(sorted(unknown))}")
+
+    raw_cmd = verifier.get("command")
+    if isinstance(raw_cmd, str):
+        cmd = raw_cmd.strip()
+        if not cmd:
+            fail("invalid_verifier", "verifier.command must be a non-empty string or argv list")
+    elif isinstance(raw_cmd, list) and raw_cmd and all(isinstance(x, str) and x.strip() for x in raw_cmd):
+        cmd = [x for x in raw_cmd]
+    else:
+        fail("invalid_verifier", "verifier.command must be a non-empty string or argv list")
+
+    timeout_raw = verifier.get("timeout_seconds", 120)
+    if timeout_raw is None:
+        timeout_val = 120
+    elif isinstance(timeout_raw, bool) or not isinstance(timeout_raw, (int, float)) or not (0 < float(timeout_raw) <= 3600):
+        fail("invalid_verifier", "verifier.timeout_seconds must be a number in (0, 3600]")
+    else:
+        timeout_val = timeout_raw
+
+    protected_raw = verifier.get("protected_files")
+    protected_map = {}
+    if protected_raw is None:
+        pass
+    elif isinstance(protected_raw, dict):
+        for raw_rel, expected_sha in protected_raw.items():
+            norm_rel = _normalize_verifier_rel_path(raw_rel)
+            if not _is_sha256_hex(expected_sha):
+                fail("invalid_verifier", f"verifier.protected_files[{norm_rel}] must be a 64-char sha256 hex digest")
+            protected_map[norm_rel] = expected_sha.lower()
+    elif isinstance(protected_raw, list):
+        if protected_raw:
+            if not root_dir or not Path(root_dir).is_dir():
+                fail("invalid_verifier", "root_dir is required to snapshot verifier.protected_files list")
+            root_real = realpath(str(root_dir))
+            for raw_rel in protected_raw:
+                norm_rel = _normalize_verifier_rel_path(raw_rel)
+                target = Path(root_dir) / norm_rel
+                if not contained(realpath(str(target)), root_real):
+                    fail("invalid_verifier", f"Protected verifier file escapes root: {norm_rel}")
+                if not target.is_file():
+                    fail("verifier_protected_missing", f"Protected verifier file not found: {norm_rel}")
+                protected_map[norm_rel] = file_digest(target)
+    else:
+        fail("invalid_verifier", "verifier.protected_files must be a list of paths or {path: sha256} map")
+
+    cleaned = {"command": cmd, "timeout_seconds": timeout_val}
+    if protected_map:
+        cleaned["protected_files"] = protected_map
     return cleaned
 
 

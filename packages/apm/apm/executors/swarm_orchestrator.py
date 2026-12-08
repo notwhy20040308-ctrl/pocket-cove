@@ -8,7 +8,7 @@ import uuid
 
 from ..domain.dag import build_swarm_handoff_prompt, unresolved_dependencies, validate_depends_on, validate_parent
 from ..domain.errors import InputError, canonical, digest, fail, now, realpath, text
-from ..domain.task_rules import assert_claimable, required_criteria, validate_budget
+from ..domain.task_rules import assert_claimable, required_criteria, validate_budget, validate_verifier
 from ..domain.write_scopes import check_logical_conflict, normalize as normalize_write_scope
 from ..storage.ledger import Runtime
 from ..storage.swarm_store import ACTIVE_LEASE_STATUSES, get_lease, install_swarm, lease_for_change, list_leases, put_lease
@@ -70,6 +70,7 @@ class SwarmOrchestrator:
                 unblocks=unblocks_id,
             )
             validated_budget = validate_budget(req.get("budget")) if "budget" in req and req.get("budget") is not None else None
+            validated_verifier = validate_verifier(req.get("verifier"), root_dir=base_repo) if "verifier" in req and req.get("verifier") is not None else None
 
             logical_scope = [] if role == "reviewer" else normalize_write_scope(
                 base_repo, req.get("write_scope") or (existing_change.get("write_scope") if existing_change else None) or ["."]
@@ -145,6 +146,8 @@ class SwarmOrchestrator:
                         change["auto_wake"] = True
                     if validated_budget is not None:
                         change["budget"] = validated_budget
+                    if validated_verifier is not None:
+                        change["verifier"] = validated_verifier
                     required_criteria(change)
                 else:
                     change = dict(existing_change)
@@ -157,6 +160,8 @@ class SwarmOrchestrator:
                         change["depends_on"] = depends_on
                     if validated_budget is not None:
                         change["budget"] = validated_budget
+                    if validated_verifier is not None:
+                        change["verifier"] = validated_verifier
                     assert_claimable(change, {**all_changes, task_id: change})
 
                 blocked = unresolved_dependencies(change, {**all_changes, task_id: change})

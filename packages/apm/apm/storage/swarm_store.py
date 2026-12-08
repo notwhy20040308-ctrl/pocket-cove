@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 from ..domain.errors import canonical, digest, fail, now
+from ..domain.task_rules import validate_verifier
 from .ledger_indexes import ensure_indexes
 
 SWARM_SCHEMA = 3
@@ -388,3 +389,20 @@ def load_swarm_projection_inputs(db, *, alerts_after=0, alerts_limit=50, alerts_
     finally:
         if started_tx:
             db.rollback()
+
+
+def apply_set_verifier(runtime, request):
+    data = runtime.get("changes", request["change_id"])
+    if request.get("expected_revision") != data["revision"]:
+        fail("revision_conflict", f"Current revision is {data['revision']}")
+    if data["state"] in {"done", "cancelled"}:
+        fail("state_conflict", "Update verifier on an open task")
+    root_dir = request.get("root_dir") or (data.get("swarm") or {}).get("base_repo") or data.get("write_root")
+    validated = validate_verifier(request.get("verifier"), root_dir=root_dir)
+    if validated is None:
+        data.pop("verifier", None)
+    else:
+        data["verifier"] = validated
+    data["revision"] += 1
+    runtime.put("changes", data)
+    return {"change": data}

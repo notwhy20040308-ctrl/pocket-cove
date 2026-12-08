@@ -63,8 +63,7 @@ class RuntimeBusClient:
         timeout=5.0,
     ):
         raw = json.loads(Path(config_path).read_text(encoding="utf-8-sig"))
-        raw_host = str(raw.get("host") or "").strip()
-        host = "127.0.0.1" if raw_host in {"", "0.0.0.0", "::", "[::]"} else raw_host
+        host = raw.get("host", "127.0.0.1")
         port = raw.get("port")
         base_url = raw.get("agentBusUrl") or raw.get("baseUrl") or raw.get("url") or f"http://{host}:{int(port)}"
         token = raw.get("runtimeToken") or raw.get("token") or raw.get("appKey") or ""

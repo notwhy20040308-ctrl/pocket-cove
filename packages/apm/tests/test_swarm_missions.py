@@ -209,7 +209,7 @@ class SwarmMissionsTests(unittest.TestCase):
 
     def test_m05_m06_synthetic_ids_no_colons_no_send_route_and_mobile_force_blocked(self):
         for sid in (
-            make_synthetic_id("standalone", "sample-project"),
+            make_synthetic_id("standalone", "agent-pocket"),
             make_synthetic_id("native", "worker-eng", "01a216be-ef36-74e0"),
             make_synthetic_id("sub", "reviewer-ai", "sess:with:colons"),
         ):
@@ -324,7 +324,7 @@ class SwarmMissionsTests(unittest.TestCase):
         self.bus.telemetries[sk] = ({"ok": True, "overview": {"totals": {"totalTokens": 9000}}}, '"et-9k"')
         self.bus.list_sessions = lambda **kw: [
             {"sessionKey": "worker-ui:coord-main", "platform": "worker-ui", "title": "主窗口", "status": "idle", "cwd": str(self.repo)},
-            {"sessionKey": "worker-ui:sub-1", "platform": "worker-ui", "sessionKind": "subagent", "parentSessionId": "worker-ui:coord-main", "title": "原生子代理1", "status": "idle", "preview": "# 结论\n已完成 [spec.md](file:///workspace/spec.md) 核验。次句忽略", "cwd": str(self.repo)},
+            {"sessionKey": "worker-ui:sub-1", "platform": "worker-ui", "sessionKind": "subagent", "parentSessionId": "worker-ui:coord-main", "title": "原生子代理1", "status": "idle", "preview": "# 结论\n已完成 [spec.md](file:///d:/spec.md) 核验。次句忽略", "cwd": str(self.repo)},
             {"sessionKey": "reviewer-ai:pure-root", "platform": "reviewer-ai", "title": "纯原生蜂群主控", "status": "running", "cwd": str(self.repo)},
             {"sessionKey": "reviewer-ai:pure-child", "platform": "reviewer-ai", "sessionKind": "subagent", "parentSessionId": "reviewer-ai:pure-root", "title": "纯原生子代理", "status": "running", "headline": "读取核心模块", "cwd": str(self.repo)},
         ]

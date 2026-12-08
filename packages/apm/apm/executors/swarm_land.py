@@ -10,6 +10,7 @@ from ..domain.task_rules import required_criteria
 from ..domain.write_scopes import scope_paths
 from ..storage.ledger import Runtime
 from ..storage.swarm_store import ACTIVE_LEASE_STATUSES, get_lease, install_swarm, lease_for_change, list_leases, put_lease
+from .slice_verifier import run_slice_verifier
 
 UNCONFIRMED_STOP_EFFECTIVES = {"queue_only", "none", "unconfirmed", "pending", "rejected"}
 CONFIRMED_STOP_EFFECTIVES = {"native_interrupt", "emergency_stop", "already_idle", "session_closed", "terminated"}
@@ -91,11 +92,14 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
             saved = json.loads(prior_ev[0]).get("result") or {}
             change = runtime.get("changes", task_id)
             lease = lease_for_change(runtime.db, task_id, statuses=("landed",))
-            return {
+            res = {
                 "ok": True, "replayed": True, "operation_id": operation_id, "change": change, "lease": lease,
                 "landed_commit": saved.get("landed_commit"), "changed_files": saved.get("changed_files") or [],
                 "unlocked_tasks": saved.get("unlocked_tasks") or [],
             }
+            if saved.get("verifier") is not None:
+                res["verifier"] = saved["verifier"]
+            return res
 
         change = runtime.get("changes", task_id)
         lease = lease_for_change(runtime.db, task_id, statuses=("active", "landing"))
@@ -137,6 +141,7 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
                 base_repo, operation_id, candidate_sha=landing_meta.get("candidate_sha")
             )
         modified = list(landing_meta.get("changed_files") or [])
+        verifier_result = landing_meta.get("verifier")
 
         if recovered_commit is None:
             if not vcs.is_clean(wt_path):
@@ -155,6 +160,7 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
             # P0-05: Also check full diff against target_head_before so --base-ref cannot smuggle out-of-scope edits
             target_modified = vcs.changed_files_for_target(base_repo, target_head_before, candidate_sha) if hasattr(vcs, "changed_files_for_target") else modified
             assert_files_in_scope(base_repo, lease.get("write_scope") or ["."], list(dict.fromkeys([*modified, *target_modified])))
+            verifier_result = run_slice_verifier(wt_path, change.get("verifier"))
 
             runtime.db.execute("BEGIN IMMEDIATE")
             try:
@@ -176,6 +182,7 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
                         "target_head_before": target_head_before,
                         "changed_files": modified,
                         "strategy": strategy,
+                        **({"verifier": verifier_result} if verifier_result is not None else {}),
                     },
                     updated_at=now(),
                 )
@@ -233,15 +240,18 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
         stamp = now()
         runtime.db.execute("BEGIN IMMEDIATE")
         change = runtime.get("changes", task_id)
-        if change.setdefault("swarm", {}).get("landed_commit") != landed_commit:
+        if change.setdefault("swarm", {}).get("landed_commit") != landed_commit or (verifier_result is not None and change["swarm"].get("verifier_result") != verifier_result):
             change["swarm"]["landed_commit"] = landed_commit
+            if verifier_result is not None:
+                change["swarm"]["verifier_result"] = verifier_result
             change["revision"] += 1
             runtime.put("changes", change)
-        lease.update(status="landed", landed_commit=landed_commit, changed_files=modified, land_op_id=operation_id, updated_at=stamp)
+        lease.update(status="landed", landed_commit=landed_commit, changed_files=modified, land_op_id=operation_id, updated_at=stamp, **({"verifier_result": verifier_result} if verifier_result is not None else {}))
         put_lease(runtime.db, lease)
+        ev_res = {"landed_commit": landed_commit, "unlocked_tasks": unlocked, "changed_files": modified, **({"verifier": verifier_result} if verifier_result is not None else {})}
         runtime.db.execute(
             "INSERT OR IGNORE INTO events(id,kind,payload,created_at) VALUES(?,?,?,?)",
-            (operation_id, "swarm_land", canonical({"request": {"action": "swarm_land", "change_id": task_id, "strategy": strategy}, "result": {"landed_commit": landed_commit, "unlocked_tasks": unlocked, "changed_files": modified}}), stamp),
+            (operation_id, "swarm_land", canonical({"request": {"action": "swarm_land", "change_id": task_id, "strategy": strategy}, "result": ev_res}), stamp),
         )
         runtime.db.commit()
 
@@ -254,7 +264,7 @@ def land_slice(ledger_root, req, *, vcs, bus=None):
                 bus.archive_session(lease["session_key"])
             except Exception:
                 pass
-        return {"ok": True, "operation_id": operation_id, "change": change, "lease": lease, "landed_commit": landed_commit, "changed_files": modified, "unlocked_tasks": unlocked}
+        return {"ok": True, "operation_id": operation_id, "change": change, "lease": lease, "landed_commit": landed_commit, "changed_files": modified, "unlocked_tasks": unlocked, **({"verifier": verifier_result} if verifier_result is not None else {})}
     finally:
         runtime.close()
 
