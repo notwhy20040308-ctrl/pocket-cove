@@ -1,28 +1,46 @@
 # Pocket Cove
 
-> Control your local **Codex** & **Antigravity** coding agents from your phone — zero cloud relay, dual native Android skins (**Liquid Glass** & **Paper Journal**), and a 5-second Offline Demo you can try right now.
+> Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, dual native Android skins (**Liquid Glass** & **Paper Journal**), resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
 
-[中文说明](#中文简介) · [**Download APK (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
+[中文说明](#中文简介) · [**Download APK (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
 
 ---
 
 > **Try in 5 Seconds (No PC or Build Required)**
-> Download the latest official signed APK from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest), install `Pocket Cove`, and tap **Try Offline Demo** on the home screen to explore both skins, interactive queues & approvals, Engineering Hub edge handle, Active/Past Goals, and `/` slash commands immediately.
+> Download the latest official signed APK from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest), install `Pocket Cove` on your Android phone or tablet, and tap **Try Offline Demo** to explore both skins, landscape tablet dual-pane split view, interactive queues & approvals, Engineering Hub edge handle, Active/Past Goals, and `/` slash commands immediately.
 
 <p align="center">
-  <img src="docs/assets/hero-showcase.png" alt="Pocket Cove — Liquid Glass & Paper Journal Showcase (Home, Approvals, Goals, Queue, and Slash Commands)" width="100%" />
+  <img src="docs/assets/hero-showcase.png" alt="Pocket Cove — Phone Liquid Glass & Paper Journal Showcase (Home, Approvals, Goals, Queue, and Slash Commands)" width="100%" />
+</p>
+
+## Landscape Tablet Command Workbench
+
+On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a full **Command Workbench** (`PadWorkbenchShell`) across both **Liquid Glass** and **Paper Journal**:
+
+- **Bento Command Dashboard**: Sessions directory on the left alongside live **Codex** & **Antigravity** quota rings, 28-day heatmap entry, and **Project Hub** status cards on the right.
+- **Dual-Agent Resizable Split Screen**: Run **Codex** and **Antigravity** side by side with a live draggable center divider (double-tap to snap back to 50/50).
+- **Chat + Native 64 KiB Code / Diff Dock**: Keep your agent conversation on the left while docking unified red/green diffs or Markdown specs (`Rendered | Raw`) on the right.
+
+<p align="center">
+  <img src="docs/assets/tablet-workbench-showcase.png" alt="Pocket Cove — Landscape Tablet Command Workbench (Bento Dashboard, Dual-Agent Split, Chat + Native 64 KiB Diff Docked, Paper Journal Dual-Pane)" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/tablet-workbench-motion.gif" alt="Pocket Cove Landscape Tablet Motion — Bento Dashboard to Dual-Agent Split Drag and Docked Code Diff" width="82%" />
+  <br />
+  <sub><em>Live Android tablet recording: Bento Command Dashboard → Dual-Agent Split with draggable divider → Docked 64 KiB Diff</em></sub>
 </p>
 
 ## Why Pocket Cove
 
-- **Dual-Skin Native Android Experience (Jetpack Compose)**
-  Switch seamlessly between **Liquid Glass** (GPU backdrop refraction, fingertip touch lumen, fullscreen immersive toggle) and **Paper Journal** (warm cotton-paper stationery, serif ink typography, zero GPU backdrop overhead), in English and Simplified Chinese.
-- **Full Mobile Control Over Local AI Agents**
-  Stream replies, steer or queue follow-ups, approve tool actions & structured multi-choice prompts, inspect native 64 KiB Diff / Markdown readers, switch models & permissions, track long-running Goals, and browse `/` slash commands for **Codex** and **Antigravity**.
+- **Phone & Landscape Tablet Native Android Experience (Jetpack Compose)**
+  Switch seamlessly between **Liquid Glass** (GPU backdrop refraction, fingertip touch lumen, fullscreen immersive toggle) and **Paper Journal** (warm cotton-paper stationery, serif ink typography, zero GPU backdrop overhead), on both portrait phones and landscape tablets, in English and Simplified Chinese.
+- **Full Mobile & Tablet Control Over Local AI Agents**
+  Stream replies, run dual-agent split panes on tablets, steer or queue follow-ups, approve tool actions & structured multi-choice prompts, inspect native 64 KiB Diff / Markdown readers, switch models & permissions, track long-running Goals, and browse `/` slash commands for **Codex** and **Antigravity**.
 - **Local-First & Zero-Cloud Security**
   Your code, sessions, and API keys stay strictly on your own machine. Pair over private LAN or Tailscale in 30 seconds by scanning a QR code with the built-in open-source CameraX + ZXing scanner (zero GMS / zero cloud relay).
 
-## Live Motion Showcase
+## Phone Live Motion Showcase
 
 <table>
   <tr>
@@ -156,9 +174,10 @@ cd android-compose && ./gradlew :app:testDebugUnitTest
 
 ## 中文简介
 
-**Pocket Cove** 是一款开源、本地优先的手机端 AI 编程助手工作台，让你在手机上直接遥控本机运行的 **Codex** 与 **Antigravity**，全程零云端中转：
+**Pocket Cove** 是一款开源、本地优先的手机与平板端 AI 编程助手工作台，让你在 Android 手机或横屏平板上直接遥控本机运行的 **Codex** 与 **Antigravity**，全程零云端中转：
 
-- **5 秒零门槛体验**：直接从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 安装，在欢迎页点 **离线体验**，无需配置电脑即可完整体验 **液态玻璃（Liquid Glass）** 与 **纸质手账（Paper Journal）** 双皮肤、工程把手与中枢、当前/历史 Goal、`/` 指令集、Diff/Markdown 阅读器及待发队列交互。
+- **手机 & 平板横屏双栏工作台**：平板横屏（`≥ 840 dp`）自动切换为 Bento 总览台与双栏工作台，支持 **Codex + Antigravity 双会话并排实时拖拽分屏**、**左侧对话 + 右侧原生 64 KiB Diff/代码常驻对照**，同样完整支持 **液态玻璃（Liquid Glass）** 与 **纸质手账（Paper Journal）** 双皮肤。
+- **5 秒零门槛体验**：直接从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 安装，在欢迎页或设置页点 **离线体验**，无需配置电脑即可完整体验手机与平板双皮肤、工程把手与中枢、当前/历史 Goal、`/` 指令集、Diff/Markdown 阅读器及待发队列交互。
 - **30 秒扫码连电脑**：Windows 双击根目录 **`START.cmd`**（macOS / Linux 运行 `npm run up -- --open`），自动拉起本机 `/setup` 配置页与配对二维码（检测到本机 Antigravity / Codex 时自动开启可写能力），在 App 内点击 **扫码配对** 即可局域网或 Tailscale 直连。
 - **隐私与开源协议**：项目以 **Apache License 2.0 (`Apache-2.0`)** 开源，允许个人与商业自由使用和二次开发；数据、密钥与会话记录全部留在本机，详细架构与安全边界见 [docs/](docs/) 与 [SECURITY.md](SECURITY.md)。
 
