@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 
 /**
@@ -459,13 +460,18 @@ fun Modifier.chatBubbleGlass(
     this
         .clip(fastShape)
         .drawWithCache {
+            // Observe live hot-reload revision so bubble tints & alphas update on the very next frame.
+            val liveRevToken = GlassLiveOverrides.composeRevision
+            val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = night)
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
+            if (liveRevToken.isEmpty()) return@drawWithCache onDrawWithContent { drawContent() }
             val outline = fastShape.createOutline(size, layoutDirection, this)
             val resolvedAccent = if (accent != Color.Unspecified && accent.alpha > 0.01f) accent else Color(0xFF1A6CF0)
 
             val bubbleRecipe = GlassMaterialSource.resolve(night = night, palette = palette)
             val userMaterial = if (isUser) resolveGlassUserBubbleMaterial(night, resolvedAccent) else null
+            val snowglobeNight = night && palette == SNOWGLOBE_PALETTE_ID
             val fillBrush = when {
                 userMaterial != null -> Brush.linearGradient(
                     0.0f to userMaterial.top,
@@ -473,17 +479,32 @@ fun Modifier.chatBubbleGlass(
                     start = Offset(0f, 0f),
                     end = Offset(w, h)
                 )
-                // Calm carbon-obsidian reading veil (Night) unified with GlassMaterialSource
+                // Calm carbon-obsidian reading veil (Night) unified with GlassMaterialSource (airier for snowglobe / live overrides)
                 night -> Brush.verticalGradient(
-                    0.00f to bubbleRecipe.assistantBubbleTop.copy(alpha = AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA),
-                    0.50f to bubbleRecipe.assistantBubbleMid.copy(alpha = AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA),
-                    1.00f to bubbleRecipe.assistantBubbleBottom.copy(alpha = AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA)
+                    0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                        alpha = liveMode?.assistantBubbleAlphaTop
+                            ?: if (snowglobeNight) 0.42f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
+                    ),
+                    0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                        alpha = liveMode?.assistantBubbleAlphaMid
+                            ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
+                    ),
+                    1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                        alpha = liveMode?.assistantBubbleAlphaBot
+                            ?: if (snowglobeNight) 0.40f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
+                    ),
                 )
                 // De-boxed crystalline gossamer reading veil (Day)
                 else -> Brush.verticalGradient(
-                    0.00f to bubbleRecipe.assistantBubbleTop.copy(alpha = AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA),
-                    0.50f to bubbleRecipe.assistantBubbleMid.copy(alpha = AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA),
-                    1.00f to bubbleRecipe.assistantBubbleBottom.copy(alpha = AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA)
+                    0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                        alpha = liveMode?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
+                    ),
+                    0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                        alpha = liveMode?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
+                    ),
+                    1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                        alpha = liveMode?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
+                    ),
                 )
             }
 

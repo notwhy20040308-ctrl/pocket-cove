@@ -28,7 +28,9 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppDisplayPrefsStore
 import com.lumi.agentpocket.core.theme.AppLanguage
@@ -191,7 +193,8 @@ class MainActivity : ComponentActivity() {
         return PerformanceInputDispatch.dispatch(event) { super.dispatchTouchEvent(event) }
     }
 
-    private val vm: AgentPocketViewModel by viewModels()
+    private val hostPool: HostSessionPoolViewModel by viewModels()
+    private val vm: AgentPocketViewModel get() = hostPool.activeRuntime()
     private var sessionFromNotification by mutableStateOf<String?>(null)
     private var pendingPairingUri by mutableStateOf<String?>(null)
     private var incomingTheme by mutableStateOf<android.net.Uri?>(null)
@@ -235,6 +238,10 @@ class MainActivity : ComponentActivity() {
         fullscreenImmersiveEnabled = FullscreenModeStore.load(this)
         window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
         setContent {
+            val activeHostId by hostPool.activeHostId.collectAsStateWithLifecycle()
+            val hostIndex by hostPool.hostIndex.collectAsStateWithLifecycle()
+            key(activeHostId) {
+            val vm = remember(activeHostId) { hostPool.runtimeFor(activeHostId) }
             val chrome = vm.chromeSettingsSlice.collectAsStateWithLifecycle().value
             val modals = vm.modalsHubSlice.collectAsStateWithLifecycle().value
             val dir = vm.directorySlice.collectAsStateWithLifecycle().value
@@ -265,6 +272,7 @@ class MainActivity : ComponentActivity() {
             val displayPrefs by AppDisplayPrefsStore.stateFlow.collectAsStateWithLifecycle()
             remember { V3CatalogRuntime.initialize(applicationContext) }
             val v3Catalog by V3CatalogRuntime.catalogFlow.collectAsStateWithLifecycle()
+            val glassLiveRevision by V3CatalogRuntime.glassLiveRevisionFlow.collectAsStateWithLifecycle()
             LaunchedEffect(dir.connMeta.online) {
                 if (dir.connMeta.online) {
                     V3CatalogRuntime.refreshFromGateway(applicationContext, vm.store)
@@ -293,6 +301,9 @@ class MainActivity : ComponentActivity() {
                     AppLanguageStore.refreshFromPlatform(this@MainActivity)
                     window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
                     reduceMotion = readReduceMotion()
+                    lifecycleScope.launch {
+                        V3CatalogRuntime.refreshFromGateway(applicationContext, vm.store)
+                    }
                 }
             )
             SyncWindowStatusBar(window, fullscreenImmersiveEnabled)
@@ -313,6 +324,11 @@ class MainActivity : ComponentActivity() {
                 if (showSettings == visible) return
                 settingsProbe.begin(if (visible) "settings_open" else "settings_close", visible, source)
                 showSettings = visible
+                if (visible) {
+                    lifecycleScope.launch {
+                        V3CatalogRuntime.refreshFromGateway(applicationContext, vm.store)
+                    }
+                }
             }
             fun openChatFromUi(target: PocketModels.SessionItem) {
                 if (vm.state.value.activeSession?.id != target.id) chatRouteProbe.begin("chat_select", target.id)
@@ -331,10 +347,10 @@ class MainActivity : ComponentActivity() {
                 vm.closeChatToHome()
             }
             var settingsDestination by rememberSaveable { mutableStateOf(SettingsDestination.Overview) }
-            val hostIndex by vm.hostIndex.collectAsState()
             val pendingCardsCount = vm.pendingInteractions.state.collectAsState().value.data.cards.size
             val (hostHubController, activeRunningCount) = rememberPocketHostHub(
-                vm = vm,
+                hostPool = hostPool,
+                activeHostId = activeHostId,
                 sessions = dir.sessions,
                 activeSessionStatus = activeSession?.status,
                 online = dir.connMeta.online,
@@ -343,7 +359,6 @@ class MainActivity : ComponentActivity() {
                 hostIndex = hostIndex,
                 pendingCardsCount = pendingCardsCount,
                 latestLocalizedContext = { latestLocalizedContext },
-                restartForHost = ::restartForHost,
                 overlays = overlays,
             )
             ObserveActivityWindowEffects(
@@ -478,7 +493,7 @@ class MainActivity : ComponentActivity() {
             val activeV3Theme = remember(v3Catalog, skin.id) {
                 v3Catalog.themeCatalog.resolveActive(V3CatalogRuntime.rawThemeId(skin.id))
             }
-            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette) {
+            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette, glassLiveRevision) {
                 directPluginUiTokens?.toPocketSkinTokens()
                     ?: surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
             }
@@ -518,10 +533,19 @@ class MainActivity : ComponentActivity() {
             }
             val uiSkinTokens = directPluginUiTokens ?: remember(skinTokens) { skinTokens.toUiSkinTokens() }
             val uiRenderPolicy = remember(renderPolicy) { renderPolicy.toUiRenderPolicy() }
-            val forceReconnect = remember(vm) { { vm.forceReconnectAndRefresh() } }
+            val forceReconnect = remember(vm) {
+                {
+                    vm.forceReconnectAndRefresh()
+                    lifecycleScope.launch {
+                        V3CatalogRuntime.refreshFromGateway(applicationContext, vm.store)
+                    }
+                    Unit
+                }
+            }
             val reconnecting by vm.reconnecting.collectAsState()
             CompositionLocalProvider(
                 LocalV3DynamicCatalog provides v3Catalog,
+                LocalGlassLiveRevision provides glassLiveRevision,
                 LocalMaterialThemeV3 provides activeV3Theme,
                 LocalPerformanceCaptureEnabled provides perfCaptureEnabled,
                 LocalPocketFrameMonitor provides frameMonitor,
@@ -664,21 +688,20 @@ class MainActivity : ComponentActivity() {
             }
             }
             }
+            }
         }
     }
 
     private fun restartForHost() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        hostPool.syncAfterExternalHostChange()
     }
 
     override fun onResume() {
         PocketLiveSync.stop(applicationContext)
         PocketHttp.markForegroundResumed()
-        vm.setAppForeground(true)
+        hostPool.setAppForeground(true)
         super.onResume()
         window.applyFullscreenStatusBar(fullscreenImmersiveEnabled)
-        vm.pendingInteractions.resume()
-        vm.resumeStreamIfActive()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -696,12 +719,8 @@ class MainActivity : ComponentActivity() {
     private fun receiveNotification(intent: Intent?) {
         if (intent?.action == "com.lumi.agentpocket.TASK_COMPLETED") {
             val hostId = intent.getStringExtra("pairedHostId") ?: HostIndex.DEFAULT
-            if (hostId != vm.store.hostId) {
-                if (vm.hosts.index().hosts.none { it.hostId == hostId }) return
-                vm.leaveHost()
-                vm.hosts.select(hostId)
-                startActivity(Intent(intent).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                return
+            if (hostId != hostPool.activeHostId.value) {
+                if (!hostPool.switchHost(hostId)) return
             }
             sessionFromNotification = intent.getStringExtra(TaskNotifications.SESSION_EXTRA)?.takeIf { it.isNotBlank() }
         }
@@ -715,8 +734,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (!isChangingConfigurations) maybeStartBackgroundLiveSync(this, vm)
-        vm.setAppForeground(false)
-        vm.pendingInteractions.pause()
+        hostPool.setAppForeground(false)
         super.onStop()
     }
 }

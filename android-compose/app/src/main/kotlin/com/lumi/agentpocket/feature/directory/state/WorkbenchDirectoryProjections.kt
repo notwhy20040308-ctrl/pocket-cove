@@ -14,7 +14,9 @@ import java.util.Locale
 internal fun WorkbenchDirectoryController.performLoadCachedDirectory(
     scenario: WorkbenchModels.FixtureScenario
 ): WorkbenchDirectoryController.CachedDirectorySnapshot {
+    val syncMs = store.sessionsSyncTimestampMs()
     rawSessions = store.cachedSessions()
+    lastLoadedSessionsSyncMs = syncMs
     serverTimeline = store.cachedTimeline()
     catalogue = runCatching { JSONObject(store.get("project_catalogue:" + connectionScopeId(), "")) }
         .getOrNull()?.takeIf { it.optBoolean("apmAvailable", true) }
@@ -25,6 +27,29 @@ internal fun WorkbenchDirectoryController.performLoadCachedDirectory(
         projects = groups,
         serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null
     )
+}
+
+internal fun WorkbenchDirectoryController.performReloadCachedDirectoryIfNewer() {
+    if (state.value.offlineDemoMode) return
+    val expectedGeneration = currentConnectionGeneration()
+    scope.launch(Dispatchers.IO) {
+        val syncMs = store.sessionsSyncTimestampMs()
+        if (syncMs <= lastLoadedSessionsSyncMs && rawSessions.length() > 0) return@launch
+        val scenario = state.value.fixtureScenario
+        val cached = performLoadCachedDirectory(scenario)
+        if (currentConnectionGeneration() != expectedGeneration || state.value.offlineDemoMode) return@launch
+        if (cached.sessions.isEmpty() && state.value.sessions.isNotEmpty()) return@launch
+        state.update { cur ->
+            if (cur.offlineDemoMode) cur
+            else cur.copy(
+                sessions = cached.sessions,
+                projects = cached.projects,
+                serverTimelineSupported = cached.serverTimelineSupported,
+                totalSessionCount = maxOf(cur.totalSessionCount, cached.sessions.size)
+            )
+        }
+        onDirectoryRefreshed(cached.sessions)
+    }
 }
 
 internal fun WorkbenchDirectoryController.performMergeFixtureSessionsIfNeeded(
@@ -48,6 +73,7 @@ internal fun WorkbenchDirectoryController.performParseSessions(arr: JSONArray): 
 
 internal fun WorkbenchDirectoryController.performSyncSessionsArray(list: JSONArray): List<PocketModels.SessionItem> {
     store.saveSessions(list)
+    lastLoadedSessionsSyncMs = store.sessionsSyncTimestampMs()
     rawSessions = list
     val parsed = parseSessions(list)
     val groups = buildProjects(list, serverTimeline)

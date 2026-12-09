@@ -29,6 +29,7 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
 
   return {
     scheduledTasks: createScheduledTasks(connection),
+    quotaClient: { endpoints, nativeRequest },
     pinnedIds, pendingInteractions, has, hasRegistered, validate, send, discoverSlashCommands, queuedInputs, activeTurn,
     recentState, probeState, cachedProbeState, modelLabels, watch, pollExecution, readModelSettings, writeModelSettings,
     prepareProfileDelivery, turnActionFacts, rollbackTurn, revertedSince, registeredIds, sessionInfo, deliveryProfile,

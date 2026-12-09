@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import kotlin.math.roundToInt
 
@@ -72,6 +73,16 @@ internal fun buildDreamAgslSpec(
             anchorWarmAccent = Color(0xFFFCCC62),  // Warm Honey Sunlight
             anchorDeepAccent = Color(0xFFE8A480),  // Sculpted Terracotta Sand
             silkSheenColor = Color(0xFFFFF8EE)     // Ivory Pearl Sheen
+        )
+        "snowglobe" -> SilkMeshPaletteSpec(
+            key = "snowglobe",
+            nightMode = false,
+            baseColor = Color(0xFFC5E1F7),
+            anchorPrimary = Color(0xFF76BCEF),
+            anchorSecondary = Color(0xFF7CD3D4),
+            anchorWarmAccent = Color(0xFFF7CBB0),
+            anchorDeepAccent = Color(0xFFE3A1AD),
+            silkSheenColor = Color(0xFFF6FBFF)
         )
         else -> SilkMeshPaletteSpec(
             key = "mint",
@@ -158,6 +169,25 @@ internal fun buildDreamLightRigSpec(
             diagonalAccentRadiusFraction = 0.56f,
             diagonalAccentIntensity = 0.24f
         )
+        "snowglobe" -> BackdropLightRigSpec(
+            key = "snowglobe",
+            nightMode = false,
+            keyLightColor = Color(0xFFFFFFFF),
+            keyLightCenterX = 0.16f,
+            keyLightCenterY = 0.12f,
+            keyLightRadiusFraction = 0.64f,
+            keyLightIntensity = 0.36f,
+            fillLightColor = Color(0xFFF7C7A8),
+            fillLightCenterX = 0.84f,
+            fillLightCenterY = 0.66f,
+            fillLightRadiusFraction = 0.50f,
+            fillLightIntensity = 0.20f,
+            diagonalAccentColor = Color(0xFF60B2EE),
+            diagonalAccentCenterX = 0.86f,
+            diagonalAccentCenterY = 0.18f,
+            diagonalAccentRadiusFraction = 0.52f,
+            diagonalAccentIntensity = 0.22f
+        )
         else -> BackdropLightRigSpec(
             key = "mint",
             nightMode = false,
@@ -182,25 +212,29 @@ internal fun buildDreamLightRigSpec(
 
 @Composable
 internal fun Modifier.dreamyStaticBackdropMaterial(nightMode: Boolean, palette: String): Modifier {
-    val fallbackSpec = remember(palette, nightMode) {
+    val liveRev = LocalGlassLiveRevision.current
+    val fallbackSpec = remember(palette, nightMode, liveRev) {
         buildDreamBackdropSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
-    val lightRig = remember(palette, nightMode) {
+    val lightRig = remember(palette, nightMode, liveRev) {
         buildDreamLightRigSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
-    val agslSpec = remember(palette, nightMode) {
+    val agslSpec = remember(palette, nightMode, liveRev) {
         buildDreamAgslSpec(palette = palette, nightMode = nightMode, nightGlowScale = 1.0f)
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = remember { SilkMeshBackdropShader.createShaderOrNull() }
         if (shader != null) {
             return drawWithCache {
-                val brush = SilkMeshBackdropShader.buildBrushOrNull(
-                    shader = shader,
-                    widthPx = size.width,
-                    heightPx = size.height,
-                    spec = agslSpec
-                )
+                val activeRev = GlassLiveOverrides.composeRevision
+                val brush = if (activeRev.isNotEmpty()) {
+                    SilkMeshBackdropShader.buildBrushOrNull(
+                        shader = shader,
+                        widthPx = size.width,
+                        heightPx = size.height,
+                        spec = agslSpec
+                    )
+                } else null
                 onDrawBehind {
                     if (brush != null) {
                         drawRect(brush = brush)

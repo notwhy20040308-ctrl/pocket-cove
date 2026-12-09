@@ -332,6 +332,25 @@ internal fun buildDreamBackdropSpec(
             edgeAtmosphereTop = Color(0xFFF6D7B5),
             edgeAtmosphereBottom = Color(0xFFEDC19B)
         )
+        "snowglobe" -> BackdropPaletteSpec(
+            key = "snowglobe",
+            nightMode = false,
+            baseGradient = listOf(
+                Color(0xFF8EC6F0),
+                Color(0xFFD6EBFA),
+                Color(0xFFF2DEC9)
+            ),
+            orbs = listOf(
+                BackdropOrbSpec(Color(0xFF5FAEF0).copy(alpha = 0.36f), 0.14f, 0.14f, 0.54f),
+                BackdropOrbSpec(Color(0xFF7FD2D2).copy(alpha = 0.30f), 0.88f, 0.24f, 0.48f),
+                BackdropOrbSpec(Color(0xFFFAC6A6).copy(alpha = 0.40f), 0.82f, 0.66f, 0.48f),
+                BackdropOrbSpec(Color(0xFFE89CA8).copy(alpha = 0.24f), 0.18f, 0.78f, 0.48f),
+                BackdropOrbSpec(Color(0xFFFFFFFF).copy(alpha = 0.56f), 0.48f, 0.40f, 0.38f)
+            ),
+            ribbons = emptyList(),
+            edgeAtmosphereTop = Color(0xFF9ACCF2),
+            edgeAtmosphereBottom = Color(0xFFC8E0F0)
+        )
         else -> BackdropPaletteSpec(
             key = "mint",
             nightMode = false,

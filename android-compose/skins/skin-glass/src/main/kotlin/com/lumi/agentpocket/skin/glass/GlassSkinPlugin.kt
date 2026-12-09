@@ -303,6 +303,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
 }
 
 public object GlassSkinPlugin : UiSkinPlugin {
-    override val meta: UiSkinMeta = GlassSkinManifest.meta
+    override val meta: UiSkinMeta
+        get() = GlassSkinManifest.resolvedMeta()
     override val surfaceProvider: UiSurfaceProvider = GlassUiSurfaceProvider
 }

@@ -187,6 +187,43 @@ public final class PocketStore extends SQLiteOpenHelper {
         }
     }
 
+    /**
+     * Non-destructive merge for background/foreground liveWatch prewarm polls (e.g. top-40 recent sessions).
+     * Updates hot session headers without erasing older paginated rows already cached on disk.
+     */
+    synchronized void upsertSessions(JSONArray sessions) {
+        if (sessions == null || sessions.length() == 0) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < sessions.length(); i++) {
+                JSONObject s = sessions.optJSONObject(i);
+                if (s == null) continue;
+                String id = s.optString("id", "");
+                if (id.isEmpty()) continue;
+                ContentValues v = new ContentValues();
+                v.put("id", id);
+                v.put("agent", s.optString("agent", "codex"));
+                v.put("project_id", PocketModels.inferProjectMeta(s)[0]);
+                v.put("updated_ms", s.optLong("timestampMs", PocketModels.parseIsoMs(s.optString("updatedAt", ""))));
+                v.put("payload_json", s.toString());
+                db.insertWithOnConflict("sessions_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            put("agent_sessions_sync", Long.toString(System.currentTimeMillis()));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    synchronized long sessionsSyncTimestampMs() {
+        try {
+            return Long.parseLong(get("agent_sessions_sync", "0"));
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
+
     // ---- Session Cache Retention Policy (ISS-272: unused-age pruning + generous safety cap) ----
     synchronized int getSessionCacheRetentionDays() {
         return normalizeSessionCacheRetentionDays(

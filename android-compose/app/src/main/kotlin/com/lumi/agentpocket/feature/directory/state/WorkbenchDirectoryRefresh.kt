@@ -261,7 +261,10 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
         list = if (keepProjects) sessionsWithCachedProjects(rows, rawSessions) else rows
         store.put("etag_sessions", if (keepProjects) "" else sessResp.etag)
         directoryChanged = list.toString() != rawSessions.toString()
-        if (directoryChanged) store.saveSessions(list)
+        if (directoryChanged) {
+            store.saveSessions(list)
+            lastLoadedSessionsSyncMs = store.sessionsSyncTimestampMs()
+        }
         pageMeta = SessionDirectoryPaging.parsePageMeta(
             body = res,
             loadedCountAfterMerge = list.length(),

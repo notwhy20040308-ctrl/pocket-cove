@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.PocketHazeDefaults.pocketHazeEffect
 import dev.chrisbanes.haze.HazeState
@@ -188,7 +189,11 @@ internal fun Modifier.unifiedGlassSurface(
     val fastShape = remember(shape, fallbackCornerDp) {
         resolveFastGlassShape(shape = shape, fallbackCornerDp = fallbackCornerDp)
     }
-    val recipe = remember(night, palette) {
+    val liveRev = LocalGlassLiveRevision.current
+    val liveMode = remember(night, palette, liveRev) {
+        GlassLiveOverrides.modeFor(palette = palette, night = night)
+    }
+    val recipe = remember(night, palette, liveRev) {
         GlassMaterialSource.resolve(night = night, palette = palette)
     }
     val hasAccent = emphasized && accent != Color.Unspecified && accent.alpha > 0.01f
@@ -199,11 +204,25 @@ internal fun Modifier.unifiedGlassSurface(
     val activeHazeState: HazeState? = if (wantsLiveBackdrop) LocalPocketHazeState.current else null
     val hasLiveFrost = activeHazeState != null
     val hasAnyBlur = hasLiveFrost || (level == UnifiedGlassLevel.MODAL && hasWindowBlurBehind)
-    val opticalPreset = remember(level, night, overTextOverlay) {
+    val baseOpticalPreset = remember(level, night, overTextOverlay) {
         resolveGlassChromeOpticalPreset(
             level = level,
             night = night,
             overTextOverlay = overTextOverlay,
+        )
+    }
+    val opticalPreset = remember(baseOpticalPreset, liveMode, night, palette) {
+        val snowglobeNight = night && palette == SNOWGLOBE_PALETTE_ID
+        baseOpticalPreset.copy(
+            blurDp = liveMode?.chromeBlurDp ?: baseOpticalPreset.blurDp,
+            nightTopAlpha = liveMode?.chromeAlphaTop
+                ?: if (snowglobeNight && level == UnifiedGlassLevel.CHROME) 0.22f else baseOpticalPreset.nightTopAlpha,
+            nightMidAlpha = liveMode?.chromeAlphaMid
+                ?: if (snowglobeNight && level == UnifiedGlassLevel.CHROME) 0.14f else baseOpticalPreset.nightMidAlpha,
+            nightBotAlpha = liveMode?.chromeAlphaBot
+                ?: if (snowglobeNight && level == UnifiedGlassLevel.CHROME) 0.20f else baseOpticalPreset.nightBotAlpha,
+            rimPeakAlpha = liveMode?.rimPeakAlpha ?: baseOpticalPreset.rimPeakAlpha,
+            sheenAlpha = liveMode?.sheenAlpha ?: baseOpticalPreset.sheenAlpha,
         )
     }
 
@@ -211,15 +230,28 @@ internal fun Modifier.unifiedGlassSurface(
     // - SURFACE: translucent cut-crystal glass cards with Beer-Lambert curved edge meniscus + 45°/225° specular rim (zero blur cost).
     // - CHROME: crystal refraction bars (over Layer-B edge dissolve) or over-text dispersion pills (`overTextOverlay = true`).
     // - MODAL: elevated satin-crystal frost for sheets, overflow menus, and dialogs.
+    val snowglobeNightDefault = night && palette == SNOWGLOBE_PALETTE_ID
     val (topA, midA, botA) = when (level) {
         UnifiedGlassLevel.SURFACE -> if (night) {
-            Triple(0.38f, 0.22f, 0.30f)
+            Triple(
+                liveMode?.surfaceAlphaTop ?: if (snowglobeNightDefault) 0.26f else 0.38f,
+                liveMode?.surfaceAlphaMid ?: if (snowglobeNightDefault) 0.14f else 0.22f,
+                liveMode?.surfaceAlphaBot ?: if (snowglobeNightDefault) 0.20f else 0.30f,
+            )
         } else {
-            Triple(0.46f, 0.28f, 0.38f)
+            Triple(
+                liveMode?.surfaceAlphaTop ?: 0.46f,
+                liveMode?.surfaceAlphaMid ?: 0.28f,
+                liveMode?.surfaceAlphaBot ?: 0.38f,
+            )
         }
         UnifiedGlassLevel.CHROME -> when {
             hasLiveFrost && night -> Triple(opticalPreset.nightTopAlpha, opticalPreset.nightMidAlpha, opticalPreset.nightBotAlpha)
-            hasLiveFrost && !night -> if (overTextOverlay) Triple(0.28f, 0.20f, 0.26f) else Triple(0.22f, 0.15f, 0.20f)
+            hasLiveFrost && !night -> Triple(
+                liveMode?.chromeAlphaTop ?: if (overTextOverlay) 0.28f else 0.22f,
+                liveMode?.chromeAlphaMid ?: if (overTextOverlay) 0.20f else 0.15f,
+                liveMode?.chromeAlphaBot ?: if (overTextOverlay) 0.26f else 0.20f,
+            )
             // No live in-window blur available (e.g. Smooth-First / outside BackdropHost):
             // high-density crystal veil prevents sharp underlying text from bleeding through.
             night -> Triple(0.95f, 0.92f, 0.95f)
@@ -412,7 +444,7 @@ internal fun Modifier.unifiedGlassSurface(
                 }
             }
         }
-    return when {
+    val finishedSurface = when {
         useSharedDayCrystalOverlay -> {
             baseSurface.applySharedDayCrystalFinish(
                 level = level,
@@ -444,6 +476,28 @@ internal fun Modifier.unifiedGlassSurface(
             )
         }
         else -> baseSurface
+    }
+    val showSurfaceOverlay = palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasSurfaceOverlay == true
+    return if (showSurfaceOverlay) {
+        val frostIntensity = when (level) {
+            UnifiedGlassLevel.CHROME -> liveMode?.frostIntensityChrome ?: 0.88f
+            UnifiedGlassLevel.SURFACE -> liveMode?.frostIntensitySurface ?: 0.82f
+            UnifiedGlassLevel.MODAL -> liveMode?.frostIntensityModal ?: 0.62f
+        }
+        val enableSnowLip = (liveMode?.snowLip ?: (palette == SNOWGLOBE_PALETTE_ID)) &&
+            level == UnifiedGlassLevel.CHROME && !overTextOverlay
+        finishedSurface.snowglobeFrozenGlassFinish(
+            night = night,
+            palette = palette,
+            shape = fastShape,
+            intensity = frostIntensity,
+            cornerRadiusDp = fallbackCornerDp.value,
+            snowLip = enableSnowLip,
+            liveMode = liveMode,
+            liveRevision = liveRev,
+        )
+    } else {
+        finishedSurface
     }
 }
 

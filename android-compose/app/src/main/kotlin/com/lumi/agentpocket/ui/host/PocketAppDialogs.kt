@@ -88,7 +88,8 @@ internal fun handleAntigravityPermissionsUpdated(vm: AgentPocketViewModel, state
 
 @Composable
 internal fun rememberPocketHostHub(
-    vm: AgentPocketViewModel,
+    hostPool: HostSessionPoolViewModel,
+    activeHostId: String,
     sessions: List<SessionProjection>,
     activeSessionStatus: String?,
     online: Boolean,
@@ -97,16 +98,16 @@ internal fun rememberPocketHostHub(
     hostIndex: HostIndex,
     pendingCardsCount: Int,
     latestLocalizedContext: () -> Context,
-    restartForHost: () -> Unit,
     overlays: PocketHostOverlaysState,
 ): Pair<HostHubController, Int> {
     val activeRunningCount = remember(sessions, activeSessionStatus) {
         val fromList = sessions.count { it.status.lowercase() in TaskNotificationTracker.ACTIVE_STATES }
         if (fromList == 0 && activeSessionStatus?.lowercase() in TaskNotificationTracker.ACTIVE_STATES) 1 else fromList
     }
-    LaunchedEffect(online, rttMs, activeRunningCount, pendingCardsCount, offlineDemoMode) {
+    LaunchedEffect(activeHostId, online, rttMs, activeRunningCount, pendingCardsCount, offlineDemoMode) {
         if (!offlineDemoMode) {
-            vm.syncActiveHostSummary(
+            hostPool.syncActiveHostSummary(
+                hostId = activeHostId,
                 online = online,
                 rttMs = rttMs,
                 runningCount = activeRunningCount,
@@ -115,17 +116,15 @@ internal fun rememberPocketHostHub(
         }
     }
     val switchToHost: (String) -> Unit = { targetId ->
-        if (targetId != vm.store.hostId) {
+        if (targetId != activeHostId) {
             val target = hostIndex.hosts.firstOrNull { it.hostId == targetId }
-            vm.leaveHost()
-            vm.hosts.select(targetId)
-            if (target != null) {
-                vm.showToast(latestLocalizedContext().getString(R.string.device_hub_switching, target.displayShortBadge(), target.displayTitle()))
+            val toastMsg = target?.let {
+                latestLocalizedContext().getString(R.string.device_hub_switching, it.displayShortBadge(), it.displayTitle())
             }
-            restartForHost()
+            hostPool.switchHost(targetId, toastMessage = toastMsg)
         }
     }
-    val controller = remember(hostIndex, vm) {
+    val controller = remember(hostIndex, hostPool, activeHostId) {
         HostHubController(
             wired = true,
             index = hostIndex,
@@ -134,13 +133,10 @@ internal fun rememberPocketHostHub(
                 hostIndex.nextHostAfterActive()?.let { next -> switchToHost(next.hostId) }
             },
             onSelectHost = switchToHost,
-            onUpdateIdentity = vm::updateHostIdentity,
-            onToggleLiveWatch = vm::setHostLiveWatch,
-            onUpdateSyncWindows = vm::updateHostSyncWindows,
-            onRemoveHost = { removeId ->
-                val activeRemoved = vm.removeHost(removeId)
-                if (activeRemoved) restartForHost()
-            },
+            onUpdateIdentity = hostPool::updateHostIdentity,
+            onToggleLiveWatch = hostPool::setHostLiveWatch,
+            onUpdateSyncWindows = hostPool::updateHostSyncWindows,
+            onRemoveHost = { removeId -> hostPool.removeHost(removeId) },
             onOpenScanPair = { overlays.showQrScanner = true },
             onOpenDiagnostics = { overlays.showTelemetry = true },
             onOpenConnectionSettings = { overlays.showConnection = true }

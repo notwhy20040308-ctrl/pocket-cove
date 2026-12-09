@@ -97,12 +97,21 @@ private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
         PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
     }
     val accent = previewTokens.accent
-    val bgTop = if (night) Color(0xFF0A1020) else when (palette) {
+    val bgTop = if (night) {
+        if (palette == SNOWGLOBE_PALETTE_ID) Color(0xFF061329) else Color(0xFF0A1020)
+    } else when (palette) {
         "sky" -> Color(0xFFE5F2FF)
         "cream" -> Color(0xFFFFF3E4)
+        SNOWGLOBE_PALETTE_ID -> Color(0xFF9ACDF2)
         else -> Color(0xFFE2F7F0)
     }
-    val bgBottom = if (night) Color(0xFF070A12) else Color(0xFFF9FBFF)
+    val bgBottom = if (night) {
+        if (palette == SNOWGLOBE_PALETTE_ID) Color(0xFF1D2940) else Color(0xFF070A12)
+    } else if (palette == SNOWGLOBE_PALETTE_ID) {
+        Color(0xFFF3E4D7)
+    } else {
+        Color(0xFFF9FBFF)
+    }
     val glassSurf = if (night) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.78f)
     val lineCol = previewTokens.inkPrimary.copy(alpha = if (night) 0.42f else 0.35f)
 
@@ -146,6 +155,15 @@ private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
                     size = Size(size.width * 0.68f, 11.dp.toPx()),
                     cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                 )
+                if (palette == SNOWGLOBE_PALETTE_ID) {
+                    val flakeColor = Color.White.copy(alpha = if (night) 0.82f else 0.94f)
+                    val warmGlow = Color(0xFFFFD88A).copy(alpha = if (night) 0.55f else 0.35f)
+                    drawCircle(warmGlow, radius = 6.dp.toPx(), center = Offset(size.width * 0.72f, 82.dp.toPx()))
+                    drawCircle(flakeColor, radius = 1.6.dp.toPx(), center = Offset(size.width * 0.22f, 26.dp.toPx()))
+                    drawCircle(flakeColor, radius = 1.3.dp.toPx(), center = Offset(size.width * 0.80f, 38.dp.toPx()))
+                    drawCircle(flakeColor, radius = 1.8.dp.toPx(), center = Offset(size.width * 0.16f, 74.dp.toPx()))
+                    drawCircle(flakeColor, radius = 1.4.dp.toPx(), center = Offset(size.width * 0.86f, 64.dp.toPx()))
+                }
             }
         }
     }

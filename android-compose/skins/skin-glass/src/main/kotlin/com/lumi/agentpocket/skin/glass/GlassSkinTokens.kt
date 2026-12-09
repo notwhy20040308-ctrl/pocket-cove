@@ -66,15 +66,21 @@ internal fun glassConnectedAccent(palette: String, night: Boolean, live: Color =
         else -> Color(0xFF604077)
     }
 
-internal fun glassInkPrimary(night: Boolean, palette: String): Color = when {
-    night -> Color(0xFFF5F8FC)
-    palette == "cream" -> Color(0xFF1E130B)
-    palette == "sky" -> Color(0xFF0B1522)
-    else -> Color(0xFF0A1F1A)
+internal fun glassInkPrimary(night: Boolean, palette: String): Color {
+    val base = when {
+        night -> Color(0xFFF5F8FC)
+        palette == "cream" -> Color(0xFF1E130B)
+        palette == "sky" -> Color(0xFF0B1522)
+        palette == "snowglobe" -> Color(0xFF0C1A28)
+        else -> Color(0xFF0A1F1A)
+    }
+    return GlassLiveOverrides.applyInkPrimary(base, night = night, palette = palette)
 }
 
-internal fun glassInkSecondary(night: Boolean, palette: String): Color =
-    glassInkPrimary(night = night, palette = palette).copy(alpha = if (night) 0.72f else 0.70f)
+internal fun glassInkSecondary(night: Boolean, palette: String): Color {
+    val base = glassInkPrimary(night = night, palette = palette).copy(alpha = if (night) 0.72f else 0.70f)
+    return GlassLiveOverrides.applyInkSecondary(base, night = night, palette = palette)
+}
 
 /**
  * Orthogonal Material Physics shared identically across Phone & Pad and across all palettes
@@ -159,38 +165,40 @@ public object GlassMaterialSource {
     )
 
     public fun resolve(night: Boolean, palette: String = "mint"): GlassMaterialRecipe {
-        if (night) return resolveNight(palette)
-        return resolveDay(palette)
+        val base = if (night) resolveNight(palette) else resolveDay(palette)
+        return GlassLiveOverrides.applyRecipe(base)
     }
 
     /**
-     * Calm, deep, low-saturation Carbon Obsidian night palette (P-2OL).
-     * All glass surfaces, sheets, dialogs, and backdrops share unified neutral smoked-obsidian tones
-     * with restrained silk depth and zero clashing green/bright-navy tinting across palettes.
+     * Calm, deep, low-saturation Carbon Obsidian night palette (P-2OL), with a brighter airy
+     * sapphire-crystal recipe for the seasonal `snowglobe` palette so cards feel translucent and festive.
      */
     private fun resolveNight(palette: String): GlassMaterialRecipe {
-        val top = Color(0xFF15181E)
-        val mid = Color(0xFF0E1116)
-        val bottom = Color(0xFF12151B)
-        val rim = Color(0xFFD4DAE4)
+        val snowglobe = palette == "snowglobe"
+        val top = if (snowglobe) Color(0xFF1E3250) else Color(0xFF15181E)
+        val mid = if (snowglobe) Color(0xFF14243D) else Color(0xFF0E1116)
+        val bottom = if (snowglobe) Color(0xFF192B47) else Color(0xFF12151B)
+        val rim = if (snowglobe) Color(0xFFEAF5FF) else Color(0xFFD4DAE4)
         val accent = when (palette) {
             "sky" -> Color(0xFF2B62C2)
             "cream" -> Color(0xFFA45542)
+            "snowglobe" -> Color(0xFF56B8FF)
             else -> Color(0xFF1A7C62)
         }
         val userBubble = when (palette) {
             "sky" -> Color(0xFF1B2433)
             "cream" -> Color(0xFF261E1D)
+            "snowglobe" -> Color(0xFF1C3B62)
             else -> Color(0xFF182422)
         }
-        val baseTop = Color(0xFF04060A)
-        val baseMid = Color(0xFF070A10)
-        val baseBot = Color(0xFF05070B)
-        val orb1 = Color(0xFF20304C)
-        val orb2 = Color(0xFF18243B)
-        val orb3 = Color(0xFF262640)
-        val orb4 = Color(0xFF141D30)
-        val sheen = Color(0xFF5D7090)
+        val baseTop = if (snowglobe) Color(0xFF0D2042) else Color(0xFF04060A)
+        val baseMid = if (snowglobe) Color(0xFF163460) else Color(0xFF070A10)
+        val baseBot = if (snowglobe) Color(0xFF192A4C) else Color(0xFF05070B)
+        val orb1 = if (snowglobe) Color(0xFF3E88D4) else Color(0xFF20304C)
+        val orb2 = if (snowglobe) Color(0xFF2E6CB8) else Color(0xFF18243B)
+        val orb3 = if (snowglobe) Color(0xFFD4A458) else Color(0xFF262640)
+        val orb4 = if (snowglobe) Color(0xFF8C4664) else Color(0xFF141D30)
+        val sheen = if (snowglobe) Color(0xFFC8E6FF) else Color(0xFF5D7090)
         return GlassMaterialRecipe(
             night = true,
             palette = palette,
@@ -234,31 +242,37 @@ public object GlassMaterialSource {
         val accent = when (palette) {
             "sky" -> Color(0xFF1A6CF0)
             "cream" -> Color(0xFFC86442)
+            "snowglobe" -> Color(0xFFB43A48)
             else -> Color(0xFF188668)
         }
         val sheetTopRgb = when (palette) {
             "cream" -> Color(0xFFFFF7EC)
             "sky" -> Color(0xFFEDF6FF)
+            "snowglobe" -> Color(0xFFEDF6FE)
             else -> Color(0xFFEAFBF5)
         }
         val sheetMidRgb = when (palette) {
             "cream" -> Color(0xFFFDF0DF)
             "sky" -> Color(0xFFE2F0FF)
+            "snowglobe" -> Color(0xFFE4F0FC)
             else -> Color(0xFFDDF7EE)
         }
         val sheetBotRgb = when (palette) {
             "cream" -> Color(0xFFFFF4E6)
             "sky" -> Color(0xFFE9F4FF)
+            "snowglobe" -> Color(0xFFF7EFE9)
             else -> Color(0xFFE7F9F3)
         }
         val sheetSolidRgb = when (palette) {
             "cream" -> Color(0xFFFFF8EE)
             "sky" -> Color(0xFFF0F8FF)
+            "snowglobe" -> Color(0xFFF1F7FE)
             else -> Color(0xFFEDFCF7)
         }
         val (bgTop, bgMid, bgBot) = when (palette) {
             "sky" -> arrayOf(Color(0xFFABD0FA), Color(0xFFEAF2FF), Color(0xFFCFD6FA))
             "cream" -> arrayOf(Color(0xFFF6C6A0), Color(0xFFFFF5E8), Color(0xFFEDB69B))
+            "snowglobe" -> arrayOf(Color(0xFF8EC6F0), Color(0xFFD6EBFA), Color(0xFFF2DEC9))
             else -> arrayOf(Color(0xFF95DFC8), Color(0xFFD6F6EB), Color(0xFF83C8DC))
         }
         return GlassMaterialRecipe(

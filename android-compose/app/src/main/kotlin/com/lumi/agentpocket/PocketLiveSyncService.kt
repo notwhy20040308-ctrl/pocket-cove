@@ -539,6 +539,7 @@ class PocketLiveSyncService : Service() {
                                         registry.observeSummary(
                                             id = entry.hostId,
                                             online = hostOk,
+                                            rttMs = sessionSummary.rttMs,
                                             runningCount = sessionSummary.activeSessions,
                                             pendingCount = hostPendingCount
                                         )

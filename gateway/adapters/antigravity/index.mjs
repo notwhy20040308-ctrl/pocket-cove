@@ -1,9 +1,11 @@
+import { dirname, join } from "node:path";
 import { unsupportedPending } from "../../contracts/pending-interactions.mjs";
 import { parameterCapabilities } from "../../contracts/session-parameters.mjs";
 import { FirstMessage } from "../../contracts/session-commands.mjs";
 import { antigravityTrajectorySource } from "./trajectory-source.mjs";
 import { antigravityAdapter } from "./adapter.mjs";
 import { antigravityAccount } from "./account.mjs";
+import { createNativeConnection } from "./native-connection.mjs";
 import { createAntigravityUsage } from "./usage.mjs";
 import { antigravityTelemetry } from "./telemetry.mjs";
 import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/subagent-call.mjs";
@@ -32,7 +34,20 @@ export function createAntigravityPlatform(config, { files, hidden, modelProfiles
     const read = session[name].bind(session);
     session[name] = async (...args) => projectToolLinks(await read(...args), link => namedToolLink(link, session.subagentTitle));
   }
-  const account = config.antigravityUsageSnapshot !== null ? antigravityAccount(config.antigravityUsageSnapshot) : null;
+  const accountQuotaClient = config.antigravityAgentApi
+    ? session.quotaClient
+    : (config.antigravityBrain
+      ? (() => {
+          const fallbackConn = createNativeConnection({ daemonDirectory: join(dirname(config.antigravityBrain), "daemon") });
+          return { endpoints: fallbackConn.endpoints, nativeRequest: fallbackConn.nativeRequest };
+        })()
+      : null);
+  const account = config.antigravityUsageSnapshot !== null
+    ? antigravityAccount({
+        quotaClient: accountQuotaClient,
+        ...(typeof config.antigravityUsageSnapshot === "string" ? { snapshotFile: config.antigravityUsageSnapshot } : {}),
+      })
+    : null;
   const usage = createAntigravityUsage(config, trajectory);
   return {
     ...antigravityPlatform, session, pendingInteractions: session.pendingInteractions,

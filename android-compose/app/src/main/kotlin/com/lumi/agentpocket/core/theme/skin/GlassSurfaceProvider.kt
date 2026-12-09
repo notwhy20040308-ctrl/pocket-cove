@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -310,8 +311,10 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
         isUser: Boolean,
         highlighted: Boolean,
     ): Modifier {
+        val liveRev = LocalGlassLiveRevision.current
+        val liveMode = GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
         val userAccent = GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette).userBubbleAccent
-        return this.chatBubbleGlass(
+        val bubble = this.chatBubbleGlass(
             shape = shape,
             night = tokens.night,
             isUser = isUser,
@@ -319,6 +322,24 @@ internal object GlassSurfaceProvider : PocketSurfaceProvider {
             highlighted = highlighted,
             palette = tokens.palette,
         )
+        val showOverlay = tokens.palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasSurfaceOverlay == true
+        return if (showOverlay) {
+            val intensity = if (isUser) {
+                liveMode?.frostIntensityUserBubble ?: 0.45f
+            } else {
+                liveMode?.frostIntensityAssistantBubble ?: 0.72f
+            }
+            bubble.snowglobeFrozenGlassFinish(
+                night = tokens.night,
+                palette = tokens.palette,
+                shape = shape,
+                intensity = intensity,
+                liveMode = liveMode,
+                liveRevision = liveRev,
+            )
+        } else {
+            bubble
+        }
     }
 
     @Composable

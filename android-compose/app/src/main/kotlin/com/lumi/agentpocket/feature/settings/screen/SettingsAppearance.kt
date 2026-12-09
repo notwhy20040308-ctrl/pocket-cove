@@ -47,7 +47,8 @@ internal fun SettingsAppearanceQuickSwitch(
     val tokens = rememberAdaptiveSheetTokens(night, state.themePalette)
     val skinTokens = tokens.skinTokens
 
-    val skinMeta = remember(state.activeSkinId) {
+    val glassLiveRev = LocalGlassLiveRevision.current
+    val skinMeta = remember(state.activeSkinId, glassLiveRev) {
         UiSkinRegistry.resolve(state.activeSkinId)?.meta
     }
     val supportsDay = skinMeta?.supportsDayMode ?: true
@@ -62,7 +63,7 @@ internal fun SettingsAppearanceQuickSwitch(
     val mintFallbackLabel = stringResource(R.string.settings_palette_mint)
     val skyFallbackLabel = stringResource(R.string.settings_palette_sky)
     val creamFallbackLabel = stringResource(R.string.settings_palette_cream)
-    val modePalettes = remember(skinMeta, effectiveNight, provider, mintFallbackLabel, skyFallbackLabel, creamFallbackLabel) {
+    val modePalettes = remember(skinMeta, effectiveNight, provider, mintFallbackLabel, skyFallbackLabel, creamFallbackLabel, glassLiveRev) {
         if (skinMeta != null) {
             skinMeta.palettesFor(effectiveNight)
         } else {
@@ -144,7 +145,7 @@ internal fun SettingsAppearanceQuickSwitch(
         }
 
         if (showPalettes) {
-            val scrollable = modePalettes.size > 4
+            val scrollable = modePalettes.size > 3
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

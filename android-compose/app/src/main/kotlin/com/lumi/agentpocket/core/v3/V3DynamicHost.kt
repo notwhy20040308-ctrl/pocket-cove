@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.block.host.V3DynamicCatalog
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
 import com.lumi.agentpocket.material.engine.UiDesignTokensV3
 import com.lumi.agentpocket.material.engine.V3MaterialBackdrop
@@ -55,6 +56,8 @@ internal object V3CatalogRuntime {
     private val lock = Any()
     private val _catalogFlow = MutableStateFlow(V3DynamicCatalog())
     val catalogFlow: StateFlow<V3DynamicCatalog> = _catalogFlow.asStateFlow()
+    private val _glassLiveRevisionFlow = MutableStateFlow("builtin")
+    val glassLiveRevisionFlow: StateFlow<String> = _glassLiveRevisionFlow.asStateFlow()
 
     @Volatile
     private var initialized = false
@@ -62,6 +65,8 @@ internal object V3CatalogRuntime {
     private var cacheFile: File? = null
     @Volatile
     private var lastEtag: String? = null
+    @Volatile
+    private var lastBaseUrl: String? = null
     private val registeredDynamicIds = LinkedHashSet<String>()
 
     fun isV3SkinId(skinId: String?): Boolean =
@@ -91,6 +96,8 @@ internal object V3CatalogRuntime {
         val parsed = V3DynamicCatalog.fromJson(raw)
         synchronized(lock) {
             syncDynamicSkinsLocked(parsed)
+            GlassLiveThemeParser.applyFromCatalog(parsed)
+            _glassLiveRevisionFlow.value = GlassLiveOverrides.currentBundle.revision
             _catalogFlow.value = parsed
             if (persist) {
                 cacheFile?.let { file ->
@@ -107,6 +114,11 @@ internal object V3CatalogRuntime {
 
     suspend fun refreshFromGateway(context: Context, store: PocketStore): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            val hostUrl = runCatching { store.get("base_url", "") }.getOrDefault("")
+            if (hostUrl != lastBaseUrl) {
+                lastEtag = null
+                lastBaseUrl = hostUrl
+            }
             val res = PocketHttp.requestWithEtag(context, store, "/api/app/v3/catalog", lastEtag)
             if (res.notModified) return@runCatching true
             val body = res.body ?: return@runCatching false
@@ -122,8 +134,11 @@ internal object V3CatalogRuntime {
                 UiSkinRegistry.unregister(skinId)
             }
             registeredDynamicIds.clear()
+            GlassLiveOverrides.reset()
+            _glassLiveRevisionFlow.value = "builtin"
             _catalogFlow.value = V3DynamicCatalog()
             lastEtag = null
+            lastBaseUrl = null
         }
     }
 

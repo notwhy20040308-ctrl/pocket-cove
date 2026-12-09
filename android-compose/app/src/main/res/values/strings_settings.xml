@@ -117,6 +117,7 @@
     <string name="settings_palette_mint">Mint</string>
     <string name="settings_palette_sky">Sky</string>
     <string name="settings_palette_cream">Amber</string>
+    <string name="settings_palette_snowglobe">Winter Snow</string>
 
     <!-- Agent, status & capability labels -->
     <string name="settings_agent_antigravity">Antigravity</string>

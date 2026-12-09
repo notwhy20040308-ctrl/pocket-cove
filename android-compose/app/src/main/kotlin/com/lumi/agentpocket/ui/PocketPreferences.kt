@@ -52,8 +52,12 @@ internal class PocketPreferences(
             nextDefaultPalette(cur.themePalette)
         }
         setTheme(night = activeNight, palette = next)
+        val builtInIds = setOf("mint", "sky", "cream", SNOWGLOBE_PALETTE_ID)
         val pluginLabel = options.firstOrNull { it.id == next }?.label?.takeIf {
-            it.isNotBlank() && cur.activeSkinId != "liquid_glass" && cur.activeSkinId != "paper_journal"
+            it.isNotBlank() && (
+                next !in builtInIds ||
+                    (cur.activeSkinId != "liquid_glass" && cur.activeSkinId != "paper_journal")
+                )
         }
         val label = pluginLabel ?: appContext.localizedString(
             localizedPaletteLabelRes(cur.activeSkinId, next, activeNight)
@@ -210,6 +214,7 @@ internal fun localizedPaletteLabelRes(skinId: String, palette: String, nightMode
     !nightMode -> when (palette) {
         "sky" -> R.string.settings_palette_sky
         "cream" -> R.string.settings_palette_cream
+        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
         else -> R.string.settings_palette_mint
     }
     skinId == "paper_journal" -> when (palette) {
@@ -220,6 +225,7 @@ internal fun localizedPaletteLabelRes(skinId: String, palette: String, nightMode
     else -> when (palette) {
         "sky" -> R.string.settings_palette_glass_night_sky
         "cream" -> R.string.settings_palette_glass_night_cream
+        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_glass_night_snowglobe
         else -> R.string.settings_palette_glass_night_mint
     }
 }

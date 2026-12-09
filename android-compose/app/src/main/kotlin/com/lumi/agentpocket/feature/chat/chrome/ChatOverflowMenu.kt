@@ -55,6 +55,7 @@ private fun overflowPaletteLabelRes(
     !nightMode -> when (palette) {
         "sky" -> R.string.settings_palette_sky
         "cream" -> R.string.settings_palette_cream
+        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
         else -> R.string.settings_palette_mint
     }
     !floatingChrome -> when (palette) {
@@ -65,6 +66,7 @@ private fun overflowPaletteLabelRes(
     else -> when (palette) {
         "sky" -> R.string.settings_palette_glass_night_sky
         "cream" -> R.string.settings_palette_glass_night_cream
+        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_glass_night_snowglobe
         else -> R.string.settings_palette_glass_night_mint
     }
 }
@@ -210,19 +212,24 @@ internal fun ChatOverflowMenu(
         ) {
             // Row A: Palette live cycle with 3 tactile swatch dots (synced with active Day/Night mode)
             val activeSkinProvider = LocalPocketSurfaceProvider.current
-            val skinPaletteOptions = remember(activeSkinProvider.skinId, night) {
+            val glassLiveRev = LocalGlassLiveRevision.current
+            val skinPaletteOptions = remember(activeSkinProvider.skinId, night, glassLiveRev) {
                 UiSkinRegistry.resolve(activeSkinProvider.skinId)?.meta?.palettesFor(night).orEmpty()
             }
             val paletteKeys = remember(skinPaletteOptions) {
                 skinPaletteOptions.map { it.id }.ifEmpty { OVERFLOW_PALETTE_KEYS }
             }
-            val paletteName = stringResource(
-                overflowPaletteLabelRes(
-                    floatingChrome = skinTokens.floatingChrome,
-                    palette = activePalette,
-                    nightMode = night,
+            val builtInPaletteIds = remember { setOf("mint", "sky", "cream", SNOWGLOBE_PALETTE_ID) }
+            val paletteName = skinPaletteOptions.firstOrNull { it.id == activePalette }
+                ?.label
+                ?.takeIf { it.isNotBlank() && activePalette !in builtInPaletteIds }
+                ?: stringResource(
+                    overflowPaletteLabelRes(
+                        floatingChrome = skinTokens.floatingChrome,
+                        palette = activePalette,
+                        nightMode = night,
+                    )
                 )
-            )
             val paletteLabel = stringResource(
                 if (skinTokens.showEditorialDoubleRules) R.string.chat_paper_menu_cycle_ink else R.string.chat_menu_palette_row,
                 paletteName

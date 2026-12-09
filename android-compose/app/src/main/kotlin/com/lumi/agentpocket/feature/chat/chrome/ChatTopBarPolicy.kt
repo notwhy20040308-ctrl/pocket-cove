@@ -170,6 +170,7 @@ internal object ChatTopBarMenuPolicy {
     fun paletteNameRes(palette: String): Int = when (palette) {
         "sky" -> R.string.settings_palette_sky
         "cream" -> R.string.settings_palette_cream
+        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
         else -> R.string.settings_palette_mint
     }
 

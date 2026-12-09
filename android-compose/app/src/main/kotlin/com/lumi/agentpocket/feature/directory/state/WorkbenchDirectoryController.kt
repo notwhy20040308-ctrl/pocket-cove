@@ -34,6 +34,7 @@ internal class WorkbenchDirectoryController(
     internal var directoryRefreshJob: Job? = null
     internal var loadMoreSessionsJob: Job? = null
     @Volatile internal var coldHistoryExpanded: Boolean = false
+    @Volatile internal var lastLoadedSessionsSyncMs: Long = 0L
     internal var sessionSearchJob: Job? = null
     internal var lastDirectoryAccountsMs = 0L
     private val connectionGeneration = AtomicLong(1L)
@@ -121,6 +122,8 @@ internal class WorkbenchDirectoryController(
 
     fun loadCachedDirectory(scenario: WorkbenchModels.FixtureScenario): CachedDirectorySnapshot =
         performLoadCachedDirectory(scenario)
+
+    fun reloadCachedDirectoryIfNewer() = performReloadCachedDirectoryIfNewer()
 
     fun refreshWorkspaces() = performRefreshWorkspaces()
 
@@ -212,7 +215,12 @@ internal class WorkbenchDirectoryController(
 
     fun syncSessionsArray(list: JSONArray): List<PocketModels.SessionItem> = performSyncSessionsArray(list)
 
-    fun refreshDirectory(includeTimeline: Boolean) = performRefreshDirectory(includeTimeline)
+    fun refreshDirectory(includeTimeline: Boolean) {
+        performRefreshDirectory(includeTimeline)
+        scope.launch(Dispatchers.IO) {
+            V3CatalogRuntime.refreshFromGateway(appContext, store)
+        }
+    }
 
     fun loadMoreSessions() = performLoadMoreSessions()
 

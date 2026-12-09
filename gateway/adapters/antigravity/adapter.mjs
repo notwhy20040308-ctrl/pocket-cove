@@ -729,6 +729,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       if (!hidden?.has("antigravity:" + id)) return titles.families().get(id)?.family.subagentMeta?.nickname || titles.read(id);
     },
     modelLabels: native.modelLabels,
+    quotaClient: native.quotaClient,
     pendingInteractions: native.pendingInteractions,
     turnControl, modelSettings: { supports: useNative, read: native.readModelSettings, write: native.writeModelSettings,
       deliveryProfile: native.deliveryProfile },

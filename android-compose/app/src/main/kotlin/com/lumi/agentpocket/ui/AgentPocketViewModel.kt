@@ -11,8 +11,11 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,16 +39,29 @@ import org.json.JSONObject
 class AgentPocketViewModel private constructor(
     app: Application,
     private val workbench: AgentPocketViewModel?,
+    explicitHostId: String? = null,
+    private val ownedScope: CoroutineScope? = null,
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, null)
+    constructor(app: Application) : this(app, null, null, null)
 
-    private val runtimeScope: kotlinx.coroutines.CoroutineScope = workbench?.runtimeScope ?: viewModelScope
+    internal companion object {
+        internal fun createForHost(app: Application, hostId: String): AgentPocketViewModel =
+            AgentPocketViewModel(
+                app = app,
+                workbench = null,
+                explicitHostId = hostId,
+                ownedScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            )
+    }
+
+    private val runtimeScope: kotlinx.coroutines.CoroutineScope = workbench?.runtimeScope ?: ownedScope ?: viewModelScope
+    private val pooledReleased = AtomicBoolean(false)
     private val draftMemory: SessionDraftMemory = workbench?.draftMemory ?: SessionDraftMemory()
     private var secondaryRuntime: AgentPocketViewModel? = null
     private var secondaryVisit: Any? = null
 
     internal fun secondaryChatRuntime(): AgentPocketViewModel =
-        secondaryRuntime ?: AgentPocketViewModel(getApplication<Application>(), this).also { secondaryRuntime = it }
+        secondaryRuntime ?: AgentPocketViewModel(getApplication<Application>(), this, store.hostId, null).also { secondaryRuntime = it }
 
     internal fun mountSecondaryChat(visit: Any, session: PocketModels.SessionItem) {
         check(workbench != null)
@@ -83,7 +99,7 @@ class AgentPocketViewModel private constructor(
     internal fun backFromSecondaryChat(): Boolean = chatNavigation.backToPreviousChat()
 
     private val appContext = app.applicationContext
-    val store: PocketStore = workbench?.store ?: PocketStore(appContext)
+    val store: PocketStore = workbench?.store ?: if (explicitHostId != null) PocketStore(appContext, explicitHostId) else PocketStore(appContext)
     internal val turnOperations: SessionTurnOperationStore = workbench?.turnOperations ?: SessionTurnOperationStore()
     internal fun turnOperationKey(session: PocketModels.SessionItem) = SessionTurnOperationStore.Key(
         store.hostId, readerCredentialScope(store), session.id, session.accountRef.orEmpty()
@@ -153,6 +169,52 @@ class AgentPocketViewModel private constructor(
         directory.bumpConnectionGeneration()
         stopStream()
         secondaryRuntime?.history?.stopStream()
+    }
+
+    internal fun suspendForHostSwitch() {
+        setAppForeground(false)
+        pendingInteractions.pause()
+        stopStream()
+        secondaryRuntime?.history?.stopStream()
+    }
+
+    internal fun resumeAfterHostSwitch(
+        latestIndex: HostIndex,
+        toastMessage: String? = null,
+        triggerRefresh: Boolean = true,
+    ) {
+        _hostIndex.value = latestIndex
+        setAppForeground(true)
+        pendingInteractions.resume()
+        resumeStreamIfActive()
+        directory.reloadCachedDirectoryIfNewer()
+        if (triggerRefresh) {
+            refreshSessionsAndTimeline()
+        }
+        if (!toastMessage.isNullOrBlank()) {
+            showToast(toastMessage)
+        }
+    }
+
+    internal fun syncHostIndexFromPool(latestIndex: HostIndex) {
+        _hostIndex.value = latestIndex
+    }
+
+    internal fun onHostSyncWindowsUpdated() {
+        directory.resetProgressiveWindowAndRefresh()
+    }
+
+    internal fun reloadPrewarmedDirectory() {
+        directory.reloadCachedDirectoryIfNewer()
+    }
+
+    internal fun releasePooledRuntime() {
+        if (!pooledReleased.compareAndSet(false, true)) return
+        secondaryRuntime?.history?.stopStream()
+        pendingInteractions.close()
+        stopStream()
+        ownedScope?.cancel()
+        store.close()
     }
     private val appearanceMirror = runCatching {
         appContext.getSharedPreferences(APPEARANCE_MIRROR_PREFS, Context.MODE_PRIVATE)
@@ -417,10 +479,7 @@ class AgentPocketViewModel private constructor(
     }
 
     override fun onCleared() {
-        secondaryRuntime?.history?.stopStream()
-        pendingInteractions.close()
-        stopStream()
-        store.close()
+        releasePooledRuntime()
         super.onCleared()
     }
 

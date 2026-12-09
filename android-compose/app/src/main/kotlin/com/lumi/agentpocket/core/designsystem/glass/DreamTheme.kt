@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
+import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 
 private fun buildLightScheme(palette: String) = resolveGlassSkinTokens(
     night = false,
@@ -24,6 +26,7 @@ private fun buildLightScheme(palette: String) = resolveGlassSkinTokens(
         primaryContainer = when (palette) {
             "sky" -> Color(0xFFDCEBFF)
             "cream" -> Color(0xFFFCE5D8)
+            "snowglobe" -> Color(0xFFFCE2E6)
             else -> Color(0xFFD6F2E8)
         },
         onPrimaryContainer = tokens.inkPrimary,
@@ -33,6 +36,7 @@ private fun buildLightScheme(palette: String) = resolveGlassSkinTokens(
         background = when (palette) {
             "sky" -> Color(0xFFBBD9FA)
             "cream" -> Color(0xFFF6DFC3)
+            "snowglobe" -> Color(0xFFBDDCF6)
             else -> Color(0xFFB3E8D8)
         },
         surface = Color(0xFFFFFFFF),
@@ -82,7 +86,15 @@ fun AgentPocketTheme(
     palette: String = "mint",
     content: @Composable () -> Unit
 ) {
-    val target = if (nightMode) DarkCarbonScheme else buildLightScheme(palette)
+    val liveRev = LocalGlassLiveRevision.current
+    val target = if (nightMode) {
+        val accent = GlassMaterialSource.resolve(night = true, palette = palette).accent
+        DarkCarbonScheme.copy(primary = accent)
+    } else {
+        buildLightScheme(palette)
+    }
+    @Suppress("UNUSED_VARIABLE")
+    val liveRevisionSync = liveRev
     val spec = tween<Color>(durationMillis = 220, easing = FastOutSlowInEasing)
     val scheme = target.copy(
         primary = animateColorAsState(target.primary, spec, label = "scheme_primary").value,
@@ -115,5 +127,17 @@ fun DreamyStaticBackdrop(
     palette: String = "mint",
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.fillMaxSize().dreamyStaticBackdropMaterial(nightMode, palette))
+    val liveRev = LocalGlassLiveRevision.current
+    val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = nightMode)
+    if (palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasCustomBackdrop == true) {
+        SnowglobeSeasonalBackdrop(
+            nightMode = nightMode,
+            palette = palette,
+            liveMode = liveMode,
+            liveRevision = liveRev,
+            modifier = modifier.fillMaxSize(),
+        )
+    } else {
+        Box(modifier.fillMaxSize().dreamyStaticBackdropMaterial(nightMode, palette))
+    }
 }

@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { join } from "node:path";
@@ -167,7 +168,7 @@ function project(entry, source, fallbackTime, identity, stale = false, modelLabe
     const name = "ag-" + (owner.agentId === "main" ? "" : owner.agentId + "-") + step.stepIndex;
     return { ...step, ...owner, stepId: repeated ? name + "-" + fingerprint : name,
       ordinal: repeated ? Number.parseInt(fingerprint, 16) : step.ordinal };
-  }).sort((a,b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.stepIndex - b.stepIndex);
+  }).sort(compareFamilySteps);
   const acc = accumulator();
   for (const step of steps) {
     addSample(acc, step);
@@ -208,6 +209,74 @@ function stepPage(steps, limit, before) {
     if (high < 0) throw new HttpError(410, "CURSOR_EXPIRED", "会话索引已更新，请重新读取");
   }
   return { total: steps.length, hasMore: high > limit, items: steps.slice(Math.max(0, high - limit), high).reverse() };
+}
+
+function compareFamilySteps(a, b) {
+  return (a.createdAt === b.createdAt ? 0 : (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
+    || (a.agentId === b.agentId ? 0 : a.agentId.localeCompare(b.agentId))
+    || a.stepIndex - b.stepIndex;
+}
+
+function familyOrdinal(step) {
+  return Number.parseInt(hash("sha256", JSON.stringify([step.agentId, step.stepId])).slice(0, 13), 16);
+}
+
+function familyCursorIndex(agentSteps) {
+  const index = new Map();
+  for (const [agent, steps] of agentSteps.entries()) {
+    for (const [position, step] of steps.entries()) {
+      const ordinal = familyOrdinal(step);
+      const previous = index.get(ordinal);
+      if (!previous || compareFamilySteps(step, previous.step) < 0) index.set(ordinal, { agent, position, step });
+    }
+  }
+  return index;
+}
+
+function familyStepsBefore(steps, step, includeEqual) {
+  let low = 0;
+  let high = steps.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const order = compareFamilySteps(steps[mid], step);
+    if (order < 0 || (order === 0 && includeEqual)) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function familyStepPager(agentSteps) {
+  const total = agentSteps.reduce((sum, steps) => sum + steps.length, 0);
+  let cursors;
+  return (limit, before) => {
+    let cursor;
+    if (before !== undefined) {
+      cursors ??= familyCursorIndex(agentSteps);
+      cursor = cursors.get(before);
+      if (!cursor) throw new HttpError(410, "CURSOR_EXPIRED", "会话索引已更新，请重新读取");
+    }
+    const ends = agentSteps.map((steps, agent) => {
+      if (!cursor) return steps.length;
+      if (agent === cursor.agent) return cursor.position;
+      return familyStepsBefore(steps, cursor.step, agent < cursor.agent);
+    });
+    const remaining = ends.reduce((sum, end) => sum + end, 0);
+    const items = [];
+    for (let i = 0; i < Math.min(limit, remaining); i++) {
+      let chosen = -1;
+      let latest;
+      for (const [agent, steps] of agentSteps.entries()) {
+        if (ends[agent] === 0) continue;
+        const step = steps[ends[agent] - 1];
+        if (latest && compareFamilySteps(step, latest) < 0) continue;
+        chosen = agent;
+        latest = step;
+      }
+      ends[chosen]--;
+      items.push({ ...latest, ordinal: familyOrdinal(latest) });
+    }
+    return { total, hasMore: remaining > limit, items };
+  };
 }
 
 function familyMembers(id, entries, families, strict = false) {
@@ -278,19 +347,12 @@ function combine(main, children, complete, hasAgentLinks) {
     main: main.acc.calls, subagent: hasAgentLinks && complete ? acc.calls - main.acc.calls : undefined,
     compactionCount: main.view.compactionCount });
   const summaries = (scope, fn) => fn(scope === "all" ? all.flatMap(item => item.steps) : main.steps);
-  let familySteps;
+  let familyPage;
   return { ...merged, ...stats, primaryView: { ...main.view,
     calls: { ...main.view.calls, subagent: hasAgentLinks && complete ? 0 : undefined } },
     allStatus: complete ? undefined : "stale",
     steps: (limit, before) => stepPage(main.steps, limit, before),
-    allSteps: (limit, before) => {
-      if (!familySteps) {
-        familySteps = all.flatMap(item => item.steps).map(step => ({ ...step,
-          ordinal: Number.parseInt(revision([step.agentId, step.stepId]).slice(0, 13), 16) }))
-          .sort((a,b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.agentId.localeCompare(b.agentId) || a.stepIndex - b.stepIndex);
-      }
-      return stepPage(familySteps, limit, before);
-    },
+    allSteps: (limit, before) => (familyPage ??= familyStepPager(all.map(item => item.steps)))(limit, before),
     models: scope => summaries(scope, steps => {
       const models = new Map();
       for (const step of steps) addModelSample(models, step);
@@ -436,14 +498,30 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
         }
         return { ...step, ...sample, contextBreakdown: sample.contextBreakdown ?? step.contextBreakdown };
       });
-      for (const step of entry.steps) {
-        if (!step || count(step.stepIndex) === undefined) continue;
-        const stepKey = antigravityStepKey(step);
-        if (stepKey && matchedKeys.has(stepKey)) continue;
-        const newerThanNative = lastNativeIdx >= 0
-          ? step.stepIndex > lastNativeIdx
-          : !native.compactionCount || (step.createdAtMs && native.lastCompactedAt && step.createdAtMs >= native.lastCompactedAt);
-        if (newerThanNative) mergedActive.push(step);
+      if (!mergedActive.some(step => step?.contextBreakdown)) {
+        let fallbackBreakdown;
+        for (const step of entry.steps) {
+          if (!step?.contextBreakdown || count(step.stepIndex) === undefined) continue;
+          const stepKey = antigravityStepKey(step);
+          if (stepKey && matchedKeys.has(stepKey)) continue;
+          const newerThanNative = lastNativeIdx >= 0
+            ? step.stepIndex > lastNativeIdx
+            : !native.compactionCount || (step.createdAtMs && native.lastCompactedAt && step.createdAtMs >= native.lastCompactedAt);
+          if (newerThanNative) fallbackBreakdown = step;
+        }
+        if (fallbackBreakdown) {
+          if (mergedActive.length > 0) {
+            const tail = mergedActive[mergedActive.length - 1];
+            mergedActive[mergedActive.length - 1] = {
+              ...tail,
+              contextBreakdown: fallbackBreakdown.contextBreakdown,
+              ...(tail.reportedContextLimitTokens == null && fallbackBreakdown.reportedContextLimitTokens != null
+                ? { reportedContextLimitTokens: fallbackBreakdown.reportedContextLimitTokens } : {}),
+            };
+          } else {
+            mergedActive.push(fallbackBreakdown);
+          }
+        }
       }
       chosen = useNative
         ? { ...native, activeSteps: mergedActive }

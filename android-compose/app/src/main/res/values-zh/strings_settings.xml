@@ -117,6 +117,7 @@
     <string name="settings_palette_mint">薄荷</string>
     <string name="settings_palette_sky">晴空</string>
     <string name="settings_palette_cream">暖阳</string>
+    <string name="settings_palette_snowglobe">冬日雪景</string>
 
     <!-- Agent, status & capability labels -->
     <string name="settings_agent_antigravity">Antigravity</string>
