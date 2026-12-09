@@ -387,7 +387,7 @@ class PreLaunchCoreAndSecurityTest {
 
     @Test
     fun appUpdateControllerBindsVerificationAtomicallyResetsOnFailureAndOffloadsSseManifest() {
-        val relV1 = AppUpdater.ReleaseManifest(
+        val relV1 = ReleaseManifest(
             channel = "stable",
             packageName = "com.lumi.agentpocket",
             versionName = "1.0.218",

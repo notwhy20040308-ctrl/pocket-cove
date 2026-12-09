@@ -26,8 +26,8 @@ class PocketHttpWriteRoutingTest {
                     pairedPost(ep, request)
                 }
                 assertEquals("queued", receipt.getString("state"))
-                assertEquals(listOf("GET ${MobileTransport.PROBE}"), malformed.events.toList())
-                assertEquals(listOf("GET ${MobileTransport.PROBE}", "POST $target"), healthy.events.toList())
+                assertEquals(listOf("GET ${MobileWireRoutes.TRANSPORT_CAPABILITIES}"), malformed.events.toList())
+                assertEquals(listOf("GET ${MobileWireRoutes.TRANSPORT_CAPABILITIES}", "POST $target"), healthy.events.toList())
                 assertEquals(listOf(request.toString()), healthy.bodies.toList())
             }
         }
@@ -45,7 +45,7 @@ class PocketHttpWriteRoutingTest {
                 when (ep) {
                     routes[0] -> staged(PocketHttp.RequestStage.PROBE) {
                         PocketHttp.probeMobile(ep, "lan", gatewayId, { path ->
-                            assertEquals(MobileTransport.PROBE, path)
+                            assertEquals(MobileWireRoutes.TRANSPORT_CAPABILITIES, path)
                             object : LocalConnection() {
                                 override fun getResponseCode(): Int = throw probeTimeout
                             }
@@ -130,7 +130,7 @@ class PocketHttpWriteRoutingTest {
                     assertEquals(PocketHttp.RequestStage.PROBE, PocketHttp.beforeRequestStage(error))
                     assertTrue(PocketHttp.wasPreRequestRejected(error))
                     if (status != 200) assertEquals("Denied here", error.detail.getString("message"))
-                    assertEquals(listOf("GET ${MobileTransport.PROBE}"), denied.events.toList())
+                    assertEquals(listOf("GET ${MobileWireRoutes.TRANSPORT_CAPABILITIES}"), denied.events.toList())
                     assertTrue(unused.events.isEmpty())
                 }
             }
@@ -330,7 +330,7 @@ class PocketHttpWriteRoutingTest {
             server.createContext("/") { exchange ->
                 val path = exchange.requestURI.rawPath
                 events.add("${exchange.requestMethod} $path")
-                val probe = path == MobileTransport.PROBE
+                val probe = path == MobileWireRoutes.TRANSPORT_CAPABILITIES
                 val text = if (probe) {
                     exchange.responseHeaders.add("X-Pocket-Gateway-Id", probeId)
                     exchange.responseHeaders.add("X-Pocket-Transport-Version", "m-v1")

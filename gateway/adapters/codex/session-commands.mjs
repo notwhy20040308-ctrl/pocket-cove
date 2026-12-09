@@ -200,7 +200,13 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
     canReconcile: (id) => desktop?.has(id) || !bridge.has(id) || bridge.canReconcile(id),
     async observe(id, operationId, reference, _observationOffset, late, _createdAt, observation) {
       if (!desktop?.has(id) && bridge.has(id)) return bridge.observe(id, operationId);
-      return codexWorkFact((await get(id)).file, id, operationId, reference, stop?.resolve(operationId), desktop?.controls?.(id), late, observation);
+      const fact = await codexWorkFact((await get(id)).file, id, operationId, reference, stop?.resolve(operationId),
+        desktop?.controls?.(id), late, observation);
+      if (fact || !observation?.checkQueuePresence || !desktop?.hasQueuedAdmission) return fact;
+      const { admissionId } = observation;
+      if (await desktop.hasQueuedAdmission(id, admissionId).catch(() => false)) {
+        return { operationId, sessionId: "codex:" + id, state: "queued", admissionId, queuePresent: true };
+      }
     },
     async send(id, text, operationId, reference, items, isWorkChange, _mode, selection, images) {
       const route = selection ?? await prepareSend(id, { attachments: items });

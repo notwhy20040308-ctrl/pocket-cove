@@ -4,6 +4,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+  alias(libs.plugins.androidx.baselineprofile)
 }
 
 android {
@@ -48,8 +49,24 @@ android {
       signingConfigs.findByName("pocketRelease")?.let { signingConfig = it }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
+    create("benchmark") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".benchmark"
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += "release"
+    }
+    create("nonMinifiedBenchmark") {
+      initWith(getByName("benchmark"))
+      isMinifyEnabled = false
+      isShrinkResources = false
+    }
     debug {
       // Uses Android's standard automatic debug signing.
+    }
+  }
+  sourceSets.configureEach {
+    if (name == "nonMinifiedBenchmark" || name == "benchmarkBenchmark") {
+      manifest.srcFile("src/benchmark/AndroidManifest.xml")
     }
   }
   compileOptions {
@@ -73,7 +90,20 @@ kotlin {
   jvmToolchain(21)
 }
 
+androidComponents.onVariants { variant ->
+  if (variant.buildType != "debug" && variant.buildType != "release") {
+    variant.sources.kotlin?.addStaticSourceDirectory("src/release/kotlin")
+  }
+}
+
+baselineProfile {
+  automaticGenerationDuringBuild = false
+}
+
 dependencies {
+  baselineProfile(project(":benchmarks"))
+  implementation(libs.androidx.profileinstaller)
+  implementation(project(":core:protocol-kmp"))
   implementation(project(":core:ui-contract"))
   implementation(project(":core:ui-components"))
   implementation(project(":core:material-engine"))
@@ -88,7 +118,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.kotlinx.coroutines.android)
-  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+  implementation(libs.kotlinx.serialization.json)
 
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)

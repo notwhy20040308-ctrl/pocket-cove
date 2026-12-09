@@ -20,24 +20,10 @@ import java.util.Locale
  */
 object AppUpdater {
     const val MAINLINE_CHANNEL: String = "stable"
-    const val UPDATES_CURRENT_PATH: String = "/api/app/updates/current"
     const val CACHE_FILE_PREFIX: String = "agent-pocket-"
     private val HEX_SHA256 = Regex("^[a-f0-9]{64}$")
     private val DOWNLOAD_PATH_RE = Regex("^/api/app/updates/([1-9]\\d{0,9})/apk$")
     private const val MAX_APK_BYTES = 200L * 1024 * 1024
-
-    data class ReleaseManifest(
-        val channel: String,
-        val packageName: String,
-        val versionName: String,
-        val versionCode: Long,
-        val bytes: Long,
-        val sha256: String,
-        val signerSha256: String,
-        val publishedAt: String,
-        val downloadPath: String,
-        val notes: String = ""
-    )
 
     enum class CheckVerdict {
         UPDATE_AVAILABLE,

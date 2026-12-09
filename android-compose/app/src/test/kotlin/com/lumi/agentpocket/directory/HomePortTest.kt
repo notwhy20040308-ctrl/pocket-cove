@@ -119,11 +119,11 @@ class HomePortTest {
         )
         val sorted = HomeHeadlessPresenter.sortSessions(rows)
         val byPlatform = HomeHeadlessPresenter.groupSessionsByPlatform(sorted)
-        val descriptors = PlatformDescriptor.parseCatalogue(org.json.JSONObject("""
+        val descriptors = PlatformDescriptor.parseCatalogue("""
             {"platforms":[{"id":"nebula","label":"Nebula Studio","iconKey":"agent","accentColor":"#5588AA",
               "quotaModel":"bucketed","accountQuota":{"accountRef":"nebula:local"},"ready":true,
               "capabilities":{"canCreate":true,"canSteer":false}}]}
-        """.trimIndent()))
+        """.trimIndent())
         val visible = HomeHeadlessPresenter.resolveVisiblePlatforms(byPlatform, descriptors)
 
         assertEquals(listOf("nebula", "aistudio", "codex", "gemini"), visible)

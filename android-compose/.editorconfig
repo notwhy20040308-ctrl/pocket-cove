@@ -1,0 +1,7 @@
+root = true
+
+[*.kt]
+ktlint_standard = disabled
+ktlint_standard_no-unused-imports = enabled
+ktlint_standard_no-wildcard-imports = enabled
+ktlint_standard_no-trailing-spaces = enabled

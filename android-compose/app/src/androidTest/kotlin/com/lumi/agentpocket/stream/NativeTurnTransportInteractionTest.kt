@@ -31,7 +31,7 @@ class NativeTurnTransportInteractionTest {
         lan.stallProbe = true
         val receipt = submit()
         assertEquals(RemoteTurnStatus.QUEUED, receipt.status)
-        assertTrue(lan.requests.contains("GET " + MobileTransport.PROBE))
+        assertTrue(lan.requests.contains("GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES))
         assertTrue(lan.posts.isEmpty())
         assertEquals(listOf(OPERATION), tail.posts)
         assertTrue(tail.requests.any { it.startsWith("POST /m/v1/json/") })
@@ -42,7 +42,7 @@ class NativeTurnTransportInteractionTest {
         tail.stallProbe = true
         val receipt = submit()
         assertEquals(RemoteTurnAdmission.NOT_FORWARDED, receipt.admission)
-        assertTrue(listOf(lan, tail).all { it.requests.contains("GET " + MobileTransport.PROBE) })
+        assertTrue(listOf(lan, tail).all { it.requests.contains("GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES) })
         lan.stallProbe = false
         tail.stallProbe = false
         assertEquals(RemoteTurnStatus.MISSING, readReceipt().status)
@@ -136,7 +136,7 @@ class NativeTurnTransportInteractionTest {
             val data = JSONObject()
             var status = 200
             when {
-                request == "GET " + MobileTransport.PROBE -> {
+                request == "GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES -> {
                     if (stallProbe) { Thread.sleep(7_000); return }
                     val hops = JSONArray().put("gateway")
                     if (entry == "tailscale") hops.put("tailscale_edge")

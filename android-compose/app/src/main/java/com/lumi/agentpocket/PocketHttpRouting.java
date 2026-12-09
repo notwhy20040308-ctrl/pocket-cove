@@ -45,9 +45,9 @@ final class PocketHttpRouting {
 
     private static boolean isLightweightRttPath(String path) {
         if (path == null) return false;
-        return path.equals("/api/health")
-                || path.startsWith("/api/health?")
-                || path.startsWith("/api/app/updates/current");
+        return path.equals(MobileWireRoutes.HEALTH)
+                || path.startsWith(MobileWireRoutes.HEALTH + "?")
+                || path.startsWith(MobileWireRoutes.CURRENT_UPDATE);
     }
 
     static void recordObservedRtt(String path, long rttMs, boolean notModified) {
@@ -208,12 +208,12 @@ final class PocketHttpRouting {
                     ? Math.min(connectTimeoutFor(ep, store), 2000)
                     : Math.min(connectTimeoutFor(ep, store), 4500);
             int readMs = isDirectLan ? 2500 : 4500;
-            conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", connectMs, readMs);
+            conn = PocketHttpExchange.open(context, store, ep, MobileWireRoutes.HEALTH, "GET", connectMs, readMs);
             conn.setRequestProperty("Connection", "close");
             conn.setUseCaches(false);
             if (conn.getResponseCode() == 200) {
                 JSONObject health = PocketHttpJsonAndCrypto.readJsonResponse(conn, ep.channel);
-                observeGateway(store, ep, "/api/health", conn, health);
+                observeGateway(store, ep, MobileWireRoutes.HEALTH, conn, health);
                 markRouteHealthy(ep);
                 return health.optString("gatewayId", "");
             }
@@ -278,7 +278,7 @@ final class PocketHttpRouting {
         long started = android.os.SystemClock.elapsedRealtime();
         HttpURLConnection conn = null;
         try {
-            conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", connectMs, readMs);
+            conn = PocketHttpExchange.open(context, store, ep, MobileWireRoutes.HEALTH, "GET", connectMs, readMs);
             conn.setRequestProperty("Connection", "close");
             conn.setUseCaches(false);
             int code = conn.getResponseCode();
@@ -288,7 +288,7 @@ final class PocketHttpRouting {
                 if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) {
                     return new PocketHttp.PingResult(false, kind, ep.channel, ep.baseUrl, elapsed, "", "网关健康响应无效");
                 }
-                observeGateway(store, ep, "/api/health", conn, health);
+                observeGateway(store, ep, MobileWireRoutes.HEALTH, conn, health);
                 markRouteHealthy(ep);
                 PocketHttp.lastNetworkRttMs = elapsed;
                 PocketHttp.lastNetworkRttAtMs = System.currentTimeMillis();
@@ -340,10 +340,10 @@ final class PocketHttpRouting {
                                HttpURLConnection conn, JSONObject body) throws Exception {
         int query = path.indexOf('?');
         String resource = query < 0 ? path : path.substring(0, query);
-        boolean identifiesGateway = resource.equals("/api/health") || resource.equals("/api/agents/sessions")
+        boolean identifiesGateway = resource.equals(MobileWireRoutes.HEALTH) || resource.equals("/api/agents/sessions")
                 || (resource.startsWith("/api/agents/sessions/") && resource.endsWith("/messages"));
         String id = responseGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id"), identifiesGateway ? body : null);
-        if (resource.equals("/api/health") && body != null) {
+        if (resource.equals(MobileWireRoutes.HEALTH) && body != null) {
             String versionKey = "mobile_gateway_version|" + routeKey(ep);
             String version = body.optString("version");
             if (!version.isEmpty() && !version.equals(store.get(versionKey, ""))) {
@@ -351,7 +351,7 @@ final class PocketHttpRouting {
                 store.put(versionKey, version);
             }
         }
-        if (!id.isEmpty() || (resource.equals("/api/health") && body != null)) {
+        if (!id.isEmpty() || (resource.equals(MobileWireRoutes.HEALTH) && body != null)) {
             rememberGatewayId(store, ep, id);
         }
         if (identifiesGateway && body != null && !id.isEmpty()) body.put("gatewayId", id);
@@ -463,7 +463,7 @@ final class PocketHttpRouting {
         PocketHttp.LanHealthProbe probe = ep -> {
             long started = android.os.SystemClock.elapsedRealtime();
             int probeMs = fasterProbeTimeoutFor(ep, store);
-            HttpURLConnection conn = PocketHttpExchange.open(context, store, ep, "/api/health", "GET", probeMs, probeMs);
+            HttpURLConnection conn = PocketHttpExchange.open(context, store, ep, MobileWireRoutes.HEALTH, "GET", probeMs, probeMs);
             try {
                 if (conn.getResponseCode() != 200) return false;
                 JSONObject health;
@@ -472,7 +472,7 @@ final class PocketHttpRouting {
                             StandardCharsets.UTF_8));
                 }
                 if (!health.optBoolean("ok", false) || !"agent-pocket-gateway".equals(health.optString("app"))) return false;
-                observeGateway(store, ep, "/api/health", conn, health);
+                observeGateway(store, ep, MobileWireRoutes.HEALTH, conn, health);
                 markRouteHealthy(ep);
                 long probeRtt = Math.max(1, android.os.SystemClock.elapsedRealtime() - started);
                 PocketHttp.lastRttMs = probeRtt;
@@ -669,7 +669,7 @@ final class PocketHttpRouting {
         ArrayList<ConnectionProbe.Attempt> attempts = new ArrayList<>();
         JSONObject health = null;
         try {
-            health = PocketHttpExchange.requestInternal(context, store, "GET", "/api/health", null, null, attempts);
+            health = PocketHttpExchange.requestInternal(context, store, "GET", MobileWireRoutes.HEALTH, null, null, attempts);
         } catch (Exception ignored) {
             // The safe per-route details are recorded where connect and read occur.
         }

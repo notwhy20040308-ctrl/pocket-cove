@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createIndexUsageSource as codex } from "../../gateway/adapters/codex/index-usage-source.mjs";
 import { createIndexUsageSource as ag } from "../../gateway/adapters/antigravity/index-usage-source.mjs";
-import { createAntigravityUsage } from "../../gateway/adapters/antigravity/usage.mjs";
 import { readAgySqlite } from "../../gateway/adapters/antigravity/sqlite-fallback.mjs";
 import { rolloutIdentity } from "../../gateway/adapters/codex/rollout-source.mjs";
 import { parserVersion, telemetryRevision } from "../../gateway/adapters/codex/telemetry-records.mjs";
 import { openGatewayIndexWriter, openGatewayIndexReader } from "../../gateway/storage/gateway-index.mjs";
+import { gatewayIndexIngestor } from "../../gateway/storage/gateway-index-ingestor.mjs";
+import { indexedUsageReads } from "../../gateway/storage/gateway-index/served-usage.mjs";
 import { localDate } from "../../gateway/shared/usage-calendar.mjs";
 import { sha } from "../../gateway/shared/common.mjs";
 
@@ -104,49 +105,48 @@ function native(file, id, timestamp, size = 2) {
   db.close();
 }
 
-test("Antigravity merges the same native and monitor receipt once, preserving the exact public monitor heatmap and recap", async t => {
+test("Antigravity merges the same native and monitor receipt once and projects native-only calls into heatmap and recap", async t => {
   const root = await fixture();
   const conversations = join(root, "conversations"), second = Math.floor(Date.now() / 1000) - 10;
   await mkdir(conversations);
   native(join(conversations, "traj.db"), "traj", second);
-  const config = { stateDir: root, antigravityBrain: join(root, "brain"), antigravityUsageSnapshot: join(root, "status.json") };
+  const config = { stateDir: root, usageTimeZone: zone, antigravityBrain: join(root, "brain"), antigravityUsageSnapshot: join(root, "status.json") };
   const snapshot = join(root, "trajectory_usage_cache.json");
-  const entry = { title: "real title", steps: [{ stepIndex: 1, isComplete: true, createdAtMs: (second + 1) * 1000,
-    responseModel: "Gemini", inputTokens: 10, cacheReadTokens: 0, outputTokens: 1 }] };
-  await writeFile(snapshot, JSON.stringify({ traj:entry }));
-  const legacyDir = join(root, "reference");
-  await mkdir(legacyDir);
-  const legacy = createAntigravityUsage({...config, stateDir: legacyDir});
-  t.after(() => legacy.close());
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const source = ag(config), first = await scan(source);
-  assert.equal(first.changes[0].events.length, 2);
-  assert.deepEqual(first.changes[0].events.map(e => e.inputTokens), [10,20]);
-  assert.deepEqual(first.changes[0].events.map(e => e.visibleInBranch), [true,true]);
-  assert.equal(first.ready.recap, true);
-  const {from,to} = first.heatmapSnapshot;
-  const reference = await legacy.readHeatmap(from, to, {localDate: ms => localDate(ms, zone)});
-  assert.deepEqual(first.heatmapSnapshot.points, reference.points);
-  assert.deepEqual(first.recapSnapshot.events, await legacy.readRecapEvents(from,to,zone));
-  const idle = await scan(source, first.cursor);
-  assert.equal(idle.changes.length, 0);
-  assert.equal(idle.heatmapSnapshot, undefined);
-  assert.equal(idle.recapSnapshot, undefined);
-  entry.steps[0].outputTokens = 4;
-  await writeFile(snapshot, JSON.stringify({ traj:entry }));
-  const corrected = await scan(source, idle.cursor);
-  assert.equal(corrected.heatmapSnapshot.points[0].outputTokens, 4);
-  assert.equal(corrected.recapSnapshot.events[0].outputTokens, 4);
-  entry.steps[0].outputTokens = 5;
-  await writeFile(snapshot, JSON.stringify({ traj:entry }));
-  const next = await scan(source,corrected.cursor,1,{previousPublicReceipts:() => assert.fail("reread a committed warm snapshot")});
-  assert.equal(next.heatmapSnapshot.points[0].outputTokens,5);
-  let reads = 0;
-  const replay = await scan(source,corrected.cursor,1,{previousPublicReceipts:() => {
-    reads++; return corrected.recapSnapshot.receipts;
-  }});
-  assert.equal(reads,1);
-  assert.deepEqual(replay.recapSnapshot,next.recapSnapshot);
+  const entry = { title: "real title", steps: [
+    { stepIndex: 1, isComplete: true, createdAtMs: (second + 1) * 1000, responseModel: "Gemini", inputTokens: 10, cacheReadTokens: 0, outputTokens: 1 },
+  ] };
+  await writeFile(snapshot, JSON.stringify({ traj: entry }));
+
+  const source = ag(config);
+  const ingestor = gatewayIndexIngestor(config, [source], { limit: 1 });
+  const usage = indexedUsageReads(config);
+  t.after(async () => { usage.close(); await ingestor.close(); await rm(root, { recursive: true, force: true }); });
+  async function ingestAll() {
+    for (let i = 0; i < 10; i++) if ((await ingestor.step(source)).done) return;
+    assert.fail("Antigravity ingest did not settle");
+  }
+  await ingestAll();
+  const day = localDate((second + 1) * 1000, zone);
+  const hm = () => usage.heatmap("antigravity", day, day, zone, { inputBasis: "as_reported", coverage: "local_measurements" });
+  const rc = () => usage.recapRange("antigravity", day, day, zone);
+  assert.deepEqual(hm().points, [{ date: day, measuredRequests: 2, inputTokens: 30, cachedInputTokens: 0, outputTokens: 3 }]);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.requests, 0), 2);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.inputTokens, 0), 30);
+  assert.equal(rc().events[0].sessionTitle, "real title");
+
+  // Idle re-scan emits no changes and preserves heatmap/recap.
+  const idle = await ingestor.step(source);
+  assert.equal(idle.done, true);
+  assert.equal(idle.changes, 0);
+
+  // Monitor-only step corrections flow through usage_contributions into heatmap and recap.
+  entry.steps.push({ stepIndex: 9, isComplete: true, createdAtMs: (second + 3) * 1000, responseModel: "Gemini", inputTokens: 7, outputTokens: 4 });
+  await writeFile(snapshot, JSON.stringify({ traj: entry }));
+  await ingestAll();
+  assert.equal(hm().points[0].measuredRequests, 3);
+  assert.equal(hm().points[0].inputTokens, 37);
+  assert.equal(hm().points[0].outputTokens, 7);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.outputTokens, 0), 7);
 });
 
 test("unconfigured platform supplies no source", () => {
@@ -183,34 +183,49 @@ test("Codex manager and desktop ledgers with matching native IDs retain their se
 
 test("a monitor eviction survives restart and an unchanged captured row cannot overwrite a newer observation", async t => {
   const root = await fixture();
-  const config = { stateDir: root, antigravityUsageSnapshot: join(root,"snapshot.json") };
+  const config = { stateDir: root, usageTimeZone: zone, antigravityUsageSnapshot: join(root,"snapshot.json") };
   const file = join(root,"trajectory_usage_cache.json");
   const db = new DatabaseSync(join(root,"antigravity-usage-receipts.sqlite"));
-  t.after(() => db.close());
-  t.after(() => rm(root,{recursive:true,force:true}));
   db.exec("CREATE TABLE receipts(id TEXT PRIMARY KEY,at_ms INTEGER,payload TEXT); CREATE TABLE session_steps(session_id TEXT,receipt TEXT,payload TEXT,PRIMARY KEY(session_id,receipt))");
   const atMs = Date.now() - 5000;
+  const day = localDate(atMs, zone);
   const key = JSON.stringify(["traj", 1, atMs]);
   const captured = { agent:"antigravity",sessionId:"antigravity:traj",sessionTitle:"Prior",atMs,effort:"high",inputTokens:10 };
   db.prepare("INSERT INTO receipts VALUES(?,?,?)").run(key,atMs,JSON.stringify(captured));
   await writeFile(file,JSON.stringify({traj:{steps:[{stepIndex:1,createdAtMs:atMs,isComplete:true,inputTokens:20},
     {stepIndex:2,createdAtMs:atMs+1,isComplete:true,inputTokens:7}]}}));
-  const first=await scan(ag(config));
-  assert.equal(first.recapSnapshot.events[0].effort,undefined);
-  assert.deepEqual(first.recapSnapshot.events.map(row=>row.inputTokens).sort((a,b)=>a-b),[7,20]);
-  const previousPublicReceipts = () => first.recapSnapshot.receipts;
+  async function runRestarted() {
+    const scanner = ag(config);
+    const ingestor = gatewayIndexIngestor(config, [scanner], { limit: 1 });
+    try {
+      for (let i = 0; i < 10; i++) if ((await ingestor.step(scanner)).done) return;
+      assert.fail("Antigravity ingest did not settle");
+    } finally { await ingestor.close(); }
+  }
+  const usage = indexedUsageReads(config);
+  t.after(async () => { usage.close(); db.close(); await rm(root,{recursive:true,force:true}); });
+  const hm = () => usage.heatmap("antigravity", day, day, zone, { inputBasis: "as_reported", coverage: "local_measurements" });
+  const rc = () => usage.recapRange("antigravity", day, day, zone);
+
+  await runRestarted();
+  assert.equal(hm().points[0].inputTokens, 27);
+  assert.equal(rc().events[0].effort, null);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.inputTokens, 0), 27);
+
   await writeFile(file,"{}");
-  const evicted=await scan(ag(config),first.cursor,1,{previousPublicReceipts});
-  assert.equal(evicted.ready.heatmap,true);
-  assert.equal(evicted.heatmapSnapshot,undefined);
-  assert.equal(evicted.changes[0].retainBilled,true);
+  await runRestarted();
+  assert.equal(hm().points[0].inputTokens, 27);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.inputTokens, 0), 27);
+
   db.prepare("UPDATE receipts SET payload=? WHERE id=?").run(JSON.stringify({...captured,inputTokens:11}),key);
-  const corrected=await scan(ag(config),evicted.cursor,1,{previousPublicReceipts});
-  assert.equal(corrected.heatmapSnapshot.points[0].inputTokens,18);
+  await runRestarted();
+  assert.equal(hm().points[0].inputTokens, 18);
+  assert.equal(rc().events.reduce((sum, row) => sum + row.inputTokens, 0), 18);
+
   db.prepare("DELETE FROM receipts WHERE id=?").run(key);
-  const removed=await scan(ag(config),corrected.cursor,1,{previousPublicReceipts:()=>corrected.recapSnapshot.receipts});
-  assert.equal(removed.recapSnapshot.events.length,1);
-  assert.equal(removed.heatmapSnapshot.points[0].inputTokens,7);
+  await runRestarted();
+  assert.equal(rc().events.reduce((sum, row) => sum + row.requests, 0), 1);
+  assert.equal(hm().points[0].inputTokens, 7);
 });
 
 test("Antigravity native tail and rotating verification converge after append, an old generation edit, and deletion", async t => {
@@ -239,20 +254,23 @@ test("Antigravity native tail and rotating verification converge after append, a
 test("a late captured correction outside the first verification page is found while its database stays idle", async t => {
   const root = await fixture();
   const db = new DatabaseSync(join(root,"antigravity-usage-receipts.sqlite"));
-  t.after(() => db.close());
-  t.after(() => rm(root,{recursive:true,force:true}));
   db.exec("CREATE TABLE receipts(id TEXT PRIMARY KEY,at_ms INTEGER,payload TEXT); CREATE TABLE session_steps(session_id TEXT,receipt TEXT,payload TEXT,PRIMARY KEY(session_id,receipt)); BEGIN");
-  const atMs = Date.now()-2000, key = i => JSON.stringify(["one",i,atMs]);
+  const atMs = Date.now()-2000, day = localDate(atMs, zone), key = i => JSON.stringify(["one",i,atMs]);
   const put = db.prepare("INSERT INTO receipts VALUES(?,?,?)");
   const event = {agent:"antigravity",sessionId:"antigravity:one",atMs,inputTokens:1};
   for(let i=0;i<520;i++) put.run(key(i),atMs,JSON.stringify(event));
   db.exec("COMMIT");
-  const source = ag({stateDir:root,antigravityUsageSnapshot:join(root,"source.json")});
-  const initial = await scan(source);
-  assert.equal(initial.heatmapSnapshot.points[0].inputTokens,520);
+  const config = { stateDir: root, usageTimeZone: zone, antigravityUsageSnapshot: join(root,"source.json") };
+  const source = ag(config);
+  const ingestor = gatewayIndexIngestor(config, [source], { limit: 1 });
+  const usage = indexedUsageReads(config);
+  t.after(async () => { usage.close(); await ingestor.close(); db.close(); await rm(root,{recursive:true,force:true}); });
+  const hm = () => usage.heatmap("antigravity", day, day, zone, { inputBasis: "as_reported", coverage: "local_measurements" });
+  await ingestor.step(source);
+  assert.equal(hm().points[0].inputTokens, 520);
   db.prepare("UPDATE receipts SET payload=? WHERE id=?").run(JSON.stringify({...event,inputTokens:9}),key(519));
-  const firstPage = await scan(source,initial.cursor);
-  assert.equal(firstPage.heatmapSnapshot,undefined);
-  const nextPage = await scan(source,firstPage.cursor);
-  assert.equal(nextPage.heatmapSnapshot.points[0].inputTokens,528);
+  await ingestor.step(source);
+  assert.equal(hm().points[0].inputTokens, 520);
+  await ingestor.step(source);
+  assert.equal(hm().points[0].inputTokens, 528);
 });

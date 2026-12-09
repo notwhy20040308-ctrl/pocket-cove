@@ -569,6 +569,12 @@ export function codexDesktop(config, lookup, options = {}) {
       if (!owner) return;
       return interruptOwnedTurn({ call: (method, params) => native.call(method, params, owner) }, id, expectedTurnId);
     },
+    async hasQueuedAdmission(id, admissionId) {
+      if (!candidate(id)) return false;
+      const owner = await native.binding();
+      const queue = await native.call("thread/queue/list", { threadId: id, limit: 1 }, owner);
+      return Array.isArray(queue?.data) && queue.data.some(item => item?.id === admissionId);
+    },
     async retryQueuedStart(id, admissionId, canStart) {
       if (!candidate(id)) return;
       const owner = await native.binding();
@@ -655,8 +661,8 @@ export function codexDesktop(config, lookup, options = {}) {
       return { admissionId: ticket, queueDisposition: "accepted", nativeAccepted: true, idleAdmissionConfirmed: true, startUnconfirmed: true };
     },
     async steer(id, expectedTurnId, text, operationId, reference, images) {
-      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
-      await ownedThread(id, owner);
+      const owner = await native.binding().catch(() => { throw Object.assign(ownerUnavailable(), { deliveryRejected: true }); });
+      await ownedThread(id, owner).catch(error => { throw Object.assign(error, { deliveryRejected: true }); });
       let result;
       try {
         result = await rpc.call("turn/steer", { threadId: id, expectedTurnId, clientUserMessageId: operationId,

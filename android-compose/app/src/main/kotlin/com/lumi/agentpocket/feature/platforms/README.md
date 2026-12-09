@@ -1,6 +1,6 @@
 # 会话平台呈现
 
-[PlatformDescriptor.kt](PlatformDescriptor.kt) 解析网关的平台目录。首页、平台筛选和新建会话使用描述符中的名称、额度模型与实际能力。当前会话的可写状态仍由会话接口提供。
+[PlatformDescriptor.kt](../../../../../../../../../core/protocol-kmp/src/commonMain/kotlin/com/lumi/agentpocket/PlatformDescriptor.kt) 解析网关的平台目录。首页、平台筛选和新建会话使用描述符中的名称、额度模型与实际能力。当前会话的可写状态仍由会话接口提供。
 
 [ChatPlatformPolicy.kt](ChatPlatformPolicy.kt) 注册平台能力、权限编辑器及可执行的原生轮次动作。[PlatformRenderer.kt](PlatformRenderer.kt) 将消息元数据转成语义标签，并解释遥测与附件能力。两套聊天页面共用注册表。新增平台应覆盖通用回退及不可用动作两个场景。
 

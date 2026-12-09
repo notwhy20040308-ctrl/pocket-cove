@@ -4,6 +4,7 @@ import android.content.Context
 import com.lumi.agentpocket.SessionSendController.Companion.UNBLOCKED_MISSING_RECEIPT_TOAST
 import com.lumi.agentpocket.SessionSendController.Companion.parseOperationReceipt
 import com.lumi.agentpocket.SessionSendController.Companion.readOperationReceipt
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,18 +12,287 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+internal val TERMINAL_ACCEPTED_RECEIPT_STATES = setOf("completed", "applied")
+internal val TERMINAL_ABORTED_RECEIPT_STATES = setOf(
+    "failed",
+    "rejected",
+    "cancelled",
+    "skipped",
+    "expired",
+    "withdrawn"
+)
+internal val TERMINAL_RECEIPT_STATES = TERMINAL_ACCEPTED_RECEIPT_STATES + TERMINAL_ABORTED_RECEIPT_STATES
+
+internal fun normalizeReceiptState(raw: String): String {
+    val clean = raw.trim().lowercase(Locale.ROOT)
+    return if (clean == "canceled") "cancelled" else clean
+}
 
 internal fun effectiveDraftReceiptState(
     status: String,
     waitReason: String,
     queueDisposition: String,
-): String = if (
-    status == "uncertain" &&
-    (waitReason == "NATIVE_INPUT_UNCONFIRMED" || queueDisposition in setOf("released", "skipped"))
+): String {
+    val normalizedStatus = normalizeReceiptState(status)
+    val normalizedDisp = queueDisposition.trim().lowercase(Locale.ROOT)
+    return if (
+        normalizedStatus == "uncertain" &&
+        (waitReason.trim() == "NATIVE_INPUT_UNCONFIRMED" || normalizedDisp in setOf("released", "skipped"))
+    ) {
+        "skipped"
+    } else {
+        normalizedStatus
+    }
+}
+
+/**
+ * Maps a terminal receipt state to a persisted `operations_tbl.state` value that is retired from
+ * `PocketStore.pendingOperations` (which queries `sending/accepted/queued/applied/uncertain/failed`).
+ */
+internal fun retiredStoreStateForTerminalReceipt(effectiveState: String): String = when (normalizeReceiptState(effectiveState)) {
+    "completed", "rejected", "cancelled", "skipped", "expired", "withdrawn" -> normalizeReceiptState(effectiveState)
+    "failed" -> "rejected"
+    else -> normalizeReceiptState(effectiveState)
+}
+
+internal fun receiptToastStatusLabel(status: String): String = when (normalizeReceiptState(status)) {
+    "failed" -> "发送失败"
+    "skipped" -> "已跳过"
+    "expired" -> "已过期"
+    "withdrawn", "cancelled" -> "已撤回"
+    else -> SessionDisplayStatusResolver.statusLabel(normalizeReceiptState(status))
+}
+
+internal class SilentReceiptProbeGate(
+    private val baseCooldownMs: Long = SILENT_RECEIPT_PROBE_COOLDOWN_MS,
+    private val maxCooldownMs: Long = SILENT_RECEIPT_PROBE_MAX_COOLDOWN_MS
 ) {
-    "skipped"
-} else {
-    status
+    private data class ProbeRecord(val lastAttemptMs: Long, val attempts: Int)
+    private val records = ConcurrentHashMap<String, ProbeRecord>()
+
+    fun tryAcquire(key: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        var acquired = false
+        records.compute(key) { _, existing ->
+            if (existing != null) {
+                val cooldown = computeCooldownMs(existing.attempts)
+                if (nowMs - existing.lastAttemptMs < cooldown) {
+                    return@compute existing
+                }
+            }
+            acquired = true
+            ProbeRecord(nowMs, (existing?.attempts ?: 0) + 1)
+        }
+        if (acquired && records.size > 256) {
+            val cutoff = nowMs - maxCooldownMs * 2L
+            records.entries.removeIf { it.value.lastAttemptMs < cutoff }
+        }
+        return acquired
+    }
+
+    fun clear(key: String) {
+        records.remove(key)
+    }
+
+    private fun computeCooldownMs(attempts: Int): Long {
+        val shift = (attempts - 1).coerceIn(0, 3)
+        return (baseCooldownMs shl shift).coerceAtMost(maxCooldownMs)
+    }
+
+    companion object {
+        const val SILENT_RECEIPT_PROBE_COOLDOWN_MS = 30_000L
+        const val SILENT_RECEIPT_PROBE_MAX_COOLDOWN_MS = 120_000L
+    }
+}
+
+internal data class PolledReceiptOutcome(
+    val handled: Boolean,
+    val isTerminal: Boolean,
+    val status: String,
+    val effectiveState: String,
+    val reference: String,
+    val settledByGateway: Boolean = false,
+    val releasedMissing: Boolean = false,
+    val isMissingReceipt: Boolean = false
+)
+
+internal fun applyOperationReceiptOutcome(
+    sid: String,
+    operationId: String,
+    receipt: JSONObject?,
+    pending: JSONObject?,
+    chatStatus: String,
+    isAiStudio: Boolean,
+    upsertOperation: (opId: String, sid: String, state: String, payload: JSONObject) -> Unit,
+    reconcileSendResponse: (
+        opId: String,
+        sid: String,
+        realId: String,
+        rState: String,
+        serverRef: String,
+        optimistic: JSONObject,
+        chatStatusAtSend: String
+    ) -> Boolean,
+    removeLocalOptimisticOperation: (opId: String, sid: String) -> Boolean,
+    updateOperationMessage: (opId: String, sid: String, skipStudioPrefix: Boolean, mutate: (JSONObject) -> Unit) -> Unit,
+    persistActiveMessagesCache: (sid: String) -> Unit,
+    settleDraft: (sid: String, opId: String, effectiveState: String) -> Unit,
+    restoreSubmittedAttachments: (sid: String, payload: JSONObject) -> Unit,
+    releaseMissingReceipt: (sid: String, opId: String) -> Boolean,
+    updateUiState: (
+        status: String,
+        effectiveState: String,
+        reference: String,
+        waitReason: String,
+        waitingAhead: String,
+        canCancel: Boolean?,
+        canPromote: Boolean?,
+        receiptText: String,
+        pendingText: String,
+        receiptCreatedAt: String,
+        pending: JSONObject?,
+        opObj: JSONObject,
+        receipt: JSONObject
+    ) -> Unit
+): PolledReceiptOutcome {
+    if (receipt == null) {
+        val released = releaseMissingReceipt(sid, operationId)
+        val pendingRef = pending?.takeIf { !it.isNull("reference") }?.optString("reference", "").orEmpty().trim()
+        return PolledReceiptOutcome(
+            handled = true,
+            isTerminal = true,
+            status = "rejected",
+            effectiveState = "rejected",
+            reference = pendingRef,
+            releasedMissing = released,
+            isMissingReceipt = true
+        )
+    }
+
+    val parsed = parseOperationReceipt(receipt, fallbackState = "uncertain")
+    if (parsed.sessionId.isNotBlank() && parsed.sessionId != sid) {
+        return PolledReceiptOutcome(
+            handled = false,
+            isTerminal = false,
+            status = "",
+            effectiveState = "",
+            reference = parsed.reference
+        )
+    }
+    val status = normalizeReceiptState(parsed.state)
+    val reference = parsed.reference
+    val opObj = receipt.optJSONObject("operation") ?: receipt
+    val waitReason = firstNonBlankField(opObj, "waitReason", receipt, "waitReason")
+    val waitingAhead = firstNonBlankField(opObj, "waitingAhead", receipt, "waitingAhead")
+    val canCancel = QueuedOperationsLogic.optNullableBoolean(opObj, "canCancel")
+        ?: QueuedOperationsLogic.optNullableBoolean(receipt, "canCancel")
+    val canPromote = QueuedOperationsLogic.optNullableBoolean(opObj, "canPromote")
+        ?: QueuedOperationsLogic.optNullableBoolean(receipt, "canPromote")
+    val effectiveState = effectiveDraftReceiptState(status, waitReason, parsed.queueDisposition)
+    val settledByGateway = status == "uncertain" && effectiveState == "skipped"
+    val isTerminalAccepted = effectiveState in TERMINAL_ACCEPTED_RECEIPT_STATES
+    val isTerminalAborted = effectiveState in TERMINAL_ABORTED_RECEIPT_STATES
+    val isTerminal = isTerminalAccepted || isTerminalAborted
+
+    if (pending != null) {
+        pending.put("receiptState", effectiveState).put("status", effectiveState)
+        if (parsed.queueDisposition.isNotBlank()) pending.put("queueDisposition", parsed.queueDisposition)
+        if (reference.isNotBlank()) pending.put("reference", reference)
+        if (waitReason.isNotBlank()) pending.put("waitReason", waitReason)
+        if (waitingAhead.isNotBlank()) pending.put("waitingAhead", waitingAhead)
+        if (canCancel != null) pending.put("canCancel", canCancel)
+        if (canPromote != null) pending.put("canPromote", canPromote)
+        val storeState = if (isTerminalAborted || effectiveState == "completed") {
+            retiredStoreStateForTerminalReceipt(effectiveState)
+        } else {
+            effectiveState
+        }
+        upsertOperation(operationId, sid, storeState, pending)
+    }
+
+    when {
+        isTerminalAborted -> {
+            val removed = removeLocalOptimisticOperation(operationId, sid)
+            if (removed) persistActiveMessagesCache(sid)
+        }
+        effectiveState == "completed" -> {
+            val serverMessageId = firstNonBlankField(opObj, "messageId", receipt, "messageId")
+            if (pending != null && serverMessageId.isNotBlank()) {
+                reconcileSendResponse(
+                    operationId,
+                    sid,
+                    serverMessageId,
+                    "completed",
+                    reference,
+                    pending,
+                    chatStatus
+                )
+                persistActiveMessagesCache(sid)
+            } else {
+                val removed = removeLocalOptimisticOperation(operationId, sid)
+                if (removed) persistActiveMessagesCache(sid)
+            }
+        }
+        effectiveState == "applied" -> {
+            if (pending != null) {
+                val realId = firstNonBlankField(opObj, "messageId", receipt, "messageId").ifBlank { "local-$operationId" }
+                reconcileSendResponse(
+                    operationId,
+                    sid,
+                    realId,
+                    "applied",
+                    reference,
+                    pending,
+                    chatStatus
+                )
+                persistActiveMessagesCache(sid)
+            } else {
+                val removed = removeLocalOptimisticOperation(operationId, sid)
+                if (removed) persistActiveMessagesCache(sid)
+            }
+        }
+        else -> {
+            updateOperationMessage(operationId, sid, isAiStudio) { message ->
+                message.put("receiptState", effectiveState).put("status", effectiveState)
+                if (parsed.queueDisposition.isNotBlank()) message.put("queueDisposition", parsed.queueDisposition)
+                if (reference.isNotBlank()) message.put("reference", reference)
+            }
+        }
+    }
+
+    settleDraft(sid, operationId, effectiveState)
+    if (pending != null && isTerminalAborted) {
+        restoreSubmittedAttachments(sid, pending)
+    }
+
+    val receiptText = firstNonBlankField(opObj, "text", receipt, "text")
+    val pendingText = pending?.optString("text", "")?.trim().orEmpty()
+    val receiptCreatedAt = firstNonBlankField(opObj, "createdAt", receipt, "createdAt")
+        .ifBlank { pending?.optString("createdAt", "")?.trim().orEmpty() }
+    updateUiState(
+        status,
+        effectiveState,
+        reference,
+        waitReason,
+        waitingAhead,
+        canCancel,
+        canPromote,
+        receiptText,
+        pendingText,
+        receiptCreatedAt,
+        pending,
+        opObj,
+        receipt
+    )
+    return PolledReceiptOutcome(
+        handled = true,
+        isTerminal = isTerminal,
+        status = status,
+        effectiveState = effectiveState,
+        reference = reference,
+        settledByGateway = settledByGateway
+    )
 }
 
 internal class SessionSendReceipts(
@@ -35,13 +305,25 @@ internal class SessionSendReceipts(
     private val drafts: SessionSendDrafts
 ) {
     private val receiptPolls = ConcurrentHashMap.newKeySet<String>()
+    private val silentProbeGate = SilentReceiptProbeGate()
 
     fun reconcileObservedSubmission(sid: String, operationId: String) {
         val settledInMemory = drafts.settleObservedSubmission(sid, operationId)
         val screen = state.value
         if (screen.activeSession?.id == sid && (settledInMemory || screen.activeDraft.pendingOperationId == operationId)) {
-            pollOperationReceipt(operationId, notify = false)
+            pollOperationReceipt(operationId, notify = false, expectedSid = sid)
         }
+    }
+
+    fun reconcileStaleUncertainReceipt(sid: String, operationId: String) {
+        val cleanOpId = operationId.trim()
+        if (sid.isBlank() || cleanOpId.isEmpty() || sid.startsWith("fixture:")) return
+        if (state.value.activeSession?.id != sid) return
+        if (state.value.sendingOperations[sid] == cleanOpId) return
+        if (cleanOpId in receiptPolls) return
+        val probeKey = "$sid|$cleanOpId"
+        if (!silentProbeGate.tryAcquire(probeKey)) return
+        pollOperationReceipt(cleanOpId, notify = false, expectedSid = sid)
     }
 
     fun scheduleUncertainReceiptReconcile(sid: String, operationId: String) {
@@ -55,124 +337,128 @@ internal class SessionSendReceipts(
                                 .trim().lowercase() in setOf("sending", "uncertain")
                     }
                 if (!stillTracked || state.value.activeSession?.id != sid) return@launch
-                pollOperationReceipt(operationId, notify = false)
+                pollOperationReceipt(operationId, notify = false, expectedSid = sid)
             }
         }
     }
 
-    fun pollOperationReceipt(operationId: String, notify: Boolean = true) {
-        val sid = state.value.activeSession?.id ?: return
+    fun pollOperationReceipt(
+        operationId: String,
+        notify: Boolean = true,
+        expectedSid: String? = null
+    ) {
+        val sid = expectedSid ?: state.value.activeSession?.id ?: return
+        if (state.value.activeSession?.id != sid) return
         scope.launch(Dispatchers.IO) {
             if (!receiptPolls.add(operationId)) return@launch
             try {
                 val pending = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
                 val receipt = readOperationReceipt { PocketHttp.getOperationReceipt(appContext, store, operationId) }
-                if (receipt == null) {
-                    val released = drafts.releaseMissingReceipt(sid, operationId)
-                    if (notify) showToast(if (released) UNBLOCKED_MISSING_RECEIPT_TOAST else "网关未找到这条操作回执")
-                    return@launch
-                }
-                val parsed = parseOperationReceipt(receipt, fallbackState = "uncertain")
-                if (parsed.sessionId != sid) return@launch
-                val status = parsed.state
-                val reference = parsed.reference
-                val opObj = receipt.optJSONObject("operation") ?: receipt
-                val waitReason = firstNonBlankField(opObj, "waitReason", receipt, "waitReason")
-                val waitingAhead = firstNonBlankField(opObj, "waitingAhead", receipt, "waitingAhead")
-                val canCancel = QueuedOperationsLogic.optNullableBoolean(opObj, "canCancel")
-                    ?: QueuedOperationsLogic.optNullableBoolean(receipt, "canCancel")
-                val canPromote = QueuedOperationsLogic.optNullableBoolean(opObj, "canPromote")
-                    ?: QueuedOperationsLogic.optNullableBoolean(receipt, "canPromote")
-                if (pending != null) {
-                    pending.put("receiptState", status).put("status", status)
-                    if (parsed.queueDisposition.isNotBlank()) pending.put("queueDisposition", parsed.queueDisposition)
-                    if (reference.isNotBlank()) pending.put("reference", reference)
-                    if (waitReason.isNotBlank()) pending.put("waitReason", waitReason)
-                    if (waitingAhead.isNotBlank()) pending.put("waitingAhead", waitingAhead)
-                    if (canCancel != null) pending.put("canCancel", canCancel)
-                    if (canPromote != null) pending.put("canPromote", canPromote)
-                    store.upsertOperation(operationId, sid, status, pending)
-                }
-                if (pending != null && status in setOf("applied", "completed")) {
-                    val realId = firstNonBlankField(opObj, "messageId", receipt, "messageId").ifBlank { "local-$operationId" }
-                    history.reconcileSendResponse(
-                        opId = operationId,
-                        sid = sid,
-                        realId = realId,
-                        rState = status,
-                        serverRef = reference,
-                        optimistic = pending,
-                        chatStatusAtSend = state.value.chatStatus
-                    )
-                    history.persistActiveMessagesCache(sid)
-                } else {
-                    history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
-                        message.put("receiptState", status).put("status", status)
-                        if (parsed.queueDisposition.isNotBlank()) message.put("queueDisposition", parsed.queueDisposition)
-                        if (reference.isNotBlank()) message.put("reference", reference)
-                    }
-                }
-                val effectiveState = effectiveDraftReceiptState(status, waitReason, parsed.queueDisposition)
-                val settledByGateway = status == "uncertain" && effectiveState == "skipped"
-                drafts.settleDraft(sid, operationId, effectiveState)
-                if (pending != null && status in setOf("rejected", "cancelled")) drafts.restoreSubmittedAttachments(sid, pending)
-                val receiptText = firstNonBlankField(opObj, "text", receipt, "text")
-                val pendingText = pending?.optString("text", "")?.trim().orEmpty()
-                val receiptCreatedAt = firstNonBlankField(opObj, "createdAt", receipt, "createdAt")
-                    .ifBlank { pending?.optString("createdAt", "")?.trim().orEmpty() }
-                state.update {
-                    if (it.activeSession?.id == sid) {
-                        val isSteer = SessionPendingReconciler.isSteer(pending) ||
-                            SessionPendingReconciler.isSteer(opObj) ||
-                            SessionPendingReconciler.isSteer(receipt)
-                        val keepInline = isSteer || (pending?.optBoolean("keepInStream", false) == true &&
-                            !SessionPendingReconciler.shouldMoveToQueuedTray(status, "idle", waitReason, waitingAhead, steer = false))
-                        val shouldTrackInTray = !keepInline && SessionPendingReconciler.shouldMoveToQueuedTray(
-                            receiptState = status,
-                            chatStatus = if (it.queuedOperations.any { q -> q.operationId == operationId }) "running" else it.chatStatus,
-                            waitReason = waitReason,
-                            waitingAhead = waitingAhead,
-                            steer = isSteer
+                if (state.value.activeSession?.id != sid) return@launch
+                val outcome = applyOperationReceiptOutcome(
+                    sid = sid,
+                    operationId = operationId,
+                    receipt = receipt,
+                    pending = pending,
+                    chatStatus = state.value.chatStatus,
+                    isAiStudio = sid.startsWith("aistudio:"),
+                    upsertOperation = { opId, sessionId, st, payload ->
+                        store.upsertOperation(opId, sessionId, st, payload)
+                    },
+                    reconcileSendResponse = { opId, sessionId, realId, rState, serverRef, optimistic, chatStatusAtSend ->
+                        history.reconcileSendResponse(
+                            opId = opId,
+                            sid = sessionId,
+                            realId = realId,
+                            rState = rState,
+                            serverRef = serverRef,
+                            optimistic = optimistic,
+                            chatStatusAtSend = chatStatusAtSend
                         )
-                        val nextQueued = when {
-                            status in setOf("completed", "rejected", "cancelled", "skipped", "applied") || keepInline ->
-                                QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, operationId)
-                            shouldTrackInTray -> {
-                                val existingItem = it.queuedOperations.firstOrNull { q -> q.operationId == operationId }
-                                val bestText = when {
-                                    pendingText.length > receiptText.length -> pendingText
-                                    receiptText.isNotBlank() -> receiptText
-                                    pendingText.isNotBlank() -> pendingText
-                                    else -> existingItem?.text.orEmpty()
-                                }
-                                val item = QueuedOperationItem(
-                                    operationId = operationId,
-                                    reference = reference.ifBlank { existingItem?.reference.orEmpty() },
-                                    text = bestText,
-                                    receiptState = status,
-                                    waitReason = waitReason.ifBlank { existingItem?.waitReason.orEmpty() },
-                                    waitingAhead = waitingAhead.ifBlank { existingItem?.waitingAhead.orEmpty() },
-                                    createdAt = receiptCreatedAt.ifBlank { existingItem?.createdAt.orEmpty() },
-                                    canCancel = canCancel ?: existingItem?.canCancel,
-                                    canPromote = canPromote ?: existingItem?.canPromote
+                    },
+                    removeLocalOptimisticOperation = { opId, sessionId ->
+                        history.removeLocalOptimisticOperation(opId, sessionId)
+                    },
+                    updateOperationMessage = { opId, sessionId, skipStudioPrefix, mutate ->
+                        history.updateOperationMessage(opId, sessionId, skipStudioPrefix, mutate)
+                    },
+                    persistActiveMessagesCache = { sessionId ->
+                        history.persistActiveMessagesCache(sessionId)
+                    },
+                    settleDraft = { sessionId, opId, effectiveState ->
+                        drafts.settleDraft(sessionId, opId, effectiveState)
+                    },
+                    restoreSubmittedAttachments = { sessionId, payload ->
+                        drafts.restoreSubmittedAttachments(sessionId, payload)
+                    },
+                    releaseMissingReceipt = { sessionId, opId ->
+                        drafts.releaseMissingReceipt(sessionId, opId)
+                    },
+                    updateUiState = { status, effectiveState, reference, waitReason, waitingAhead, canCancel, canPromote, receiptText, pendingText, receiptCreatedAt, pendingObj, opObj, rawReceipt ->
+                        state.update {
+                            if (it.activeSession?.id == sid) {
+                                val isSteer = SessionPendingReconciler.isSteer(pendingObj) ||
+                                    SessionPendingReconciler.isSteer(opObj) ||
+                                    SessionPendingReconciler.isSteer(rawReceipt)
+                                val keepInline = isSteer || (pendingObj?.optBoolean("keepInStream", false) == true &&
+                                    !SessionPendingReconciler.shouldMoveToQueuedTray(effectiveState, "idle", waitReason, waitingAhead, steer = false))
+                                val shouldTrackInTray = !keepInline && SessionPendingReconciler.shouldMoveToQueuedTray(
+                                    receiptState = effectiveState,
+                                    chatStatus = if (it.queuedOperations.any { q -> q.operationId == operationId }) "running" else it.chatStatus,
+                                    waitReason = waitReason,
+                                    waitingAhead = waitingAhead,
+                                    steer = isSteer
                                 )
-                                QueuedOperationsLogic.upsertQueuedItem(it.queuedOperations, item)
-                            }
-                            else -> it.queuedOperations
+                                val nextQueued = when {
+                                    effectiveState in TERMINAL_RECEIPT_STATES || keepInline ->
+                                        QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, operationId)
+                                    shouldTrackInTray -> {
+                                        val existingItem = it.queuedOperations.firstOrNull { q -> q.operationId == operationId }
+                                        val bestText = when {
+                                            pendingText.length > receiptText.length -> pendingText
+                                            receiptText.isNotBlank() -> receiptText
+                                            pendingText.isNotBlank() -> pendingText
+                                            else -> existingItem?.text.orEmpty()
+                                        }
+                                        val item = QueuedOperationItem(
+                                            operationId = operationId,
+                                            reference = reference.ifBlank { existingItem?.reference.orEmpty() },
+                                            text = bestText,
+                                            receiptState = status,
+                                            waitReason = waitReason.ifBlank { existingItem?.waitReason.orEmpty() },
+                                            waitingAhead = waitingAhead.ifBlank { existingItem?.waitingAhead.orEmpty() },
+                                            createdAt = receiptCreatedAt.ifBlank { existingItem?.createdAt.orEmpty() },
+                                            canCancel = canCancel ?: existingItem?.canCancel,
+                                            canPromote = canPromote ?: existingItem?.canPromote
+                                        )
+                                        QueuedOperationsLogic.upsertQueuedItem(it.queuedOperations, item)
+                                    }
+                                    else -> it.queuedOperations
+                                }
+                                it.copy(
+                                    steerConflict = if (effectiveState in setOf("accepted", "queued", "applied", "completed")) null else it.steerConflict,
+                                    queuedOperations = nextQueued,
+                                    mapData = history.buildMapData(sid)
+                                )
+                            } else it
                         }
-                        it.copy(
-                            steerConflict = if (status in setOf("accepted", "queued", "applied", "completed")) null else it.steerConflict,
-                            queuedOperations = nextQueued,
-                            mapData = history.buildMapData(sid)
-                        )
-                    } else it
+                    }
+                )
+                if (!outcome.handled) return@launch
+                if (outcome.isTerminal) {
+                    silentProbeGate.clear("$sid|$operationId")
                 }
                 if (notify) {
-                    val label = WorkbenchModels.formatDisplayRef(reference, operationId)
-                    if (settledByGateway) {
-                        showToast("回执 $label：未确认送达，已解除发送锁")
+                    if (outcome.isMissingReceipt) {
+                        showToast(if (outcome.releasedMissing) UNBLOCKED_MISSING_RECEIPT_TOAST else "网关未找到这条操作回执")
                     } else {
-                        showToast("回执 $label：${SessionDisplayStatusResolver.statusLabel(status)}")
+                        val label = WorkbenchModels.formatDisplayRef(outcome.reference, operationId)
+                        when {
+                            outcome.settledByGateway -> showToast("回执 $label：未确认送达，已解除发送锁")
+                            outcome.effectiveState in TERMINAL_ABORTED_RECEIPT_STATES ->
+                                showToast("回执 $label：${receiptToastStatusLabel(outcome.effectiveState)}，已解除发送锁")
+                            else -> showToast("回执 $label：${receiptToastStatusLabel(outcome.effectiveState)}")
+                        }
                     }
                 }
             } catch (error: Exception) {

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { HttpError, sha } from "../shared/common.mjs";
+import { legacyDeliveryOwnerUnavailable } from "../contracts/delivery-receipt.mjs";
 import { batchText, queueBatches } from "./queue-batch.mjs";
 
 const day = 24 * 60 * 60 * 1000;
@@ -8,6 +9,7 @@ const hour = 60 * 60 * 1000;
 const queueConfirmationWindowMs = 180_000;
 const historyProjectionWindowMs = 120_000;
 const lateReceiptIntervalMs = 60_000;
+const selfHealIntervalMs = 5 * 60_000;
 const preparedWaitReasons = new Set(["PROJECT_STATE_UNAVAILABLE", "WAITING_FOR_ACTIVE_TURN",
   "WAITING_FOR_QUEUE_HEAD", "WAITING_FOR_NATIVE_OWNER"]);
 const lateReceiptReason = "NATIVE_INPUT_UNCONFIRMED";
@@ -17,11 +19,80 @@ const unconfirmedSteer = `dispatch_mode='steer' AND observes_ticketless_steer(se
   AND submitted_at IS NOT NULL
   AND admission_id IS NULL AND input_id IS NULL AND turn_id IS NULL
   AND queue_disposition IS NULL AND json_extract(receipt,'$.ticket') IS NULL`;
+const definiteRejectionReceiptSql = `admission_id IS NULL AND input_id IS NULL AND turn_id IS NULL
+  AND history_visible_at IS NULL AND receipt IS NOT NULL AND json_valid(receipt)
+  AND json_extract(receipt, '$.ticket') IS NULL
+  AND ((CAST(json_extract(receipt, '$.status') AS INTEGER) = 422
+    AND json_extract(receipt, '$.error') = '${legacyDeliveryOwnerUnavailable}')
+    OR json_extract(receipt, '$.error') = 'SESSION_READ_ONLY')`;
 const terminal = new Set(["completed", "rejected"]);
 const statuses = { accepted: "waiting", queued: "waiting", applied: "running",
   completed: "final", uncertain: "waiting", rejected: "error" };
 const failure = "DELIVERY_UNCERTAIN";
 const uncertainMessage = "上次提交结果待核对，请查看原会话";
+
+function isDefiniteRejectionError(error) {
+  return error instanceof HttpError && (error.code === "SESSION_READ_ONLY" ||
+    error.status === 422 && error.code === legacyDeliveryOwnerUnavailable);
+}
+
+function selfHealStatements(db) {
+  const historyCompletion = `outcome='completed', phase='recorded', next_check=NULL, late_check=NULL,
+    next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL,
+    queue_disposition=CASE WHEN dispatch_mode='queue' THEN 'consumed' ELSE queue_disposition END,
+    receipt=json_remove(coalesce(receipt,'{}'), '$.error', '$.message', '$.status', '$.ok', '$.queued', '$.startUnconfirmed', '$.terminalTracking')`;
+  return {
+    candidates: db.prepare(`SELECT key, session_id, operation_id, reference, coalesced_batch_id, outcome, dispatch_mode, history_visible_at,
+      CASE
+        WHEN history_visible_at IS NOT NULL THEN 'history'
+        WHEN outcome='uncertain' AND (${definiteRejectionReceiptSql}) THEN 'definite_reject'
+        ELSE 'expired'
+      END AS heal_kind
+      FROM operations
+      WHERE phase IS NOT 'prepared' AND outcome IN ('accepted', 'queued', 'uncertain')
+        AND (
+          (history_visible_at IS NOT NULL AND (
+            ((outcome='uncertain' OR (phase='dispatching' AND receipt IS NULL)) AND next_check IS NULL AND late_check IS NULL)
+            OR coalesce(updated, created) <= CASE WHEN dispatch_mode='steer' THEN ?2 ELSE ?1 END
+          ))
+          OR (outcome='uncertain' AND (${definiteRejectionReceiptSql}))
+          OR (outcome='uncertain' AND history_visible_at IS NULL AND receipt IS NOT NULL
+            AND coalesce(updated, created) <= CASE WHEN dispatch_mode='steer' THEN ?2 ELSE ?1 END)
+          OR (outcome IN ('accepted', 'queued') AND history_visible_at IS NULL AND receipt IS NOT NULL
+            AND coalesce(updated, created) <= ?1)
+        )`),
+    completeHistory: db.prepare(`UPDATE operations SET ${historyCompletion}, updated=?2
+      WHERE key=?1 AND phase IS NOT 'prepared' AND outcome IN ('accepted','queued','uncertain')`),
+    completeBatchFromHistory: db.prepare(`UPDATE operations SET ${historyCompletion}, updated=?4
+      WHERE session_id=?1 AND (key=?2 OR coalesced_batch_id=?3)
+        AND phase IS NOT 'prepared' AND (outcome='uncertain' OR (phase='dispatching' AND receipt IS NULL))
+        AND next_check IS NULL AND late_check IS NULL`),
+    rejectDefinite: db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', updated=?2, next_check=NULL, late_check=NULL,
+      next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL,
+      queue_disposition=coalesce(queue_disposition, 'rejected')
+      WHERE key=?1 AND phase IS NOT 'prepared' AND outcome='uncertain'`),
+    retireExpired: db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', updated=?2, next_check=NULL, late_check=NULL,
+      next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL,
+      queue_disposition=CASE WHEN queue_disposition IS NULL OR queue_disposition IN ('awaiting_native', 'native_queued') THEN 'expired' ELSE queue_disposition END
+      WHERE key=?1 AND phase IS NOT 'prepared' AND outcome IN ('accepted', 'queued', 'uncertain')`),
+  };
+}
+
+function applySelfHealRows(stmts, rows, at, onHeal) {
+  let healed = 0;
+  for (const row of rows) {
+    const result = row.heal_kind === "history"
+      ? stmts.completeHistory.run(row.key, at)
+      : row.heal_kind === "definite_reject"
+        ? stmts.rejectDefinite.run(row.key, at)
+        : stmts.retireExpired.run(row.key, at);
+    if (result.changes) {
+      healed++;
+      onHeal?.(row, at);
+    }
+  }
+  return healed;
+}
 
 export const validOperationId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
@@ -61,23 +132,18 @@ function open(file, clock, observesTicketlessSteer) {
       db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', prepared_text=NULL, next_check=NULL, receipt=?
         WHERE dispatch_mode='steer' AND phase='prepared'`)
         .run(JSON.stringify({ status: 409, error: "TURN_CHANGED", message: "网关已重启，请核对原轮后再发送" }));
-      db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded', next_check=NULL, late_check=NULL,
-        next_observation_at=NULL, wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
-        WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
-          AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL
-          AND coalesce(json_extract(receipt,'$.terminalTracking'),'')!='paused'
-          AND coalesce(updated, created) <= ?`)
-        .run(clock() - day);
-      // Pause infinite background polling on legacy zombie rows without mutating outcome or idempotency.
+      const at = clock();
+      const startupHeal = selfHealStatements(db);
+      applySelfHealRows(startupHeal, startupHeal.candidates.all(at - day, at - hour), at);
+      // Pause background polling on steer rows between 1h and 24h old while preserving idempotency.
       db.prepare(`UPDATE operations SET next_check=NULL, next_observation_at=NULL,
         receipt=CASE WHEN receipt IS NOT NULL AND json_valid(receipt) THEN json_set(receipt,'$.terminalTracking','paused') ELSE receipt END
-        WHERE phase='recorded' AND next_check IS NOT NULL AND coalesce(checks, 0) >= 50
-          AND ((dispatch_mode='steer' AND outcome IN ('accepted','queued') AND coalesce(updated, created) <= :hourAgo)
-            OR (outcome IN ('accepted','queued') AND coalesce(updated, created) <= :dayAgo))`)
-        .run({ dayAgo: clock() - day, hourAgo: clock() - hour });
+        WHERE phase='recorded' AND next_check IS NOT NULL AND NOT (${unconfirmedSteer})
+          AND dispatch_mode='steer' AND outcome IN ('accepted','queued') AND coalesce(updated, created) <= ?`)
+        .run(at - hour);
       db.prepare(`UPDATE operations SET next_check=?, next_observation_at=?
         WHERE ${unconfirmedSteer} AND next_check IS NULL
-          AND json_extract(receipt,'$.terminalTracking')='paused'`).run(clock(), clock());
+          AND json_extract(receipt,'$.terminalTracking')='paused'`).run(at, at);
     });
     return db;
   } catch (error) {
@@ -102,6 +168,11 @@ function storedIdentity(row) {
   return nativeIdentity({ admissionId: row.admission_id, inputId: row.input_id, turnId: row.turn_id });
 }
 
+function tracksNativeAdmission(row) {
+  return row.next_check != null && row.dispatch_mode !== "steer" && ["accepted", "queued"].includes(row.outcome) &&
+    ["accepted", "native_queued"].includes(row.queue_disposition) && row.admission_id && !row.input_id && !row.turn_id;
+}
+
 function defaultQueueDisposition(identity, outcome, previous) {
   if (previous && previous !== "native_queued") return previous;
   if (!identity.admissionId?.trim()) return;
@@ -122,7 +193,8 @@ function receiptView(row, attempt, id) {
   const state = row.receipt ? row.outcome ?? (saved.error ? "uncertain" : "queued")
     : row.phase === "prepared" ? "accepted" : attempt;
   const ticket = typeof saved.ticket === "string" ? saved.ticket : undefined;
-  const rejected = saved.error === "SESSION_READ_ONLY" ? "READ_ONLY" : saved.error;
+  const rejected = saved.error === "SESSION_READ_ONLY" ? "READ_ONLY"
+    : saved.error ?? (row.queue_disposition === "expired" ? failure : undefined);
   const waitingForProject = state === "accepted" && row.phase === "prepared" && row.checks > 0;
   const reasonCode = state === "uncertain" ? failure : state === "rejected" ? rejected
     : waitingForProject ? row.wait_reason ?? (row.dispatch_mode === "queue" ? "WAITING_FOR_ACTIVE_TURN" : "PROJECT_STATE_UNAVAILABLE") : undefined;
@@ -157,6 +229,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   const batches = queueBatches(db);
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
   const read = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer FROM operations WHERE key=?`);
+  const confirmQueuePresence = db.prepare("UPDATE operations SET updated=? WHERE key=?");
   const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
   const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=:visibleAt
     WHERE session_id=:session AND history_visible_at IS NULL
@@ -166,9 +239,11 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   const due = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer
     FROM operations WHERE ${nativeOperation} AND next_check<=? AND phase IS NOT 'prepared' ORDER BY next_check LIMIT ?`);
   const lateDue = db.prepare(`SELECT * FROM operations WHERE ${nativeOperation} AND late_check<=? AND outcome IN ('uncertain','applied') ORDER BY late_check LIMIT 1`);
-  db.prepare(`UPDATE operations SET late_check=? WHERE outcome='uncertain'
-    AND wait_reason='${lateReceiptReason}' AND next_check IS NULL AND late_check IS NULL AND updated>?
-    AND coalesce(json_extract(receipt,'$.queueDisposition'),'')!='skipped'`).run(clock(), clock() - day);
+  const healStmts = selfHealStatements(db);
+  db.prepare(`UPDATE operations SET late_check=?1 WHERE outcome='uncertain'
+    AND wait_reason='${lateReceiptReason}' AND next_check IS NULL AND late_check IS NULL
+    AND updated > CASE WHEN dispatch_mode='steer' THEN ?3 ELSE ?2 END
+    AND coalesce(json_extract(receipt,'$.queueDisposition'),'')!='skipped'`).run(clock(), clock() - day, clock() - hour);
   db.exec(`UPDATE operations SET next_observation_at=coalesce(next_check,late_check)
     WHERE phase IS NOT 'prepared' AND next_observation_at IS NULL
       AND (next_check IS NOT NULL OR late_check IS NOT NULL)`);
@@ -264,12 +339,6 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   }
   const remove = db.prepare("DELETE FROM operations WHERE key=?");
   const expire = db.prepare("DELETE FROM operations WHERE updated<=? AND outcome IN ('completed','rejected')");
-  const expireOrphanedQueued = db.prepare(`UPDATE operations SET outcome='rejected', phase='recorded',
-    wait_reason=NULL, waiting_ahead=NULL, queue_disposition=coalesce(queue_disposition, 'expired')
-    WHERE phase IS NOT 'prepared' AND outcome IN ('accepted','queued')
-      AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL
-      AND coalesce(json_extract(receipt,'$.terminalTracking'),'')!='paused'
-      AND coalesce(updated, created) <= ?`);
   const expireSteering = db.prepare("DELETE FROM operations WHERE dispatch_mode='steer' AND outcome='applied' AND updated<=?");
   const recent = db.prepare(`SELECT * FROM operations WHERE session_id=?
     AND (outcome IS NULL OR outcome NOT IN ('completed','rejected') OR updated>?)
@@ -284,7 +353,8 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     FROM operations WHERE session_id=:session AND (history_visible_at IS NULL OR (:readStartedAt IS NOT NULL AND history_visible_at>=:readStartedAt))
       AND (native_pending OR awaiting_history OR (
       (outcome IN ('accepted','queued') OR (outcome='uncertain' AND wait_reason IS NOT '${lateReceiptReason}'))
-      AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL AND coalesce(updated, created) <= :expiresBefore)))
+      AND NOT (phase IS NOT 'prepared' AND receipt IS NOT NULL AND next_check IS NULL AND late_check IS NULL
+        AND coalesce(updated, created) <= CASE WHEN dispatch_mode='steer' THEN :steerExpiresBefore ELSE :expiresBefore END)))
       AND NOT (coalesce(reference,'') IN (SELECT value FROM json_each(:references)) OR
         coalesce(coalesced_batch_id,'') IN (SELECT value FROM json_each(:batches)))
     ORDER BY awaiting_history,(outcome='uncertain' AND NOT native_pending),rowid LIMIT 13`);
@@ -294,13 +364,31 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   const sessionTails = new Map();
   const pausedQueues = new Map();
   let nextSweep = 0;
+  let nextSelfHeal = clock() + selfHealIntervalMs;
+
+  function retireRow(row, at) {
+    const result = row.history_visible_at != null
+      ? healStmts.completeHistory.run(row.key, at)
+      : healStmts.retireExpired.run(row.key, at);
+    if (result.changes) wake(row, at);
+    return result.changes > 0;
+  }
+
+  function healStale(at, inObservation, { inTransaction = false } = {}) {
+    nextSelfHeal = at + selfHealIntervalMs;
+    const candidates = healStmts.candidates.all(at - day, at - hour)
+      .filter(row => !pending.has(row.key) && !inObservation?.has(row.operation_id));
+    if (!candidates.length) return 0;
+    const apply = () => applySelfHealRows(healStmts, candidates, at, wake);
+    return inTransaction ? apply() : transaction(db, apply);
+  }
 
   const stateOfAttempt = row => pending.has(row.coalesced_batch_id ? sha(row.coalesced_batch_id) : row.key) ? "accepted" : "uncertain";
   const expired = (row, at) => (terminal.has(row.outcome) || (row.dispatch_mode === "steer" && row.outcome === "applied"))
     && (row.updated ?? row.created) <= at - day;
-  function sweep(at) {
+  function sweep(at, { inTransaction = false } = {}) {
     if (at < nextSweep) return;
-    expireOrphanedQueued.run(at - day);
+    healStale(at, undefined, { inTransaction });
     expire.run(at - day);
     expireSteering.run(at - day);
     nextSweep = at + hour;
@@ -363,10 +451,14 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       const key = original?.coalesced_batch_id ? sha(original.coalesced_batch_id) : sha(id);
       const row = read.get(key), at = clock();
       if (!row || row.session_id !== session || row.phase === "prepared" || pending.has(key)) return false;
+      const saved = row.receipt ? JSON.parse(row.receipt) : {};
       const dismissibleSteer = row.dispatch_mode === "steer" && disposition === "skipped" &&
         (row.outcome === "uncertain" || row.unconfirmed_steer);
-      if (row.dispatch_mode !== "queue" && !dismissibleSteer && (!row.unconfirmed_steer || disposition)) return false;
-      const saved = row.receipt ? JSON.parse(row.receipt) : {};
+      const uncertainSteer = row.dispatch_mode === "steer" && !disposition &&
+        row.outcome === "uncertain" && row.wait_reason == null &&
+        row.admission_id == null && row.input_id == null && row.turn_id == null &&
+        !saved.ticket;
+      if (row.dispatch_mode !== "queue" && !dismissibleSteer && !uncertainSteer && (!row.unconfirmed_steer || disposition)) return false;
       if (row.admission_id || row.input_id || !["accepted","queued","uncertain"].includes(row.outcome ?? "uncertain")) return false;
       if (row.queue_disposition === "skipped") return false;
       if (!disposition && row.queue_disposition === "native_queued") return false;
@@ -374,9 +466,9 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (row.wait_reason === lateReceiptReason || at - (row.submitted_at ?? row.updated ?? at) < windowMs) return false;
         if (saved.ticket && !saved.startUnconfirmed && !blockedSuccessor.get(session, row.reference ?? row.operation_id)) return false;
       }
-      const queueDisposition = dismissibleSteer ? "skipped" : row.unconfirmed_steer ? null : disposition ?? "released";
+      const queueDisposition = dismissibleSteer ? "skipped" : (row.unconfirmed_steer || uncertainSteer) ? null : disposition ?? "released";
       // The legacy pause covered input observation, so it cannot pause a later proven turn.
-      if (row.unconfirmed_steer) delete saved.terminalTracking;
+      if (row.unconfirmed_steer || uncertainSteer) delete saved.terminalTracking;
       const detail = { ...saved, ok:false, status: saved.status ?? 409, error: saved.error ?? failure,
         message: saved.message ?? uncertainMessage,
         ...(queueDisposition ? { queueDisposition } : {}) };
@@ -403,7 +495,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       }
       const previous = transaction(db, () => {
         const at = clock();
-        sweep(at);
+        sweep(at, { inTransaction: true });
         const row = read.get(key);
         if (row && !expired(row, at)) {
           if (row.fingerprint !== fingerprint || (nativeTarget && row.native_target !== nativeTarget)) throw conflict();
@@ -499,7 +591,8 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         try { result = await dispatch(selection, combined); }
         catch (error) {
           const rejectedByNative = error?.deliveryRejected === true ||
-            (mode === "steer" && error instanceof HttpError && error.code === "TURN_CHANGED");
+            (mode === "steer" && error instanceof HttpError && error.code === "TURN_CHANGED") ||
+            isDefiniteRejectionError(error);
           return saveFailure(key, id, error, !rejectedByNative, canReconcile);
         }
         const saved = { ok: true, queued: true, messageId: randomUUID(), status: "waiting" };
@@ -602,7 +695,9 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     observationOffset(id) { return read.get(sha(id))?.observation_offset ?? undefined; },
     observationContext(id) {
       const row = read.get(sha(id));
-      return row ? { ...storedIdentity(row), nativeTarget: row.native_target ?? undefined } : {};
+      return row ? { ...storedIdentity(row), nativeTarget: row.native_target ?? undefined,
+        ...(tracksNativeAdmission(row) && clock() - (row.updated ?? row.created) >= day - hour
+          ? { checkQueuePresence: true } : {}) } : {};
     },
     isLateObservation(id) {
       const row = read.get(sha(id));
@@ -622,6 +717,13 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (row.coalesced_batch_id) batches.push(row.coalesced_batch_id);
         else if (row.operation_id) operationIds.set(row.reference, row.operation_id);
         if (row.history_visible_at == null) confirmHistory.run({ visibleAt: clock(), session, key: row.key, batch: row.coalesced_batch_id });
+        const interrupted = row.phase === "dispatching" && row.receipt == null;
+        if ((row.outcome === "uncertain" || interrupted) && row.next_check == null && row.late_check == null &&
+            !pending.has(row.coalesced_batch_id ? sha(row.coalesced_batch_id) : row.key)) {
+          if (healStmts.completeBatchFromHistory.run(session, row.key, row.coalesced_batch_id, clock()).changes) {
+            wake(row, clock());
+          }
+        }
       }
       return { references, batches, operationIds };
     },
@@ -638,8 +740,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       }
       // A concurrent reader can first observe the echo after this page's native read began.
       // Keep that operation on this page unless this page contains the echo too.
-      const rows = pendingRows.all({ confirmed: JSON.stringify(confirmed), session, expiresBefore: clock() - day,
-        projectionSince: projectHistory ? clock() - historyProjectionWindowMs : null, readStartedAt,
+      const nowAt = clock();
+      const rows = pendingRows.all({ confirmed: JSON.stringify(confirmed), session, expiresBefore: nowAt - day,
+        steerExpiresBefore: nowAt - hour,
+        projectionSince: projectHistory ? nowAt - historyProjectionWindowMs : null, readStartedAt,
         references: JSON.stringify(visibleHistory?.references ?? []), batches: JSON.stringify(visibleHistory?.batches ?? []) });
       const pendingOperations = rows.slice(0,12).map(row => {
         const view = receiptView(row, stateOfAttempt(row));
@@ -727,6 +831,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     },
     takeDue(limit, inObservation = new Set()) {
       const at = clock();
+      if (at >= nextSelfHeal) healStale(at, inObservation);
       if (at >= staleUnsettledUntil) {
         let anyUnsettled = false;
         for (const row of staleAwaitingNative.all(at - queueConfirmationWindowMs, limit)) {
@@ -745,15 +850,20 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             continue;
           }
           const age = at - (row.updated ?? row.created);
-          // Pause background observation after age limit without mutating outcome or idempotency.
-          if (!row.unconfirmed_steer && (row.outcome === "accepted" || row.outcome === "queued") &&
+          if (row.outcome === "uncertain" && (row.receipt != null || row.history_visible_at != null) &&
               age >= (row.dispatch_mode === "steer" ? hour : day)) {
-            pauseObservationCheck.run(row.key);
+            retireRow(row, at);
             continue;
           }
-          if (row.outcome === "uncertain" && age >= day) {
-            pauseObservationCheck.run(row.key);
-            continue;
+          if (!row.unconfirmed_steer && (row.outcome === "accepted" || row.outcome === "queued")) {
+            if (age >= day && (row.receipt != null || row.history_visible_at != null)) {
+              retireRow(row, at);
+              continue;
+            }
+            if (row.dispatch_mode === "steer" && age >= hour) {
+              pauseObservationCheck.run(row.key);
+              continue;
+            }
           }
           const interval = Math.min(30000, 1000 * 2 ** Math.min((row.checks ?? 0),5));
           const deadline = row.unconfirmed_steer && row.submitted_at + queueConfirmationWindowMs;
@@ -765,7 +875,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         const age = at - late.updated;
         if (age >= (late.outcome === "applied" || late.dispatch_mode === "steer" ? hour : day)) {
           if (late.outcome === "applied") pauseLateTerminalCheck.run(late.key);
-          else scheduleLateCheck.run({ at: null, key: late.key });
+          else retireRow(late, at);
         } else {
           const interval = Math.min(15, 2 ** Math.min(Math.max(0, Math.floor(age / lateReceiptIntervalMs)), 4)) * lateReceiptIntervalMs;
           scheduleLateCheck.run({ at: at + interval, key: late.key });
@@ -815,6 +925,12 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (!row || row.phase === "prepared" || pending.has(row.key) || row.session_id !== fact.sessionId ||
             row.operation_id !== fact.operationId || terminal.has(row.outcome)) return;
         const previousIdentity = storedIdentity(row);
+        if (fact.state === "queued" && fact.queuePresent === true) {
+          if (tracksNativeAdmission(row) && identity.admissionId === previousIdentity.admissionId) {
+            confirmQueuePresence.run(clock(), row.key);
+          }
+          return;
+        }
         for (const [key, value] of Object.entries(identity)) {
           if (previousIdentity[key] && previousIdentity[key] !== value) return;
         }

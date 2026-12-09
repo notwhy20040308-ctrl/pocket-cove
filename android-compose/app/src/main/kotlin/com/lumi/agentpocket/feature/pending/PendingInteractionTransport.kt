@@ -88,7 +88,7 @@ internal class PendingGatewayEndpoint(
     private val verifyPairing: (String) -> Boolean,
     private val subscribe: (String, PocketStreamClient.StreamHandle, PocketStreamClient.SseListener) -> Unit
 ) : PendingEndpoint {
-    private val health = get("/api/health")
+    private val health = get(MobileWireRoutes.HEALTH)
     private val gateway = PocketHttp.cleanGatewayId(health.getString("gatewayId")).also { require(it.isNotBlank()) }
     override val first = PendingPage.parse(get(pendingPath))
     override val scopeId = pendingScope(gateway, first.feed, pairing)

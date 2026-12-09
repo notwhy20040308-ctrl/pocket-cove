@@ -291,7 +291,7 @@ class GuardedTurnActionInteractionTest {
             requests += request
             var status = "200 OK"
             val json = when {
-                target == MobileTransport.PROBE -> JSONObject().put("version", "m-v1").put("entry", entry)
+                target == MobileWireRoutes.TRANSPORT_CAPABILITIES -> JSONObject().put("version", "m-v1").put("entry", entry)
                     .put("gatewayId", host).put("hops", JSONArray().put("gateway").apply {
                         if (entry == "tailscale") put("tailscale_edge")
                     })

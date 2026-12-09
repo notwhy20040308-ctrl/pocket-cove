@@ -66,13 +66,13 @@ object UpdateDelta {
         throw lastError ?: IllegalArgumentException("Signature verification failed")
     }
 
-    fun offer(context: Context, json: JSONObject, release: AppUpdater.ReleaseManifest, baseVersion: Long): Offer? =
+    fun offer(context: Context, json: JSONObject, release: ReleaseManifest, baseVersion: Long): Offer? =
         runCatching {
             val root = context.assets.open("agent-pocket-update-root.txt").bufferedReader().use { it.readText() }
             offer(root, json, release, baseVersion, System.currentTimeMillis())
         }.getOrNull()
 
-    fun offer(root: String, json: JSONObject, release: AppUpdater.ReleaseManifest, baseVersion: Long, nowMs: Long): Offer? =
+    fun offer(root: String, json: JSONObject, release: ReleaseManifest, baseVersion: Long, nowMs: Long): Offer? =
         runCatching {
             val offer = json.getJSONObject("signedUpdate")
             val grant = verifiedWithAnyRoot(root, offer.getJSONObject("grant"), 2048)

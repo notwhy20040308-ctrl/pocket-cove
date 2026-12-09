@@ -167,7 +167,7 @@ internal class AppUpdateController(
         }
         scope.launch(Dispatchers.IO) {
             try {
-                val res = PocketHttp.request(appContext, store, "GET", AppUpdater.UPDATES_CURRENT_PATH, null)
+                val res = PocketHttp.request(appContext, store, "GET", MobileWireRoutes.CURRENT_UPDATE, null)
                 applyIncomingReleaseJson(res, manual = manual, fromSse = false)
             } catch (ae: PocketHttp.ApiError) {
                 val emptyChannel = ae.status == 404 || ae.code == "APP_RELEASE_NOT_FOUND"

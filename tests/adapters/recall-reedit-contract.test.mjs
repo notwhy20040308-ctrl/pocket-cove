@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { codexAdapter } from "../gateway/adapters/codex/adapter.mjs";
-import { createCoordination } from "../gateway/application/coordination.mjs";
-import { sessionDelivery } from "../gateway/application/session-delivery.mjs";
-import { operations } from "../gateway/storage/operations.mjs";
-import { sessionMutations } from "../gateway/storage/session-mutations.mjs";
-import { HttpError } from "../gateway/shared/common.mjs";
+import { codexAdapter } from "../../gateway/adapters/codex/adapter.mjs";
+import { createCoordination } from "../../gateway/application/coordination.mjs";
+import { sessionDelivery } from "../../gateway/application/session-delivery.mjs";
+import { operations } from "../../gateway/storage/operations.mjs";
+import { sessionMutations } from "../../gateway/storage/session-mutations.mjs";
+import { HttpError } from "../../gateway/shared/common.mjs";
 
 function makeFixture(t, {
   interruptHandler,
@@ -23,12 +23,6 @@ function makeFixture(t, {
     let nowMs = Date.UTC(2026, 11, 2, 1, 0, 0);
     const sends = operations(join(root, "operations.sqlite"), () => nowMs);
     const lifecycle = sessionMutations(join(root, "mutations.sqlite"));
-    t.after(async () => {
-      await sends.close();
-      await lifecycle.close();
-      await rm(root, { recursive: true, force: true }).catch(() => {});
-    });
-
     const sessionId = "demo:s1";
     let sessionStatus = "running";
     let currentTurn = "turn-active-1";
@@ -101,7 +95,13 @@ function makeFixture(t, {
 
     const coordination = createCoordination({ registry, deliveries: sends, files });
     const delivery = sessionDelivery({ coordination, lifecycle, sends, holdSessionWrites: false });
-    t.after(() => delivery.stop());
+    t.after(async () => {
+      delivery.stop();
+      await delivery.settled();
+      await sends.close();
+      await lifecycle.close();
+      await rm(root, { recursive: true, force: true }).catch(() => {});
+    });
 
     return {
       sessionId,

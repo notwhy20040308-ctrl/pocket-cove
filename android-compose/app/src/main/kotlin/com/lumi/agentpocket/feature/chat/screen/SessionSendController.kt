@@ -53,6 +53,9 @@ internal class SessionSendController(
     fun reconcileFailedSubmission(sid: String, operationId: String) =
         drafts.settleDraft(sid, operationId, "failed")
 
+    fun reconcileStaleUncertainReceipt(sid: String, operationId: String) =
+        receipts.reconcileStaleUncertainReceipt(sid, operationId)
+
     fun clearSteerConflict() {
         state.update { it.copy(steerConflict = null) }
     }

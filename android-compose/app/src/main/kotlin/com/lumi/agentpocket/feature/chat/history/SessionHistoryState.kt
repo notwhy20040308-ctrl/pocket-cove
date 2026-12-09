@@ -20,7 +20,9 @@ internal class SessionHistoryState(
     val showToast: (String) -> Unit,
     val onObservedSubmission: (String, String) -> Unit,
     val startStream: (String, Long, Long, String) -> Unit,
-    val onFailedSubmission: (String, String) -> Unit = { _, _ -> }
+    val onFailedSubmission: (String, String) -> Unit = { _, _ -> },
+    val loadDraft: (String) -> WorkbenchModels.SessionDraft = { WorkbenchModels.SessionDraft(sessionId = it) },
+    val onStaleUncertainReceipt: (String, String) -> Unit = { _, _ -> }
 ) {
     val activeMessages = mutableListOf<JSONObject>()
     // The reconnect handshake may change cursor scope before replacement history arrives.

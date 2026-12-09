@@ -69,14 +69,14 @@ export function sessionPages(platform, basis, catalog, load, finish, prefix = ""
   return {
     platform,
     close() { inventory = pending = undefined; },
-    async scan({ cursor, limit = 32, timeZone = "Asia/Shanghai", previousPublicReceipts } = {}) {
+    async scan({ cursor, limit = 32, timeZone = "Asia/Shanghai", previousPublicReceipts, previousKeys } = {}) {
       const first = cursor?.revision !== 1 || cursor.timeZone !== timeZone;
       const state = first ? { revision: 1, timeZone, scopes: {}, audit: 0 } : structuredClone(cursor);
       if (!inventory || !state.after) {
-        inventory = await catalog();
+        inventory = await catalog(state, previousKeys);
         const ids = [...new Set([...inventory.keys(), ...Object.keys(state.scopes)])].sort();
         auditId = ids[state.audit % (ids.length || 1)];
-        pending = ids.filter(id => id === auditId || !Object.hasOwn(state.scopes, id) ||
+        pending = ids.filter(id => id === auditId || inventory.get(id)?.refresh || !Object.hasOwn(state.scopes, id) ||
           state.scopes[id].stamp !== inventory.get(id)?.stamp);
       }
       const start = state.after ? pending.findIndex(id => id > state.after) : 0;
@@ -93,6 +93,10 @@ export function sessionPages(platform, basis, catalog, load, finish, prefix = ""
           continue;
         }
         const snapshot = await load(id, item, previous, id === auditId);
+        if (snapshot.defer) {
+          Object.assign(state.scopes[id], { stamp: item.stamp, ...snapshot.defer });
+          continue;
+        }
         if (snapshot.unchanged) {
           state.scopes[id].stamp = item.stamp;
           continue;
@@ -120,7 +124,7 @@ export function sessionPages(platform, basis, catalog, load, finish, prefix = ""
         state.scopes[id] = { stamp: item.stamp, hash, complete: snapshot.coverage === "complete",
           count: events.length, blocks: chunkHashes,
           rollbackMarker: snapshot.rollbackMarker,
-          ...snapshot.flags };
+          ...snapshot.flags, ...snapshot.checkpoint };
       }
       const done = start < 0 || start + size >= pending.length;
       state.after = done ? null : page.at(-1);

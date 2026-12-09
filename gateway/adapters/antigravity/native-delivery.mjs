@@ -69,10 +69,10 @@ export function createNativeDelivery(config, connection, execution, models, mode
 
   function validateDelivery(id, reference) {
     if (!has(id)) {
-      throw new HttpError(409, "SESSION_READ_ONLY", "本机会话暂未登记为 AgentPocket 可投递");
+      throw Object.assign(new HttpError(409, "SESSION_READ_ONLY", "本机会话暂未登记为 AgentPocket 可投递"), { deliveryRejected: true });
     }
     if (typeof reference !== "string" || !/^P-[0-9A-Z]+$/.test(reference)) {
-      throw new HttpError(422, "INVALID_OPERATION_REFERENCE", "投递需要原发信回执编号");
+      throw Object.assign(new HttpError(422, "INVALID_OPERATION_REFERENCE", "投递需要原发信回执编号"), { deliveryRejected: true });
     }
   }
 

@@ -1,0 +1,1387 @@
+<?xml version="1.0" encoding="utf-8"?>
+<baseline version="1.0">
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/BrowserPreviewInteractionTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/ComposerEditInteractionTest.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/GuardedTurnActionInteractionTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="24" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/PendingDismissInteractionTest.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/SessionGroupsDualSkinVisualTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/SessionRoundUsageInteractionTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/SlashCatalogChannelTest.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/ThemeParagraphPlacementTest.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/TurnActionInteractionTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/TurnActionRouteInteractionTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/AiStudioTurnConfirmationInteractionTest.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/LegacyApprovalTurnInteractionTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/NativePlatformTurnActionInteractionTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/NativeTurnLifecycleInteractionTest.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="32" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/StreamPlatformIntegrationTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/StreamProcessInteractionTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="24" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/StreamProcessOpticsInteractionTest.kt">
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/StreamSemanticFreezeInteractionTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/androidTest/kotlin/com/lumi/agentpocket/stream/TurnProcessChildReaderInteractionTest.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/debug/kotlin/com/lumi/agentpocket/preview/VisualQaPreviews.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/MainActivity.kt">
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/components/FpsMonitorOverlay.kt">
+        <error line="16" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/components/PaperJournal.kt">
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/components/PocketBrandIcons.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/StableGlassSheet.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="15" column="1" source="standard:no-unused-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+        <error line="19" column="1" source="standard:no-unused-imports" />
+        <error line="27" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-unused-imports" />
+        <error line="29" column="1" source="standard:no-unused-imports" />
+        <error line="30" column="1" source="standard:no-unused-imports" />
+        <error line="33" column="1" source="standard:no-unused-imports" />
+        <error line="34" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+        <error line="38" column="1" source="standard:no-wildcard-imports" />
+        <error line="39" column="1" source="standard:no-wildcard-imports" />
+        <error line="43" column="1" source="standard:no-unused-imports" />
+        <error line="45" column="1" source="standard:no-unused-imports" />
+        <error line="46" column="1" source="standard:no-unused-imports" />
+        <error line="47" column="1" source="standard:no-unused-imports" />
+        <error line="48" column="1" source="standard:no-unused-imports" />
+        <error line="49" column="1" source="standard:no-unused-imports" />
+        <error line="52" column="1" source="standard:no-unused-imports" />
+        <error line="53" column="1" source="standard:no-unused-imports" />
+        <error line="55" column="1" source="standard:no-unused-imports" />
+        <error line="58" column="1" source="standard:no-unused-imports" />
+        <error line="59" column="1" source="standard:no-unused-imports" />
+        <error line="60" column="1" source="standard:no-unused-imports" />
+        <error line="61" column="1" source="standard:no-unused-imports" />
+        <error line="62" column="1" source="standard:no-unused-imports" />
+        <error line="63" column="1" source="standard:no-unused-imports" />
+        <error line="64" column="1" source="standard:no-unused-imports" />
+        <error line="66" column="1" source="standard:no-unused-imports" />
+        <error line="70" column="1" source="standard:no-unused-imports" />
+        <error line="74" column="1" source="standard:no-unused-imports" />
+        <error line="78" column="1" source="standard:no-unused-imports" />
+        <error line="82" column="1" source="standard:no-unused-imports" />
+        <error line="83" column="1" source="standard:no-unused-imports" />
+        <error line="84" column="1" source="standard:no-unused-imports" />
+        <error line="85" column="1" source="standard:no-unused-imports" />
+        <error line="87" column="1" source="standard:no-unused-imports" />
+        <error line="90" column="1" source="standard:no-unused-imports" />
+        <error line="95" column="1" source="standard:no-unused-imports" />
+        <error line="101" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/UnifiedGlassSurface.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/snowglobe/ProceduralSnowCrystalAtlas.kt">
+        <error line="15" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/markdown/ChatMarkdownView.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcDock.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcGestures.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcGlassPill.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcPaperPill.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcPillContent.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/NativeSidebar.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/SidebarHandle.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/SidebarHandleGestures.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/SidebarMaterial.kt">
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcGoalVisuals.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcNeon.kt">
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcPlacement.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcStageDrawing.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcStageVisuals.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/stream/StreamViewportController.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="26" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/engine/PaperStationerySheet.kt">
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="22" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/engine/TurnProcessPage.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+        <error line="24" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+        <error line="37" column="1" source="standard:no-unused-imports" />
+        <error line="40" column="1" source="standard:no-unused-imports" />
+        <error line="41" column="1" source="standard:no-unused-imports" />
+        <error line="42" column="1" source="standard:no-unused-imports" />
+        <error line="43" column="1" source="standard:no-unused-imports" />
+        <error line="44" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/projection/ChatContinuity.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/projection/ParagraphMarkers.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/AdaptiveSheetTokens.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/AdaptiveThemeBottomSheet.kt">
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/skin/GlassSurfaceProvider.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="17" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/theme/skin/PaperSurfaceProvider.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/update/AppUpdateUi.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="17" column="1" source="standard:no-unused-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+        <error line="19" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+        <error line="22" column="1" source="standard:no-unused-imports" />
+        <error line="23" column="1" source="standard:no-unused-imports" />
+        <error line="27" column="1" source="standard:no-unused-imports" />
+        <error line="30" column="1" source="standard:no-unused-imports" />
+        <error line="32" column="1" source="standard:no-wildcard-imports" />
+        <error line="33" column="1" source="standard:no-wildcard-imports" />
+        <error line="37" column="1" source="standard:no-unused-imports" />
+        <error line="39" column="1" source="standard:no-unused-imports" />
+        <error line="40" column="1" source="standard:no-unused-imports" />
+        <error line="41" column="1" source="standard:no-unused-imports" />
+        <error line="43" column="1" source="standard:no-unused-imports" />
+        <error line="46" column="1" source="standard:no-unused-imports" />
+        <error line="48" column="1" source="standard:no-unused-imports" />
+        <error line="49" column="1" source="standard:no-unused-imports" />
+        <error line="50" column="1" source="standard:no-unused-imports" />
+        <error line="51" column="1" source="standard:no-unused-imports" />
+        <error line="52" column="1" source="standard:no-unused-imports" />
+        <error line="53" column="1" source="standard:no-unused-imports" />
+        <error line="54" column="1" source="standard:no-unused-imports" />
+        <error line="55" column="1" source="standard:no-unused-imports" />
+        <error line="56" column="1" source="standard:no-unused-imports" />
+        <error line="57" column="1" source="standard:no-unused-imports" />
+        <error line="58" column="1" source="standard:no-unused-imports" />
+        <error line="59" column="1" source="standard:no-unused-imports" />
+        <error line="64" column="1" source="standard:no-unused-imports" />
+        <error line="65" column="1" source="standard:no-unused-imports" />
+        <error line="68" column="1" source="standard:no-unused-imports" />
+        <error line="69" column="1" source="standard:no-unused-imports" />
+        <error line="70" column="1" source="standard:no-unused-imports" />
+        <error line="73" column="1" source="standard:no-unused-imports" />
+        <error line="74" column="1" source="standard:no-unused-imports" />
+        <error line="75" column="1" source="standard:no-unused-imports" />
+        <error line="78" column="1" source="standard:no-unused-imports" />
+        <error line="79" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/core/v3/V3DynamicHost.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/aistudio/AiStudioControlSheet.kt">
+        <error line="23" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/browser/BrowserPreviewCard.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/bubble/LiquidBubbleCards.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/bubble/LiquidBubbleScreen.kt">
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+        <error line="27" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/attachments/AttachmentPreview.kt">
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+        <error line="27" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/queue/QueuedOperationsCards.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/queue/QueuedOperationsFullSheet.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/queue/SessionScheduledTasksCard.kt">
+        <error line="17" column="1" source="standard:no-unused-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatInChatSearchBar.kt">
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="46" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatScreenController.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/NativeChatSheets.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/WorkbenchDraftEditorSheet.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/slash/SlashCommandController.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/slash/SlashCommandPalette.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/slash/SlashComposerInput.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/CollapsedCommentaryLabel.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/MessageSideTuck.kt">
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/StreamProcessContent.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/StreamRowPresentation.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/StreamingMessageBody.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/tags/SessionReferenceBody.kt">
+        <error line="40" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatComposer.kt">
+        <error line="16" column="1" source="standard:no-unused-imports" />
+        <error line="21" column="1" source="standard:no-unused-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+        <error line="61" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatScreen.kt">
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+        <error line="35" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+        <error line="46" column="1" source="standard:no-unused-imports" />
+        <error line="47" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedMessageBubble.kt">
+        <error line="33" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/diagnostics/PocketDiagnosticsScopePanels.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/diagnostics/PocketDiagnosticsSections.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/diagnostics/PocketDiagnosticsSheet.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/CreateSessionDialog.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/ProjectSessionMenu.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomeAccountQuotaPanel.kt">
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomeDirectoryWidgets.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomePlatformQuotaCards.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomeSessionList.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/models/WorkbenchFixtures.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/models/WorkbenchModelParsers.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/models/WorkbenchModels.kt">
+        <error line="13" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/state/HomePositionMemory.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/state/WorkbenchSessionDirectory.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="21" column="1" source="standard:no-unused-imports" />
+        <error line="22" column="1" source="standard:no-wildcard-imports" />
+        <error line="27" column="1" source="standard:no-unused-imports" />
+        <error line="31" column="1" source="standard:no-unused-imports" />
+        <error line="33" column="1" source="standard:no-unused-imports" />
+        <error line="34" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+        <error line="37" column="1" source="standard:no-unused-imports" />
+        <error line="38" column="1" source="standard:no-unused-imports" />
+        <error line="39" column="1" source="standard:no-wildcard-imports" />
+        <error line="40" column="1" source="standard:no-wildcard-imports" />
+        <error line="42" column="1" source="standard:no-unused-imports" />
+        <error line="47" column="1" source="standard:no-unused-imports" />
+        <error line="49" column="1" source="standard:no-unused-imports" />
+        <error line="50" column="1" source="standard:no-unused-imports" />
+        <error line="53" column="1" source="standard:no-unused-imports" />
+        <error line="54" column="1" source="standard:no-unused-imports" />
+        <error line="55" column="1" source="standard:no-unused-imports" />
+        <error line="58" column="1" source="standard:no-unused-imports" />
+        <error line="59" column="1" source="standard:no-unused-imports" />
+        <error line="60" column="1" source="standard:no-unused-imports" />
+        <error line="67" column="1" source="standard:no-unused-imports" />
+        <error line="83" column="1" source="standard:no-unused-imports" />
+        <error line="85" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeHeader.kt">
+        <error line="39" column="1" source="standard:no-unused-imports" />
+        <error line="41" column="1" source="standard:no-unused-imports" />
+        <error line="42" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeScreen.kt">
+        <error line="22" column="1" source="standard:no-unused-imports" />
+        <error line="38" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/groups/GroupManagementSheets.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/groups/GroupsHome.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/groups/MastheadIdentityWithHost.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/groups/PairHostSheet.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/groups/SessionDeckChrome.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="32" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/backlog/BacklogIssueParser.kt">
+        <error line="10" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/backlog/BacklogSwarmAlerts.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubCommonComponents.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubComposerPrimitives.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubCoordinatorPickerSheet.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubDetailCards.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+        <error line="22" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubEditorForm.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubIssueEditorSheets.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/screen/ProjectHubHeaderAndTabs.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/screen/ProjectHubSheet.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubBatchesSection.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIdeaPool.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIdeasSection.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIssuesSection.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubMissionMembers.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubMissionsSection.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubOverviewSection.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/ideas/HubDrawerControls.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/ideas/IdeaDrawerContent.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/ideas/ProjectIdeasEdge.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/ideas/ProjectIdeasHost.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/JournalProjectHomeScreen.kt">
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/PaperJournalMotion.kt">
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalDirectoryMasthead.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalPlatformLedger.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalProjectFolders.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/project/JournalProjectHeroCard.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-unused-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/project/JournalProjectList.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/project/JournalProjectRecentWork.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/project/JournalProjectSheets.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/journal/project/JournalProjectUpdateStrip.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoCanvas.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="15" column="1" source="standard:no-unused-imports" />
+        <error line="16" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="23" column="1" source="standard:no-unused-imports" />
+        <error line="24" column="1" source="standard:no-wildcard-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+        <error line="26" column="1" source="standard:no-unused-imports" />
+        <error line="27" column="1" source="standard:no-unused-imports" />
+        <error line="28" column="1" source="standard:no-unused-imports" />
+        <error line="29" column="1" source="standard:no-unused-imports" />
+        <error line="31" column="1" source="standard:no-unused-imports" />
+        <error line="32" column="1" source="standard:no-unused-imports" />
+        <error line="33" column="1" source="standard:no-unused-imports" />
+        <error line="34" column="1" source="standard:no-unused-imports" />
+        <error line="35" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+        <error line="37" column="1" source="standard:no-unused-imports" />
+        <error line="38" column="1" source="standard:no-unused-imports" />
+        <error line="39" column="1" source="standard:no-wildcard-imports" />
+        <error line="40" column="1" source="standard:no-wildcard-imports" />
+        <error line="41" column="1" source="standard:no-unused-imports" />
+        <error line="50" column="1" source="standard:no-wildcard-imports" />
+        <error line="55" column="1" source="standard:no-unused-imports" />
+        <error line="57" column="1" source="standard:no-unused-imports" />
+        <error line="63" column="1" source="standard:no-unused-imports" />
+        <error line="64" column="1" source="standard:no-unused-imports" />
+        <error line="68" column="1" source="standard:no-unused-imports" />
+        <error line="69" column="1" source="standard:no-unused-imports" />
+        <error line="70" column="1" source="standard:no-unused-imports" />
+        <error line="72" column="1" source="standard:no-unused-imports" />
+        <error line="73" column="1" source="standard:no-unused-imports" />
+        <error line="74" column="1" source="standard:no-unused-imports" />
+        <error line="75" column="1" source="standard:no-unused-imports" />
+        <error line="76" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoStreamWidgets.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/media/RichClipPlayer.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/media/RichMediaClient.kt">
+        <error line="28" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/media/RichMediaUi.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/pairing/PairingQrScannerOverlay.kt">
+        <error line="24" column="1" source="standard:no-wildcard-imports" />
+        <error line="31" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/run/LumiRunProgress.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/run/RunChangesCapsule.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/run/RunProgressActivityPreview.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/run/RunProgressDetailSheet.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/run/WorkbenchRunProgress.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/subagent/SubagentInspectorCards.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/subagent/SubagentInspectorDetail.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/subagent/SubagentInspectorSheet.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/timeline/ProgressToolTimeline.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/timeline/ProgressToolTimelineDetail.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/progress/timeline/ProgressToolTimelineRows.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/reader/ReviewVersionControls.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/reader/architecture/ArchitectureViewerSheet.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/reader/architecture/OutlineContents.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="21" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/recap/UsageRecapBreakdownSection.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/recap/UsageRecapHeroCards.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/recap/UsageRecapTab.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/connection/ConnectionDialog.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/connection/ConnectionQuickPairSection.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/connection/ConnectionSettingsDraft.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/connection/DeviceHubSheet.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/Dialogs.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsAppUpdatePage.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsAppearance.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsRows.kt">
+        <error line="29" column="1" source="standard:no-unused-imports" />
+        <error line="30" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsSheetChrome.kt">
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsSheetWindow.kt">
+        <error line="30" column="1" source="standard:no-wildcard-imports" />
+        <error line="34" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/ThemeSkinGallery.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageAgents.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageBreakdown.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageCards.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageTab.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageWindowCards.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/UsageHeatmapModels.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+        <error line="15" column="1" source="standard:no-unused-imports" />
+        <error line="16" column="1" source="standard:no-unused-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="21" column="1" source="standard:no-unused-imports" />
+        <error line="22" column="1" source="standard:no-unused-imports" />
+        <error line="23" column="1" source="standard:no-unused-imports" />
+        <error line="24" column="1" source="standard:no-unused-imports" />
+        <error line="25" column="1" source="standard:no-unused-imports" />
+        <error line="26" column="1" source="standard:no-unused-imports" />
+        <error line="27" column="1" source="standard:no-unused-imports" />
+        <error line="28" column="1" source="standard:no-unused-imports" />
+        <error line="29" column="1" source="standard:no-unused-imports" />
+        <error line="30" column="1" source="standard:no-unused-imports" />
+        <error line="31" column="1" source="standard:no-unused-imports" />
+        <error line="32" column="1" source="standard:no-unused-imports" />
+        <error line="33" column="1" source="standard:no-unused-imports" />
+        <error line="34" column="1" source="standard:no-unused-imports" />
+        <error line="35" column="1" source="standard:no-unused-imports" />
+        <error line="36" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/UsageHeatmapSheet.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+        <error line="38" column="1" source="standard:no-unused-imports" />
+        <error line="40" column="1" source="standard:no-unused-imports" />
+        <error line="41" column="1" source="standard:no-unused-imports" />
+        <error line="42" column="1" source="standard:no-unused-imports" />
+        <error line="43" column="1" source="standard:no-unused-imports" />
+        <error line="44" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextHeader.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextModelCard.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextSheet.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextTabs.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetryCallRow.kt">
+        <error line="12" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetryCallsTab.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="18" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetryContextTab.kt">
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetryOverviewTab.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="15" column="1" source="standard:no-unused-imports" />
+        <error line="16" column="1" source="standard:no-unused-imports" />
+        <error line="17" column="1" source="standard:no-unused-imports" />
+        <error line="20" column="1" source="standard:no-unused-imports" />
+        <error line="21" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetrySharedWidgets.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/SessionTelemetryTokenUsageCard.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/telemetry/tabs/TelemetryCallsControls.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/topology/SessionTopologyModal.kt">
+        <error line="18" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/turnactions/NativeTurnInspector.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="16" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/turnactions/TurnActionController.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/feature/turnactions/TurnActionMenu.kt">
+        <error line="27" column="1" source="standard:no-wildcard-imports" />
+        <error line="28" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/HandoffDraftAccessory.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/PocketColdStart.kt">
+        <error line="10" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/host/PocketAppChrome.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/host/PocketAppEffects.kt">
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="19" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/host/PocketAppOverlays.kt">
+        <error line="20" column="1" source="standard:no-wildcard-imports" />
+        <error line="35" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/host/SecondaryChatHost.kt">
+        <error line="14" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/shell/AdaptiveWorkbenchShell.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+        <error line="22" column="1" source="standard:no-wildcard-imports" />
+        <error line="23" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/shell/PadHomeDashboard.kt">
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/shell/PadReadingRail.kt">
+        <error line="32" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/shell/WorkbenchAuxiliaryDock.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/shell/pad/PadShellOverlays.kt">
+        <error line="27" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/main/kotlin/com/lumi/agentpocket/ui/themehost/ThemeMount.kt">
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+        <error line="24" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/ClaudeRoadmapPolishTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/CollapsibleUserMessageTest.kt">
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/ImmersiveChromeTuckTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/MessageSideTuckTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/OpusReviewPolishTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/chrome/TurnSheetChromeTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/ComposerEditSubmissionTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/HandoffDraftTest.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/PendingInteractionUiTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/PendingInteractionsTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="11" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/QuestionAnswerHistoryCardTest.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/RecallAndReeditTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/composer/SlashCommandsTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/ChatScrollGpuContractTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/HistoryRefreshPageTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/MessageReconcileAndTimeTest.kt">
+        <error line="10" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+        <error line="14" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/MessageReconcileTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/SessionCacheRetentionTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/SessionReferenceTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/history/SessionScheduledTasksTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/AuthorizedReviewLoaderTest.kt">
+        <error line="8" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/BrowserViewportTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/ClipRangeReaderTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/FileAndDiffReaderTest.kt">
+        <error line="12" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/JumpOutlineActionTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/markdown/OutlineIndexTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/turn/RichMediaCacheTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/turn/RichMediaContractTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/turn/TurnActionRoutePreflightTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/chat/turn/TurnActionSnapshotTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/core/theme/engine/process/TurnProcessHostThemeAndSingleHeartbeatTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="4" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/diagnostics/DiagnosticExportUiStateTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/diagnostics/FontScaleAndFpsTest.kt">
+        <error line="7" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/diagnostics/PreLaunchCoreAndSecurityTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/FastScrollerAndCompactRoundsTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/HomePortTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/HomePositionMemoryTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/HomeSessionTabsScrollTest.kt">
+        <error line="11" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/HomeSessionsPagerTest.kt">
+        <error line="12" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/HostAndGroupTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/JournalPlatformLedgerTest.kt">
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="12" column="1" source="standard:no-unused-imports" />
+        <error line="15" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/ProjectClassificationAndroidTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/directory/SessionSearchAndPagingTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/hub/HubDrawerTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/hub/ProjectHubColdOpenTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="5" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/hub/ProjectHubDeclutterTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/ideas/EdgeArcDockTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/ideas/EngineeringHubEdgeHandleTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/ideas/P14EdgeNeonErgonomicsTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/ideas/ProjectIdeasEdgeTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/ideas/QuickIdeaCaptureFocusTest.kt">
+        <error line="11" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/GoalLifecycleAndRoundBreakdownTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/ProcessTimelineAndJumpPillTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/SubagentInspectorModelsTest.kt">
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/SubagentLinkTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/SubagentScreenAdaptationTest.kt">
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/ToolActivityMediaTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/progress/ToolActivityTimelineTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/AntigravityPermissionsTest.kt">
+        <error line="15" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/AppLanguageInPlaceSwitchTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/CodexCreateSessionPermissionsTest.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/CodexSessionPermissionsTest.kt">
+        <error line="14" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/FullscreenImmersiveModeTest.kt">
+        <error line="7" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/OfflineDemoCompletenessTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="8" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/OfflineDemoModeTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/R3LocaleContextAndGoalTest.kt">
+        <error line="7" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/SettingsProjectionTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/settings/SettingsSheetNavigationTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/shell/NativeSidebarTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/shell/PadWorkbenchShellContractTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="9" column="1" source="standard:no-unused-imports" />
+        <error line="13" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/shell/SessionBackStackNavigationTest.kt">
+        <error line="4" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/shell/UiStateSlicesAndReentrancyTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+        <error line="11" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/AiStudioTurnConfirmationTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/LegacyApprovalTurnTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/NativeTurnPublicationTest.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/SessionTurnOperationStoreTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/StreamHostFloorTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/StreamPlatformActionTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/StreamPlatformPhaseTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/StreamRowPresentationTest.kt">
+        <error line="15" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/StreamSemanticFreezeTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/TurnToolTraceTest.kt">
+        <error line="9" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/stream/TurnWritePublicationTest.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/ContextFreshnessSelectionTest.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/SessionRoundUsageTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/SessionTelemetryCacheTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/TelemetryCallRangeTest.kt">
+        <error line="10" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/TelemetryCallSourceTest.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/TelemetryCallsTabTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/telemetry/TelemetryTimingContractTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/theme/PaperJournalMotionP2Test.kt">
+        <error line="6" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/theme/PocketGlassRenderModeAndPackTaxTest.kt">
+        <error line="5" column="1" source="standard:no-unused-imports" />
+        <error line="7" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/ConnectionProbeTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/ConnectionRoutingTest.kt">
+        <error line="3" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/GatewayContractsTest.kt">
+        <error line="4" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/MobileTransportTest.kt">
+        <error line="13" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/PairingPayloadTest.kt">
+        <error line="3" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/PairingQrScannerTest.kt">
+        <error line="6" column="1" source="standard:no-unused-imports" />
+        <error line="10" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/PocketHttpWriteRoutingTest.kt">
+        <error line="17" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/PowerPollingAndSubagentParityTest.kt">
+        <error line="9" column="1" source="standard:no-unused-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/transport/TransportLandmineDefusalTest.kt">
+        <error line="16" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/test/kotlin/com/lumi/agentpocket/update/UpdateDeltaValidationTest.kt">
+        <error line="5" column="1" source="standard:no-wildcard-imports" />
+    </file>
+    <file name="src/testDebug/kotlin/com/lumi/agentpocket/NativeThemeEngineTest.kt">
+        <error line="7" column="1" source="standard:no-wildcard-imports" />
+    </file>
+</baseline>

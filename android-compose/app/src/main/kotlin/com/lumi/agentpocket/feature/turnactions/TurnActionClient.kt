@@ -417,7 +417,7 @@ internal class TurnActionClient(
         if (anchor.turnId != null) {
             // A single-input reply does not echo the selector. Verify the same route's
             // contract before enabling writes, including when preflighting a frozen selection.
-            val health = get("/api/health?readonly=1")
+            val health = get(MobileWireRoutes.HEALTH + "?readonly=1")
             val revision = coordinationRelease.matchEntire(health.optString("version"))
                 ?.groupValues?.get(1)?.toIntOrNull()
             if (health.optString("app") != "agent-pocket-gateway" || revision == null || revision < 176) {

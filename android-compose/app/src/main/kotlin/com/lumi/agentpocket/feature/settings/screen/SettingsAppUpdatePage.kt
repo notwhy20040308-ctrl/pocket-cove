@@ -34,7 +34,7 @@ internal fun SettingsAppUpdatePage(
     val tokens = rememberAdaptiveSheetTokens(night, palette)
     val context = LocalContext.current
     val release = update.availableRelease
-    val changelogEntries = remember(context) { ReleaseChangelog.loadFromAssets(context) }
+    val changelogEntries = remember(context) { loadBundledReleaseChangelog(context) }
     var showAllReleases by remember { mutableStateOf(false) }
 
     Column(

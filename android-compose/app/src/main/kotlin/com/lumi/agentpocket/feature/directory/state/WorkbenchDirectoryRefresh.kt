@@ -125,8 +125,8 @@ internal fun WorkbenchDirectoryController.performRefreshDirectory(includeTimelin
             }
             if (includeTimeline || state.value.platformDescriptors.isEmpty()) launch {
                 val result = directoryRead {
-                    val response = PocketHttp.request(appContext, store, "GET", "/api/agents/platforms?readonly=1", null)
-                    PlatformDescriptor.parseCatalogue(response)
+                    val response = PocketHttp.request(appContext, store, "GET", MobileWireRoutes.PLATFORMS + "?readonly=1", null)
+                    PlatformDescriptor.parseCatalogue(response.toString())
                 }.getOrNull()
                 if (result != null) state.update {
                     if (directoryEpoch.isCurrent(reqToken)) it.copy(platformDescriptors = result) else it

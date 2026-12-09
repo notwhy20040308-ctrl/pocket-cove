@@ -304,6 +304,68 @@ object MessageReconcile {
         RETAIN
     }
 
+    enum class StaleUncertainReceiptAction {
+        NONE,
+        WAIT_GRACE,
+        PROBE_RECEIPT
+    }
+
+    /**
+     * P-3A6: Decides whether a server-receipted `uncertain`/`sending` operation absent from an
+     * authoritative non-truncated `pendingOperations` list should wait out its grace window or
+     * trigger a silent `GET /api/agents/operations/:id` reconciliation lookup.
+     */
+    fun classifyMissingUncertainReceipt(
+        opId: String,
+        opStatus: String,
+        opReceiptState: String,
+        opReference: String,
+        opCreatedAtMs: Long,
+        hasAuthoritativePendingList: Boolean,
+        pendingListTruncated: Boolean,
+        serverPendingOpIds: Set<String>,
+        isActivelySending: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): StaleUncertainReceiptAction {
+        if (!hasAuthoritativePendingList || pendingListTruncated) return StaleUncertainReceiptAction.NONE
+        val cleanOpId = opId.trim()
+        if (cleanOpId.isEmpty() || cleanOpId in serverPendingOpIds || isActivelySending) {
+            return StaleUncertainReceiptAction.NONE
+        }
+        val st = opReceiptState.ifBlank { opStatus }.trim().lowercase()
+        if (st != "uncertain" && st != "sending") return StaleUncertainReceiptAction.NONE
+        if (opReference.trim().isEmpty()) return StaleUncertainReceiptAction.NONE
+        if (opCreatedAtMs > 0L && nowMs - opCreatedAtMs < UNCERTAIN_SUPERSEDED_GRACE_MS) {
+            return StaleUncertainReceiptAction.WAIT_GRACE
+        }
+        return StaleUncertainReceiptAction.PROBE_RECEIPT
+    }
+
+    /**
+     * P-3A6: Decides whether a locked `SessionDraft.pendingOperationId` absent from an authoritative
+     * non-truncated `pendingOperations` list should wait out its grace window or trigger a silent
+     * receipt lookup so a stale lock never deadlocks the composer.
+     */
+    fun classifyLockedDraftMissingPending(
+        pendingOperationId: String?,
+        draftUpdatedAtMs: Long,
+        hasAuthoritativePendingList: Boolean,
+        pendingListTruncated: Boolean,
+        serverPendingOpIds: Set<String>,
+        activeSendingOpId: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): StaleUncertainReceiptAction {
+        if (!hasAuthoritativePendingList || pendingListTruncated) return StaleUncertainReceiptAction.NONE
+        val cleanOpId = pendingOperationId?.trim().orEmpty()
+        if (cleanOpId.isEmpty() || cleanOpId in serverPendingOpIds || cleanOpId == activeSendingOpId) {
+            return StaleUncertainReceiptAction.NONE
+        }
+        if (draftUpdatedAtMs > 0L && nowMs - draftUpdatedAtMs < UNCERTAIN_SUPERSEDED_GRACE_MS) {
+            return StaleUncertainReceiptAction.WAIT_GRACE
+        }
+        return StaleUncertainReceiptAction.PROBE_RECEIPT
+    }
+
     /**
      * Establishes server history + authoritative `pendingOperations` as the single source of truth
      * during session sync. Prevents locally persisted `queued`/`accepted`/`uncertain` rows from
@@ -335,7 +397,7 @@ object MessageReconcile {
         if (st == "failed") {
             return PendingSyncDecision.RETAIN
         }
-        if (st == "rejected" || st == "cancelled" || st == "skipped" || st == "completed") {
+        if (st == "rejected" || st == "cancelled" || st == "canceled" || st == "skipped" || st == "expired" || st == "withdrawn" || st == "completed") {
             return PendingSyncDecision.MARK_COMPLETED
         }
         val effectiveAuthoritative = hasAuthoritativePendingList && !pendingListTruncated

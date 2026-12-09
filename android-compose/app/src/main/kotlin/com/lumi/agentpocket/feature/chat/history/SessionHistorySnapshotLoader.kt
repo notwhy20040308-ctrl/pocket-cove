@@ -181,10 +181,13 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
             val activeSendingOpId = state.value.sendingOperations[sid]
             val reconcileNowMs = System.currentTimeMillis()
             var earliestOrphanGraceDelayMs = Long.MAX_VALUE
+            val staleUncertainProbeOpIds = LinkedHashSet<String>()
+            val handledOpIds = HashSet<String>()
             for ((index, op) in localPendingOps.withIndex()) {
                 val opId = op.optString("operationId", "")
                 if (opId !in serverPendingOpIds && MessageReconcile.isPendingAlreadyCommitted(formalSigs, pendingSigs[index], pendingSigs)) {
                     if (opId.isNotEmpty()) {
+                        handledOpIds.add(opId)
                         store.upsertOperation(opId, sid, "completed", op)
                         onObservedSubmission(sid, opId)
                     }
@@ -209,6 +212,7 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 )
                 if (decision == MessageReconcile.PendingSyncDecision.MARK_COMPLETED) {
                     if (opId.isNotEmpty()) {
+                        handledOpIds.add(opId)
                         store.upsertOperation(opId, sid, "completed", op)
                         onObservedSubmission(sid, opId)
                     }
@@ -218,12 +222,39 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                     op.put("status", "failed")
                     op.put("receiptState", "failed")
                     if (opId.isNotEmpty()) {
+                        handledOpIds.add(opId)
                         store.upsertOperation(opId, sid, "failed", op)
                         onFailedSubmission(sid, opId)
                     }
                 }
                 val opSt = op.optString("status", "")
                 val opRState = op.optString("receiptState", "")
+                if (decision == MessageReconcile.PendingSyncDecision.RETAIN && opId.isNotEmpty()) {
+                    when (MessageReconcile.classifyMissingUncertainReceipt(
+                        opId = opId,
+                        opStatus = opSt,
+                        opReceiptState = opRState,
+                        opReference = opRef,
+                        opCreatedAtMs = createdMs,
+                        hasAuthoritativePendingList = hasAuthoritativePendingList,
+                        pendingListTruncated = pendingListTruncated,
+                        serverPendingOpIds = serverPendingOpIds,
+                        isActivelySending = opId == activeSendingOpId,
+                        nowMs = reconcileNowMs
+                    )) {
+                        MessageReconcile.StaleUncertainReceiptAction.PROBE_RECEIPT -> {
+                            staleUncertainProbeOpIds.add(opId)
+                        }
+                        MessageReconcile.StaleUncertainReceiptAction.WAIT_GRACE -> {
+                            val remaining = (MessageReconcile.UNCERTAIN_SUPERSEDED_GRACE_MS - (reconcileNowMs - createdMs))
+                                .coerceIn(500L, MessageReconcile.UNCERTAIN_SUPERSEDED_GRACE_MS) + 500L
+                            if (remaining < earliestOrphanGraceDelayMs) {
+                                earliestOrphanGraceDelayMs = remaining
+                            }
+                        }
+                        MessageReconcile.StaleUncertainReceiptAction.NONE -> Unit
+                    }
+                }
                 val srvMatch = serverPendingOps.firstOrNull {
                     it.optString("operationId", it.optString("id", "")).trim() == opId
                 }
@@ -263,6 +294,33 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 if (effState == "sending" || effState == "uncertain" || effState == "failed" || keepInline) {
                     if (opId.isNotEmpty()) overlaidOpIds.add(opId)
                     controller.upsertMessage(op, sid)
+                }
+            }
+            if (hasAuthoritativePendingList && !pendingListTruncated) {
+                val currentDraft = state.value.activeDraft.takeIf { it.sessionId == sid } ?: loadDraft(sid)
+                val draftOpId = currentDraft.pendingOperationId?.trim().orEmpty()
+                if (draftOpId.isNotEmpty() && draftOpId !in handledOpIds) {
+                    when (MessageReconcile.classifyLockedDraftMissingPending(
+                        pendingOperationId = draftOpId,
+                        draftUpdatedAtMs = currentDraft.updatedAtMs,
+                        hasAuthoritativePendingList = hasAuthoritativePendingList,
+                        pendingListTruncated = pendingListTruncated,
+                        serverPendingOpIds = serverPendingOpIds,
+                        activeSendingOpId = activeSendingOpId,
+                        nowMs = reconcileNowMs
+                    )) {
+                        MessageReconcile.StaleUncertainReceiptAction.PROBE_RECEIPT -> {
+                            staleUncertainProbeOpIds.add(draftOpId)
+                        }
+                        MessageReconcile.StaleUncertainReceiptAction.WAIT_GRACE -> {
+                            val remaining = (MessageReconcile.UNCERTAIN_SUPERSEDED_GRACE_MS - (reconcileNowMs - currentDraft.updatedAtMs))
+                                .coerceIn(500L, MessageReconcile.UNCERTAIN_SUPERSEDED_GRACE_MS) + 500L
+                            if (remaining < earliestOrphanGraceDelayMs) {
+                                earliestOrphanGraceDelayMs = remaining
+                            }
+                        }
+                        MessageReconcile.StaleUncertainReceiptAction.NONE -> Unit
+                    }
                 }
             }
             // Hydrate authoritative server pendingOperations (non-queued e.g. sending/uncertain only)
@@ -392,6 +450,11 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 } else it
             }
             startStream(sid, reqToken.connectionGeneration, reqToken.chatGeneration, snapshotScope)
+            if (staleUncertainProbeOpIds.isNotEmpty() && isHistoryTokenCurrent(reqToken, sid)) {
+                staleUncertainProbeOpIds.take(MAX_STALE_RECEIPT_PROBES_PER_SYNC).forEach { opId ->
+                    onStaleUncertainReceipt(sid, opId)
+                }
+            }
             if (earliestOrphanGraceDelayMs < Long.MAX_VALUE) {
                 scheduleDebouncedPendingReconcile(
                     sid = sid,

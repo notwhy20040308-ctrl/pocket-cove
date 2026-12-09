@@ -8,7 +8,7 @@ class SettingsProjectionTest {
 
     @Test
     fun firstCardShowsLiveConnectionAndUpdateStatus() {
-        val available = AppUpdater.ReleaseManifest(
+        val available = ReleaseManifest(
             channel = "stable",
             packageName = "com.lumi.agentpocket",
             versionName = "2.0",

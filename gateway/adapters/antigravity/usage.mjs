@@ -22,12 +22,12 @@ function cleanSessionTitle(raw, fallback) {
   return text.length > 72 ? text.slice(0, 71) + "…" : text;
 }
 
-function parseAgyEffortFromDisplay(displayName) {
+export function parseAgyEffortFromDisplay(displayName) {
   const m = /\((xhigh|high|medium|low|minimal|none|off)\)\s*$/i.exec(String(displayName ?? "").trim());
   return m ? m[1].toLowerCase() : null;
 }
 
-function parseAgyModelName(step) {
+export function parseAgyModelName(step) {
   if (typeof step.responseModel === "string" && step.responseModel.trim() && !/^model_placeholder_/i.test(step.responseModel.trim())) {
     return step.responseModel.trim();
   }

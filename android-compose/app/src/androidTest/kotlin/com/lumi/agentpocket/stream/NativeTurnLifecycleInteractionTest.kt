@@ -390,7 +390,7 @@ class NativeTurnLifecycleInteractionTest {
                 return
             }
             when {
-                request == "GET " + MobileTransport.PROBE -> {
+                request == "GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES -> {
                     val first = ++probeCount == 1
                     val blocked = probeCount == gateProbe
                     val status = if (first && failFirstProbe) 503 else 200

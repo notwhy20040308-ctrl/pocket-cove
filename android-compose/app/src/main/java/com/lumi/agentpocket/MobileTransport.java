@@ -23,7 +23,6 @@ import java.util.regex.Pattern;
 
 /** Mobile wire selection is scoped to the paired host and the actual HTTP origin. */
 final class MobileTransport<T> {
-    static final String PROBE = "/m/v1/json/_transport/capabilities";
     private static final long TTL = TimeUnit.SECONDS.toNanos(600);
     private final Map<List<String>, Lease<T>> leases = new HashMap<>();
 
@@ -166,7 +165,7 @@ final class MobileTransport<T> {
         switch (parts[3]) {
             case "json":
                 if (!Arrays.asList("GET","POST","PATCH","DELETE").contains(method)) return false;
-                if ("_transport".equals(parts[4])) return "GET".equals(method) && PROBE.equals(target);
+                if ("_transport".equals(parts[4])) return "GET".equals(method) && MobileWireRoutes.TRANSPORT_CAPABILITIES.equals(target);
                 break;
             case "download":
                 if (parts.length < 6 || !PROFILES.contains(parts[4])) return false;

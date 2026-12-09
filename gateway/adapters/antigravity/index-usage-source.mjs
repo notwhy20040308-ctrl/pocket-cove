@@ -1,11 +1,12 @@
 import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { dateShift, localDate, localHour } from "../../shared/usage-calendar.mjs";
+import { localDate } from "../../shared/usage-calendar.mjs";
 import { digest, ledgerStamp as databaseStamp, readLedger, readRowInventory, sessionPages } from "../index-usage-pages.mjs";
 import { antigravityUsageKey } from "../usage-identities.mjs";
 import { readAgySqlite } from "./sqlite-fallback.mjs";
+import { antigravityTitles } from "./titles.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
-import { monitorReceipts } from "./usage.mjs";
+import { monitorReceipts, parseAgyEffortFromDisplay, parseAgyModelName } from "./usage.mjs";
 
 const basis = "as_reported";
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -14,19 +15,38 @@ const measured = event => [event.inputTokens, event.cachedInputTokens, event.out
 const completed = new Set(["done", "error", "interrupted", "canceled"]);
 const defined = record => Object.fromEntries(Object.entries(record).filter(([,value]) => value !== undefined));
 
+function indexedStep(row, legacyStamps) {
+  const step = JSON.parse(row.payload);
+  let observation;
+  if (completed.has(step.status)) {
+    const parsedModel = parseAgyModelName({ responseModel: step.responseModel, modelDisplayName: step.modelLabel, modelKey: step.modelId });
+    const event = defined({ inputTokens: count(step.freshInputTokens), cachedInputTokens: count(step.cachedInputTokens),
+      outputTokens: count(step.outputTokens), thinkingTokens: count(step.thinkingTokens),
+      model: parsedModel !== "unknown" ? parsedModel : (step.modelLabel || step.modelId),
+      effort: step.thinkingEffort || parseAgyEffortFromDisplay(step.modelLabel) || undefined,
+      ttftMs: milliseconds(step.ttftMs), durationMs: milliseconds(step.durationMs), costUsd: step.costUsd, costBasis: step.costBasis });
+    if (measured(event)) observation = { index: step.stepIndex, atMs: Date.parse(step.createdAt), event,
+      collision: row.receipt.includes("]:") ? "row:" + step.ordinal : undefined };
+  }
+  return { ordinal: row.ordinal, session_id: row.session_id, observation, hash: digest(observation ?? null),
+    ...(legacyStamps ? { legacyHash: digest(row.payload) } : {}) };
+}
+
 export function createIndexUsageSource(config) {
   const stateDir = config.indexSourceStateDir ?? config.stateDir;
   if (!config.antigravityBrain && !config.antigravityUsageSnapshot && !config.antigravityTelemetryCache) return;
   const trajectories = antigravityTrajectorySource(config);
   const ledgerFile = stateDir && join(stateDir, "antigravity-usage-receipts.sqlite");
   const nativeDir = config.antigravityBrain && join(dirname(config.antigravityBrain), "conversations");
-  let monitors, oldMonitor, monitorAvailable, monitorStamp, ledgerStamp;
-  let heatmap, ledgerInventory;
+  const summariesFile = config.antigravitySummaries ?? (config.antigravityBrain && join(dirname(config.antigravityBrain), "conversation_summaries.db"));
+  const titles = summariesFile ? antigravityTitles(summariesFile) : undefined;
+  let monitors, oldMonitor, monitorAvailable, nativeAvailable, ledgerStamp;
+  let ledgerInventory;
   const nativeCaches = new Map();
-  async function catalog() {
+  async function catalog(state) {
+    const migrateStepStamps = !state.agStepStampRevision && !state.publicInput && Object.keys(state.scopes).length > 0;
     const snapshot = await trajectories.read(trajectories.defaultFile, 64 * 1024 * 1024);
     monitorAvailable = Boolean(snapshot);
-    monitorStamp = snapshotStamp(snapshot?.info);
     if (snapshot !== oldMonitor || !monitors) {
       monitors = new Map();
       for (const [id, entry] of Object.entries(snapshot?.entries ?? {})) {
@@ -41,9 +61,10 @@ export function createIndexUsageSource(config) {
       return inventory.get(id);
     };
     for (const [id, entry] of monitors) get(id).monitor = entry;
+    nativeAvailable = false;
     if (nativeDir) {
       let files;
-      try { files = await readdir(nativeDir); } catch (error) { if (error.code !== "ENOENT") throw error; }
+      try { files = await readdir(nativeDir); nativeAvailable = true; } catch (error) { if (error.code !== "ENOENT") throw error; }
       for (const file of files ?? []) {
         if (!/^[\w-]+\.db$/i.test(file)) continue;
         const id = file.slice(0, -3);
@@ -53,12 +74,14 @@ export function createIndexUsageSource(config) {
       }
     }
     ledgerStamp = ledgerFile && await databaseStamp(ledgerFile);
-    if (!ledgerInventory || ledgerInventory.stamp !== ledgerStamp || ledgerInventory.remaining > 0) {
+    if (!ledgerInventory || ledgerInventory.stamp !== ledgerStamp || ledgerInventory.remaining > 0 ||
+        (migrateStepStamps && !ledgerInventory.hasLegacyStamps)) {
       const db = ledgerFile && readLedger(ledgerFile);
       let receiptRows, steps;
       const groups = new Map();
       const identity = ledgerStamp?.split(":").slice(0,2).join(":");
-      const prior = ledgerInventory?.identity === identity ? ledgerInventory : undefined;
+      const prior = ledgerInventory && ledgerInventory.identity === identity &&
+        (!migrateStepStamps || ledgerInventory.hasLegacyStamps) ? ledgerInventory : undefined;
       if (db) {
         try {
           // The legacy database has no change sequence for UPDATE/DELETE. After a change,
@@ -74,8 +97,7 @@ export function createIndexUsageSource(config) {
           }
           steps = readRowInventory(db,"session_steps","session_id,receipt,payload",
             row => JSON.stringify([row.session_id,row.receipt]),prior?.steps,
-            row => ({ ordinal: row.ordinal, session_id: row.session_id, receipt: row.receipt,
-              step: JSON.parse(row.payload), hash: digest(row.payload) }),512);
+            row => indexedStep(row, migrateStepStamps),512);
           for (const row of steps.rows.values()) {
             const value = groups.get(row.session_id) ?? {};
             (value.steps ??= []).push(row);
@@ -87,20 +109,30 @@ export function createIndexUsageSource(config) {
       // Allow one short page at the wrap point when a new change arrives mid-audit.
       const revisit = prior && prior.stamp !== ledgerStamp ? 512 + Math.max(prior.receipts.size,prior.steps?.rows.size ?? 0) : prior?.remaining ?? 0;
       const remaining = Math.max(0,revisit - 512);
-      const publicStamp = digest([...receipts.values()].map(row => [row.key,row.capturedDigest]));
-      ledgerInventory = { stamp: ledgerStamp, groups, identity, receipts, receiptRows, steps, publicStamp, remaining, available: Boolean(db) };
+      ledgerInventory = { stamp: ledgerStamp, groups, identity, receipts, receiptRows, steps, remaining,
+        available: Boolean(db), hasLegacyStamps: migrateStepStamps };
     }
     for (const [id, counts] of ledgerInventory.groups) Object.assign(get(id),counts);
-    if (!ledgerInventory.available && !snapshot && !inventory.size) throw Error("Antigravity usage sources unavailable");
-    for (const item of inventory.values()) {
-      item.stamp = digest([item.native, item.monitor?.stamp, item.captured?.map(row => row.capturedDigest), item.steps?.map(row => row.hash)]);
+    if (!ledgerInventory.available && !snapshot && !nativeAvailable && !inventory.size) throw Error("Antigravity usage sources unavailable");
+    for (const [id, item] of inventory) {
+      const nativeTitle = !item.monitor?.title ? titles?.read(id) : undefined;
+      if (nativeTitle) item.nativeTitle = nativeTitle;
+      const stampParts = [item.native, item.monitor?.stamp, item.captured?.map(row => row.capturedDigest),
+        ...(nativeTitle ? [nativeTitle] : [])];
+      item.stamp = digest([...stampParts, item.steps?.map(row => row.hash)]);
+      if (migrateStepStamps && item.steps?.length && Object.hasOwn(state.scopes, id)) {
+        const scope = state.scopes[id];
+        // A matching pre-upgrade stamp already covers the same observation and native files.
+        if (scope.stamp === digest([...stampParts, item.steps.map(row => row.legacyHash)])) scope.stamp = item.stamp;
+      }
     }
+    state.agStepStampRevision = 1;
     for (const id of nativeCaches.keys()) if (!inventory.get(id)?.native) nativeCaches.delete(id);
     return inventory;
   }
   async function load(id, item, previous) {
     const sessionId = "antigravity:" + id;
-    const title = item.monitor?.title ?? "Antigravity " + id.slice(0, 8);
+    const title = item.monitor?.title ?? item.nativeTitle ?? "Antigravity " + id.slice(0, 8);
     const events = new Map();
     const add = (index, atMs, event, collision) => {
       if (count(index) === undefined || !Number.isSafeInteger(atMs) || atMs <= 0 || atMs > 8.64e15) return;
@@ -108,21 +140,42 @@ export function createIndexUsageSource(config) {
       events.set(key, { sessionTitle: title, projectHint: "", synthetic: false, key, sessionId, atMs,
         ...events.get(key), ...defined(event) });
     };
-    for (const { index, atMs, event } of item.captured ?? []) add(index, atMs, event);
+    const monitorKeys = new Set();
+    for (const [key] of item.monitor?.rows ?? []) {
+      const [, index, atMs] = JSON.parse(key);
+      if (count(index) !== undefined && Number.isSafeInteger(atMs) && atMs > 0 && atMs <= 8.64e15) {
+        monitorKeys.add(antigravityUsageKey(id, index, atMs));
+      }
+    }
+    const priorOverridden = previous?.capturedOverridden ?? {};
+    const capturedByKey = new Map();
+    const capturedOverridden = {};
+    for (const { index, atMs, event, capturedDigest } of item.captured ?? []) {
+      if (count(index) === undefined || !Number.isSafeInteger(atMs) || atMs <= 0 || atMs > 8.64e15) continue;
+      const key = antigravityUsageKey(id, index, atMs);
+      capturedByKey.set(key, { event, capturedDigest });
+      if (priorOverridden[key] === capturedDigest && !monitorKeys.has(key)) {
+        capturedOverridden[key] = capturedDigest;
+        continue;
+      }
+      add(index, atMs, event);
+    }
     for (const row of item.steps ?? []) {
-      const step = row.step;
-      if (!completed.has(step.status)) continue;
-      const event = { inputTokens: count(step.freshInputTokens), cachedInputTokens: count(step.cachedInputTokens),
-        outputTokens: count(step.outputTokens), thinkingTokens: count(step.thinkingTokens),
-        model: step.responseModel || step.modelLabel || step.modelId, effort: step.thinkingEffort,
-        ttftMs: milliseconds(step.ttftMs), durationMs: milliseconds(step.durationMs), costUsd: step.costUsd, costBasis: step.costBasis };
-      if (!measured(event)) continue;
-      const collision = row.receipt.includes("]:") ? "row:" + step.ordinal : undefined;
-      add(step.stepIndex, Date.parse(step.createdAt), event, collision);
+      if (row.observation) {
+        const {index, atMs, event, collision} = row.observation;
+        add(index, atMs, event, collision);
+      }
     }
     for (const [key, event] of item.monitor?.rows ?? []) {
       const [, index, atMs] = JSON.parse(key);
       add(index, atMs, event);
+      if (count(index) === undefined || !Number.isSafeInteger(atMs) || atMs <= 0 || atMs > 8.64e15) continue;
+      const contribKey = antigravityUsageKey(id, index, atMs);
+      const captured = capturedByKey.get(contribKey);
+      if (captured) {
+        const base = { sessionTitle: title, projectHint: "", synthetic: false, key: contribKey, sessionId, atMs, ...defined(captured.event) };
+        if (digest(events.get(contribKey)) !== digest(base)) capturedOverridden[contribKey] = captured.capturedDigest;
+      }
     }
     const summaries = [];
     let rollbackMarker, nativeStepHigh, nativeGenerationHigh;
@@ -146,9 +199,12 @@ export function createIndexUsageSource(config) {
         const collision = seen.has(identity) ? "row:" + step.rowId : undefined;
         seen.add(identity);
         const key = antigravityUsageKey(id, step.stepIndex, step.createdAtMs, collision);
+        const nativeModel = parseAgyModelName(step);
+        const nativeEffort = parseAgyEffortFromDisplay(step.modelDisplayName);
         add(step.stepIndex, step.createdAtMs, { inputTokens: count(step.inputTokens), cachedInputTokens: count(step.cacheReadTokens),
           outputTokens: count(step.outputTokens), thinkingTokens: count(step.thinkingTokens),
-          model: step.responseModel || events.get(key)?.model || step.modelDisplayName || step.modelKey,
+          model: (nativeModel !== "unknown" ? nativeModel : undefined) || events.get(key)?.model || step.modelDisplayName || step.modelKey,
+          effort: nativeEffort ?? events.get(key)?.effort,
           visibleInBranch: active.has(step.rowId), ttftMs: milliseconds(step.nativeTtftSec * 1000),
           durationMs: milliseconds(step.totalDurationSec * 1000) }, collision);
       }
@@ -165,62 +221,20 @@ export function createIndexUsageSource(config) {
     return { events: [...events.values()], summaries, rollbackMarker,
       retainBilled: previous?.monitorCount > monitorCount || previous?.nativeStepHigh > nativeStepHigh ||
         previous?.nativeGenerationHigh > nativeGenerationHigh,
-      flags: { monitorCount, nativeStepHigh, nativeGenerationHigh, retainOnEviction: monitorCount > 0 } };
+      flags: { monitorCount, nativeStepHigh, nativeGenerationHigh, retainOnEviction: monitorCount > 0,
+        ...(Object.keys(capturedOverridden).length ? { capturedOverridden } : {}) } };
   }
-  async function finish(state, inventory, previousPublicReceipts) {
-    if (!trajectories.defaultFile || (!monitorAvailable && !ledgerInventory?.available)) return {};
+  async function finish(state) {
+    if (!monitorAvailable && !ledgerInventory?.available && !nativeAvailable) return {};
+    delete state.publicRevision;
+    delete state.publicInput;
     const to = localDate(Date.now(), state.timeZone);
-    const from = dateShift(to, -89);
-    const signature = [to, state.timeZone, monitorStamp, ledgerInventory.publicStamp].join("|");
-    const reusable = heatmap && heatmap.revision === state.publicRevision && heatmap.timeZone === state.timeZone &&
-      heatmap.value.from === from && heatmap.value.to === to;
-    if (!reusable || heatmap.signature !== signature) {
-      const previous = reusable ? heatmap.receipts : previousPublicReceipts ? await previousPublicReceipts(from,to) : [];
-      const records = new Map();
-      for (const record of previous) {
-        if (record.capturedDigest && ledgerInventory.available && !ledgerInventory.receipts.has(record.key)) continue;
-        records.set(record.key,record);
-      }
-      for (const { key,event,capturedDigest } of ledgerInventory.receipts.values()) {
-        if (records.get(key)?.capturedDigest !== capturedDigest) records.set(key,{ key,event,capturedDigest });
-      }
-      for (const { rows } of monitors.values()) for (const [key, event] of rows) {
-        const prior = records.get(key);
-        if (!prior) records.set(key, { key,event });
-        else {
-          // The existing receipt table uses SQLite json_patch on conflict. A null field removes the old value.
-          const merged = { ...prior.event, ...event };
-          for (const [field, value] of Object.entries(event)) if (value === null) delete merged[field];
-          records.set(key, { ...prior, event: merged });
-        }
-      }
-      const days = new Map(), events = [], receipts = [];
-      const ordered = [...records.values()].sort((a,b) => a.event.atMs - b.event.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      for (const record of ordered) {
-        const event = record.event;
-        const date = localDate(event.atMs, state.timeZone);
-        if (date < from || date > to) continue;
-        receipts.push(record);
-        events.push({ ...event, date, hour: localHour(event.atMs, state.timeZone), projectHint: "", synthetic: false });
-        const day = days.get(date) ?? { date, measuredRequests: 0 };
-        day.measuredRequests++;
-        for (const field of ["inputTokens","cachedInputTokens","outputTokens"]) {
-          if (count(event[field]) !== undefined) day[field] = (day[field] ?? 0) + event[field];
-        }
-        days.set(date, day);
-      }
-      const revision = digest([from, to, state.timeZone, digest(receipts)]);
-      heatmap = { signature, revision, timeZone: state.timeZone, events, receipts, value: {
-        from, to, inputBasis: basis, points: [...days.values()].sort((a,b) => a.date.localeCompare(b.date)) } };
-    }
-    const revision = heatmap.revision;
-    const publish = state.publicRevision !== revision;
-    state.publicRevision = revision;
-    return { ...(publish ? { heatmapSnapshot: heatmap.value, recapSnapshot: { from, to, events: heatmap.events, receipts: heatmap.receipts } } : {}),
-      ready: { heatmap: true, recap: true, context: false, from, to } };
+    return {
+      ready: { heatmap: true, recap: true, context: false, to, nativePoints: false, nativeBuckets: false },
+    };
   }
   const source = sessionPages("antigravity", basis, catalog, load, finish);
   return { ...source, close() {
-    source.close(); nativeCaches.clear(); monitors = oldMonitor = heatmap = ledgerInventory = undefined;
+    source.close(); titles?.close(); nativeCaches.clear(); monitors = oldMonitor = ledgerInventory = undefined;
   } };
 }

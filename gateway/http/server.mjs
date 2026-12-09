@@ -34,7 +34,7 @@ import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } fr
 import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
   platformsPath, isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.228";
+const gatewayVersion = "0.1.0-coordination.230";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));

@@ -8,13 +8,19 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT.parent))
+from scripts.release_changelog import load_release_changelog
+
 STRICT_MODULES = [
+    ROOT / "core" / "protocol-kmp",
+    ROOT / "benchmarks",
     ROOT / "core" / "ui-contract",
     ROOT / "core" / "ui-components",
     ROOT / "core" / "material-engine",
     ROOT / "skins" / "skin-glass",
     ROOT / "skins" / "skin-paper",
 ]
+CHANGELOG_ASSET = ROOT / "app/src/main/assets/release-changelog.json"
 RETIRED_MODULES = (
     "core/block-host",
 )
@@ -30,6 +36,8 @@ COMMENT_OR_STRING_RE = re.compile(
 
 # Forbidden Gradle dependency edges per strict module (compiler-enforced architecture boundaries).
 FORBIDDEN_GRADLE_DEPS: dict[str, tuple[str, ...]] = {
+    "benchmarks": ("project(",),
+    "core/protocol-kmp": ("project(", "androidx.compose", "libs.androidx.compose"),
     "core/ui-contract": (":app", ":core:ui-components", ":skins:", "kyant.backdrop", "kyant.capsule"),
     "core/ui-components": (":app", ":skins:", "kyant.backdrop", "kyant.capsule"),
     "skins/skin-paper": (":app", ":skins:skin-glass", "kyant.backdrop", "kyant.capsule"),
@@ -377,12 +385,23 @@ def check_gradle_dependencies() -> list[str]:
                 errors.append(f"Retired Gradle module '{gradle_path}' must not be re-included in settings.gradle.kts")
             if (ROOT / retired).exists():
                 errors.append(f"Retired Gradle module directory '{retired}' must not exist")
+        registered = {
+            name for call in re.findall(r"\binclude\s*\(([^)]*)\)", settings_code)
+            for name in re.findall(r'"(:[^"]+)"', call)
+        }
+        required = {":app", *(":" + mod.relative_to(ROOT).as_posix().replace("/", ":") for mod in STRICT_MODULES)}
+        required.update(":" + mod.replace("/", ":") for mod in FORBIDDEN_GRADLE_DEPS)
+        for name in sorted(required - registered):
+            errors.append(f"Missing Gradle module registration: {name} in settings.gradle.kts")
+        for name in sorted(registered - required):
+            errors.append(f"Register Gradle module boundary for {name} in check_structure.py")
+    else:
+        errors.append("Missing Gradle settings.gradle.kts")
     for mod_rel, forbidden_tokens in FORBIDDEN_GRADLE_DEPS.items():
         gradle_file = ROOT / mod_rel / "build.gradle.kts"
         if not gradle_file.exists():
             errors.append(f"Missing Gradle build script: {mod_rel}/build.gradle.kts")
             continue
-        code = strip_comments_and_strings(gradle_file.read_text(encoding="utf-8", errors="ignore"))
         raw = gradle_file.read_text(encoding="utf-8", errors="ignore")
         # Strip comments only (keep string literals like project(":skins:skin-glass"))
         no_comments = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", " ", raw)
@@ -401,7 +420,7 @@ def check_strict_modules() -> tuple[list[str], list[str]]:
         if not mod.exists():
             errors.append(f"Missing required Gradle module: {mod.relative_to(ROOT)}")
             continue
-        for src_kind in ("main", "test"):
+        for src_kind in ("main", "test", "commonMain", "commonTest", "jvmMain", "jvmTest", "androidMain"):
             kotlin_root = mod / "src" / src_kind / "kotlin"
             if not kotlin_root.exists():
                 continue
@@ -423,6 +442,12 @@ def check_strict_modules() -> tuple[list[str], list[str]]:
                     advisories.append(
                         f"Large cohesive file note ({line_count} LOC): {kt.relative_to(ROOT)}"
                     )
+                if mod.name == "protocol-kmp" and src_kind == "commonMain":
+                    imports = re.finditer(r"^[ \t]*import[ \t]+(?:android|java\.net|org\.json)\.", strip_comments_and_strings(text), re.M)
+                    for match in imports:
+                        errors.append(
+                            f"Platform import '{match.group().strip()}' forbidden in commonMain: {kt.relative_to(ROOT)}"
+                        )
                 if mod.name in ("ui-contract", "ui-components"):
                     code = strip_comments_and_strings(text)
                     for forbidden in FORBIDDEN_SKIN_SYMBOLS:
@@ -822,6 +847,10 @@ def main() -> int:
     args = parser.parse_args()
 
     errors = check_gradle_dependencies()
+    try:
+        load_release_changelog(CHANGELOG_ASSET)
+    except ValueError as exc:
+        errors.append(str(exc))
     mod_errors, advisories = check_strict_modules()
     errors.extend(mod_errors)
     errors.extend(check_fake_source_grep_tests())

@@ -626,14 +626,19 @@ object WorkbenchModels {
     }
 
     private val acceptedSubmissionStates = setOf("accepted", "queued", "applied", "completed")
-    private val rejectedSubmissionStates = setOf("rejected", "cancelled", "skipped", "failed")
+    private val rejectedSubmissionStates = setOf("rejected", "cancelled", "canceled", "skipped", "failed", "expired", "withdrawn")
 
     fun reconcileSubmittedDraft(current: SessionDraft, operationId: String, receiptState: String): SessionDraft {
-        val submitted = current.pendingSubmitRevision ?: return current
         if (current.pendingOperationId != operationId) return current
-        return when (receiptState) {
-            in acceptedSubmissionStates -> reconcileDraftOnReceipt(current, submitted, explicitlyAccepted = true)
-            in rejectedSubmissionStates -> reconcileDraftOnReceipt(current, submitted, explicitlyAccepted = false)
+        val normalized = receiptState.trim().lowercase(Locale.ROOT)
+        val submitted = current.pendingSubmitRevision
+        return when (normalized) {
+            in acceptedSubmissionStates -> if (submitted != null) {
+                reconcileDraftOnReceipt(current, submitted, explicitlyAccepted = true)
+            } else {
+                current.copy(pendingSubmitRevision = null, pendingOperationId = null)
+            }
+            in rejectedSubmissionStates -> current.copy(pendingSubmitRevision = null, pendingOperationId = null)
             else -> current
         }
     }

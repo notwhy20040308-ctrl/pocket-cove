@@ -139,7 +139,7 @@ final class PocketHttpExchange {
 
     private static JSONObject probeMobileResponse(PocketHttp.Endpoint ep, String entry, String id,
                                  PocketHttp.ProbeConnection wire, Consumer<String> verified) throws Exception {
-        HttpURLConnection conn = wire.open(MobileTransport.PROBE);
+        HttpURLConnection conn = wire.open(MobileWireRoutes.TRANSPORT_CAPABILITIES);
         try {
             int status = conn.getResponseCode();
             if (status != 404 && status != 200) {
@@ -185,7 +185,7 @@ final class PocketHttpExchange {
 
     private static String verifyGatewayViaHealth(PocketHttp.Endpoint ep, String entry, String id,
                                                  PocketHttp.ProbeConnection wire) throws Exception {
-        HttpURLConnection health = wire.open("/api/health?readonly=1");
+        HttpURLConnection health = wire.open(MobileWireRoutes.HEALTH + "?readonly=1");
         try {
             JSONObject body = PocketHttpJsonAndCrypto.readJsonResponse(health, ep.channel);
             String actual = PocketHttpRouting.cleanGatewayId(body.optString("gatewayId"));

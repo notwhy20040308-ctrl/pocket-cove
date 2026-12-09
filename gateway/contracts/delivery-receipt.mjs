@@ -1,3 +1,5 @@
+export const legacyDeliveryOwnerUnavailable = "CODEX_OWNER_UNAVAILABLE";
+
 // Keep native identifiers and the legacy mobile aliases alongside the canonical fields.
 export function normalizeDeliveryReceipt(receipt) {
   if (!receipt) return receipt;

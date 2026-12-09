@@ -231,13 +231,14 @@ internal class SessionSendDrafts(
 
     fun settleDraft(sid: String, operationId: String, receiptState: String) {
         val diskFallback = if (draftCache.containsKey(sid)) null else loadDraft(sid)
+        val normalizedState = normalizeReceiptState(receiptState)
         val toPersist = synchronized(draftMemLock) {
             val current = draftCache[sid]
                 ?: state.value.activeDraft.takeIf { it.sessionId == sid }
                 ?: diskFallback
                 ?: WorkbenchModels.SessionDraft(sessionId = sid)
-            val next = WorkbenchModels.reconcileSubmittedDraft(current, operationId, receiptState)
-            if (next != current) applyDraftInMemoryLocked(next, receiptState in setOf("queued", "accepted", "completed", "applied")) else null
+            val next = WorkbenchModels.reconcileSubmittedDraft(current, operationId, normalizedState)
+            if (next != current) applyDraftInMemoryLocked(next, normalizedState in setOf("queued", "accepted", "completed", "applied")) else null
         }
         if (toPersist != null) {
             draftStateSyncJob?.cancel()
@@ -329,44 +330,48 @@ internal class SessionSendDrafts(
     fun releaseMissingReceipt(sid: String, operationId: String): Boolean {
         if (state.value.sendingOperations[sid] == operationId) return false
         val fallback = loadDraft(sid)
-        var unlockedDraft = false
+        var unlockedDraft: WorkbenchModels.SessionDraft? = null
         val pending = synchronized(draftMemLock) {
             val current = draftCache[sid] ?: state.value.activeDraft.takeIf { it.sessionId == sid } ?: fallback
             val next = unlockMissingDraft(current, operationId, state.value.sendingOperations[sid])
             val row = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
-            if (next == null && row == null) return false
             if (row != null) {
-                // Gateway explicitly returned 404 for this operation: convert local tracking to
-                // actionable failed state so the user can retry or clear it instead of hanging on uncertain.
-                row.put("receiptState", "failed").put("status", "failed")
-                store.upsertOperation(operationId, sid, "failed", row)
+                // Gateway explicitly returned 404 for this operation: retire local tracking so it
+                // is no longer uncertain or resurfaced as pending on reload.
+                row.put("receiptState", "rejected")
+                    .put("status", "rejected")
+                    .put("reasonCode", "OPERATION_NOT_FOUND")
+                store.upsertOperation(operationId, sid, "rejected", row)
             }
             if (next != null) {
                 applyDraftInMemoryLocked(next)
-                unlockedDraft = true
+                unlockedDraft = next
             }
             row
         }
-        if (unlockedDraft) {
-            writeDraftToStore(loadDraft(sid))
+        unlockedDraft?.let { settled ->
+            draftStateSyncJob?.cancel()
+            synchronized(pendingDraftQueueLock) { pendingAsyncDraftSids.remove(sid) }
+            writeDraftToStore(settled)
             if (pending != null) restoreSubmittedAttachments(sid, pending)
         }
-        var updatedInStream = false
-        history.updateOperationMessage(operationId, sid, sid.startsWith("aistudio:")) { message ->
-            if (message.optString("id").startsWith("local-") || message.optString("id").startsWith("pending-")) {
-                message.put("receiptState", "failed").put("status", "failed")
-                updatedInStream = true
-            }
-        }
-        if (updatedInStream) {
+        val removedFromStream = history.removeLocalOptimisticOperation(operationId, sid)
+        if (removedFromStream) {
             history.persistActiveMessagesCache(sid)
         }
+        var removedFromQueue = false
         state.update {
-            if (it.activeSession?.id != sid) it else it.copy(
-                queuedOperations = QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, operationId),
-                mapData = history.buildMapData(sid)
-            )
+            if (it.activeSession?.id != sid) it else {
+                val nextQueued = QueuedOperationsLogic.removeQueuedItem(it.queuedOperations, operationId)
+                removedFromQueue = nextQueued.size != it.queuedOperations.size
+                if (removedFromStream || removedFromQueue || pending != null) {
+                    it.copy(
+                        queuedOperations = nextQueued,
+                        mapData = if (removedFromStream) history.buildMapData(sid) else it.mapData
+                    )
+                } else it
+            }
         }
-        return unlockedDraft || pending != null || updatedInStream
+        return unlockedDraft != null || pending != null || removedFromStream || removedFromQueue
     }
 }

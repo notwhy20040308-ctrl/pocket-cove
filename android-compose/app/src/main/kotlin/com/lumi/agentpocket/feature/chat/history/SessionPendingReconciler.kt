@@ -166,6 +166,7 @@ internal fun buildHistoryQueuedList(
 }
 
 internal const val PENDING_RECONCILE_DEBOUNCE_MS = 2_000L
+internal const val MAX_STALE_RECEIPT_PROBES_PER_SYNC = 4
 
 internal fun SessionHistoryState.scheduleDebouncedPendingReconcile(
     sid: String,
@@ -199,7 +200,8 @@ internal fun SessionHistoryState.scheduleDebouncedPendingReconcile(
                 (mid.startsWith("local-") || mid.startsWith("pending-")) && (st == "uncertain" || st == "sending")
             }
         }
-        if (state.value.queuedOperations.isEmpty() && !hasInlineUnconfirmed) return@launch
+        val hasLockedDraft = state.value.activeDraft.let { it.sessionId == sid && !it.pendingOperationId.isNullOrBlank() }
+        if (state.value.queuedOperations.isEmpty() && !hasInlineUnconfirmed && !hasLockedDraft) return@launch
         reconcilePendingOpsWithServerAuthoritative(sid, expectedConnGen, expectedChatGen)
     }
 }
@@ -245,6 +247,8 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
             }
             val retiredOpIds = mutableListOf<String>()
             val failedOpIds = mutableListOf<String>()
+            val staleUncertainProbeOpIds = LinkedHashSet<String>()
+            val handledOpIds = HashSet<String>()
             val activeSendingOpId = state.value.sendingOperations[sid]
             val reconcileNowMs = System.currentTimeMillis()
             var mutatedActiveMessages = false
@@ -297,6 +301,7 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                             iter.remove()
                             mutatedActiveMessages = true
                             if (opId.isNotEmpty()) {
+                                handledOpIds.add(opId)
                                 retiredOpIds.add(opId)
                                 runCatching { store.upsertOperation(opId, sid, "completed", m) }
                             }
@@ -306,11 +311,28 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                             m.put("receiptState", "failed")
                             mutatedActiveMessages = true
                             if (opId.isNotEmpty()) {
+                                handledOpIds.add(opId)
                                 failedOpIds.add(opId)
                                 runCatching { store.upsertOperation(opId, sid, "failed", m) }
                             }
                         }
-                        MessageReconcile.PendingSyncDecision.RETAIN -> Unit
+                        MessageReconcile.PendingSyncDecision.RETAIN -> {
+                            if (opId.isNotEmpty() && MessageReconcile.classifyMissingUncertainReceipt(
+                                    opId = opId,
+                                    opStatus = m.optString("status", ""),
+                                    opReceiptState = m.optString("receiptState", ""),
+                                    opReference = opRef,
+                                    opCreatedAtMs = createdMs,
+                                    hasAuthoritativePendingList = authoritativeList,
+                                    pendingListTruncated = pendingListTruncated,
+                                    serverPendingOpIds = serverPendingOpIds,
+                                    isActivelySending = opId == activeSendingOpId,
+                                    nowMs = reconcileNowMs
+                                ) == MessageReconcile.StaleUncertainReceiptAction.PROBE_RECEIPT
+                            ) {
+                                staleUncertainProbeOpIds.add(opId)
+                            }
+                        }
                     }
                 }
             }
@@ -342,16 +364,51 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                 }
                 when (decision) {
                     MessageReconcile.PendingSyncDecision.MARK_COMPLETED -> {
+                        handledOpIds.add(opId)
                         retiredOpIds.add(opId)
                         runCatching { store.upsertOperation(opId, sid, "completed", op) }
                     }
                     MessageReconcile.PendingSyncDecision.MARK_FAILED -> {
                         op.put("status", "failed")
                         op.put("receiptState", "failed")
+                        handledOpIds.add(opId)
                         failedOpIds.add(opId)
                         runCatching { store.upsertOperation(opId, sid, "failed", op) }
                     }
-                    MessageReconcile.PendingSyncDecision.RETAIN -> Unit
+                    MessageReconcile.PendingSyncDecision.RETAIN -> {
+                        if (MessageReconcile.classifyMissingUncertainReceipt(
+                                opId = opId,
+                                opStatus = op.optString("status", ""),
+                                opReceiptState = op.optString("receiptState", ""),
+                                opReference = opRef,
+                                opCreatedAtMs = createdMs,
+                                hasAuthoritativePendingList = authoritativeList,
+                                pendingListTruncated = pendingListTruncated,
+                                serverPendingOpIds = serverPendingOpIds,
+                                isActivelySending = opId == activeSendingOpId,
+                                nowMs = reconcileNowMs
+                            ) == MessageReconcile.StaleUncertainReceiptAction.PROBE_RECEIPT
+                        ) {
+                            staleUncertainProbeOpIds.add(opId)
+                        }
+                    }
+                }
+            }
+            if (authoritativeList && !pendingListTruncated) {
+                val currentDraft = state.value.activeDraft.takeIf { it.sessionId == sid } ?: loadDraft(sid)
+                val draftOpId = currentDraft.pendingOperationId?.trim().orEmpty()
+                if (draftOpId.isNotEmpty() && draftOpId !in handledOpIds &&
+                    MessageReconcile.classifyLockedDraftMissingPending(
+                        pendingOperationId = draftOpId,
+                        draftUpdatedAtMs = currentDraft.updatedAtMs,
+                        hasAuthoritativePendingList = authoritativeList,
+                        pendingListTruncated = pendingListTruncated,
+                        serverPendingOpIds = serverPendingOpIds,
+                        activeSendingOpId = activeSendingOpId,
+                        nowMs = reconcileNowMs
+                    ) == MessageReconcile.StaleUncertainReceiptAction.PROBE_RECEIPT
+                ) {
+                    staleUncertainProbeOpIds.add(draftOpId)
                 }
             }
             val nextQueued = buildHistoryQueuedList(
@@ -381,6 +438,15 @@ internal fun SessionHistoryState.reconcilePendingOpsWithServerAuthoritative(
                         )
                     } else st
                 } else st
+            }
+            if (staleUncertainProbeOpIds.isNotEmpty() &&
+                expectedConnGen == directory.currentConnectionGeneration() &&
+                expectedChatGen == chatGeneration.get() &&
+                state.value.activeSession?.id == sid
+            ) {
+                staleUncertainProbeOpIds.take(MAX_STALE_RECEIPT_PROBES_PER_SYNC).forEach { opId ->
+                    onStaleUncertainReceipt(sid, opId)
+                }
             }
         } catch (_: Exception) {
         }

@@ -105,4 +105,4 @@ jobs:
         run: python3 android-compose/tools/check_structure.py
       - name: Run Android unit tests
         working-directory: android-compose
-        run: ./gradlew :core:ui-contract:testDebugUnitTest :core:ui-components:testDebugUnitTest :core:material-engine:testDebugUnitTest :skins:skin-glass:testDebugUnitTest :skins:skin-paper:testDebugUnitTest :app:testDebugUnitTest --no-daemon -Pkotlin.incremental=false --stacktrace
+        run: ./gradlew :core:protocol-kmp:jvmTest :core:ui-contract:testDebugUnitTest :core:ui-components:testDebugUnitTest :core:material-engine:testDebugUnitTest :skins:skin-glass:testDebugUnitTest :skins:skin-paper:testDebugUnitTest :app:testDebugUnitTest ktlintCheck :benchmarks:compileBenchmarkKotlin --no-daemon -Pkotlin.incremental=false --stacktrace

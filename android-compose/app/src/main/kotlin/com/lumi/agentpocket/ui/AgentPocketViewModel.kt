@@ -379,6 +379,7 @@ class AgentPocketViewModel private constructor(
             persistWorkbenchActiveSession = workbench == null,
             refreshWorkbenchAfterStreamRecovery = { workbench?.refreshWorkbenchStatus() ?: refreshWorkbenchStatus() },
             onFailedSubmission = { sid, op -> sender.reconcileFailedSubmission(sid, op) },
+            onStaleUncertainReceipt = { sid, op -> sender.reconcileStaleUncertainReceipt(sid, op) },
         ).also { historyRef = it }
         sender = SessionSendController(
             appContext = appContext,

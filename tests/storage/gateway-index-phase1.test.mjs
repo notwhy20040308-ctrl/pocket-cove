@@ -139,3 +139,17 @@ test("completed native fallback heatmap reopens immediately while incomplete sou
   assert.deepEqual(h.r.heatmap("sample",from,to,"UTC",meta).points,[{date,inputTokens:0}]);
   assert.equal(h.r.recapPlatforms(["sample"],from,to,"UTC"),undefined);
 });
+
+test("releasing nativePoints and nativeBuckets adopts ledger projections without needing new source changes",async t=>{
+  const h=harness(t),older="2026-12-06";
+  const heatmapSnapshot={from:older,to:date,points:[{date:older,requests:1,inputTokens:10}]};
+  const recapSnapshot={from:older,to:date,events:[{...fact("old",10),agent:"sample",date:older,hour:8,atMs:at-86400000}],
+    receipts:[{key:"pub:old",event:{...fact("old",10),agent:"sample",atMs:at-86400000}}]};
+  await h.run(page(1,[{...fact("a",40),atMs:at-86400000},fact("b",90)],{heatmapSnapshot,recapSnapshot}));
+  assert.deepEqual(h.r.heatmap("sample",older,date,"UTC",meta).points.map(p=>[p.date,p.inputTokens]),[[older,10]]);
+  assert.equal(h.r.recapRange("sample",date,date,"UTC").events.length,0);
+  await h.run(page(2,[],{ready:{heatmap:true,recap:true,to:date,nativePoints:false,nativeBuckets:false}}));
+  assert.deepEqual(h.r.heatmap("sample",older,date,"UTC",meta).points.map(p=>[p.date,p.inputTokens]),[[older,40],[date,90]]);
+  assert.equal(h.r.recapRange("sample",date,date,"UTC").events[0].inputTokens,90);
+  assert.equal(h.r.recapRange("sample",older,older,"UTC").events[0].inputTokens,40);
+});

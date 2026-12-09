@@ -14,7 +14,6 @@ import com.lumi.agentpocket.ui.contract.tokens.FallbackUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue

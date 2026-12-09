@@ -49,7 +49,7 @@ final class PocketHttpJsonAndCrypto {
     }
 
     static String diagnosticAction(String path) {
-        if (path.equals("/api/health")) return "health";
+        if (path.equals(MobileWireRoutes.HEALTH)) return "health";
         if (path.startsWith("/api/attachments/relay")) return "upload";
         if (path.startsWith("/api/attachments/")) return "download";
         if (path.startsWith("/api/operations/")) return "receipt";

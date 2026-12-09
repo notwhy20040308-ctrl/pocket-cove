@@ -33,6 +33,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "AgentPocket"
 
-include(":app")
-include(":core:ui-contract", ":core:ui-components", ":core:material-engine")
+include(":app", ":benchmarks")
+include(":core:protocol-kmp", ":core:ui-contract", ":core:ui-components", ":core:material-engine")
 include(":skins:skin-glass", ":skins:skin-paper")

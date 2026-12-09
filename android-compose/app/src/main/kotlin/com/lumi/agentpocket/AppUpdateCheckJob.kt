@@ -24,7 +24,7 @@ class AppUpdateCheckJob : JobService() {
                 if (stopped.get()) return@execute
                 PocketStore(ctx).use { store ->
                     val (_, curVc, signer) = AppUpdater.currentAppInfo(ctx)
-                    val res = PocketHttp.request(ctx, store, "GET", AppUpdater.UPDATES_CURRENT_PATH, null)
+                    val res = PocketHttp.request(ctx, store, "GET", MobileWireRoutes.CURRENT_UPDATE, null)
                     if (stopped.get()) return@use
                     val manifest = AppUpdater.parseManifest(res)
                     val eval = AppUpdater.evaluateRelease(

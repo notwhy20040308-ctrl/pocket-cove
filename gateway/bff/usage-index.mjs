@@ -4,7 +4,7 @@ import { indexedUsageReads } from "../storage/gateway-index/served-usage.mjs";
 export function mobileUsageIndex(config) {
   if (config.usageIndexMode==="legacy" || !config.stateDir) return;
   const reads=indexedUsageReads(config);
-  const sourceFields=["stateDir","codexHome","codexManagedHome","indexSourceStateDir","antigravityBrain","antigravityUsageSnapshot",
+  const sourceFields=["stateDir","codexHome","codexManagedHome","indexSourceStateDir","antigravityBrain","antigravitySummaries","antigravityUsageSnapshot",
     "antigravityTelemetryCache","usageTimeZone","usageIndexMode"];
   const workerData=Object.fromEntries(sourceFields.map(key=>[key,config[key]]));
   let worker, closing=false, restart, failures=0;

@@ -110,7 +110,7 @@ class UpdateDeltaValidationTest {
 
         val dualRoots = b64u(root256.public.encoded) + "\n" + b64u(root384.public.encoded) + "\n"
         val nowMs = 1_796_270_000_000L
-        val releaseManifest = AppUpdater.ReleaseManifest(
+        val releaseManifest = ReleaseManifest(
             packageName = "com.lumi.agentpocket",
             channel = "stable",
             versionCode = 263L,
