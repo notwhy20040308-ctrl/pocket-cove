@@ -147,20 +147,7 @@ public final class PocketRelay {
     static boolean isAllowedPostTarget(String target) {
         if (target == null || target.length() > 3000 || !target.startsWith("/api/")) return false;
         String[] parts = target.split("/", -1);
-        if (parts.length < 3) return false;
-        try {
-            for (int i = 2; i < parts.length; i++) {
-                String raw = parts[i];
-                if (!raw.matches("[A-Za-z0-9._~!$&'()*+,;=:@%\\-]+") || raw.equals(".") || raw.equals("..")
-                        || raw.toLowerCase(java.util.Locale.ROOT).contains("%2e")
-                        || MobileTransport.decoded(raw).matches("(?s).*[/%\\\\?#].*")) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception malformed) {
-            return false;
-        }
+        return parts.length >= 3 && MobileTransport.validPathSegments(parts, 2);
     }
 
     static boolean validOperationId(String operation) {

@@ -20,6 +20,11 @@ import com.lumi.agentpocket.WorkbenchModels.SharedChangeItem
 import com.lumi.agentpocket.WorkbenchModels.deduplicatePools
 
 internal object WorkbenchFixtures {
+    val offlineCreatePlatforms = listOf(
+        PlatformDescriptor("codex", "Codex", "codex", null, "windowed", "demo:codex", true, setOf("canCreate"), createPolicySupported = true),
+        PlatformDescriptor("antigravity", "Antigravity", "antigravity", null, "bucketed", "demo:antigravity", true, setOf("canCreate"), requiresInitialMessage = true),
+    )
+
     const val OFFLINE_DEMO_PREFIX = "fixture:demo:"
     const val DEMO_LIVE_QUEUE_SESSION_ID = "fixture:demo:codex-live-queue"
     const val DEMO_CODEX_SESSION_ID = "fixture:demo:codex-auth"

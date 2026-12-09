@@ -18,8 +18,11 @@ import { asyncPending } from "./async-pending.mjs";
 import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/subagent-call.mjs";
 
 const scopedId = /^[A-Za-z0-9_-]{1,128}$/;
+import { codexIdentity } from "../../contracts/platform-identities.mjs";
+import { desktopBridgeHealth } from "./desktop-bridge-health.mjs";
+
 export const codexPlatform = {
-  id: "codex", label: "Codex", sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
+  ...codexIdentity, sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
     turnActions: { retryTurn: true, editAndResend: true, rollbackTurn: true, resetSession: true },
@@ -27,7 +30,7 @@ export const codexPlatform = {
     parameterCapabilities: parameterCapabilities.codex,
     batchQueuedTextAtTurnEnd: true,
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.AFTER_CREATE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "session" },
-  telemetry: { supported: true, source: "codex.rollout", inputBasis: "includes_cache_read", defaultAvailability: { buckets: "unavailable" }, cursorRevisions: { all: "index-" + parserVersion } },
+  telemetry: { supported: true, supportsTurnUsage: true, source: "codex.rollout", inputBasis: "includes_cache_read", defaultAvailability: { buckets: "unavailable" }, cursorRevisions: { all: "index-" + parserVersion } },
   usage: { heatmapMeta: { source: "codex.token_usage_record", coverage: "local_measurements", inputBasis: "includes_cache_read" }, recapInputBasis: "includes_cache_read" },
 };
 
@@ -114,6 +117,7 @@ export function createCodexPlatform(config, { files, hidden }) {
     config.codexStopDiscover ? config.configFile : undefined);
   const source = codexDatabaseSource(config);
   const session = codexAdapter(config, files, boundary, source);
+  const observeBridge = desktopBridgeHealth(session.desktop);
   const account = config.codexAccount ? codexAccount(session.ensureRpc(), { key: config.appKey, stateDir: config.stateDir, fallback: codexAccountProbe(config) }) : null;
   const telemetry = codexTelemetry(config, source, config.codexManagedInstance ? session.ensureRpc() : undefined, session.permissions);
   const rounds = codexTurnUsage(config, source, hidden);
@@ -156,7 +160,11 @@ export function createCodexPlatform(config, { files, hidden }) {
       return view && { ...view, readTurnUsage };
     } }, usage,
     account: account ? { ref: "codex:local", read: () => account.read() } : null,
-    healthDetails: async (options) => ({ codexNativeControl: await (session.desktop?.nativeAvailable(options) ?? false) }),
+    platformStatus: async (options) => ({ desktopBridge: await observeBridge(options) }),
+    healthDetails: async (options) => {
+      const desktopBridge = await observeBridge(options);
+      return { codexNativeControl: desktopBridge.state === "attached", codexDesktopBridge: desktopBridge };
+    },
     async close() {
       await telemetry.close();
       await rounds.close();

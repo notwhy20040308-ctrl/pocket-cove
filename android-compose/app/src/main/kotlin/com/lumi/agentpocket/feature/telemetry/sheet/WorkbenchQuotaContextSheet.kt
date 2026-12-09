@@ -104,9 +104,10 @@ internal fun SessionTelemetryInspectorContent(
     val dangerInk = theme.danger
 
     var selectedTab by rememberSaveable(session.id) { mutableIntStateOf(0) } // 0=Overview, 1=Buckets, 2=Calls
+    val descriptor = LocalPlatformDescriptors.current[session.agent]
     val roundController = LocalSessionRoundUsage.current?.takeIf {
         !session.id.startsWith("fixture:") &&
-            PlatformRendererRegistry.resolve(session.agent).platformId in setOf("codex", "antigravity")
+            descriptor?.capabilities?.contains("supportsTurnUsage") == true
     }
     val reading = roundController?.reading?.collectAsState()?.value?.takeIf { it.session.sessionId == session.id }
     if (selectedTab == 1 && roundController != null) {

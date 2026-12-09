@@ -100,9 +100,10 @@ function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliv
 
 export function createCoordination({ registry, catalogs, projectContext, pins, deliveries, files, hidden, customAliases = {}, defaultWorkspaces = [], holdSessionWrites = false }) {
   const aliases = new Map(Object.entries(customAliases));
-  async function projectSessions(sessions, metadata) {
-    metadata ??= projectContext?.metadata(await projectContext.snapshot());
-    const rows = await Promise.all(sessions.map(sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs)));
+  async function projectSessions(sessions, metadata, includeCatalog = true) {
+    if (metadata === undefined) metadata = projectContext?.metadata(await projectContext.snapshot());
+    const rows = await Promise.all(sessions.map(sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries,
+      includeCatalog ? catalogs : undefined)));
     for (const row of rows) if (richMessageSource(row.id)) {
       for (const field of ["preview", "title", "platformTitle", "displayTitle", "headline"]) {
         if (row[field]) row[field] = safeDisplay(row[field]);
@@ -113,6 +114,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     return rows;
   }
   const projectExecution = sessionProjection(registry, undefined, aliases, holdSessionWrites, deliveries, catalogs);
+  const projectHistory = sessionProjection(registry, undefined, aliases, holdSessionWrites, deliveries);
   async function describeSession(raw, nativeId, includeProject = false, active = true) {
     const session = includeProject ? (await projectSessions([raw]))[0] : await projectExecution(raw);
     if (!includeProject && richMessageSource(session.id)) {
@@ -469,13 +471,15 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         }),
         async page(before, limit, { includeProject = true, signal } = {}) {
           signal?.throwIfAborted();
+          const head = before == null;
           const readPage = adapter.page(id, before, limit);
-          const readMetadata = includeProject && projectContext ? projectContext.snapshot().then(projectContext.metadata) : undefined;
+          const readMetadata = head && includeProject && projectContext ? projectContext.snapshot().then(projectContext.metadata) : null;
           const [page, metadata] = await Promise.all([readPage, readMetadata]);
           signal?.throwIfAborted();
-          const session = includeProject ? (await projectSessions([page.session], metadata))[0]
-            : await projectExecution(page.session);
-          return { ...page, mediaWorkspace: page.session.workspace, session: { ...session, ...catalogs?.hint(page.session, true) } };
+          const session = includeProject ? (await projectSessions([page.session], metadata, head))[0]
+            : await (head ? projectExecution : projectHistory)(page.session);
+          return { ...page, mediaWorkspace: page.session.workspace,
+            session: { ...session, ...(head && catalogs?.hint(page.session, true)) } };
         },
         changes(after, signal) {
           signal?.throwIfAborted();

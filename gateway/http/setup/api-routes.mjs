@@ -150,12 +150,34 @@ export function createSetupApiHandler({
   extensions = [],
   gatewayVersion = "0.0.0",
   token,
+  close,
   setupProvider,
   hostLabel,
   ifaces,
 }) {
+  const bridge = setupProvider.browserBridge;
   const extraFields = setupProvider.extraFields ?? [];
   let firewallQueue = Promise.resolve();
+
+  let configWrites = Promise.resolve();
+  function updateConfig(path, mutate) {
+    const result = configWrites.then(() => atomicUpdateConfigFile(path, setupProvider, mutate));
+    configWrites = result.catch(() => {});
+    return result;
+  }
+
+  function bridgeStatus(raw, adapters) {
+    if (!bridge) return null;
+    const adapter = adapters.find(item => item.id === bridge.id);
+    return {
+      label: bridge.label,
+      ...bridge.settings(raw),
+      adapterLoaded: Boolean(adapter),
+      browserConnected: Boolean(adapter?.ready),
+      restartRequired: bridge.needsRestart(raw, config),
+      commands: bridge.commands(configPathOf()),
+    };
+  }
 
   function sequenceFirewall(task) {
     const result = firewallQueue.then(task);
@@ -214,6 +236,7 @@ export function createSetupApiHandler({
   function computeRestartReasons(rawDisk) {
     if (!rawDisk) return [];
     const reasons = [];
+    if (bridge?.needsRestart(rawDisk, config)) reasons.push("browserBridge");
     const diskHost = typeof rawDisk.host === "string" ? rawDisk.host : initialSnapshot.host;
     if (diskHost !== initialSnapshot.host) reasons.push("host");
     const diskPort = rawDisk.port !== undefined ? Number(rawDisk.port) : initialSnapshot.port;
@@ -243,6 +266,7 @@ export function createSetupApiHandler({
           ready: Boolean(platform.ready),
           status: classifyAdapterStatus(platform),
           detail: typeof platform.detail === "string" ? platform.detail : "",
+          ...(platform.desktopBridge && { desktopBridge: platform.desktopBridge }),
         }));
       }
     }
@@ -308,6 +332,7 @@ export function createSetupApiHandler({
         version: gatewayVersion,
         bindHost: config?.host ?? "127.0.0.1",
         port: livePort,
+        canShutdown: typeof close === "function",
         configPath,
         configWritable: Boolean(configPath && existsSync(configPath)),
         hostLabel,
@@ -325,6 +350,7 @@ export function createSetupApiHandler({
         firewallHistory: historySummary,
         desktopLauncherSupported: process.platform === "win32" && Boolean(configPath),
         adapters,
+        browserBridge: bridgeStatus(rawDisk ?? config, adapters),
         fields: extraFields,
         config: sanitizedConfig,
         restartRequired: restartReasons.length > 0,
@@ -364,6 +390,23 @@ export function createSetupApiHandler({
       return true;
     }
 
+    if (bridge && path === "/__agent_pocket/setup/browser-bridge") {
+      if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "Use POST");
+      assertLocalOrigin(req, actualPort);
+      const input = await body(req, 1024);
+      if (typeof input?.enabled !== "boolean" || Object.keys(input).length !== 1) {
+        throw new HttpError(422, "INVALID_CONFIG", "Expected a browser bridge enabled flag");
+      }
+      const next = await updateConfig(configPathOf(), draft => bridge.configure(draft, input.enabled));
+      const restartReasons = computeRestartReasons(next);
+      json(res, 200, {
+        ok: true,
+        ...bridge.settings(next),
+        restartReasons,
+      });
+      return true;
+    }
+
     if (path === "/__agent_pocket/setup/config") {
       if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 POST 保存配置");
       assertLocalOrigin(req, actualPort);
@@ -373,7 +416,7 @@ export function createSetupApiHandler({
       }
       const payload = await body(req, 64 * 1024);
       const patch = validateConfigPatch(payload, extraFields);
-      const nextRaw = await atomicUpdateConfigFile(configPath, setupProvider, (draft) => {
+      const nextRaw = await updateConfig(configPath, (draft) => {
         if (patch.host !== undefined) draft.host = patch.host;
         if (patch.port !== undefined) draft.port = patch.port;
         for (const field of extraFields) {
@@ -429,7 +472,7 @@ export function createSetupApiHandler({
         throw new HttpError(400, "INVALID_ADDRESS", "无效的配对地址");
       }
       const nextKey = setupProvider.generateAppKey();
-      await atomicUpdateConfigFile(configPath, setupProvider, (draft) => {
+      await updateConfig(configPath, (draft) => {
         draft.appKey = nextKey;
       });
       // Request auth checks config.appKey dynamically on every request, so the rotated key applies immediately.
@@ -543,6 +586,29 @@ export function createSetupApiHandler({
         status: result?.status ?? "SKIPPED",
         checks: Array.isArray(result?.checks) ? result.checks : [],
       });
+      return true;
+    }
+
+    if (path === "/__agent_pocket/setup/shutdown") {
+      if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 POST 关闭网关服务");
+      assertLocalOrigin(req, actualPort);
+      const payload = await body(req, 4 * 1024);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new HttpError(400, "INVALID_JSON", "请提交 JSON 请求对象");
+      }
+      if (payload.confirm !== true) {
+        throw new HttpError(422, "CONFIRMATION_REQUIRED", "请确认后再关闭本机网关服务");
+      }
+      if (typeof close !== "function") {
+        throw new HttpError(501, "SHUTDOWN_UNSUPPORTED", "当前网关实例不支持从页面关闭");
+      }
+      json(res, 200, {
+        ok: true,
+        stopping: true,
+        port: livePort,
+        stoppedAt: now(),
+      });
+      setImmediate(() => void close());
       return true;
     }
 

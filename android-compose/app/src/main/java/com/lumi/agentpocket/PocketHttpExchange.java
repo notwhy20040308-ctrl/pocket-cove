@@ -22,7 +22,7 @@ import org.json.JSONObject;
  * ETag conditional requests, and receipt attachment for {@link PocketHttp}.
  */
 final class PocketHttpExchange {
-    static final MobileTransport MOBILE = new MobileTransport();
+    static final MobileTransport<MobileTransport.Routing> MOBILE = new MobileTransport<>();
     private static volatile long lastForegroundResumeAtMs = 0L;
 
     private static final BooleanSupplier WRITABLE = () -> true;
@@ -102,9 +102,8 @@ final class PocketHttpExchange {
     private static HttpURLConnection open(Context context, PocketStore store, PocketHttp.Endpoint ep, String path,
                                           String method, int connectMs, int readMs, JSONObject json, byte[] body,
                                           Map<String, String> headers) throws Exception {
-        String target = MobileTransport.target(method, path);
         String origin = MobileTransport.origin(ep.baseUrl);
-        if (!target.equals(path) && !origin.isEmpty() && !"direct_mtls".equals(ep.channel)) {
+        if (MobileTransport.isApiTarget(method, path) && !origin.isEmpty() && !"direct_mtls".equals(ep.channel)) {
             boolean relay = "relay".equals(ep.channel);
             String pair = relay ? (ep.boundRelayInvite != null ? ep.boundRelayInvite : store.get("relay_invite", ""))
                     : PocketHttp.activeAppKey(store);
@@ -116,24 +115,30 @@ final class PocketHttpExchange {
                 String networkHandle = network == null ? "" : Long.toString(network.getNetworkHandle());
                 List<String> scope = Arrays.asList(store.hostId, entry, origin, id,
                         PocketRelay.hexSha256(pair.getBytes(StandardCharsets.UTF_8)), networkHandle);
-                if (beforeRequest(method, PocketHttp.RequestStage.PROBE,
-                        () -> MOBILE.available(scope, () -> probeMobile(context, store, ep, entry, id, connectMs, readMs)))) {
-                    path = target;
-                }
+                MobileTransport.Routing routing = beforeRequest(method, PocketHttp.RequestStage.PROBE,
+                        () -> MOBILE.available(scope, () -> probeRouting(context, store, ep, entry, id, connectMs, readMs)));
+                if (routing != null) path = routing.target(method, path);
             }
         }
         return openWire(context, store, ep, path, method, connectMs, readMs, json, body, headers);
     }
 
-    private static boolean probeMobile(Context context, PocketStore store, PocketHttp.Endpoint ep, String entry,
+    private static MobileTransport.Routing probeRouting(Context context, PocketStore store, PocketHttp.Endpoint ep, String entry,
                                        String id, int connectMs, int readMs) throws Exception {
-        return probeMobile(ep, entry, id,
+        JSONObject probe = probeMobileResponse(ep, entry, id,
                 target -> openWire(context, store, ep, target, "GET", connectMs, Math.min(readMs, 5500), null, null, Collections.emptyMap()),
                 verifiedId -> PocketHttpRouting.rememberGatewayId(store, ep, verifiedId));
+        org.json.JSONArray routes = probe == null ? null : probe.optJSONArray("routes");
+        return routes == null ? null : new MobileTransport.Routing(routes);
     }
 
     static boolean probeMobile(PocketHttp.Endpoint ep, String entry, String id,
                                PocketHttp.ProbeConnection wire, Consumer<String> verified) throws Exception {
+        return probeMobileResponse(ep, entry, id, wire, verified) != null;
+    }
+
+    private static JSONObject probeMobileResponse(PocketHttp.Endpoint ep, String entry, String id,
+                                 PocketHttp.ProbeConnection wire, Consumer<String> verified) throws Exception {
         HttpURLConnection conn = wire.open(MobileTransport.PROBE);
         try {
             int status = conn.getResponseCode();
@@ -149,14 +154,14 @@ final class PocketHttpExchange {
             if (status == 404) {
                 if (gateway != null && !id.equals(gateway.trim())) throw invalidProbe(ep);
                 verified.accept(id);
-                return false;
+                return null;
             }
             JSONObject probe = new JSONObject(new String(
                     PocketHttpJsonAndCrypto.readBoundedBytes(conn.getInputStream(), 8192),
                     StandardCharsets.UTF_8));
             if (MobileTransport.accepts(entry, id, version, gateway, probe)) {
                 verified.accept(id);
-                return true;
+                return probe;
             }
             if (MobileTransport.hasIdentityMismatch(id, gateway, probe)) {
                 throw invalidProbe(ep);
@@ -166,11 +171,11 @@ final class PocketHttpExchange {
                 // downgrade this origin cleanly to /api/ once gateway identity is confirmed.
                 if (MobileTransport.matchesGatewayIdentity(id, gateway, probe)) {
                     verified.accept(id);
-                    return false;
+                    return null;
                 }
                 String verifiedId = verifyGatewayViaHealth(ep, entry, id, wire);
                 verified.accept(verifiedId);
-                return false;
+                return null;
             }
             throw invalidProbe(ep);
         } finally {

@@ -83,6 +83,7 @@ class AgentPocketViewModel private constructor(
             current.copy(
                 sessions = source.sessions,
                 directoryAccounts = source.directoryAccounts,
+                platformDescriptors = source.platformDescriptors,
                 connMeta = source.connMeta,
                 nightMode = source.nightMode,
                 themePalette = source.themePalette,

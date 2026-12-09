@@ -231,6 +231,7 @@ private fun CodexCreateSessionPolicySection(
 @Composable
 fun CreateSessionDialog(
     initialAgent: String,
+    platforms: List<PlatformDescriptor>,
     workspaces: List<String>,
     creating: Boolean,
     onCreate: (
@@ -244,9 +245,10 @@ fun CreateSessionDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var agent by remember(initialAgent) {
-        mutableStateOf(if (initialAgent == "antigravity") "antigravity" else "codex")
-    }
+    var preferredAgent by remember(initialAgent) { mutableStateOf(initialAgent) }
+    val supportedPlatforms = platforms.filter { it.ready && "canCreate" in it.capabilities }
+    val selected = supportedPlatforms.firstOrNull { it.id == preferredAgent } ?: supportedPlatforms.firstOrNull()
+    val agent = selected?.id.orEmpty()
     var cwd by remember { mutableStateOf(workspaces.firstOrNull().orEmpty()) }
     var title by remember { mutableStateOf("") }
     var initialMessage by remember { mutableStateOf("") }
@@ -254,9 +256,9 @@ fun CreateSessionDialog(
     var sandbox by remember { mutableStateOf(CodexSandboxOption.DEFAULT) }
     var policyExpanded by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf("") }
-    val needMessage = agent == "antigravity"
-    val supportsPolicy = supportsCreateSessionPermissionPolicy(agent)
-    val canSubmit = !creating && (!needMessage || initialMessage.trim().isNotEmpty())
+    val needMessage = selected?.requiresInitialMessage == true
+    val supportsPolicy = selected?.createPolicySupported == true
+    val canSubmit = selected != null && !creating && (!needMessage || initialMessage.trim().isNotEmpty())
 
     val skinTokens = LocalPocketSkinTokens.current
     val night = skinTokens.night
@@ -287,16 +289,16 @@ fun CreateSessionDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("codex" to "Codex", "antigravity" to "Antigravity").forEach { (key, label) ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(supportedPlatforms, key = { it.id }) { platform ->
                         DialogChoiceChip(
-                            label = label,
-                            selected = agent == key,
+                            label = platform.label,
+                            selected = agent == platform.id,
                             enabled = !creating,
                             tokens = tokens,
                             night = night
                         ) {
-                            agent = key
+                            preferredAgent = platform.id
                             errorMsg = ""
                         }
                     }
@@ -355,15 +357,6 @@ fun CreateSessionDialog(
                             )
                         )
                     },
-                    placeholder = {
-                        Text(
-                            stringResource(
-                                if (needMessage) R.string.dialog_create_agy_placeholder
-                                else R.string.dialog_create_codex_placeholder
-                            ),
-                            fontSize = 12.sp
-                        )
-                    },
                     minLines = 2,
                     maxLines = 4,
                     shape = fieldShape,
@@ -397,10 +390,7 @@ fun CreateSessionDialog(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = skinTokens.accent)
                         Text(
-                            stringResource(
-                                if (agent == "antigravity") R.string.dialog_create_agy_progress
-                                else R.string.dialog_create_codex_progress
-                            ),
+                            stringResource(R.string.dialog_creating_session, selected?.label.orEmpty()),
                             fontSize = 12.sp,
                             color = mutedCol
                         )

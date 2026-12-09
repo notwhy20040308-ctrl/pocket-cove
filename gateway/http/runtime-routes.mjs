@@ -29,7 +29,7 @@ export function isRuntimePath(path) {
 }
 
 export async function discoverPlatforms(registry, mobilePins, options) {
-  return Promise.all(registry.catalog().map(async ({ id, label, telemetry, capabilities }) => {
+  return Promise.all(registry.catalog().map(async ({ id, label, iconKey, accentColor, telemetry, capabilities }) => {
     const active = registry.get(id);
     let health = { ready: false, detail: "当前未启用" };
     if (active) {
@@ -38,6 +38,7 @@ export async function discoverPlatforms(registry, mobilePins, options) {
     }
     const { canCreate, canSteer, canInterrupt, canArchive, supportsModelSwitch, attachmentMode, modelSettingsScope, firstMessage } = { ...capabilities, ...health.capabilities };
     const descriptor = platformDescriptor({ label, capabilities }, active?.account?.ref);
+    const platformStatus = await active?.platformStatus?.(options);
     return {
       id,
       label,
@@ -45,7 +46,11 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       ready: Boolean(health?.ready),
       detail: typeof health?.detail === "string" ? health.detail : "",
       ...health,
+      ...platformStatus,
       ...descriptor,
+      iconKey: iconKey ?? "agent",
+      accentColor: accentColor ?? null,
+      quotaModel: descriptor.accountQuota.quotaModel,
       capabilities: {
       ...(mobilePins !== undefined && { sessionPin: {
         mobileWrite: Boolean(active && mobilePins), nativeRead: Boolean(active?.session.pinnedSessions),
@@ -54,6 +59,7 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       canCreate: Boolean(active && canCreate), canSteer: Boolean(active && canSteer),
       canInterrupt: Boolean(active && canInterrupt), canArchive: Boolean(active && canArchive),
       supportsTelemetry: Boolean(active && telemetry?.supported), supportsModelSwitch: Boolean(active && supportsModelSwitch),
+      supportsTurnUsage: Boolean(active && telemetry?.supportsTurnUsage),
       parameterCapabilities: capabilities.parameterCapabilities,
       slashCatalogSchema: 1,
       pendingInteractions: await active?.pendingInteractions?.capabilities?.(options) ?? active?.capabilities.pendingInteractions ?? unsupportedPending,

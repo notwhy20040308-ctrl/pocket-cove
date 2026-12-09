@@ -98,6 +98,7 @@ data class AgentPocketUiState(
     val modelSettingsError: String? = null,
     val accountQuota: WorkbenchModels.AccountQuotaOverview? = null,
     val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
+    val platformDescriptors: Map<String, PlatformDescriptor> = emptyMap(),
     val sessionContext: WorkbenchModels.SessionContextSnapshot? = null,
     val sessionTelemetry: SessionTelemetryModels.SessionTelemetrySnapshot? = null,
     val sessionTelemetryLoading: Boolean = false,

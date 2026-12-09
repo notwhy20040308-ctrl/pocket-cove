@@ -119,9 +119,11 @@ export function appReleases(directory, expectedPackage) {
     const value = await record(versionCode);
     const uiConfig = versionCode ? undefined : await configForManifest();
     const { packageName, versionName, bytes, sha256, signerSha256, publishedAt } = value;
+    const notes = typeof value.notes === "string" ? value.notes.trim() : "";
     return {
       packageName, versionName, versionCode: value.versionCode, bytes, sha256, signerSha256, publishedAt,
       downloadPath: "/api/app/updates/" + value.versionCode + "/apk",
+      ...(notes ? { notes } : {}),
       ...(value.signedUpdate ? { signedUpdate: value.signedUpdate } : {}),
       ...(uiConfig ? { uiConfig } : {})
     };

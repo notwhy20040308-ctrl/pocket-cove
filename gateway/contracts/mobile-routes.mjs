@@ -1,6 +1,7 @@
 import {hubEnablePath, hubStatusPath} from "./workbench-hub.mjs";
+import { mobilePlatform } from "./platform-identities.mjs";
 
-export const mobileRoutesRevision = "mobile-v2.4";
+export const mobileRoutesRevision = "mobile-v2.6";
 export const themeFilePath = /^\/api\/app\/themes\/([a-f0-9]{64})\.json(?:\?channel=dev)?$/;
 export const performanceReportsPath = "/api/app/performance/reports";
 export const performanceReportLimit = 96 * 1024;
@@ -30,7 +31,7 @@ export function acceptsLegacyReleaseChannel(params) {
 
 export const attachmentUploadPath = "/api/attachments/relay";
 export const attachmentDownload = (target) => /^\/api\/attachments\/att-\d{8}-[a-f0-9-]{36}(?:\?thumb=1)?$/.test(target);
-const mediaRoute = /^\/api\/agents\/sessions\/((?:codex|antigravity)(?::|%3[Aa])[a-zA-Z0-9_-]{1,128})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full)$/;
+const mediaRoute = /^\/api\/agents\/sessions\/(([a-z][a-z0-9_-]{0,31})(?::|%3[Aa])[a-zA-Z0-9_-]{1,128})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full|poster|clip|lossless)$/;
 export const mediaDownloadProfiles = Object.freeze({
   thumb: "thumb",
   poster: "thumb",
@@ -40,7 +41,9 @@ export const mediaDownloadProfiles = Object.freeze({
 });
 export function mediaDownload(target) {
   const match = mediaRoute.exec(target);
-  if (match) return { key: decodeURIComponent(match[1]), id: match[2], variant: match[3] };
+  if (match && mobilePlatform(match[2])?.media) {
+    return { key: decodeURIComponent(match[1]), id: match[3], variant: match[4] };
+  }
 }
 export function downloadProfile(target) {
   if (apkPath.test(target) || deltaPath.test(target)) return "package";
@@ -85,14 +88,8 @@ export function pendingRoute(method, target) {
   if (match && method === (match[2] ? "POST" : "GET")) return { action: match[2] ? "answer" : "detail", id: match[1] };
 }
 
-const signedSessionKey = /^([a-z0-9-]+)(?::|%3a)([a-z0-9_.-]{1,128})$/i;
+const signedSessionKey = /^([a-z][a-z0-9_-]{0,31})(?::|%3a)([a-z0-9_.-]{1,128})$/i;
 const plainId = /^[a-z0-9_-]{1,128}$/i;
-const desktop = { archive: true, modelWrite: true, slashExecute: true };
-const platformRoutes = new Map([
-  ["codex", { ...desktop, permissionSettings: true }],
-  ["antigravity", { ...desktop, permissionSettings: true, platformPermissions: true }],
-  ["aistudio", { studioControls: true, dottedIds: true }],
-]);
 const platformPermissionsPath = /^\/api\/agents\/([a-z][a-z0-9_-]{0,31})\/permissions$/;
 export function matchPlatformPermissionsPath(path) {
   return platformPermissionsPath.exec(path)?.[1];
@@ -166,7 +163,7 @@ function sessionEndpoint(path) {
   const route = matchSessionPath(path);
   const key = route && signedSessionKey.exec(route.key);
   if (!key || !route.action) return;
-  const policy = platformRoutes.get(key[1].toLowerCase());
+  const policy = mobilePlatform(key[1].toLowerCase());
   if (policy) return { policy, platform: key[1], id: key[2], action: route.action };
 }
 
@@ -262,6 +259,27 @@ export function resolveMobileOperation(method, resource, query = "", trailingQue
   return profile ? { kind, profile, target } : { kind, target };
 }
 
+const samePath = paths => "^(?:" + paths.map(escapeRegex).join("|") + ")(?:\\?.*)?$";
+const directWirePaths = [
+  { pattern: samePath([healthPath, "/api/metrics", clientLogsPath, "/api/attachments"]), kind: "api" },
+  { pattern: "^/api/(?:relay|runtime)/", kind: "api" },
+  { pattern: "^" + sessionsPath + "/[^/?]+(?:/(?:outline|artifacts|turns/[^/?]+/edit))?(?:\\?.*)?$", kind: "api" },
+  { pattern: "^/api/attachments/(?!relay(?:\\?|$)|att-\\d{8}-[a-f0-9-]{36}(?:\\?|$))", kind: "api" },
+];
+const readWirePaths = [
+  { pattern: "/stream(?:\\?.*)?$", kind: "stream" },
+  { pattern: "^/api/attachments/att-\\d{8}-[a-f0-9-]{36}(?:\\?.*)?$", kind: "download/attachment" },
+  ...[apkPath, deltaPath].map(path => ({ pattern: path.source, kind: "download/package" })),
+  ...Object.entries(mediaDownloadProfiles).map(([variant, profile]) => ({
+    pattern: mediaRoute.source.replace("(thumb|full|poster|clip|lossless)", variant),
+    kind: "download/" + profile,
+  })),
+];
+export const mobileWireRoutes = Object.freeze([
+  ...directWirePaths,
+  ...readWirePaths.map(route => ({ ...route, method: "GET" })),
+]);
+
 export function permitted(method, target) {
   if (!["GET", "POST", "PATCH"].includes(method)) return false;
   if (typeof target !== "string" || target.length > 3000 || !/^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target)
@@ -276,7 +294,7 @@ export function permitted(method, target) {
   }
   const platformPermsId = matchPlatformPermissionsPath(path);
   if (platformPermsId) {
-    const policy = platformRoutes.get(platformPermsId);
+    const policy = mobilePlatform(platformPermsId);
     if (!policy?.platformPermissions) return false;
     return (method === "GET" || method === "PATCH") && target === path;
   }

@@ -30,8 +30,8 @@ export function apmServiceProjectSource(connectionFile, {
   async function read() {
     try {
       const state = await get("/api/integration/project-state");
-      if (state.schemaVersion === 1 && state.available === false) return undefined;
-      if (state.schemaVersion === 1 && state.available === true &&
+      if (!Number.isSafeInteger(state?.schemaVersion) || state.schemaVersion < 1) return undefined;
+      if (state.available === true &&
           (state.sessionProjectBindings === undefined || Array.isArray(state.sessionProjectBindings)) &&
           ["projects", "tasks", "bindings"].every((key) => Array.isArray(state[key]))) {
         const objects = (rows) => rows.filter((row) => row && typeof row === "object" && !Array.isArray(row));

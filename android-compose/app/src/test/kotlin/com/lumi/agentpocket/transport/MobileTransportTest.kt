@@ -60,7 +60,7 @@ class MobileTransportTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(3)
-        val cache = MobileTransport()
+        val cache = MobileTransport<Boolean>()
         try {
             val identity = listOf("paired-1","lan","http://localhost","gateway","key-hash")
             val tasks = List(3) { pool.submit<Boolean> { cache.available(identity) {
@@ -74,22 +74,20 @@ class MobileTransportTest {
         } finally { release.countDown(); pool.shutdownNow() }
     }
 
-    @Test fun allPhysicalClassesPreserveTargetAndBinaryUploadStaysDirect() {
-        assertEquals("/m/v1/json/demo?q=A%2Fb&x=1&x=2",MobileTransport.target("GET","/api/demo?q=A%2Fb&x=1&x=2"))
-        assertEquals("/m/v1/stream/pending-interactions/stream",MobileTransport.target("GET","/api/pending-interactions/stream"))
-        assertEquals("/m/v1/download/package/app/updates/10/apk",MobileTransport.target("GET","/api/app/updates/10/apk"))
-        assertEquals("/m/v1/download/inline/agents/sessions/codex:s/media/image/full",MobileTransport.target("GET","/api/agents/sessions/codex:s/media/image/full"))
-        assertEquals("/api/attachments",MobileTransport.target("POST","/api/attachments"))
-        for (resource in listOf("metrics","health?readonly=1","agents/platforms","runtime/v1/capabilities",
-                "ext/fridge/v1/capabilities","agents/sessions/codex%3As","agents/sessions/codex%3As/outline?limit=200",
-                "agents/sessions/codex%3As/artifacts","attachments/legacy-id")) {
-            val original="/api/"+resource
-            assertEquals(original,MobileTransport.target("GET",original))
-        }
-        for (resource in listOf("relay/pair","agents/sessions/codex%3As/turns/id/edit")) {
-            val original="/api/"+resource
-            assertEquals(original,MobileTransport.target("POST",original))
-        }
+    @Test fun routeHintsFromTheGatewaySelectPhysicalClassWithoutChangingTheSignedTarget() {
+        val routing = MobileTransport.Routing(org.json.JSONArray("""
+            [
+              {"pattern":"^/api/new-upload$", "method":"POST", "kind":"api"},
+              {"pattern":"^/api/new-events", "method":"GET", "kind":"stream"},
+              {"pattern":"^/api/new-image", "method":"GET", "kind":"download/inline"}
+            ]
+        """.trimIndent()))
+        assertEquals("/api/new-upload", routing.target("POST", "/api/new-upload"))
+        assertEquals("/m/v1/json/new-events", routing.target("POST", "/api/new-events"))
+        assertEquals("/m/v1/json/demo?q=A%2Fb&x=1&x=2", routing.target("GET", "/api/demo?q=A%2Fb&x=1&x=2"))
+        assertEquals("/m/v1/stream/new-events?after=5", routing.target("GET", "/api/new-events?after=5"))
+        assertEquals("/m/v1/download/inline/new-image", routing.target("GET", "/api/new-image"))
+        assertEquals("/outside", routing.target("GET", "/outside"))
     }
 
     @Test fun realHttpProbeSeparatesLegacyFromDeniedAndRejectsMismatchedIdentity() {
@@ -151,9 +149,9 @@ class MobileTransportTest {
         server.start()
         try {
             fun open(method:String,path:String):java.net.HttpURLConnection =
-                (java.net.URL("http://127.0.0.1:"+server.address.port+MobileTransport.target(method,path)).openConnection() as java.net.HttpURLConnection)
+                (java.net.URL("http://127.0.0.1:"+server.address.port+path).openConnection() as java.net.HttpURLConnection)
                     .apply { requestMethod=method }
-            val write=open("POST","/api/agents/sessions/codex:s/messages")
+            val write=open("POST","/m/v1/json/agents/sessions/codex:s/messages")
             try {
                 write.doOutput=true
                 val json="""{"operationId":"same-attempt"}"""
@@ -161,14 +159,14 @@ class MobileTransportTest {
                 assertEquals(200,MobileTransport.responseCode(write))
                 assertEquals(json,write.inputStream.bufferedReader().use { it.readText() })
             } finally { write.disconnect() }
-            val stream=open("GET","/api/pending-interactions/stream")
+            val stream=open("GET","/m/v1/stream/pending-interactions/stream")
             try {
                 stream.setRequestProperty("Last-Event-ID","4")
                 assertEquals(200,MobileTransport.responseCode(stream))
                 assertEquals("id: 5",stream.inputStream.bufferedReader().use { it.readLine() })
             } finally { stream.disconnect() }
             fun chunk():Int {
-                val conn=open("GET","/api/agents/sessions/codex:s/media/image/full")
+                val conn=open("GET","/m/v1/download/inline/agents/sessions/codex:s/media/image/full")
                 try {
                     conn.setRequestProperty("Range","bytes=2-")
                     conn.setRequestProperty("If-Range",digest)

@@ -41,6 +41,7 @@ internal data class DirectorySlice(
     val draftSessionIds: Set<String> = emptySet(),
     val serverTimelineSupported: Boolean = false,
     val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
+    val platformDescriptors: Map<String, PlatformDescriptor> = emptyMap(),
     val savedHeroId: String = "",
 )
 
@@ -259,6 +260,7 @@ internal fun AgentPocketUiState.toDirectorySlice(): DirectorySlice = DirectorySl
     draftSessionIds = draftSessionIds,
     serverTimelineSupported = serverTimelineSupported,
     directoryAccounts = directoryAccounts,
+    platformDescriptors = platformDescriptors,
     savedHeroId = savedHeroId,
 )
 
@@ -408,6 +410,7 @@ internal fun directoryFieldsChanged(prev: AgentPocketUiState, next: AgentPocketU
         prev.draftSessionIds != next.draftSessionIds ||
         prev.serverTimelineSupported != next.serverTimelineSupported ||
         prev.directoryAccounts != next.directoryAccounts ||
+        prev.platformDescriptors != next.platformDescriptors ||
         prev.savedHeroId != next.savedHeroId
 
 internal fun chatStreamFieldsChanged(prev: AgentPocketUiState, next: AgentPocketUiState): Boolean =

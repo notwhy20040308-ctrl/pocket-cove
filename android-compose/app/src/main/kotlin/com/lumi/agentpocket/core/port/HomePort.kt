@@ -2,6 +2,7 @@ package com.lumi.agentpocket.core.port
 
 import com.lumi.agentpocket.DirectoryProjection
 import com.lumi.agentpocket.HomeLayoutSection
+import com.lumi.agentpocket.PlatformDescriptor
 import com.lumi.agentpocket.SessionProjection
 import com.lumi.agentpocket.WorkbenchModels
 import java.text.SimpleDateFormat
@@ -104,8 +105,6 @@ internal data class HomeDirectoryDerivation(
  */
 internal object HomeHeadlessPresenter {
 
-    val CORE_PLATFORMS: List<String> = listOf("codex", "antigravity", "lumi")
-
     val ACTIVE_SESSION_STATES: Set<String> = setOf("running", "streaming")
 
     val PLATFORM_DISPLAY_NAMES: Map<String, String> = linkedMapOf(
@@ -133,6 +132,8 @@ internal object HomeHeadlessPresenter {
         val sessionsByPlatform = groupSessionsByPlatform(sortedSessions)
         val visiblePlatforms = resolveVisiblePlatforms(
             sessionsByPlatform = sessionsByPlatform,
+            descriptors = state.platformDescriptors,
+            accountPlatforms = state.directoryAccounts.values.map { it.platform },
             offlineDemoMode = state.offlineDemoMode
         )
         val offline = if (state.offlineDemoMode) false else isOffline(stale = state.connMeta.stale, online = state.connMeta.online)
@@ -207,14 +208,13 @@ internal object HomeHeadlessPresenter {
 
     fun resolveVisiblePlatforms(
         sessionsByPlatform: Map<String, List<SessionProjection>>,
+        descriptors: Map<String, PlatformDescriptor> = emptyMap(),
+        accountPlatforms: Collection<String> = emptyList(),
         offlineDemoMode: Boolean = false
     ): List<String> {
-        if (offlineDemoMode) {
-            return sessionsByPlatform.keys
-                .filter { !sessionsByPlatform[it].isNullOrEmpty() }
-                .ifEmpty { listOf("codex", "antigravity") }
-        }
-        return (CORE_PLATFORMS + sessionsByPlatform.keys.filter { !sessionsByPlatform[it].isNullOrEmpty() }).distinct()
+        val observed = sessionsByPlatform.keys.filter { !sessionsByPlatform[it].isNullOrEmpty() }
+        if (offlineDemoMode) return observed
+        return (descriptors.keys + accountPlatforms + observed).filter(String::isNotBlank).distinct()
     }
 
     fun filterRunningSessions(

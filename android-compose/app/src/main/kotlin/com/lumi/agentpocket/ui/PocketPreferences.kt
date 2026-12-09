@@ -44,24 +44,11 @@ internal class PocketPreferences(
         val cur = state.value
         val activeNight = cur.nightMode
         val skinMeta = UiSkinRegistry.resolve(cur.activeSkinId)?.meta
-        val options = skinMeta?.palettesFor(activeNight).orEmpty()
-        val next = if (options.isNotEmpty()) {
-            val idx = options.indexOfFirst { it.id == cur.themePalette }
-            options[(if (idx >= 0) idx + 1 else 0) % options.size].id
-        } else {
-            nextDefaultPalette(cur.themePalette)
-        }
-        setTheme(night = activeNight, palette = next)
-        val builtInIds = setOf("mint", "sky", "cream", SNOWGLOBE_PALETTE_ID)
-        val pluginLabel = options.firstOrNull { it.id == next }?.label?.takeIf {
-            it.isNotBlank() && (
-                next !in builtInIds ||
-                    (cur.activeSkinId != "liquid_glass" && cur.activeSkinId != "paper_journal")
-                )
-        }
-        val label = pluginLabel ?: appContext.localizedString(
-            localizedPaletteLabelRes(cur.activeSkinId, next, activeNight)
-        )
+        val next = skinMeta?.nextPalette(cur.themePalette, activeNight) ?: return
+        setTheme(night = activeNight, palette = next.id)
+        val language = com.lumi.agentpocket.core.theme.AppLanguageStore
+        val localized = language.wrapContext(appContext, language.load(appContext))
+        val label = next.labelFor(localized.resources.configuration.locales[0].language)
         showToast(appContext.localizedString(R.string.vm_toast_palette, label))
     }
 
@@ -202,30 +189,4 @@ internal class PocketPreferences(
         showToast(appContext.localizedString(R.string.vm_toast_xml_rules_reset))
     }
 
-}
-
-internal fun nextDefaultPalette(current: String): String = when (current) {
-    "mint" -> "sky"
-    "sky" -> "cream"
-    else -> "mint"
-}
-
-internal fun localizedPaletteLabelRes(skinId: String, palette: String, nightMode: Boolean): Int = when {
-    !nightMode -> when (palette) {
-        "sky" -> R.string.settings_palette_sky
-        "cream" -> R.string.settings_palette_cream
-        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
-        else -> R.string.settings_palette_mint
-    }
-    skinId == "paper_journal" -> when (palette) {
-        "sky" -> R.string.settings_palette_paper_night_sky
-        "cream" -> R.string.settings_palette_paper_night_cream
-        else -> R.string.settings_palette_paper_night_mint
-    }
-    else -> when (palette) {
-        "sky" -> R.string.settings_palette_glass_night_sky
-        "cream" -> R.string.settings_palette_glass_night_cream
-        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_glass_night_snowglobe
-        else -> R.string.settings_palette_glass_night_mint
-    }
 }

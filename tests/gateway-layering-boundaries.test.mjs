@@ -23,7 +23,11 @@ async function modulesIn(directory) {
 }
 
 test("gateway generic layers do not name platforms or import adapters", async () => {
-  const files = (await Promise.all(protectedLayers.map(layer => modulesIn(join(gateway, layer))))).flat().sort();
+  const files = [
+    ...(await Promise.all(protectedLayers.map(layer => modulesIn(join(gateway, layer))))).flat(),
+    ...["mobile-routes", "transport-contract", "rich-media-source", "platform-descriptor"]
+      .map(name => join(gateway, "contracts", name + ".mjs")),
+  ].sort();
   assert(files.length > protectedLayers.length, "the guard must pick up the working gateway modules");
   const leaks = [];
   for (const file of files) {
@@ -35,6 +39,21 @@ test("gateway generic layers do not name platforms or import adapters", async ()
     }
   }
   assert.deepEqual(leaks, []);
+});
+
+test("mobile ingress and session dispatch import the shared route registry", async () => {
+  await Promise.all([
+    ["http/session-routes.mjs", "matchSessionPath"],
+    ["http/mobile-transport.mjs", "resolveMobileOperation"],
+  ].map(async ([file, binding]) => {
+    const source = await readFile(resolve(gateway, file), "utf8");
+    const registryImports = [...source.matchAll(/(?:import|export)\s*{([^}]+)}\s*from\s*["'][^"']*\/mobile-routes\.mjs["']/g)];
+    assert(registryImports.some(([, names]) => new RegExp("\\b" + binding + "\\b").test(names)), file + " must import " + binding);
+  }));
+  for (const file of ["http/session-routes.mjs", "contracts/transport-contract.mjs", "http/mobile-transport.mjs"]) {
+    const source = await readFile(join(gateway, file), "utf8");
+    assert.doesNotMatch(source, /\/api\/agents\/sessions|\\\/api\\\/agents\\\/sessions/, file + " must use the registered session routes");
+  }
 });
 
 test("all registered platforms meet the same startup contract", async t => {

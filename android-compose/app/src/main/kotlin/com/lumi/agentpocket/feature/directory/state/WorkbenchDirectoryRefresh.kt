@@ -123,6 +123,15 @@ internal fun WorkbenchDirectoryController.performRefreshDirectory(includeTimelin
                     PocketHttp.request(appContext, store, "GET", "/api/workbench/projects", null)
                 } else null
             }
+            if (includeTimeline || state.value.platformDescriptors.isEmpty()) launch {
+                val result = directoryRead {
+                    val response = PocketHttp.request(appContext, store, "GET", "/api/agents/platforms?readonly=1", null)
+                    PlatformDescriptor.parseCatalogue(response)
+                }.getOrNull()
+                if (result != null) state.update {
+                    if (directoryEpoch.isCurrent(reqToken)) it.copy(platformDescriptors = result) else it
+                }
+            }
             val projectRead = async {
                 if (readProjects && projectId != null) directoryRead {
                     val id = URLEncoder.encode(projectId, "UTF-8")

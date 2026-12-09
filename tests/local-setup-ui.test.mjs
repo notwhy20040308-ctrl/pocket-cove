@@ -1609,4 +1609,97 @@ test("Setup UI script: More menu unread dot, firewall history modal rendering, p
   assert.match(byId.get("fwHistoryEmpty").textContent, /No firewall changes/i);
 });
 
+test("Setup API: POST /shutdown enforces guards, confirm:true, exposes stopped UI, and triggers graceful close()", async (t) => {
+  const { port, setupToken } = await startIsolatedGateway(t);
+  const validHeaders = {
+    "X-Pocket-Setup-Token": setupToken,
+    "Content-Type": "application/json",
+    Origin: `http://127.0.0.1:${port}`,
+    "Sec-Fetch-Site": "same-origin",
+  };
+
+  const pageRes = await rawLoopbackRequest({ port, path: "/setup" });
+  assert.equal(pageRes.status, 200);
+  assert.ok(pageRes.text.includes('id="stopGatewayBtn"'));
+  assert.ok(pageRes.text.includes('id="stopConfirmSheet"'));
+  assert.ok(pageRes.text.includes('id="stoppedCard"'));
+  assert.ok(pageRes.text.includes('id="recheckGatewayBtn"'));
+
+  const stateRes = await rawLoopbackRequest({
+    port,
+    path: "/__agent_pocket/setup/state",
+    headers: { "X-Pocket-Setup-Token": setupToken },
+  });
+  assert.equal(stateRes.status, 200);
+  assert.equal(stateRes.json?.canShutdown, true);
+
+  const getRes = await rawLoopbackRequest({
+    port,
+    method: "GET",
+    path: "/__agent_pocket/setup/shutdown",
+    headers: { "X-Pocket-Setup-Token": setupToken },
+  });
+  assert.equal(getRes.status, 405);
+
+  const badHost = await rawLoopbackRequest({
+    port,
+    method: "POST",
+    path: "/__agent_pocket/setup/shutdown",
+    headers: { ...validHeaders, Host: `evil.example:${port}` },
+    body: { confirm: true },
+  });
+  assert.equal(badHost.status, 403);
+  assert.equal(badHost.json?.code, "INVALID_LOCAL_HOST");
+
+  const badOrigin = await rawLoopbackRequest({
+    port,
+    method: "POST",
+    path: "/__agent_pocket/setup/shutdown",
+    headers: { ...validHeaders, Origin: "https://evil.example" },
+    body: { confirm: true },
+  });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.json?.code, "INVALID_LOCAL_ORIGIN");
+
+  for (const unconfirmed of [{}, { confirm: false }, { confirm: "true" }]) {
+    const res = await rawLoopbackRequest({
+      port,
+      method: "POST",
+      path: "/__agent_pocket/setup/shutdown",
+      headers: validHeaders,
+      body: unconfirmed,
+    });
+    assert.equal(res.status, 422);
+    assert.equal(res.json?.code, "CONFIRMATION_REQUIRED");
+  }
+
+  const okRes = await rawLoopbackRequest({
+    port,
+    method: "POST",
+    path: "/__agent_pocket/setup/shutdown",
+    headers: validHeaders,
+    body: { confirm: true },
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.json?.ok, true);
+  assert.equal(okRes.json?.stopping, true);
+  assert.equal(okRes.json?.port, port);
+
+  let closed = false;
+  for (let i = 0; i < 30; i += 1) {
+    try {
+      await rawLoopbackRequest({
+        port,
+        path: "/__agent_pocket/setup/state",
+        headers: { "X-Pocket-Setup-Token": setupToken },
+      });
+      await new Promise((r) => setTimeout(r, 40));
+    } catch {
+      closed = true;
+      break;
+    }
+  }
+  assert.equal(closed, true, "gateway should close after confirmed POST /__agent_pocket/setup/shutdown");
+});
+
 

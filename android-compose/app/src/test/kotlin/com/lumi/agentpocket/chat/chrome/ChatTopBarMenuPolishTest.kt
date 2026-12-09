@@ -43,9 +43,6 @@ class ChatTopBarMenuPolishTest {
         assertEquals(R.string.settings_pace_balanced_label, ChatTopBarMenuPolicy.streamPaceLabelRes(StreamingRenderPacer.PacePreset.BALANCED))
         assertEquals(R.string.settings_pace_fast_label, ChatTopBarMenuPolicy.streamPaceLabelRes(StreamingRenderPacer.PacePreset.FAST))
         assertEquals(R.string.settings_pace_raw_label, ChatTopBarMenuPolicy.streamPaceLabelRes(StreamingRenderPacer.PacePreset.RAW))
-        assertEquals(R.string.settings_palette_mint, ChatTopBarMenuPolicy.paletteNameRes("mint"))
-        assertEquals(R.string.settings_palette_sky, ChatTopBarMenuPolicy.paletteNameRes("sky"))
-        assertEquals(R.string.settings_palette_cream, ChatTopBarMenuPolicy.paletteNameRes("cream"))
 
         val dismissingActions = ChatTopBarMenuAction.entries.filter {
             it != ChatTopBarMenuAction.TOGGLE_NIGHT &&
@@ -69,11 +66,11 @@ class ChatTopBarMenuPolishTest {
                 action = ChatTopBarMenuAction.CYCLE_PALETTE,
                 onSessionMenu = { menuOpen = it }
             ) {
-                palette = nextDefaultPalette(palette)
+                palette = com.lumi.agentpocket.skin.glass.GlassSkinManifest.meta.nextPalette(palette, true)!!.id
             }
             assertTrue("Overflow menu must remain open after palette cycle tap #${it + 1}", menuOpen)
         }
-        assertEquals("cream", palette)
+        assertEquals("sky", palette)
 
         repeat(paces.size) {
             ChatTopBarMenuPolicy.dispatchMenuAction(

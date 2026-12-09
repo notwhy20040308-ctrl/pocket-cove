@@ -167,14 +167,6 @@ internal object ChatTopBarMenuPolicy {
         if (edgeHandleLeft) R.string.chat_menu_pill_handle_left else R.string.chat_menu_pill_handle_right
 
     @StringRes
-    fun paletteNameRes(palette: String): Int = when (palette) {
-        "sky" -> R.string.settings_palette_sky
-        "cream" -> R.string.settings_palette_cream
-        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
-        else -> R.string.settings_palette_mint
-    }
-
-    @StringRes
     fun streamPaceLabelRes(preset: StreamingRenderPacer.PacePreset): Int = when (preset) {
         StreamingRenderPacer.PacePreset.GENTLE -> R.string.settings_pace_gentle_label
         StreamingRenderPacer.PacePreset.BALANCED -> R.string.settings_pace_balanced_label

@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.HttpURLConnection;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,31 +19,32 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** Mobile wire selection is scoped to the paired host and the actual HTTP origin. */
-final class MobileTransport {
+final class MobileTransport<T> {
     static final String PROBE = "/m/v1/json/_transport/capabilities";
     private static final long TTL = TimeUnit.SECONDS.toNanos(600);
-    private final Map<List<String>, Lease> leases = new HashMap<>();
+    private final Map<List<String>, Lease<T>> leases = new HashMap<>();
 
-    private static final class Lease {
-        final FutureTask<Boolean> probe;
+    private static final class Lease<T> {
+        final FutureTask<T> probe;
         final long started = System.nanoTime();
-        Lease(Callable<Boolean> action) { probe = new FutureTask<>(action); }
+        Lease(Callable<T> action) { probe = new FutureTask<>(action); }
     }
 
-    boolean available(List<String> scope, Callable<Boolean> probe) throws Exception {
-        Lease flight;
+    T available(List<String> scope, Callable<T> probe) throws Exception {
+        Lease<T> flight;
         synchronized (leases) {
             long now = System.nanoTime();
-            Iterator<Lease> it = leases.values().iterator();
+            Iterator<Lease<T>> it = leases.values().iterator();
             while (it.hasNext()) {
-                Lease prior = it.next();
+                Lease<T> prior = it.next();
                 if (prior.probe.isDone() && now - prior.started >= TTL) it.remove();
             }
             flight = leases.get(scope);
             if (flight == null) {
-                flight = new Lease(probe);
+                flight = new Lease<>(probe);
                 leases.put(scope, flight);
             }
         }
@@ -108,37 +110,50 @@ final class MobileTransport {
         return true;
     }
 
-    static String target(String method, String path) {
-        if (!path.startsWith("/api/") || !Arrays.asList("GET","POST","PATCH","DELETE").contains(method)) return path;
-        String resource = path.substring(5);
-        int q = resource.indexOf('?');
-        String base = q < 0 ? resource : resource.substring(0,q);
-        // These callers use direct gateway extensions, local configuration or the pre-negotiation handshake.
-        // Keeping their original target also preserves each ingress's existing admission checks.
-        if (base.equals("health") || base.equals("metrics") || base.equals("agents/platforms") ||
-                base.equals("diagnostics/client-logs") ||
-                base.startsWith("relay/") || base.startsWith("runtime/") || base.equals("ext/fridge/v1/capabilities") ||
-                base.equals("attachments") || base.matches("agents/sessions/[^/]+(?:/(?:outline|artifacts|turns/[^/]+/edit))?"))
-            return path;
-        if (base.startsWith("attachments/") && !base.equals("attachments/relay") &&
-                !base.matches("attachments/att-[0-9]{8}-[a-f0-9-]{36}")) return path;
-        String kind = "json";
-        if ("GET".equals(method)) {
-            if (base.endsWith("/stream")) kind = "stream";
-            else if (base.startsWith("attachments/att-")) kind = "download/attachment";
-            else if (base.startsWith("app/updates/") && (base.endsWith("/apk") || base.contains("/delta/"))) kind = "download/package";
-            else if (base.startsWith("agents/sessions/")) {
-                if (base.endsWith("/browser/frame")) kind = "download/artifact";
-                else if (base.contains("/media/")) {
-                    switch (base.substring(base.lastIndexOf('/') + 1)) {
-                        case "poster": case "thumb": kind = "download/thumb"; break;
-                        case "full": kind = "download/inline"; break;
-                        case "clip": case "lossless": kind = "download/artifact"; break;
-                    }
+    private static final List<String> PROFILES = Arrays.asList("thumb", "inline", "attachment", "artifact", "package");
+
+    static boolean isApiTarget(String method, String path) {
+        return path.startsWith("/api/") && Arrays.asList("GET", "POST", "PATCH", "DELETE").contains(method);
+    }
+
+    private static final class Route {
+        final String method;
+        final Pattern pattern;
+        final String kind;
+
+        Route(String method, Pattern pattern, String kind) {
+            this.method = method;
+            this.pattern = pattern;
+            this.kind = kind;
+        }
+    }
+
+    static final class Routing {
+        private final List<Route> routes;
+
+        Routing(JSONArray definitions) throws Exception {
+            routes = new ArrayList<>(definitions.length());
+            for (int i = 0; i < definitions.length(); i++) {
+                JSONObject rule = definitions.getJSONObject(i);
+                String kind = rule.getString("kind");
+                if (!"api".equals(kind) && !"stream".equals(kind) &&
+                        !(kind.startsWith("download/") && PROFILES.contains(kind.substring(9)))) {
+                    throw new IOException("Invalid mobile transfer class");
                 }
+                routes.add(new Route(rule.optString("method"), Pattern.compile(rule.getString("pattern")), kind));
             }
         }
-        return "/m/v1/"+kind+"/"+resource;
+
+        String target(String method, String path) {
+            if (!isApiTarget(method, path)) return path;
+            for (Route route : routes) {
+                if ((route.method.isEmpty() || route.method.equals(method)) && route.pattern.matcher(path).find()) {
+                    if ("api".equals(route.kind)) return path;
+                    return "/m/v1/" + route.kind + "/" + path.substring(5);
+                }
+            }
+            return "/m/v1/json/" + path.substring(5);
+        }
     }
 
     static boolean validTarget(String method, String target) {
@@ -154,7 +169,7 @@ final class MobileTransport {
                 if ("_transport".equals(parts[4])) return "GET".equals(method) && PROBE.equals(target);
                 break;
             case "download":
-                if (parts.length < 6 || !Arrays.asList("thumb","inline","attachment","artifact","package").contains(parts[4])) return false;
+                if (parts.length < 6 || !PROFILES.contains(parts[4])) return false;
                 start = 5;
                 // fall through
             case "stream":
@@ -163,15 +178,22 @@ final class MobileTransport {
             default: return false;
         }
         try {
-            for (int i = start; i < parts.length; i++) {
-                String raw = parts[i];
-                if (!raw.matches("[A-Za-z0-9._~!$&'()*+,;=:@%\\-]+") || raw.equals(".") || raw.equals("..")
-                        || raw.toLowerCase(Locale.ROOT).contains("%2e") || decoded(raw).matches("(?s).*[/%\\\\?#].*")) return false;
-            }
+            if (!validPathSegments(parts, start)) return false;
             if (q >= 0) {
                 String query = target.substring(q+1);
                 if (!query.matches("[A-Za-z0-9._~!$&'()*+,;=:@%/?\\-]*")) return false;
                 decoded(query);
+            }
+            return true;
+        } catch (Exception malformed) { return false; }
+    }
+
+    static boolean validPathSegments(String[] parts, int start) {
+        try {
+            for (int i = start; i < parts.length; i++) {
+                String raw = parts[i];
+                if (!raw.matches("[A-Za-z0-9._~!$&'()*+,;=:@%\\-]+") || raw.equals(".") || raw.equals("..")
+                        || raw.toLowerCase(Locale.ROOT).contains("%2e") || decoded(raw).matches("(?s).*[/%\\\\?#].*")) return false;
             }
             return true;
         } catch (Exception malformed) { return false; }

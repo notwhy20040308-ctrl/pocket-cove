@@ -95,3 +95,27 @@ test("clients share the idle UI file read and release their directory watch on d
     channel.close();
     await shutdown;
   });
+
+test("appReleases.manifest forwards release notes when present and omits empty notes", async t => {
+  const directory = await fixtureDirectory("app-release-notes-");
+  const baseRecord = {
+    packageName: "com.pocketcove.app",
+    versionName: "1.0.392",
+    versionCode: 411,
+    bytes: 1024,
+    sha256: "a".repeat(64),
+    signerSha256: "b".repeat(64),
+    publishedAt: "2026-12-09T07:00:00Z",
+    notes: "版本记录与本地关闭服务页\n• 内置更新日志",
+  };
+  await writeFile(join(directory, "current.json"), JSON.stringify(baseRecord));
+  const channel = appReleases(directory, "com.pocketcove.app");
+  t.after(channel.close);
+
+  const withNotes = await channel.manifest();
+  assert.equal(withNotes.notes, baseRecord.notes);
+
+  await writeFile(join(directory, "current.json"), JSON.stringify({ ...baseRecord, notes: "   " }));
+  const withoutNotes = await channel.manifest();
+  assert.equal("notes" in withoutNotes, false);
+});

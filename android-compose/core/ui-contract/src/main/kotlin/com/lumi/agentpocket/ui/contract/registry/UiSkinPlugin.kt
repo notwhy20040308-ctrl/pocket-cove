@@ -9,7 +9,13 @@ public data class UiPaletteOption(
     val id: String,
     val label: String,
     val swatchColor: Color,
-)
+    val englishLabel: String = label,
+    val background: Color = Color.Unspecified,
+    val primaryContainer: Color = Color.Unspecified,
+    val seasonalBackdrop: Boolean = false,
+) {
+    public fun labelFor(language: String): String = if (language == "zh") label else englishLabel
+}
 
 @Immutable
 public data class UiSkinMeta(
@@ -29,6 +35,15 @@ public data class UiSkinMeta(
 
     public fun palettesFor(night: Boolean): List<UiPaletteOption> =
         if (night) nightPalettes else dayPalettes
+
+    public fun palette(paletteId: String, night: Boolean): UiPaletteOption? =
+        palettesFor(night).let { options -> options.firstOrNull { it.id == paletteId } ?: options.firstOrNull() }
+
+    public fun nextPalette(paletteId: String, night: Boolean): UiPaletteOption? {
+        val options = palettesFor(night)
+        if (options.isEmpty()) return null
+        return options[(options.indexOfFirst { it.id == paletteId } + 1) % options.size]
+    }
 
     public fun supportsPaletteSwitching(night: Boolean): Boolean =
         palettesFor(night).size > 1

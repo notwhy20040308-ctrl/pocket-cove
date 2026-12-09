@@ -3,18 +3,24 @@
 
 package com.lumi.agentpocket
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+
+private const val DEFAULT_VISIBLE_RELEASES = 5
 
 @Composable
 internal fun SettingsAppUpdatePage(
@@ -26,7 +32,11 @@ internal fun SettingsAppUpdatePage(
     onOpenPermissionSettings: () -> Unit
 ) {
     val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val context = LocalContext.current
     val release = update.availableRelease
+    val changelogEntries = remember(context) { ReleaseChangelog.loadFromAssets(context) }
+    var showAllReleases by remember { mutableStateOf(false) }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -100,6 +110,148 @@ internal fun SettingsAppUpdatePage(
                         }
                     )
                 )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(R.string.dialog_update_history_title),
+                color = tokens.inkMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                stringResource(R.string.dialog_update_history_subtitle),
+                color = tokens.inkSub,
+                fontSize = 12.sp
+            )
+        }
+
+        if (changelogEntries.isEmpty()) {
+            SettingsCardGroup(night, tokens.edge) {
+                Text(
+                    stringResource(R.string.dialog_update_history_empty),
+                    modifier = Modifier.padding(14.dp),
+                    color = tokens.inkSub,
+                    fontSize = 12.5.sp
+                )
+            }
+        } else {
+            val visibleEntries = if (showAllReleases || changelogEntries.size <= DEFAULT_VISIBLE_RELEASES) {
+                changelogEntries
+            } else {
+                changelogEntries.take(DEFAULT_VISIBLE_RELEASES)
+            }
+            SettingsCardGroup(night, tokens.edge) {
+                visibleEntries.forEachIndexed { index, entry ->
+                    val isInstalled = (update.currentVersionCode > 0L && entry.versionCode == update.currentVersionCode) ||
+                        (update.currentVersionCode <= 0L && entry.versionName == update.currentVersionName)
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            color = tokens.edge.copy(alpha = 0.55f)
+                        )
+                    }
+                    ReleaseChangelogEntryBlock(
+                        entry = entry,
+                        isInstalled = isInstalled,
+                        tokens = tokens
+                    )
+                }
+            }
+            if (changelogEntries.size > DEFAULT_VISIBLE_RELEASES) {
+                val hiddenCount = changelogEntries.size - DEFAULT_VISIBLE_RELEASES
+                TextButton(
+                    onClick = { showAllReleases = !showAllReleases },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
+                    Text(
+                        if (showAllReleases) {
+                            stringResource(R.string.dialog_update_history_show_less)
+                        } else {
+                            stringResource(R.string.dialog_update_history_show_more, hiddenCount)
+                        },
+                        color = tokens.accent,
+                        fontSize = 12.5.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReleaseChangelogEntryBlock(
+    entry: ReleaseChangelogEntry,
+    isInstalled: Boolean,
+    tokens: AdaptiveSheetTokens,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "v${entry.versionName}",
+                color = tokens.inkMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = stringResource(R.string.dialog_update_history_build_code, entry.versionCode),
+                color = tokens.inkSub,
+                fontSize = 11.5.sp
+            )
+            if (isInstalled) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.dialog_update_history_current_badge),
+                        color = tokens.accent,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (entry.date.isNotBlank()) {
+                Text(
+                    text = entry.date,
+                    color = tokens.inkSub,
+                    fontSize = 11.5.sp
+                )
+            }
+        }
+        Text(
+            text = entry.title,
+            color = tokens.inkMain,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            entry.highlights.forEach { bullet ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text("•", color = tokens.accent, fontSize = 12.5.sp, lineHeight = 18.sp)
+                    Text(
+                        text = bullet,
+                        color = tokens.inkSub,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

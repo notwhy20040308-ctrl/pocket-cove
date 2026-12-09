@@ -33,12 +33,17 @@ async function disabledSkills(home) {
   try { metadata = await stat(file, { bigint: true }); }
   catch (error) { if (error.code === "ENOENT") return new Set(); throw error; }
   const version = [metadata.ino, metadata.mtimeNs, metadata.size].join("/");
-  if (disabledCache.get(file)?.version === version) return disabledCache.get(file).paths;
+  const cached = disabledCache.get(file);
+  if (cached?.version === version) return cached.paths;
   const script = "import json,sys,tomllib;from pathlib import Path;" +
     "cfg=tomllib.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig'));" +
     "print(json.dumps([s['path'] for s in cfg.get('skills',{}).get('config',[]) if s.get('enabled') is False]))";
-  const { stdout } = await exec("python", ["-B", "-c", script, file], { windowsHide: true });
-  const paths = new Set(JSON.parse(stdout).map(pathKey));
+  const paths = exec("python", ["-B", "-c", script, file], { windowsHide: true, timeout: 2000, killSignal: "SIGKILL" })
+    .then(({ stdout }) => new Set(JSON.parse(stdout).map(pathKey)))
+    .catch(error => {
+      if (disabledCache.get(file)?.paths === paths) disabledCache.delete(file);
+      throw error;
+    });
   disabledCache.set(file, { version, paths });
   return paths;
 }

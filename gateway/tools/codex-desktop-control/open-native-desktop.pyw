@@ -31,7 +31,6 @@ USER.AttachThreadInput.argtypes = (w.DWORD, w.DWORD, w.BOOL)
 KERNEL.OpenProcess.argtypes = (w.DWORD, w.BOOL, w.DWORD)
 KERNEL.OpenProcess.restype = w.HANDLE
 KERNEL.CloseHandle.argtypes = (w.HANDLE,)
-KERNEL.QueryFullProcessImageNameW.argtypes = (w.HANDLE, w.DWORD, w.LPWSTR, c.POINTER(w.DWORD))
 KERNEL.GetCurrentThreadId.restype = w.DWORD
 KERNEL.CreateMutexW.argtypes = [c.c_void_p, w.BOOL, w.LPCWSTR]
 KERNEL.CreateMutexW.restype = w.HANDLE
@@ -40,19 +39,11 @@ KERNEL.WaitForSingleObject.restype = w.DWORD
 
 
 def is_codex(pid):
-    handle = KERNEL.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    try:
-        path = c.create_unicode_buffer(2048)
-        length = w.DWORD(len(path))
-        if not KERNEL.QueryFullProcessImageNameW(handle, 0, path, c.byref(length)):
-            return False
-        exe = Path(path.value)
-        return (exe.name.casefold() == "chatgpt.exe" and exe.parent.name.casefold() == "app"
-                and exe.parent.parent.name.casefold().startswith("openai.codex_"))
-    finally:
-        KERNEL.CloseHandle(handle)
+    path = PROCESS["process_image"](pid)
+    return bool(path and PROCESS["codex_image"](path))
+
+
+PROCESS = runpy.run_path(str(ROOT / "desktop_process.py"))
 
 
 def owner(hwnd):
@@ -190,7 +181,7 @@ def open_pocket(launcher, gateway_only):
         report("gateway_ready", gateway_only=True, version=health["version"])
         return
     pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
-    if pids:
+    if pids and health.get("codexDesktopBridge", {}).get("state") != "detached":
         decision = recover_hung(pids, launcher)
         if decision == "kept":
             report("kept_existing_desktop")

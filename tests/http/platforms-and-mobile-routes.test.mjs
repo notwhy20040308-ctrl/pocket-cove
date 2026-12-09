@@ -71,7 +71,9 @@ test("GET /api/agents/platforms dynamically exposes registered platforms across 
   let gateway;
   try {
     const healthCalls = [];
-    const thirdDecl = syntheticPlatformDeclaration("nebula", "Nebula Studio");
+    const thirdDecl = syntheticPlatformDeclaration("nebula", "Nebula Studio", {
+      top: { iconKey: "agent", accentColor: "#5588AA" },
+    });
     const fourthDecl = syntheticPlatformDeclaration("dormant", "Dormant Lab", {
       capabilities: { canCreate: false, firstMessage: undefined, quotaModel: "none" },
     });
@@ -152,6 +154,9 @@ test("GET /api/agents/platforms dynamically exposes registered platforms across 
     const nebula = lanBody.platforms.find(p => p.id === "nebula");
     assert.equal(nebula.label, "Nebula Studio");
     assert.equal(nebula.displayName, "Nebula Studio");
+    assert.equal(nebula.iconKey, "agent");
+    assert.equal(nebula.accentColor, "#5588AA");
+    assert.equal(nebula.quotaModel, "bucketed");
     assert.equal(nebula.ready, true);
     assert.equal(nebula.detail, "Nebula Studio synthetic adapter online");
     assert.deepEqual(nebula.platformMeta, {
@@ -194,6 +199,17 @@ test("GET /api/agents/platforms dynamically exposes registered platforms across 
     assert.equal(readOnlyRes.status, 200);
     assert.equal((await readOnlyRes.json()).schemaVersion, 1);
     assert.deepEqual(healthCalls, [{ readOnly: true }]);
+
+    const capRes = await fetch(lanOrigin + "/m/v1/json/_transport/capabilities", { headers: lanHeaders });
+    assert.equal(capRes.status, 200);
+    const capBody = await capRes.json();
+    assert.ok(Array.isArray(capBody.routes) && capBody.routes.length > 0, "capabilities response exposes mobileWireRoutes");
+    const wireKind = (method, target) => capBody.routes.find(rule => (!rule.method || rule.method === method)
+      && new RegExp(rule.pattern).test(target))?.kind ?? "json";
+    assert.equal(wireKind("GET", "/api/agents/platforms?readonly=1"), "json");
+    assert.equal(wireKind("GET", "/api/pending-interactions/stream"), "stream");
+    assert.equal(wireKind("POST", "/api/attachments"), "api");
+    assert.equal(wireKind("GET", "/api/app/updates/12/apk?channel=dev"), "download/package");
   } finally {
     if (gateway) {
       gateway.server.closeAllConnections?.();

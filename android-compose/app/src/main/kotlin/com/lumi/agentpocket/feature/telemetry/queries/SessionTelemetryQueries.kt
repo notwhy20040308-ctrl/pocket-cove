@@ -121,7 +121,7 @@ internal class SessionTelemetryQueries(
                         val active = state.value.activeSession
                         if (active != null && active.id == sid &&
                             (SessionCapabilities.supportsSessionTelemetry(active.capabilities) ||
-                                active.agent in setOf("codex", "antigravity", "lumi"))
+                                state.value.platformDescriptors[active.agent]?.capabilities?.contains("supportsTelemetry") == true)
                         ) {
                             fetchHead(agentScope, forceRefresh = false)
                         }

@@ -80,6 +80,10 @@ ${SETUP_PAGE_CSS}
       <button type="button" id="refreshBtn" class="dock-btn icon-only hidden" aria-label="Refresh">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/><path d="M13.5 2.5v2.7h-2.7"/></svg>
       </button>
+      <button type="button" id="stopGatewayBtn" class="dock-btn danger-soft hidden" aria-label="Stop Service">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v5.1"/><path d="M4.6 4.4a5.2 5.2 0 1 0 6.8 0"/></svg>
+        <span id="stopGatewayLbl"></span>
+      </button>
       <div class="header-more-wrap hidden" id="moreMenuWrap">
         <button type="button" id="moreMenuBtn" class="dock-btn icon-only header-more-btn" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenuDropdown">
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -108,6 +112,41 @@ ${SETUP_PAGE_CSS}
   </header>
 
   <div id="desktopFeedback" class="banner hidden" role="status" aria-live="polite"></div>
+  <section id="stopConfirmSheet" class="surface-card stop-confirm-card hidden" role="alertdialog" aria-labelledby="stopConfirmTitle" aria-describedby="stopConfirmDesc">
+    <div class="stop-confirm-head">
+      <div class="stop-power-badge warn" aria-hidden="true">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8v6.2"/><path d="M5.7 5.5a6.5 6.5 0 1 0 8.6 0"/></svg>
+      </div>
+      <div class="stop-confirm-copy">
+        <h2 class="card-title" id="stopConfirmTitle"></h2>
+        <p class="hero-tip" id="stopConfirmDesc" style="margin:4px 0 0;"></p>
+      </div>
+    </div>
+    <div class="stop-confirm-actions">
+      <button type="button" id="stopConfirmBtn" class="danger-solid"></button>
+      <button type="button" id="stopCancelBtn" class="ghost"></button>
+    </div>
+    <div id="stopConfirmErr" class="banner err hidden" style="margin-top:10px;"></div>
+  </section>
+
+  <section id="stoppedCard" class="surface-card stopped-card hidden" role="status" aria-live="polite">
+    <div class="stopped-hero">
+      <div class="stop-power-badge stopped" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2v7.6"/><path d="M6.8 6.5a7.8 7.8 0 1 0 10.4 0"/></svg>
+      </div>
+      <h2 class="stopped-title" id="stoppedTitle"></h2>
+      <p class="stopped-subtitle" id="stoppedSubtitle"></p>
+      <div class="stopped-restart-box">
+        <span class="stopped-restart-label" id="stoppedRestartLabel"></span>
+        <code class="stopped-restart-cmd" id="stoppedRestartHint"></code>
+      </div>
+      <div class="stopped-actions">
+        <button type="button" id="recheckGatewayBtn" class="primary"></button>
+      </div>
+      <div id="stoppedStatusBanner" class="banner warn hidden" style="margin-top:14px;width:100%;"></div>
+    </div>
+  </section>
+
   <section id="authCard" class="surface-card auth-card hidden">
     <div class="card-head">
       <h2 class="card-title" id="authTitle"></h2>
@@ -258,6 +297,30 @@ ${SETUP_PAGE_CSS}
               <div class="mono-code hidden" id="tsInstallCmd"></div>
             </div>
           </div>
+
+          <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
+            <div class="tile-row">
+              <span class="tile-title" id="studioTitle"></span>
+              <div class="btn-group">
+                <button type="button" class="mini hidden" id="studioDynamicBtn"></button>
+                <button type="button" class="mini" id="studioToggleBtn"></button>
+              </div>
+            </div>
+            <p class="sheet-body" id="studioStatus" aria-live="polite"></p>
+            <div id="studioRestart" class="banner warn hidden"></div>
+            <details id="studioCommands" class="advanced hidden">
+              <summary id="studioCommandsTitle"></summary>
+              <p class="field-hint" id="studioCommandHint"></p>
+              <p class="field-hint" id="studioOutputPath"></p>
+              <div class="mono-code" id="studioBuildCommand"></div>
+              <button type="button" class="mini" id="studioBuildCopy"></button>
+              <div id="studioLauncher">
+                <div class="mono-code" id="studioLaunchCommand"></div>
+                <button type="button" class="mini" id="studioLaunchCopy"></button>
+              </div>
+            </details>
+            <div id="studioError" class="banner hidden"></div>
+          </section>
 
           <!-- 3. LOCAL SERVICES & QUICK DIAGNOSTICS -->
           <div class="tile">

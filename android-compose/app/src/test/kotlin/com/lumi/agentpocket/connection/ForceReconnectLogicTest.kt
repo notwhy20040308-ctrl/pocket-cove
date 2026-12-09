@@ -82,9 +82,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "codex:session-1",
                 forceReconnect = true,
                 previousChannel = "lan",
-                previousBaseUrl = "http://192.168.1.5:8899",
+                previousBaseUrl = "http://198.51.100.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.5:8899",
+                currentBaseUrl = "http://198.51.100.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -97,9 +97,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = null,
                 forceReconnect = true,
                 previousChannel = "lan",
-                previousBaseUrl = "http://192.168.1.5:8899",
+                previousBaseUrl = "http://198.51.100.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.5:8899",
+                currentBaseUrl = "http://198.51.100.5:8899",
                 hasFreshChatStream = false,
             )
         )
@@ -112,9 +112,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "antigravity:session-2",
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://192.168.1.5:8899",
+                previousBaseUrl = "http://198.51.100.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.5:8899",
+                currentBaseUrl = "http://198.51.100.5:8899",
                 hasFreshChatStream = false,
             )
         )
@@ -127,9 +127,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "antigravity:session-2",
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://192.168.1.5:8899",
+                previousBaseUrl = "http://198.51.100.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.5:8899",
+                currentBaseUrl = "http://198.51.100.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -144,7 +144,7 @@ class ForceReconnectLogicTest {
                 previousChannel = "relay",
                 previousBaseUrl = "https://relay.example.com",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.5:8899",
+                currentBaseUrl = "http://198.51.100.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -153,9 +153,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = null,
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://192.168.1.5:8899",
+                previousBaseUrl = "http://198.51.100.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://192.168.1.6:8899",
+                currentBaseUrl = "http://198.51.100.6:8899",
                 hasFreshChatStream = false,
             )
         )
@@ -226,43 +226,6 @@ class ForceReconnectLogicTest {
         // Late-finishing older probe is still rejected after completion.
         assertFalse(coordinator.isLatest(olderGen))
         assertTrue(coordinator.isLatest(newerGen))
-    }
-
-    @Test
-    fun localizedPaletteLabelResMapsDistinctResourcesForGlassNightPaperNightAndDay() {
-        val glassNightMint = localizedPaletteLabelRes("liquid_glass", "mint", nightMode = true)
-        val glassNightSky = localizedPaletteLabelRes("liquid_glass", "sky", nightMode = true)
-        val glassNightCream = localizedPaletteLabelRes("liquid_glass", "cream", nightMode = true)
-
-        val paperNightMint = localizedPaletteLabelRes("paper_journal", "mint", nightMode = true)
-        val paperNightSky = localizedPaletteLabelRes("paper_journal", "sky", nightMode = true)
-        val paperNightCream = localizedPaletteLabelRes("paper_journal", "cream", nightMode = true)
-
-        val dayMint = localizedPaletteLabelRes("liquid_glass", "mint", nightMode = false)
-        val daySky = localizedPaletteLabelRes("liquid_glass", "sky", nightMode = false)
-        val dayCream = localizedPaletteLabelRes("liquid_glass", "cream", nightMode = false)
-
-        assertEquals(R.string.settings_palette_glass_night_mint, glassNightMint)
-        assertEquals(R.string.settings_palette_glass_night_sky, glassNightSky)
-        assertEquals(R.string.settings_palette_glass_night_cream, glassNightCream)
-
-        assertEquals(R.string.settings_palette_paper_night_mint, paperNightMint)
-        assertEquals(R.string.settings_palette_paper_night_sky, paperNightSky)
-        assertEquals(R.string.settings_palette_paper_night_cream, paperNightCream)
-
-        assertEquals(R.string.settings_palette_mint, dayMint)
-        assertEquals(R.string.settings_palette_sky, daySky)
-        assertEquals(R.string.settings_palette_cream, dayCream)
-        assertEquals(dayMint, localizedPaletteLabelRes("paper_journal", "mint", nightMode = false))
-        assertEquals(daySky, localizedPaletteLabelRes("paper_journal", "sky", nightMode = false))
-        assertEquals(dayCream, localizedPaletteLabelRes("paper_journal", "cream", nightMode = false))
-
-        val allNine = setOf(
-            glassNightMint, glassNightSky, glassNightCream,
-            paperNightMint, paperNightSky, paperNightCream,
-            dayMint, daySky, dayCream,
-        )
-        assertEquals(9, allNine.size)
     }
 
     @Test

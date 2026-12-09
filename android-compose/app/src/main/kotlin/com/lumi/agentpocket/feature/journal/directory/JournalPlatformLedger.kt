@@ -142,7 +142,7 @@ internal fun JournalPlatformLedgerSection(
                         snapshotLabel = snapshotLabelText
                     )
                 }
-                val pColor = activeTokens.platformAccent(p)
+                val pColor = platformDisplayAccent(p, activeTokens)
                 var origin by remember { mutableStateOf(Offset.Zero) }
 
                 Column(

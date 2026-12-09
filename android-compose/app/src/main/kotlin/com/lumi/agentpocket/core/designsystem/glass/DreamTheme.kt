@@ -14,31 +14,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
+import com.lumi.agentpocket.skin.glass.GlassSkinManifest
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 
 private fun buildLightScheme(palette: String) = resolveGlassSkinTokens(
     night = false,
     palette = palette,
 ).let { tokens ->
+    val builtIn = GlassSkinManifest.meta.dayPalettes.first()
+    val option = GlassSkinManifest.resolvedMeta().palette(palette, night = false) ?: builtIn
     lightColorScheme(
         primary = tokens.accent,
         onPrimary = Color.White,
-        primaryContainer = when (palette) {
-            "sky" -> Color(0xFFDCEBFF)
-            "cream" -> Color(0xFFFCE5D8)
-            "snowglobe" -> Color(0xFFFCE2E6)
-            else -> Color(0xFFD6F2E8)
-        },
+        primaryContainer = option.primaryContainer.takeUnless { it == Color.Unspecified } ?: builtIn.primaryContainer,
         onPrimaryContainer = tokens.inkPrimary,
         secondary = Color(0xFF475569),
         secondaryContainer = Color(0xFFEDF2F7),
         onSecondaryContainer = tokens.inkPrimary,
-        background = when (palette) {
-            "sky" -> Color(0xFFBBD9FA)
-            "cream" -> Color(0xFFF6DFC3)
-            "snowglobe" -> Color(0xFFBDDCF6)
-            else -> Color(0xFFB3E8D8)
-        },
+        background = option.background.takeUnless { it == Color.Unspecified } ?: builtIn.background,
         surface = Color(0xFFFFFFFF),
         surfaceVariant = Color(0xFFF1F5F9),
         surfaceContainerLowest = Color(0xFFFFFFFF),
@@ -129,7 +122,7 @@ fun DreamyStaticBackdrop(
 ) {
     val liveRev = LocalGlassLiveRevision.current
     val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = nightMode)
-    if (palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasCustomBackdrop == true) {
+    if (GlassSkinManifest.meta.palette(palette, nightMode)?.seasonalBackdrop == true || liveMode?.hasCustomBackdrop == true) {
         SnowglobeSeasonalBackdrop(
             nightMode = nightMode,
             palette = palette,

@@ -119,16 +119,25 @@ class HomePortTest {
         )
         val sorted = HomeHeadlessPresenter.sortSessions(rows)
         val byPlatform = HomeHeadlessPresenter.groupSessionsByPlatform(sorted)
-        val visible = HomeHeadlessPresenter.resolveVisiblePlatforms(byPlatform)
+        val descriptors = PlatformDescriptor.parseCatalogue(org.json.JSONObject("""
+            {"platforms":[{"id":"nebula","label":"Nebula Studio","iconKey":"agent","accentColor":"#5588AA",
+              "quotaModel":"bucketed","accountQuota":{"accountRef":"nebula:local"},"ready":true,
+              "capabilities":{"canCreate":true,"canSteer":false}}]}
+        """.trimIndent()))
+        val visible = HomeHeadlessPresenter.resolveVisiblePlatforms(byPlatform, descriptors)
 
-        // Core platforms always appear first in canonical order even when antigravity/lumi have 0 sessions
-        assertEquals(listOf("codex", "antigravity", "lumi", "aistudio", "gemini"), visible)
+        assertEquals(listOf("nebula", "aistudio", "codex", "gemini"), visible)
+        val nebula = descriptors.getValue("nebula")
+        assertEquals("Nebula Studio", nebula.label)
+        assertEquals("nebula:local", nebula.accountRef)
+        assertEquals("bucketed", nebula.quotaModel)
+        assertEquals(setOf("canCreate"), nebula.capabilities)
         assertEquals(listOf("s-codex-1", "s-codex-2"), byPlatform["codex"]?.map { it.id })
         assertEquals(listOf("s-ai"), byPlatform["aistudio"]?.map { it.id })
 
         // Empty non-core platform maps do not leak into visiblePlatforms
         val withEmptyExtra = byPlatform + ("empty_agent" to emptyList())
-        assertEquals(listOf("codex", "antigravity", "lumi", "aistudio", "gemini"), HomeHeadlessPresenter.resolveVisiblePlatforms(withEmptyExtra))
+        assertEquals(visible, HomeHeadlessPresenter.resolveVisiblePlatforms(withEmptyExtra, descriptors))
     }
 
     @Test
@@ -367,7 +376,7 @@ class HomePortTest {
         assertFalse(derived.loading)
         assertFalse(derived.initialLoading)
         assertEquals(listOf("l1", "ai1", "c1", "c2"), derived.sortedSessions.map { it.id })
-        assertEquals(listOf("codex", "antigravity", "lumi", "aistudio"), derived.visiblePlatforms)
+        assertEquals(listOf("codex", "lumi", "aistudio"), derived.visiblePlatforms)
         assertEquals(listOf("l1", "c1"), derived.runningSessions.map { it.id })
         assertEquals(listOf("ai1", "c2"), derived.unassignedSessions.map { it.id })
         assertEquals(listOf(HomeLayoutSection.SESSIONS, HomeLayoutSection.PLATFORMS_QUOTA), derived.effectiveSectionOrder)

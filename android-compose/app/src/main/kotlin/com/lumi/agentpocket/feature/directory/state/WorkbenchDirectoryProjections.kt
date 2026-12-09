@@ -177,17 +177,13 @@ internal fun WorkbenchDirectoryController.performFindOrBuildSessionItem(sid: Str
     val trimmed = sid.trim()
     if (trimmed.isEmpty()) return null
     findSessionItem(trimmed)?.let { return it }
-    val ag = trimmed.substringBefore(':', missingDelimiterValue = "codex").lowercase(Locale.ROOT)
-    val writable = WorkbenchDirectoryController.isFallbackAgentWritable(ag)
+    val ag = trimmed.substringBefore(':', missingDelimiterValue = "").lowercase(Locale.ROOT)
     val raw = JSONObject().apply {
         put("id", trimmed)
         put("agent", ag)
         put("title", BacklogModels.shortSessionTag(trimmed).ifBlank { trimmed })
         put("status", "idle")
-        put("writable", writable)
-        if (writable) {
-            put("capabilities", JSONArray().put("send").put("queue").put("steer"))
-        }
+        put("writable", false)
     }
     return PocketModels.parseSession(raw, store)
 }

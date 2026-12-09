@@ -19,12 +19,14 @@ internal class BacklogAttachmentUploader(
     private val showToast: (String) -> Unit
 ) {
     private fun resolveAttachmentHostSessionId(): String? {
-        val active = state.value.activeSession?.id?.takeIf { it.isNotBlank() && !it.startsWith("fixture:") }
+        val snapshot = state.value
+        val active = snapshot.activeSession?.id?.takeIf { it.isNotBlank() && !it.startsWith("fixture:") }
         if (active != null) return active
-        val preferred = state.value.sessions.firstOrNull {
-            !it.id.startsWith("fixture:") && it.agent in setOf("codex", "antigravity", "lumi")
+        val preferred = snapshot.sessions.firstOrNull {
+            !it.id.startsWith("fixture:") && snapshot.platformDescriptors[it.agent]?.attachmentMode
+                ?.let { mode -> mode != "none" } == true
         }?.id
-        return preferred ?: state.value.sessions.firstOrNull { !it.id.startsWith("fixture:") }?.id
+        return preferred ?: snapshot.sessions.firstOrNull { !it.id.startsWith("fixture:") }?.id
     }
 
     fun uploadIssueAttachment(

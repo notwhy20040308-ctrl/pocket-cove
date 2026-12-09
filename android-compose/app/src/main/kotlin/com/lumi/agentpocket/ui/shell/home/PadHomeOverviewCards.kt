@@ -58,8 +58,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-internal val PAD_HOME_PLATFORMS: List<String> = listOf("codex", "antigravity", "lumi", "aistudio")
-
 @Composable
 internal fun PadHomeBentoRightColumn(
     directorySlice: StateFlow<DirectorySlice>,
@@ -647,8 +645,12 @@ internal fun PadHomeQuotaSection(
     val sessionsByPlatform = remember(sessions) {
         HomeHeadlessPresenter.groupSessionsByPlatform(sessions)
     }
-    val accountsByPlatform = remember(directoryAccounts, sessionsByPlatform) {
-        PAD_HOME_PLATFORMS.associateWith { platform ->
+    val descriptors = LocalPlatformDescriptors.current
+    val platforms = remember(descriptors, directoryAccounts, sessionsByPlatform) {
+        HomeHeadlessPresenter.resolveVisiblePlatforms(sessionsByPlatform, descriptors, directoryAccounts.values.map { it.platform })
+    }
+    val accountsByPlatform = remember(platforms, directoryAccounts, sessionsByPlatform) {
+        platforms.associateWith { platform ->
             HomeHeadlessPresenter.resolveDirectoryAccounts(
                 directoryAccounts = directoryAccounts,
                 fixtureScenario = WorkbenchModels.FixtureScenario.LIVE,
@@ -659,7 +661,7 @@ internal fun PadHomeQuotaSection(
     }
 
     UnifiedPlatformQuotaCard(
-        visiblePlatforms = PAD_HOME_PLATFORMS,
+        visiblePlatforms = platforms,
         sessionsByPlatform = sessionsByPlatform,
         accountsByPlatform = accountsByPlatform,
         onOpenPlatform = onSelectPlatform,

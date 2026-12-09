@@ -112,11 +112,11 @@ fun LiquidBubbleDiscoveryScreen(
     val inkSub = skinTokens.inkSecondary
     val accent = skinTokens.accent
 
-    val orbs = remember(state.projects, state.sessions, state.perspective, ctx, skinTokens) {
+    val orbs = remember(state.projects, state.sessions, state.perspective, ctx, skinTokens, state.platformDescriptors) {
         if (state.perspective == "project") {
             buildProjectOrbs(state.projects.filter { it.id.isNotEmpty() }, state.sessions, skinTokens)
         } else {
-            buildPlatformOrbs(state.sessions, state.projects, ctx, skinTokens)
+            buildPlatformOrbs(state.sessions, state.projects, ctx, skinTokens, state.platformDescriptors)
         }
     }
 
@@ -374,7 +374,9 @@ fun LiquidBubbleDiscoveryScreen(
                         }
 
                         // Platform Filter Chips (shown cleanly after project progress)
-                        val platformChips = projectPlatformFilters
+                        val platformChips = projectPlatformFilters(
+                            state.platformDescriptors, state.sessions, stringResource(R.string.home_filter_all_platforms)
+                        )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             items(platformChips, key = { it.first }) { (key, lbl) ->
                                 val selected = state.platformFilter == key
@@ -965,13 +967,9 @@ internal fun buildPlatformOrbs(
     groups: List<TimelineModel.ProjectGroup>,
     context: Context? = null,
     tokens: PocketSkinTokens = DefaultBubbleSkinTokens,
+    descriptors: Map<String, PlatformDescriptor> = emptyMap(),
 ): List<BubbleOrbItem> {
-    val agents = buildList {
-        add("codex")
-        add("antigravity")
-        add("lumi")
-        if (sessions.any { it.agent == "aistudio" }) add("aistudio")
-    }
+    val agents = (descriptors.keys + sessions.map { it.agent }).filter(String::isNotBlank).distinct()
     return agents.map { ag ->
         val matching = sessions.filter { it.agent == ag }
         val active = matching.count { it.status == "running" || it.status == "waiting" }
@@ -981,13 +979,7 @@ internal fun buildPlatformOrbs(
             val cnt = projCounts[g.id] ?: 0
             if (cnt > 0) BubbleSatItem(g.id, PocketModels.truncate(g.name, 6), bubbleProjectAccent(g.id, tokens), cnt) else null
         }
-        val subtitle = when (ag) {
-            "lumi" -> context?.getString(R.string.bubble_platform_sub_lumi) ?: "Lumi · Companion & daily reminders"
-            "antigravity" -> context?.getString(R.string.bubble_platform_sub_antigravity) ?: "Antigravity · Visual & mobile craft"
-            "aistudio" -> context?.getString(R.string.bubble_platform_sub_aistudio) ?: "Google AI Studio · Snapshots & model telemetry"
-            else -> context?.getString(R.string.bubble_platform_sub_codex) ?: "Codex · Gateway & multi-device orchestration"
-        }
-        val agentTitle = bubbleAgentLabel(ag)
+        val agentTitle = descriptors[ag]?.label ?: bubbleAgentLabel(ag)
         val tapToChat = context?.getString(R.string.bubble_platform_tap_to_chat, agentTitle)
             ?: "Tap to open a chat with $agentTitle."
         val quietGreeting = context?.getString(R.string.bubble_platform_quiet_greeting)
@@ -996,7 +988,7 @@ internal fun buildPlatformOrbs(
             id = "plat:$ag",
             roleKey = ag,
             title = agentTitle,
-            subtitle = newest?.displayTitle?.ifBlank { subtitle } ?: subtitle,
+            subtitle = newest?.displayTitle.orEmpty(),
             latestSummary = newest?.preview?.ifBlank { tapToChat } ?: quietGreeting,
             latestTime = PocketModels.shortTime(newest?.updatedAt ?: ""),
             topMilestoneTitle = "",

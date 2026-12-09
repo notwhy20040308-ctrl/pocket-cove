@@ -601,15 +601,15 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       expires: Date.now() + 1000 });
   }
   async function project(row, title, file, opts, lightweight = false, snapshot = activeFamilies()) {
-    const { turn: observedTurn, writable: explicitWritable, ...view } = opts;
+    const { turn: observedTurn, writable: explicitWritable, historyOnly, ...view } = opts;
     const key = "codex:" + row.id;
     const family = codexFamily(row, snapshot.edges.get(row.id));
     const createdAt = iso(row.created_at_ms > 0 ? row.created_at_ms : row.created_at, null);
     const platformTitle = cleanTitle(family?.subagentMeta.nickname) || title || cleanTitle(row.title);
     const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await readFirstPrompt(file, row.id).catch(() => "");
-    const tracksTurn = Boolean(file && !row.archived);
+    const tracksTurn = Boolean(file && !row.archived && !historyOnly);
     const turn = tracksTurn ? observedTurn ?? await sessionTurn(row, file, lightweight) : undefined;
-    const sessionWritable = !row.archived && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
+    const sessionWritable = !row.archived && !historyOnly && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
     const currentTurnId = turn?.turn ?? null;
     const status = turn?.status ?? (opts.status === "running" && file &&
       staleRunning((await data.rolloutReader(file).stat().catch(() => ({}))).mtimeMs) ? "unknown" : opts.status);
@@ -619,7 +619,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       ...sessionFamily(key, family, snapshot.counts, family ? 0 : await snapshot.activeCount(key)),
       ...(createdAt ? { createdAt } : {}),
       workspace: row.cwd, platformTitle, cleanedFirstPrompt,
-      canArchive: managed || Boolean((desktop?.has(row.id) || turn?.desktopRecoverable) && (await desktop.lifecycleCapabilities()).canArchive),
+      canArchive: !historyOnly && (managed || Boolean((desktop?.has(row.id) || turn?.desktopRecoverable) && (await desktop.lifecycleCapabilities()).canArchive)),
       canInterruptTurn: turn?.canInterruptTurn,
       ...(lightweight ? { archived: Boolean(row.archived), model: row.model,
         lastEventAt: turn?.lastEventAt ?? iso(row.updated_at_ms ?? row.updated_at) } : {}),
@@ -1127,14 +1127,15 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     },
     async page(id, before, limit) {
       const row = await get(id);
+      const historyOnly = before != null;
       // Read the native boundary first so a later message snapshot covers a reported completion.
-      const turn = row.file && !row.archived ? await sessionTurn(row, row.file) : undefined;
+      const turn = !historyOnly && row.file && !row.archived ? await sessionTurn(row, row.file) : undefined;
       const [result, sessionTitles] = await Promise.all([
         messagePage(row, before, limit), titles()
       ]);
       const session = await project(row, sessionTitles.get(id), row.file,
-        { writable: row.archived ? false : undefined, status: result.status, turn });
-      if (!before && !row.archived && desktop?.controls(id)) {
+        { historyOnly, status: historyOnly ? "unknown" : result.status, turn });
+      if (!historyOnly && !row.archived && desktop?.controls(id)) {
         const snapshot = await desktop.previousReply(id);
         if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
           const messages = new Set(result.messages.map(item => item.id));

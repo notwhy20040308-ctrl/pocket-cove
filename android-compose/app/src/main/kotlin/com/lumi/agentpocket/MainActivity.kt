@@ -586,6 +586,7 @@ class MainActivity : ComponentActivity() {
                     LocalPocketPerformanceProfile provides workbenchProfile,
                     LocalRenderPolicy provides workbenchPolicy,
                     LocalUiRenderPolicy provides uiWorkbenchPolicy,
+                    LocalPlatformDescriptors provides dir.platformDescriptors,
                 ) {
                     AgentPocketTheme(nightMode = chrome.nightMode, palette = chrome.themePalette) {
                         CompositionLocalProvider(

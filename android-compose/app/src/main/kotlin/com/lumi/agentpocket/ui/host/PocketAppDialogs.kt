@@ -206,6 +206,7 @@ internal fun PocketAppDialogsHost(
     overlays.createSessionPlatform?.let { initialAgent ->
         CreateSessionDialog(
             initialAgent = initialAgent,
+            platforms = if (state.offlineDemoMode) WorkbenchFixtures.offlineCreatePlatforms else LocalPlatformDescriptors.current.values.toList(),
             workspaces = state.availableWorkspaces,
             creating = state.creatingSession,
             onCreate = { agent, cwd, title, initialMessage, approvalPolicy, sandbox, onError ->

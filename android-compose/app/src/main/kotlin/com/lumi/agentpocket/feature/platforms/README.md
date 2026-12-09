@@ -1,5 +1,7 @@
 # 会话平台呈现
 
+[PlatformDescriptor.kt](PlatformDescriptor.kt) 解析网关的平台目录。首页、平台筛选和新建会话使用描述符中的名称、额度模型与实际能力。当前会话的可写状态仍由会话接口提供。
+
 [ChatPlatformPolicy.kt](ChatPlatformPolicy.kt) 注册平台能力、权限编辑器及可执行的原生轮次动作。[PlatformRenderer.kt](PlatformRenderer.kt) 将消息元数据转成语义标签，并解释遥测与附件能力。两套聊天页面共用注册表。新增平台应覆盖通用回退及不可用动作两个场景。
 
 例如可声明 `mapOf("progress" to StreamMessagePhase.Commentary, "answer" to StreamMessagePhase.FinalAnswer)`。若平台将阶段存在其他原生字段，实现 `nativeMessagePhase(node)` 指向该值即可。宿主继续按消息状态区分流式和已经完成的回答。

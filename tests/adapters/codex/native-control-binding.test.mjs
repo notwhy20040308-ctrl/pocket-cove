@@ -19,11 +19,12 @@ async function fixture(t) {
   assert.deepEqual(await once(child, "exit"), [0, null]);
   assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
 
-  async function endpoint() {
+  async function endpoint(handler = (req, res) =>
+    res.end(JSON.stringify(req.url === "/status" ? { initialized: true } : { result: "owner" }))) {
     const hits = [];
     const server = createServer((req, res) => {
       hits.push(req.url);
-      res.end(JSON.stringify(req.url === "/status" ? { initialized: true } : { result: "owner" }));
+      handler(req, res);
     }).listen(0, "127.0.0.1");
     t.after(() => {
       server.closeAllConnections();
@@ -97,4 +98,39 @@ test("live verified fallback and PID-less current registrations still reach the 
   assert.equal((await bridge.status()).initialized, true);
   assert.equal(await bridge.call("thread/read", {}), "owner");
   assert.deepEqual(current.hits, ["/status", "/control"]);
+});
+
+test("a new bridge may add a live reply version while commands still require the captured owner", async t => {
+  const { control, register, endpoint } = await fixture(t);
+  const old = await endpoint();
+  const threadId = "fixture-thread", turnId = "fixture-turn";
+  const items = [{ itemId: "fixture-reply", text: "fixture answer" }];
+  const next = await endpoint((_req, res) => res.end(JSON.stringify({ threadId, turnId, items, nextVersionField: true })));
+  const alive = { pid: process.pid, nativePid: process.pid };
+  const former = { ...alive, port: old.port, liveReplyVersion: 1 };
+  const bridge = control();
+  await register(former);
+  assert.equal((await bridge.status()).initialized, true);
+  await register({ ...alive, port: next.port, liveReplyVersion: 2 });
+  await assert.rejects(bridge.call("thread/queue/add", { threadId }, former),
+    { code: "CODEX_OWNER_CHANGED", deliveryRejected: true });
+  assert.deepEqual(await bridge.liveReply(threadId, turnId), items);
+  assert.deepEqual(old.hits, ["/status"]);
+  assert.deepEqual(next.hits, ["/live-reply?threadId=fixture-thread&turnId=fixture-turn"]);
+});
+
+test("Desktop status aborts a stalled response body and closes the request", { timeout: 5000 }, async t => {
+  const { control, register, endpoint } = await fixture(t);
+  const disconnected = Promise.withResolvers();
+  const hanging = await endpoint((_req, res) => {
+    res.once("close", disconnected.resolve);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"initialized":');
+  });
+  await register({ port: hanging.port, pid: process.pid, nativePid: process.pid });
+  const started = performance.now();
+  await assert.rejects(control().status());
+  assert.ok(performance.now() - started < 2000);
+  await disconnected.promise;
+  assert.deepEqual(hanging.hits, ["/status"]);
 });

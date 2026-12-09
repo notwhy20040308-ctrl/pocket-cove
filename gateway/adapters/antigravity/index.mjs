@@ -11,8 +11,10 @@ import { antigravityTelemetry } from "./telemetry.mjs";
 import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/subagent-call.mjs";
 
 const scopedId = /^[A-Za-z0-9_-]{1,128}$/;
+import { antigravityIdentity } from "../../contracts/platform-identities.mjs";
+
 export const antigravityPlatform = {
-  id: "antigravity", label: "Antigravity", sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
+  ...antigravityIdentity, sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
   observesTicketlessSteer: true,
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
@@ -23,7 +25,7 @@ export const antigravityPlatform = {
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.INLINE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "gateway",
     isTransientError: (error) => ["ANTIGRAVITY_BRIDGE_OFFLINE", "ANTIGRAVITY_BRIDGE_AMBIGUOUS"].includes(error?.code),
   },
-  telemetry: { supported: true, source: "antigravity.sqlite", inputBasis: "excludes_cache_read", supportsMainOnly: true },
+  telemetry: { supported: true, supportsTurnUsage: true, source: "antigravity.sqlite", inputBasis: "excludes_cache_read", supportsMainOnly: true },
   usage: { heatmapMeta: { source: "antigravity.usage_monitor", coverage: "local_measurements", inputBasis: "as_reported" }, recapInputBasis: "as_reported" },
 };
 

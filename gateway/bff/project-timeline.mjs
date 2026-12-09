@@ -23,6 +23,7 @@ function timelineGroups(registry, state, sessions, groupBy, projectId, limit, mo
       projectSource: session.projectSource, projectReason: session.projectReason,
       sessionId: session.id, title: session.title, summary: session.preview, timestampMs: session.timestampMs,
       status: session.status, time: session.updatedAt,
+      writable: session.writable === true, capabilities: session.capabilities,
     });
   }
   for (const task of state.tasks) {

@@ -1,0 +1,242 @@
+export const statusAndSettingsScript = `  function statusLabel(code) {
+    if (code === "ready") return t("stReady");
+    if (code === "not_configured") return t("stNotConfigured");
+    if (code === "issue") return t("stIssue");
+    if (code === "pass") return t("stPass");
+    if (code === "warn") return t("stWarn");
+    if (code === "error") return t("stError");
+    return t("stSkipped");
+  }
+
+  function renderStudio() {
+    const studio = state.browserBridge;
+    $("browserBridgeTile").classList.toggle("hidden", !studio);
+    if (!studio) return;
+    $("studioTitle").textContent = studio.label;
+    const status = studio.browserConnected ? "studioConnected" : studio.adapterLoaded ? "studioLoaded" : "studioStopped";
+    $("studioStatus").textContent = t(studio.configured ? "studioConfigured" : "studioDisabled") + " · " + t(status);
+    $("studioToggleBtn").textContent = t(studio.configured ? "studioOff" : "studioOn");
+    $("studioToggleBtn").disabled = !state.configWritable;
+    $("studioDynamicBtn").textContent = t("studioDynamic");
+    $("studioDynamicBtn").classList.toggle("hidden", !studio.configured || studio.dynamic);
+    $("studioDynamicBtn").disabled = !state.configWritable;
+    $("studioRestart").textContent = t("studioRestart");
+    $("studioRestart").classList.toggle("hidden", !studio.restartRequired);
+    $("studioCommands").classList.toggle("hidden", !studio.configured || !studio.commands);
+    $("studioCommandsTitle").textContent = t("studioCommandsTitle");
+    $("studioLauncher").classList.toggle("hidden", !studio.commands?.launch);
+    $("studioCommandHint").textContent = t(studio.commands?.launch ? "studioCommands" : "studioBuildHint");
+    $("studioOutputPath").textContent = t("studioOutput", { path: studio.commands?.extensionDirectory || "" });
+    $("studioBuildCommand").textContent = studio.commands?.build || "";
+    $("studioLaunchCommand").textContent = studio.commands?.launch || "";
+    $("studioBuildCopy").textContent = t("studioBuild");
+    $("studioLaunchCopy").textContent = t("studioLaunch");
+  }
+
+  function renderAdapters() {
+    const list = $("adapterList");
+    list.textContent = "";
+    const items = state.adapters || [];
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "adapter-chip";
+      empty.textContent = t("noAdapters");
+      list.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const st = item.status || "not_configured";
+      const chip = document.createElement("div");
+      chip.className = "adapter-chip";
+
+      const meta = document.createElement("div");
+      meta.className = "adapter-meta";
+
+      const dot = document.createElement("span");
+      dot.className = "dot " + st;
+
+      const textBox = document.createElement("div");
+      textBox.className = "adapter-text";
+
+      const name = document.createElement("span");
+      name.className = "adapter-name";
+      const rawName = lang === "zh" ? (item.labelZh || item.label || item.id) : (item.labelEn || item.label || item.id);
+      name.textContent = (lang === "en" && CJK_RE.test(rawName)) ? String(item.id || "Service").toUpperCase() : rawName;
+
+      const sub = document.createElement("span");
+      sub.className = "adapter-sub";
+      let rawDetail = lang === "zh" ? (item.detailZh || item.detail || "") : (item.detailEn || item.detail || "");
+      if (lang === "en" && CJK_RE.test(rawDetail)) rawDetail = statusLabel(st);
+      const desktopState = item.desktopBridge?.state;
+      sub.textContent = desktopState ? t("desktopState_" + desktopState) : rawDetail || statusLabel(st);
+      sub.title = sub.textContent;
+
+      textBox.append(name, sub);
+      meta.append(dot, textBox);
+
+      const tag = document.createElement("span");
+      tag.className = "tag " + st;
+      tag.textContent = statusLabel(st);
+
+      chip.append(meta, tag);
+      if (desktopState === "detached" && state.desktopLauncherSupported) {
+        const reconnect = document.createElement("button");
+        reconnect.type = "button";
+        reconnect.className = "mini primary";
+        reconnect.textContent = t("desktopReconnect");
+        reconnect.addEventListener("click", () => runDesktopAction("open", reconnect));
+        chip.appendChild(reconnect);
+      }
+      list.appendChild(chip);
+    }
+  }
+
+  function renderDiagnostics() {
+    const box = $("diagBox");
+    if (!lastDiag || !Array.isArray(lastDiag.checks)) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    box.textContent = "";
+    for (const chk of lastDiag.checks) {
+      const st = chk.status || "skipped";
+      const row = document.createElement("div");
+      row.className = "diag-row";
+
+      const left = document.createElement("div");
+      left.className = "diag-left";
+      const dot = document.createElement("span");
+      dot.className = "dot " + st;
+      const name = document.createElement("strong");
+      name.textContent = lang === "zh" ? (chk.nameZh || chk.name || chk.id) : (chk.nameEn || chk.name || chk.id);
+      const summary = document.createElement("span");
+      summary.className = "diag-summary";
+      let sumText = lang === "zh" ? (chk.summaryZh || chk.summary || "") : (chk.summaryEn || chk.summary || "");
+      if (lang === "en" && CJK_RE.test(sumText)) sumText = statusLabel(st);
+      summary.textContent = sumText;
+      left.append(dot, name, summary);
+
+      const tag = document.createElement("span");
+      tag.className = "tag " + st;
+      tag.textContent = statusLabel(st);
+
+      row.append(left, tag);
+      box.appendChild(row);
+    }
+  }
+
+  function updateBindToggle() {
+    const isLan = selectedBindHost === "0.0.0.0" || selectedBindHost === "::";
+    $("bindLanBtn").classList.toggle("active", isLan);
+    $("bindLocalBtn").classList.toggle("active", !isLan);
+    $("bindNote").textContent = isLan ? t("bindNoteLan") : t("bindNoteLocal");
+  }
+
+  function renderDynamicFields() {
+    const generalWrap = $("generalFields");
+    const advWrap = $("advancedFields");
+    const advSec = $("advancedSection");
+    generalWrap.textContent = "";
+    advWrap.textContent = "";
+    let advCount = 0;
+
+    for (const field of state.fields || []) {
+      const row = document.createElement("div");
+      const label = document.createElement("label");
+      label.className = "field-label";
+      label.setAttribute("for", "field_" + field.key);
+      label.textContent = lang === "zh" ? (field.labelZh || field.key) : (field.labelEn || field.key);
+
+      let input;
+      const val = state.config ? state.config[field.key] : undefined;
+      if (field.kind === "stringArray") {
+        input = document.createElement("textarea");
+        input.value = Array.isArray(val) ? val.join("\\n") : "";
+      } else {
+        input = document.createElement("input");
+        input.type = "text";
+        input.value = typeof val === "string" ? val : "";
+      }
+      input.id = "field_" + field.key;
+      input.dataset.fieldKey = field.key;
+      input.dataset.fieldKind = field.kind;
+      input.placeholder = field.placeholder || "";
+      input.disabled = !state.configWritable;
+
+      const hint = document.createElement("div");
+      hint.className = "field-hint";
+      hint.textContent = lang === "zh" ? (field.hintZh || "") : (field.hintEn || "");
+
+      row.append(label, input, hint);
+      if (field.section === "advanced") {
+        advWrap.appendChild(row);
+        advCount += 1;
+      } else {
+        generalWrap.appendChild(row);
+      }
+    }
+    advSec.classList.toggle("hidden", advCount === 0);
+  }
+
+  function renderConfigForm() {
+    selectedBindHost = state.config?.host || state.bindHost || "127.0.0.1";
+    updateBindToggle();
+    $("portInput").value = String(state.config?.port ?? state.port ?? 8899);
+    $("portInput").disabled = !state.configWritable;
+    $("bindLanBtn").disabled = !state.configWritable;
+    $("bindLocalBtn").disabled = !state.configWritable;
+    $("saveBtn").disabled = !state.configWritable;
+    $("configPathText").textContent = state.configPath || t("notWritable");
+    renderDynamicFields();
+    const restartBanner = $("restartBanner");
+    if (state.restartRequired) {
+      restartBanner.textContent = t("restartWarn");
+      restartBanner.classList.remove("hidden");
+    } else {
+      restartBanner.classList.add("hidden");
+    }
+  }
+
+`;
+
+export const renderAllScript = `  function renderAll() {
+    applyStaticText();
+    if (!state) return;
+    const port = Number(state.port) || 8899;
+    gatewayStopped = false;
+    stoppedPort = port;
+    $("stoppedCard").classList.add("hidden");
+    $("stoppedStatusBanner").classList.add("hidden");
+    $("liveBadgeText").textContent = "v" + state.version + " · :" + port;
+    $("refreshBtn").classList.remove("hidden");
+    $("stopGatewayBtn").classList.toggle("hidden", state.canShutdown === false);
+    $("moreMenuWrap").classList.remove("hidden");
+    $("stopConfirmDesc").textContent = t("stopConfirmDesc", { port });
+    $("stoppedSubtitle").textContent = t("stoppedSubtitle", { port });
+    $("openDesktopBtn").classList.toggle("hidden", !state.desktopLauncherSupported);
+    $("restoreDesktopBtn").classList.toggle("hidden", !state.desktopLauncherSupported);
+    $("liveDot").classList.remove("offline");
+    renderUnreadIndicators();
+
+    currentAppKey = state.pairing?.appKey || "";
+    currentAppKeyMasked = state.pairing?.appKeyMasked || "";
+    currentPairUri = state.pairing?.pairUri || "";
+    if (!selectedAddress || !(state.addresses || []).some((a) => a.ip === selectedAddress)) {
+      selectedAddress = state.pairing?.defaultAddress || state.defaultAddress || "127.0.0.1";
+    }
+    renderAddressPills();
+    $("pairUriText").textContent = currentPairUri;
+    $("pairUriText").title = currentPairUri;
+    mountSafeSvg($("qrSlot"), state.pairing?.svg || "");
+    renderKeyDisplay();
+    renderFirewallRow();
+    renderTailscaleRow();
+    renderStudio();
+    renderAdapters();
+    renderDiagnostics();
+    renderConfigForm();
+    if (fwHistoryOpen) renderFirewallHistoryModal();
+  }
+
+`;

@@ -76,11 +76,19 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   const records = new Map();
   let directoryCache;
   let scan;
+  let routing;
+
+  const registrationStamp = info => info && [info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size].join(":");
+
+  function processAlive(info) {
+    if (!Number.isSafeInteger(info.pid)) return true;
+    if (info.pid <= 0) return false;
+    try { process.kill(info.pid, 0); return true; }
+    catch { return false; }
+  }
 
   async function probe(info, daemon) {
-    if (Number.isSafeInteger(info.pid)) {
-      try { process.kill(info.pid, 0); } catch { return false; }
-    }
+    if (!processAlive(info)) return false;
     const reachable = await new Promise(resolve => {
       const socket = connect({ host: "127.0.0.1", port: info.httpPort });
       const finish = result => { socket.destroy(); resolve(result); };
@@ -101,24 +109,22 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   async function readEndpoint(file) {
     try {
       const metadata = await stat(file, { bigint: true });
+      const stamp = registrationStamp(metadata);
       const previous = records.get(file);
-      if (previous && previous.mtimeNs === metadata.mtimeNs && previous.size === metadata.size && previous.expires > clock()) {
+      if (previous?.stamp === stamp && previous.expires > clock()) {
+        if (previous.connection && !processAlive(previous.connection)) {
+          previous.connection = undefined;
+          previous.expires = clock() + 20000;
+        }
         return previous.connection;
       }
       const contents = await readFile(file, "utf8");
       const info = JSON.parse(contents.replace(/^\uFEFF/, ""));
       if (!Number.isInteger(info.httpPort) || info.httpPort < 1 || info.httpPort > 65535 ||
           typeof info.csrfToken !== "string" || !info.csrfToken || typeof info.lsVersion !== "string") return;
-      const mtimeMs = Number(metadata.mtimeMs);
-      const key = JSON.stringify([mtimeMs, info.pid, info.httpPort, info.csrfToken]);
-      if (previous?.key === key && previous.expires > clock()) {
-        previous.mtimeNs = metadata.mtimeNs;
-        previous.size = metadata.size;
-        return previous.connection;
-      }
       const available = await probe(info, !config.connectionFile);
-      const connection = available ? { ...info, registeredAt: mtimeMs } : undefined;
-      records.set(file, { key, mtimeNs: metadata.mtimeNs, size: metadata.size, connection, expires: clock() + (available ? 2500 : 20000) });
+      const connection = available ? { ...info, registeredAt: Number(metadata.mtimeMs) } : undefined;
+      records.set(file, { stamp, connection, expires: clock() + (available ? 2500 : 20000) });
       return connection;
     } catch { return undefined; }
   }
@@ -126,8 +132,9 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   async function discover() {
     const location = config?.connectionFile || config?.daemonDirectory;
     if (!location) return [];
-    const stamp = (await stat(location).catch(() => undefined))?.mtimeMs;
-    if (directoryCache?.expires > clock() && directoryCache.stamp === stamp) return directoryCache.available;
+    const stamp = registrationStamp(await stat(location, { bigint: true }).catch(() => undefined));
+    if (directoryCache?.expires > clock() && directoryCache.stamp === stamp &&
+        directoryCache.available.every(processAlive)) return directoryCache.available;
     const files = config.connectionFile ? [location] : (await readdir(location).catch(() => []))
       .filter(name => /^hub_[0-9]+\.json$/.test(name)).map(name => join(location, name));
     const present = new Set(files);
@@ -165,9 +172,15 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   async function endpoint(id) {
     const available = await endpoints();
     if (available.length === 1) return available[0];
-    const found = owner(await readSummaries(available), id);
-    if (found) return found.connection;
     if (available.length > 1) {
+      if (routing?.connections !== available) {
+        const next = { connections: available, value: readSummaries(available).finally(() => {
+          if (routing === next) routing = undefined;
+        }) };
+        routing = next;
+      }
+      const found = owner(await routing.value, id);
+      if (found) return found.connection;
       throw new HttpError(503, "ANTIGRAVITY_BRIDGE_AMBIGUOUS", "请在原 Antigravity IDE 打开目标会话");
     }
     throw new HttpError(503, "ANTIGRAVITY_BRIDGE_OFFLINE", "请在 Antigravity IDE 打开目标会话");
@@ -202,7 +215,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
           if (record.connection !== connection) continue;
           records.delete(file);
           directoryCache = undefined;
-          snapshot = undefined;
+          invalidateSummary();
         }
       }
       throw error;
@@ -230,6 +243,11 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   }
 
   let snapshot;
+  function invalidateSummary() {
+    snapshot = undefined;
+    routing = undefined;
+  }
+
   function summarySnapshot(maxAge = 800) {
     if (!snapshot || Date.now() - snapshot.checkedAt >= maxAge) {
       const next = { checkedAt: Infinity, value: endpoints().then(readSummaries)
@@ -256,7 +274,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   return {
     sessions, has, hasRegistered, registerSession, executableReady, endpoints, owner, endpoint,
     validate, nativeRequest, trajectories, readSummaries, summarySnapshot, pinnedIds, queuedInputs,
-    invalidateSummary: () => { snapshot = undefined; },
+    invalidateSummary,
     lastViewCount: () => lastViewCount,
     registeredIds: () => [...sessions],
   };

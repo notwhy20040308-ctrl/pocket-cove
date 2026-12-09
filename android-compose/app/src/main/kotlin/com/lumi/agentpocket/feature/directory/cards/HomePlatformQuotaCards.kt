@@ -71,7 +71,7 @@ internal fun PlatformQuotaGridTile(
     val badgeLabel = localizedQuotaAccountBadge(primary)
     val poolGauges = remember(primary) { extractPlatformPoolGauges(primary) }
     val billing = primary?.billing
-    val platformTint = skinTokens.platformAccent(platform)
+    val platformTint = platformDisplayAccent(platform, skinTokens)
 
     // Keep reset countdowns fresh once per minute while Home is visible
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }

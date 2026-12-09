@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +19,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal val LocalPlatformDescriptors = compositionLocalOf<Map<String, PlatformDescriptor>> { emptyMap() }
+
+@Composable
+internal fun platformDisplayAccent(id: String, tokens: PocketSkinTokens): Color {
+    val accent = LocalPlatformDescriptors.current[id]?.accentColor?.removePrefix("#")
+    return accent?.takeIf { it.length == 6 }?.toIntOrNull(16)
+        ?.let { Color(it or 0xFF000000.toInt()) } ?: tokens.platformAccent(id)
+}
 
 /**
  * Bespoke crisp vector brand & UI icons for AgentPocket v1.0.0:
@@ -60,7 +70,7 @@ fun PocketRoleTile(
     nightMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val key = roleKey.lowercase()
+    val key = (LocalPlatformDescriptors.current[roleKey]?.iconKey ?: roleKey).lowercase()
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height

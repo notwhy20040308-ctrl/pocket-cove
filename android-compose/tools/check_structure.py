@@ -789,6 +789,32 @@ def check_diff_sync(base_ref: str) -> list[str]:
     return errors
 
 
+def check_dynamic_platform_and_mobile_routes() -> list[str]:
+    app = ROOT / "app" / "src" / "main"
+    kotlin = app / "kotlin" / "com" / "lumi" / "agentpocket"
+    closed_platform_collection = re.compile(
+        r'\b(?:listOf|setOf|arrayOf)\s*\(\s*"(?:codex|antigravity|lumi|aistudio)"'
+        r'(?:\s*,\s*"(?:codex|antigravity|lumi|aistudio)"){2,}\s*\)'
+    )
+    errors = []
+    for folder in ("feature", "ui", "core/port"):
+        for file in (kotlin / folder).rglob("*.kt"):
+            if "Fixtures" in file.stem or "Demo" in file.stem:
+                continue
+            source = file.read_text(encoding="utf-8")
+            for match in closed_platform_collection.finditer(source):
+                line = source.count("\n", 0, match.start()) + 1
+                errors.append(f"{file.relative_to(ROOT)}:{line}: derive platforms from /api/agents/platforms or session capabilities")
+
+    transport = app / "java" / "com" / "lumi" / "agentpocket"
+    for name in ("PocketRelay.java", "MobileTransport.java"):
+        file = transport / name
+        for line, source in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r'"/api/(?!relay/pair")\w', source):
+                errors.append(f"{file.relative_to(ROOT)}:{line}: use the gateway's mobile route registration")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Android UI decoupling, dependency-edge & test-sync gate.")
     parser.add_argument("--diff", metavar="BASE_REF", help="Check diff against BASE_REF for fake source-grep tests.")
@@ -799,6 +825,7 @@ def main() -> int:
     mod_errors, advisories = check_strict_modules()
     errors.extend(mod_errors)
     errors.extend(check_fake_source_grep_tests())
+    errors.extend(check_dynamic_platform_and_mobile_routes())
     errors.extend(check_app_ui_layer_isolation())
     errors.extend(check_strict_decoupled_files())
     errors.extend(check_floating_composer_overlays())

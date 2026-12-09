@@ -360,17 +360,18 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
   }
 
-  async function readStatus(id, { row, preview, fresh = false, includeTurn = false, probe = false,
+  async function readStatus(id, { row, preview, fresh = false, includeTurn = false, probe = false, localOnly = false,
     preserveReplyOrder = false, child = titles.families().get(id) } = {}) {
     // The family store can confirm termination while the native owner or transcript still reports work.
     if (child?.killed) return { status: "idle", currentTurnId: null, killed: true };
-    const observed = useNative(id) ? await native.recentState(id, { includeTurn, fresh, preserveReplyOrder }) : {};
+    const live = !localOnly && useNative(id);
+    const observed = live ? await native.recentState(id, { includeTurn, fresh, preserveReplyOrder }) : {};
     const status = observed.status ?? childSummaryStatus(child);
     if (status !== undefined) return { ...observed, status };
     row ??= await get(id).catch(() => undefined);
     const state = row && await readTranscriptState(row, id, child ? undefined : preview);
     const fallbackStatus = displayedStatus(state?.status, row?.updatedAt);
-    if (useNative(id) && (fallbackStatus === "unknown" || fallbackStatus === "running")) {
+    if (live && (fallbackStatus === "unknown" || fallbackStatus === "running")) {
       const probed = probe
         ? await native.probeState(id, { includeTurn, fresh })
         : native.cachedProbeState(id, { includeTurn });
@@ -403,7 +404,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     return count;
   }
-  async function visibleFamily(id, preloadedChild) {
+  async function visibleFamily(id, preloadedChild, localOnly = false) {
     if (preloadedChild?.family) {
       const role = preloadedChild.dispatch?.role;
       return role ? { ...preloadedChild.family, subagentRole: role, subagentMeta: { ...preloadedChild.family.subagentMeta, role } } : preloadedChild.family;
@@ -426,6 +427,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       familyCounts = { families, groups, active: new Map(), childStatuses: new Map() };
     }
     const children = familyCounts.groups.get("antigravity:" + id);
+    if (localOnly) return { sessionKind: "primary", subagentCount: children?.length ?? 0,
+      activeSubagentCount: familyCounts.active.get(id)?.value ?? 0 };
     const now = Date.now();
     let entry = familyCounts.active.get(id);
     if (children && (!entry || entry.expiresAt <= now)) {
@@ -443,7 +446,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     return { sessionKind: "primary", subagentCount: children?.length ?? 0,
       activeSubagentCount: (entry ? await entry.promise : 0) ?? 0 };
   }
-  async function get(id, retainReadError = false) {
+  async function get(id, { retainReadError = false, localOnly = false } = {}) {
     if (!nativeId.test(id)) throw missing();
     const scope = "antigravity:" + id;
     const file = await source.resolveTranscript(id).catch(error => {
@@ -458,6 +461,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     if (database) return { database, scope, updatedAt: iso(Math.max(...(await source.nativeStats(id)).map(s => s?.mtimeMs ?? 0))) };
     if (exported) return { file, scope, updatedAt: exported.mtime.toISOString(), fileVersion: fileStamp(exported) };
+    if (localOnly) throw new HttpError(410, "CURSOR_EXPIRED", "反重力历史已变更，请刷新会话");
     const summary = native.hasRegistered(id) && await native.sessionInfo(id);
     if (summary) return { scope, updatedAt: iso(summary.lastModifiedTime) };
     throw missing();
@@ -488,8 +492,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const progress = await readProgress(row, id).catch(() => undefined);
     return progress?.turn?.hasForegroundWork() ? { ...state, status: "running" } : state;
   }
-  async function project(id, updatedAt, result, file, version, preloadedChild) {
-    const family = await visibleFamily(id, preloadedChild);
+  async function project(id, updatedAt, result, file, version, preloadedChild, localOnly = false) {
+    const family = await visibleFamily(id, preloadedChild, localOnly);
     const platformTitle = family.subagentMeta?.role || titles.read(id) || family.subagentMeta?.nickname;
     const readPrompt = () => firstPrompt(file, antigravityRecord);
     const cleanedFirstPrompt = platformTitle || !file ? "" : await (version
@@ -551,7 +555,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     try { return restoreCachedPhases(file, id, replies); } catch { return replies; }
   }
   async function page(id, before, limit, budget) {
-    const row = await get(id);
+    const historical = before != null;
+    const row = await get(id, { localOnly: historical });
     const directory = before == null && budget === statusBudget;
     if ((directory || budget === undefined) && (row.file || row.database)) {
       row.directoryVersion = await directoryVersion(id, row);
@@ -639,7 +644,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const preview = before == null && budget === statusBudget && parsed.status &&
       parsed.messages.at(-1)?.text?.trim() !== "/compact" ? { status: parsed.status } : undefined;
     const [{ status, killed, idleConfirmed, extensions, currentTurnId = null }, goalHistory] = await Promise.all([
-      readStatus(id, { row, preview, includeTurn: true, probe: budget === undefined, preserveReplyOrder: budget === undefined }),
+      readStatus(id, { row, preview, localOnly: historical, includeTurn: !historical,
+        probe: !historical && budget === undefined, preserveReplyOrder: !historical && budget === undefined }),
       before == null && budget === undefined
         ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] }))
         : Promise.resolve({ goal: undefined, pastGoals: [] }),
@@ -662,15 +668,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     const goal = goalHistory?.goal;
     const pastGoals = goalHistory?.pastGoals;
-    recordDirectoryStatus(id, status);
-    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion, child);
+    if (!historical) recordDirectoryStatus(id, status);
+    const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion, child, historical);
     return { ...parsed, status, unexportedMessages, session: {
-      ...session, extensions: statusExtensions(session, extensions), writable: session.writable && !hidden?.has(row.scope),
-      idleQueueStart: !killed && queuedStartState(status, currentTurnId),
+      ...session, extensions: statusExtensions(session, extensions),
+      writable: !historical && session.writable && !hidden?.has(row.scope),
+      idleQueueStart: !historical && !killed && queuedStartState(status, currentTurnId),
       ...(goal ? { goal } : {}),
       ...(pastGoals?.length ? { pastGoals } : {}),
       ...(extensions?.backgroundActive ? { runHeadline: "后台任务进行中" } : {}),
-      ...(nativeSession ? {
+      ...(nativeSession && !historical ? {
         steerSupported: !killed, currentTurnId, immediateIdle: idleConfirmed && !currentTurnId,
         canInterruptTurn: Boolean(!hidden?.has(row.scope) && status === "running" && currentTurnId),
       } : {}),
@@ -749,7 +756,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       catch { return describe(id); }
     },
     async mediaSource(id, messageId, signal) {
-      const row = await get(id, true);
+      const row = await get(id, { retainReadError: true });
       const session = { id:row.scope, nativeId:id, agent:"antigravity", workspace:titles.workspace(id), archived:Boolean(hidden?.has(row.scope)) };
       if (session.archived || !row.file) return { session };
       const { record, offset, newest } = await mediaRecord.read(row.file, messageId, signal);
@@ -995,7 +1002,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       return readActivity(await get(id), id, activityId, options);
     },
     async activitySource(id, activityId, signal, execution) {
-      const row = await get(id, true);
+      const row = await get(id, { retainReadError: true });
       const session = { id:row.scope, nativeId:id, agent:"antigravity", workspace:titles.workspace(id), archived:Boolean(hidden?.has(row.scope)) };
       const detail = await readActivity(row, id, activityId, { media:!session.archived, signal, execution });
       return { session, detail };
@@ -1003,7 +1010,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     async activityDiff(id, activityId, options = {}) {
       const key = JSON.stringify([id, activityId, options.childId ?? "", options.includeDiff === true]);
       return coalesceDiff(key, options.signal, async (sharedSignal) => {
-        const row = await get(id, true);
+        const row = await get(id, { retainReadError: true });
         if (!row.file || hidden?.has(row.scope)) return undefined;
         return antigravityActivityDiff(
           row.file,

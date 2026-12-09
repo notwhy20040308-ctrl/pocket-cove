@@ -94,6 +94,7 @@ internal fun AgentPocketUiState.directoryProjection() = DirectoryProjection(
     connMeta = connMeta.forTheme(),
     developerArchitecture = architecture.developerEnabled,
     directoryAccounts = directoryAccounts,
+    platformDescriptors = platformDescriptors,
     fixtureScenario = fixtureScenario,
     nightMode = nightMode,
     projectHub = projectHub.summary(),

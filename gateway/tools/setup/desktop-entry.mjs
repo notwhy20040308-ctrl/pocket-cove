@@ -27,8 +27,11 @@ export async function desktopEntry(action, configPath, {platform = process.platf
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const {readConfig} = await import("../../config.mjs");
-  const config = await readConfig();
-  const result = await desktopEntry("ensure", config.configFile);
-  if (!result.ok) console.error("Codex shortcut:", result.code, "— retry in /setup → More.");
+  const [, , action = "ensure", path] = process.argv;
+  const configPath = path ?? await import("../../config.mjs").then(async ({ readConfig }) => (await readConfig()).configFile);
+  const result = await desktopEntry(action, configPath);
+  if (!result.ok) {
+    console.error("Codex:", result.code, "— retry in /setup.");
+    process.exitCode = 1;
+  }
 }

@@ -22,8 +22,9 @@ class SnowglobeBackdropTest {
         assertNotEquals(dayRecipe.backdropBaseTop, nightRecipe.backdropBaseTop)
         assertNotEquals(dayRecipe.accent, GlassMaterialSource.resolve(night = false, palette = "mint").accent)
         assertNotEquals(nightRecipe.accent, GlassMaterialSource.resolve(night = true, palette = "sky").accent)
-        assertEquals(R.string.settings_palette_snowglobe, localizedPaletteLabelRes("liquid_glass", SNOWGLOBE_PALETTE_ID, false))
-        assertEquals(R.string.settings_palette_glass_night_snowglobe, localizedPaletteLabelRes("liquid_glass", SNOWGLOBE_PALETTE_ID, true))
+        val glass = com.lumi.agentpocket.skin.glass.GlassSkinManifest.resolvedMeta()
+        assertEquals("Winter Snow", glass.palette(SNOWGLOBE_PALETTE_ID, false)?.labelFor("en"))
+        assertEquals("圣诞水晶球", glass.palette(SNOWGLOBE_PALETTE_ID, true)?.labelFor("zh"))
     }
 
     @Test

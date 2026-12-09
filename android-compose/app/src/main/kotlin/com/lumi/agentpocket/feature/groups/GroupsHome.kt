@@ -231,9 +231,10 @@ internal fun GroupsHome(
     val tokens = rememberAdaptiveSheetTokens(state.nightMode, state.themePalette)
     val fastScrollDesc = stringResource(R.string.groups_fast_scroll)
     val ephemeralLabel = stringResource(R.string.groups_ai_ephemeral_label)
-    val plannerCandidates = remember(state.sessions, directory.members, ephemeralLabel) {
+    val descriptors = LocalPlatformDescriptors.current
+    val plannerCandidates = remember(state.sessions, directory.members, ephemeralLabel, descriptors) {
         val existing = state.sessions
-            .filter { it.writable && it.agent in setOf("codex", "antigravity", "claude") }
+            .filter { it.writable && descriptors[it.agent]?.attachmentMode == "local_path" }
             .sortedWith(
                 compareByDescending<PocketModels.SessionItem> { directory.members[it.id]?.pinned == true }
                     .thenBy { it.status == "running" }

@@ -1,4 +1,4 @@
-import { clientLogsMaxBytes, clientLogsPath, requestLimit, resolveMobileOperation } from "../contracts/mobile-routes.mjs";
+import { clientLogsMaxBytes, clientLogsPath, mobileWireRoutes, requestLimit, resolveMobileOperation } from "../contracts/mobile-routes.mjs";
 import { requestHeaders, resolveMobileTarget, transportVersion, wireError, wireHeaders } from "../contracts/transport-contract.mjs";
 import { localMobileAdmission } from "../contracts/local-mobile-admission.mjs";
 import { boundedProxyRequest } from "./request.mjs";
@@ -36,7 +36,7 @@ export function mobileTransport(config, gatewayId) {
     if (found.probe) {
       const state = {version:transportVersion, gatewayId, entry:"lan", hops:["gateway"]};
       res.setHeader("cache-control","no-store");
-      json(res,200,state);
+      json(res,200,{ ...state, routes: mobileWireRoutes });
       return;
     }
     const target = found.registered.target;

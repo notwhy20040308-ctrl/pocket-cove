@@ -66,12 +66,7 @@ class UnifiedPlatformQuotaCardBehaviorTest {
             "aistudio" to emptyList(),
         )
         val phonePlatforms = listOf("codex", "antigravity", "lumi", "aistudio")
-        val padPlatforms = PAD_HOME_PLATFORMS
-
         val phoneModel = resolveUnifiedPlatformQuotaModel(phonePlatforms, accountsByPlatform)
-        val padModel = resolveUnifiedPlatformQuotaModel(padPlatforms, accountsByPlatform)
-
-        assertEquals(phoneModel, padModel)
         assertEquals(
             listOf(
                 PlatformBentoRow.PairRow("codex", "lumi"),

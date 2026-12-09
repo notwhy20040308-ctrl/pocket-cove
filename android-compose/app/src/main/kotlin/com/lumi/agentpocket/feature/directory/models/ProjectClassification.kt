@@ -3,9 +3,14 @@ package com.lumi.agentpocket
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val projectPlatformFilters = listOf(
-    "all" to "全部平台", "codex" to "Codex", "antigravity" to "Antigravity", "lumi" to "露米", "aistudio" to "AI Studio"
-)
+internal fun projectPlatformFilters(
+    descriptors: Map<String, PlatformDescriptor>,
+    sessions: List<PocketModels.SessionItem>,
+    allLabel: String,
+): List<Pair<String, String>> =
+    listOf("all" to allLabel) + (descriptors.keys + sessions.map { it.agent })
+        .asSequence().filter { it.isNotBlank() && it != "all" }.distinct()
+        .map { it to (descriptors[it]?.label ?: platformName(it)) }.toList()
 
 internal const val UNASSIGNED_NAME = "日常闲聊 / 未归类"
 
@@ -60,7 +65,8 @@ internal fun projectMembers(
             put("preview", entry.optString("summary"))
             put("updatedAt", entry.optString("time"))
             put("status", entry.optString("status"))
-            put("writable", WorkbenchDirectoryController.isFallbackAgentWritable(agent))
+            put("writable", entry.optBoolean("writable"))
+            put("capabilities", entry.optJSONArray("capabilities"))
         }
         parse(raw).takeIf { it.projectId.orEmpty() == group.id }?.let(members::add)
     }

@@ -352,8 +352,7 @@ class TransportLandmineDefusalTest {
         }
         server.start()
         try {
-            fun call(method: String, apiPath: String): HttpURLConnection {
-                val target = MobileTransport.target(method, apiPath)
+            fun call(method: String, target: String): HttpURLConnection {
                 return (URL("http://127.0.0.1:${server.address.port}$target").openConnection() as HttpURLConnection).apply {
                     requestMethod = method
                     instanceFollowRedirects = false
@@ -364,7 +363,7 @@ class TransportLandmineDefusalTest {
             responseStatus.set(204)
             responseMime.set(null)
             responseBytes.set(ByteArray(0))
-            val noContent = call("POST", "/api/agents/sessions/codex:s/stop")
+            val noContent = call("POST", "/m/v1/json/agents/sessions/codex:s/stop")
             try {
                 assertEquals(204, MobileTransport.responseCode(noContent))
                 val parsed = PocketHttp.readJsonResponse(noContent)
@@ -377,7 +376,7 @@ class TransportLandmineDefusalTest {
             responseStatus.set(200)
             responseMime.set("text/html")
             responseBytes.set("<html>nope</html>".toByteArray())
-            val badJson = call("GET", "/api/agents/sessions")
+            val badJson = call("GET", "/m/v1/json/agents/sessions")
             try {
                 assertThrows(IOException::class.java) { MobileTransport.responseCode(badJson) }
             } finally {
@@ -389,13 +388,13 @@ class TransportLandmineDefusalTest {
             responseBytes.set(byteArrayOf(1, 2, 3, 4))
             for (mime in listOf("image/webp", "image/png", "image/jpeg", "image/gif", "image/avif")) {
                 responseMime.set(mime)
-                val thumb = call("GET", "/api/agents/sessions/codex:s/media/abc/thumb")
+                val thumb = call("GET", "/m/v1/download/thumb/agents/sessions/codex:s/media/abc/thumb")
                 try {
                     assertEquals("thumb should accept $mime", 200, MobileTransport.responseCode(thumb))
                 } finally {
                     thumb.disconnect()
                 }
-                val inline = call("GET", "/api/agents/sessions/codex:s/media/abc/full")
+                val inline = call("GET", "/m/v1/download/inline/agents/sessions/codex:s/media/abc/full")
                 try {
                     assertEquals("inline should accept $mime", 200, MobileTransport.responseCode(inline))
                 } finally {
@@ -406,7 +405,7 @@ class TransportLandmineDefusalTest {
             // 3. Generic image/* and video/* MIME types on artifact downloads
             for (mime in listOf("image/webp", "image/png", "image/jpeg", "video/mp4", "video/webm", "video/quicktime")) {
                 responseMime.set(mime)
-                val artifact = call("GET", "/api/agents/sessions/codex:s/media/abc/clip")
+                val artifact = call("GET", "/m/v1/download/artifact/agents/sessions/codex:s/media/abc/clip")
                 try {
                     assertEquals("artifact should accept $mime", 200, MobileTransport.responseCode(artifact))
                 } finally {
@@ -417,13 +416,13 @@ class TransportLandmineDefusalTest {
             // Anti-regression: non-image/non-video MIME types still rejected
             for (badMime in listOf("text/html", "application/javascript", "application/json", "image/")) {
                 responseMime.set(badMime)
-                val thumb = call("GET", "/api/agents/sessions/codex:s/media/abc/thumb")
+                val thumb = call("GET", "/m/v1/download/thumb/agents/sessions/codex:s/media/abc/thumb")
                 try {
                     assertThrows("thumb must reject $badMime", IOException::class.java) { MobileTransport.responseCode(thumb) }
                 } finally {
                     thumb.disconnect()
                 }
-                val artifact = call("GET", "/api/agents/sessions/codex:s/media/abc/clip")
+                val artifact = call("GET", "/m/v1/download/artifact/agents/sessions/codex:s/media/abc/clip")
                 try {
                     assertThrows("artifact must reject $badMime", IOException::class.java) { MobileTransport.responseCode(artifact) }
                 } finally {
@@ -431,7 +430,7 @@ class TransportLandmineDefusalTest {
                 }
             }
             responseMime.set("video/mp4")
-            val thumbVideo = call("GET", "/api/agents/sessions/codex:s/media/abc/thumb")
+            val thumbVideo = call("GET", "/m/v1/download/thumb/agents/sessions/codex:s/media/abc/thumb")
             try {
                 assertThrows("thumb must reject video/mp4", IOException::class.java) { MobileTransport.responseCode(thumbVideo) }
             } finally {

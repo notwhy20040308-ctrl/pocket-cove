@@ -1,6 +1,12 @@
 export const desktopEntryText = {
   zh: {
     desktopOpen: "打开 Codex",
+    desktopReconnect: "重连桌面桥",
+    desktopState_attached: "Codex 桌面桥已连接。",
+    desktopState_detached: "Codex 正在运行，桌面桥已断开。",
+    desktopState_stopped: "Codex 桌面未运行。",
+    desktopState_unknown: "暂时无法确认 Codex 桌面桥状态。",
+    desktopState_unconfigured: "Codex 桌面桥尚未配置。",
     desktopShortcut: "恢复 Codex 桌面快捷方式",
     desktopWorking: "正在准备 Codex 启动器…",
     SHORTCUT_READY: "Codex 快捷方式已在桌面就绪。",
@@ -13,6 +19,12 @@ export const desktopEntryText = {
   },
   en: {
     desktopOpen: "Open Codex",
+    desktopReconnect: "Reconnect desktop bridge",
+    desktopState_attached: "Codex desktop bridge is connected.",
+    desktopState_detached: "Codex is running with the desktop bridge disconnected.",
+    desktopState_stopped: "Codex Desktop is closed.",
+    desktopState_unknown: "Codex desktop bridge status is unavailable.",
+    desktopState_unconfigured: "Codex desktop bridge is not configured.",
     desktopShortcut: "Restore Codex desktop shortcut",
     desktopWorking: "Preparing the Codex launcher…",
     SHORTCUT_READY: "The Codex shortcut is ready on your desktop.",

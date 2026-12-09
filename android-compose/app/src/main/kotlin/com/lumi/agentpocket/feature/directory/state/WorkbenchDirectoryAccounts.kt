@@ -91,16 +91,9 @@ internal fun WorkbenchDirectoryController.performFetchCandidateStatusIfCapable(
     val sid = session.id
     if (sid.startsWith("fixture:")) return
     val connGen = currentConnectionGeneration()
-    val acctRef = when {
-        !session.accountRef.isNullOrBlank() -> session.accountRef
-        session.agent == "codex" -> "codex:local"
-        session.agent == "antigravity" -> "antigravity:local"
-        session.agent == "lumi" -> "lumi:local"
-        else -> ""
-    }
-    val shouldFetchAccount = acctRef.isNotEmpty() &&
-        (SessionCapabilities.supportsAccountQuota(session.capabilities) || session.agent in setOf("codex", "antigravity", "lumi"))
-    if (shouldFetchAccount) {
+    val descriptor = state.value.platformDescriptors[session.agent]
+    val acctRef = session.accountRef?.takeIf(String::isNotBlank) ?: descriptor?.accountRef.orEmpty()
+    if (acctRef.isNotEmpty()) {
         val generation = accountConnectionGeneration
         state.value.directoryAccounts[acctRef]?.let { cached ->
             state.update { if (it.activeSession?.id == sid && it.accountQuota == null) it.copy(accountQuota = cached) else it }
@@ -132,7 +125,7 @@ internal fun WorkbenchDirectoryController.performFetchCandidateStatusIfCapable(
         }
     }
     val shouldFetchContext = SessionCapabilities.supportsSessionContext(session.capabilities) ||
-        session.agent in setOf("codex", "antigravity", "lumi")
+        descriptor?.capabilities?.contains("supportsTelemetry") == true
     if (shouldFetchContext) {
         scope.launch(Dispatchers.IO) {
             try {

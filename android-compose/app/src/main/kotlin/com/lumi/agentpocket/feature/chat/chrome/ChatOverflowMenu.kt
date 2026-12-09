@@ -42,34 +42,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
+import com.lumi.agentpocket.core.theme.LocalAppLanguageContext
 import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
-
-private val OVERFLOW_PALETTE_KEYS = listOf("mint", "sky", "cream")
-
-private fun overflowPaletteLabelRes(
-    floatingChrome: Boolean,
-    palette: String,
-    nightMode: Boolean,
-): Int = when {
-    !nightMode -> when (palette) {
-        "sky" -> R.string.settings_palette_sky
-        "cream" -> R.string.settings_palette_cream
-        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_snowglobe
-        else -> R.string.settings_palette_mint
-    }
-    !floatingChrome -> when (palette) {
-        "sky" -> R.string.settings_palette_paper_night_sky
-        "cream" -> R.string.settings_palette_paper_night_cream
-        else -> R.string.settings_palette_paper_night_mint
-    }
-    else -> when (palette) {
-        "sky" -> R.string.settings_palette_glass_night_sky
-        "cream" -> R.string.settings_palette_glass_night_cream
-        SNOWGLOBE_PALETTE_ID -> R.string.settings_palette_glass_night_snowglobe
-        else -> R.string.settings_palette_glass_night_mint
-    }
-}
+import com.lumi.agentpocket.ui.contract.registry.UiPaletteOption
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Shared dual-skin 3-zone chat overflow popover (ISS-245) used by both Liquid Glass
@@ -213,23 +190,12 @@ internal fun ChatOverflowMenu(
             // Row A: Palette live cycle with 3 tactile swatch dots (synced with active Day/Night mode)
             val activeSkinProvider = LocalPocketSurfaceProvider.current
             val glassLiveRev = LocalGlassLiveRevision.current
-            val skinPaletteOptions = remember(activeSkinProvider.skinId, night, glassLiveRev) {
-                UiSkinRegistry.resolve(activeSkinProvider.skinId)?.meta?.palettesFor(night).orEmpty()
+            val skinMeta = remember(activeSkinProvider.skinId, glassLiveRev) {
+                UiSkinRegistry.resolve(activeSkinProvider.skinId)?.meta
             }
-            val paletteKeys = remember(skinPaletteOptions) {
-                skinPaletteOptions.map { it.id }.ifEmpty { OVERFLOW_PALETTE_KEYS }
-            }
-            val builtInPaletteIds = remember { setOf("mint", "sky", "cream", SNOWGLOBE_PALETTE_ID) }
-            val paletteName = skinPaletteOptions.firstOrNull { it.id == activePalette }
-                ?.label
-                ?.takeIf { it.isNotBlank() && activePalette !in builtInPaletteIds }
-                ?: stringResource(
-                    overflowPaletteLabelRes(
-                        floatingChrome = skinTokens.floatingChrome,
-                        palette = activePalette,
-                        nightMode = night,
-                    )
-                )
+            val paletteOptions = skinMeta?.palettesFor(night).orEmpty()
+            val configuration = LocalAppLanguageContext.current?.resources?.configuration ?: LocalConfiguration.current
+            val paletteName = skinMeta?.palette(activePalette, night)?.labelFor(configuration.locales[0].language) ?: activePalette
             val paletteLabel = stringResource(
                 if (skinTokens.showEditorialDoubleRules) R.string.chat_paper_menu_cycle_ink else R.string.chat_menu_palette_row,
                 paletteName
@@ -237,7 +203,7 @@ internal fun ChatOverflowMenu(
             OverflowPaletteLiveRow(
                 label = paletteLabel,
                 activePalette = activePalette,
-                paletteKeys = paletteKeys,
+                paletteOptions = paletteOptions,
                 tokens = tokens,
                 night = night,
                 onClick = {
@@ -543,12 +509,11 @@ private fun OverflowQuickTile(
 private fun OverflowPaletteLiveRow(
     label: String,
     activePalette: String,
-    paletteKeys: List<String>,
+    paletteOptions: List<UiPaletteOption>,
     tokens: AdaptiveSheetTokens,
     night: Boolean,
     onClick: () -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
     val isFloating = tokens.skinTokens.floatingChrome
     val shape: Shape = RoundedCornerShape(if (isFloating) 11.dp else 6.dp)
     val interactionSource = remember { MutableInteractionSource() }
@@ -591,14 +556,9 @@ private fun OverflowPaletteLiveRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            for (key in paletteKeys) {
-                val isSelected = key == activePalette
-                val swatchColor = remember(provider, key, night) {
-                    provider.resolveTokens(
-                        night = night,
-                        palette = key,
-                    ).accent
-                }
+            for (option in paletteOptions) {
+                val isSelected = option.id == activePalette
+                val swatchColor = option.swatchColor
                 Box(
                     modifier = Modifier
                         .size(13.dp)

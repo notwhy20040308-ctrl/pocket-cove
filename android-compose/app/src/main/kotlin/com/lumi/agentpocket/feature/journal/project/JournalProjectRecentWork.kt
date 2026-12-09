@@ -111,15 +111,13 @@ internal fun JournalProjectRecentWork(
             }
         }
 
-        val platformChips = projectPlatformFilters
+        val platformChips = projectPlatformFilters(
+            LocalPlatformDescriptors.current, state.sessions, stringResource(R.string.home_filter_all_platforms)
+        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(platformChips, key = { it.first }) { (key, lbl) ->
                 val active = state.platformFilter == key
-                val chipLabel = when (key) {
-                    "all" -> stringResource(R.string.home_filter_all_platforms)
-                    "lumi" -> stringResource(R.string.home_platform_lumi)
-                    else -> lbl
-                }
+                val chipLabel = lbl
                 Box(
                     modifier = with(provider) {
                         Modifier

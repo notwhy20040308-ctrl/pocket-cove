@@ -54,8 +54,6 @@ import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.port.HomeRecentGroupingKind
 import java.util.Locale
 
-internal val corePlatforms: List<String> = HomeHeadlessPresenter.CORE_PLATFORMS
-internal val platformNames: Map<String, String> = HomeHeadlessPresenter.PLATFORM_DISPLAY_NAMES
 internal val activeStates: Set<String> = HomeHeadlessPresenter.ACTIVE_SESSION_STATES
 
 /**
@@ -449,10 +447,8 @@ private fun RecentClockIcon(tint: Color, size: Dp = 18.dp) {
 internal fun platformName(id: String): String = HomeHeadlessPresenter.platformDisplayName(id)
 
 @Composable
-internal fun localizedPlatformName(id: String): String = when (id) {
-    "lumi" -> stringResource(R.string.home_platform_lumi)
-    else -> platformName(id)
-}
+internal fun localizedPlatformName(id: String): String =
+    LocalPlatformDescriptors.current[id]?.label ?: platformName(id)
 
 internal fun directoryAccounts(
     state: DirectoryProjection,
@@ -475,7 +471,7 @@ internal fun localizedRecentGroups(
     val unassignedLabel = stringResource(R.string.home_group_unassigned)
     val earlierLabel = stringResource(R.string.home_group_earlier)
     val todayLabel = stringResource(R.string.home_group_today)
-    val lumiLabel = stringResource(R.string.home_platform_lumi)
+    val descriptors = LocalPlatformDescriptors.current
     return recentGroups(
         sessions = sessions,
         grouping = grouping,
@@ -484,7 +480,7 @@ internal fun localizedRecentGroups(
         unassignedLabel = unassignedLabel,
         earlierLabel = earlierLabel,
         todayLabel = todayLabel,
-        platformLabelOf = { id -> if (id == "lumi") lumiLabel else platformName(id) }
+        platformLabelOf = { id -> descriptors[id]?.label ?: platformName(id) }
     )
 }
 

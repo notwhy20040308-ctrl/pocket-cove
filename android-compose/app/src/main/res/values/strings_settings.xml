@@ -249,6 +249,13 @@
     <string name="dialog_update_downloading">Downloading</string>
     <string name="dialog_update_install_now">Install Now</string>
     <string name="dialog_update_download_install">Download &amp; Install</string>
+    <string name="dialog_update_history_title">Version History &amp; Changelog</string>
+    <string name="dialog_update_history_subtitle">Bundled offline for every release</string>
+    <string name="dialog_update_history_current_badge">Installed</string>
+    <string name="dialog_update_history_build_code">Build %1$d</string>
+    <string name="dialog_update_history_show_more">Show %1$d earlier versions</string>
+    <string name="dialog_update_history_show_less">Show fewer versions</string>
+    <string name="dialog_update_history_empty">No release history available</string>
 
     <!-- Create session dialog & Codex policy selector -->
     <string name="dialog_create_session_title">New Session</string>
@@ -257,10 +264,7 @@
     <string name="dialog_create_title_label">Session title (optional)</string>
     <string name="dialog_create_first_msg_required">First message (required)</string>
     <string name="dialog_create_first_msg_optional">First message (optional)</string>
-    <string name="dialog_create_agy_placeholder">Creates via agy.exe and registers as writable</string>
-    <string name="dialog_create_codex_placeholder">Leave blank to create an empty Codex session</string>
-    <string name="dialog_create_agy_progress">Creating &amp; registering session via agy.exe…</string>
-    <string name="dialog_create_codex_progress">Creating Codex session…</string>
+    <string name="dialog_creating_session">Creating %1$s session…</string>
     <string name="dialog_creating">Creating…</string>
     <string name="dialog_create_action">Create</string>
     <string name="dialog_codex_policy_title">Permissions &amp; Approval</string>

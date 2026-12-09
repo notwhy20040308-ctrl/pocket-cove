@@ -188,14 +188,6 @@ class BacklogModelsTest {
     }
 
     @Test
-    fun fallbackSessionWritableAllowsAntigravityAndCodexWhileKeepingAiStudioReadOnly() {
-        assertTrue(WorkbenchDirectoryController.isFallbackAgentWritable("antigravity"))
-        assertTrue(WorkbenchDirectoryController.isFallbackAgentWritable("codex"))
-        assertTrue(WorkbenchDirectoryController.isFallbackAgentWritable("lumi"))
-        assertFalse(WorkbenchDirectoryController.isFallbackAgentWritable("aistudio"))
-    }
-
-    @Test
     fun stableOperationIdRoundTripsOnIssueAndIdea() {
         val issue = BacklogModels.IssueItem(
             id = "LOCAL-ISS-ABCD12",
@@ -971,7 +963,7 @@ class BacklogModelsTest {
         assertFalse(emptyIssue.hasContent())
 
         val issueDraft = BacklogModels.IssueDraft(
-            project = "cyberlife-pi",
+            project = "sample-project",
             title = "  切出后草稿丢失  ",
             description = "第一行\n第二行  ",
             severity = "p0",
@@ -1002,7 +994,7 @@ class BacklogModelsTest {
         )
         assertTrue(issueDraft.hasContent())
         val parsedIssue = BacklogModels.parseIssueDraft(BacklogModels.issueDraftToJson(issueDraft))
-        assertEquals("cyberlife-pi", parsedIssue.project)
+        assertEquals("sample-project", parsedIssue.project)
         assertEquals("  切出后草稿丢失  ", parsedIssue.title)
         assertEquals("第一行\n第二行  ", parsedIssue.description)
         assertEquals("p0", parsedIssue.severity)

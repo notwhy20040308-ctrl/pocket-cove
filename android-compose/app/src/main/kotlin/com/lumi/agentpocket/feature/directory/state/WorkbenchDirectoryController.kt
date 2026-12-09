@@ -327,6 +327,7 @@ internal class WorkbenchDirectoryController(
             state.update {
                 it.copy(
                     directoryAccounts = emptyMap(),
+                    platformDescriptors = emptyMap(),
                     accountQuota = null,
                     sessionContext = null,
                     hasMoreSessions = false,
@@ -369,11 +370,6 @@ internal class WorkbenchDirectoryController(
             current: AgentPocketUiState,
             snapshot: PreDemoLiveSnapshot?
         ): AgentPocketUiState = buildOfflineDemoExitState(current = current, snapshot = snapshot)
-
-        internal fun isFallbackAgentWritable(agent: String): Boolean {
-            val norm = agent.trim().lowercase(Locale.ROOT)
-            return norm != "aistudio"
-        }
 
         internal fun sanitizeScopeToken(raw: String): String {
             return raw.trim()

@@ -10,11 +10,13 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
   let serial = 0;
   let retiring;
   let idleTimer;
+  let closed = false;
   let checking = false;
   let writers = 0;
   const owned = new Map();
 
   function schedule(delay = 30_000) {
+    if (closed) return;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => { void reclaim(); }, delay);
     idleTimer.unref();
@@ -139,6 +141,7 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
   }
   async function call(method, params) {
     if (retiring) await retiring;
+    if (closed) throw new Error("Codex connection closed");
     const state = connection ??= start();
     try {
       await state.ready;
@@ -175,6 +178,7 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
     },
     async withWriter(work) {
       if (retiring) await retiring;
+      if (closed) throw new Error("Codex connection closed");
       writers++;
       try { return await work(this, id => owned.set(id, Symbol())); }
       finally {
@@ -187,6 +191,7 @@ export function codexRpc(config, sessionKey = id => "codex:" + id) {
       return () => listeners.delete(listener);
     },
     close() {
+      closed = true;
       clearTimeout(idleTimer);
       connection?.fail();
       listeners.clear();
