@@ -109,7 +109,8 @@ internal fun startColdHydration(
                 xmlTagRules = savedXmlTagRules,
                 richMediaCacheQuotaMb = savedRichMediaQuota.mb,
                 richMediaCacheUsedBytes = initialRichMediaUsed,
-                sessionCacheRetentionDays = savedSessionCacheRetention.days
+                sessionCacheRetentionDays = savedSessionCacheRetention.days,
+                directoryAccounts = cachedDir.directoryAccounts,
             )
             state.update { cur ->
                 val curModified = synchronized(userModifiedPrefs) { userModifiedPrefs.toSet() }

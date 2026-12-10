@@ -159,6 +159,187 @@ test("a readable desktop account does not inherit a different account's fallback
   assert.equal(result.quotaPools, undefined);
 });
 
+test("ISS-323 a fallback that never settles shares one deadline and can be retried after four seconds", { timeout: 2000 }, async () => {
+  let time = 0;
+  let online = false;
+  let accountReads = 0;
+  let fallbackCalls = 0;
+  let fallbackSignal;
+  const never = new Promise(() => {});
+  const reader = codexAccount({ async call(method) {
+    if (method === "account/read") {
+      accountReads++;
+      if (!online) throw Error("desktop offline");
+      return { account: provider.account };
+    }
+    return provider.limits;
+  } }, { clock: () => time, budgetMs: 40, fallback: (_query, signal) => {
+    fallbackCalls++;
+    fallbackSignal = signal;
+    return never;
+  } });
+
+  const first = reader.read();
+  assert.equal(reader.read(), first);
+  const unavailable = await first;
+  assert.equal(unavailable.status, "unavailable");
+  assert.equal(fallbackCalls, 1);
+  assert.ok(fallbackSignal instanceof AbortSignal && fallbackSignal.aborted);
+  online = true;
+  time += 3999;
+  assert.equal(await reader.read(), unavailable);
+  assert.equal(accountReads, 1);
+  time++;
+  const available = await reader.read();
+  assert.equal(available.status, "available");
+  time += 29_999;
+  assert.equal(await reader.read(), available);
+  assert.equal(accountReads, 2);
+  time++;
+  assert.equal((await reader.read()).status, "available");
+  assert.equal(accountReads, 3);
+  assert.equal(fallbackCalls, 1);
+});
+
+test("ISS-323 a verified account can still use its own unchanged quota when rate limits hang", { timeout: 2000 }, async () => {
+  let time = 0;
+  let limits = provider.limits;
+  const reader = codexAccount({ async call(method) {
+    return method === "account/read" ? { account: provider.account } : limits;
+  } }, { clock: () => time, budgetMs: 40 });
+  const first = await reader.read();
+  time += 30_000;
+  limits = new Promise(() => {});
+  assert.deepEqual(await reader.read(), { ...first, status: "stale" });
+});
+
+test("a Codex identity that misses its deadline cannot expose the previous account's quota", { timeout: 2000 }, async () => {
+  let time = 0;
+  const oldAccount = { account: provider.account };
+  const newAccount = { account: { ...provider.account, email: "changed@example.invalid" } };
+  const late = Promise.withResolvers();
+  let identity = oldAccount;
+  let quota = provider.limits;
+  const reader = codexAccount({ async call(method) {
+    return method === "account/read" ? identity : quota;
+  } }, { clock: () => time, key: "fixture", budgetMs: 40 });
+  const initial = await reader.read();
+  assert.equal(initial.status, "available");
+  time += 30_000;
+  identity = late.promise;
+  const pending = await reader.read();
+  assert.equal(pending.status, "unavailable");
+  assert.equal(pending.accountEpoch, undefined);
+  assert.equal(pending.quotaPools, undefined);
+
+  late.resolve(newAccount);
+  time += 4000;
+  identity = newAccount;
+  quota = {};
+  const changed = await reader.read();
+  assert.notEqual(changed.accountEpoch, initial.accountEpoch);
+  assert.equal(changed.quotaPools, undefined);
+});
+
+test("ISS-323 an expired fallback cannot start an account query after the next read succeeds", { timeout: 2000 }, async () => {
+  let time = 0;
+  const release = Promise.withResolvers();
+  let fallbackReads = 0;
+  const reader = codexAccount({ async call(method) {
+    if (time === 0) throw Error("desktop offline");
+    return method === "account/read" ? { account: provider.account } : provider.limits;
+  } }, { clock: () => time, budgetMs: 40, async fallback(query) {
+    await release.promise;
+    return query({ async call() {
+      fallbackReads++;
+      return { account: null };
+    } });
+  } });
+  assert.equal((await reader.read()).status, "unavailable");
+  time += 4000;
+  const available = await reader.read();
+  assert.equal(available.status, "available");
+  release.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fallbackReads, 0);
+  assert.equal(await reader.read(), available);
+});
+
+test("ISS-323 a changed account with a hanging quota read evicts old quota and cannot publish late results", { timeout: 2000 }, async t => {
+  const stateDir = await mkdtemp(join(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir(), "quota-deadline-"));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const file = join(stateDir, "codex-quota.json");
+  let time = 0;
+  let account = provider.account;
+  let limits = provider.limits;
+  const reader = codexAccount({ async call(method) {
+    return method === "account/read" ? { account } : limits;
+  } }, { stateDir, key: "gateway-fixture", clock: () => time, budgetMs: 80 });
+  const initial = await reader.read();
+  assert.equal(JSON.parse(await readFile(file, "utf8")).view.accountEpoch, initial.accountEpoch);
+
+  time += 30_000;
+  account = { ...account, email: "switched@example.invalid" };
+  const late = Promise.withResolvers();
+  limits = late.promise;
+  const timedOut = await reader.read();
+  assert.equal(timedOut.status, "unavailable");
+  assert.equal(timedOut.loginState, "signed_in");
+  assert.ok(timedOut.accountEpoch);
+  assert.notEqual(timedOut.accountEpoch, initial.accountEpoch);
+  assert.equal(timedOut.quotaPools, undefined);
+  await assert.rejects(readFile(file), { code: "ENOENT" });
+
+  time += 4000;
+  limits = { rateLimits: { primary: { windowDurationMins: 300, usedPercent: 55 } } };
+  const current = await reader.read();
+  assert.equal(current.status, "available");
+  assert.equal(current.accountEpoch, timedOut.accountEpoch);
+  assert.equal(current.quotaPools[0].windows[0].usedPercent, 55);
+  const stored = await readFile(file, "utf8");
+  late.resolve(provider.limits);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await readFile(file, "utf8"), stored);
+  assert.equal(await reader.read(), current);
+  account = undefined;
+  time += 30_000;
+  assert.deepEqual(await reader.read(), { ...current, status: "stale" });
+});
+
+test("ISS-323 a verified account change or logout is recorded before a hanging fallback returns", { timeout: 2000 }, async t => {
+  for (const source of ["desktop", "fallback"]) {
+    for (const loginState of source === "desktop" ? ["signed_in"] : ["signed_in", "signed_out"]) {
+      await t.test(source + " " + loginState, async sub => {
+        const stateDir = await mkdtemp(join(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir(), "quota-owner-"));
+        sub.after(() => rm(stateDir, { recursive: true, force: true }));
+        let time = 0;
+        const next = loginState === "signed_out" ? null : { ...provider.account, email: "next@example.invalid" };
+        let fallbackCalls = 0;
+        const never = new Promise(() => {});
+        const reader = codexAccount({ async call(method) {
+          if (method === "account/read") return { account: time === 0 ? provider.account : source === "desktop" ? next : undefined };
+          return time === 0 ? provider.limits : {};
+        } }, { stateDir, key: "gateway-fixture", clock: () => time, budgetMs: 350, async fallback(query) {
+          fallbackCalls++;
+          if (source === "fallback") {
+            await query({ call: async method => method === "account/read" ? { account: next } : {} });
+          }
+          return never;
+        } });
+        const initial = await reader.read();
+        time += 30_000;
+        const view = await reader.read();
+        assert.equal(view.status, "unavailable");
+        assert.equal(view.loginState, loginState);
+        assert.notEqual(view.accountEpoch, initial.accountEpoch);
+        assert.equal(view.quotaPools, undefined);
+        assert.equal(fallbackCalls, 1);
+        await assert.rejects(readFile(join(stateDir, "codex-quota.json")), { code: "ENOENT" });
+      });
+    }
+  }
+});
+
 test("ISS-065 restart restores quota until the 24h boundary and forgets changed or signed-out accounts", async t => {
   const stateDir = await mkdtemp(join(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir(), "codex-quota-"));
   t.after(() => rm(stateDir, { recursive: true, force: true }));

@@ -913,16 +913,23 @@ object WorkbenchModels {
         if (incoming?.isSignedOut == true || incoming?.status == ObservationStatus.UNSUPPORTED) return incoming
         val prior = previous?.takeIf {
             it.accountRef == "codex:local" && !it.isFixture &&
+                !it.isSignedOut && it.status != ObservationStatus.UNSUPPORTED &&
                 (incoming?.accountEpoch == null || incoming.accountEpoch == it.accountEpoch)
         }
-        fun measuredAt(value: AccountQuotaOverview) = runCatching {
-            java.time.Instant.parse(value.observedAt).toEpochMilli()
-        }.getOrDefault(0L)
+        fun measuredAt(value: AccountQuotaOverview) = AccountQuotaCache.parseObservedAtMs(value.observedAt) ?: 0L
         if (incoming != null && selectLowestApplicableWindow(incoming, null) != null) {
-            if (prior != null && selectLowestApplicableWindow(prior, null) != null && measuredAt(prior) > measuredAt(incoming)) return prior
+            if (incoming.status == ObservationStatus.STALE && !AccountQuotaCache.isWithinQuotaTtl(incoming.observedAt, nowMs)) {
+                return incoming.copy(status = ObservationStatus.UNAVAILABLE, quotaPools = emptyList())
+            }
+            if (prior != null && selectLowestApplicableWindow(prior, null) != null &&
+                measuredAt(prior) > measuredAt(incoming) &&
+                AccountQuotaCache.isWithinQuotaTtl(prior.observedAt, nowMs)
+            ) return prior
             return incoming
         }
-        if (prior != null && nowMs - measuredAt(prior) in 0 until 86_400_000L && selectLowestApplicableWindow(prior, null) != null) {
+        if (prior != null && AccountQuotaCache.isWithinQuotaTtl(prior.observedAt, nowMs) &&
+            selectLowestApplicableWindow(prior, null) != null
+        ) {
             return prior.copy(status = ObservationStatus.STALE)
         }
         return incoming?.copy(status = ObservationStatus.UNAVAILABLE)

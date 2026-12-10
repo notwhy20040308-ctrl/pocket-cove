@@ -452,6 +452,8 @@ internal fun UnifiedHomeScreen(
                                                             onOpenPlatform = { route = "platform:$it" },
                                                             onOpenHeatmap = { onOpenUsageHeatmap(null) },
                                                             presentation = UnifiedQuotaCardPresentation.BENTO_UNFRAMED,
+                                                            online = !offline,
+                                                            loading = loading,
                                                             onQuickPlatform = { showQuick(it, false) },
                                                             onHoldPlatform = { showQuick(it, true) },
                                                             onMoveQuick = ::dragQuick,

@@ -7,6 +7,14 @@
     <string name="home_card_wide_running_count">%1$d 运行中</string>
     <string name="home_card_quota_snapshot">额度快照</string>
     <string name="home_card_quota_snapshot_at">额度快照 · %1$s</string>
+    <string name="home_card_quota_snapshot_running">%1$d 运行中 · 快照 %2$s</string>
+    <string name="home_card_quota_updated_at">额度更新 · %1$s</string>
+    <string name="home_card_quota_status_signed_out">账号未登录</string>
+    <string name="home_card_quota_status_unsupported">当前账号不支持额度</string>
+    <string name="home_card_quota_status_offline_no_cache">离线 · 暂无缓存额度</string>
+    <string name="home_card_quota_status_syncing">额度同步中…</string>
+    <string name="home_card_quota_status_no_reading">暂无额度读数</string>
+    <string name="home_quota_label_snapshot_at">%1$s · 快照 %2$s</string>
     <string name="home_card_last_updated">最近 %1$s</string>
     <string name="home_card_tap_to_open">点击进入</string>
     <string name="home_card_sessions_count_one">1 会话</string>

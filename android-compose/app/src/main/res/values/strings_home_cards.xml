@@ -7,6 +7,14 @@
     <string name="home_card_wide_running_count">%1$d running</string>
     <string name="home_card_quota_snapshot">Quota snapshot</string>
     <string name="home_card_quota_snapshot_at">Snapshot · %1$s</string>
+    <string name="home_card_quota_snapshot_running">%1$d running · %2$s</string>
+    <string name="home_card_quota_updated_at">Quota · %1$s</string>
+    <string name="home_card_quota_status_signed_out">Signed out</string>
+    <string name="home_card_quota_status_unsupported">Quota unsupported</string>
+    <string name="home_card_quota_status_offline_no_cache">Offline · No cached quota</string>
+    <string name="home_card_quota_status_syncing">Syncing quota…</string>
+    <string name="home_card_quota_status_no_reading">No quota reading yet</string>
+    <string name="home_quota_label_snapshot_at">%1$s · %2$s</string>
     <string name="home_card_last_updated">Last %1$s</string>
     <string name="home_card_tap_to_open">Tap to open</string>
     <string name="home_card_sessions_count_one">1 session</string>

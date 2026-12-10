@@ -252,7 +252,10 @@ internal fun localizedQuotaResetHint(
 @Composable
 internal fun localizedCompactAccountBadge(account: WorkbenchModels.AccountQuotaOverview?): String {
     if (account == null) return ""
-    if (account.status == WorkbenchModels.ObservationStatus.UNAVAILABLE) return ""
+    if (account.isSignedOut ||
+        account.status == WorkbenchModels.ObservationStatus.UNAVAILABLE ||
+        account.status == WorkbenchModels.ObservationStatus.UNSUPPORTED
+    ) return ""
     account.billing?.amount?.let { amt ->
         val cur = account.billing.currency.orEmpty()
         return stringResource(R.string.home_account_today_billing, WorkbenchModels.formatNumberClean(amt), cur)

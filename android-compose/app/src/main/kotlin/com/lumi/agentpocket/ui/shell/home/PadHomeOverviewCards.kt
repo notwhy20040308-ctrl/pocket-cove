@@ -636,11 +636,28 @@ internal fun PadHomeQuotaSection(
     onOpenHeatmap: (String?) -> Unit,
 ) {
     val quotaFlow = remember(directorySlice) {
-        directorySlice.map { it.sessions to it.directoryAccounts }.distinctUntilChanged()
+        directorySlice.map {
+            val offline = HomeHeadlessPresenter.isOffline(stale = it.connMeta.stale, online = it.connMeta.online)
+            val loading = HomeHeadlessPresenter.isDirectorySyncing(statusLine = it.statusLine, offline = offline)
+            Triple(it.sessions, it.directoryAccounts, !offline to loading)
+        }.distinctUntilChanged()
     }
-    val (sessions, directoryAccounts) = quotaFlow.collectAsStateWithLifecycle(
-        initialValue = directorySlice.value.sessions to directorySlice.value.directoryAccounts
+    val initialOffline = HomeHeadlessPresenter.isOffline(
+        stale = directorySlice.value.connMeta.stale,
+        online = directorySlice.value.connMeta.online,
+    )
+    val initialLoading = HomeHeadlessPresenter.isDirectorySyncing(
+        statusLine = directorySlice.value.statusLine,
+        offline = initialOffline,
+    )
+    val (sessions, directoryAccounts, netState) = quotaFlow.collectAsStateWithLifecycle(
+        initialValue = Triple(
+            directorySlice.value.sessions,
+            directorySlice.value.directoryAccounts,
+            !initialOffline to initialLoading,
+        )
     ).value
+    val (online, loading) = netState
 
     val sessionsByPlatform = remember(sessions) {
         HomeHeadlessPresenter.groupSessionsByPlatform(sessions)
@@ -667,6 +684,8 @@ internal fun PadHomeQuotaSection(
         onOpenPlatform = onSelectPlatform,
         onOpenHeatmap = { onOpenHeatmap(null) },
         presentation = UnifiedQuotaCardPresentation.BENTO_UNFRAMED,
+        online = online,
+        loading = loading,
     )
 }
 

@@ -1,8 +1,24 @@
-import { HttpError, now } from "../shared/common.mjs";
+import { HttpError } from "../shared/common.mjs";
 import { telemetryReply } from "../application/session-telemetry.mjs";
 import { body, number, offsetParam, searchQuery } from "./request.mjs";
 import { json, observedAt } from "./json-response.mjs";
 import { directoryPath, matchSessionPath, requestLimit, sessionsPath, timelinePath, workspacesPath } from "../contracts/mobile-routes.mjs";
+
+// Bound each slot in the mobile overview; the provider may still fill its own cache.
+async function batchAccount([accountRef, reader]) {
+  let timer;
+  try {
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Account overview deadline")), 2500);
+    });
+    return [accountRef, await Promise.race([reader(), deadline])];
+  } catch {
+    return [accountRef, { accountRef, platform: accountRef.split(":")[0], source: "gateway",
+      status: "unavailable", observedAt: new Date().toISOString() }];
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function catalogueRoutes({ gatewayId, coordination, accountReaders, telemetry, heatmap, sessionCommands }) {
   return async (req, res, url, runtime, executionOnly) => {
@@ -62,12 +78,7 @@ export function catalogueRoutes({ gatewayId, coordination, accountReaders, telem
         catch { throw new HttpError(400, "INVALID_ACCOUNT", "账号编号格式有误"); }
       }
       if (accountView && ref === "all") {
-        const entries = await Promise.all(
-          Object.entries(accountReaders).map(async ([key, reader]) => {
-            try { return [key, await reader()]; }
-            catch { return [key, { accountRef: key, platform: key.split(":")[0], status: "unavailable", source: "gateway", observedAt: now() }]; }
-          })
-        );
+        const entries = await Promise.all(Object.entries(accountReaders).map(batchAccount));
         json(res, 200, { ok: true, accounts: Object.fromEntries(entries) });
         return true;
       }

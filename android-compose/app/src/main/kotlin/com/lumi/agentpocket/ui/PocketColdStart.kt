@@ -37,7 +37,8 @@ internal data class ColdStartHydrationData(
     val xmlTagRules: List<XmlTagRule>,
     val richMediaCacheQuotaMb: Int,
     val richMediaCacheUsedBytes: Long,
-    val sessionCacheRetentionDays: Int
+    val sessionCacheRetentionDays: Int,
+    val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
 )
 
 /**
@@ -79,6 +80,7 @@ internal fun mergeColdStartHydration(
         savedHeroId = if (keepHero) current.savedHeroId else hydrated.savedHeroId,
         sessions = if (allowCachedDirectory) hydrated.sessions else current.sessions,
         projects = if (allowCachedDirectory) hydrated.projects else current.projects,
+        directoryAccounts = if (allowCachedDirectory && current.directoryAccounts.isEmpty()) hydrated.directoryAccounts else current.directoryAccounts,
         serverTimelineSupported = if (allowCachedDirectory) hydrated.serverTimelineSupported else current.serverTimelineSupported,
         statusLine = if (allowCachedDirectory) hydrated.statusLine else current.statusLine,
         appUpdate = hydrated.initUpdate.appUpdate,

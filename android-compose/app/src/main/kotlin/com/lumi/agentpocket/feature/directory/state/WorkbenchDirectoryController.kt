@@ -81,7 +81,8 @@ internal class WorkbenchDirectoryController(
     data class CachedDirectorySnapshot(
         val sessions: List<PocketModels.SessionItem>,
         val projects: List<TimelineModel.ProjectGroup>,
-        val serverTimelineSupported: Boolean
+        val serverTimelineSupported: Boolean,
+        val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
     )
 
     fun resetProgressiveWindowAndRefresh() = performResetProgressiveWindowAndRefresh()
@@ -248,6 +249,103 @@ internal class WorkbenchDirectoryController(
             (parsed?.status == WorkbenchModels.ObservationStatus.AVAILABLE &&
                 WorkbenchModels.selectLowestApplicableWindow(parsed, null) != null)
 
+    internal fun effectiveQuotaGatewayId(): String {
+        val activeKnown = PocketHttp.cleanGatewayId(
+            PocketHttp.knownGatewayId(store, PocketHttp.activeEndpoint(store))
+        )
+        if (activeKnown.isNotEmpty()) return activeKnown
+        return PocketHttp.cleanGatewayId(cacheGatewayId)
+    }
+
+    internal fun loadCachedDirectoryAccounts(
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<String, WorkbenchModels.AccountQuotaOverview> {
+        val raw = store.get(AccountQuotaCache.STORE_KEY, "")
+        if (raw.isBlank()) return emptyMap()
+        val gatewayId = effectiveQuotaGatewayId()
+        val scopeId = connectionScopeId()
+        val decoded = AccountQuotaCache.decodeEnvelopeForScope(
+            rawJson = raw,
+            expectedGatewayId = gatewayId,
+            expectedConnectionScope = scopeId,
+            nowMs = nowMs,
+            markRestoredAsStale = true,
+        )
+        if (decoded.needsPrune) {
+            val pruned = AccountQuotaCache.encodeEnvelope(gatewayId, scopeId, decoded.accounts, nowMs)
+            store.put(AccountQuotaCache.STORE_KEY, pruned)
+        }
+        return decoded.accounts
+    }
+
+    internal fun persistAccountQuotaUpdates(
+        updates: Map<String, WorkbenchModels.AccountQuotaOverview>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (updates.isEmpty() || state.value.offlineDemoMode || state.value.fixtureScenario != WorkbenchModels.FixtureScenario.LIVE) {
+            return
+        }
+        val gatewayId = effectiveQuotaGatewayId()
+        val scopeId = connectionScopeId()
+        synchronized(store) {
+            val existing = store.get(AccountQuotaCache.STORE_KEY, "")
+            val updated = AccountQuotaCache.applyUpdatesToPersistedEnvelope(
+                existingRawJson = existing,
+                gatewayId = gatewayId,
+                connectionScope = scopeId,
+                updates = updates,
+                nowMs = nowMs,
+            )
+            if (updated != existing) {
+                store.put(AccountQuotaCache.STORE_KEY, updated)
+            }
+        }
+    }
+
+    internal fun persistIncomingAccountQuotaAsync(
+        incoming: WorkbenchModels.AccountQuotaOverview,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val ref = incoming.accountRef.trim()
+        if (ref.isEmpty() || incoming.isFixture || state.value.offlineDemoMode) return
+        val generation = accountConnectionGeneration
+        val connGen = currentConnectionGeneration()
+        scope.launch(Dispatchers.IO) {
+            if (generation != accountConnectionGeneration || connGen != currentConnectionGeneration()) return@launch
+            persistAccountQuotaUpdates(mapOf(ref to incoming), nowMs)
+        }
+    }
+
+    internal fun pruneExpiredAccountQuotaCache(nowMs: Long = System.currentTimeMillis()) {
+        val gatewayId = effectiveQuotaGatewayId()
+        val scopeId = connectionScopeId()
+        synchronized(store) {
+            val existing = store.get(AccountQuotaCache.STORE_KEY, "")
+            if (existing.isBlank()) return
+            val decoded = AccountQuotaCache.decodeEnvelopeForScope(
+                rawJson = existing,
+                expectedGatewayId = gatewayId,
+                expectedConnectionScope = scopeId,
+                nowMs = nowMs,
+                markRestoredAsStale = false,
+            )
+            if (decoded.needsPrune) {
+                store.put(
+                    AccountQuotaCache.STORE_KEY,
+                    AccountQuotaCache.encodeEnvelope(gatewayId, scopeId, decoded.accounts, nowMs),
+                )
+            }
+        }
+    }
+
+    internal fun clearPersistedAccountQuotaCache() {
+        synchronized(store) {
+            if (store.get(AccountQuotaCache.STORE_KEY, "").isNotEmpty()) {
+                store.put(AccountQuotaCache.STORE_KEY, "")
+            }
+        }
+    }
+
     fun withCodexQuota(
         st: AgentPocketUiState,
         sid: String,
@@ -256,6 +354,27 @@ internal class WorkbenchDirectoryController(
         val merged = WorkbenchModels.mergeCodexQuota(st.directoryAccounts["codex:local"], incoming)
         val next = if (merged == null) st.directoryAccounts - "codex:local" else st.directoryAccounts + ("codex:local" to merged)
         return st.copy(directoryAccounts = next, accountQuota = if (st.activeSession?.id == sid) merged else st.accountQuota)
+    }
+
+    internal fun applyLiveAccountQuota(
+        st: AgentPocketUiState,
+        sid: String,
+        incoming: WorkbenchModels.AccountQuotaOverview,
+        nowMs: Long = System.currentTimeMillis()
+    ): AgentPocketUiState {
+        if (incoming.accountRef == "codex:local" || (st.activeSession?.id == sid && st.activeSession.agent == "codex" && incoming.accountRef.isBlank())) {
+            return withCodexQuota(st, sid, incoming)
+        }
+        val ref = incoming.accountRef.trim()
+        val prev = if (ref.isNotEmpty()) st.directoryAccounts[ref] else st.accountQuota
+        val merged = AccountQuotaCache.mergeAccountQuota(prev, incoming, nowMs)
+        val nextDir = when {
+            ref.isEmpty() -> st.directoryAccounts
+            merged == null -> st.directoryAccounts - ref
+            else -> st.directoryAccounts + (ref to merged)
+        }
+        val nextActive = if (st.activeSession?.id == sid) merged else st.accountQuota
+        return st.copy(directoryAccounts = nextDir, accountQuota = nextActive)
     }
 
     fun saveConnection(
@@ -300,15 +419,27 @@ internal class WorkbenchDirectoryController(
                 if (values.all { (key, value) -> store.get(key, defaults[key].orEmpty()) == value }) {
                     return@withContext false
                 }
+                val endpointOrAuthChanged = listOf("public_base", "lan_base", "relay_base", "relay_invite", "app_key")
+                    .any { key -> key in values && store.get(key, defaults[key].orEmpty()) != values[key] }
                 accountConnectionGeneration++
                 bumpConnectionGeneration()
-                val batch = LinkedHashMap<String, String>(values.size + 2).apply {
+                val batch = LinkedHashMap<String, String>(values.size + 4).apply {
                     putAll(values)
                     put("last_good_base", "")
                     put("last_good_channel", "")
                 }
                 store.putAll(batch)
                 PocketHttp.clearPreferredLan(store)
+                if (endpointOrAuthChanged) {
+                    val nextKnownGw = PocketHttp.cleanGatewayId(
+                        PocketHttp.knownGatewayId(store, PocketHttp.activeEndpoint(store))
+                    )
+                    if (nextKnownGw.isEmpty() || nextKnownGw != PocketHttp.cleanGatewayId(cacheGatewayId)) {
+                        store.put(AccountQuotaCache.STORE_KEY, "")
+                        store.put("settings_cache_gateway_id", nextKnownGw)
+                        cacheGatewayId = nextKnownGw
+                    }
+                }
             }
             true
         }

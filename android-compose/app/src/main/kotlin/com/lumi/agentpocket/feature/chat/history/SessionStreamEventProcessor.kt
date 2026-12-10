@@ -341,7 +341,10 @@ internal class SessionStreamEventProcessor(
                     val parsed = WorkbenchModels.parseAccountQuota(payload)
                     state.update { st ->
                         if (!isStreamCurrent() || accountGeneration != directory.accountConnectionGeneration) return@update st
-                        if (st.activeSession?.agent == "codex") directory.withCodexQuota(st, sid, parsed) else st.copy(accountQuota = parsed)
+                        directory.applyLiveAccountQuota(st, sid, parsed)
+                    }
+                    if (isStreamCurrent() && accountGeneration == directory.accountConnectionGeneration) {
+                        directory.persistIncomingAccountQuotaAsync(parsed)
                     }
                 }
                 "appUpdate" -> updates.applyIncomingReleaseJson(payload, manual = false, fromSse = true)

@@ -47,6 +47,8 @@ internal fun PlatformQuotaGridTile(
     night: Boolean,
     palette: String,
     wideMode: Boolean = false,
+    online: Boolean = true,
+    loading: Boolean = false,
     onOpen: () -> Unit,
     onQuick: () -> Unit,
     onHold: () -> Unit,
@@ -71,6 +73,19 @@ internal fun PlatformQuotaGridTile(
     val badgeLabel = localizedQuotaAccountBadge(primary)
     val poolGauges = remember(primary) { extractPlatformPoolGauges(primary) }
     val billing = primary?.billing
+    val hasQuotaReading = poolGauges.isNotEmpty() || billing?.amount != null
+    val descriptor = LocalPlatformDescriptors.current[platform]
+    val emptyStatus = remember(primary, hasQuotaReading, descriptor, sessions, online, loading) {
+        AccountQuotaCache.resolveHomeQuotaEmptyStatus(
+            primary = primary,
+            hasQuotaReading = hasQuotaReading,
+            descriptor = descriptor,
+            sessions = sessions,
+            online = online,
+            loading = loading,
+        )
+    }
+    val emptyStatusText = localizedHomeQuotaEmptyStatus(emptyStatus)
     val platformTint = platformDisplayAccent(platform, skinTokens)
 
     // Keep reset countdowns fresh once per minute while Home is visible
@@ -150,17 +165,29 @@ internal fun PlatformQuotaGridTile(
             onLongClick(quickSessionAction) { onQuick(); true }
         }
 
-    val updated = remember(latest?.updatedAt) { latest?.updatedAt?.let { PocketModels.shortTime(it) }.orEmpty() }
+    val sessionUpdated = remember(latest?.updatedAt) { latest?.updatedAt?.let { PocketModels.shortTime(it) }.orEmpty() }
+    val quotaObserved = remember(primary?.observedAt, hasQuotaReading) {
+        AccountQuotaCache.resolveQuotaObservedAt(primary, hasQuotaReading)
+            .takeIf { it.isNotEmpty() }
+            ?.let { PocketModels.shortTime(it) }
+            .orEmpty()
+    }
     val footerText = when {
+        activeCount > 0 && stale && hasQuotaReading && quotaObserved.isNotEmpty() ->
+            stringResource(R.string.home_card_quota_snapshot_running, activeCount, quotaObserved)
         activeCount > 0 -> stringResource(R.string.home_card_active_running_count, activeCount)
-        stale -> if (updated.isNotEmpty()) {
-            stringResource(R.string.home_card_quota_snapshot_at, updated)
+        stale && hasQuotaReading -> if (quotaObserved.isNotEmpty()) {
+            stringResource(R.string.home_card_quota_snapshot_at, quotaObserved)
         } else {
             stringResource(R.string.home_card_quota_snapshot)
         }
-        poolGauges.isNotEmpty() && badgeLabel.isNotEmpty() && billing?.amount == null ->
-            if (updated.isNotEmpty()) "$badgeLabel · $updated" else badgeLabel
-        updated.isNotEmpty() -> stringResource(R.string.home_card_last_updated, updated)
+        poolGauges.isNotEmpty() && badgeLabel.isNotEmpty() && billing?.amount == null -> {
+            val displayTime = quotaObserved.ifEmpty { sessionUpdated }
+            if (displayTime.isNotEmpty()) "$badgeLabel · $displayTime" else badgeLabel
+        }
+        poolGauges.isNotEmpty() && quotaObserved.isNotEmpty() ->
+            stringResource(R.string.home_card_quota_updated_at, quotaObserved)
+        sessionUpdated.isNotEmpty() -> stringResource(R.string.home_card_last_updated, sessionUpdated)
         else -> stringResource(R.string.home_card_tap_to_open)
     }
 
@@ -229,7 +256,9 @@ internal fun PlatformQuotaGridTile(
                 if (wideMode) {
                     val wideBadge = when {
                         activeCount > 0 -> stringResource(R.string.home_card_wide_running_count, activeCount)
-                        stale -> stringResource(R.string.home_quota_snapshot)
+                        stale && hasQuotaReading && quotaObserved.isNotEmpty() ->
+                            stringResource(R.string.home_card_quota_snapshot_at, quotaObserved)
+                        stale && hasQuotaReading -> stringResource(R.string.home_quota_snapshot)
                         badgeLabel.isNotEmpty() -> badgeLabel
                         else -> ""
                     }
@@ -401,7 +430,21 @@ internal fun PlatformQuotaGridTile(
                         color = inkMain,
                         maxLines = 1
                     )
-                    if (badgeLabel.isNotEmpty()) {
+                    if (emptyStatusText.isNotEmpty()) {
+                        val statusColor = when (emptyStatus) {
+                            HomeQuotaEmptyStatus.SIGNED_OUT,
+                            HomeQuotaEmptyStatus.OFFLINE_NO_CACHE -> skinTokens.warn
+                            else -> inkSub
+                        }
+                        Text(
+                            text = emptyStatusText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (badgeLabel.isNotEmpty()) {
                         Text(
                             text = badgeLabel,
                             fontSize = 10.5.sp,
@@ -415,11 +458,16 @@ internal fun PlatformQuotaGridTile(
 
             // Bottom Calm Footer (shown on compact tiles; wide tiles carry status in header)
             if (!wideMode) {
+                val footerColor = when {
+                    activeCount > 0 -> runningAccent
+                    stale && hasQuotaReading -> skinTokens.warn
+                    else -> inkSub.copy(alpha = 0.82f)
+                }
                 Text(
                     text = footerText,
                     fontSize = 10.5.sp,
-                    fontWeight = if (activeCount > 0) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (activeCount > 0) runningAccent else inkSub.copy(alpha = 0.82f),
+                    fontWeight = if (activeCount > 0 || (stale && hasQuotaReading)) FontWeight.SemiBold else FontWeight.Normal,
+                    color = footerColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -464,9 +512,22 @@ internal fun localizedBillingPeriod(raw: String): String = when (raw.trim()) {
 }
 
 @Composable
+internal fun localizedHomeQuotaEmptyStatus(status: HomeQuotaEmptyStatus): String = when (status) {
+    HomeQuotaEmptyStatus.NONE -> ""
+    HomeQuotaEmptyStatus.SIGNED_OUT -> stringResource(R.string.home_card_quota_status_signed_out)
+    HomeQuotaEmptyStatus.UNSUPPORTED -> stringResource(R.string.home_card_quota_status_unsupported)
+    HomeQuotaEmptyStatus.OFFLINE_NO_CACHE -> stringResource(R.string.home_card_quota_status_offline_no_cache)
+    HomeQuotaEmptyStatus.SYNCING -> stringResource(R.string.home_card_quota_status_syncing)
+    HomeQuotaEmptyStatus.NO_READING_YET -> stringResource(R.string.home_card_quota_status_no_reading)
+}
+
+@Composable
 internal fun localizedQuotaAccountBadge(account: WorkbenchModels.AccountQuotaOverview?): String {
     if (account == null) return ""
-    if (account.status == WorkbenchModels.ObservationStatus.UNAVAILABLE) return ""
+    if (account.isSignedOut ||
+        account.status == WorkbenchModels.ObservationStatus.UNAVAILABLE ||
+        account.status == WorkbenchModels.ObservationStatus.UNSUPPORTED
+    ) return ""
     account.billing?.amount?.let { amt ->
         val amtText = WorkbenchModels.formatNumberClean(amt)
         val rawCur = account.billing.currency?.trim().orEmpty()

@@ -22,10 +22,16 @@ internal fun WorkbenchDirectoryController.performLoadCachedDirectory(
         .getOrNull()?.takeIf { it.optBoolean("apmAvailable", true) }
     val parsed = mergeFixtureSessionsIfNeeded(parseSessions(rawSessions), scenario)
     val groups = buildProjects(rawSessions, serverTimeline)
+    val cachedAccounts = if (scenario == WorkbenchModels.FixtureScenario.LIVE) {
+        loadCachedDirectoryAccounts()
+    } else {
+        emptyMap()
+    }
     return WorkbenchDirectoryController.CachedDirectorySnapshot(
         sessions = parsed,
         projects = groups,
-        serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null
+        serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null,
+        directoryAccounts = cachedAccounts
     )
 }
 
@@ -45,7 +51,12 @@ internal fun WorkbenchDirectoryController.performReloadCachedDirectoryIfNewer() 
                 sessions = cached.sessions,
                 projects = cached.projects,
                 serverTimelineSupported = cached.serverTimelineSupported,
-                totalSessionCount = maxOf(cur.totalSessionCount, cached.sessions.size)
+                totalSessionCount = maxOf(cur.totalSessionCount, cached.sessions.size),
+                directoryAccounts = if (cur.directoryAccounts.isEmpty() && cached.directoryAccounts.isNotEmpty()) {
+                    cached.directoryAccounts
+                } else {
+                    cur.directoryAccounts
+                }
             )
         }
         onDirectoryRefreshed(cached.sessions)

@@ -100,7 +100,12 @@ private fun WorkbenchDirectoryController.buildProgressiveSessionWindowQuery(): S
 internal suspend fun WorkbenchDirectoryController.observeCacheGateway(response: PocketHttp.ConditionalResult?) {
     val observed = PocketHttp.cleanGatewayId(response?.body?.optString("gatewayId").orEmpty())
     if (observed.isEmpty() || observed == cacheGatewayId) return
-    if (shouldClearCachesForGatewayChange(cacheGatewayId, observed)) onCacheGatewayChanged()
+    if (shouldClearCachesForGatewayChange(cacheGatewayId, observed)) {
+        clearPersistedAccountQuotaCache()
+        lastDirectoryAccountsMs = 0L
+        state.update { it.copy(directoryAccounts = emptyMap(), accountQuota = null) }
+        onCacheGatewayChanged()
+    }
     store.put("settings_cache_gateway_id", observed)
     cacheGatewayId = observed
 }
@@ -355,11 +360,15 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
             else resolveDirectoryConnection(cm, it.connMeta, hasFreshChatStream(it.activeSession?.id), gatewayHealth),
             rttMs = PocketHttp.effectiveNetworkRttMs(),
             serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null,
-            directoryAccounts = if (sessResp == null) it.directoryAccounts.mapValues { (_, quota) ->
-                quota.copy(status = WorkbenchModels.ObservationStatus.STALE)
+            directoryAccounts = if (sessResp == null) {
+                AccountQuotaCache.degradeDirectoryAccountsOffline(it.directoryAccounts)
             } else it.directoryAccounts,
-            accountQuota = if (sessResp == null && it.activeSession?.agent == "codex") {
-                WorkbenchModels.mergeCodexQuota(it.accountQuota, null)
+            accountQuota = if (sessResp == null) {
+                if (it.activeSession?.agent == "codex") {
+                    WorkbenchModels.mergeCodexQuota(it.accountQuota, null)
+                } else {
+                    AccountQuotaCache.mergeAccountQuota(it.accountQuota, null)
+                }
             } else it.accountQuota,
             statusLine = if (sessResp == null) {
                 appContext.localizedString(

@@ -42,7 +42,12 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
     val inkSub = skinTokens.inkSecondary
     val accent = skinTokens.accent
     val dividerColor = skinTokens.divider
-    val validAccounts = accounts.filter { it.status != WorkbenchModels.ObservationStatus.UNAVAILABLE || it.quotaPools.isNotEmpty() || it.billing != null }
+    val validAccounts = accounts.filter {
+        it.status != WorkbenchModels.ObservationStatus.UNAVAILABLE ||
+            it.isSignedOut ||
+            it.quotaPools.isNotEmpty() ||
+            it.billing != null
+    }
     if (validAccounts.isEmpty()) return
 
     var expanded by remember(validAccounts.firstOrNull()?.accountRef) {
@@ -55,6 +60,10 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
     )
     val primary = validAccounts.first()
     val primaryStale = primary.status == WorkbenchModels.ObservationStatus.STALE
+    val primarySignedOut = primary.isSignedOut
+    val primaryObserved = remember(primary.observedAt) {
+        primary.observedAt.takeIf { it.isNotBlank() }?.let { PocketModels.shortTime(it) }.orEmpty()
+    }
     val accountFallback = stringResource(R.string.home_card_account_fallback)
     val quotaFallback = stringResource(R.string.home_card_quota_label)
     val primaryBadge = localizedQuotaAccountBadge(primary).ifBlank { primary.accountAlias ?: accountFallback }
@@ -99,7 +108,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (primaryStale) skinTokens.warn else skinTokens.live)
+                        .background(if (primaryStale || primarySignedOut) skinTokens.warn else skinTokens.live)
                 )
                 Text(
                     text = primaryBadge,
@@ -109,7 +118,16 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (compactWindows.isNotEmpty()) {
+                if (primarySignedOut) {
+                    Text(
+                        text = stringResource(R.string.home_card_quota_status_signed_out),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = skinTokens.warn,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else if (compactWindows.isNotEmpty()) {
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
@@ -130,6 +148,15 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                                 Text(durLabel, fontSize = 11.5.sp, color = inkSub, maxLines = 1)
                                 Text("${rem.roundToInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = col, maxLines = 1)
                             }
+                        }
+                        if (primaryStale && primaryObserved.isNotEmpty()) {
+                            Text(
+                                text = primaryObserved,
+                                fontSize = 10.5.sp,
+                                color = skinTokens.warn,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 } else {
@@ -167,8 +194,12 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                     HorizontalDivider(thickness = 0.6.dp, color = dividerColor.copy(alpha = if (night) 0.22f else 0.55f))
                     validAccounts.forEach { account ->
                         val stale = account.status == WorkbenchModels.ObservationStatus.STALE
-                        val statusLabel = account.status.localizedLabel()
-                        val statusTone = if (stale) skinTokens.warn else skinTokens.live
+                        val statusLabel = if (account.isSignedOut) {
+                            stringResource(R.string.home_card_quota_status_signed_out)
+                        } else {
+                            account.status.localizedLabel()
+                        }
+                        val statusTone = if (stale || account.isSignedOut) skinTokens.warn else skinTokens.live
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = localizedQuotaAccountBadge(account).ifBlank { account.accountAlias ?: accountFallback },

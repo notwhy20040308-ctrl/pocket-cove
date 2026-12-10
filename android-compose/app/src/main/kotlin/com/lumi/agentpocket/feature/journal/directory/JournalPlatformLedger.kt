@@ -46,6 +46,8 @@ internal fun JournalPlatformLedgerSection(
     onRelease: () -> Unit,
     onCancel: () -> Unit,
     onOpenHeatmap: () -> Unit,
+    online: Boolean = true,
+    loading: Boolean = false,
     sectionTitle: String? = null,
     heatmapLabel: String? = null,
     tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
@@ -128,6 +130,8 @@ internal fun JournalPlatformLedgerSection(
                 }
                 val list = byPlatform[p].orEmpty()
                 val accounts = accountsByPlatform[p].orEmpty()
+                val primaryAccount = accounts.firstOrNull()
+                val descriptor = LocalPlatformDescriptors.current[p]
                 val runningCount = remember(list) { list.count { it.status in activeStates } }
                 val sessionsCountText = stringResource(R.string.home_ledger_sessions_count, list.size)
                 val snapshotLabelText = stringResource(R.string.home_quota_snapshot)
@@ -136,11 +140,29 @@ internal fun JournalPlatformLedgerSection(
                         platform = p,
                         sessionCount = list.size,
                         runningCount = runningCount,
-                        account = accounts.firstOrNull(),
+                        account = primaryAccount,
                         nowMs = nowMs,
                         sessionsLabel = sessionsCountText,
                         snapshotLabel = snapshotLabelText
                     )
+                }
+                val hasQuotaReading = rowModel.pools.isNotEmpty() || primaryAccount?.billing?.amount != null
+                val emptyStatus = remember(primaryAccount, hasQuotaReading, descriptor, list, online, loading) {
+                    AccountQuotaCache.resolveHomeQuotaEmptyStatus(
+                        primary = primaryAccount,
+                        hasQuotaReading = hasQuotaReading,
+                        descriptor = descriptor,
+                        sessions = list,
+                        online = online,
+                        loading = loading,
+                    )
+                }
+                val emptyStatusText = localizedHomeQuotaEmptyStatus(emptyStatus)
+                val quotaObserved = remember(primaryAccount?.observedAt, hasQuotaReading) {
+                    AccountQuotaCache.resolveQuotaObservedAt(primaryAccount, hasQuotaReading)
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { PocketModels.shortTime(it) }
+                        .orEmpty()
                 }
                 val pColor = platformDisplayAccent(p, activeTokens)
                 var origin by remember { mutableStateOf(Offset.Zero) }
@@ -189,7 +211,9 @@ internal fun JournalPlatformLedgerSection(
                         runningTint = activeTokens.sealAccent,
                         ink = ink,
                         inkMuted = inkMuted,
-                        night = night
+                        night = night,
+                        quotaObserved = quotaObserved,
+                        emptyStatusText = emptyStatusText,
                     )
 
                     when (rowModel.layoutMode) {
@@ -240,7 +264,9 @@ private fun JournalPlatformHeaderRow(
     runningTint: Color,
     ink: Color,
     inkMuted: Color,
-    night: Boolean
+    night: Boolean,
+    quotaObserved: String = "",
+    emptyStatusText: String = "",
 ) {
     val tabularMono = remember { TextStyle(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum") }
     val snapshotLabel = stringResource(R.string.home_quota_snapshot)
@@ -249,8 +275,11 @@ private fun JournalPlatformHeaderRow(
     } else {
         model.accountBadge
     }
-    val subtitleBadge = rawLocalizedBadge.takeIf {
-        it.isNotBlank() && !(model.stale && (it == snapshotLabel || it == "快照") && model.layoutMode == JournalLedgerLayoutMode.MULTI_POOL_GRID)
+    val subtitleBadge = when {
+        model.layoutMode == JournalLedgerLayoutMode.NO_QUOTA && emptyStatusText.isNotBlank() -> emptyStatusText
+        else -> rawLocalizedBadge.takeIf {
+            it.isNotBlank() && !(model.stale && (it == snapshotLabel || it == "快照") && model.layoutMode == JournalLedgerLayoutMode.MULTI_POOL_GRID)
+        }
     }
     val sessionsCountLabel = stringResource(R.string.home_ledger_sessions_count, model.sessionCount)
     val localizedSubtitle = if (subtitleBadge != null) {
@@ -308,6 +337,8 @@ private fun JournalPlatformHeaderRow(
                 }
                 val countdownVerbose = localizedQuotaResetHint(primary.resetsAtSec, primary.remainingPct, nowMs, verbose = true)
                 val rightSub = when {
+                    model.stale && quotaObserved.isNotEmpty() ->
+                        stringResource(R.string.home_quota_label_snapshot_at, primary.label, quotaObserved)
                     model.stale -> stringResource(R.string.home_quota_label_snapshot, primary.label)
                     countdownVerbose.isNotEmpty() -> "${primary.label} · $countdownVerbose"
                     else -> stringResource(R.string.home_quota_remaining_label, primary.label)
@@ -347,6 +378,8 @@ private fun JournalPlatformHeaderRow(
                     JournalPlatformLedgerModels.windowColor(primary, night = night)
                 }
                 val sub = when {
+                    model.stale && quotaObserved.isNotEmpty() ->
+                        stringResource(R.string.home_quota_label_snapshot_at, primary.label, quotaObserved)
                     model.stale -> stringResource(R.string.home_quota_label_snapshot, primary.label)
                     secondary != null -> "${primary.label} · ${secondary.label} ${secondary.roundedPct}%"
                     else -> stringResource(R.string.home_quota_remaining_label, primary.label)
@@ -384,7 +417,7 @@ private fun JournalPlatformHeaderRow(
                         night = night
                     )
                     Text(
-                        text = "$snapshotLabel ›",
+                        text = if (quotaObserved.isNotEmpty()) "$snapshotLabel $quotaObserved ›" else "$snapshotLabel ›",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = staleColor,

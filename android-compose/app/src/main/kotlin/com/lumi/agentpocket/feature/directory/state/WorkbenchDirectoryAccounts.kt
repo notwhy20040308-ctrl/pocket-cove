@@ -44,9 +44,10 @@ internal suspend fun WorkbenchDirectoryController.refreshDirectoryAccounts(
     readBatch: suspend () -> Map<String, WorkbenchModels.AccountQuotaOverview>?
 ) {
     val defaultRefs = listOf("codex:local", "antigravity:local", "lumi:local")
+    val descriptorRefs = state.value.platformDescriptors.values.mapNotNull { it.accountRef?.takeIf(String::isNotBlank) }
     val refs = (sessions.mapNotNull { session ->
         session.accountRef?.takeIf { it.isNotBlank() && SessionCapabilities.supportsAccountQuota(session.capabilities) }
-    } + defaultRefs).distinct().take(16)
+    } + descriptorRefs + defaultRefs).distinct().take(16)
     val current = state.value.directoryAccounts
     val generation = accountConnectionGeneration
     val connGen = currentConnectionGeneration()
@@ -55,6 +56,7 @@ internal suspend fun WorkbenchDirectoryController.refreshDirectoryAccounts(
     val batchParsed = readBatch()
     currentCoroutineContext().ensureActive()
 
+    var anyLiveSuccess = !batchParsed.isNullOrEmpty()
     val incoming = if (!batchParsed.isNullOrEmpty()) batchParsed else {
         coroutineScope {
             refs.map { ref ->
@@ -67,20 +69,38 @@ internal suspend fun WorkbenchDirectoryController.refreshDirectoryAccounts(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        current[ref]?.takeUnless { ref == "codex:local" }?.copy(status = WorkbenchModels.ObservationStatus.STALE)
+                        null
                     }
                 }
             }.awaitAll().filterNotNull().associateBy { it.accountRef }
-        }
+        }.also { if (it.isNotEmpty()) anyLiveSuccess = true }
     }
     if (generation != accountConnectionGeneration || connGen != currentConnectionGeneration()) return
-    lastDirectoryAccountsMs = now
+    val nowWallMs = System.currentTimeMillis()
+    val fullSuccess = !batchParsed.isNullOrEmpty() || (incoming.isNotEmpty() && refs.all { it in incoming })
+    if (fullSuccess) {
+        lastDirectoryAccountsMs = now
+    }
     state.update { st ->
         if (generation != accountConnectionGeneration || connGen != currentConnectionGeneration()) return@update st
-        val merged = (st.directoryAccounts + incoming).toMutableMap()
-        val codex = WorkbenchModels.mergeCodexQuota(st.directoryAccounts["codex:local"], incoming["codex:local"])
-        if (codex == null) merged.remove("codex:local") else merged["codex:local"] = codex
-        st.copy(directoryAccounts = merged, accountQuota = if (st.activeSession?.agent == "codex") codex else st.accountQuota)
+        val merged = AccountQuotaCache.mergeDirectoryAccounts(
+            current = st.directoryAccounts,
+            incoming = incoming,
+            nowMs = nowWallMs,
+        )
+        val activeRef = st.activeSession?.accountRef?.takeIf { it.isNotBlank() }
+            ?: if (st.activeSession?.agent == "codex") "codex:local" else null
+        val nextActiveQuota = when {
+            activeRef != null && activeRef in merged -> merged[activeRef]
+            st.activeSession?.agent == "codex" -> merged["codex:local"]
+            else -> st.accountQuota
+        }
+        st.copy(directoryAccounts = merged, accountQuota = nextActiveQuota)
+    }
+    if (anyLiveSuccess) {
+        persistAccountQuotaUpdates(incoming, nowWallMs)
+    } else {
+        pruneExpiredAccountQuotaCache(nowWallMs)
     }
 }
 
@@ -111,12 +131,18 @@ internal fun WorkbenchDirectoryController.performFetchCandidateStatusIfCapable(
                 } catch (_: Exception) {
                     null
                 }
+                val nowWallMs = System.currentTimeMillis()
                 state.update { st ->
                     if (generation != accountConnectionGeneration || connGen != currentConnectionGeneration()) return@update st
                     if (codex) return@update withCodexQuota(st, sid, parsed)
                     if (parsed == null) return@update st
-                    val nextDir = if (parsed.accountRef.isNotBlank()) st.directoryAccounts + (parsed.accountRef to parsed) else st.directoryAccounts
-                    if (st.activeSession?.id == sid) st.copy(accountQuota = parsed, directoryAccounts = nextDir) else st.copy(directoryAccounts = nextDir)
+                    applyLiveAccountQuota(st, sid, parsed, nowWallMs)
+                }
+                if (parsed != null && generation == accountConnectionGeneration && connGen == currentConnectionGeneration()) {
+                    val persistRef = parsed.accountRef.ifBlank { acctRef }
+                    if (persistRef.isNotBlank()) {
+                        persistAccountQuotaUpdates(mapOf(persistRef to parsed.copy(accountRef = persistRef)), nowWallMs)
+                    }
                 }
                 if (!codex || shouldStopCodexQuotaRetry(parsed, attempt)) break
                 delay(4500)
