@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import { HttpError, sha } from "../../shared/common.mjs";
 import { parameterCapabilities, resolveModelParameterDefaults } from "../../contracts/session-parameters.mjs";
 import { desktopControl } from "./native-control.mjs";
@@ -21,6 +22,7 @@ const unconfirmed = () => new HttpError(409, "MODEL_SETTINGS_UNCONFIRMED", "Code
 const unavailable = () => new HttpError(409, "MODEL_SETTINGS_UNAVAILABLE", "当前会话需接入原 Codex App Server");
 const ownerUnavailable = () => new HttpError(422, "CODEX_OWNER_UNAVAILABLE", "暂时无法连接这个会话所属的 Codex 进程");
 const turnChanged = () => new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+const desktopRequestTimedOut = error => error.upstreamStatus === 504 || error.name === "TimeoutError";
 
 function desktopCreateParams(home, params) {
   if (!home || params.approvalPolicy !== undefined || params.sandbox !== undefined) return params;
@@ -225,20 +227,27 @@ export function codexDesktop(config, lookup, options = {}) {
     return error?.code === -32600 && (!error.nativeMessage || /resume/i.test(error.nativeMessage));
   }
 
-  async function resumeThread(id, owner, capabilityVerified = false) {
-    if (!capabilityVerified && !await canResumeThread(owner)) return undefined;
-    return native.call("thread/resume", { threadId: id, excludeTurns: true }, owner);
-  }
-
   async function resumeLoadedThread(id, owner, capabilityVerified = false) {
-    const resumed = await resumeThread(id, owner, capabilityVerified);
-    if (!resumed) return undefined;
-    const thread = resumed?.thread;
-    if (thread?.id === id && ["idle", "active"].includes(thread.status?.type)) return thread;
-    const reloaded = await native.call("thread/read", { threadId: id, includeTurns: false }, owner);
-    const verified = reloaded?.thread;
-    if (verified?.id === id && ["idle", "active"].includes(verified.status?.type)) return verified;
-    return undefined;
+    if (!capabilityVerified && !await canResumeThread(owner)) return undefined;
+    const ready = thread => thread?.id === id && ["idle", "active"].includes(thread.status?.type);
+    let verifyUntil = 0;
+    try {
+      const resumed = await native.call("thread/resume", { threadId: id, excludeTurns: true }, owner);
+      if (!resumed) return undefined;
+      if (ready(resumed.thread)) return resumed.thread;
+    } catch (error) {
+      if (!desktopRequestTimedOut(error)) throw error;
+      // 超时后原桌面仍可能完成恢复，回读同一宿主以确认结果。 / The same desktop may finish resuming after the deadline, so verify its state.
+      verifyUntil = performance.now() + 2500;
+    }
+    for (;;) {
+      const reloaded = await native.call("thread/read", { threadId: id, includeTurns: false }, owner);
+      const thread = reloaded?.thread;
+      if (ready(thread)) return thread;
+      const remaining = verifyUntil - performance.now();
+      if (remaining <= 0 || thread?.id !== id || thread.status?.type !== "notLoaded") return undefined;
+      await delay(Math.min(250, remaining));
+    }
   }
 
   async function startQueuedSubmission(id, ticket, owner) {
@@ -246,7 +255,7 @@ export function codexDesktop(config, lookup, options = {}) {
       return await native.call("thread/queue/start", { threadId: id, queuedSubmissionId: ticket }, owner);
     } catch (error) {
       if (!isResumeRequiredError(error)) throw error;
-      if (!await resumeThread(id, owner)) throw error;
+      if (!await resumeLoadedThread(id, owner)) throw error;
       return await native.call("thread/queue/start", { threadId: id, queuedSubmissionId: ticket }, owner);
     }
   }
@@ -637,14 +646,19 @@ export function codexDesktop(config, lookup, options = {}) {
         throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
       }
       const prompt = `【AgentPocket ${reference}】\n${text}`;
+      let admissionTimeout;
       const result = await native.call("thread/queue/add", {
         threadId: id, clientUserMessageId: operationId,
         input: codexInput(prompt, images)
-      }, owner);
+      }, owner).catch(error => {
+        if (!desktopRequestTimedOut(error)) throw error;
+        admissionTimeout = error;
+      });
       const ticket = result?.queuedSubmission?.id;
-      if (!modelValue(ticket)) throw new Error("Codex queue acknowledgement is missing");
+      if (!admissionTimeout && !modelValue(ticket)) throw new Error("Codex queue acknowledgement is missing");
       // Starting this submission by ID cannot consume an unrelated waiting message.
-      const started = await startQueuedSubmission(id, ticket, owner).catch(() => null);
+      const admission = ticket ? { admissionId: ticket } : {};
+      const started = ticket ? await startQueuedSubmission(id, ticket, owner).catch(() => null) : undefined;
       if (modelValue(started?.turn?.id)) return { applied: true, admissionId: ticket, turnId: started.turn.id };
       const recent = await native.call("thread/turns/list", {
         threadId: id, limit: 1, sortDirection: "desc", itemsView: "full",
@@ -653,7 +667,8 @@ export function codexDesktop(config, lookup, options = {}) {
       const inputs = turn?.items?.filter(item => item.type === "userMessage") ?? [];
       const matches = inputs.some(item => item.clientUserMessageId === operationId || item.content?.some(part =>
         part.type === "text" && (part.text === prompt || part.text === prompt + "\n" || part.text === prompt + "\r\n")));
-      if (matches && modelValue(turn.id)) return { applied: true, admissionId: ticket, turnId: turn.id };
+      if (matches && modelValue(turn.id)) return { applied: true, ...admission, turnId: turn.id };
+      if (admissionTimeout) throw admissionTimeout;
       const competing = !matches && turn?.status === "inProgress" && inputs.some(item =>
         item.content?.some(part => part.type === "text" && typeof part.text === "string" && part.text.trim()));
       if (competing) return { admissionId: ticket, idleStartUnconfirmed: true };

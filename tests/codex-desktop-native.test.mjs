@@ -660,6 +660,54 @@ test("an unreachable newly registered desktop owner prevents fallback takeover",
   await assert.rejects(commands.validateSend(id), { code: "WAITING_FOR_NATIVE_OWNER" });
 });
 
+test("idle sends verify the original desktop after a bridge deadline", async t => {
+  const root = await mkdtemp(join(evidence ?? tmpdir(), "desktop-late-resume-"));
+  const controlFile = join(root, "bridge-ready.json"), tokenFile = join(root, "auth");
+  const id = "01234567-0123-4567-89ab-0123456789ab";
+  const methods = [];
+  let timedOut = "thread/resume";
+  let reads = 0;
+  const server = createServer(async (req, res) => {
+    if (req.url === "/status") return res.end(JSON.stringify({ initialized: true, canResumeThread: true }));
+    const chunks = [];
+    for await (const part of req) chunks.push(part);
+    const { method, params } = JSON.parse(Buffer.concat(chunks));
+    methods.push(method);
+    assert.equal(params.threadId, id);
+    if (method === timedOut) return res.writeHead(504).end();
+    if (method === "thread/read") {
+      const type = ++reads < 3 ? "notLoaded" : "idle";
+      return res.end(JSON.stringify({ result: { thread: { id, status: { type } } } }));
+    }
+    if (method === "thread/queue/add") return res.end(JSON.stringify({ result: { queuedSubmission: { id: "ticket" } } }));
+    if (method === "thread/turns/list") {
+      return res.end(JSON.stringify({ result: { data: [{ id: "turn", status: "inProgress",
+        items: [{ type: "userMessage", clientUserMessageId: "second-operation" }] }] } }));
+    }
+    assert.equal(method, "thread/queue/start");
+    assert.equal(params.queuedSubmissionId, "ticket");
+    res.end(JSON.stringify({ result: { turn: { id: "turn" } } }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await writeFile(controlFile, JSON.stringify({ port: server.address().port, pid: process.pid, nativePid: process.pid }));
+  await writeFile(tokenFile, randomBytes(32).toString("hex"));
+  const desktop = codexDesktop({ codexNativeDesktop: { controlFile, tokenFile, sessions: [id] } }, async () => ({}));
+  const result = await desktop.startIdle(id, "probe", "operation", "P-1");
+  assert.deepEqual(result, { applied: true, admissionId: "ticket", turnId: "turn" });
+  assert.deepEqual(methods, ["thread/read", "thread/resume", "thread/read", "thread/read", "thread/queue/add", "thread/queue/start"]);
+
+  timedOut = "thread/queue/add";
+  methods.length = 0;
+  const delivered = await desktop.startIdle(id, "second probe", "second-operation", "P-2");
+  assert.deepEqual(delivered, { applied: true, turnId: "turn" });
+  assert.deepEqual(methods, ["thread/read", "thread/queue/add", "thread/turns/list"]);
+
+  methods.length = 0;
+  await assert.rejects(desktop.startIdle(id, "third probe", "third-operation", "P-3"), { upstreamStatus: 504 });
+  assert.deepEqual(methods, ["thread/read", "thread/queue/add", "thread/turns/list"]);
+});
+
 test("an old or unverified Codex bridge retains read access and receives zero settings writes", async t => {
   const root = await mkdtemp(join(evidence ?? tmpdir(), "checked-owner-required-"));
   const controlFile = join(root, "control.json"), tokenFile = join(root, "auth");
