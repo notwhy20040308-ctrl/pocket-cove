@@ -1302,12 +1302,14 @@ test("ISS-388 Break A & C: own brain & paired artifact markdown links become poc
   agDb.close();
 
   const transcript = join(ownLogs, "transcript.jsonl");
+  const outsideSystemUri = process.platform === "win32" ? "file:///C:/Windows/win.ini.md" : "file:///etc/hosts.md";
+  const outsideSystemLabel = process.platform === "win32" ? "win.ini.md" : "hosts.md";
   const initialMsg = [
     `请看 [mattpocock_skills_audit_and_plan.md](${toFileUri(ownPlanPath)})、`,
     `[report.md](${toFileUri(pairedReportPath)})、`,
     `[Workspace Guide](docs/guide.md) 和 \`docs/notes.md\`。`,
     `禁止：[other-plan.md](${toFileUri(otherPlanPath)})、`,
-    `[win.ini.md](file:///C:/Windows/win.ini.md)、`,
+    `[${outsideSystemLabel}](${outsideSystemUri})、`,
     `[env.md](.env.md)、[raw.txt](docs/raw.txt)。`,
     `外链 [文档](https://example.org/docs) 与 [会话](conversation://codex:Known.Id)。`,
   ].join("\n");
@@ -1356,13 +1358,13 @@ test("ISS-388 Break A & C: own brain & paired artifact markdown links become poc
   assert.ok(shown.text.includes("[report.md](pocket-doc://ref/1)"), shown.text);
   assert.ok(shown.text.includes("[Workspace Guide](pocket-doc://ref/2)"), shown.text);
   assert.ok(shown.text.includes("`docs/notes.md`"), shown.text);
-  assert.doesNotMatch(shown.text, /(?<![a-z0-9])[A-Za-z]:[\\/]|file:\/\/\/|ag-brain|paired-artifacts|Windows/i);
+  assert.doesNotMatch(shown.text, /(?<![a-z0-9])[A-Za-z]:[\\/]|file:\/\/\/|ag-brain|paired-artifacts|Windows|\/etc\//i);
 
   // Disallowed links are stripped to plain text and omitted from documentRefs.
   assert.ok(shown.text.includes("other-plan.md"));
   assert.ok(!shown.text.includes("other-plan.md]("));
-  assert.ok(shown.text.includes("win.ini.md"));
-  assert.ok(!shown.text.includes("win.ini.md]("));
+  assert.ok(shown.text.includes(outsideSystemLabel));
+  assert.ok(!shown.text.includes(`${outsideSystemLabel}](`));
   assert.ok(!shown.text.includes("env.md]("));
   assert.ok(!shown.text.includes("raw.txt]("));
 

@@ -98,7 +98,13 @@ export function permissionOwner() {
     };
     if (!confirmed()) {
       const remaining = Math.max(1, Math.min(500, deadline - Date.now()));
-      await once(events, threadId, { signal: AbortSignal.timeout(remaining) }).catch(() => undefined);
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), remaining);
+      try {
+        await once(events, threadId, { signal: ac.signal }).catch(() => undefined);
+      } finally {
+        clearTimeout(timer);
+      }
     }
     const after = confirmed();
     return after ? { result: { status: observed.result.status, permission: after } } :

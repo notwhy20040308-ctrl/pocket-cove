@@ -95,7 +95,7 @@ test("gateway projects registered Markdown sessions at UTF-16 offsets and redact
 });
 
 const explicitEvidence = process.env.AGENT_POCKET_EVIDENCE?.trim() || null;
-const python = "C:/Python314/python.exe";
+const python = process.env.AGENT_POCKET_MEDIA_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const exec = promisify(execFile);
 const sessionId = "antigravity:fixture";
 const prefix = "/api/agents/sessions/" + encodeURIComponent(sessionId);
@@ -196,15 +196,22 @@ test("formal message fixture, source scope, current source, expiry and streaming
 });
 
 test("registered image roots and typed tool slots share session and workspace boundaries", () => {
-  const workspace = "D:/work/project", brain = "C:/fixture/brain";
+  const isWin = process.platform === "win32";
+  const workspace = isWin ? "D:/work/project" : "/work/project";
+  const otherWorkspace = isWin ? "D:/work/other" : "/work/other";
+  const testsRoot = isWin ? "D:/work/tests" : "/work/tests";
+  const artifactsRoot = isWin ? "D:/work/artifacts" : "/work/artifacts";
+  const brain = isWin ? "C:/fixture/brain" : "/fixture/brain";
   const config = { ...antigravityConfig({antigravityBrain:brain}, () => undefined), defaultWorkspaces:[workspace],
-    toolMediaWorkspaces:{[workspace]:{roots:["D:/work/tests", "D:/work/artifacts"]}} };
+    toolMediaWorkspaces:{[workspace]:{roots:[testsRoot, artifactsRoot]}} };
   const roots = mediaRoots(config, sessionId, workspace);
-  assert.ok(roots.includes("D:/work/tests") && roots.includes("D:/work/artifacts"));
-  assert.deepEqual(mediaRoots(config, sessionId, "\\\\?\\D:\\work\\project"), roots);
-  assert.ok(mediaRoots(config, "codex:test", "\\\\?\\D:\\work\\other").length === 0);
-  assert.ok(roots.includes(win32.join(brain, "fixture")));
-  assert.ok(!mediaRoots(config, "codex:test", "D:/work/other").includes("D:/work/tests"));
+  assert.ok(roots.includes(testsRoot) && roots.includes(artifactsRoot));
+  if (isWin) {
+    assert.deepEqual(mediaRoots(config, sessionId, "\\\\?\\D:\\work\\project"), roots);
+    assert.ok(mediaRoots(config, "codex:test", "\\\\?\\D:\\work\\other").length === 0);
+  }
+  assert.ok(roots.includes(isWin ? win32.join(brain, "fixture") : join(brain, "fixture")));
+  assert.ok(!mediaRoots(config, "codex:test", otherWorkspace).includes(testsRoot));
   assert.deepEqual(mediaRoots({...config, richMediaRoots:{[sessionId]:[]}}, sessionId, workspace), []);
   for (const name of ["read_file", "view_image"]) {
     const path = workspace + "/var/previews/sample.png";

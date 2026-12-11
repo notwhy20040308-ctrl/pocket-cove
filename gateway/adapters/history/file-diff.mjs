@@ -76,6 +76,15 @@ export function safeDiffPath(rawPath, workspace) {
         return preserved;
       }
     }
+  } else if (typeof workspace === "string" && workspace.startsWith("/") && value.startsWith("/")) {
+    const ws = posix.normalize(workspace).replace(/\/+$/, "") || "/";
+    const target = posix.normalize(value);
+    const rel = posix.relative(ws, target);
+    if (rel && rel !== ".." && !rel.startsWith("../") && !posix.isAbsolute(rel)) {
+      if (rel.length <= 240 && !SENSITIVE_PATH.test(rel)) {
+        return rel;
+      }
+    }
   } else if (!/^[A-Za-z]:[\\/]/.test(value) && !value.startsWith("/") && !value.startsWith("\\")) {
     const cleaned = value.replaceAll("\\", "/").replace(/^\.\//, "");
     if (cleaned && cleaned.length <= 240 && !cleaned.split("/").some((part) => !part || part === "." || part === "..") && !SENSITIVE_PATH.test(cleaned)) {

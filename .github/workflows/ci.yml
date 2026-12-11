@@ -78,7 +78,13 @@ jobs:
           python -m pip install --disable-pip-version-check --quiet pillow
           python -c "import os; tmp=r'C:\ci-tmp'; os.makedirs(tmp, exist_ok=True); rtmp=os.path.realpath(tmp); open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write(f'TEMP={rtmp}\nTMP={rtmp}\n')"
       - name: Run gateway test suite
-        run: npm test
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            node --test --test-concurrency=2 tests/*.test.mjs tests/*/*.test.mjs tests/*/*/*.test.mjs
+          else
+            npm test
+          fi
+        shell: bash
 
   android:
     name: Android JVM Unit Tests & Ratchets

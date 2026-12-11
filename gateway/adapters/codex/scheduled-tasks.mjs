@@ -5,8 +5,9 @@ import { promisify } from "node:util";
 import { emptyTaskSnapshot } from "../../contracts/scheduled-tasks.mjs";
 
 const exec = promisify(execFile);
+const pythonCmd = process.platform === "win32" ? "python" : "python3";
 async function readIndex(home) {
-  const { stdout } = await exec("python", ["-I", "-B", join(import.meta.dirname, "scheduled-tasks.py"), home],
+  const { stdout } = await exec(pythonCmd, ["-I", "-B", join(import.meta.dirname, "scheduled-tasks.py"), home],
     { windowsHide: true, timeout: 3500, maxBuffer: 1024 * 1024 });
   const index = new Map();
   for (const [owner, task] of JSON.parse(stdout)) {

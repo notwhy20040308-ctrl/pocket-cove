@@ -38,7 +38,8 @@ async function disabledSkills(home) {
   const script = "import json,sys,tomllib;from pathlib import Path;" +
     "cfg=tomllib.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig'));" +
     "print(json.dumps([s['path'] for s in cfg.get('skills',{}).get('config',[]) if s.get('enabled') is False]))";
-  const paths = exec("python", ["-B", "-c", script, file], { windowsHide: true, timeout: 2000, killSignal: "SIGKILL" })
+  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const paths = exec(pythonCmd, ["-B", "-c", script, file], { windowsHide: true, timeout: 2000, killSignal: "SIGKILL" })
     .then(({ stdout }) => new Set(JSON.parse(stdout).map(pathKey)))
     .catch(error => {
       if (disabledCache.get(file)?.paths === paths) disabledCache.delete(file);

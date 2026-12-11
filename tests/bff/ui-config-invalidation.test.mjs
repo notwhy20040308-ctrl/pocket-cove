@@ -251,6 +251,9 @@ test("appReleases.manifest forwards release notes when present and omits empty n
 function mockRefresh(t, directory, readConfig) {
   const read = files.readFile;
   let onChange;
+  // Keep a ref'd handle alive while fs.watch is mocked so Node 22's event loop does not exit
+  // while awaiting watchUiConfig's intentionally unref'd debounce/retry timers.
+  const keepAlive = setInterval(() => {}, 1000);
   t.mock.method(files, "readFile", async (file, ...args) => {
     if (file === join(directory, "ui-config.json")) return JSON.stringify(await readConfig());
     return read(file, ...args);
@@ -260,6 +263,10 @@ function mockRefresh(t, directory, readConfig) {
     return Object.assign(new EventEmitter(), { close() {} });
   });
   syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  t.after(() => {
+    clearInterval(keepAlive);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
   return () => onChange("rename", "ui-config.json");
 }

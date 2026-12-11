@@ -17,7 +17,7 @@ import { createGateway } from "../../../gateway/create-gateway.mjs";
 import { attachmentStorage } from "../../../gateway/storage/attachments.mjs";
 import { listen } from "../../helpers/listen.mjs";
 
-const python = "C:/Python314/python.exe";
+const python = process.env.AGENT_POCKET_MEDIA_PYTHON || (process.platform === "win32" ? "python" : "python3");
 const exec = promisify(execFile);
 
 async function createNonAppDataTempRoot(t, prefix) {
@@ -163,7 +163,7 @@ test("antigravityUserImages parses bare Windows, file:///, POSIX paths, metadata
   }), "");
 });
 
-test("end-to-end Antigravity PC user images work across HTTP /messages, SSE /stream, attachments download, path containment and revocation", { timeout: 60000 }, async t => {
+test("end-to-end Antigravity PC user images work across HTTP /messages, SSE /stream, attachments download, path containment and revocation", { timeout: 60000, skip: process.platform !== "win32" }, async t => {
   const { root, defer } = await createNonAppDataTempRoot(t, "ag-user-media-");
   const sessionNativeId = "ag-user-media-session";
   const sessionId = `antigravity:${sessionNativeId}`;
@@ -395,7 +395,7 @@ test("mobile-sent AgentPocket user image does not duplicate with Antigravity tra
     mkdir(uploadedDir, { recursive: true }),
     mkdir(logsDir, { recursive: true }),
   ]);
-  await generateFixtures(uploadedDir);
+  await writeFile(join(uploadedDir, "media_3.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
   const files = await attachmentStorage(join(root, "attachments"), {
     registry: { isValidSessionId: () => true },
