@@ -508,6 +508,63 @@ class CheckStructureNegativeGateTest(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_rejects_brand_hardcoding_in_strings_and_app_gradle(self) -> None:
+        tmp, root, _app_pkg = self._fresh_copy()
+        try:
+            strings_xml = root / "app" / "src" / "main" / "res" / "values" / "strings.xml"
+            strings_xml.write_text(
+                strings_xml.read_text(encoding="utf-8").replace(
+                    "<resources>",
+                    '<resources>\n    <string name="app_name">Pocket Cove</string>\n'
+                    '    <string name="app_brand_short">Pocket Cove</string>',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            strings_home_xml = root / "app" / "src" / "main" / "res" / "values" / "strings_home.xml"
+            strings_home_xml.write_text(
+                strings_home_xml.read_text(encoding="utf-8").replace(
+                    "<resources>",
+                    '<resources>\n    <string name="synthetic_brand_leak">Welcome to AgentPocket</string>',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            strings_home_zh_xml = root / "app" / "src" / "main" / "res" / "values-zh" / "strings_home.xml"
+            strings_home_zh_xml.write_text(
+                strings_home_zh_xml.read_text(encoding="utf-8").replace(
+                    "<resources>",
+                    '<resources>\n    <string name="synthetic_brand_leak_zh">欢迎使用 掌湾</string>',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            app_gradle = root / "app" / "build.gradle.kts"
+            app_gradle.write_text(
+                app_gradle.read_text(encoding="utf-8").replace(
+                    "applicationId = loadedBrand.androidPackageName",
+                    'applicationId = "com.lumi.agentpocket"\n'
+                    '    val badKs = File("keys/synthetic-signing.p12")',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Brand hardcoding violation", proc.stdout)
+            self.assertIn('static <string name="app_name"> forbidden', proc.stdout)
+            self.assertIn('static <string name="app_brand_short"> forbidden', proc.stdout)
+            self.assertIn("hardcoded brand literal 'AgentPocket'", proc.stdout)
+            self.assertIn("hardcoded brand literal '掌湾'", proc.stdout)
+            self.assertIn("hardcoded internal package ID forbidden outside namespace", proc.stdout)
+            self.assertIn("hardcoded keystore file/path forbidden", proc.stdout)
+            # Exempted legal notices in strings_settings.xml must not false-positive.
+            self.assertNotIn("about_license_body", proc.stdout)
+            self.assertNotIn("about_trademark_body", proc.stdout)
+        finally:
+            tmp.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

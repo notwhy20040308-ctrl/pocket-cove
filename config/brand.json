@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "brandName": "Pocket Cove",
+  "brandNameZh": "Pocket Cove",
+  "brandShortZh": "Pocket Cove",
+  "androidPackageName": "com.pocketcove.app",
+  "androidDefaultVersionCode": 1,
+  "androidDefaultVersionName": "0.1.0",
+  "androidMinifyRelease": false
+}

@@ -23,7 +23,7 @@ internal class PendingNotifications(private val context: Context, private val st
         val existing = manager.activeNotifications.mapNotNull { it.tag }.filter { it.startsWith(prefix) }.toSet()
         for (tag in existing) if (tag.removePrefix(prefix) !in cards) manager.cancel(tag, 0)
         if (TaskNotifications.enabled(store) && TaskNotifications.allowed(context)) {
-            val title = context.localizedString(R.string.chat_pending_notification_title)
+            val title = PocketBrand.formatWithAppName(context, R.string.chat_pending_notification_title)
             manager.createNotificationChannel(NotificationChannel(channel, title, NotificationManager.IMPORTANCE_HIGH))
             val seen = if (freshScope) store.get(prefix + "seen", "").split(',').toSet() else observed
             for ((id, card) in cards) {

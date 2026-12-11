@@ -29,7 +29,7 @@
     <string name="pocket_studio_request_copied">已复制改稿请求</string>
     <string name="pocket_studio_request_failed">复制或分享请求失败</string>
     <string name="pocket_studio_author_missing_source">请先导入原主题包，再预览改稿</string>
-    <string name="pocket_studio_author_instructions">请按下面的风格要求修改这份 AgentPocket 主题包。返回一个包含 manifest、tokens 和 layouts 的 JSON 对象。保留 manifest.schemaVersion 为 2、给出的个人主题 id 以及 baseDigest，工坊会复用原包资源。需要替换资源时，可在 assets 对象中将 assets/ 路径映射为标准 Base64。浅色和深色色板都使用十六进制颜色，ink 和 muted 相对 surface 和 panelSurface 的对比度至少为 4.5:1。首页 home.presentation 可选 cards 或 index，对话 chat.bubbleStyle 可选 glass_island、paper_note 或 minimal_flat，执行过程 process.presentation 可选 sheet 或 page。按风格要求调整布局和材质，其余资源路径与宿主能力沿用原包。</string>
+    <string name="pocket_studio_author_instructions">请按下面的风格要求修改这份 %1$s 主题包。返回一个包含 manifest、tokens 和 layouts 的 JSON 对象。保留 manifest.schemaVersion 为 2、给出的个人主题 id 以及 baseDigest，工坊会复用原包资源。需要替换资源时，可在 assets 对象中将 assets/ 路径映射为标准 Base64。浅色和深色色板都使用十六进制颜色，ink 和 muted 相对 surface 和 panelSurface 的对比度至少为 4.5:1。首页 home.presentation 可选 cards 或 index，对话 chat.bubbleStyle 可选 glass_island、paper_note 或 minimal_flat，执行过程 process.presentation 可选 sheet 或 page。按风格要求调整布局和材质，其余资源路径与宿主能力沿用原包。</string>
     <string name="pocket_studio_live">打开实时预览</string>
     <string name="pocket_studio_stop_live">停止实时预览</string>
     <string name="pocket_studio_live_running">实时预览已开启</string>

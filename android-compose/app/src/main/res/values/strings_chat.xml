@@ -528,11 +528,11 @@
     <string name="chat_agy_perm_sheet_title">Antigravity</string>
     <string name="chat_agy_perm_sheet_subtitle_writable">Platform-wide · Applies from next turn</string>
     <string name="chat_agy_perm_sheet_subtitle_readonly">Platform-wide · Read-only view</string>
-    <string name="chat_agy_perm_scope_banner">Platform-wide · Applies to the next turn of all Antigravity sessions sent via Pocket Cove</string>
+    <string name="chat_agy_perm_scope_banner">Platform-wide · Applies to the next turn of all Antigravity sessions sent via %1$s</string>
     <string name="chat_agy_perm_loading">Loading Antigravity global permissions…</string>
     <string name="chat_agy_perm_summary_title">Current Global Policy</string>
     <string name="chat_agy_perm_source_ide_global">Follow IDE Global</string>
-    <string name="chat_agy_perm_source_gateway_global">Pocket Cove Global Override</string>
+    <string name="chat_agy_perm_source_gateway_global">%1$s Global Override</string>
     <string name="chat_agy_perm_source_unknown">Unavailable</string>
     <string name="chat_agy_perm_label_terminal">Terminal Auto-Execution</string>
     <string name="chat_agy_perm_label_artifact">Plan &amp; Artifact Review</string>
@@ -559,7 +559,7 @@
     <string name="chat_agy_perm_following_ide">Resetting…</string>
     <string name="chat_agy_perm_saved_toast">Antigravity global permissions updated for next turn</string>
     <string name="chat_agy_perm_followed_ide_toast">Reset to follow IDE global defaults</string>
-    <string name="chat_agy_perm_next_turn_note">Changes apply to the next turn of all Antigravity sessions sent via Pocket Cove; active turns keep their starting policy.</string>
+    <string name="chat_agy_perm_next_turn_note">Changes apply to the next turn of all Antigravity sessions sent via %1$s; active turns keep their starting policy.</string>
     <string name="chat_agy_perm_pill_desc">Manage Antigravity global permissions: %1$s</string>
     <string name="chat_agy_perm_err_not_found">The connected gateway does not expose Antigravity global permissions yet.</string>
     <string name="chat_agy_perm_err_rejected">Gateway rejected this Antigravity permission update.</string>
@@ -572,7 +572,7 @@
     <string name="chat_perm_scope_dot_readonly">· Read-only</string>
     <string name="chat_agy_perm_subtitle_with_baseline">Source: %1$s · IDE: %2$s</string>
     <string name="chat_agy_perm_subtitle_source_only">Source: %1$s</string>
-    <string name="chat_agy_perm_source_override_short">Pocket Cove</string>
+    <string name="chat_agy_perm_source_override_short">%1$s</string>
     <string name="chat_agy_perm_source_ide_short">Follow IDE</string>
     <string name="chat_codex_perm_subtitle_last_turn">Last turn: %1$s</string>
     <string name="chat_codex_perm_subtitle_source">Source: %1$s</string>
@@ -1214,7 +1214,7 @@
     <string name="tool_link_session">Session · %1$s</string>
     <string name="tool_link_open">Open session</string>
     <string name="chat_pending_skip_notice">Skip and clear notification</string>
-    <string name="chat_pending_notification_title">Pocket Cove is waiting for you</string>
+    <string name="chat_pending_notification_title">%1$s is waiting for you</string>
     <string name="chat_quote_target_not_loaded">Quoted message is in earlier history — scroll up to load more</string>
     <string name="chat_quote_jump_desc">Jump to quoted message</string>
 

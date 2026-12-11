@@ -459,11 +459,11 @@
     <string name="about_tagline">面向桌面 AI 编程与智能体协作的移动端伴侣</string>
     <string name="about_version_fmt">v%1$s (%2$d)</string>
     <string name="about_section_license">开源许可</string>
-    <string name="about_license_headline">Apache License 2.0（Apache-2.0）</string>
-    <string name="about_license_body">Pocket Cove 源代码遵循 Apache License 2.0 协议，允许个人与商业自由使用、修改与分发（需保留版权与许可声明）；第三方开源组件各自保留其原许可证（Apache-2.0 / MIT / BSD）与版权声明；Pocket Cove 商标与官方图标保留所有权利。</string>
+    <string name="about_license_headline">Apache License 2.0</string>
+    <string name="about_license_body">Pocket Cove 开源代码遵循 Apache License 2.0 协议发布，允许自由学习、修改、分发与商用；第三方开源组件各自保留其原许可证（Apache-2.0 / MIT / BSD）与版权声明。</string>
     <string name="about_section_trademark">商标与品牌声明</string>
     <string name="about_trademark_headline">Pocket Cove 名称与官方 E5 图标保留所有权利</string>
-    <string name="about_trademark_body">“Pocket Cove”商标与官方 E5 应用图标保留所有权利。Apache-2.0（第 6 条）与第三方开源组件许可均不授予在修改版或第三方分发中使用官方品牌名称或 E5 图标的权利。</string>
+    <string name="about_trademark_body">依 Apache-2.0 第 6 条，源代码许可不包含商标与品牌标识授权。“Pocket Cove”名称（含历史代号“AgentPocket”）与官方 E5 玻璃透镜图标保留所有权利；发布修改版或衍生分支时请替换为自有的应用名、包名与图标。</string>
     <string name="about_section_oss">第三方开源致谢</string>
     <string name="about_oss_subtitle">点击任一组件查看许可摘要</string>
     <string name="about_oss_expand_cd">展开 %1$s 详情</string>

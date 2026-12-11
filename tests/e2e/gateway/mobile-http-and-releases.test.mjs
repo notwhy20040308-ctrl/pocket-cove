@@ -1,5 +1,6 @@
 import { platformDirectory } from "../../../gateway/adapters/index.mjs";
-import appRelease from "../../../gateway/contracts/app-release.json" with { type: "json" };
+import { loadBrandConfig } from "../../../gateway/shared/brand-config.mjs";
+const expectedPackageName = loadBrandConfig().androidPackageName;
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -72,7 +73,7 @@ test("mobile composition still exposes releases, UI config and their SSE events"
   const snapshots = join(f.root, "app-releases");
   await mkdir(snapshots);
   const version = {
-    packageName: appRelease.packageName, versionName: "fixture", versionCode: 99, bytes: 3,
+    packageName: expectedPackageName, versionName: "fixture", versionCode: 99, bytes: 3,
     sha256: "a".repeat(64), signerSha256: "b".repeat(64), publishedAt: at(1),
   };
   const ui = { schema: 1, revision: 7, grant: {payload:"x", signature:"y"}, config: {payload:"x", signature:"z"} };
@@ -153,7 +154,7 @@ test("legacy release URLs resolve to stable manifests, APKs, deltas and SSE even
   const dev = join(root, "dev");
   await mkdir(dev, { recursive: true });
   const stableHash = "d".repeat(64), devHash = "e".repeat(64);
-  const apk = { packageName: appRelease.packageName, versionCode: 99, versionName: "99", publishedAt: at(1),
+  const apk = { packageName: expectedPackageName, versionCode: 99, versionName: "99", publishedAt: at(1),
     signerSha256: "a".repeat(64), sha256: "b".repeat(64), bytes: 3, deltas: [{ sha256: stableHash, bytes: 2 }] };
   const envelope = value => ({ payload: Buffer.from(JSON.stringify(value)).toString("base64url"), signature: "fixture" });
   const config = (channel, revision) => {

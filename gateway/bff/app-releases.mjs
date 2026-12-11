@@ -1,4 +1,3 @@
-import appRelease from "../contracts/app-release.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import { open, readFile } from "node:fs/promises";
@@ -6,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { matchesEtag } from "../http/json-response.mjs";
+import { loadBrandConfig } from "../shared/brand-config.mjs";
 import { HttpError } from "../shared/common.mjs";
 
 const digest = /^[a-f0-9]{64}$/;
@@ -63,8 +63,9 @@ function watchUiConfig(directory, invalidate) {
   };
 }
 
-export function appReleases(directory) {
+export function appReleases(directory, options = {}) {
   if (!directory) return;
+  const expectedPackageName = options.packageName || loadBrandConfig(options.brandOptions).androidPackageName;
   let current;
   let nextPoll = 0;
   let currentUiConfig;
@@ -129,7 +130,7 @@ export function appReleases(directory) {
     try { value = JSON.parse(await readFile(path, "utf8")); }
     catch (error) { if (error.code === "ENOENT") throw missing(); throw error; }
     if ((value.channel ?? "stable") !== "stable"
-      || value.packageName !== appRelease.packageName || !Number.isSafeInteger(value.versionCode) || value.versionCode <= 0
+      || value.packageName !== expectedPackageName || !Number.isSafeInteger(value.versionCode) || value.versionCode <= 0
       || (versionCode && String(value.versionCode) !== versionCode)
       || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > maxApkBytes || !digest.test(value.sha256)
       || !digest.test(value.signerSha256) || typeof value.versionName !== "string" || typeof value.publishedAt !== "string") {

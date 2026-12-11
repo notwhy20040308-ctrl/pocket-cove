@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Pocket Cove</string>
+    <!-- app_name and app_brand_short are generated from config/brand*.json by Gradle -->
 
     <!-- Common actions -->
     <string name="common_cancel">取消</string>

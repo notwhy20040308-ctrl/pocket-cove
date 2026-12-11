@@ -459,11 +459,11 @@
     <string name="about_tagline">Mobile companion for desktop AI coding &amp; agent workflows</string>
     <string name="about_version_fmt">v%1$s (%2$d)</string>
     <string name="about_section_license">License</string>
-    <string name="about_license_headline">Apache License 2.0 (Apache-2.0)</string>
-    <string name="about_license_body">Pocket Cove source code is licensed under the Apache License, Version 2.0 (Apache-2.0), permitting personal and commercial use with attribution and patent grant. Third-party open-source components each retain their original licenses (Apache-2.0 / MIT / BSD) and copyright notices. Pocket Cove trademarks and official icons remain All Rights Reserved.</string>
+    <string name="about_license_headline">Apache License 2.0</string>
+    <string name="about_license_body">Pocket Cove open-source code is licensed under the Apache License, Version 2.0, permitting free use, modification, distribution, and commercial use. Third-party open-source dependencies each retain their original licenses (Apache-2.0 / MIT / BSD) and copyright notices.</string>
     <string name="about_section_trademark">Trademark Notice</string>
-    <string name="about_trademark_headline">Pocket Cove &amp; Official E5 Icon — All Rights Reserved</string>
-    <string name="about_trademark_body">The “Pocket Cove” trademark and official E5 app icon remain All Rights Reserved. Neither Apache-2.0 (Section 6) nor third-party open-source licenses grant rights to use the official brand names or E5 icon in modified or third-party distributions.</string>
+    <string name="about_trademark_headline">Pocket Cove / AgentPocket &amp; Official E5 Icon — All Rights Reserved</string>
+    <string name="about_trademark_body">Under Section 6 of the Apache License 2.0, the source license does not grant trademark rights. The “Pocket Cove” (and legacy “AgentPocket”) names and official E5 Glass Lens app icon remain All Rights Reserved; modified forks should use their own app name, package ID, and icon.</string>
     <string name="about_section_oss">Third-Party Open-Source Credits</string>
     <string name="about_oss_subtitle">Tap any library to view license summary</string>
     <string name="about_oss_expand_cd">Expand %1$s details</string>

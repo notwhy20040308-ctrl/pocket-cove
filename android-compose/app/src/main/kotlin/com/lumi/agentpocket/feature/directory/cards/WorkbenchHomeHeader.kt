@@ -203,7 +203,11 @@ internal fun WorkbenchHomeHeader(
                     Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotCol))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = stringResource(if (skinTokens.capabilities.showEditorialDoubleRules) R.string.home_brand_paper else R.string.app_name),
+                        text = if (skinTokens.capabilities.showEditorialDoubleRules) {
+                            PocketBrand.formatWithAppName(R.string.home_brand_paper)
+                        } else {
+                            PocketBrand.appName()
+                        },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp,

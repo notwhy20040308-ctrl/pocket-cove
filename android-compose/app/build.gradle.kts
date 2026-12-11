@@ -1,4 +1,12 @@
+import groovy.json.JsonSlurper
 import java.io.File
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 plugins {
   alias(libs.plugins.android.application)
@@ -7,35 +15,192 @@ plugins {
   alias(libs.plugins.androidx.baselineprofile)
 }
 
+abstract class GenerateBrandResourcesTask : DefaultTask() {
+  @get:Input
+  abstract val brandName: Property<String>
+
+  @get:Input
+  abstract val brandNameZh: Property<String>
+
+  @get:Input
+  abstract val brandShortZh: Property<String>
+
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun generate() {
+    val outRoot = outputDir.get().asFile
+    writeBrandStringsXml(File(outRoot, "values"), brandName.get(), brandName.get())
+    writeBrandStringsXml(File(outRoot, "values-zh"), brandNameZh.get(), brandShortZh.get())
+  }
+
+  private fun writeBrandStringsXml(dir: File, appName: String, brandShort: String) {
+    dir.mkdirs()
+    val xml = buildString {
+      appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
+      appendLine("<resources>")
+      appendLine("""    <string name="app_name">${escapeAndroidXmlString(appName)}</string>""")
+      appendLine("""    <string name="app_brand_short">${escapeAndroidXmlString(brandShort)}</string>""")
+      appendLine("</resources>")
+    }
+    File(dir, "brand_strings.xml").writeText(xml, Charsets.UTF_8)
+  }
+
+  private fun escapeAndroidXmlString(raw: String): String {
+    val sb = StringBuilder(raw.length)
+    for ((index, ch) in raw.withIndex()) {
+      when (ch) {
+        '&' -> sb.append("&amp;")
+        '<' -> sb.append("&lt;")
+        '>' -> sb.append("&gt;")
+        '\\' -> sb.append("\\\\")
+        '\'' -> sb.append("\\'")
+        '"' -> sb.append("\\\"")
+        '\n' -> sb.append("\\n")
+        '\t' -> sb.append("\\t")
+        '@', '?' -> {
+          if (index == 0) sb.append('\\')
+          sb.append(ch)
+        }
+        else -> sb.append(ch)
+      }
+    }
+    return sb.toString()
+  }
+}
+
+data class LoadedBrandConfig(
+  val brandName: String = "Pocket Cove",
+  val brandNameZh: String = "Pocket Cove",
+  val brandShortZh: String = "Pocket Cove",
+  val androidPackageName: String = "com.pocketcove.app",
+  val androidDefaultVersionCode: Int = 1,
+  val androidDefaultVersionName: String = "0.1.0",
+  val androidMinifyRelease: Boolean = false,
+  val androidKeystorePath: String? = null,
+  val androidKeystorePasswordFile: String? = null,
+  val androidKeystoreAlias: String? = null,
+)
+
+fun readBrandJsonMap(file: File, required: Boolean = false): Map<String, Any?> {
+  val text = providers.fileContents(layout.projectDirectory.file(file.absolutePath)).asText.orNull
+  if (text == null) {
+    if (required) {
+      throw GradleException("Brand config file not found: ${file.absolutePath}")
+    }
+    return emptyMap()
+  }
+  val parsed = JsonSlurper().parseText(text)
+  if (parsed !is Map<*, *>) {
+    throw GradleException("Brand config file must contain a JSON object: ${file.absolutePath}")
+  }
+  @Suppress("UNCHECKED_CAST")
+  return parsed as Map<String, Any?>
+}
+
+fun Map<String, Any?>.nonBlankString(key: String): String? =
+  (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+fun Map<String, Any?>.positiveInt(key: String): Int? =
+  (this[key] as? Number)?.toInt()?.takeIf { it > 0 }
+
+fun Map<String, Any?>.boolOrNull(key: String): Boolean? =
+  this[key] as? Boolean
+
+val repoRootDir: File? = rootDir.parentFile
+val excludeInternalBrand = providers.gradleProperty("excludeInternalBrand")
+  .orNull
+  ?.trim()
+  .equals("true", ignoreCase = true)
+val customBrandFileProp = providers.gradleProperty("brandConfigFile")
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+
+val mergedBrandMap = linkedMapOf<String, Any?>()
+if (repoRootDir != null) {
+  mergedBrandMap.putAll(readBrandJsonMap(repoRootDir.resolve("config/brand.json")))
+  if (!excludeInternalBrand) {
+    mergedBrandMap.putAll(readBrandJsonMap(repoRootDir.resolve("config/brand.internal.json")))
+  }
+}
+if (customBrandFileProp != null) {
+  val rawFile = File(customBrandFileProp)
+  val resolvedCustomFile = if (rawFile.isAbsolute) {
+    rawFile
+  } else {
+    val fromRepo = repoRootDir?.resolve(customBrandFileProp)
+    if (fromRepo != null && fromRepo.isFile) fromRepo else rootDir.resolve(customBrandFileProp)
+  }
+  mergedBrandMap.putAll(readBrandJsonMap(resolvedCustomFile, required = true))
+}
+
+val loadedBrand = LoadedBrandConfig(
+  brandName = mergedBrandMap.nonBlankString("brandName") ?: "Pocket Cove",
+  brandNameZh = mergedBrandMap.nonBlankString("brandNameZh")
+    ?: mergedBrandMap.nonBlankString("brandName")
+    ?: "Pocket Cove",
+  brandShortZh = mergedBrandMap.nonBlankString("brandShortZh")
+    ?: mergedBrandMap.nonBlankString("brandNameZh")
+    ?: mergedBrandMap.nonBlankString("brandName")
+    ?: "Pocket Cove",
+  androidPackageName = mergedBrandMap.nonBlankString("androidPackageName") ?: "com.pocketcove.app",
+  androidDefaultVersionCode = mergedBrandMap.positiveInt("androidDefaultVersionCode") ?: 1,
+  androidDefaultVersionName = mergedBrandMap.nonBlankString("androidDefaultVersionName") ?: "0.1.0",
+  androidMinifyRelease = mergedBrandMap.boolOrNull("androidMinifyRelease") ?: false,
+  androidKeystorePath = mergedBrandMap.nonBlankString("androidKeystorePath"),
+  androidKeystorePasswordFile = mergedBrandMap.nonBlankString("androidKeystorePasswordFile"),
+  androidKeystoreAlias = mergedBrandMap.nonBlankString("androidKeystoreAlias"),
+)
+
 android {
   namespace = "com.lumi.agentpocket"
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.pocketcove.app"
+    applicationId = loadedBrand.androidPackageName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     minSdk = 28
     targetSdk = 35
-    versionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull() ?: 1
-    versionName = providers.gradleProperty("appVersionName").orNull ?: "0.1.0"
+    versionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
+      ?: loadedBrand.androidDefaultVersionCode
+    versionName = providers.gradleProperty("appVersionName").orNull
+      ?: loadedBrand.androidDefaultVersionName
   }
 
   signingConfigs {
-    val ksPath = providers.gradleProperty("AGENT_POCKET_KEYSTORE_PATH").orNull
-      ?: System.getenv("AGENT_POCKET_KEYSTORE_PATH")
-    val ksPassword = providers.gradleProperty("AGENT_POCKET_KEYSTORE_PASSWORD").orNull
-      ?: System.getenv("AGENT_POCKET_KEYSTORE_PASSWORD")
-    val keyAliasValue = providers.gradleProperty("AGENT_POCKET_KEY_ALIAS").orNull
-      ?: System.getenv("AGENT_POCKET_KEY_ALIAS")
-    val keyPasswordValue = providers.gradleProperty("AGENT_POCKET_KEY_PASSWORD").orNull
-      ?: System.getenv("AGENT_POCKET_KEY_PASSWORD")
-    val ksFile = ksPath?.takeIf { it.isNotBlank() }?.let(::File)
-    if (ksFile != null && ksFile.isFile && !ksPassword.isNullOrBlank() && !keyAliasValue.isNullOrBlank()) {
+    val envOrPropKsPath = providers.gradleProperty("AGENT_POCKET_KEYSTORE_PATH").orNull
+      ?: providers.environmentVariable("AGENT_POCKET_KEYSTORE_PATH").orNull
+    val envOrPropKsPassword = providers.gradleProperty("AGENT_POCKET_KEYSTORE_PASSWORD").orNull
+      ?: providers.environmentVariable("AGENT_POCKET_KEYSTORE_PASSWORD").orNull
+    val envOrPropKeyAlias = providers.gradleProperty("AGENT_POCKET_KEY_ALIAS").orNull
+      ?: providers.environmentVariable("AGENT_POCKET_KEY_ALIAS").orNull
+    val envOrPropKeyPassword = providers.gradleProperty("AGENT_POCKET_KEY_PASSWORD").orNull
+      ?: providers.environmentVariable("AGENT_POCKET_KEY_PASSWORD").orNull
+
+    val resolvedKsPath = envOrPropKsPath?.trim()?.takeIf { it.isNotEmpty() }
+      ?: loadedBrand.androidKeystorePath
+    val resolvedKeyAlias = envOrPropKeyAlias?.trim()?.takeIf { it.isNotEmpty() }
+      ?: loadedBrand.androidKeystoreAlias
+    val resolvedKsPassword = envOrPropKsPassword?.trim()?.takeIf { it.isNotEmpty() }
+      ?: loadedBrand.androidKeystorePasswordFile?.let { passPath ->
+        providers.fileContents(layout.projectDirectory.file(File(passPath).absolutePath))
+          .asText
+          .orNull
+          ?.trim()
+          ?.takeIf { it.isNotEmpty() }
+      }
+    val resolvedKeyPassword = envOrPropKeyPassword?.trim()?.takeIf { it.isNotEmpty() }
+      ?: resolvedKsPassword
+
+    val ksFile = resolvedKsPath?.let(::File)
+    if (ksFile != null && ksFile.isFile && !resolvedKsPassword.isNullOrBlank() && !resolvedKeyAlias.isNullOrBlank()) {
       create("pocketRelease") {
         storeFile = ksFile
-        storePassword = ksPassword
-        keyAlias = keyAliasValue
-        keyPassword = keyPasswordValue?.takeIf { it.isNotBlank() } ?: ksPassword
+        storePassword = resolvedKsPassword
+        keyAlias = resolvedKeyAlias
+        keyPassword = resolvedKeyPassword ?: resolvedKsPassword
         if (ksFile.extension.equals("p12", ignoreCase = true) || ksFile.extension.equals("pfx", ignoreCase = true)) {
           storeType = "PKCS12"
         }
@@ -45,7 +210,8 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = loadedBrand.androidMinifyRelease
+      isShrinkResources = loadedBrand.androidMinifyRelease
       signingConfigs.findByName("pocketRelease")?.let { signingConfig = it }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -61,7 +227,8 @@ android {
       isShrinkResources = false
     }
     debug {
-      // Uses Android's standard automatic debug signing.
+      if (providers.gradleProperty("themeCandidate").isPresent) applicationIdSuffix = ".themeqa"
+      signingConfigs.findByName("pocketRelease")?.let { signingConfig = it }
     }
   }
   sourceSets.configureEach {
@@ -94,6 +261,18 @@ androidComponents.onVariants { variant ->
   if (variant.buildType != "debug" && variant.buildType != "release") {
     variant.sources.kotlin?.addStaticSourceDirectory("src/release/kotlin")
   }
+  val variantCap = variant.name.replaceFirstChar { it.uppercaseChar() }
+  val generateBrandRes = tasks.register<GenerateBrandResourcesTask>("generate${variantCap}BrandResources") {
+    group = "build"
+    description = "Generates brand_strings.xml for ${variant.name} from config/brand*.json."
+    brandName.set(loadedBrand.brandName)
+    brandNameZh.set(loadedBrand.brandNameZh)
+    brandShortZh.set(loadedBrand.brandShortZh)
+  }
+  variant.sources.res?.addGeneratedSourceDirectory(
+    generateBrandRes,
+    GenerateBrandResourcesTask::outputDir,
+  )
 }
 
 baselineProfile {

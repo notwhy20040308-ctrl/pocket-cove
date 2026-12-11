@@ -1291,6 +1291,27 @@ BUILTIN_PRIVATE_LEAK_REGEXES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("release-keystore", re.compile(r"release\.(?:p12|keystore|jks)\b", re.IGNORECASE)),
 )
 SIGNING_CONFIGS_BLOCK_RE = re.compile(r"\bsigningConfigs\s*\{")
+BRAND_STRING_LITERAL_RE = re.compile(r"AgentPocket|Pocket Cove|掌湾")
+XML_STRING_ENTRY_RE = re.compile(
+    r'<string\b[^>]*\bname\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)</string>'
+)
+XML_BRAND_GENERATED_TAG_RE = re.compile(
+    r'<string\b[^>]*\bname\s*=\s*"(app_name|app_brand_short)"'
+)
+BRAND_LEGAL_EXEMPT_PREFIXES: tuple[str, ...] = (
+    "about_license_",
+    "about_trademark_",
+)
+BRAND_GENERATED_STRING_NAMES: frozenset[str] = frozenset({
+    "app_name",
+    "app_brand_short",
+})
+GRADLE_INTERNAL_PKG_RE = re.compile(r"""["']com\.lumi\.agentpocket["']""")
+GRADLE_NAMESPACE_LINE_RE = re.compile(r'^\s*namespace\s*=\s*"com\.lumi\.agentpocket"\s*$')
+GRADLE_HARDCODED_KEYSTORE_PATH_RE = re.compile(
+    r"""["'][^"'\n]*(?:\.(?:p12|pfx|keystore|jks|password))["']""",
+    re.IGNORECASE,
+)
 
 
 def load_private_leak_tokens() -> tuple[str, ...]:
@@ -1441,6 +1462,59 @@ def check_extension_spi_and_fridge_isolation_gate() -> list[str]:
     return errors
 
 
+def check_brand_hardcoding_gate() -> list[str]:
+    """Zero-ceiling hard gate: ban hardcoded brand names in XML resources and internal ID/keystore paths in app/build.gradle.kts."""
+    errors: list[str] = []
+    res_dir = ROOT / "app" / "src" / "main" / "res"
+    if res_dir.is_dir():
+        for xml_path in sorted(res_dir.glob("values*/*.xml")):
+            if not xml_path.is_file():
+                continue
+            rel_posix = xml_path.relative_to(ROOT).as_posix()
+            text = xml_path.read_text(encoding="utf-8", errors="ignore")
+            seen_generated_lines: set[tuple[int, str]] = set()
+            for match in XML_BRAND_GENERATED_TAG_RE.finditer(text):
+                line_no = text.count("\n", 0, match.start()) + 1
+                name = match.group(1)
+                seen_generated_lines.add((line_no, name))
+                errors.append(
+                    f"Brand hardcoding violation (ceiling=0) in {rel_posix}:{line_no}: "
+                    f'static <string name="{name}"> forbidden (generated from config/brand*.json by Gradle).'
+                )
+            for match in XML_STRING_ENTRY_RE.finditer(text):
+                name = match.group(1)
+                body = match.group(2)
+                if name in BRAND_GENERATED_STRING_NAMES:
+                    continue
+                if name.startswith(BRAND_LEGAL_EXEMPT_PREFIXES):
+                    continue
+                brand_hit = BRAND_STRING_LITERAL_RE.search(body)
+                if brand_hit:
+                    line_no = text.count("\n", 0, match.start()) + 1
+                    errors.append(
+                        f"Brand hardcoding violation (ceiling=0) in {rel_posix}:{line_no}: "
+                        f"hardcoded brand literal '{brand_hit.group(0)}' in <string name=\"{name}\"> "
+                        "(parameterize with %1$s via PocketBrand or reference @string/app_name)."
+                    )
+
+    app_gradle = ROOT / "app" / "build.gradle.kts"
+    if app_gradle.is_file():
+        raw = app_gradle.read_text(encoding="utf-8", errors="ignore")
+        no_comments = COMMENT_ONLY_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw)
+        for line_no, line in enumerate(no_comments.splitlines(), 1):
+            if GRADLE_INTERNAL_PKG_RE.search(line) and not GRADLE_NAMESPACE_LINE_RE.match(line):
+                errors.append(
+                    f"Brand hardcoding violation (ceiling=0) in app/build.gradle.kts:{line_no}: "
+                    "hardcoded internal package ID forbidden outside namespace (load applicationId from config/brand*.json)."
+                )
+            if GRADLE_HARDCODED_KEYSTORE_PATH_RE.search(line):
+                errors.append(
+                    f"Brand hardcoding violation (ceiling=0) in app/build.gradle.kts:{line_no}: "
+                    "hardcoded keystore file/path forbidden (load signing config from config/brand*.json or env vars)."
+                )
+    return errors
+
+
 def check_private_leak_hygiene_gate() -> list[str]:
     """Zero-ceiling hard gate: ban private paths, personal hosts/domains, keystores, and repo-local private tokens."""
     errors: list[str] = []
@@ -1571,6 +1645,7 @@ def main() -> int:
     skin_spi_errors = check_skin_spi_isolation_gate()
     ext_isolation_errors = check_extension_spi_and_fridge_isolation_gate()
     private_leak_errors = check_private_leak_hygiene_gate()
+    brand_hardcoding_errors = check_brand_hardcoding_gate()
     errors.extend(m3_errors)
     errors.extend(hex_errors)
     errors.extend(core_errors)
@@ -1582,6 +1657,7 @@ def main() -> int:
     errors.extend(skin_spi_errors)
     errors.extend(ext_isolation_errors)
     errors.extend(private_leak_errors)
+    errors.extend(brand_hardcoding_errors)
 
     print("  --- Phase 2 Airtight Theme Hard-Gate Ratchets ---")
     print(f"  Opaque Sheet Backdrop violations                : {len(sheet_backdrop_errors)} (ceiling = 0)")
@@ -1590,6 +1666,7 @@ def main() -> int:
     print(f"  Skin-SPI isolation violations                   : {len(skin_spi_errors)} (ceiling = 0)")
     print(f"  Extension-SPI & domain isolation violations     : {len(ext_isolation_errors)} (ceiling = 0)")
     print(f"  Private leak hygiene violations                 : {len(private_leak_errors)} (ceiling = 0)")
+    print(f"  Brand hardcoding violations                     : {len(brand_hardcoding_errors)} (ceiling = 0)")
     print(
         f"  Raw M3 zero-ceiling (Switch/Slider/AlertDialog) : "
         f"{m3_totals['Switch']}/{m3_totals['Slider']}/{m3_totals['AlertDialog']} (ceiling = 0/0/0)"

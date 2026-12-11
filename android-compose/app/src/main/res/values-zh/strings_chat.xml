@@ -528,11 +528,11 @@
     <string name="chat_agy_perm_sheet_title">Antigravity 权限</string>
     <string name="chat_agy_perm_sheet_subtitle_writable">平台全局切换 · 下一轮请求生效</string>
     <string name="chat_agy_perm_sheet_subtitle_readonly">平台全局 · 只读视图</string>
-    <string name="chat_agy_perm_scope_banner">平台全局生效 · 此设置将应用于所有通过 Pocket Cove 发送的反重力会话的下一轮请求</string>
+    <string name="chat_agy_perm_scope_banner">平台全局生效 · 此设置将应用于所有通过 %1$s 发送的反重力会话的下一轮请求</string>
     <string name="chat_agy_perm_loading">正在读取反重力全局权限…</string>
     <string name="chat_agy_perm_summary_title">当前全局策略</string>
     <string name="chat_agy_perm_source_ide_global">跟随 IDE 全局配置</string>
-    <string name="chat_agy_perm_source_gateway_global">Pocket Cove 全局覆盖</string>
+    <string name="chat_agy_perm_source_gateway_global">%1$s 全局覆盖</string>
     <string name="chat_agy_perm_source_unknown">暂不可用</string>
     <string name="chat_agy_perm_label_terminal">终端命令自动执行</string>
     <string name="chat_agy_perm_label_artifact">计划与产物审阅</string>
@@ -559,7 +559,7 @@
     <string name="chat_agy_perm_following_ide">正在恢复…</string>
     <string name="chat_agy_perm_saved_toast">反重力全局权限已更新，下轮请求生效</string>
     <string name="chat_agy_perm_followed_ide_toast">已恢复跟随 IDE 全局默认配置</string>
-    <string name="chat_agy_perm_next_turn_note">变更将应用于所有通过 Pocket Cove 发送的反重力会话的下一轮请求；运行中的轮次保持原策略。</string>
+    <string name="chat_agy_perm_next_turn_note">变更将应用于所有通过 %1$s 发送的反重力会话的下一轮请求；运行中的轮次保持原策略。</string>
     <string name="chat_agy_perm_pill_desc">管理反重力全局权限：%1$s</string>
     <string name="chat_agy_perm_err_not_found">当前连接的网关尚未开放反重力全局权限接口。</string>
     <string name="chat_agy_perm_err_rejected">网关拒绝了本次反重力权限变更。</string>
@@ -572,7 +572,7 @@
     <string name="chat_perm_scope_dot_readonly">· 只读</string>
     <string name="chat_agy_perm_subtitle_with_baseline">来源：%1$s · IDE 基线：%2$s</string>
     <string name="chat_agy_perm_subtitle_source_only">来源：%1$s</string>
-    <string name="chat_agy_perm_source_override_short">Pocket Cove 覆盖</string>
+    <string name="chat_agy_perm_source_override_short">%1$s 覆盖</string>
     <string name="chat_agy_perm_source_ide_short">跟随 IDE</string>
     <string name="chat_codex_perm_subtitle_last_turn">上一轮实际：%1$s</string>
     <string name="chat_codex_perm_subtitle_source">来源：%1$s</string>
@@ -1214,7 +1214,7 @@
     <string name="tool_link_session">会话 · %1$s</string>
     <string name="tool_link_open">进入会话</string>
     <string name="chat_pending_skip_notice">跳过并清空通知</string>
-    <string name="chat_pending_notification_title">Pocket Cove 等你处理</string>
+    <string name="chat_pending_notification_title">%1$s 等你处理</string>
     <string name="chat_quote_target_not_loaded">被引用的消息在更早历史中，上滑加载后可定位</string>
     <string name="chat_quote_jump_desc">跳转到被引用的消息</string>
 

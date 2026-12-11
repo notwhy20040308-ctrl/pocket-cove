@@ -2,6 +2,8 @@ package com.lumi.agentpocket
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -239,6 +241,65 @@ fun resolveAntigravitySourceLabelRes(source: String?): Int =
         "ide_global" -> R.string.chat_agy_perm_source_ide_global
         "gateway_global" -> R.string.chat_agy_perm_source_gateway_global
         else -> R.string.chat_agy_perm_source_unknown
+    }
+
+fun antigravitySourceUsesBrandPlaceholder(source: String?): Boolean =
+    source?.trim().equals("gateway_global", ignoreCase = true)
+
+fun formatAntigravitySourceShortLabel(
+    source: String?,
+    brandShort: String,
+    resolveTemplate: (Int) -> String
+): String {
+    val template = resolveTemplate(resolveAntigravitySourceShortLabelRes(source))
+    return if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatTemplate(template, brandShort)
+    } else {
+        template
+    }
+}
+
+fun formatAntigravitySourceLabel(
+    source: String?,
+    brandShort: String,
+    resolveTemplate: (Int) -> String
+): String {
+    val template = resolveTemplate(resolveAntigravitySourceLabelRes(source))
+    return if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatTemplate(template, brandShort)
+    } else {
+        template
+    }
+}
+
+fun formatAntigravitySourceShortLabel(context: Context, source: String?): String =
+    if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatWithBrandShort(context, R.string.chat_agy_perm_source_override_short)
+    } else {
+        context.localizedString(resolveAntigravitySourceShortLabelRes(source))
+    }
+
+fun formatAntigravitySourceLabel(context: Context, source: String?): String =
+    if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatWithBrandShort(context, R.string.chat_agy_perm_source_gateway_global)
+    } else {
+        context.localizedString(resolveAntigravitySourceLabelRes(source))
+    }
+
+@Composable
+fun antigravitySourceShortLabel(source: String?): String =
+    if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatWithBrandShort(R.string.chat_agy_perm_source_override_short)
+    } else {
+        stringResource(resolveAntigravitySourceShortLabelRes(source))
+    }
+
+@Composable
+fun antigravitySourceLabel(source: String?): String =
+    if (antigravitySourceUsesBrandPlaceholder(source)) {
+        PocketBrand.formatWithBrandShort(R.string.chat_agy_perm_source_gateway_global)
+    } else {
+        stringResource(resolveAntigravitySourceLabelRes(source))
     }
 
 @StringRes

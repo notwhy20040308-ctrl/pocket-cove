@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Pad Navigation Rail & Workspace Chrome -->
-    <string name="pad_shell_brand_title">AgentPocket</string>
+    <string name="pad_shell_brand_title">@string/app_name</string>
     <string name="pad_shell_nav_home">首页</string>
     <string name="pad_shell_nav_hub">项目中枢</string>
     <string name="pad_shell_nav_new_session">新建会话</string>

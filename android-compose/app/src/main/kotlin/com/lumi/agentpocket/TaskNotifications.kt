@@ -530,7 +530,7 @@ internal object TaskNotifications {
         val publicBuilder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_agentpocket)
             .setColor(BRAND_NOTIFICATION_COLOR)
-            .setContentTitle(context.localizedString(R.string.task_notify_public_title))
+            .setContentTitle(PocketBrand.formatWithBrandShort(context, R.string.task_notify_public_title))
         if (largeIcon != null) publicBuilder.setLargeIcon(largeIcon)
         val publicVersion = publicBuilder.build()
         val cleanDetail = formatNotificationDetail(entry.optString("detail"))

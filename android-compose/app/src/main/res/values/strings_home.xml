@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Header, Masthead & Navigation -->
-    <string name="home_brand_paper">Journal · Pocket Cove</string>
+    <string name="home_brand_paper">Journal · %1$s</string>
     <string name="home_status_demo">Demo</string>
     <string name="home_cd_link_status">Connection status</string>
     <string name="home_cd_new_session">New session</string>
@@ -379,7 +379,7 @@
     <string name="task_notify_test_detail">You will be notified here whenever an AI agent finishes a reply.</string>
     <string name="task_notify_heading_error">%1$s error · %2$s</string>
     <string name="task_notify_heading_done">%1$s completed · %2$s</string>
-    <string name="task_notify_public_title">Pocket Cove completed a task</string>
+    <string name="task_notify_public_title">%1$s completed a task</string>
 
     <!-- P-1QP: Home Session Search & Pagination Load More -->
     <string name="home_cd_search_sessions">Search sessions</string>
