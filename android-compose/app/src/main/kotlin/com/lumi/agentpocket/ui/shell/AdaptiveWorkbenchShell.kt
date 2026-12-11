@@ -36,6 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.host.LocalUiTopStatusInsetConsumed
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AdaptiveWorkbenchShell(
@@ -71,7 +75,7 @@ internal fun AdaptiveWorkbenchShell(
         val auxiliaryWidth = (maxWidth * 0.33f).coerceIn(360.dp, 400.dp)
         val reduceMotion = LocalReduceMotion.current
         val night = state.nightMode
-        val tokens = rememberAdaptiveSheetTokens(night, state.themePalette)
+        val tokens = rememberUiSkinTokens(night, state.themePalette)
         val paneDividerColor = shellPaneDividerColor(tokens, night)
         val closeDrawer = { drawerOpen = false }
         val openHome = {
@@ -120,8 +124,8 @@ internal fun AdaptiveWorkbenchShell(
             }
         }
 
-        val skinTokens = LocalPocketSkinTokens.current
-        val surfaceProvider = LocalPocketSurfaceProvider.current
+        val skinTokens = LocalUiSkinTokens.current
+        val surfaceProvider = LocalUiSurfaceProvider.current
 
         CompositionLocalProvider(
             LocalWindowLayoutClass provides layout,
@@ -170,9 +174,9 @@ internal fun AdaptiveWorkbenchShell(
                                         )
                                         Text(
                                             stringResource(R.string.workbench_shell_sessions),
-                                            color = skinTokens.inkPrimary,
+                                            color = skinTokens.colors.inkPrimary,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontFamily = skinTokens.titleFont,
+                                            fontFamily = skinTokens.typography.titleFont,
                                             style = MaterialTheme.typography.titleSmall,
                                         )
                                     }
@@ -186,7 +190,7 @@ internal fun AdaptiveWorkbenchShell(
                                         )
                                     } else {
                                         CompositionLocalProvider(
-                                            LocalTopStatusInsetConsumed provides (medium && center != ShellCenter.Home)
+                                            LocalUiTopStatusInsetConsumed provides (medium && center != ShellCenter.Home)
                                         ) {
                                             centerContent(center)
                                         }
@@ -211,7 +215,7 @@ internal fun AdaptiveWorkbenchShell(
                         if (plan.directory == ShellDirectory.Drawer) {
                             Box(
                                 Modifier.matchParentSize()
-                                    .background(skinTokens.scrimColor.copy(alpha = if (night) 0.44f else 0.24f))
+                                    .background(skinTokens.colors.scrimColor.copy(alpha = if (night) 0.44f else 0.24f))
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -253,8 +257,7 @@ internal fun AdaptiveWorkbenchShell(
                 shellBody()
             } else {
                 surfaceProvider.ScreenBackdrop(
-                    night = skinTokens.night,
-                    palette = skinTokens.palette,
+                    tokens = skinTokens,
                     captureContent = false,
                     content = shellBody,
                 )
@@ -264,16 +267,16 @@ internal fun AdaptiveWorkbenchShell(
 }
 
 @Composable
-private fun ShellEmptyChat(tokens: AdaptiveSheetTokens, onBrowse: (() -> Unit)?) {
+private fun ShellEmptyChat(tokens: UiSkinTokens, onBrowse: (() -> Unit)?) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 stringResource(R.string.workbench_shell_choose_session),
-                color = tokens.inkSub,
+                color = tokens.colors.inkSecondary,
                 style = MaterialTheme.typography.bodyLarge,
             )
             if (onBrowse != null) {
-                TextButton(onClick = onBrowse, colors = ButtonDefaults.textButtonColors(contentColor = tokens.accent)) {
+                TextButton(onClick = onBrowse, colors = ButtonDefaults.textButtonColors(contentColor = tokens.colors.accent)) {
                     Text(stringResource(R.string.workbench_shell_open_directory))
                 }
             }
@@ -284,7 +287,7 @@ private fun ShellEmptyChat(tokens: AdaptiveSheetTokens, onBrowse: (() -> Unit)?)
 @Composable
 private fun ShellSessionDirectory(
     state: AgentPocketUiState,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     isDrawer: Boolean,
     listState: LazyListState,
@@ -300,16 +303,16 @@ private fun ShellSessionDirectory(
         val sessions = state.directoryProjection().sessions
         mapOf("" to sessions.sortedWith(sessionDirectoryOrder))
     }
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val dividerColor = shellPaneDividerColor(tokens, night)
-    val buttonColors = ButtonDefaults.textButtonColors(contentColor = skinTokens.accent)
+    val buttonColors = ButtonDefaults.textButtonColors(contentColor = skinTokens.colors.accent)
     val footerSurface = with(surfaceProvider) {
         Modifier.controlPillSurface(
             tokens = skinTokens,
-            shape = skinTokens.chipShape,
+            shape = skinTokens.shapes.chip,
             active = false,
-            tint = skinTokens.accent,
+            tint = skinTokens.colors.accent,
         )
     }
     val paneSurface = if (isDrawer) {
@@ -341,9 +344,9 @@ private fun ShellSessionDirectory(
             Text(
                 stringResource(R.string.workbench_shell_sessions),
                 modifier = Modifier.weight(1f),
-                color = skinTokens.inkPrimary,
+                color = skinTokens.colors.inkPrimary,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 style = MaterialTheme.typography.titleMedium,
             )
             ShellRailIconPill(
@@ -411,12 +414,12 @@ private fun ShellSessionDirectory(
                 Icon(
                     imageVector = Icons.Rounded.Home,
                     contentDescription = null,
-                    tint = skinTokens.accent,
+                    tint = skinTokens.colors.accent,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = stringResource(R.string.workbench_shell_home),
-                    color = skinTokens.inkPrimary,
+                    color = skinTokens.colors.inkPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -430,18 +433,18 @@ private fun ShellSessionDirectory(
 internal fun ShellRailIconPill(
     icon: ImageVector,
     contentDescription: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onClick: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val pillSurface = with(surfaceProvider) {
         Modifier.controlPillSurface(
             tokens = skinTokens,
-            shape = skinTokens.controlShape,
+            shape = skinTokens.shapes.control,
             active = false,
-            tint = skinTokens.accent,
+            tint = skinTokens.colors.accent,
         )
     }
     Box(
@@ -455,19 +458,19 @@ internal fun ShellRailIconPill(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = skinTokens.inkPrimary,
+            tint = skinTokens.colors.inkPrimary,
             modifier = Modifier.size(18.dp),
         )
     }
 }
 
 internal fun shellPaneColor(
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean = false,
     elevated: Boolean = false,
-): Color = if (elevated) tokens.cardBg else tokens.insetBg
+): Color = if (elevated) tokens.colors.cardBg else tokens.colors.insetBg
 
 internal fun shellPaneDividerColor(
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean = false,
-): Color = tokens.edge
+): Color = tokens.colors.divider

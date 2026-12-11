@@ -26,6 +26,9 @@ const token = production ? (await readFile(root + "/bridge.auth", "utf8")).trim(
 if (!/^[a-f0-9]{64}$/.test(token ?? "")) throw new Error("missing isolated probe token");
 const child = spawn(process.env.POCKET_PROBE_CODEX, process.argv.slice(2), { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
 const requestPrefix = "pocket-probe-" + randomUUID() + ":";
+const pinProtocol = await import("../../adapters/codex/thread-pins.mjs").catch(error => {
+  if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+});
 const permitted = new Set(["thread/read", "thread/resume", "thread/turns/list", "thread/settings/update", "thread/settings/compare-update", "model/list", "turn/steer", "thread/start", "turn/start", "thread/queue/add", "thread/queue/start", "thread/queue/delete", "thread/archive", "thread/unarchive",
   "thread/compact/start", "skills/list", "turn/interrupt", "account/read", "account/rateLimits/read"]);
 if (production) {
@@ -416,7 +419,8 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/status") {
     const pack = await commands?.snapshot();
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      initialized, canCreate: production && permitted.has("thread/start"),
+      initialized, ...(pinProtocol && { pinVersion: 1 }), canCreate: production && permitted.has("thread/start"),
+      canResetSession: production && permitted.has("thread/start"),
       canCreateConfig: production && permitted.has("thread/start"),
       canResumeConfig: permitted.has("thread/resume"),
       canArchive: production && permitted.has("thread/archive") && permitted.has("thread/unarchive"),
@@ -485,6 +489,18 @@ const server = createServer(async (req, res) => {
   if (value?.method === "thread/goal/get" || value?.method === "thread/goal/create") {
     if (!goalProtocol || pack?.module.goalCommandVersion !== 1) { res.writeHead(422).end(); return; }
     await controlGoal(res, value.method, value.params, pack.module);
+    return;
+  }
+  if (value?.method === "thread/pin/set" && pinProtocol) {
+    const params = value.params;
+    if (!threadKey.test(params?.threadId ?? "") || typeof params.pinned !== "boolean" ||
+        Object.keys(params).length !== 2) {
+      res.writeHead(422).end();
+      return;
+    }
+    const deadline = Date.now() + 4800;
+    const result = await pinProtocol.setDesktopThreadPin((method, input) => childRpc(method, input, deadline), params);
+    res.writeHead(result ? 200 : 409, { "content-type": "application/json" }).end(JSON.stringify({ result }));
     return;
   }
   if (!permitted.has(value?.method)) { res.writeHead(422).end(); return; }

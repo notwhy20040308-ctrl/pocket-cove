@@ -2,6 +2,7 @@ package com.lumi.agentpocket
 
 import androidx.compose.ui.graphics.Color
 import kotlin.math.floor
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val CURRENT_WINDOW_BASE_BUCKET_KEYS = setOf(
     "system_prompt",
@@ -159,14 +160,14 @@ internal data class CurrentWindowBreakdownPalette(
  * - Paper Journal: warm muted ink base + archival stationery turn inks (0 neon, 0 surfaceVariant).
  */
 internal fun resolveCurrentWindowBreakdownPalette(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): CurrentWindowBreakdownPalette {
     val night = tokens.night
-    if (!tokens.floatingChrome) {
+    if (!tokens.capabilities.floatingChrome) {
         return CurrentWindowBreakdownPalette(
-            baseColor = tokens.inkSecondary,
-            bufferColor = tokens.divider,
-            trackBg = tokens.insetBg,
+            baseColor = tokens.colors.inkSecondary,
+            bufferColor = tokens.colors.divider,
+            trackBg = tokens.colors.insetBg,
             turnColors = if (night) {
                 listOf(
                     Color(0xFF6B93C4), // editorial indigo
@@ -218,7 +219,7 @@ internal fun resolveCurrentWindowBreakdownPalette(
     paper: Boolean,
     night: Boolean
 ): CurrentWindowBreakdownPalette = resolveCurrentWindowBreakdownPalette(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
 )
 
 private fun extractOptionalWindowOccupancyMetric(round: UsageRound): Pair<Long, RoundCategoryBasis>? {

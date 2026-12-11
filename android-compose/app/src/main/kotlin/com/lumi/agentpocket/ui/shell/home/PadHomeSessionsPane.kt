@@ -45,11 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Immutable
 private data class PadHomeSessionsView(
@@ -68,20 +69,20 @@ internal fun filterPadHomeSessions(
     platformFilter: String?,
     searchQuery: String,
 ): List<SessionProjection> {
-    val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
-    val base = if (normalizedQuery.isNotEmpty() && remoteSearchResults.isNotEmpty()) {
-        (sortedSessions + remoteSearchResults).distinctBy { it.id }
+    val trimmed = searchQuery.trim()
+    val base = if (trimmed.isNotEmpty()) {
+        HomeSessionSearchEngine.filterAndMerge(
+            loaded = sortedSessions,
+            remote = remoteSearchResults,
+            rawQuery = trimmed,
+        )
     } else {
         sortedSessions
     }
-    return base.filter { session ->
-        val matchesPlatform = platformFilter == null || session.agent.equals(platformFilter, ignoreCase = true)
-        val matchesQuery = normalizedQuery.isEmpty() ||
-            session.displayTitle.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-            session.preview.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-            session.projectName.lowercase(Locale.ROOT).contains(normalizedQuery) ||
-            session.agent.lowercase(Locale.ROOT).contains(normalizedQuery)
-        matchesPlatform && matchesQuery
+    return if (platformFilter == null) {
+        base
+    } else {
+        base.filter { it.agent.equals(platformFilter, ignoreCase = true) }
     }
 }
 
@@ -100,9 +101,10 @@ internal fun PadHomeSessionsColumn(
     onLoadMoreSessions: () -> Unit,
     modifier: Modifier = Modifier,
     onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
+    fastScrollerSide: FastScrollerSide = LocalFastScrollerSide.current,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     // Narrow selector: excludes rttMs and statusLine so heartbeat pings never recompose the session list.
     val viewFlow = remember(directorySlice) {
         directorySlice.map { slice ->
@@ -177,10 +179,10 @@ internal fun PadHomeSessionsColumn(
             pageLimit = Int.MAX_VALUE,
         )
     }
-    val colors = remember(tokens.night, tokens.floatingChrome, tokens.palette) {
+    val colors = remember(tokens.night, tokens.capabilities.floatingChrome, tokens.palette) {
         resolveHomeSessionsTabBarColors(
             night = tokens.night,
-            paper = !tokens.floatingChrome,
+            paper = !tokens.capabilities.floatingChrome,
             palette = tokens.palette,
         )
     }
@@ -195,12 +197,12 @@ internal fun PadHomeSessionsColumn(
             }
         }
     }
-    val dividerColor = if (tokens.showEditorialDoubleRules) {
-        tokens.divider
+    val dividerColor = if (tokens.capabilities.showEditorialDoubleRules) {
+        tokens.colors.divider
     } else {
-        tokens.divider.copy(alpha = if (tokens.night) 0.24f else 0.42f)
+        tokens.colors.divider.copy(alpha = if (tokens.night) 0.24f else 0.42f)
     }
-    val dividerThickness = if (tokens.showEditorialDoubleRules) 0.75.dp else 0.55.dp
+    val dividerThickness = if (tokens.capabilities.showEditorialDoubleRules) 0.75.dp else 0.55.dp
 
     val cardMod = with(surfaceProvider) {
         Modifier.cardSurface(tokens = tokens)
@@ -223,12 +225,12 @@ internal fun PadHomeSessionsColumn(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val activeChipMod = with(surfaceProvider) {
-                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = true)
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = true)
                 }
                 Row(
                     modifier = Modifier
                         .then(activeChipMod)
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .clickable(role = Role.Button, onClick = onClearPlatformFilter)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +239,7 @@ internal fun PadHomeSessionsColumn(
                     PocketRoleTile(roleKey = platformFilter, size = 14.dp, nightMode = tokens.night)
                     Text(
                         text = localizedPlatformName(platformFilter),
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -245,21 +247,21 @@ internal fun PadHomeSessionsColumn(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = null,
-                        tint = tokens.accent,
+                        tint = tokens.colors.accent,
                         modifier = Modifier.size(13.dp),
                     )
                 }
                 Text(
                     text = "${baseFilteredSessions.size}",
-                    color = tokens.inkSecondary,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     style = TabularNumStyle,
                 )
             }
         }
 
-        val buttonColors = ButtonDefaults.textButtonColors(contentColor = tokens.accent)
+        val buttonColors = ButtonDefaults.textButtonColors(contentColor = tokens.colors.accent)
         CyclicSwipeTabs(
             tabCount = HomeSessionsTab.entries.size,
             initialTabIndex = selectedTabIndex,
@@ -312,12 +314,14 @@ internal fun PadHomeSessionsColumn(
             } else {
                 val tabListState = if (page == selectedTabIndex) listState else rememberLazyListState()
                 val showRail = rememberFastScrollOverflow(tabListState)
+                val placement = resolveFastScrollerPlacement(fastScrollerSide)
+                val railGutter = if (showRail) PixelFastScrollGutter else 0.dp
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = tabListState,
                         contentPadding = PaddingValues(
-                            start = 4.dp,
-                            end = if (showRail) 4.dp + PixelFastScrollGutter else 4.dp,
+                            start = 4.dp + placement.startEdgePadding(railGutter),
+                            end = 4.dp + placement.endEdgePadding(railGutter),
                             top = 4.dp,
                             bottom = 10.dp,
                         ),
@@ -330,15 +334,15 @@ internal fun PadHomeSessionsColumn(
                             val isActive = session.id == activeSessionId
                             if (idx > 0) {
                                 HorizontalDivider(
-                                    thickness = if (tokens.showEditorialDoubleRules) {
+                                    thickness = if (tokens.capabilities.showEditorialDoubleRules) {
                                         HomeSessionsFixedHeightSpec.PAPER_DIVIDER_THICKNESS_DP.dp
                                     } else {
                                         HomeSessionsFixedHeightSpec.GLASS_DIVIDER_THICKNESS_DP.dp
                                     },
-                                    color = if (tokens.showEditorialDoubleRules) {
-                                        tokens.divider
+                                    color = if (tokens.capabilities.showEditorialDoubleRules) {
+                                        tokens.colors.divider
                                     } else {
-                                        tokens.divider.copy(alpha = if (tokens.night) 0.28f else 0.44f)
+                                        tokens.colors.divider.copy(alpha = if (tokens.night) 0.28f else 0.44f)
                                     },
                                     modifier = Modifier.padding(start = 50.dp, end = 14.dp),
                                 )
@@ -350,7 +354,7 @@ internal fun PadHomeSessionsColumn(
                                     .then(
                                         if (isActive) {
                                             Modifier.background(
-                                                tokens.accent.copy(alpha = if (tokens.night) 0.12f else 0.08f)
+                                                tokens.colors.accent.copy(alpha = if (tokens.night) 0.12f else 0.08f)
                                             )
                                         } else {
                                             Modifier
@@ -376,12 +380,12 @@ internal fun PadHomeSessionsColumn(
                                             .padding(end = 10.dp)
                                             .size(30.dp)
                                             .clip(CircleShape)
-                                            .background(tokens.inkPrimary.copy(alpha = if (tokens.night) 0.08f else 0.05f))
+                                            .background(tokens.colors.inkPrimary.copy(alpha = if (tokens.night) 0.08f else 0.05f))
                                             .semantics { contentDescription = splitDesc }
                                             .clickable(role = Role.Button) { onOpenInSplit(session.id) },
                                     ) {
                                         PadSplitPaneGlyph(
-                                            tint = tokens.inkSecondary,
+                                            tint = tokens.colors.inkSecondary,
                                             size = 14.dp,
                                             active = false,
                                         )
@@ -419,6 +423,7 @@ internal fun PadHomeSessionsColumn(
                         description = stringResource(R.string.common_fast_scroll),
                         tokens = tokens,
                         modifier = Modifier.matchParentSize(),
+                        side = fastScrollerSide,
                     )
                 }
             }

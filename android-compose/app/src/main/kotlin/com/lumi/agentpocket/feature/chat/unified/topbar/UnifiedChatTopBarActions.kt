@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val UNIFIED_TOP_BAR_MIN_HIT_DP = 44
 
@@ -45,8 +47,8 @@ internal const val UNIFIED_TOP_BAR_MIN_HIT_DP = 44
 internal fun UnifiedTopBarTrailingActions(
     state: ChatProjection,
     session: SessionProjection,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     showHeaderMenu: Boolean,
     showOutlineSheet: Boolean,
     subagents: SubagentCounts,
@@ -74,7 +76,7 @@ internal fun UnifiedTopBarTrailingActions(
     onOpenSettings: () -> Unit,
     onStop: () -> Unit,
 ) {
-    val inkMain = tokens.inkPrimary
+    val inkMain = tokens.colors.inkPrimary
     val pureReadingDesc = stringResource(R.string.chat_topbar_pure_reading)
     val mapOrientationDesc = stringResource(
         if (state.landscapeMap) R.string.chat_topbar_portrait_map else R.string.chat_topbar_landscape_map,
@@ -164,7 +166,7 @@ internal fun UnifiedTopBarTrailingActions(
                 }
             }
             if (state.appUpdate.hasUnreadUpdate || state.appUpdate.downloading) {
-                val dotColor = if (tokens.floatingChrome) tokens.live else tokens.sealAccent
+                val dotColor = if (tokens.capabilities.floatingChrome) tokens.colors.live else tokens.colors.sealAccent
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -172,7 +174,7 @@ internal fun UnifiedTopBarTrailingActions(
                         .size(7.5.dp)
                         .clip(CircleShape)
                         .background(dotColor)
-                        .border(1.2.dp, tokens.badgeBacking, CircleShape),
+                        .border(1.2.dp, tokens.colors.badgeBacking, CircleShape),
                 )
             }
             if (!showOutlineSheet) {
@@ -226,14 +228,14 @@ internal fun UnifiedTopBarTrailingActions(
                 .clickable(onClick = onStop),
         ) {
             Surface(
-                color = tokens.danger.copy(alpha = 0.92f),
-                shape = tokens.badgeShape,
+                color = tokens.colors.danger.copy(alpha = 0.92f),
+                shape = tokens.shapes.badge,
             ) {
                 Text(
                     text = stopAction.label,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
-                    color = tokens.onAccent,
+                    fontFamily = tokens.typography.metaFont,
+                    color = tokens.colors.onAccent,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
@@ -245,8 +247,8 @@ internal fun UnifiedTopBarTrailingActions(
 @Composable
 internal fun UnifiedTopBarIconAction(
     desc: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     onClick: () -> Unit,
     icon: @Composable BoxScope.() -> Unit,
 ) {
@@ -268,8 +270,8 @@ internal fun UnifiedTopBarIconAction(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(ChatTopBarMetrics.TOP_BAR_AUX_BUTTON_SIZE_DP.dp)
-                .clip(tokens.controlShape)
-                .let { mod -> with(provider) { mod.toolbarIconSurface(tokens, active = false) } },
+                .clip(tokens.shapes.control)
+                .let { mod -> with(provider) { mod.toolbarButtonSurface(tokens, active = false) } },
             content = icon,
         )
     }
@@ -278,8 +280,8 @@ internal fun UnifiedTopBarIconAction(
 @Composable
 internal fun BoxScope.UnifiedPureReadingExitPill(
     visible: Boolean,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     onExitPureReading: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -301,7 +303,7 @@ internal fun BoxScope.UnifiedPureReadingExitPill(
         ) {
             Box(
                 modifier = Modifier
-                    .let { mod -> with(provider) { mod.floatingOverlaySurface(tokens, tokens.accent) } }
+                    .let { mod -> with(provider) { mod.floatingOverlaySurface(tokens, tokens.colors.accent) } }
                     .padding(horizontal = 11.dp, vertical = 6.dp),
             ) {
                 Row(
@@ -312,14 +314,14 @@ internal fun BoxScope.UnifiedPureReadingExitPill(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(tokens.accent),
+                            .background(tokens.colors.accent),
                     )
                     Text(
                         text = stringResource(R.string.chat_exit_pure_reading),
                         fontSize = 11.5.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.inkPrimary.copy(alpha = 0.88f),
+                        color = tokens.colors.inkPrimary.copy(alpha = 0.88f),
                     )
                 }
             }

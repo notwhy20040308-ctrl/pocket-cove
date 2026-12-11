@@ -44,7 +44,6 @@ class NativePlatformTurnActionInteractionTest {
             val projection = remember(input) { input.chatProjection() }
             CompositionLocalProvider(
                 LocalChatPlatformRegistry provides registry,
-                LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                 LocalPaperJournal provides paper,
                 LocalReduceMotion provides true
             ) {

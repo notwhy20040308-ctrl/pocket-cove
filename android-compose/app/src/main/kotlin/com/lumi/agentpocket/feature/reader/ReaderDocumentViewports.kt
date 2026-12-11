@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ReaderMarkdownRenderedBody(
@@ -57,10 +58,13 @@ internal fun ReaderMarkdownRenderedBody(
     night: Boolean,
     tokens: ReaderSheetVisualTokens,
     onOpenExternalLink: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    jumpToChunkIndex: Int? = null,
+    jumpNonce: Int = 0,
+    onFirstVisibleChunkChanged: ((Int) -> Unit)? = null,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val viewportShape: Shape = skinTokens.cardShape
+    val skinTokens = LocalUiSkinTokens.current
+    val viewportShape: Shape = skinTokens.shapes.card
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -71,18 +75,30 @@ internal fun ReaderMarkdownRenderedBody(
                 .weight(1f)
                 .clip(viewportShape)
                 .background(tokens.viewportBg)
-                .border(if (skinTokens.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
+                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
         ) {
             val mdListState = rememberLazyListState()
             val palette = LocalThemePalette.current
+            LaunchedEffect(jumpNonce, jumpToChunkIndex) {
+                val target = jumpToChunkIndex ?: return@LaunchedEffect
+                if (jumpNonce > 0 && target in chunks.indices) {
+                    mdListState.animateScrollToItem(target)
+                }
+            }
+            if (onFirstVisibleChunkChanged != null) {
+                val firstIdx by remember(mdListState) { derivedStateOf { mdListState.firstVisibleItemIndex } }
+                LaunchedEffect(firstIdx) {
+                    onFirstVisibleChunkChanged(firstIdx)
+                }
+            }
             val showMdRail by remember(mdListState, chunks.size) {
                 derivedStateOf { mdListState.showOverflowFastScroller(chunks.size, minItems = 2) }
             }
             LazyColumn(
                 state = mdListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 14.dp, top = 12.dp, end = if (showMdRail) 24.dp else 14.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(start = 10.dp, top = 8.dp, end = if (showMdRail) 18.dp else 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 itemsIndexed(
                     items = chunks,
@@ -119,7 +135,7 @@ internal fun ReaderMarkdownRenderedBody(
                     },
                     listState = mdListState,
                     hasHeaderRow = false,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = night,
                     palette = palette,
                     ink = tokens.inkPrimary,
@@ -142,7 +158,10 @@ internal fun ReaderRawSourceBody(
     truncated: Boolean,
     wrapLines: Boolean,
     tokens: ReaderSheetVisualTokens,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    jumpToLineIndex: Int? = null,
+    jumpNonce: Int = 0,
+    onFirstVisibleLineChanged: ((Int) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtLeast(1f)
@@ -157,9 +176,9 @@ internal fun ReaderRawSourceBody(
             .coerceIn(READER_MIN_SCROLL_VIEWPORT_DP, READER_MAX_SCROLL_VIEWPORT_DP)
             .dp
     }
-    val skinTokens = LocalPocketSkinTokens.current
-    val viewportShape: Shape = skinTokens.cardShape
-    val dividerColor = tokens.hairlineBorder.copy(alpha = if (skinTokens.floatingChrome) 0.50f else 0.70f)
+    val skinTokens = LocalUiSkinTokens.current
+    val viewportShape: Shape = skinTokens.shapes.card
+    val dividerColor = tokens.hairlineBorder.copy(alpha = if (skinTokens.capabilities.floatingChrome) 0.50f else 0.70f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -171,7 +190,7 @@ internal fun ReaderRawSourceBody(
                 .weight(1f)
                 .clip(viewportShape)
                 .background(tokens.viewportBg)
-                .border(if (skinTokens.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
+                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
         ) {
             val availableCodeWidthDp = (maxWidth - numColWidthDp).coerceAtLeast(120.dp)
             val effectiveCodeWidthDp = maxOf(availableCodeWidthDp, boundedCodeWidthDp)
@@ -204,6 +223,23 @@ internal fun ReaderRawSourceBody(
 
             val rawListState = rememberLazyListState()
             val palette = LocalThemePalette.current
+            LaunchedEffect(jumpNonce, jumpToLineIndex, prepared) {
+                val targetLine0 = jumpToLineIndex ?: return@LaunchedEffect
+                if (jumpNonce > 0 && prepared.lines.isNotEmpty()) {
+                    val targetLineNumber = targetLine0 + 1
+                    val rowIdx = prepared.lines.indexOfFirst { it.lineNumber == targetLineNumber }
+                        .takeIf { it >= 0 }
+                        ?: targetLine0.coerceIn(0, prepared.lines.lastIndex)
+                    rawListState.animateScrollToItem(rowIdx)
+                }
+            }
+            if (onFirstVisibleLineChanged != null) {
+                val firstRow by remember(rawListState) { derivedStateOf { rawListState.firstVisibleItemIndex } }
+                LaunchedEffect(firstRow, prepared) {
+                    val lineNum = prepared.lines.getOrNull(firstRow)?.lineNumber ?: (firstRow + 1)
+                    onFirstVisibleLineChanged((lineNum - 1).coerceAtLeast(0))
+                }
+            }
             val showRawRail by remember(rawListState, prepared.lines.size) {
                 derivedStateOf { rawListState.showOverflowFastScroller(prepared.lines.size, minItems = 4) }
             }
@@ -309,7 +345,7 @@ internal fun ReaderRawSourceBody(
                     },
                     listState = rawListState,
                     hasHeaderRow = false,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = tokens.night,
                     palette = palette,
                     ink = tokens.inkPrimary,

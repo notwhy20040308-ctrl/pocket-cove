@@ -2,7 +2,11 @@ package com.lumi.agentpocket
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionScheduledTasksTest {
@@ -133,4 +137,135 @@ class SessionScheduledTasksTest {
         )
     }
 
+    @Test fun scheduleCountSummaryHandlesEmptyAllActiveMixedAllPausedAndUnconfirmedStates() {
+        val empty = ScheduleCountSummary.fromSnapshot(null)
+        assertEquals(ScheduleCountSummary.EMPTY, empty)
+        assertEquals(0, empty.active)
+        assertEquals(0, empty.paused)
+        assertEquals(0, empty.total)
+        assertFalse(empty.hasAny)
+        assertFalse(empty.hasActive)
+        assertFalse(empty.hasInactive)
+        assertFalse(empty.allActive)
+        assertFalse(empty.allPaused)
+        assertEquals("", empty.compactBadgeText())
+        assertEquals(emptyList<Int>(), empty.formatArgs())
+        assertEquals(ScheduleCountSummary.EMPTY, ScheduleCountSummary.fromTasks(emptyList()))
+        assertEquals(ScheduleCountSummary.EMPTY, ScheduleCountSummary.fromPlatformSchedules(emptyList()))
+
+        val allActive = SessionScheduledTasks.read(sid, data(row("weekly-review", "active"), row("frame-audit", "ACTIVE")), null)!!
+        assertEquals(ScheduleCountSummary(active = 2, paused = 0, total = 2), allActive.countSummary)
+        assertTrue(allActive.countSummary.hasAny)
+        assertTrue(allActive.countSummary.hasActive)
+        assertFalse(allActive.countSummary.hasInactive)
+        assertTrue(allActive.countSummary.allActive)
+        assertFalse(allActive.countSummary.allPaused)
+        assertEquals("2", allActive.countSummary.compactBadgeText())
+        assertEquals(listOf(2), allActive.countSummary.formatArgs())
+        assertEquals(R.string.session_tasks_header_active_only, allActive.countSummary.headerBadgeLabelRes())
+        assertEquals(R.string.session_tasks_top_badge_desc, allActive.countSummary.topBadgeDescriptionRes())
+        assertEquals(R.string.session_tasks_edge_arc_pill, allActive.countSummary.edgeArcPillLabelRes())
+        assertEquals(R.string.session_tasks_handle_suffix, allActive.countSummary.handleSuffixRes())
+
+        // ISS-370 field case: 1 active + 1 paused retains both rows while clearly reporting 1/2
+        val mixed = SessionScheduledTasks.read(
+            sid,
+            data(
+                JSONObject().put("id", "weekly-errors").put("name", "脚本错误周回顾").put("state", "active"),
+                JSONObject().put("id", "iss293-frame").put("name", "ISS-293 首帧验收").put("state", "paused")
+            ),
+            allActive
+        )!!
+        assertEquals(2, mixed.tasks.size)
+        assertEquals(ScheduleCountSummary(active = 1, paused = 1, total = 2), mixed.countSummary)
+        assertTrue(mixed.countSummary.hasAny)
+        assertTrue(mixed.countSummary.hasActive)
+        assertTrue(mixed.countSummary.hasInactive)
+        assertFalse(mixed.countSummary.allActive)
+        assertFalse(mixed.countSummary.allPaused)
+        assertEquals("1/2", mixed.countSummary.compactBadgeText())
+        assertEquals(listOf(1, 2), mixed.countSummary.formatArgs())
+        assertEquals(R.string.session_tasks_header_active_of_total, mixed.countSummary.headerBadgeLabelRes())
+        assertEquals(R.string.session_tasks_top_badge_desc_partial, mixed.countSummary.topBadgeDescriptionRes())
+        assertEquals(R.string.session_tasks_edge_arc_pill_partial, mixed.countSummary.edgeArcPillLabelRes())
+        assertEquals(R.string.session_tasks_handle_suffix_partial, mixed.countSummary.handleSuffixRes())
+
+        val allPaused = SessionScheduledTasks.read(
+            sid,
+            data(row("weekly-errors", "paused"), row("iss293-frame", "PAUSED")),
+            mixed
+        )!!
+        assertEquals(2, allPaused.tasks.size)
+        assertEquals(ScheduleCountSummary(active = 0, paused = 2, total = 2), allPaused.countSummary)
+        assertTrue(allPaused.countSummary.hasAny)
+        assertFalse(allPaused.countSummary.hasActive)
+        assertTrue(allPaused.countSummary.hasInactive)
+        assertFalse(allPaused.countSummary.allActive)
+        assertTrue(allPaused.countSummary.allPaused)
+        assertEquals("0/2", allPaused.countSummary.compactBadgeText())
+        assertEquals(listOf(0, 2), allPaused.countSummary.formatArgs())
+        assertEquals(R.string.session_tasks_header_active_of_total, allPaused.countSummary.headerBadgeLabelRes())
+
+        val unconfirmed = SessionScheduledTasks.read(sid, data(row("a", "recorded"), row("b", "unknown")), null)!!
+        assertEquals(ScheduleCountSummary(active = 0, paused = 0, total = 2), unconfirmed.countSummary)
+        assertTrue(unconfirmed.countSummary.hasInactive)
+        assertFalse(unconfirmed.countSummary.hasActive)
+        assertFalse(unconfirmed.countSummary.allPaused)
+        assertEquals("0/2", unconfirmed.countSummary.compactBadgeText())
+    }
+
+    @Test fun pauseAndResumeTransitionsKeepListItemStatesAndBadgeSummaryConsistent() {
+        val bothActive = SessionScheduledTasks.read(sid, data(row("a", "active"), row("b", "active")), null)!!
+        assertEquals(2, bothActive.tasks.count { it.isActive })
+        assertEquals(bothActive.tasks.count { it.isActive }, bothActive.countSummary.active)
+        assertEquals(bothActive.tasks.size, bothActive.countSummary.total)
+        assertEquals("2", bothActive.countSummary.compactBadgeText())
+
+        // Pause rule "b": list still keeps both "a" and "b"; header & item state agree on 1/2
+        val onePaused = SessionScheduledTasks.read(sid, data(row("a", "active"), row("b", "paused")), bothActive)!!
+        assertEquals(listOf("a", "b"), onePaused.tasks.map { it.id })
+        assertTrue(onePaused.tasks[0].isActive)
+        assertFalse(onePaused.tasks[0].isPaused)
+        assertEquals(R.string.session_task_active, ScheduleCountSummary.stateLabelRes(onePaused.tasks[0].state))
+        assertFalse(onePaused.tasks[1].isActive)
+        assertTrue(onePaused.tasks[1].isPaused)
+        assertEquals(R.string.session_task_paused, ScheduleCountSummary.stateLabelRes(onePaused.tasks[1].state))
+        assertEquals(onePaused.tasks.count { it.isActive }, onePaused.countSummary.active)
+        assertEquals(onePaused.tasks.count { it.isPaused }, onePaused.countSummary.paused)
+        assertEquals(onePaused.tasks.size, onePaused.countSummary.total)
+        assertEquals("1/2", onePaused.countSummary.compactBadgeText())
+
+        // Pause rule "a" too: 0/2 active, both still listed as paused
+        val bothPaused = SessionScheduledTasks.read(sid, data(row("a", "paused"), row("b", "paused")), onePaused)!!
+        assertEquals(listOf("a", "b"), bothPaused.tasks.map { it.id })
+        assertTrue(bothPaused.tasks.all { it.isPaused && !it.isActive })
+        assertEquals(0, bothPaused.countSummary.active)
+        assertEquals(2, bothPaused.countSummary.paused)
+        assertEquals(2, bothPaused.countSummary.total)
+        assertEquals("0/2", bothPaused.countSummary.compactBadgeText())
+
+        // Resume rule "b": back to 1/2 active
+        val resumedOne = SessionScheduledTasks.read(sid, data(row("a", "paused"), row("b", "active")), bothPaused)!!
+        assertEquals(resumedOne.tasks.count { it.isActive }, resumedOne.countSummary.active)
+        assertEquals("1/2", resumedOne.countSummary.compactBadgeText())
+
+        // Resume rule "a": back to all active ("2")
+        val resumedAll = SessionScheduledTasks.read(sid, data(row("a", "active"), row("b", "active")), resumedOne)!!
+        assertEquals(resumedAll.tasks.count { it.isActive }, resumedAll.countSummary.active)
+        assertEquals("2", resumedAll.countSummary.compactBadgeText())
+        assertEquals(R.string.session_tasks_header_active_only, resumedAll.countSummary.headerBadgeLabelRes())
+
+        // Platform schedules share the exact same count helper when toggling paused/active status
+        val activeSchedules = listOf(
+            WorkbenchModels.PlatformScheduleItem("s1", "codex", "schedule", "Weekly", "Mon 09:00", null, "active"),
+            WorkbenchModels.PlatformScheduleItem("s2", "lumi", "wakeup", "Audit", "Fri 10:00", null, "active")
+        )
+        assertEquals("2", ScheduleCountSummary.fromPlatformSchedules(activeSchedules).compactBadgeText())
+        val pausedOneSchedule = activeSchedules.map { if (it.id == "s2") it.copy(status = "paused") else it }
+        val platformMixed = ScheduleCountSummary.fromPlatformSchedules(pausedOneSchedule)
+        assertEquals(2, pausedOneSchedule.size)
+        assertEquals(ScheduleCountSummary(active = 1, paused = 1, total = 2), platformMixed)
+        assertEquals("1/2", platformMixed.compactBadgeText())
+        assertEquals(R.string.session_tasks_header_active_of_total, platformMixed.headerBadgeLabelRes())
+    }
 }

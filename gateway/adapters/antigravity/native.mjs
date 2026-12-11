@@ -18,7 +18,7 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
   const delivery = createNativeDelivery(config, connection, control, models, modelProfiles);
   const actions = createNativeTurnActions(config, connection, execution);
   const { sessions, has, hasRegistered, endpoints, nativeRequest, owner, readSummaries,
-    pinnedIds, validate, queuedInputs, registeredIds, registerSession } = connection;
+    pinnedIds, setPinned, validate, queuedInputs, registeredIds, registerSession } = connection;
   const { activeTurn, recentState, probeState, cachedProbeState, watch, pollExecution, executionTail } = execution;
   const { discoverSlashCommands, modelLabels, readModelSettings, writeModelSettings,
     prepareProfileDelivery, sessionInfo, deliveryProfile } = models;
@@ -30,7 +30,7 @@ export function antigravityAgentApi(config, modelProfiles, readActivity = () => 
   return {
     scheduledTasks: createScheduledTasks(connection),
     quotaClient: { endpoints, nativeRequest },
-    pinnedIds, pendingInteractions, has, hasRegistered, validate, send, discoverSlashCommands, queuedInputs, activeTurn,
+    pinnedIds, setPinned, pendingInteractions, has, hasRegistered, validate, send, discoverSlashCommands, queuedInputs, activeTurn,
     recentState, probeState, cachedProbeState, modelLabels, watch, pollExecution, readModelSettings, writeModelSettings,
     prepareProfileDelivery, turnActionFacts, rollbackTurn, revertedSince, registeredIds, sessionInfo, deliveryProfile,
     prepareIdle, startIdle, prepareSteer, steer, interrupt, prepareImages, observe, create, registerSession,

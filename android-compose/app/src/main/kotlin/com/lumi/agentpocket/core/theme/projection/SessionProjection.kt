@@ -24,6 +24,7 @@ internal data class SessionProjection(
     val projectId: String,
     val projectName: String,
     val backgroundActive: Boolean = false,
+    val backgroundTaskCount: Int = 0,
     val projectSource: String = "",
     val projectReason: String = "",
     val pinPending: Boolean = false,
@@ -36,7 +37,10 @@ internal data class SessionProjection(
     val subagentNickname: String = "",
     val summary: String = "",
     val hasExplicitActiveSubagentCount: Boolean = false,
-    val cwd: String = ""
+    val cwd: String = "",
+    val searchSnippet: String = "",
+    val searchMatchedIn: String = "",
+    val searchExcerpt: SearchExcerpt? = null,
 )
 
 internal fun SessionProjection.isSecondarySession(): Boolean =
@@ -60,10 +64,16 @@ internal fun hasActiveLiveRunProgress(
     val progActive = runProgress != null && progStatus !in terminalStates && (
         progStatus in activeStates ||
             !runProgress.focus.isNullOrBlank() ||
-            runProgress.activities.any { it.state.trim().lowercase(Locale.ROOT) in activeStates }
+            runProgress.activities.any {
+                !it.toolKind.equals("background", ignoreCase = true) &&
+                    it.state.trim().lowercase(Locale.ROOT) in activeStates
+            }
         )
     return progActive ||
-        liveTools.any { it.state.trim().lowercase(Locale.ROOT) in activeStates } ||
+        liveTools.any {
+            !it.toolKind.equals("background", ignoreCase = true) &&
+                it.state.trim().lowercase(Locale.ROOT) in activeStates
+        } ||
         planSteps.any { it.state.trim().lowercase(Locale.ROOT) in activeStates }
 }
 
@@ -238,6 +248,7 @@ internal fun PocketModels.SessionItem.forTheme() = SessionProjection(
     pinnedAt = raw?.takeUnless { it.isNull("pinnedAt") }?.optString("pinnedAt"),
     pinSource = raw?.optString("pinSource", "none") ?: "none",
     backgroundActive = backgroundActive,
+    backgroundTaskCount = backgroundTaskCount,
     parentSessionId = parentSessionId.orEmpty(),
     subagentRole = subagentRole.orEmpty().ifBlank {
         raw?.takeUnless { it.isNull("subagentRole") }?.optString("subagentRole", "").orEmpty()
@@ -248,6 +259,11 @@ internal fun PocketModels.SessionItem.forTheme() = SessionProjection(
     summary = raw?.takeUnless { it.isNull("summary") }?.optString("summary", "").orEmpty().trim(),
     cwd = raw?.takeUnless { it.isNull("cwd") }?.optString("cwd", "").orEmpty().ifBlank {
         raw?.takeUnless { it.isNull("workspace") }?.optString("workspace", "").orEmpty()
+    },
+    searchSnippet = raw?.takeUnless { it.isNull("searchSnippet") }?.optString("searchSnippet", "")
+        .orEmpty().trim().ifBlank { searchSnippet.orEmpty() },
+    searchMatchedIn = searchMatchedIn.orEmpty().ifBlank {
+        raw?.takeUnless { it.isNull("searchMatchedIn") }?.optString("searchMatchedIn", "").orEmpty().trim()
     }
 )
 

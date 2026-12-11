@@ -97,7 +97,7 @@ internal fun StreamProcessContent(
     }
     val detail = query.detail
     if (policy.process == StreamPolicy.Process.INLINE && detail?.confirmedEmpty == true) return
-    val ink = rememberAdaptiveSheetTokens(night = night, palette = palette).inkMain
+    val ink = rememberUiSkinTokens(night = night, palette = palette).colors.inkPrimary
     Column(verticalArrangement = Arrangement.spacedBy(if (policy.grouping == StreamPolicy.Grouping.SEPARATE) 8.dp else 2.dp)) {
         TextButton(onClick = { open = !open }) { Text(stringResource(R.string.stream_tool_activity)) }
         if (open) {

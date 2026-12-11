@@ -504,3 +504,85 @@ export async function readAgyTurnSqlite(file, cascadeId, subagent) {
     db.close();
   }
 }
+
+function utf8(data, max = 2048) {
+  if (!(data instanceof Uint8Array) || !data.length) return undefined;
+  const textValue = Buffer.from(data.subarray(0, max)).toString("utf8").replace(/\s+/g, " ").trim();
+  return textValue || undefined;
+}
+
+function backgroundShortId(taskId, stepIndex) {
+  if (typeof taskId === "string" && taskId.trim()) {
+    const clean = taskId.trim();
+    const slash = clean.lastIndexOf("/");
+    const tail = slash >= 0 ? clean.slice(slash + 1).trim() : clean;
+    if (tail) return tail.slice(0, 64);
+  }
+  return "task-" + stepIndex;
+}
+
+export function readAgyBackgroundTasks(file, limit = 16) {
+  if (!file) return [];
+  const cap = Number.isSafeInteger(limit) && limit > 0 ? Math.min(limit, 32) : 16;
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+  } catch {
+    return [];
+  }
+  try {
+    db.exec("PRAGMA busy_timeout=75; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-1000;");
+    const columns = db.prepare("PRAGMA table_info(steps)").all();
+    if (!columns.some(column => column?.name === "task_details")) return [];
+    const rows = db.prepare(
+      `SELECT idx, step_type, status,
+        CASE WHEN length(metadata)<=? THEN metadata END AS metadata,
+        task_details
+       FROM steps
+       WHERE status IN (1, 2, 8, 9, 11)
+         AND length(task_details) > 0
+         AND length(task_details) <= ?
+       ORDER BY idx DESC
+       LIMIT ?`
+    ).all(maxBlob, maxBlob, cap);
+    const tasks = [];
+    for (const row of rows) {
+      try {
+        const td = row.task_details;
+        if (!(td instanceof Uint8Array) || !td.length) continue;
+        // Field 2 is local host logUri (file:///...) and is intentionally never read or projected.
+        const rawId = utf8(field(td, 1), 256);
+        const description = utf8(field(td, 4), 240);
+        const title = utf8(field(td, 7), 120);
+        const bgNanos = nanos(nested(td, 8));
+        const meta = row.metadata instanceof Uint8Array ? row.metadata : undefined;
+        const createdNanos = meta ? nanos(nested(meta, 1)) : undefined;
+        const toolCall = meta ? nested(meta, 4) : undefined;
+        const toolName = toolCall ? utf8(field(toolCall, 2), 64) : undefined;
+        const startedNanos = bgNanos ?? createdNanos;
+        const startedAtMs = startedNanos !== undefined ? Number(startedNanos / 1_000_000n) : undefined;
+        const startedAt = Number.isFinite(startedAtMs) && startedAtMs > 0
+          ? new Date(startedAtMs).toISOString()
+          : undefined;
+        const shortId = backgroundShortId(rawId, row.idx);
+        tasks.push({
+          id: rawId || shortId,
+          shortId,
+          stepIndex: row.idx,
+          toolName: toolName || "background_task",
+          title: title || toolName || shortId,
+          ...(description ? { description } : {}),
+          ...(startedAt ? { startedAt } : {}),
+          state: "running",
+        });
+      } catch {
+        // Ignore malformed single step rows so healthy background tasks still project.
+      }
+    }
+    return tasks;
+  } catch {
+    return [];
+  } finally {
+    db.close();
+  }
+}

@@ -103,8 +103,7 @@ internal fun EdgeArcHandle(
     pressing: Boolean = false,
     hasPendingDraft: Boolean = false,
     goalModeActive: Boolean = false,
-    scheduledTaskCount: Int = 0,
-    hasActiveScheduledTasks: Boolean = false,
+    scheduledTaskSummary: ScheduleCountSummary = ScheduleCountSummary.EMPTY,
     hitWidthDp: Float = EDGE_HANDLE_HIT_WIDTH_DP,
     onQuickCapture: () -> Unit,
     onOpenHub: () -> Unit,
@@ -119,7 +118,7 @@ internal fun EdgeArcHandle(
     val latestBounds by rememberUpdatedState(EdgeArcViewportBounds(viewportWidthPx, safeTopPx, safeBottomPx, trackTopPx, trackTravelPx))
     val latestHitWidthDp by rememberUpdatedState(hitWidthDp)
     val latestGoalModeActive by rememberUpdatedState(goalModeActive)
-    val latestScheduledTaskCount by rememberUpdatedState(scheduledTaskCount)
+    val latestScheduledTaskSummary by rememberUpdatedState(scheduledTaskSummary)
     val quickCaptureCb by rememberUpdatedState(onQuickCapture)
     val openHubCb by rememberUpdatedState(onOpenHub)
     val openGoalInspectorCb by rememberUpdatedState(onOpenGoalInspector)
@@ -140,7 +139,7 @@ internal fun EdgeArcHandle(
             .edgeArcHandleSemantics(
                 hasPendingDraft = hasPendingDraft,
                 goalModeActive = goalModeActive,
-                scheduledTaskCount = scheduledTaskCount,
+                scheduledTaskSummary = scheduledTaskSummary,
                 latestPosition = { latestPosition },
                 onQuickCapture = { quickCaptureCb() },
                 onOpenGoalInspector = openGoalInspectorCb,
@@ -225,8 +224,8 @@ internal fun EdgeArcHandle(
                     val fromStationaryHold = preResult == null
                     val dualEntries = openGoalInspectorCb != null
                     val activeGoalMode = latestGoalModeActive
-                    val currentScheduledCount = latestScheduledTaskCount
-                    val scheduledAvailable = dualEntries && currentScheduledCount > 0 && openScheduledTasksCb != null
+                    val currentScheduledSummary = latestScheduledTaskSummary
+                    val scheduledAvailable = dualEntries && currentScheduledSummary.hasAny && openScheduledTasksCb != null
                     val holdVerticalCancelDp = when {
                         scheduledAvailable -> EDGE_HOLD_TRIPLE_VERTICAL_CANCEL_DP
                         dualEntries -> EDGE_HOLD_DUAL_VERTICAL_CANCEL_DP
@@ -256,7 +255,7 @@ internal fun EdgeArcHandle(
                     runEdgeArcHoldPullLoop(
                         pointerId = down.id, startPos = startPos, downViewport = downViewport, anchorY = anchorY,
                         safeDensity = safeDensity, fromStationaryHold = fromStationaryHold, dualEntries = dualEntries,
-                        activeGoalMode = activeGoalMode, scheduledTaskCount = currentScheduledCount,
+                        activeGoalMode = activeGoalMode, scheduledTaskSummary = currentScheduledSummary,
                         holdVerticalCancelDp = holdVerticalCancelDp,
                         initialPullState = initialPullState, initialSelectedDualTarget = initialSelectedTarget,
                         toViewport = ::toViewport, haptics = haptics, onOpenHub = openHubCb,
@@ -279,7 +278,7 @@ internal fun EdgeArcHandle(
                 params = EdgeHandleEarParams(
                     left = left, width = motion.earWidth, height = motion.earHeight, coreHeight = motion.coreHeight,
                     active = earActive, hasPendingDraft = hasPendingDraft, goalModeActive = goalModeActive,
-                    hasActiveScheduledTasks = hasActiveScheduledTasks,
+                    hasActiveScheduledTasks = scheduledTaskSummary.hasActive,
                     night = material.night, palette = material.palette,
                 ),
                 paper = material.paper,

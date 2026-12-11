@@ -38,7 +38,11 @@ export async function discoverPlatforms(registry, mobilePins, options) {
     }
     const { canCreate, canSteer, canInterrupt, canArchive, supportsModelSwitch, attachmentMode, modelSettingsScope, firstMessage } = { ...capabilities, ...health.capabilities };
     const descriptor = platformDescriptor({ label, capabilities }, active?.account?.ref);
-    const platformStatus = await active?.platformStatus?.(options);
+    const nativePin = mobilePins !== undefined && Boolean(active?.session.ownsNativePin?.());
+    const [platformStatus, nativePinWrite] = await Promise.all([
+      active?.platformStatus?.(options),
+      nativePin && (active.session.canWriteNativePin?.() ?? true),
+    ]);
     return {
       id,
       label,
@@ -53,8 +57,7 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       quotaModel: descriptor.accountQuota.quotaModel,
       capabilities: {
       ...(mobilePins !== undefined && { sessionPin: {
-        mobileWrite: Boolean(active && mobilePins), nativeRead: Boolean(active?.session.pinnedSessions),
-        nativeWrite: false, nativeTimestamp: false,
+        mobileWrite: Boolean(active && mobilePins), nativeRead: nativePin, nativeWrite: nativePinWrite, nativeTimestamp: false,
       } }),
       canCreate: Boolean(active && canCreate), canSteer: Boolean(active && canSteer),
       canInterrupt: Boolean(active && canInterrupt), canArchive: Boolean(active && canArchive),

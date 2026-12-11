@@ -43,11 +43,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 private const val UNIFIED_ATTACHMENT_MIN_HIT_DP = 44
 
 /**
- * Single-copy draft quote / edit / re-edit banner driven by [LocalPocketSkinTokens] and [LocalPocketSurfaceProvider].
+ * Single-copy draft quote / edit / re-edit banner driven by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  */
 @Composable
 internal fun ColumnScope.UnifiedComposerDraftBanner(
@@ -55,13 +57,13 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
     canInPlaceEdit: Boolean,
     activeBanner: ComposerBanner?,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val inkMain = tokens.inkPrimary
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val inkMain = tokens.colors.inkPrimary
 
     AnimatedVisibility(visible = activeBanner != null) {
         activeBanner?.let { banner ->
-            val bannerAccent = if (banner.kind == ComposerBannerKind.QUOTE) tokens.accent else tokens.sealAccent
+            val bannerAccent = if (banner.kind == ComposerBannerKind.QUOTE) tokens.colors.accent else tokens.colors.sealAccent
             val label = banner.previewLabel(tokens.night, inkMain)
             val cancelBannerDesc = stringResource(R.string.chat_banner_cancel_desc)
             val cancelDesc = stringResource(R.string.common_cancel)
@@ -77,7 +79,7 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
                             mod.floatingOverlaySurface(
                                 tokens = tokens,
                                 tint = bannerAccent,
-                                shape = tokens.inputShape,
+                                shape = tokens.shapes.input,
                             )
                         }
                     }
@@ -86,9 +88,9 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
                 Text(
                     text = label,
                     fontSize = 11.5.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (banner.kind == ComposerBannerKind.QUOTE && !tokens.floatingChrome) inkMain else bannerAccent,
+                    color = if (banner.kind == ComposerBannerKind.QUOTE && !tokens.capabilities.floatingChrome) inkMain else bannerAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -112,10 +114,10 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(tokens.chipShape)
+                                .clip(tokens.shapes.chip)
                                 .let { mod ->
                                     with(provider) {
-                                        mod.chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                                        mod.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                                     }
                                 }
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
@@ -129,7 +131,7 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
                                     },
                                 ),
                                 fontSize = 10.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.Bold,
                                 color = inkMain,
                             )
@@ -147,8 +149,8 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(26.dp)
-                            .clip(tokens.controlShape)
-                            .let { mod -> with(provider) { mod.toolbarIconSurface(tokens, active = false) } },
+                            .clip(tokens.shapes.control)
+                            .let { mod -> with(provider) { mod.toolbarButtonSurface(tokens, active = false) } },
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -164,7 +166,7 @@ internal fun ColumnScope.UnifiedComposerDraftBanner(
 }
 
 /**
- * Single-copy horizontal attachment chip strip driven by [LocalPocketSkinTokens] and [LocalPocketSurfaceProvider].
+ * Single-copy horizontal attachment chip strip driven by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  */
 @Composable
 internal fun UnifiedComposerAttachmentStrip(
@@ -172,11 +174,11 @@ internal fun UnifiedComposerAttachmentStrip(
     onRetryAttachment: (String) -> Unit,
     onRemoveAttachment: (String) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val dangerColor = tokens.danger
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val dangerColor = tokens.colors.danger
 
     var previewingId by remember { mutableStateOf<String?>(null) }
     val previewingAttachment = remember(attachments, previewingId) {
@@ -204,8 +206,8 @@ internal fun UnifiedComposerAttachmentStrip(
                             with(provider) {
                                 mod.floatingOverlaySurface(
                                     tokens = tokens,
-                                    tint = if (isError) dangerColor else tokens.accent,
-                                    shape = tokens.inputShape,
+                                    tint = if (isError) dangerColor else tokens.colors.accent,
+                                    shape = tokens.shapes.input,
                                 )
                             }
                         }
@@ -215,7 +217,7 @@ internal fun UnifiedComposerAttachmentStrip(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .heightIn(min = UNIFIED_ATTACHMENT_MIN_HIT_DP.dp)
-                            .clip(tokens.chipShape)
+                            .clip(tokens.shapes.chip)
                             .then(
                                 if (att.supportsImagePreview) {
                                     Modifier
@@ -236,14 +238,14 @@ internal fun UnifiedComposerAttachmentStrip(
                                 modifier = Modifier
                                     .size(32.dp)
                                     .clip(thumbShape)
-                                    .border(0.6.dp, tokens.divider, thumbShape),
+                                    .border(0.6.dp, tokens.colors.divider, thumbShape),
                             )
                             Spacer(Modifier.width(7.dp))
                         } else if (att.state == "uploading") {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                             )
                             Spacer(Modifier.width(7.dp))
                         }
@@ -251,7 +253,7 @@ internal fun UnifiedComposerAttachmentStrip(
                             Text(
                                 text = att.name,
                                 fontSize = 11.5.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 fontWeight = FontWeight.Medium,
                                 color = inkMain,
                                 maxLines = 1,
@@ -265,10 +267,10 @@ internal fun UnifiedComposerAttachmentStrip(
                                     error = att.error,
                                 ),
                                 fontSize = 10.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 color = when {
                                     isError -> dangerColor
-                                    isReady -> tokens.live
+                                    isReady -> tokens.colors.live
                                     else -> inkSub
                                 },
                                 maxLines = 1,
@@ -287,7 +289,7 @@ internal fun UnifiedComposerAttachmentStrip(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(tokens.chipShape)
+                                    .clip(tokens.shapes.chip)
                                     .let { mod ->
                                         with(provider) {
                                             mod.chipSurface(tokens = tokens, tint = dangerColor, selected = true)
@@ -298,7 +300,7 @@ internal fun UnifiedComposerAttachmentStrip(
                                 Text(
                                     text = stringResource(R.string.common_retry),
                                     fontSize = 10.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
                                     color = dangerColor,
                                 )
@@ -316,8 +318,8 @@ internal fun UnifiedComposerAttachmentStrip(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(26.dp)
-                                .clip(tokens.controlShape)
-                                .let { mod -> with(provider) { mod.toolbarIconSurface(tokens, active = false) } },
+                                .clip(tokens.shapes.control)
+                                .let { mod -> with(provider) { mod.toolbarButtonSurface(tokens, active = false) } },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

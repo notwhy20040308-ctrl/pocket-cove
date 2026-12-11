@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun GoalInspectorActiveSections(
@@ -44,15 +45,15 @@ internal fun GoalInspectorActiveSections(
     resolvedPastGoals: List<RunProgressModels.RunGoal>,
     pastSectionExpanded: Boolean,
     onTogglePastExpanded: () -> Unit,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     paper: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
     cardShape: Shape,
     pillShape: Shape
 ) {
-    val skinTokens = theme.skinTokens
-    val editorial = !skinTokens.floatingChrome
+    val skinTokens = theme
+    val editorial = !skinTokens.capabilities.floatingChrome
     // 2A. Active Goal Objective Card (full untruncated title + distinct detail + cross-turn persistence hint)
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -73,16 +74,16 @@ internal fun GoalInspectorActiveSections(
             text = titleText,
             fontSize = 14.sp,
             lineHeight = 20.sp,
-            fontFamily = skinTokens.titleFont,
+            fontFamily = skinTokens.typography.titleFont,
             fontWeight = FontWeight.SemiBold,
-            color = theme.inkMain
+            color = theme.colors.inkPrimary
         )
         if (cardState.goalDetail.isNotBlank() && cardState.goalDetail != titleText) {
             Text(
                 text = cardState.goalDetail,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
-                color = theme.inkSub
+                color = theme.colors.inkSecondary
             )
         }
         HorizontalDivider(
@@ -94,7 +95,7 @@ internal fun GoalInspectorActiveSections(
             text = stringResource(R.string.goal_inspector_cross_turn_hint),
             fontSize = 11.sp,
             lineHeight = 15.sp,
-            color = theme.inkSub
+            color = theme.colors.inkSecondary
         )
     }
 
@@ -140,7 +141,7 @@ internal fun GoalInspectorActiveSections(
 private fun GoalInspectorFocusAndStepsCard(
     cardState: GoalTaskCardState,
     steps: List<RunProgressModels.RunStepItem>,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     cardShape: Shape,
     pillShape: Shape
@@ -163,7 +164,7 @@ private fun GoalInspectorFocusAndStepsCard(
                 text = stringResource(R.string.goal_inspector_focus_section),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 modifier = Modifier.weight(1f)
             )
             if (steps.isNotEmpty()) {
@@ -207,7 +208,7 @@ private fun GoalInspectorFocusAndStepsCard(
                         text = focus,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -240,7 +241,7 @@ private fun GoalInspectorFocusAndStepsCard(
                         step.isDone -> visual.doneColor
                         step.isInProgress -> visual.activeColor
                         step.isFailed -> visual.dangerColor
-                        else -> theme.inkSub.copy(alpha = 0.45f)
+                        else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
                     }
                     val stepStateLabel = when {
                         step.isDone -> stringResource(R.string.goal_inspector_step_done)
@@ -266,7 +267,7 @@ private fun GoalInspectorFocusAndStepsCard(
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
                             fontWeight = if (step.isInProgress) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (step.isDone || step.isSkipped) theme.inkSub else theme.inkMain,
+                            color = if (step.isDone || step.isSkipped) theme.colors.inkSecondary else theme.colors.inkPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -288,7 +289,7 @@ private fun GoalInspectorFocusAndStepsCard(
 private fun GoalInspectorSubagentsCard(
     cardState: GoalTaskCardState,
     subagents: List<RunProgressModels.RunSubagentItem>,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     cardShape: Shape
 ) {
@@ -310,7 +311,7 @@ private fun GoalInspectorSubagentsCard(
                 text = stringResource(R.string.goal_inspector_subagents_section),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 modifier = Modifier.weight(1f)
             )
             Text(
@@ -320,7 +321,7 @@ private fun GoalInspectorSubagentsCard(
                     cardState.totalSubagentCount
                 ),
                 fontSize = 11.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 style = TabularNumStyle
             )
         }
@@ -344,7 +345,7 @@ private fun GoalInspectorSubagentsCard(
                                 text = sub.label.ifBlank { sub.id },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -352,7 +353,7 @@ private fun GoalInspectorSubagentsCard(
                                 Text(
                                     text = sub.summary,
                                     fontSize = 11.sp,
-                                    color = theme.inkSub,
+                                    color = theme.colors.inkSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )

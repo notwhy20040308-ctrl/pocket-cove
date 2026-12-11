@@ -21,20 +21,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AiStudioEmptyConfigBody(
     loading: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     pillShape: Shape,
     primaryCtaColor: Color,
     onRefresh: () -> Unit,
     onOpenTagRules: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -47,28 +49,28 @@ internal fun AiStudioEmptyConfigBody(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                if (skinTokens.showEditorialDoubleRules) {
+                if (skinTokens.capabilities.showEditorialDoubleRules) {
                     Text(
                         text = "AI STUDIO · RUN SETTINGS",
                         fontSize = 9.5.sp,
-                        fontFamily = skinTokens.metaFont,
+                        fontFamily = skinTokens.typography.metaFont,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,
-                        color = skinTokens.sealAccent
+                        color = skinTokens.colors.sealAccent
                     )
                 }
                 Text(
                     text = stringResource(R.string.aistudio_sheet_title),
                     fontSize = 18.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = skinTokens.inkPrimary
+                    color = skinTokens.colors.inkPrimary
                 )
             }
-            AdaptiveSheetCloseButton(night = night, inkMain = skinTokens.inkPrimary, onClick = onDismiss)
+            AdaptiveSheetCloseButton(night = night, inkMain = skinTokens.colors.inkPrimary, onClick = onDismiss)
         }
 
-        if (skinTokens.showEditorialDoubleRules) {
+        if (skinTokens.capabilities.showEditorialDoubleRules) {
             surfaceProvider.ChromeDivider(skinTokens)
         }
 
@@ -88,12 +90,12 @@ internal fun AiStudioEmptyConfigBody(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = tokens.accent
+                        color = tokens.colors.accent
                     )
                     Text(
                         text = stringResource(R.string.aistudio_loading_config),
                         fontSize = 13.sp,
-                        color = tokens.inkSub
+                        color = tokens.colors.inkSecondary
                     )
                 }
             } else {
@@ -102,13 +104,13 @@ internal fun AiStudioEmptyConfigBody(
                         text = stringResource(R.string.aistudio_empty_title),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.inkMain
+                        color = tokens.colors.inkPrimary
                     )
                     Text(
                         text = stringResource(R.string.aistudio_empty_desc),
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
-                        color = tokens.inkSub
+                        color = tokens.colors.inkSecondary
                     )
                 }
             }
@@ -116,9 +118,9 @@ internal fun AiStudioEmptyConfigBody(
 
         AiStudioTagRulesShortcutCard(
             night = night,
-            inkMain = tokens.inkMain,
-            inkSub = tokens.inkSub,
-            accent = tokens.accent,
+            inkMain = tokens.colors.inkPrimary,
+            inkSub = tokens.colors.inkSecondary,
+            accent = tokens.colors.accent,
             onClick = onOpenTagRules
         )
 
@@ -131,7 +133,7 @@ internal fun AiStudioEmptyConfigBody(
                 shape = pillShape,
                 modifier = Modifier.weight(0.4f)
             ) {
-                Text(stringResource(R.string.common_close), color = tokens.inkMain)
+                Text(stringResource(R.string.common_close), color = tokens.colors.inkPrimary)
             }
             Button(
                 onClick = onRefresh,
@@ -139,7 +141,7 @@ internal fun AiStudioEmptyConfigBody(
                 shape = pillShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = primaryCtaColor,
-                    contentColor = skinTokens.onAccent
+                    contentColor = skinTokens.colors.onAccent
                 ),
                 modifier = Modifier.weight(0.6f)
             ) {

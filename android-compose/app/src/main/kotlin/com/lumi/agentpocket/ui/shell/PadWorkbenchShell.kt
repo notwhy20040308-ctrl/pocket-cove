@@ -35,6 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
+import com.lumi.agentpocket.ui.contract.host.LocalUiTopStatusInsetConsumed
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal val LocalSecondaryChatRouteProbe = staticCompositionLocalOf<PerformanceScreenProbe?> { null }
 
@@ -62,8 +66,8 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 return@BoxWithConstraints
             }
 
-            val tokens = LocalPocketSkinTokens.current
-            val surfaceProvider = LocalPocketSurfaceProvider.current
+            val tokens = LocalUiSkinTokens.current
+            val surfaceProvider = LocalUiSurfaceProvider.current
             val context = LocalContext.current
             val reduceMotion = LocalReduceMotion.current
             val topologyHost = LocalPadTopologyHostBridge.current
@@ -423,7 +427,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
             val shellNeedsCanvas = activeSessionId == null || isSplitActive || shellCtx.hostOverlayOpen ||
                 homeHubVisibility.hasVisibleContent || switcherVisibility.hasVisibleContent ||
                 inspectorVisibility.hasVisibleContent
-            val captureCanvas = tokens.supportsLiveBackdrop && (shellNeedsCanvas || primaryBackdropDemand.value)
+            val captureCanvas = tokens.capabilities.supportsLiveBackdrop && (shellNeedsCanvas || primaryBackdropDemand.value)
             val captureShellBackdropNow = paneCovered ||
                 homeHubVisibility.hasVisibleContent || switcherVisibility.hasVisibleContent ||
                 inspectorVisibility.hasVisibleContent
@@ -441,11 +445,10 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 LocalPadChatMaxWidth provides if (isSplitActive) Dp.Unspecified else PAD_CENTER_MAX_MEASURE_DP.dp,
             ) {
                 surfaceProvider.ScreenBackdrop(
-                    night = tokens.night,
-                    palette = tokens.palette,
+                    tokens = tokens,
                     captureContent = captureCanvas,
                 ) {
-                    CompositionLocalProvider(LocalBackdropProvidedByShell provides true) {
+                    CompositionLocalProvider(LocalUiBackdropProvidedByShell provides true) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -554,7 +557,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                                             .fillMaxWidth()
                                             .performanceDraw(splitProbe),
                                     ) {
-                                        CompositionLocalProvider(LocalTopStatusInsetConsumed provides true) {
+                                        CompositionLocalProvider(LocalUiTopStatusInsetConsumed provides true) {
                                             PadSplitWorkspace(
                                             activeSession = activeSession,
                                             activeSessionId = activeSessionId,
@@ -597,6 +600,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                                             },
                                             onClearSplitCodeRequest = { splitCodeRequest = null },
                                             onOpenArchitectureDocs = shellCtx.callbacks.onOpenArchitecture,
+                                            onSubmitReviewFeedback = shellCtx.callbacks.onSubmitReviewFeedback,
                                         )
                                         }
                                     }

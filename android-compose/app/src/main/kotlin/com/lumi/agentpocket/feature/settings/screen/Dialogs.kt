@@ -20,19 +20,22 @@ import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
-internal fun dialogFieldColors(tokens: AdaptiveSheetTokens): TextFieldColors =
+internal fun dialogFieldColors(tokens: UiSkinTokens): TextFieldColors =
     OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = tokens.accent,
-        unfocusedBorderColor = tokens.edge,
-        focusedContainerColor = tokens.insetBg,
-        unfocusedContainerColor = tokens.insetBg,
-        focusedTextColor = tokens.inkMain,
-        unfocusedTextColor = tokens.inkMain,
-        focusedLabelColor = tokens.accent,
-        unfocusedLabelColor = tokens.inkSub,
-        cursorColor = tokens.accent
+        focusedBorderColor = tokens.colors.accent,
+        unfocusedBorderColor = tokens.colors.divider,
+        focusedContainerColor = tokens.colors.insetBg,
+        unfocusedContainerColor = tokens.colors.insetBg,
+        focusedTextColor = tokens.colors.inkPrimary,
+        unfocusedTextColor = tokens.colors.inkPrimary,
+        focusedLabelColor = tokens.colors.accent,
+        unfocusedLabelColor = tokens.colors.inkSecondary,
+        cursorColor = tokens.colors.accent
     )
 
 @Composable
@@ -40,16 +43,16 @@ internal fun DialogChoiceChip(
     label: String,
     selected: Boolean,
     enabled: Boolean = true,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
     onClick: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
     val chipMod = with(provider) {
         Modifier.chipSurface(
             tokens = skinTokens,
-            tint = skinTokens.accent,
+            tint = skinTokens.colors.accent,
             selected = selected,
         )
     }
@@ -63,9 +66,9 @@ internal fun DialogChoiceChip(
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = when {
-                !enabled -> skinTokens.inkSecondary.copy(alpha = 0.45f)
-                selected -> skinTokens.accent
-                else -> skinTokens.inkPrimary
+                !enabled -> skinTokens.colors.inkSecondary.copy(alpha = 0.45f)
+                selected -> skinTokens.colors.accent
+                else -> skinTokens.colors.inkPrimary
             },
             maxLines = 1,
             softWrap = false,
@@ -116,10 +119,10 @@ fun TelemetryDialog(
         runCatching { java.net.URI.create(raw).authority ?: raw }.getOrDefault(raw)
     }
     val night = state.nightMode
-    val tokens = rememberAdaptiveSheetTokens(night, state.themePalette)
-    val sectionColor = tokens.accent
-    val bodyInk = tokens.inkMain
-    val subInk = tokens.inkSub
+    val tokens = rememberUiSkinTokens(night, state.themePalette)
+    val sectionColor = tokens.colors.accent
+    val bodyInk = tokens.colors.inkPrimary
+    val subInk = tokens.colors.inkSecondary
 
     val rttValue = livePing?.rttMs?.takeIf { it > 0 } ?: PocketHttp.effectiveNetworkRttMs()
     val rttText = when {
@@ -207,20 +210,20 @@ fun TelemetryDialog(
         dock.Present(ShellAuxiliaryKind.Telemetry, onDismiss, body)
         return
     }
-    val skinTokens = tokens.skinTokens
-    val telemetryDialogBg = skinTokens.modalBg.copy(alpha = skinTokens.modalBg.alpha.coerceAtLeast(0.95f))
+    val skinTokens = tokens
+    val telemetryDialogBg = skinTokens.colors.modalBg.copy(alpha = skinTokens.colors.modalBg.alpha.coerceAtLeast(0.95f))
     LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = telemetryDialogBg,
-        titleContentColor = skinTokens.inkPrimary,
-        textContentColor = skinTokens.inkPrimary,
-        shape = skinTokens.dialogShape,
+        titleContentColor = skinTokens.colors.inkPrimary,
+        textContentColor = skinTokens.colors.inkPrimary,
+        shape = skinTokens.shapes.dialog,
         title = {
             Text(
                 text = stringResource(R.string.dialog_telemetry_title),
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = skinTokens.inkPrimary
+                color = skinTokens.colors.inkPrimary
             )
         },
         text = content,
@@ -228,7 +231,7 @@ fun TelemetryDialog(
         confirmButton = {
             TextButton(
                 onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(contentColor = skinTokens.accent)
+                colors = ButtonDefaults.textButtonColors(contentColor = skinTokens.colors.accent)
             ) {
                 Text(stringResource(R.string.common_close), fontWeight = FontWeight.SemiBold)
             }
@@ -246,32 +249,32 @@ fun ArchiveSessionConfirmDialog(
         if (session.agent == "codex") R.string.dialog_archive_detail_codex
         else R.string.dialog_archive_detail_other
     )
-    val skinTokens = LocalPocketSkinTokens.current
-    val dialogBg = skinTokens.modalBg.copy(alpha = skinTokens.modalBg.alpha.coerceAtLeast(0.95f))
-    val mutedCol = skinTokens.inkSecondary
+    val skinTokens = LocalUiSkinTokens.current
+    val dialogBg = skinTokens.colors.modalBg.copy(alpha = skinTokens.colors.modalBg.alpha.coerceAtLeast(0.95f))
+    val mutedCol = skinTokens.colors.inkSecondary
     LocalizedAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = dialogBg,
-        titleContentColor = skinTokens.inkPrimary,
-        textContentColor = skinTokens.inkPrimary,
-        shape = skinTokens.dialogShape,
+        titleContentColor = skinTokens.colors.inkPrimary,
+        textContentColor = skinTokens.colors.inkPrimary,
+        shape = skinTokens.shapes.dialog,
         title = {
             Text(
                 text = stringResource(R.string.dialog_archive_title),
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = skinTokens.inkPrimary
+                color = skinTokens.colors.inkPrimary
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(session.displayTitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = skinTokens.inkPrimary)
+                Text(session.displayTitle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = skinTokens.colors.inkPrimary)
                 Text(detail, fontSize = 12.5.sp, color = mutedCol)
             }
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.dialog_archive_confirm), color = skinTokens.danger, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.dialog_archive_confirm), color = skinTokens.colors.danger, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

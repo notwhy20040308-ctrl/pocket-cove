@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun ChronologicalProcessHeader(
@@ -223,8 +226,8 @@ internal fun TimelineGroupSummaryRow(
     @Suppress("UNUSED_PARAMETER") paper: Boolean,
     onToggle: () -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -292,10 +295,10 @@ internal fun TimelineGroupSummaryRow(
     }
 }
 
-internal fun Modifier.subagentLinkSurface(tokens: PocketSkinTokens): Modifier =
-    if (!tokens.floatingChrome) {
+internal fun Modifier.subagentLinkSurface(tokens: UiSkinTokens): Modifier =
+    if (!tokens.capabilities.floatingChrome) {
         val shape = RoundedCornerShape(4.dp)
-        clip(shape).background(tokens.insetBg, shape)
+        clip(shape).background(tokens.colors.insetBg, shape)
     } else {
         val shape = RoundedCornerShape(10.dp)
         val fill = resolveGlassMaterialSpec(
@@ -308,7 +311,7 @@ internal fun Modifier.subagentLinkSurface(tokens: PocketSkinTokens): Modifier =
 
 internal fun Modifier.subagentLinkSurface(paper: Boolean, night: Boolean, palette: String): Modifier =
     subagentLinkSurface(
-        PocketSkinRegistry.resolveLegacySkinTokens(
+        BuiltInSkinsBootstrap.resolveSkinTokens(
             editorialSurface = paper,
             night = night,
             palette = palette
@@ -339,8 +342,8 @@ internal fun TimelineSectionHeaderContent(
     loadingFullTurn: Boolean = false,
     partialHint: Boolean = false,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val countPillShape = if (skinTokens.floatingChrome) CircleShape else RoundedCornerShape(5.dp)
+    val skinTokens = LocalUiSkinTokens.current
+    val countPillShape = if (skinTokens.capabilities.floatingChrome) CircleShape else RoundedCornerShape(5.dp)
     val pillText = when {
         knownTotalSteps == null -> stringResource(R.string.chat_progress_recent_pill, totalSteps)
         totalSteps < knownTotalSteps -> "$totalSteps / $knownTotalSteps"

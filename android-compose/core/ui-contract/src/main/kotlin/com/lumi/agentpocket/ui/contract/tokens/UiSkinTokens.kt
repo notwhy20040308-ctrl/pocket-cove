@@ -56,9 +56,14 @@ public data class UiColorTokens(
 ) {
     public fun platformAccent(agent: String): Color = platforms.forPlatform(agent)
 
+    public val scrimColor: Color get() = scrim.copy(alpha = 1f)
+
     public fun softTint(tone: Color, strong: Boolean = false): Color {
-        val isDark = (0.2126f * canvasBg.red + 0.7152f * canvasBg.green + 0.0722f * canvasBg.blue) < 0.35f &&
-            canvasBg.alpha > 0.01f
+        val isDark = if (canvasBg.alpha > 0.01f) {
+            (0.2126f * canvasBg.red + 0.7152f * canvasBg.green + 0.0722f * canvasBg.blue) < 0.35f
+        } else {
+            (0.2126f * inkPrimary.red + 0.7152f * inkPrimary.green + 0.0722f * inkPrimary.blue) > 0.5f
+        }
         val alpha = when {
             strong && isDark -> 0.24f
             strong -> 0.16f

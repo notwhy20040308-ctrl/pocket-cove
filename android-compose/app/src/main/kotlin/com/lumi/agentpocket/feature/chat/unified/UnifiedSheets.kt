@@ -46,6 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.sheet.UiSheetPreset
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun UnifiedAttachmentPicker(
@@ -53,13 +60,20 @@ internal fun UnifiedAttachmentPicker(
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    provider.BottomSheet(
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            fullBleedTop = false,
+            animateEntrance = !LocalReduceMotion.current,
+            preset = UiSheetPreset.LIGHT_ACTION,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        preset = GlassSheetPreset.LIGHT_ACTION,
-        fullBleedTop = false,
+        provider = provider,
     ) {
         Column(
             modifier = Modifier
@@ -74,13 +88,13 @@ internal fun UnifiedAttachmentPicker(
             ) {
                 Text(
                     text = stringResource(
-                        if (tokens.showEditorialDoubleRules) R.string.chat_paper_attach_sheet_title
+                        if (tokens.capabilities.showEditorialDoubleRules) R.string.chat_paper_attach_sheet_title
                         else R.string.chat_attach_sheet_title
                     ),
                     fontSize = 17.sp,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 UnifiedSheetCloseButton(
@@ -111,18 +125,18 @@ internal fun UnifiedAttachmentPicker(
 private fun UnifiedAttachmentActionRow(
     isImage: Boolean,
     label: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     onClick: () -> Unit,
 ) {
-    val accent = tokens.accent
+    val accent = tokens.colors.accent
     with(provider) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(tokens.cardShape)
+                .clip(tokens.shapes.card)
                 .cardSurface(tokens = tokens)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -174,15 +188,15 @@ private fun UnifiedAttachmentActionRow(
             Text(
                 text = label,
                 fontSize = 15.sp,
-                fontFamily = tokens.bodyFont,
+                fontFamily = tokens.typography.bodyFont,
                 fontWeight = FontWeight.Medium,
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 modifier = Modifier.weight(1f),
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = tokens.inkSecondary.copy(alpha = 0.72f),
+                tint = tokens.colors.inkSecondary.copy(alpha = 0.72f),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -196,28 +210,30 @@ internal fun UnifiedOutlineContent(
     onJump: (String?) -> Unit,
     onJumpToUnloadedAnchor: (String, (Boolean) -> Unit) -> Unit,
     onLoadOlder: () -> Unit,
+    searchHistory: suspend (String) -> ChatRemoteSearchState?,
     onToggleMapMode: (() -> Unit)? = null,
     onDismiss: () -> Unit = {},
     readingId: String? = remember(continuity) { continuity.captureOutlinePosition() },
     embeddedInDock: Boolean = false,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val resolvedAccent = if (tokens.floatingChrome) {
-        lerp(tokens.accent, tokens.inkPrimary, 0.42f)
+    val tokens = LocalUiSkinTokens.current
+    val resolvedAccent = if (tokens.capabilities.floatingChrome) {
+        lerp(tokens.colors.accent, tokens.colors.inkPrimary, 0.42f)
     } else {
-        tokens.accent
+        tokens.colors.accent
     }
     OutlineContents(
         state = state,
         continuity = continuity,
         readingId = readingId,
-        paper = !tokens.floatingChrome,
-        ink = tokens.inkPrimary,
-        secondary = tokens.inkSecondary,
+        paper = !tokens.capabilities.floatingChrome,
+        ink = tokens.colors.inkPrimary,
+        secondary = tokens.colors.inkSecondary,
         accent = resolvedAccent,
         onDismiss = onDismiss,
         onLoadOlder = onLoadOlder,
         onJumpToUnloadedAnchor = onJumpToUnloadedAnchor,
+        searchHistory = searchHistory,
         onJump = { id ->
             if (state.useMapMode) onToggleMapMode?.invoke()
             onJump(id)
@@ -233,12 +249,13 @@ internal fun UnifiedOutlineSheet(
     onJump: (String?) -> Unit,
     onJumpToUnloadedAnchor: (String, (Boolean) -> Unit) -> Unit,
     onLoadOlder: () -> Unit,
+    searchHistory: suspend (String) -> ChatRemoteSearchState?,
     onToggleMapMode: (() -> Unit)? = null,
     embeddedInDock: Boolean = false,
 ) {
     if (!embeddedInDock && !continuity.showOutlineSheet.value) return
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val readingId = remember(continuity) { continuity.captureOutlinePosition() }
     val dismiss = {
         continuity.outlineQuery.value = ""
@@ -251,6 +268,7 @@ internal fun UnifiedOutlineSheet(
             onJump = onJump,
             onJumpToUnloadedAnchor = onJumpToUnloadedAnchor,
             onLoadOlder = onLoadOlder,
+            searchHistory = searchHistory,
             onToggleMapMode = onToggleMapMode,
             onDismiss = {},
             readingId = readingId,
@@ -266,6 +284,7 @@ internal fun UnifiedOutlineSheet(
             onJump = onJump,
             onJumpToUnloadedAnchor = onJumpToUnloadedAnchor,
             onLoadOlder = onLoadOlder,
+            searchHistory = searchHistory,
             onToggleMapMode = onToggleMapMode,
             onDismiss = dismiss,
             readingId = readingId,
@@ -275,11 +294,18 @@ internal fun UnifiedOutlineSheet(
     if (dock != null) {
         dock.Present(ShellAuxiliaryKind.Outline, dismiss, body)
     } else {
-        provider.BottomSheet(
+        PocketBottomSheetHost(
             onDismiss = dismiss,
+            spec = UiBottomSheetSpec(
+                cornerRadius = tokens.shapes.sheetTopCorner,
+                contentColor = tokens.colors.inkPrimary,
+                fullBleedTop = false,
+                animateEntrance = !LocalReduceMotion.current,
+                preset = UiSheetPreset.DENSE_READER,
+                windowBlur = provider.supportsLiveBackdrop,
+            ),
             tokens = tokens,
-            preset = GlassSheetPreset.DENSE_READER,
-            fullBleedTop = false,
+            provider = provider,
         ) {
             body()
         }
@@ -293,15 +319,15 @@ internal fun UnifiedTurnInspectContent(
     showClose: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val node = ui.node
     val isUser = ui.isUser
     val isTucked = ui.isTucked
     val displayRef = ui.displayRef
     val metaText = formatTurnInspectorMeta(node.status, displayRef)
-    val roleTint = if (isUser) tokens.sealAccent else tokens.accent
-    val dangerTint = tokens.danger
+    val roleTint = if (isUser) tokens.colors.sealAccent else tokens.colors.accent
+    val dangerTint = tokens.colors.danger
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -315,13 +341,13 @@ internal fun UnifiedTurnInspectContent(
             with(provider) {
                 Box(
                     modifier = Modifier
-                        .clip(tokens.badgeShape)
+                        .clip(tokens.shapes.badge)
                         .chipSurface(tokens = tokens, tint = roleTint, selected = true)
                         .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = stringResource(
-                            if (tokens.showEditorialDoubleRules) {
+                            if (tokens.capabilities.showEditorialDoubleRules) {
                                 if (isUser) R.string.chat_paper_turn_badge_user else R.string.chat_paper_turn_badge_ai
                             } else {
                                 if (isUser) R.string.chat_turn_badge_user else R.string.chat_turn_badge_ai
@@ -329,7 +355,7 @@ internal fun UnifiedTurnInspectContent(
                             node.turnIndex + 1,
                         ),
                         fontSize = 11.5.sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = roleTint,
                     )
@@ -340,8 +366,8 @@ internal fun UnifiedTurnInspectContent(
                 Text(
                     text = metaText,
                     fontSize = 11.5.sp,
-                    fontFamily = tokens.metaFont,
-                    color = tokens.inkSecondary,
+                    fontFamily = tokens.typography.metaFont,
+                    color = tokens.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -360,14 +386,14 @@ internal fun UnifiedTurnInspectContent(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(if (tokens.floatingChrome) 32.dp else 30.dp)
-                                .clip(tokens.controlShape)
-                                .toolbarIconSurface(tokens = tokens, active = isTucked)
+                                .size(if (tokens.capabilities.floatingChrome) 32.dp else 30.dp)
+                                .clip(tokens.shapes.control)
+                                .toolbarButtonSurface(tokens = tokens, active = isTucked)
                                 .semantics { contentDescription = tuckDesc }
                                 .clickable(role = Role.Button) { ui.dispatch(TurnInspectorAction.TOGGLE_TUCK) },
                         ) {
                             MessageSideTuckActionIcon(
-                                tint = if (isTucked) tokens.accent else tokens.inkPrimary,
+                                tint = if (isTucked) tokens.colors.accent else tokens.colors.inkPrimary,
                                 isTucked = isTucked,
                             )
                         }
@@ -393,7 +419,7 @@ internal fun UnifiedTurnInspectContent(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 34.dp)
-                            .clip(tokens.chipShape)
+                            .clip(tokens.shapes.chip)
                             .chipSurface(tokens = tokens, tint = dangerTint, selected = false)
                             .clickable(role = Role.Button) { ui.dispatch(TurnInspectorAction.RECALL_AND_EDIT) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -409,8 +435,8 @@ internal fun UnifiedTurnInspectContent(
                     Row(
                         modifier = Modifier
                             .heightIn(min = 34.dp)
-                            .clip(tokens.chipShape)
-                            .chipSurface(tokens = tokens, tint = tokens.inkSecondary, selected = false)
+                            .clip(tokens.shapes.chip)
+                            .chipSurface(tokens = tokens, tint = tokens.colors.inkSecondary, selected = false)
                             .clickable(role = Role.Button) { ui.dispatch(TurnInspectorAction.CHECK_RECEIPT) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -419,7 +445,7 @@ internal fun UnifiedTurnInspectContent(
                             text = stringResource(R.string.chat_turn_check_receipt),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tokens.inkPrimary,
+                            color = tokens.colors.inkPrimary,
                         )
                     }
                 }
@@ -428,25 +454,25 @@ internal fun UnifiedTurnInspectContent(
 
         val dockItems = turnInspectorDockItems(
             ui = ui,
-            paper = !tokens.floatingChrome,
-            ink = tokens.inkPrimary,
-            processTint = tokens.accent,
-            editTint = tokens.sealAccent,
+            paper = !tokens.capabilities.floatingChrome,
+            ink = tokens.colors.inkPrimary,
+            processTint = tokens.colors.accent,
+            editTint = tokens.colors.sealAccent,
         )
         if (dockItems.isNotEmpty()) {
             with(provider) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(tokens.cardShape)
+                        .clip(tokens.shapes.card)
                         .cardSurface(tokens = tokens),
                 ) {
-                    TurnInspectorDockRow(items = dockItems, dividerColor = tokens.divider)
+                    TurnInspectorDockRow(items = dockItems, dividerColor = tokens.colors.divider)
                 }
             }
         }
 
-        ui.gatewayActions?.invoke(!tokens.floatingChrome)
+        ui.gatewayActions?.invoke(!tokens.capabilities.floatingChrome)
 
         if (ui.remoteActions.isNotEmpty()) {
             FlowRow(
@@ -456,8 +482,8 @@ internal fun UnifiedTurnInspectContent(
             ) {
                 ui.remoteActions.forEach { action ->
                     val tint = when (action) {
-                        RemoteTurnAction.RERUN -> tokens.accent
-                        RemoteTurnAction.EDIT -> tokens.inkPrimary
+                        RemoteTurnAction.RERUN -> tokens.colors.accent
+                        RemoteTurnAction.EDIT -> tokens.colors.inkPrimary
                         RemoteTurnAction.DELETE -> dangerTint
                     }
                     val selected = action == RemoteTurnAction.RERUN
@@ -465,7 +491,7 @@ internal fun UnifiedTurnInspectContent(
                         Row(
                             modifier = Modifier
                                 .heightIn(min = 34.dp)
-                                .clip(tokens.chipShape)
+                                .clip(tokens.shapes.chip)
                                 .chipSurface(tokens = tokens, tint = tint, selected = selected)
                                 .clickable(role = Role.Button) { ui.selectRemoteAction(action) }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -490,8 +516,8 @@ internal fun UnifiedTurnInspectContent(
         }
 
         HorizontalDivider(
-            color = tokens.divider,
-            thickness = if (tokens.floatingChrome) 0.6.dp else 0.8.dp,
+            color = tokens.colors.divider,
+            thickness = if (tokens.capabilities.floatingChrome) 0.6.dp else 0.8.dp,
         )
 
         if (ui.uncertainReceipt) {
@@ -499,12 +525,13 @@ internal fun UnifiedTurnInspectContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(tokens.cardShape)
-                        .cardSurface(
+                        .clip(tokens.shapes.card)
+                        .cardSurfaceWithNote(
                             tokens = tokens,
+                            elevated = false,
+                            accentEdge = tokens.colors.warn,
+                            shape = tokens.shapes.card,
                             note = true,
-                            accentEdge = tokens.warn,
-                            stackedShadow = false,
                         )
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -512,21 +539,21 @@ internal fun UnifiedTurnInspectContent(
                     Text(
                         text = stringResource(R.string.chat_turn_uncertain_notice),
                         fontSize = 12.5.sp,
-                        color = tokens.warn,
+                        color = tokens.colors.warn,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { ui.dispatch(TurnInspectorAction.CHECK_RECEIPT) }) {
                             Text(
                                 text = stringResource(R.string.chat_turn_query_receipt),
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         TextButton(onClick = { ui.dispatch(TurnInspectorAction.DISMISS_UNCERTAIN) }) {
                             Text(
                                 text = stringResource(R.string.chat_turn_dismiss_uncertain),
-                                color = tokens.inkSecondary,
+                                color = tokens.colors.inkSecondary,
                             )
                         }
                     }
@@ -539,12 +566,13 @@ internal fun UnifiedTurnInspectContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(tokens.cardShape)
-                        .cardSurface(
+                        .clip(tokens.shapes.card)
+                        .cardSurfaceWithNote(
                             tokens = tokens,
-                            note = true,
+                            elevated = false,
                             accentEdge = dangerTint,
-                            stackedShadow = false,
+                            shape = tokens.shapes.card,
+                            note = true,
                         )
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -559,7 +587,7 @@ internal fun UnifiedTurnInspectContent(
                         TextButton(onClick = { ui.dispatch(TurnInspectorAction.RETRY_FAILED_SEND) }) {
                             Text(
                                 text = stringResource(R.string.chat_send_failed_retry),
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -583,8 +611,8 @@ internal fun UnifiedTurnInspectSheet(
     embeddedInDock: Boolean = false,
     bodyContent: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val content: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier
@@ -607,11 +635,18 @@ internal fun UnifiedTurnInspectSheet(
             content = content,
         )
     } else {
-        provider.BottomSheet(
+        PocketBottomSheetHost(
             onDismiss = ui.dismiss,
+            spec = UiBottomSheetSpec(
+                cornerRadius = tokens.shapes.sheetTopCorner,
+                contentColor = tokens.colors.inkPrimary,
+                fullBleedTop = false,
+                animateEntrance = !LocalReduceMotion.current,
+                preset = UiSheetPreset.DENSE_READER,
+                windowBlur = provider.supportsLiveBackdrop,
+            ),
             tokens = tokens,
-            preset = GlassSheetPreset.DENSE_READER,
-            fullBleedTop = false,
+            provider = provider,
             content = content,
         )
     }
@@ -619,8 +654,8 @@ internal fun UnifiedTurnInspectSheet(
 
 @Composable
 private fun UnifiedSheetCloseButton(
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     onClick: () -> Unit,
 ) {
     val closeDesc = stringResource(R.string.common_close)
@@ -635,14 +670,14 @@ private fun UnifiedSheetCloseButton(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(if (tokens.floatingChrome) 32.dp else 30.dp)
-                    .clip(tokens.controlShape)
-                    .toolbarIconSurface(tokens = tokens, active = false),
+                    .size(if (tokens.capabilities.floatingChrome) 32.dp else 30.dp)
+                    .clip(tokens.shapes.control)
+                    .toolbarButtonSurface(tokens = tokens, active = false),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = tokens.inkPrimary,
+                    tint = tokens.colors.inkPrimary,
                     modifier = Modifier.size(16.dp),
                 )
             }

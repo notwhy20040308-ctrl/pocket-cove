@@ -176,6 +176,12 @@ export function codexDesktop(config, lookup, options = {}) {
     return readSettings(id, owner);
   }
 
+  async function pinOwner() {
+    const owner = await native.binding().catch(() => undefined);
+    const status = owner && await native.status(owner, { readOnly: true }).catch(() => undefined);
+    if (status?.initialized === true && supportedVersion(status.pinVersion)) return owner;
+  }
+
   async function permissionOwner() {
     const owner = await native.binding().catch(() => undefined);
     const status = owner && await native.status(owner).catch(() => undefined);
@@ -567,6 +573,18 @@ export function codexDesktop(config, lookup, options = {}) {
     liveReply: (id, turn) => ids.has(id) ? native.liveReply(id, turn).catch(() => undefined) : undefined,
     previousReply: id => ids.has(id) ? native.previousReply(id).catch(() => undefined) : undefined,
     readAccount: (method, params) => native.call(method, params),
+    canWriteNativePin: async () => Boolean(await pinOwner()),
+    async setPinned(id, pinned) {
+      const owner = candidate(id) && await pinOwner();
+      if (!owner) {
+        throw new HttpError(503, "CODEX_PIN_OWNER_UNAVAILABLE", "请打开支持置顶同步的 Codex 桌面桥");
+      }
+      const result = await native.call("thread/pin/set", { threadId: id, pinned }, owner)
+        .catch(() => undefined);
+      if (result?.pinned !== pinned) {
+        throw new HttpError(502, "CODEX_PIN_UNCONFIRMED", "Codex 置顶结果待核对，请刷新后重试");
+      }
+    },
     async archive(id, value) {
       const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
       await ownedThread(id, owner);

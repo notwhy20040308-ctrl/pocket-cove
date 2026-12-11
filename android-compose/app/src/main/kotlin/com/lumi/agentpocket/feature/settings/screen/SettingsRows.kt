@@ -22,8 +22,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +52,8 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppFontFamilyPreference
 import com.lumi.agentpocket.core.theme.AppFontScalePreset
 import com.lumi.agentpocket.core.theme.AppLanguage
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun SettingsCardGroup(
@@ -59,16 +61,15 @@ internal fun SettingsCardGroup(
     @Suppress("UNUSED_PARAMETER") glassEdge: Color,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val cardMod = with(provider) {
         Modifier
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = true,
                 accentEdge = null,
-                stackedShadow = true
             )
     }
     Column(
@@ -85,8 +86,8 @@ internal fun GlassLanguageRow(
     inkMain: Color,
     onSelectLanguage: (AppLanguage) -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val trackBg = inkMain.copy(alpha = if (night) 0.08f else 0.05f)
     val trackBorder = inkMain.copy(alpha = if (night) 0.14f else 0.09f)
     Column(
@@ -104,9 +105,9 @@ internal fun GlassLanguageRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(skinTokens.chipShape)
+                .clip(skinTokens.shapes.chip)
                 .background(trackBg)
-                .border(0.6.dp, trackBorder, skinTokens.chipShape)
+                .border(0.6.dp, trackBorder, skinTokens.shapes.chip)
                 .padding(2.5.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -118,7 +119,7 @@ internal fun GlassLanguageRow(
                 val itemMod = with(provider) {
                     Modifier
                         .weight(1f)
-                        .clip(skinTokens.chipShape)
+                        .clip(skinTokens.shapes.chip)
                         .then(
                             if (selected) {
                                 Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
@@ -140,7 +141,7 @@ internal fun GlassLanguageRow(
                         text = label,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain.copy(alpha = 0.78f),
+                        color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -159,8 +160,8 @@ internal fun GlassEdgeHandleSideRow(
     inkSub: Color,
     onSelectSide: (Boolean) -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val trackBg = inkMain.copy(alpha = if (night) 0.08f else 0.05f)
     val trackBorder = inkMain.copy(alpha = if (night) 0.14f else 0.09f)
     val leftLabel = stringResource(R.string.settings_side_left)
@@ -185,9 +186,9 @@ internal fun GlassEdgeHandleSideRow(
             )
             Row(
                 modifier = Modifier
-                    .clip(skinTokens.chipShape)
+                    .clip(skinTokens.shapes.chip)
                     .background(trackBg)
-                    .border(0.6.dp, trackBorder, skinTokens.chipShape)
+                    .border(0.6.dp, trackBorder, skinTokens.shapes.chip)
                     .padding(2.5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +199,7 @@ internal fun GlassEdgeHandleSideRow(
                     val sideMod = with(provider) {
                         Modifier
                             .widthIn(min = 52.dp)
-                            .clip(skinTokens.chipShape)
+                            .clip(skinTokens.shapes.chip)
                             .then(
                                 if (selected) {
                                     Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
@@ -220,7 +221,7 @@ internal fun GlassEdgeHandleSideRow(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain.copy(alpha = 0.78f),
+                            color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain.copy(alpha = 0.78f),
                             maxLines = 1,
                         )
                     }
@@ -238,11 +239,11 @@ internal fun GlassEdgeHandleSideRow(
 
 @Composable
 internal fun SettingsHairline(glassEdge: Color, night: Boolean) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 14.dp),
-        thickness = if (skinTokens.floatingChrome) 0.7.dp else 0.8.dp,
-        color = if (skinTokens.floatingChrome) glassEdge.copy(alpha = if (night) 0.16f else 0.72f) else skinTokens.divider
+        thickness = if (skinTokens.capabilities.floatingChrome) 0.7.dp else 0.8.dp,
+        color = if (skinTokens.capabilities.floatingChrome) glassEdge.copy(alpha = if (night) 0.16f else 0.72f) else skinTokens.colors.divider
     )
 }
 
@@ -313,7 +314,7 @@ internal fun SettingsToggleRow(
                 Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = inkSub)
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        PocketSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -360,8 +361,8 @@ internal fun GlassFontScaleRow(
     inkSub: Color,
     onSelectPreset: (AppFontScalePreset) -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val activeLabel = if (selectedPreset == AppFontScalePreset.DEFAULT) {
         stringResource(R.string.settings_font_scale_default_badge, selectedPreset.label)
     } else {
@@ -388,7 +389,7 @@ internal fun GlassFontScaleRow(
             Text(
                 text = activeLabel,
                 fontSize = 11.5.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 color = inkSub,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             )
@@ -406,14 +407,14 @@ internal fun GlassFontScaleRow(
                     val optionMod = with(provider) {
                         Modifier
                             .weight(1f)
-                            .clip(skinTokens.chipShape)
+                            .clip(skinTokens.shapes.chip)
                             .then(
                                 if (selected) {
                                     Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
                                 } else {
                                     Modifier
                                         .background(inlayBg)
-                                        .border(0.5.dp, inlayEdge, skinTokens.chipShape)
+                                        .border(0.5.dp, inlayEdge, skinTokens.shapes.chip)
                                 }
                             )
                             .semantics { contentDescription = optionDesc }
@@ -429,9 +430,9 @@ internal fun GlassFontScaleRow(
                         Text(
                             text = preset.label,
                             fontSize = 11.5.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                            color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                         )
@@ -472,15 +473,15 @@ internal fun GlassRenderQualityRow(
     inkSub: Color,
     onSelectQuality: (GlassQualityPreference) -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val options = listOf(
         GlassQualityPreference.AUTO,
         GlassQualityPreference.SMOOTH,
         GlassQualityPreference.FULL,
     )
     val activeBadge = when {
-        !skinTokens.supportsLiveBackdrop || activeRenderMode == PocketGlassRenderMode.ZERO_GLASS ->
+        !skinTokens.capabilities.supportsLiveBackdrop || activeRenderMode == PocketGlassRenderMode.ZERO_GLASS ->
             stringResource(R.string.settings_glass_quality_mode_zero)
         selectedQuality == GlassQualityPreference.AUTO ->
             stringResource(R.string.settings_glass_quality_auto_badge, localizedGlassRenderModeLabel(activeRenderMode))
@@ -507,7 +508,7 @@ internal fun GlassRenderQualityRow(
             Text(
                 text = activeBadge,
                 fontSize = 11.5.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 color = inkSub,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -526,14 +527,14 @@ internal fun GlassRenderQualityRow(
                 val optionMod = with(provider) {
                     Modifier
                         .weight(1f)
-                        .clip(skinTokens.chipShape)
+                        .clip(skinTokens.shapes.chip)
                         .then(
                             if (selected) {
                                 Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
                             } else {
                                 Modifier
                                     .background(inlayBg)
-                                    .border(0.5.dp, inlayEdge, skinTokens.chipShape)
+                                    .border(0.5.dp, inlayEdge, skinTokens.shapes.chip)
                             }
                         )
                         .semantics { contentDescription = optionDesc }
@@ -550,7 +551,7 @@ internal fun GlassRenderQualityRow(
                         text = label,
                         fontSize = 11.5.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                        color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -559,7 +560,7 @@ internal fun GlassRenderQualityRow(
         }
         Text(
             text = stringResource(
-                if (!skinTokens.supportsLiveBackdrop) R.string.settings_glass_quality_paper_note
+                if (!skinTokens.capabilities.supportsLiveBackdrop) R.string.settings_glass_quality_paper_note
                 else R.string.settings_glass_quality_subtitle
             ),
             fontSize = 11.5.sp,

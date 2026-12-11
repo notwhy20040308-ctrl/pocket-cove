@@ -20,6 +20,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun JournalProjectFolderSection(
@@ -30,16 +34,16 @@ internal fun JournalProjectFolderSection(
     onOpenArchitecture: () -> Unit,
     onOpenTab: (Int) -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val stamp = tokens.accent
-    val seal = tokens.sealAccent
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val stamp = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
     val swarmCount = summary.attentionMembers + summary.workingMembers + summary.standbyMembers
     val archDesc = stringResource(R.string.home_cd_open_architecture)
     val hubDesc = stringResource(R.string.home_cd_open_project_hub)
@@ -68,7 +72,7 @@ internal fun JournalProjectFolderSection(
                     modifier = with(provider) {
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .chipSurface(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
+                            .chipSurfaceWithRadius(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
                             .semantics { contentDescription = archDesc }
                             .clickable(onClick = onOpenArchitecture)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -89,7 +93,7 @@ internal fun JournalProjectFolderSection(
                 modifier = with(provider) {
                     Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .chipSurface(tokens = tokens, tint = seal, selected = false, cornerRadius = 4.dp)
+                        .chipSurfaceWithRadius(tokens = tokens, tint = seal, selected = false, cornerRadius = 4.dp)
                         .semantics { contentDescription = hubDesc }
                         .clickable { onOpenTab(0) }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
@@ -159,7 +163,7 @@ internal fun JournalProjectFolderSection(
                     summary.workingMembers > 0 -> stringResource(R.string.home_project_hub_working_count, summary.workingMembers)
                     else -> stringResource(R.string.home_project_hub_swarm_sub)
                 },
-                stripeColor = if (summary.attentionMembers > 0) tokens.warn else tokens.platformAccent("antigravity"),
+                stripeColor = if (summary.attentionMembers > 0) tokens.colors.warn else tokens.colors.platformAccent("antigravity"),
                 ink = ink,
                 inkMuted = inkMuted,
                 tokens = tokens,
@@ -180,8 +184,8 @@ private fun JournalFolderIndexCard(
     stripeColor: Color,
     ink: Color,
     inkMuted: Color,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -189,7 +193,7 @@ private fun JournalFolderIndexCard(
     Column(
         modifier = with(provider) {
             modifier
-                .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(5.dp))
+                .cardSurface(tokens = tokens, elevated = true, accentEdge = null, shape = RoundedCornerShape(5.dp))
                 .semantics { contentDescription = cardDesc }
                 .clickable(onClick = onClick)
         }

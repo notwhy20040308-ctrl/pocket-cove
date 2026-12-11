@@ -678,7 +678,7 @@ goal.new.step3|Run verification suite and capture concise delivery summary
 goal.past.live.paused.title|Prototype QUIC multiplexed stream transport
 goal.past.live.paused.detail|Paused after benchmark showed HTTP/2 SSE + Relay failover already met mobile latency budget; kept design notes for v2.
 goal.past.agy.done.title|Unify dual-skin semantic color & elevation tokens
-goal.past.agy.done.detail|Consolidated Liquid Glass frosted surfaces and Paper Journal cotton cards behind AdaptiveSheetTokens with 100% test pass.
+goal.past.agy.done.detail|Consolidated Liquid Glass frosted surfaces and Paper Journal cotton cards behind UiSkinTokens with 100% test pass.
 goal.past.agy.paused.title|Evaluate foldable tablet split-pane composer layout
 goal.past.agy.paused.detail|Paused until phone portrait/landscape polish ships; initial breakpoint notes recorded.
 goal.past.auth.done.title|Eliminate parallel token refresh race conditions
@@ -769,7 +769,7 @@ goal.new.step3|运行验证套件并汇总精简交付结论
 goal.past.live.paused.title|预研 QUIC 多路复用流式传输通道
 goal.past.live.paused.detail|基准测试表明 HTTP/2 SSE + 中继热切换已满足移动端延迟目标，已暂停并保留 v2 备选笔记。
 goal.past.agy.done.title|统一双皮肤语义色板与层级表面令牌
-goal.past.agy.done.detail|已将液态玻璃磨砂底板与纸质手账棉纸卡片收敛到 AdaptiveSheetTokens，相关单测全绿。
+goal.past.agy.done.detail|已将液态玻璃磨砂底板与纸质手账棉纸卡片收敛到 UiSkinTokens，相关单测全绿。
 goal.past.agy.paused.title|评估折叠屏与平板分栏输入布局
 goal.past.agy.paused.detail|待手机端竖屏与横屏收尾后再继续，已沉淀初步断点笔记。
 goal.past.auth.done.title|消除并发令牌刷新竞态与 401 风暴

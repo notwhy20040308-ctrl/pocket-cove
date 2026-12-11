@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun IdeaCard(
@@ -24,7 +25,7 @@ internal fun IdeaCard(
     store: PocketStore,
     pending: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onPreview: (SharedAttachment) -> Unit,
     onUpdateStatus: (String, String) -> Unit,
     onEdit: (BacklogModels.IdeaItem) -> Unit,
@@ -52,20 +53,20 @@ internal fun IdeaCard(
             listOfNotNull(promotedText, syncPendingText)
     }
     val hasDetails = body.isNotBlank() || refs.isNotEmpty() || metaLabels.isNotEmpty()
-    val liveColor = theme.live
+    val liveColor = theme.colors.live
     val actionPlan = remember(idea) { HubCardActionPolicy.resolveIdeaActions(idea) }
     val acceptance = actionPlan.acceptance
     val dot = when {
         acceptance != null -> hubAcceptanceInk(night)
-        stage == BacklogModels.IdeaStage.Advancing -> theme.accent
+        stage == BacklogModels.IdeaStage.Advancing -> theme.colors.accent
         stage == BacklogModels.IdeaStage.Delivered -> liveColor
-        else -> theme.inkSub.copy(alpha = 0.52f)
+        else -> theme.colors.inkSecondary.copy(alpha = 0.52f)
     }
     val statusColor = when {
         acceptance != null -> hubAcceptanceInk(night)
-        stage == BacklogModels.IdeaStage.Advancing -> theme.accent
+        stage == BacklogModels.IdeaStage.Advancing -> theme.colors.accent
         stage == BacklogModels.IdeaStage.Delivered -> liveColor.copy(alpha = if (night) 0.90f else 0.85f)
-        else -> theme.inkSub
+        else -> theme.colors.inkSecondary
     }
     val statusAccented = acceptance != null || stage == BacklogModels.IdeaStage.Advancing || stage == BacklogModels.IdeaStage.Delivered
 
@@ -73,9 +74,9 @@ internal fun IdeaCard(
     val primaryLabel = actionPlan.primary.localizedLabel()
     val badgeMenuItems = actionPlan.badgeAction.menu.map { spec ->
         val tint = when {
-            spec.accented -> theme.accent
+            spec.accented -> theme.colors.accent
             spec.liveTone -> liveColor
-            spec.muted -> theme.inkSub
+            spec.muted -> theme.colors.inkSecondary
             else -> null
         }
         HubOverflowMenuItem(
@@ -96,9 +97,9 @@ internal fun IdeaCard(
     }
     val overflowItems = actionPlan.overflow.map { spec ->
         val tint = when {
-            spec.accented -> theme.accent
+            spec.accented -> theme.colors.accent
             spec.liveTone -> liveColor
-            spec.muted -> theme.inkSub
+            spec.muted -> theme.colors.inkSecondary
             else -> null
         }
         HubOverflowMenuItem(
@@ -149,14 +150,14 @@ internal fun IdeaCard(
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = theme.inkSub
+                        color = theme.colors.inkSecondary
                     )
                     if (time.isNotBlank()) {
                         Text(
                             text = time,
                             lineHeight = 15.sp,
                             fontSize = 11.sp,
-                            color = theme.inkSub.copy(alpha = 0.82f),
+                            color = theme.colors.inkSecondary.copy(alpha = 0.82f),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -169,14 +170,14 @@ internal fun IdeaCard(
         },
         actions = {
             if (acceptance == null) {
-                HubActionChip(primaryLabel, theme.accent, night, primary = true) { onDiscuss(idea) }
+                HubActionChip(primaryLabel, theme.colors.accent, night, primary = true) { onDiscuss(idea) }
             }
             Spacer(Modifier.weight(1f))
             HubCardOverflowMenuButton(overflowItems, night, theme)
         }
     ) {
         HubBody(body, theme)
-        if (refs.isNotEmpty()) HubAttachmentStrip(refs, store, night, theme.inkSub, theme.accent, theme.edge, onPreview)
+        if (refs.isNotEmpty()) HubAttachmentStrip(refs, store, night, theme.colors.inkSecondary, theme.colors.accent, theme.colors.divider, onPreview)
         HubMetadata(metaLabels, theme, night)
     }
 }
@@ -209,6 +210,7 @@ internal fun QuickCaptureIdeaSheet(
     store: PocketStore,
     night: Boolean,
     palette: String,
+    availableProjects: List<Pair<String, String>> = emptyList(),
     onUpdateDraft: (BacklogModels.IdeaDraft) -> Unit,
     onClearDraft: () -> Unit,
     onAttachmentUploaded: (PendingAttachmentItem) -> Unit,
@@ -217,7 +219,7 @@ internal fun QuickCaptureIdeaSheet(
     onSubmit: (project: String, title: String, notes: String, tags: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
+    val theme = rememberUiSkinTokens(night, palette)
 
     // Keep text fields strictly in synchronous local Compose state to prevent
     // async StateFlow recomposition races from jumping Chinese IME cursors (ISS-033).
@@ -239,11 +241,9 @@ internal fun QuickCaptureIdeaSheet(
         stringResource(R.string.hub_tag_arch),
         stringResource(R.string.hub_tag_multiplatform)
     )
-    val projectChoices = listOf(
-        "agent-pocket" to "AgentPocket",
-        "AIProjectManager" to "APM",
-        "cyberlife-pi" to "CyberLife"
-    )
+    val projectChoices = remember(availableProjects, project) {
+        resolveHubProjectChoices(availableProjects, project)
+    }
     val projectPillLabel = projectChoices.firstOrNull { it.first.equals(project, ignoreCase = true) }?.second
         ?: ProjectCoordinatorStore.projectDisplayName(project)
 
@@ -308,7 +308,7 @@ internal fun QuickCaptureIdeaSheet(
     val clearTagsLabel = stringResource(R.string.hub_idea_tags_clear)
     val tagMenuOptions = buildList {
         if (selectedTagSet.isNotEmpty()) {
-            add(HubMetaMenuOption("__clear__", clearTagsLabel, selected = false, tint = theme.inkSub))
+            add(HubMetaMenuOption("__clear__", clearTagsLabel, selected = false, tint = theme.colors.inkSecondary))
         }
         tagPresets.forEach { tag ->
             add(HubMetaMenuOption(tag, "#$tag", selected = tag in selectedTagSet))
@@ -379,7 +379,7 @@ internal fun QuickCaptureIdeaSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = true,
                         options = projectChoices.map { (key, lbl) ->
                             HubMetaMenuOption(key, lbl, selected = project.equals(key, ignoreCase = true))
@@ -394,7 +394,7 @@ internal fun QuickCaptureIdeaSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = selectedTagSet.isNotEmpty(),
                         options = tagMenuOptions,
                         extraActionLabel = stringResource(R.string.hub_idea_tags_custom_action),
@@ -457,8 +457,8 @@ internal fun EditIdeaSheet(
     onSubmit: (title: String, notes: String, tags: String, status: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val liveColor = theme.live
+    val theme = rememberUiSkinTokens(night, palette)
+    val liveColor = theme.colors.live
 
     val initialStageKey = remember(idea.id, idea.status) {
         when (idea.status.trim().lowercase(Locale.ROOT)) {
@@ -502,7 +502,7 @@ internal fun EditIdeaSheet(
     val clearTagsLabel = stringResource(R.string.hub_idea_tags_clear)
     val tagMenuOptions = buildList {
         if (selectedTagSet.isNotEmpty()) {
-            add(HubMetaMenuOption("__clear__", clearTagsLabel, selected = false, tint = theme.inkSub))
+            add(HubMetaMenuOption("__clear__", clearTagsLabel, selected = false, tint = theme.colors.inkSecondary))
         }
         tagPresets.forEach { tag ->
             add(HubMetaMenuOption(tag, "#$tag", selected = tag in selectedTagSet))
@@ -513,9 +513,9 @@ internal fun EditIdeaSheet(
     val shelvedIdeaLabel = stringResource(R.string.hub_status_shelved)
     // Factual status options only; no manual fake advancing switch.
     val stageOptions = listOf(
-        HubMetaMenuOption("pending", activeIdeaLabel, selected = stageKey == "pending", tint = theme.accent),
+        HubMetaMenuOption("pending", activeIdeaLabel, selected = stageKey == "pending", tint = theme.colors.accent),
         HubMetaMenuOption("shipped", shippedIdeaLabel, selected = stageKey == "shipped", tint = liveColor),
-        HubMetaMenuOption("parked", shelvedIdeaLabel, selected = stageKey == "parked", tint = theme.inkSub)
+        HubMetaMenuOption("parked", shelvedIdeaLabel, selected = stageKey == "parked", tint = theme.colors.inkSecondary)
     )
     val stagePillLabel = when (stageKey) {
         "shipped" -> shippedIdeaLabel
@@ -524,8 +524,8 @@ internal fun EditIdeaSheet(
     }
     val stagePillColor = when (stageKey) {
         "shipped" -> liveColor
-        "pending" -> theme.accent
-        else -> theme.inkSub
+        "pending" -> theme.colors.accent
+        else -> theme.colors.inkSecondary
     }
 
     fun enqueueUpload(uri: Uri, preferImage: Boolean) {
@@ -600,7 +600,7 @@ internal fun EditIdeaSheet(
                     theme = theme,
                     night = night,
                     badgeText = idea.id,
-                    badgeColor = theme.inkSub,
+                    badgeColor = theme.colors.inkSecondary,
                     badgeMonospace = true,
                     onDismiss = onDismiss
                 )
@@ -630,7 +630,7 @@ internal fun EditIdeaSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = selectedTagSet.isNotEmpty(),
                         options = tagMenuOptions,
                         extraActionLabel = stringResource(R.string.hub_idea_tags_custom_action),

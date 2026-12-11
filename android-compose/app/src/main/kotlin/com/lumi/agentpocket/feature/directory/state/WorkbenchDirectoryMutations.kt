@@ -166,6 +166,7 @@ internal fun WorkbenchDirectoryController.performSetSessionPin(sid: String, pinn
     val optimistic = withPin(session, pinned, if (pinned) PocketModels.nowIsoUtc() else null)
     state.update { it.copy(pendingPins = it.pendingPins + (sid to optimistic)) }
     scope.launch {
+        var replayed = false
         try {
             val receipt = withContext(Dispatchers.IO) {
                 val key = URLEncoder.encode(sid, "UTF-8")
@@ -173,13 +174,15 @@ internal fun WorkbenchDirectoryController.performSetSessionPin(sid: String, pinn
             }
             withContext(projectUpdates) {
                 if (generation != currentConnectionGeneration() || sid !in state.value.pendingPins) return@withContext
+                replayed = receipt.optBoolean("replayed")
+                if (replayed) {
+                    store.put(pendingKey, "")
+                    return@withContext
+                }
+                val base = state.value.pinRow(sid) ?: session
+                val updated = PocketModels.parseSession(confirmedSessionPin(base.raw, receipt), store)
                 directoryEpoch.tryCommit(directoryEpoch.captureToken())
                 val rows = JSONArray()
-                val updated = withPin(
-                    state.value.pinRow(sid) ?: session,
-                    receipt.getBoolean("pinned"),
-                    receipt.takeUnless { it.isNull("pinnedAt") }?.getString("pinnedAt")
-                )
                 for (i in 0 until rawSessions.length()) {
                     rawSessions.optJSONObject(i)?.takeUnless { it.optString("id") == sid }?.let(rows::put)
                 }
@@ -198,6 +201,7 @@ internal fun WorkbenchDirectoryController.performSetSessionPin(sid: String, pinn
         } finally {
             if (generation == currentConnectionGeneration()) {
                 state.update { it.copy(pendingPins = it.pendingPins - sid) }
+                if (replayed && state.value.activeSession?.id == sid) performRefreshChatPin()
                 refreshDirectory(includeTimeline = true)
             }
         }
@@ -297,6 +301,13 @@ internal fun AgentPocketUiState.pinRow(id: String) =
         ?: activePinRow?.takeIf { it.id == id }
         ?: activeSession?.takeIf { it.id == id }
         ?: sessions.firstOrNull { it.id == id }
+
+internal fun confirmedSessionPin(cached: JSONObject?, receipt: JSONObject): JSONObject =
+    JSONObject(cached?.toString() ?: "{}")
+        .put("id", receipt.getString("sessionId"))
+        .put("pinned", receipt.getBoolean("pinned"))
+        .put("pinnedAt", receipt.get("pinnedAt"))
+        .put("pinSource", receipt.getString("pinSource"))
 
 internal fun mergeDirectoryPins(cached: JSONArray, remote: JSONArray): JSONArray? {
     val current = (0 until cached.length()).mapNotNull(cached::optJSONObject)

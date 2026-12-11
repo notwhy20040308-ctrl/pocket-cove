@@ -39,6 +39,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 /**
  * Handle-anchored non-modal quick-capture sticky note (ISS-229):
@@ -346,10 +348,10 @@ private fun QuickIdeaCaptureCardContainer(
     leftSide: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val corners = remember(leftSide, skinTokens.floatingChrome) {
-        resolveQuickNoteCardCornerSpec(leftSide = leftSide, paper = !skinTokens.floatingChrome)
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val corners = remember(leftSide, skinTokens.capabilities.floatingChrome) {
+        resolveQuickNoteCardCornerSpec(leftSide = leftSide, paper = !skinTokens.capabilities.floatingChrome)
     }
     val cardShape = remember(corners) {
         RoundedCornerShape(
@@ -359,7 +361,7 @@ private fun QuickIdeaCaptureCardContainer(
             bottomEnd = corners.bottomEndDp.dp,
         )
     }
-    val spineColor = skinTokens.accent.copy(
+    val spineColor = skinTokens.colors.accent.copy(
         alpha = if (skinTokens.night) 0.86f else 0.82f,
     )
     Box(
@@ -371,7 +373,8 @@ private fun QuickIdeaCaptureCardContainer(
                         role = UiSurfaceRole.CHROME,
                         tokens = skinTokens,
                         shape = cardShape,
-                        tint = if (skinTokens.floatingChrome) skinTokens.accent else Color.Unspecified,
+                        tint = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.accent else Color.Unspecified,
+                        active = false,
                     )
                 }
             }

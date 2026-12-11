@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import com.lumi.agentpocket.R
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Workbench directory card index and shared quota/bento helpers.
@@ -107,8 +108,8 @@ internal val LIQUID_GLASS_LONG_WINDOW_NIGHT = Color(0xFF60A5FA)  // Luminous Sky
 internal fun QuotaWindowSlice.usesLongWindowTone(isSecondarySlot: Boolean): Boolean =
     isSecondarySlot || durationSeconds > 86_400L
 
-private val DefaultQuotaSkinTokens: PocketSkinTokens by lazy {
-    PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
+private val DefaultQuotaSkinTokens: UiSkinTokens by lazy {
+    BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
 }
 
 internal fun quotaWindowRingColor(
@@ -116,8 +117,8 @@ internal fun quotaWindowRingColor(
     stale: Boolean,
     isSecondaryRing: Boolean,
     night: Boolean,
-    warnColor: Color = DefaultQuotaSkinTokens.warn,
-    dangerColor: Color = DefaultQuotaSkinTokens.danger,
+    warnColor: Color = DefaultQuotaSkinTokens.colors.warn,
+    dangerColor: Color = DefaultQuotaSkinTokens.colors.danger,
 ): Color = when {
     stale -> warnColor
     remainingPercent <= 10.0 -> dangerColor
@@ -131,8 +132,8 @@ internal fun quotaWindowRingColor(
     stale: Boolean,
     isSecondarySlot: Boolean,
     night: Boolean,
-    warnColor: Color = DefaultQuotaSkinTokens.warn,
-    dangerColor: Color = DefaultQuotaSkinTokens.danger,
+    warnColor: Color = DefaultQuotaSkinTokens.colors.warn,
+    dangerColor: Color = DefaultQuotaSkinTokens.colors.danger,
 ): Color = quotaWindowRingColor(
     remainingPercent = slice.remainingPct,
     stale = stale,
@@ -145,9 +146,9 @@ internal fun quotaWindowRingColor(
 internal fun quotaBarColor(
     remainingPercent: Double,
     stale: Boolean,
-    warnColor: Color = DefaultQuotaSkinTokens.warn,
-    dangerColor: Color = DefaultQuotaSkinTokens.danger,
-    liveColor: Color = DefaultQuotaSkinTokens.live,
+    warnColor: Color = DefaultQuotaSkinTokens.colors.warn,
+    dangerColor: Color = DefaultQuotaSkinTokens.colors.danger,
+    liveColor: Color = DefaultQuotaSkinTokens.colors.live,
 ): Color = when {
     stale -> warnColor
     remainingPercent <= 10.0 -> dangerColor

@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val QuickCaptureConfirmButtonSize = 42.dp
 
@@ -153,19 +154,19 @@ internal fun resolveQuickNoteAnchoredGeometry(
  */
 internal fun resolveQuickNoteCardCornerSpec(
     leftSide: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
 ): QuickNoteCardCornerSpec {
-    val attached = if (!tokens.floatingChrome) {
+    val attached = if (!tokens.capabilities.floatingChrome) {
         QUICK_NOTE_PAPER_ATTACHED_CORNER_DP
     } else {
         QUICK_NOTE_GLASS_ATTACHED_CORNER_DP
     }
-    val outer = if (!tokens.floatingChrome) {
+    val outer = if (!tokens.capabilities.floatingChrome) {
         QUICK_NOTE_PAPER_OUTER_CORNER_DP
     } else {
         QUICK_NOTE_GLASS_OUTER_CORNER_DP
     }
-    val stripe = if (!tokens.floatingChrome) {
+    val stripe = if (!tokens.capabilities.floatingChrome) {
         QUICK_NOTE_PAPER_SPINE_STRIPE_DP
     } else {
         0f
@@ -196,7 +197,7 @@ internal fun resolveQuickNoteCardCornerSpec(
     paper: Boolean,
 ): QuickNoteCardCornerSpec = resolveQuickNoteCardCornerSpec(
     leftSide = leftSide,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = false),
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = false),
 )
 
 /**

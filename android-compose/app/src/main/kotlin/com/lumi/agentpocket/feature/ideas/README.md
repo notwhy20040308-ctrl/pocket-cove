@@ -6,11 +6,9 @@
 | --- | --- |
 | `HubDrawerControls.kt` | 领域组件/逻辑 |
 | `HubDrawerEntries.kt` | 领域组件/逻辑 |
-| `IdeaDrawerContent.kt` | 领域组件/逻辑 |
-| `IdeaThemeComponents.kt` | 领域组件/逻辑 |
-| `ProjectIdeasEdge.kt` | 领域组件/逻辑 |
-| `ProjectIdeasExtension.kt` | 领域组件/逻辑 |
-| `ProjectIdeasHost.kt` | 领域组件/逻辑 |
+| `IdeaDrawerContent.kt` | 灵感池抽屉筛选、分组列表与状态快捷切换 |
+| `ProjectIdeasEdge.kt` | 聊天侧边灵感把手与工程中枢入口挂载及显隐规则 |
+| `ProjectIdeasHost.kt` | 项目灵感池宿主菜单与聊天更多菜单入口 |
 | `QuickIdeaCaptureBody.kt` | 灵感快记卡片正文（保存确认态、项目切换栏、输入框与确认按钮） |
 | `QuickIdeaCaptureCard.kt` | 灵感快记悬浮覆盖层入口、生命周期编排与双皮肤外框（液态玻璃/纸质手账） |
 | `QuickIdeaCaptureGestures.kt` | 灵感快记外部点击收起监听、进出场变换与贴边横滑收起手势 |

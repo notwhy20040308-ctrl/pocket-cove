@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Asymmetric semantic motion specification for the pure-icon [⏳ Queue | ⚡ Steer] toggle (ISS-160 / P-TN).
@@ -118,18 +121,18 @@ internal object SendModeMotionSpec {
         controls.steerDeclared || controls.canSelectSteer
 
     /**
-     * Unified skin-token send-mode color derivation from [PocketSkinTokens].
-     * Shifts [PocketSkinTokens.warn] toward warm gold so Queue active state maintains
-     * high contrast and clean hue separation from Steer [PocketSkinTokens.accent] across all themes.
+     * Unified skin-token send-mode color derivation from [UiSkinTokens].
+     * Shifts [UiSkinTokens.warn] toward warm gold so Queue active state maintains
+     * high contrast and clean hue separation from Steer [UiSkinTokens.accent] across all themes.
      */
-    fun resolveForTokens(tokens: PocketSkinTokens): SendModeGlassColors {
-        val warmGold = lerp(tokens.warn, Color.Yellow, if (tokens.night) 0.24f else 0.22f)
+    fun resolveForTokens(tokens: UiSkinTokens): SendModeGlassColors {
+        val warmGold = lerp(tokens.colors.warn, Color.Yellow, if (tokens.night) 0.24f else 0.22f)
         val queueFill = if (tokens.night) {
-            val darkBase = lerp(tokens.insetBg.copy(alpha = 1f), Color.Black, 0.42f)
-            lerp(darkBase, warmGold, 0.28f).copy(alpha = if (tokens.floatingChrome) 0.92f else 1f)
+            val darkBase = lerp(tokens.colors.insetBg.copy(alpha = 1f), Color.Black, 0.42f)
+            lerp(darkBase, warmGold, 0.28f).copy(alpha = if (tokens.capabilities.floatingChrome) 0.92f else 1f)
         } else {
-            val lightBase = tokens.cardBg.copy(alpha = 1f)
-            lerp(lightBase, warmGold, 0.32f).copy(alpha = if (tokens.floatingChrome) 0.94f else 1f)
+            val lightBase = tokens.colors.cardBg.copy(alpha = 1f)
+            lerp(lightBase, warmGold, 0.32f).copy(alpha = if (tokens.capabilities.floatingChrome) 0.94f else 1f)
         }
         val queueIcon = if (tokens.night) {
             lerp(warmGold, Color.White, 0.08f)
@@ -138,30 +141,30 @@ internal object SendModeMotionSpec {
         }
         val queueRim = warmGold.copy(alpha = if (tokens.night) 0.56f else 0.60f)
         val queueSheen = lerp(warmGold, Color.White, if (tokens.night) 0.65f else 0.80f)
-        val steerFill = if (tokens.floatingChrome) {
-            lerp(tokens.accent, Color.Black, if (tokens.night) 0.34f else 0.36f).copy(alpha = 0.88f)
+        val steerFill = if (tokens.capabilities.floatingChrome) {
+            lerp(tokens.colors.accent, Color.Black, if (tokens.night) 0.34f else 0.36f).copy(alpha = 0.88f)
         } else {
-            tokens.accent
+            tokens.colors.accent
         }
         return SendModeGlassColors(
-            trackFill = tokens.insetBg,
-            trackRim = tokens.divider,
+            trackFill = tokens.colors.insetBg,
+            trackRim = tokens.colors.divider,
             queueActiveFill = queueFill,
             queueActiveIcon = queueIcon,
             queueActiveRim = queueRim,
             queueActiveSheen = queueSheen,
             queueGlowTint = warmGold,
             steerActiveFill = steerFill,
-            steerActiveIcon = tokens.onAccent,
-            inactiveIcon = tokens.inkSecondary,
+            steerActiveIcon = tokens.colors.onAccent,
+            inactiveIcon = tokens.colors.inkSecondary,
         )
     }
 
     fun resolveGlassColors(night: Boolean, palette: String): SendModeGlassColors =
-        resolveForTokens(PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette))
+        resolveForTokens(BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = night, palette = palette))
 
     fun resolvePaperColors(night: Boolean, palette: String): SendModePaperColors {
-        val unified = resolveForTokens(PocketSkinRegistry.resolveTokens(skinId = "paper_journal", night = night, palette = palette))
+        val unified = resolveForTokens(BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = night, palette = palette))
         return SendModePaperColors(
             queueActiveFill = unified.queueActiveFill,
             queueActiveBorder = unified.queueActiveRim,
@@ -260,7 +263,7 @@ internal fun SendModeLightningIcon(
 /**
  * Unified skin-driven send mode segmented strip ([⏳ ━━━ ⚡]) with bidirectional liquid morph physics (ISS-165 / P-UK).
  * Single Animatable(0f) drives 120Hz zero-recomposition `drawBehind` thumb morph + `graphicsLayer` icon kinetics;
- * routes container chrome & semantic colors 100% through [LocalPocketSurfaceProvider] and [LocalPocketSkinTokens].
+ * routes container chrome & semantic colors 100% through [LocalUiSurfaceProvider] and [LocalUiSkinTokens].
  */
 @Composable
 internal fun SendModeChoices(
@@ -275,16 +278,16 @@ internal fun SendModeChoices(
 ) {
     if (!SendModeMotionSpec.shouldShowModeToggle(controls)) return
     val haptics = LocalHapticFeedback.current
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val colors = remember(skinTokens) { SendModeMotionSpec.resolveForTokens(skinTokens) }
     val morphState = rememberSendModeThumbMorphState(selected)
-    val glowTint = remember(skinTokens.accent, skinTokens.onAccent) {
-        lerp(skinTokens.accent, skinTokens.onAccent, 0.28f)
+    val glowTint = remember(skinTokens.colors.accent, skinTokens.colors.onAccent) {
+        lerp(skinTokens.colors.accent, skinTokens.colors.onAccent, 0.28f)
     }
 
-    val modePillShape = skinTokens.chipShape
-    val containerPadding = if (skinTokens.floatingChrome) {
+    val modePillShape = skinTokens.shapes.chip
+    val containerPadding = if (skinTokens.capabilities.floatingChrome) {
         ComposerToolbarMetrics.MODE_TOGGLE_GLASS_PADDING_DP.dp
     } else {
         ComposerToolbarMetrics.MODE_TOGGLE_PAPER_PADDING_DP.dp
@@ -295,7 +298,7 @@ internal fun SendModeChoices(
             base
                 .floatingOverlaySurface(
                     tokens = skinTokens,
-                    tint = skinTokens.accent,
+                    tint = skinTokens.colors.accent,
                     shape = modePillShape,
                 )
                 .padding(containerPadding)
@@ -305,7 +308,7 @@ internal fun SendModeChoices(
                     tokens = skinTokens,
                     shape = modePillShape,
                     active = false,
-                    tint = skinTokens.accent,
+                    tint = skinTokens.colors.accent,
                 )
                 .padding(containerPadding)
         }
@@ -323,7 +326,7 @@ internal fun SendModeChoices(
                     val thumbH = (size.height * morph.heightScale).coerceAtLeast(1f)
                     val topPx = (size.height - thumbH) * 0.5f
                     val pillRadius = minOf(thumbW, thumbH) * 0.5f
-                    val radius = if (skinTokens.floatingChrome) {
+                    val radius = if (skinTokens.capabilities.floatingChrome) {
                         pillRadius
                     } else {
                         val restPx = 5.dp.toPx()
@@ -334,7 +337,7 @@ internal fun SendModeChoices(
 
                     val mix = morph.colorMix.coerceIn(0f, 1f)
                     val boost = morph.glowBoost.coerceAtLeast(0f)
-                    if (skinTokens.floatingChrome) {
+                    if (skinTokens.capabilities.floatingChrome) {
                         val activeGlowTint = lerp(colors.queueGlowTint, glowTint, mix)
                         val restingWarmHalo = if (skinTokens.night) (1f - mix) * 0.15f else (1f - mix) * 0.10f
                         if (boost > 0.005f || restingWarmHalo > 0.005f) {
@@ -362,10 +365,10 @@ internal fun SendModeChoices(
                     val baseFill = lerp(colors.queueActiveFill, colors.steerActiveFill, mix)
                     val energizedFill = if (boost > 0.005f) {
                         val lift = (boost * if (skinTokens.night) 0.22f else 0.14f).coerceIn(0f, 0.30f)
-                        val highlightTarget = if (skinTokens.floatingChrome) {
-                            skinTokens.onAccent.copy(alpha = (baseFill.alpha + 0.08f).coerceAtMost(0.98f))
+                        val highlightTarget = if (skinTokens.capabilities.floatingChrome) {
+                            skinTokens.colors.onAccent.copy(alpha = (baseFill.alpha + 0.08f).coerceAtMost(0.98f))
                         } else {
-                            skinTokens.cardBg
+                            skinTokens.colors.cardBg
                         }
                         lerp(baseFill, highlightTarget, lift)
                     } else {
@@ -378,8 +381,8 @@ internal fun SendModeChoices(
                         cornerRadius = corner,
                     )
 
-                    if (skinTokens.floatingChrome) {
-                        val sheenColor = lerp(colors.queueActiveSheen, skinTokens.onAccent, mix)
+                    if (skinTokens.capabilities.floatingChrome) {
+                        val sheenColor = lerp(colors.queueActiveSheen, skinTokens.colors.onAccent, mix)
                         val topSheenAlpha = ((if (skinTokens.night) 0.26f else 0.52f) + boost * 0.18f).coerceIn(0f, 0.74f)
                         drawRoundRect(
                             brush = Brush.verticalGradient(
@@ -394,7 +397,7 @@ internal fun SendModeChoices(
                         )
                     }
 
-                    val steerRim = if (skinTokens.floatingChrome) skinTokens.divider else colors.steerActiveFill
+                    val steerRim = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.divider else colors.steerActiveFill
                     val baseRim = lerp(colors.queueActiveRim, steerRim, mix)
                     val rimColor = baseRim.copy(alpha = (baseRim.alpha + boost * 0.18f).coerceIn(0f, 0.85f))
                     drawRoundRect(
@@ -415,7 +418,7 @@ internal fun SendModeChoices(
                 val desc = stringResource(SendModeMotionSpec.contentDescriptionResFor(mode))
                 ComposerMicroTooltipAnchor(
                     tooltipText = stringResource(ComposerMicroTooltipSpec.labelResForSendMode(mode)),
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = skinTokens.night,
                     palette = skinTokens.palette,
                     clickEnabled = available,

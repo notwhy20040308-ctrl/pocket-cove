@@ -228,7 +228,7 @@ internal fun GroupsHome(
     }
 
     if (panel == "") return
-    val tokens = rememberAdaptiveSheetTokens(state.nightMode, state.themePalette)
+    val tokens = rememberUiSkinTokens(state.nightMode, state.themePalette)
     val fastScrollDesc = stringResource(R.string.groups_fast_scroll)
     val ephemeralLabel = stringResource(R.string.groups_ai_ephemeral_label)
     val descriptors = LocalPlatformDescriptors.current
@@ -453,7 +453,7 @@ internal fun GroupsHome(
                         Text(
                             text = error,
                             fontSize = 12.sp,
-                            color = tokens.danger
+                            color = tokens.colors.danger
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -461,10 +461,10 @@ internal fun GroupsHome(
                 ScrollStateFastScroller(
                     scrollState = sheetScrollState,
                     description = fastScrollDesc,
-                    paper = !tokens.skinTokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                     night = state.nightMode,
-                    secondary = tokens.inkSub,
-                    accent = tokens.accent,
+                    secondary = tokens.colors.inkSecondary,
+                    accent = tokens.colors.accent,
                     modifier = Modifier.matchParentSize()
                 )
             }

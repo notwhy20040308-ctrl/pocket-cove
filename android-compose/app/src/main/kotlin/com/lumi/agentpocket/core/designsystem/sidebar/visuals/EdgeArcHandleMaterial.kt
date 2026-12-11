@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.skin.paper.PaperMaterialSource
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 internal const val EDGE_ARC_ACTIVE_RIM_WIDTH_DP = 0.85f
 internal const val EDGE_ARC_ACTIVE_RIM_DAY_ALPHA = 0.56f
@@ -131,9 +132,9 @@ internal fun resolveEdgeHandleVisualSpec(
         )
     }
 
-    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
-    val accent = glassTokens.accent
-    val inkMain = glassTokens.inkPrimary
+    val glassTokens = resolveGlassUiSkinTokens(night = night, palette = palette)
+    val accent = glassTokens.colors.accent
+    val inkMain = glassTokens.colors.inkPrimary
     val goalAmber = if (night) Color(0xFFFFC46B) else Color(0xFFE88B2B)
     val baseGlassCore = resolveEdgeArcGlassCore(night = night, palette = palette)
     val resolvedCore = when {

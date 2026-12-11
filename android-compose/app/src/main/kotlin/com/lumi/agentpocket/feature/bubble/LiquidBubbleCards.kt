@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -30,13 +31,13 @@ internal fun HeroCrystalCard(
     onOpenMilestones: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val skinTokens = rememberAdaptiveSheetTokens(nightMode, palette).skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val dividerColor = skinTokens.divider
-    val statusTone = if (orb.activeCount > 0) skinTokens.live else accent
+    val skinTokens = rememberUiSkinTokens(nightMode, palette)
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val dividerColor = skinTokens.colors.divider
+    val statusTone = if (orb.activeCount > 0) skinTokens.colors.live else accent
 
     Box(
         modifier = with(surfaceProvider) {
@@ -44,9 +45,8 @@ internal fun HeroCrystalCard(
                 .fillMaxWidth()
                 .cardSurface(
                     tokens = skinTokens,
-                    note = false,
+                    elevated = true,
                     accentEdge = orb.color,
-                    stackedShadow = true,
                 )
         }
             .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
@@ -58,7 +58,8 @@ internal fun HeroCrystalCard(
                         Modifier.tintedBadgeSurface(
                             tokens = skinTokens,
                             tone = statusTone,
-                            shape = skinTokens.badgeShape,
+                            selected = false,
+                            shape = skinTokens.shapes.badge,
                         )
                     }
                 ) {
@@ -118,11 +119,11 @@ internal fun HeroCrystalCard(
             Spacer(Modifier.height(13.dp))
 
             Surface(
-                shape = skinTokens.inputShape,
-                color = skinTokens.insetBg,
+                shape = skinTokens.shapes.input,
+                color = skinTokens.colors.insetBg,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(0.75.dp, dividerColor, skinTokens.inputShape)
+                    .border(0.75.dp, dividerColor, skinTokens.shapes.input)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
                     Text(stringResource(R.string.bubble_hero_latest_activity), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = accent)
@@ -142,9 +143,9 @@ internal fun HeroCrystalCard(
                 Spacer(Modifier.height(9.dp))
                 val st = orb.topMilestoneStatus
                 val stCol = if (st.tone == SessionCapabilities.ApmTone.ACTIVE) {
-                    skinTokens.live
+                    skinTokens.colors.live
                 } else {
-                    skinTokens.platformAccent("apm")
+                    skinTokens.colors.platformAccent("apm")
                 }
                 Box(
                     modifier = with(surfaceProvider) {
@@ -153,7 +154,8 @@ internal fun HeroCrystalCard(
                             .tintedBadgeSurface(
                                 tokens = skinTokens,
                                 tone = stCol,
-                                shape = skinTokens.inputShape,
+                                selected = false,
+                                shape = skinTokens.shapes.input,
                             )
                     }
                         .clickable(onClick = onOpenMilestones)
@@ -180,7 +182,7 @@ internal fun HeroCrystalCard(
                                     tokens = skinTokens,
                                     tone = stCol,
                                     selected = true,
-                                    shape = skinTokens.badgeShape,
+                                    shape = skinTokens.shapes.badge,
                                 )
                             }
                         ) {
@@ -209,7 +211,7 @@ internal fun HeroCrystalCard(
                     color = inkSub,
                     modifier = Modifier.weight(1f)
                 )
-                Surface(color = accent, shape = skinTokens.chipShape) {
+                Surface(color = accent, shape = skinTokens.shapes.chip) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
@@ -221,13 +223,13 @@ internal fun HeroCrystalCard(
                             ),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = skinTokens.onAccent
+                            color = skinTokens.colors.onAccent
                         )
                         Spacer(Modifier.width(3.dp))
                         Icon(
                             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = skinTokens.onAccent,
+                            tint = skinTokens.colors.onAccent,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -245,10 +247,10 @@ internal fun CrystalSessionMiniRow(
     palette: String,
     onClick: () -> Unit
 ) {
-    val skinTokens = rememberAdaptiveSheetTokens(nightMode, palette).skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
+    val skinTokens = rememberUiSkinTokens(nightMode, palette)
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
 
     Box(
         modifier = with(surfaceProvider) {
@@ -256,9 +258,8 @@ internal fun CrystalSessionMiniRow(
                 .fillMaxWidth()
                 .cardSurface(
                     tokens = skinTokens,
-                    note = false,
-                    accentEdge = skinTokens.platformAccent(s.agent),
-                    stackedShadow = false,
+                    elevated = false,
+                    accentEdge = skinTokens.colors.platformAccent(s.agent),
                 )
         }
             .clickable(onClick = onClick)
@@ -275,8 +276,8 @@ internal fun CrystalSessionMiniRow(
                             .align(Alignment.BottomEnd)
                             .size(8.5.dp)
                             .clip(CircleShape)
-                            .background(skinTokens.live)
-                            .border(1.3.dp, skinTokens.cardBg, CircleShape)
+                            .background(skinTokens.colors.live)
+                            .border(1.3.dp, skinTokens.colors.cardBg, CircleShape)
                     )
                 }
             }
@@ -303,13 +304,14 @@ internal fun CrystalSessionMiniRow(
                             modifier = with(surfaceProvider) {
                                 Modifier.tintedBadgeSurface(
                                     tokens = skinTokens,
-                                    tone = skinTokens.warn,
-                                    shape = skinTokens.badgeShape,
+                                    tone = skinTokens.colors.warn,
+                                    selected = false,
+                                    shape = skinTokens.shapes.badge,
                                 )
                             }
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                         ) {
-                            Text(stringResource(R.string.bubble_badge_draft), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = skinTokens.warn)
+                            Text(stringResource(R.string.bubble_badge_draft), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = skinTokens.colors.warn)
                         }
                     }
                     if (!s.writable) {
@@ -318,7 +320,8 @@ internal fun CrystalSessionMiniRow(
                                 Modifier.tintedBadgeSurface(
                                     tokens = skinTokens,
                                     tone = inkSub,
-                                    shape = skinTokens.badgeShape,
+                                    selected = false,
+                                    shape = skinTokens.shapes.badge,
                                 )
                             }
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
@@ -364,11 +367,11 @@ internal fun CrystalSessionMiniRow(
 
 @Composable
 internal fun SessionFrostedRowCard(s: PocketModels.SessionItem, nightMode: Boolean, palette: String, onClick: () -> Unit) {
-    val skinTokens = rememberAdaptiveSheetTokens(nightMode, palette).skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
+    val skinTokens = rememberUiSkinTokens(nightMode, palette)
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
     val displayStatus = SessionDisplayStatusResolver.resolve(status = s.status)
     Box(
         modifier = with(surfaceProvider) {
@@ -396,7 +399,7 @@ internal fun SessionFrostedRowCard(s: PocketModels.SessionItem, nightMode: Boole
                     Text(
                         text = displayStatus.localizedDirectoryLabel(),
                         fontSize = 11.sp,
-                        color = if (s.status == "running") skinTokens.live else inkSub,
+                        color = if (s.status == "running") skinTokens.colors.live else inkSub,
                         modifier = Modifier.weight(1f)
                     )
                     Text(PocketModels.shortTime(s.updatedAt), fontSize = 11.sp, color = inkSub)
@@ -422,11 +425,11 @@ internal fun SessionFrostedRowCard(s: PocketModels.SessionItem, nightMode: Boole
 
 @Composable
 internal fun ProjectFrostedRowCard(g: TimelineModel.ProjectGroup, nightMode: Boolean, palette: String, onClick: () -> Unit) {
-    val skinTokens = rememberAdaptiveSheetTokens(nightMode, palette).skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
+    val skinTokens = rememberUiSkinTokens(nightMode, palette)
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
     Box(
         modifier = with(surfaceProvider) {
             Modifier

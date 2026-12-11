@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class SessionGroupsDualSkinVisualTest {
     @get:Rule val compose = createComposeRule()
@@ -182,8 +183,8 @@ class SessionGroupsDualSkinVisualTest {
             if (paper) GlassProbe.testTrace = GlassTrace { hits.add(it) }
             compose.setContent {
                 val bg = when {
-                    paper && night -> resolvePaperSkinTokens(night = true, palette = "mint").canvasBg
-                    paper -> resolvePaperSkinTokens(night = false, palette = "mint").canvasBg
+                    paper && night -> resolvePaperUiSkinTokens(night = true, palette = "mint").colors.canvasBg
+                    paper -> resolvePaperUiSkinTokens(night = false, palette = "mint").colors.canvasBg
                     night -> Color(0xFF0E1520)
                     else -> Color(0xFFE7F3EE)
                 }
@@ -192,7 +193,7 @@ class SessionGroupsDualSkinVisualTest {
                     LocalSessionDeck provides deck,
                     LocalGroupMove provides {},
                 ) {
-                    val tokens = rememberAdaptiveSheetTokens(night = night, palette = "mint")
+                    val tokens = rememberUiSkinTokens(night = night, palette = "mint")
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -219,7 +220,7 @@ class SessionGroupsDualSkinVisualTest {
                                 "edit" -> Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .background(tokens.cardBg)
+                                        .background(tokens.colors.cardBg)
                                         .padding(16.dp)
                                 ) {
                                     GroupEditorSheet(
@@ -235,7 +236,7 @@ class SessionGroupsDualSkinVisualTest {
                                 "plan" -> Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .background(tokens.cardBg)
+                                        .background(tokens.colors.cardBg)
                                         .padding(16.dp)
                                 ) {
                                     GroupSmartPlanSheet(

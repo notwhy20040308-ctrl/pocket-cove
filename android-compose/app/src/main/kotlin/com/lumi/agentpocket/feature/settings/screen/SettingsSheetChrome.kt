@@ -32,25 +32,30 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 private fun rememberSettingsSurfaceProvider(
     skinId: String,
     editorialSurface: Boolean,
-): PocketSurfaceProvider {
-    val activeProvider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+): UiSurfaceProvider {
+    val activeProvider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     if (skinId.isNotEmpty()) {
         return if (activeProvider.skinId == skinId) {
             activeProvider
         } else {
-            PocketSkinRegistry.resolve(skinId)
+            BuiltInSkinsBootstrap.resolveProvider(skinId)
         }
     }
     return when {
-        editorialSurface == !activeTokens.floatingChrome -> activeProvider
-        editorialSurface -> PocketSkinRegistry.resolve("paper_journal")
-        else -> PocketSkinRegistry.resolve("liquid_glass")
+        editorialSurface == !activeTokens.capabilities.floatingChrome -> activeProvider
+        editorialSurface -> BuiltInSkinsBootstrap.resolveProvider("paper_journal")
+        else -> BuiltInSkinsBootstrap.resolveProvider("liquid_glass")
     }
 }
 
@@ -60,10 +65,9 @@ internal fun SettingsSheetBackdropShell(
     paper: Boolean,
     night: Boolean,
     palette: String,
-    hasWindowBlur: Boolean,
 ) {
     val provider = rememberSettingsSurfaceProvider(skinId = skinId, editorialSurface = paper)
-    val activeTokens = LocalPocketSkinTokens.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (
         activeTokens.skinId == provider.skinId &&
         activeTokens.night == night &&
@@ -75,7 +79,7 @@ internal fun SettingsSheetBackdropShell(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val radius = tokens.sheetTopCorner
+    val radius = tokens.shapes.sheetTopCorner
     val bottomRadius = SettingsSheetSpec.BOTTOM_CORNER_DP.dp
     val shape = RoundedCornerShape(
         topStart = radius,
@@ -89,18 +93,10 @@ internal fun SettingsSheetBackdropShell(
             .sheetBackdropSurface(
                 tokens = tokens,
                 shape = shape,
-                hasWindowBlur = hasWindowBlur,
+                hasWindowBlur = false,
             )
     }
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        shape = shape,
-        color = tokens.canvasBg,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Box(modifier = backdropMod)
-    }
+    Box(modifier = backdropMod)
 }
 
 @Composable
@@ -115,8 +111,8 @@ internal fun SettingsSheetTopBar(
     onBackPill: () -> Unit,
     onCloseAll: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (activeTokens.skinId == provider.skinId && activeTokens.night == night) {
         activeTokens
     } else {
@@ -124,13 +120,13 @@ internal fun SettingsSheetTopBar(
             provider.resolveTokens(night = night, palette = activeTokens.palette)
         }
     }
-    val headerControlHeight = if (tokens.floatingChrome) 32.dp else 30.dp
+    val headerControlHeight = if (tokens.capabilities.floatingChrome) 32.dp else 30.dp
     val navEasing = FastOutSlowInEasing
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, bottom = if (tokens.floatingChrome) 10.dp else 8.dp)
+            .padding(start = 18.dp, end = 18.dp, bottom = if (tokens.capabilities.floatingChrome) 10.dp else 8.dp)
     ) {
         AnimatedContent(
             targetState = destination,
@@ -160,12 +156,12 @@ internal fun SettingsSheetTopBar(
             label = "settingsTopBar"
         ) { page ->
             if (page == SettingsDestination.Overview) {
-                if (tokens.showEditorialDoubleRules) {
+                if (tokens.capabilities.showEditorialDoubleRules) {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = "NOTEBOOK PREFERENCES",
                             fontSize = 9.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp,
                             color = accent
@@ -175,7 +171,7 @@ internal fun SettingsSheetTopBar(
                             fontSize = 19.sp,
                             lineHeight = 24.sp,
                             letterSpacing = (-0.2).sp,
-                            fontFamily = tokens.titleFont,
+                            fontFamily = tokens.typography.titleFont,
                             fontWeight = FontWeight.Bold,
                             color = ink,
                             maxLines = 1
@@ -187,7 +183,7 @@ internal fun SettingsSheetTopBar(
                         fontSize = 19.sp,
                         lineHeight = 24.sp,
                         letterSpacing = (-0.2).sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = ink,
                         maxLines = 1
@@ -203,9 +199,11 @@ internal fun SettingsSheetTopBar(
                         height = headerControlHeight,
                         provider = provider,
                         tokens = tokens.copy(
-                            inkPrimary = ink,
-                            divider = edge,
-                            pillIdleBg = pillIdleBg,
+                            colors = tokens.colors.copy(
+                                inkPrimary = ink,
+                                divider = edge,
+                                pillIdleBg = pillIdleBg,
+                            ),
                         ),
                         inkMain = ink,
                         onClick = onBackPill
@@ -215,7 +213,7 @@ internal fun SettingsSheetTopBar(
                         fontSize = 17.sp,
                         lineHeight = 22.sp,
                         letterSpacing = (-0.2).sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = ink,
                         maxLines = 1,
@@ -226,9 +224,11 @@ internal fun SettingsSheetTopBar(
             }
         }
 
-        provider.SheetCloseButton(
-            tokens = tokens.copy(inkPrimary = ink),
-            onClick = onCloseAll
+        PocketSheetCloseButton(
+            onClick = onCloseAll,
+            contentDescription = stringResource(R.string.common_close_panel),
+            tokens = tokens.copy(colors = tokens.colors.copy(inkPrimary = ink)),
+            provider = provider,
         )
     }
 }
@@ -236,8 +236,8 @@ internal fun SettingsSheetTopBar(
 @Composable
 private fun SettingsBackPill(
     height: Dp,
-    provider: PocketSurfaceProvider,
-    tokens: PocketSkinTokens,
+    provider: UiSurfaceProvider,
+    tokens: UiSkinTokens,
     inkMain: Color,
     onClick: () -> Unit
 ) {
@@ -247,8 +247,9 @@ private fun SettingsBackPill(
             .height(height)
             .controlPillSurface(
                 tokens = tokens,
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
                 active = false,
+                tint = tokens.colors.accent,
             )
             .semantics { contentDescription = backSettingsDesc }
             .clickable(onClick = onClick)

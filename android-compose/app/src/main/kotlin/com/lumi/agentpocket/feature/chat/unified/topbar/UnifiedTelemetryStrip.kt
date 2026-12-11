@@ -24,9 +24,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
- * Single-copy second-row telemetry strip driven by [LocalPocketSkinTokens] and [LocalPocketSurfaceProvider].
+ * Single-copy second-row telemetry strip driven by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  */
 @Composable
 internal fun UnifiedTelemetryStrip(
@@ -63,8 +66,8 @@ internal fun UnifiedTelemetryStrip(
     onOpenGoalStatus: (() -> Unit)? = null,
     onOpenScheduledTasks: (() -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val night = tokens.night
     val palette = tokens.palette
 
@@ -90,8 +93,8 @@ internal fun UnifiedTelemetryStrip(
         receiptGroups = slashReceipts,
         sessionGoal = state.sessionGoal,
     )
-    val scheduledTaskCount = state.scheduledTasks?.tasks?.size ?: 0
-    val showScheduledTasksBadge = scheduledTaskCount > 0 && onOpenScheduledTasks != null
+    val scheduledTaskSummary = ScheduleCountSummary.fromSnapshot(state.scheduledTasks)
+    val showScheduledTasksBadge = scheduledTaskSummary.hasAny && onOpenScheduledTasks != null
     val showSubagentBadge = shouldShowSubagentTopBadge(subagents, isSecondary)
     val showPermissionShield = onOpenPermissions != null && session.permissionEditor != null
     val showStrip = goalModeActive || showScheduledTasksBadge || showPermissionShield || showSubagentBadge ||
@@ -159,7 +162,7 @@ internal fun UnifiedTelemetryStrip(
         hasAnyAlert = hasAnyAlert,
         night = night,
         palette = palette,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         visualPolicy = visualPolicy,
     )
     val ctxColor = ctxBudget.textColor
@@ -168,7 +171,7 @@ internal fun UnifiedTelemetryStrip(
     val stripSurface = resolveChatTopSummaryStripSurfaceSpec(
         night = night,
         palette = palette,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         ctxElevated = ctxElevated,
         ctxColor = ctxColor,
     )
@@ -192,19 +195,19 @@ internal fun UnifiedTelemetryStrip(
     val canSwitchModel = SessionCapabilities.canSwitchModelSelector(ms, session.agent)
     val rowSpacing = when {
         isLandscapePad -> 10.dp
-        tokens.showEditorialDoubleRules -> ChatTopBarMetrics.SECOND_ROW_PAPER_SPACING_DP.dp
+        tokens.capabilities.showEditorialDoubleRules -> ChatTopBarMetrics.SECOND_ROW_PAPER_SPACING_DP.dp
         else -> ChatTopBarMetrics.SECOND_ROW_GLASS_SPACING_DP.dp
     }
 
     if (!isLandscapePad) {
-        if (tokens.floatingChrome) {
+        if (tokens.capabilities.floatingChrome) {
             Box(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
                 provider.ChromeDivider(tokens)
             }
         } else {
             HorizontalDivider(
                 thickness = 0.65.dp,
-                color = tokens.divider.copy(alpha = 0.90f),
+                color = tokens.colors.divider.copy(alpha = 0.90f),
                 modifier = Modifier.padding(top = 2.dp, bottom = 3.dp),
             )
         }
@@ -247,7 +250,7 @@ internal fun UnifiedTelemetryStrip(
                     goalModeActive = goalModeActive,
                     compactGoalBadge = compactGoalBadge,
                     showScheduledTasksBadge = showScheduledTasksBadge,
-                    scheduledTaskCount = scheduledTaskCount,
+                    scheduledTaskSummary = scheduledTaskSummary,
                     pillHeight = pillHeight,
                     inlineWithDividers = true,
                     onOpenPermissions = onOpenPermissions,
@@ -312,7 +315,7 @@ internal fun UnifiedTelemetryStrip(
                             goalModeActive = goalModeActive,
                             compactGoalBadge = compactGoalBadge,
                             showScheduledTasksBadge = showScheduledTasksBadge,
-                            scheduledTaskCount = scheduledTaskCount,
+                            scheduledTaskSummary = scheduledTaskSummary,
                             pillHeight = pillHeight,
                             inlineWithDividers = true,
                             onOpenPermissions = onOpenPermissions,
@@ -409,12 +412,12 @@ internal fun UnifiedTelemetrySplitRow(
 }
 
 @Composable
-internal fun UnifiedTelemetryVerticalRule(tokens: PocketSkinTokens) {
-    val width = if (tokens.showEditorialDoubleRules) 1.dp else 0.75.dp
-    val color = if (tokens.showEditorialDoubleRules) {
-        tokens.divider
+internal fun UnifiedTelemetryVerticalRule(tokens: UiSkinTokens) {
+    val width = if (tokens.capabilities.showEditorialDoubleRules) 1.dp else 0.75.dp
+    val color = if (tokens.capabilities.showEditorialDoubleRules) {
+        tokens.colors.divider
     } else {
-        tokens.divider.copy(alpha = if (tokens.night) 0.55f else 0.70f)
+        tokens.colors.divider.copy(alpha = if (tokens.night) 0.55f else 0.70f)
     }
     Box(
         modifier = Modifier

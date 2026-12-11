@@ -35,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Dedicated composer-docked Queued Messages tray (Antigravity Desktop style) for ISS-037 & ISS-091.
@@ -57,17 +59,17 @@ internal fun QueuedMessagesTray(
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night = night, palette = palette)
-    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
+    val skinTokens = tokens
     val trayColors = resolveQueuedTrayColors(tokens, night)
     var expanded by remember { mutableStateOf(true) }
     var expandedItemId by remember { mutableStateOf<String?>(null) }
     var showFullSheet by remember { mutableStateOf(false) }
 
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val warnAccent = skinTokens.warn
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val warnAccent = skinTokens.colors.warn
 
     val cardMod = with(surfaceProvider) {
         modifier
@@ -76,7 +78,7 @@ internal fun QueuedMessagesTray(
             .floatingOverlaySurface(
                 tokens = skinTokens,
                 tint = warnAccent,
-                shape = skinTokens.cardShape,
+                shape = skinTokens.shapes.card,
             )
     }
 
@@ -115,14 +117,14 @@ internal fun QueuedMessagesTray(
             )
             Box(
                 modifier = Modifier
-                    .clip(skinTokens.badgeShape)
+                    .clip(skinTokens.shapes.badge)
                     .background(warnAccent.copy(alpha = if (night) 0.24f else 0.14f))
                     .padding(horizontal = 5.5.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = items.size.toString(),
                     fontSize = 10.sp,
-                    fontFamily = skinTokens.metaFont,
+                    fontFamily = skinTokens.typography.metaFont,
                     fontWeight = FontWeight.Bold,
                     color = warnAccent
                 )
@@ -139,7 +141,7 @@ internal fun QueuedMessagesTray(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(26.dp)
-                    .clip(skinTokens.controlShape)
+                    .clip(skinTokens.shapes.control)
                     .background(warnAccent.copy(alpha = if (night) 0.22f else 0.13f))
                     .semantics { contentDescription = fullscreenDesc }
                     .clickable(role = Role.Button) { showFullSheet = true }
@@ -231,7 +233,7 @@ private fun QueuedMessagesFullSheet(
     online: Boolean,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     trayColors: QueuedTrayColors,
     onPromoteQueued: (QueuedOperationItem) -> Unit,
     onEditQueued: (QueuedOperationItem) -> Unit,

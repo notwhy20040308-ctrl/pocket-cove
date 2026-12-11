@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import java.util.Locale
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 /**
  * Adaptive Liquid Glass Bento Platform & Quota Widget:
@@ -57,14 +58,14 @@ internal fun PlatformQuotaGridTile(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val glassEdge = skinTokens.divider
-    val runningAccent = skinTokens.runningAccent
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val glassEdge = skinTokens.colors.divider
+    val runningAccent = skinTokens.colors.runningAccent
     val latest = sessions.firstOrNull()
     val primary = accounts.firstOrNull()
     val activeCount = remember(sessions) { sessions.count { it.status in activeStates } }
@@ -198,16 +199,15 @@ internal fun PlatformQuotaGridTile(
             with(surfaceProvider) {
                 mod.cardSurface(
                     tokens = skinTokens,
-                    note = false,
+                    elevated = false,
                     accentEdge = if (hasActive) platformTint else null,
-                    stackedShadow = false,
                 )
             }
         }
         .then(
-            if (skinTokens.floatingChrome) {
+            if (skinTokens.capabilities.floatingChrome) {
                 Modifier.glassTouchLumen(
-                    shape = skinTokens.cardShape,
+                    shape = skinTokens.shapes.card,
                     night = night,
                     accent = platformTint,
                     enabled = allowLumen,
@@ -240,7 +240,7 @@ internal fun PlatformQuotaGridTile(
                                 .size(7.dp)
                                 .clip(CircleShape)
                                 .background(runningAccent)
-                                .border(1.2.dp, skinTokens.cardBg, CircleShape)
+                                .border(1.2.dp, skinTokens.colors.cardBg, CircleShape)
                         )
                     }
                 }
@@ -265,7 +265,7 @@ internal fun PlatformQuotaGridTile(
                     if (wideBadge.isNotEmpty()) {
                         val badgeTone = when {
                             activeCount > 0 -> runningAccent
-                            stale -> skinTokens.warn
+                            stale -> skinTokens.colors.warn
                             else -> accent
                         }
                         Box(
@@ -273,7 +273,8 @@ internal fun PlatformQuotaGridTile(
                                 Modifier.tintedBadgeSurface(
                                     tokens = skinTokens,
                                     tone = badgeTone,
-                                    shape = skinTokens.badgeShape,
+                                    selected = false,
+                                    shape = skinTokens.shapes.badge,
                                 )
                             }
                         ) {
@@ -433,7 +434,7 @@ internal fun PlatformQuotaGridTile(
                     if (emptyStatusText.isNotEmpty()) {
                         val statusColor = when (emptyStatus) {
                             HomeQuotaEmptyStatus.SIGNED_OUT,
-                            HomeQuotaEmptyStatus.OFFLINE_NO_CACHE -> skinTokens.warn
+                            HomeQuotaEmptyStatus.OFFLINE_NO_CACHE -> skinTokens.colors.warn
                             else -> inkSub
                         }
                         Text(
@@ -460,7 +461,7 @@ internal fun PlatformQuotaGridTile(
             if (!wideMode) {
                 val footerColor = when {
                     activeCount > 0 -> runningAccent
-                    stale && hasQuotaReading -> skinTokens.warn
+                    stale && hasQuotaReading -> skinTokens.colors.warn
                     else -> inkSub.copy(alpha = 0.82f)
                 }
                 Text(

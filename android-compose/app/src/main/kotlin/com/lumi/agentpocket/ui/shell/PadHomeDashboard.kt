@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import kotlinx.coroutines.flow.StateFlow
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal enum class PadHomeSessionFilter {
     ALL,
@@ -64,8 +66,8 @@ internal fun PadHomeDashboard(
     onOpenInSplit: ((String) -> Unit)? = null,
     onOpenTopology: (() -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val effectiveHubEnabled = LocalEngineeringHubController.current.enabled
     remember { HomeBentoBuiltInWidgets.ensureRegistered() }
     LaunchedEffect(Unit) {
@@ -116,7 +118,7 @@ internal fun PadHomeDashboard(
         onSearchQueryChange(next)
     }
 
-    val useFloatingCommandOverlay = !embeddedInModal && tokens.floatingChrome
+    val useFloatingCommandOverlay = !embeddedInModal && tokens.capabilities.floatingChrome
 
     @Composable
     fun DashboardBody(

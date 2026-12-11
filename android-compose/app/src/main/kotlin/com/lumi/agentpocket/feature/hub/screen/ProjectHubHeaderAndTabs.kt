@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun HubTopBar(
@@ -39,16 +42,16 @@ internal fun HubTopBar(
     activeMissionMembers: Int,
     night: Boolean,
     palette: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     actions: HubSheetActions,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
     val currentPage = host.currentPage
-    val headerControlHeight = if (skinTokens.floatingChrome) 32.dp else 30.dp
+    val headerControlHeight = if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp
     val navEasing = FastOutSlowInEasing
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -82,14 +85,14 @@ internal fun HubTopBar(
         ) { page ->
             if (page == HubPage.Overview) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    if (skinTokens.showEditorialDoubleRules) {
+                    if (skinTokens.capabilities.showEditorialDoubleRules) {
                         Text(
                             text = "PROJECT FOLIO",
                             fontSize = 9.5.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
-                            color = skinTokens.sealAccent
+                            color = skinTokens.colors.sealAccent
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -98,7 +101,7 @@ internal fun HubTopBar(
                             fontSize = 19.sp,
                             lineHeight = 24.sp,
                             letterSpacing = (-0.2).sp,
-                            fontFamily = skinTokens.titleFont,
+                            fontFamily = skinTokens.typography.titleFont,
                             fontWeight = FontWeight.Bold,
                             color = inkMain,
                             maxLines = 1
@@ -114,7 +117,7 @@ internal fun HubTopBar(
                         color = if (hub.remoteAvailable && !hub.hasAnySectionError()) {
                             inkSub.copy(alpha = 0.85f)
                         } else {
-                            skinTokens.warn
+                            skinTokens.colors.warn
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -144,7 +147,7 @@ internal fun HubTopBar(
                     )
                     Text(
                         text = subTitle, fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.Bold, color = inkMain, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                     )
@@ -156,9 +159,9 @@ internal fun HubTopBar(
         }
 
         // Right-side primary capture CTA + Close (decluttered: no permanent refresh circle button)
-        val ctaColor = skinTokens.sealAccent
-        val ctaShape = skinTokens.chipShape
-        val isEditorialSurface = !skinTokens.floatingChrome
+        val ctaColor = skinTokens.colors.sealAccent
+        val ctaShape = skinTokens.shapes.chip
+        val isEditorialSurface = !skinTokens.capabilities.floatingChrome
         when (currentPage) {
             HubPage.Overview -> {
                 val hasIssueDraft = hub.issueDraft.hasContent()
@@ -180,7 +183,7 @@ internal fun HubTopBar(
                             label = stringResource(R.string.hub_menu_new_issue),
                             leadingIcon = { AdaptiveMenuIcons.IssueFlag(it) },
                             trailing = if (hasIssueDraft) {
-                                { HubTagPill(draftLabel, skinTokens.warn, night, tokens = theme) }
+                                { HubTagPill(draftLabel, skinTokens.colors.warn, night, tokens = theme) }
                             } else null,
                             onClick = { host.modals.showCreateMenu = false; host.modals.showCreateIssue = true }
                         )
@@ -188,7 +191,7 @@ internal fun HubTopBar(
                             label = stringResource(R.string.hub_menu_new_idea),
                             leadingIcon = { AdaptiveMenuIcons.IdeaSpark(it) },
                             trailing = if (hasIdeaDraft) {
-                                { HubTagPill(draftLabel, skinTokens.warn, night, tokens = theme) }
+                                { HubTagPill(draftLabel, skinTokens.colors.warn, night, tokens = theme) }
                             } else null,
                             onClick = { host.modals.showCreateMenu = false; host.modals.showCreateIdea = true }
                         )
@@ -218,10 +221,15 @@ internal fun HubTopBar(
             HubPage.Swarm -> Unit
         }
 
-        surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = actions.onDismiss)
+        PocketSheetCloseButton(
+            onClick = actions.onDismiss,
+            contentDescription = stringResource(R.string.common_close_panel),
+            tokens = skinTokens,
+            provider = surfaceProvider,
+        )
     }
 
-    if (skinTokens.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
+    if (skinTokens.capabilities.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
 
     SectionSyncErrorBanner(
         selectedTab = currentPage.tabIndex, sectionErrors = hub.sectionErrors, loading = hub.loading,
@@ -237,14 +245,17 @@ internal fun ColumnScope.HubPageContent(
     effectiveMissions: List<BacklogModels.MissionItem>,
     summary: BacklogModels.ProjectHubSummary,
     store: PocketStore,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     actions: HubSheetActions,
     resolveOverview: @Composable () -> BacklogModels.HubOverview,
 ) {
     val hub = state.projectHub
     val night = state.nightMode
     val palette = state.themePalette
-    val (_, inkMain, inkSub, accent, glassEdge) = theme
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
+    val glassEdge = theme.colors.divider
     val currentPage = host.currentPage
     val navEasing = FastOutSlowInEasing
 
@@ -383,20 +394,20 @@ internal fun HubBackButton(
     label: String,
     height: Dp,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     val backDesc = stringResource(R.string.hub_cd_back_to, label)
     val buttonMod = with(surfaceProvider) {
         Modifier
             .height(height)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = false,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
             )
             .semantics { contentDescription = backDesc }
             .clickable(onClick = onClick)
@@ -410,7 +421,7 @@ internal fun HubBackButton(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             contentDescription = null,
-            tint = theme.inkMain,
+            tint = theme.colors.inkPrimary,
             modifier = Modifier.size(16.dp)
         )
         Text(
@@ -418,7 +429,7 @@ internal fun HubBackButton(
             fontSize = 12.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = theme.inkMain,
+            color = theme.colors.inkPrimary,
             maxLines = 1
         )
     }

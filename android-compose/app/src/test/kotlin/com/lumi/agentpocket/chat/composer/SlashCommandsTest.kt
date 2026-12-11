@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class SlashCommandsTest {
     private val hint = SlashCatalogHint("codex:a", "scope", "r1", "available")
@@ -258,7 +259,7 @@ class SlashCommandsTest {
                     val grain = if (paper) (if (night) 4 else -5) / 255f else 0f
                     val worst = Color((base.red + grain).coerceIn(0f,1f), (base.green + grain).coerceIn(0f,1f),
                         (base.blue + grain).coerceIn(0f,1f))
-                    val chipIdle = (if (paper) resolvePaperSkinTokens(night = night, palette = palette).cardBg
+                    val chipIdle = (if (paper) resolvePaperUiSkinTokens(night = night, palette = palette).colors.cardBg
                         else s.textPrimary.copy(alpha = if (night) 0.06f else 0.045f)).compositeOver(worst)
                     for (bg in listOf(worst, s.pressHighlightColor.compositeOver(worst), chipIdle)) {
                         fun contrast(ink: Color, surface: Color = bg): Float {

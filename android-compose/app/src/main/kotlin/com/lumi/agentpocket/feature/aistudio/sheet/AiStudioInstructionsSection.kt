@@ -24,22 +24,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AiStudioInstructionsSection(
     systemInstructionsState: MutableState<String>,
     editable: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     pillShape: Shape,
     fieldShape: Shape,
     fieldColors: TextFieldColors
 ) {
     var systemInstructions by systemInstructionsState
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -58,7 +60,7 @@ internal fun AiStudioInstructionsSection(
                     tokens = skinTokens,
                     tone = inkSub,
                     selected = false,
-                    shape = skinTokens.badgeShape,
+                    shape = skinTokens.shapes.badge,
                 )
             }
             Box(
@@ -78,7 +80,7 @@ internal fun AiStudioInstructionsSection(
                         tokens = skinTokens,
                         shape = pillShape,
                         active = false,
-                        tint = skinTokens.accent,
+                        tint = skinTokens.colors.accent,
                     )
                 }
                 Box(

@@ -27,13 +27,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun HubOverviewSection(
     overview: BacklogModels.HubOverview,
     summary: BacklogModels.ProjectHubSummary,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     coordinatorStrip: (@Composable () -> Unit)? = null,
     issueCard: @Composable (BacklogModels.IssueItem, Boolean, HubGroupPosition) -> Unit,
     ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit,
@@ -49,13 +50,13 @@ internal fun HubOverviewSection(
     val (workingIdeas, waitingIdeas) = remember(overview.activeIdeas) {
         overview.activeIdeas.partition { BacklogModels.ideaSimpleStage(it) == BacklogModels.IdeaStage.Advancing }
     }
-    val skinTokens = theme.skinTokens
-    val deliveredColor = if (skinTokens.floatingChrome) {
-        skinTokens.live.copy(alpha = if (night) 0.90f else 0.84f)
+    val skinTokens = theme
+    val deliveredColor = if (skinTokens.capabilities.floatingChrome) {
+        skinTokens.colors.live.copy(alpha = if (night) 0.90f else 0.84f)
     } else {
-        skinTokens.live
+        skinTokens.colors.live
     }
-    val mutedCountColor = theme.inkSub.copy(alpha = 0.52f)
+    val mutedCountColor = theme.colors.inkSecondary.copy(alpha = 0.52f)
     val acceptanceInk = hubAcceptanceInk(night)
     val acceptingIssues = overview.acceptanceIssues.size
     val acceptingIdeas = overview.acceptanceIdeas.size
@@ -84,10 +85,10 @@ internal fun HubOverviewSection(
             val issueHighlight = acceptingIssues > 0 || summary.p0Issues > 0
             val issueDotColor = when {
                 acceptingIssues > 0 -> acceptanceInk
-                summary.p0Issues > 0 -> skinTokens.danger
-                overview.workingIssues.isNotEmpty() -> skinTokens.live
-                summary.openIssues > 0 -> skinTokens.warn
-                else -> theme.inkSub.copy(alpha = 0.45f)
+                summary.p0Issues > 0 -> skinTokens.colors.danger
+                overview.workingIssues.isNotEmpty() -> skinTokens.colors.live
+                summary.openIssues > 0 -> skinTokens.colors.warn
+                else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
             }
             val issueStatus = when {
                 acceptingIssues > 0 -> stringResource(R.string.hub_overview_review_fmt, acceptingIssues)
@@ -98,21 +99,21 @@ internal fun HubOverviewSection(
                 else -> stringResource(R.string.hub_overview_all_clear)
             }
             val issueValueColor = when {
-                summary.p0Issues > 0 -> skinTokens.danger
-                summary.openIssues > 0 -> theme.inkMain
+                summary.p0Issues > 0 -> skinTokens.colors.danger
+                summary.openIssues > 0 -> theme.colors.inkPrimary
                 else -> mutedCountColor
             }
             val issueStatusColor = when {
                 acceptingIssues > 0 -> acceptanceInk
-                summary.p0Issues > 0 -> skinTokens.danger
+                summary.p0Issues > 0 -> skinTokens.colors.danger
                 overview.workingIssues.isNotEmpty() -> deliveredColor
-                else -> theme.inkSub
+                else -> theme.colors.inkSecondary
             }
 
             val ideaDotColor = when {
                 acceptingIdeas > 0 -> acceptanceInk
-                summary.activeIdeas > 0 -> theme.accent
-                else -> theme.inkSub.copy(alpha = 0.45f)
+                summary.activeIdeas > 0 -> theme.colors.accent
+                else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
             }
             val ideaStatus = when {
                 acceptingIdeas > 0 -> stringResource(R.string.hub_overview_review_fmt, acceptingIdeas)
@@ -120,20 +121,20 @@ internal fun HubOverviewSection(
                 summary.activeIdeas > 0 -> stringResource(R.string.hub_overview_active_fmt, summary.activeIdeas)
                 else -> stringResource(R.string.hub_overview_jot_idea)
             }
-            val ideaValueColor = if (summary.activeIdeas > 0) theme.inkMain else mutedCountColor
+            val ideaValueColor = if (summary.activeIdeas > 0) theme.colors.inkPrimary else mutedCountColor
             val ideaStatusColor = when {
                 acceptingIdeas > 0 -> acceptanceInk
-                workingIdeas.isNotEmpty() -> theme.accent
-                else -> theme.inkSub
+                workingIdeas.isNotEmpty() -> theme.colors.accent
+                else -> theme.colors.inkSecondary
             }
 
             val activeSwarmCount = summary.attentionMembers + summary.workingMembers + summary.standbyMembers
             val swarmHighlight = summary.attentionMembers > 0 || summary.workingMembers > 0
             val swarmDotColor = when {
-                summary.attentionMembers > 0 -> skinTokens.danger
-                summary.workingMembers > 0 -> skinTokens.live
-                summary.standbyMembers > 0 -> skinTokens.warn
-                else -> theme.inkSub.copy(alpha = 0.45f)
+                summary.attentionMembers > 0 -> skinTokens.colors.danger
+                summary.workingMembers > 0 -> skinTokens.colors.live
+                summary.standbyMembers > 0 -> skinTokens.colors.warn
+                else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
             }
             val swarmStatus = when {
                 summary.attentionMembers > 0 -> stringResource(R.string.hub_overview_attention_fmt, summary.attentionMembers)
@@ -142,15 +143,15 @@ internal fun HubOverviewSection(
                 else -> stringResource(R.string.status_idle)
             }
             val swarmValueColor = when {
-                summary.attentionMembers > 0 -> skinTokens.danger
-                activeSwarmCount > 0 -> theme.inkMain
+                summary.attentionMembers > 0 -> skinTokens.colors.danger
+                activeSwarmCount > 0 -> theme.colors.inkPrimary
                 else -> mutedCountColor
             }
             val swarmStatusColor = when {
-                summary.attentionMembers > 0 -> skinTokens.danger
+                summary.attentionMembers > 0 -> skinTokens.colors.danger
                 summary.workingMembers > 0 -> deliveredColor
-                summary.standbyMembers > 0 -> skinTokens.warn
-                else -> theme.inkSub
+                summary.standbyMembers > 0 -> skinTokens.colors.warn
+                else -> theme.colors.inkSecondary
             }
 
             Row(
@@ -261,7 +262,7 @@ internal fun HubOverviewSection(
                             HubInsetDivider(night, theme, startInset = 14.dp)
                             OverviewCardFooterBar(
                                 leftLabel = stringResource(R.string.hub_overview_all_working_ideas, workingIdeas.size),
-                                leftColor = theme.accent,
+                                leftColor = theme.colors.accent,
                                 onLeftClick = { openIdeas("active") }
                             )
                         }
@@ -320,7 +321,7 @@ internal fun HubOverviewSection(
                             HubInsetDivider(night, theme, startInset = 14.dp)
                             OverviewCardFooterBar(
                                 leftLabel = stringResource(R.string.hub_overview_all_waiting_ideas, waitingIdeas.size),
-                                leftColor = theme.accent,
+                                leftColor = theme.colors.accent,
                                 onLeftClick = { openIdeas("active") }
                             )
                         }
@@ -372,7 +373,7 @@ internal fun HubOverviewSection(
                                 } else {
                                     stringResource(R.string.hub_overview_collapse_releases)
                                 },
-                                leftColor = theme.inkSub,
+                                leftColor = theme.colors.inkSecondary,
                                 onLeftClick = { showAllReleases = hiddenCount > 0 }
                             )
                         }
@@ -391,12 +392,12 @@ internal fun HubOverviewSection(
             },
             listState = list,
             hasHeaderRow = false,
-            paper = !skinTokens.floatingChrome,
+            paper = !skinTokens.capabilities.floatingChrome,
             night = night,
             palette = palette,
-            ink = theme.inkMain,
-            secondary = theme.inkSub,
-            accent = theme.accent,
+            ink = theme.colors.inkPrimary,
+            secondary = theme.colors.inkSecondary,
+            accent = theme.colors.accent,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -407,21 +408,21 @@ internal fun HubOverviewSection(
 private fun ReleaseRow(
     release: BacklogModels.ReleasedBatch,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     deliveredColor: Color
 ) {
-    val skinTokens = theme.skinTokens
+    val skinTokens = theme
     var expanded by rememberSaveable(release.batch.id) { mutableStateOf(false) }
     val version = release.batch.l3ReleaseVersion?.trim().orEmpty()
     val batchTitle = release.batch.title.trim()
     val hasDistinctVersion = version.isNotEmpty() && !batchTitle.equals(version, ignoreCase = true)
-    val badgeShape = skinTokens.badgeShape
+    val badgeShape = skinTokens.shapes.badge
     val expandedBg by animateColorAsState(
         targetValue = if (expanded) {
-            if (skinTokens.floatingChrome) {
+            if (skinTokens.capabilities.floatingChrome) {
                 deliveredColor.copy(alpha = if (night) 0.10f else 0.06f)
             } else {
-                skinTokens.insetBg.copy(alpha = if (night) 0.50f else 0.65f)
+                skinTokens.colors.insetBg.copy(alpha = if (night) 0.50f else 0.65f)
             }
         } else {
             Color.Transparent
@@ -474,17 +475,17 @@ private fun ReleaseRow(
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 fontWeight = FontWeight.Medium,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = stringResource(R.string.hub_overview_release_items_fmt, release.issueTitles.size),
                 fontSize = 11.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 maxLines = 1
             )
-            HubDisclosureArrow(expanded, theme.inkSub.copy(alpha = 0.65f), size = 14.dp)
+            HubDisclosureArrow(expanded, theme.colors.inkSecondary.copy(alpha = 0.65f), size = 14.dp)
         }
         AnimatedVisibility(
             visible = expanded,
@@ -498,7 +499,7 @@ private fun ReleaseRow(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (release.issueTitles.isEmpty()) {
-                    Text(stringResource(R.string.hub_overview_release_empty), color = theme.inkSub, fontSize = 11.5.sp)
+                    Text(stringResource(R.string.hub_overview_release_empty), color = theme.colors.inkSecondary, fontSize = 11.5.sp)
                 } else {
                     release.issueTitles.forEach { itemTitle ->
                         Row(
@@ -514,7 +515,7 @@ private fun ReleaseRow(
                             )
                             Text(
                                 text = itemTitle,
-                                color = theme.inkMain.copy(alpha = 0.86f),
+                                color = theme.colors.inkPrimary.copy(alpha = 0.86f),
                                 fontSize = 12.sp,
                                 lineHeight = 17.5.sp,
                                 modifier = Modifier.weight(1f)

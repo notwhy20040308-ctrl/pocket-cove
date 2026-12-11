@@ -27,6 +27,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal fun List<CallDay>.filterTelemetryCalls(query: String): List<CallDay> {
     val text = query.trim()
@@ -55,34 +58,34 @@ internal fun TelemetryCallsSearch(
     query: String,
     onQueryChange: (String) -> Unit,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
-    val shape = theme.inputShape
+    val shape = theme.shapes.input
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
-        textStyle = TextStyle(color = theme.inkMain, fontSize = 12.sp),
-        cursorBrush = SolidColor(theme.inkMain),
+        textStyle = TextStyle(color = theme.colors.inkPrimary, fontSize = 12.sp),
+        cursorBrush = SolidColor(theme.colors.inkPrimary),
         modifier = Modifier.fillMaxWidth(),
         decorationBox = { field ->
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp)
-                    .clip(shape).background(theme.insetBg)
+                    .clip(shape).background(theme.colors.insetBg)
                     .border(0.75.dp, hubContainerBorderColor(night, theme), shape)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(15.dp), tint = theme.inkSub)
+                Icon(Icons.Rounded.Search, null, Modifier.size(15.dp), tint = theme.colors.inkSecondary)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.telemetry_calls_search_hint), color = theme.inkSub, fontSize = 12.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.telemetry_calls_search_hint), color = theme.colors.inkSecondary, fontSize = 12.sp)
                     field()
                 }
                 if (query.isNotEmpty()) {
                     Box(Modifier.size(30.dp).clickable(role = Role.Button) { onQueryChange("") },
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, stringResource(R.string.telemetry_calls_clear_search_cd), Modifier.size(15.dp), tint = theme.inkMain)
+                        Icon(Icons.Rounded.Close, stringResource(R.string.telemetry_calls_clear_search_cd), Modifier.size(15.dp), tint = theme.colors.inkPrimary)
                     }
                 }
             }
@@ -94,7 +97,7 @@ internal fun TelemetryCallsSearch(
 internal fun ScrollJumpToTopCapsule(
     visible: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -104,13 +107,13 @@ internal fun ScrollJumpToTopCapsule(
         enter = fadeIn() + slideInVertically { it / 2 },
         exit = fadeOut() + slideOutVertically { it / 2 }
     ) {
-        val skinTokens = LocalPocketSkinTokens.current
-        val surfaceProvider = LocalPocketSurfaceProvider.current
-        val shape = skinTokens.chipShape
+        val skinTokens = LocalUiSkinTokens.current
+        val surfaceProvider = LocalUiSurfaceProvider.current
+        val shape = skinTokens.shapes.chip
         val material = with(surfaceProvider) {
             Modifier.floatingOverlaySurface(
                 tokens = skinTokens,
-                tint = theme.accent,
+                tint = theme.colors.accent,
                 shape = shape,
             )
         }
@@ -120,8 +123,8 @@ internal fun ScrollJumpToTopCapsule(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.size(17.dp), tint = theme.inkMain)
-            Text(stringResource(R.string.telemetry_calls_jump_top), color = theme.inkMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Rounded.KeyboardArrowUp, null, Modifier.size(17.dp), tint = theme.colors.inkPrimary)
+            Text(stringResource(R.string.telemetry_calls_jump_top), color = theme.colors.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.*
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class TelemetryCallRangeTest {
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -72,14 +74,14 @@ class TelemetryCallRangeTest {
             for (night in listOf(false, true)) {
                 for (paper in listOf(false, true)) {
                     for (palette in listOf("mint", "sky", "cream")) {
-                        val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
-                        val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
+                        val glassTokens = resolveGlassUiSkinTokens(night = night, palette = palette)
+                        val paperTokens = resolvePaperUiSkinTokens(night = night, palette = palette)
                         val glassRecipe = GlassMaterialSource.resolve(night = night, palette = palette)
-                        val ink = if (paper) paperTokens.inkPrimary else glassTokens.inkPrimary
-                        val sub = if (paper) paperTokens.inkSecondary else glassTokens.inkSecondary
-                        val card = if (paper) paperTokens.cardBg else glassRecipe.sheetSolid.copy(alpha = 1f)
-                        val bg = if (paper) paperTokens.insetBg else glassRecipe.insetBg.compositeOver(card)
-                        val accent = if (paper) paperTokens.accent else glassTokens.accent
+                        val ink = if (paper) paperTokens.colors.inkPrimary else glassTokens.colors.inkPrimary
+                        val sub = if (paper) paperTokens.colors.inkSecondary else glassTokens.colors.inkSecondary
+                        val card = if (paper) paperTokens.colors.cardBg else glassRecipe.sheetSolid.copy(alpha = 1f)
+                        val bg = if (paper) paperTokens.colors.insetBg else glassRecipe.insetBg.compositeOver(card)
+                        val accent = if (paper) paperTokens.colors.accent else glassTokens.colors.accent
                         assertTrue(contrast(ink, bg) >= 7)
                         assertTrue(contrast(sub, bg) >= 4.5)
 
@@ -107,14 +109,14 @@ class TelemetryCallRangeTest {
                             )
                         }
 
-                        for (tone in listOf(accent, glassTokens.live, glassTokens.warn, glassTokens.danger)) {
+                        for (tone in listOf(accent, glassTokens.colors.live, glassTokens.colors.warn, glassTokens.colors.danger)) {
                             val metric = telemetryMetricInk(tone, card, ink)
                             assertTrue(contrast(metric, card) >= 7)
                             val badge = metric.copy(alpha = .18f).compositeOver(card)
                             assertTrue("badge $night/$paper/$palette", contrast(metric, badge) >= 7)
                         }
 
-                        val border = if (paper) paperTokens.divider else glassTokens.divider
+                        val border = if (paper) paperTokens.colors.divider else glassTokens.colors.divider
                         val tokenColors = resolveTelemetryTokenColors(night, paper, accent, card, bg, border, ink, sub)
                         val secondarySurface = tokenColors.secondaryBg.compositeOver(card)
                         val primarySurface = tokenColors.primaryBg.compositeOver(card)

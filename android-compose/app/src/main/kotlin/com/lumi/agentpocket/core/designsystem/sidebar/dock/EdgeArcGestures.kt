@@ -207,7 +207,7 @@ internal data class EdgeArcOverlayState(
     val transitionSeq: Long = 0L,
     val dualEntriesAvailable: Boolean = false,
     val goalModeActive: Boolean = false,
-    val scheduledTaskCount: Int = 0,
+    val scheduledTaskSummary: ScheduleCountSummary = ScheduleCountSummary.EMPTY,
     val selectedDualTarget: EdgeArcDualTarget = EdgeArcDualTarget.NONE,
 ) {
     val isEngaged: Boolean get() = pressing || active || verticalSliding

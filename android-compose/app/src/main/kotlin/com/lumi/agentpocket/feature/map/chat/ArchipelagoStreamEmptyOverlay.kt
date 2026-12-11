@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class SubagentEmptyCardSpec(
     val statusTitle: String,
@@ -116,7 +117,7 @@ internal fun resolveSubagentLiveProgressCardInfo(
 @Composable
 internal fun HistoryEmptyOverlayContent(
     showSubagentCard: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     nightMode: Boolean,
     loadingHistory: Boolean,
     loadingHistoryHint: String,
@@ -141,7 +142,7 @@ internal fun HistoryEmptyOverlayContent(
             loadingHistory = loadingHistory,
             loadingHistoryHint = loadingHistoryHint,
             hasOlder = hasOlder,
-            inkMain = tokens.inkMain,
+            inkMain = tokens.colors.inkPrimary,
             onLoadOlder = onLoadOlder
         )
     }
@@ -149,17 +150,17 @@ internal fun HistoryEmptyOverlayContent(
 
 @Composable
 internal fun SubagentEmptyCardContent(
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     nightMode: Boolean,
     sessionRunning: Boolean,
     liveProgressTitle: String,
     liveProgressDetail: String,
     onOpenSubagents: (() -> Unit)?
 ) {
-    val skinTokens = tokens.skinTokens
-    val editorialMode = !skinTokens.floatingChrome
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
+    val skinTokens = tokens
+    val editorialMode = !skinTokens.capabilities.floatingChrome
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
     val cardSpec = resolveSubagentEmptyCardSpec(
         sessionRunning = sessionRunning,
         liveProgressTitle = liveProgressTitle,
@@ -167,7 +168,7 @@ internal fun SubagentEmptyCardContent(
         hasAction = onOpenSubagents != null
     )
     val iconTint = when {
-        editorialMode && sessionRunning -> skinTokens.live
+        editorialMode && sessionRunning -> skinTokens.colors.live
         editorialMode -> inkSub
         sessionRunning && nightMode -> SubagentRatioDisplay.GLASS_ACTIVE_NIGHT_INK
         sessionRunning -> SubagentRatioDisplay.GLASS_ACTIVE_DAY_INK
@@ -175,20 +176,20 @@ internal fun SubagentEmptyCardContent(
     }
     val buttonFill = when {
         editorialMode && sessionRunning -> if (nightMode) SubagentRatioDisplay.PAPER_ACTIVE_NIGHT_FILL else SubagentRatioDisplay.PAPER_ACTIVE_DAY_FILL
-        editorialMode -> tokens.insetBg
+        editorialMode -> tokens.colors.insetBg
         sessionRunning -> if (nightMode) SubagentRatioDisplay.GLASS_ACTIVE_NIGHT_FILL else SubagentRatioDisplay.GLASS_ACTIVE_DAY_FILL
         nightMode -> Color.White.copy(alpha = 0.09f)
         else -> inkMain.copy(alpha = 0.055f)
     }
     val buttonBorder = when {
         editorialMode && sessionRunning -> if (nightMode) SubagentRatioDisplay.PAPER_ACTIVE_NIGHT_BORDER else SubagentRatioDisplay.PAPER_ACTIVE_DAY_BORDER
-        editorialMode -> tokens.edge
+        editorialMode -> tokens.colors.divider
         sessionRunning -> if (nightMode) SubagentRatioDisplay.GLASS_ACTIVE_NIGHT_BORDER else SubagentRatioDisplay.GLASS_ACTIVE_DAY_BORDER
         nightMode -> Color.White.copy(alpha = 0.16f)
         else -> inkMain.copy(alpha = 0.11f)
     }
     val buttonInk = when {
-        editorialMode && sessionRunning -> skinTokens.live
+        editorialMode && sessionRunning -> skinTokens.colors.live
         editorialMode -> inkMain
         sessionRunning && nightMode -> SubagentRatioDisplay.GLASS_ACTIVE_NIGHT_INK
         sessionRunning -> SubagentRatioDisplay.GLASS_ACTIVE_DAY_INK

@@ -112,17 +112,17 @@ internal fun AboutLicenseSheet(
     versionName: String,
     versionCode: Long
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
-    val edge = tokens.edge
-    val dividerColor = if (!skinTokens.floatingChrome) edge else edge.copy(alpha = if (night) 0.16f else 0.72f)
-    val badgeShape = skinTokens.badgeShape
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val edge = tokens.colors.divider
+    val dividerColor = if (!skinTokens.capabilities.floatingChrome) edge else edge.copy(alpha = if (night) 0.16f else 0.72f)
+    val badgeShape = skinTokens.shapes.badge
     val badgeBg = accent.copy(alpha = if (night) 0.18f else 0.11f)
     val badgeBorder = accent.copy(alpha = if (night) 0.36f else 0.28f)
-    val titleFont = skinTokens.titleFont
+    val titleFont = skinTokens.typography.titleFont
     val credits = aboutOpenSourceCredits()
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -321,7 +321,7 @@ internal fun AboutLicenseSheet(
             previewAt = { idx -> sectionPreviews.getOrNull(idx) },
             listState = listState,
             hasHeaderRow = false,
-            paper = !skinTokens.floatingChrome,
+            paper = !skinTokens.capabilities.floatingChrome,
             night = night,
             palette = palette,
             ink = inkMain,

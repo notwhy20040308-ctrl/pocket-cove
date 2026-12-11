@@ -7,9 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -21,22 +20,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.MutableState
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AiStudioToolsSection(
     toolsState: MutableState<AiStudioToolsConfig>,
     editable: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens
+    tokens: UiSkinTokens
 ) {
     var tools by toolsState
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val onAccent = skinTokens.onAccent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val edge = skinTokens.divider
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val onAccent = skinTokens.colors.onAccent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val edge = skinTokens.colors.divider
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AiStudioSectionTitle(
@@ -136,7 +137,7 @@ private fun AiStudioToolSwitchRow(
     inkMain: Color,
     inkSub: Color,
     accent: Color,
-    onAccent: Color,
+    @Suppress("UNUSED_PARAMETER") onAccent: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -161,14 +162,11 @@ private fun AiStudioToolSwitchRow(
                 color = inkSub
             )
         }
-        Switch(
+        PocketSwitch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = onAccent,
-                checkedTrackColor = accent
-            )
+            accentColor = accent,
         )
     }
 }

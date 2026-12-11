@@ -39,14 +39,14 @@ internal fun ContextBucketsTabContent(
     night: Boolean,
     palette: String
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val dividerCol = hubDividerColor(night, theme)
-    val pillShape = skinTokens.chipShape
-    val barShape = RoundedCornerShape(if (skinTokens.floatingChrome) 7.dp else 5.dp)
+    val pillShape = skinTokens.shapes.chip
+    val barShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 7.dp else 5.dp)
     val buckets = telemetry?.buckets
     var showZeroBuckets by remember { mutableStateOf(false) }
     var expandedKeys by remember(telemetry?.sessionId) { mutableStateOf(setOf<String>()) }
@@ -61,7 +61,7 @@ internal fun ContextBucketsTabContent(
                     Text(
                         text = error ?: stringResource(R.string.chat_ctx_unavailable),
                         fontSize = 12.sp,
-                        color = if (error != null) theme.warn else inkSub
+                        color = if (error != null) theme.colors.warn else inkSub
                     )
                 }
                 buckets.status == WorkbenchModels.ObservationStatus.UNSUPPORTED -> {
@@ -135,9 +135,9 @@ internal fun ContextBucketsTabContent(
                     val usedRatio = barMetrics?.usedRatio ?: 1f
                     if (positiveItems.isNotEmpty()) {
                         val barDesc = stringResource(R.string.chat_ctx_bar_desc)
-                        val trackBg = if (skinTokens.floatingChrome) inkSub.copy(alpha = if (night) 0.11f else 0.08f) else skinTokens.insetBg
-                        val trackBorder = if (skinTokens.floatingChrome) inkSub.copy(alpha = if (night) 0.24f else 0.18f) else skinTokens.divider
-                        val hatchColor = if (skinTokens.floatingChrome) inkSub.copy(alpha = if (night) 0.12f else 0.09f) else skinTokens.divider.copy(alpha = 0.45f)
+                        val trackBg = if (skinTokens.capabilities.floatingChrome) inkSub.copy(alpha = if (night) 0.11f else 0.08f) else skinTokens.colors.insetBg
+                        val trackBorder = if (skinTokens.capabilities.floatingChrome) inkSub.copy(alpha = if (night) 0.24f else 0.18f) else skinTokens.colors.divider
+                        val hatchColor = if (skinTokens.capabilities.floatingChrome) inkSub.copy(alpha = if (night) 0.12f else 0.09f) else skinTokens.colors.divider.copy(alpha = 0.45f)
                         val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 1.dp.toPx() }
                         val minSegPx = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
                         val hatchStepPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
@@ -256,7 +256,7 @@ internal fun ContextBucketsTabContent(
                     HorizontalDivider(color = dividerCol, thickness = 0.6.dp)
 
                     val visibleItems = if (showZeroBuckets) positiveItems + zeroItems else positiveItems
-                    val childShape = RoundedCornerShape(if (skinTokens.floatingChrome) 10.dp else 6.dp)
+                    val childShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 10.dp else 6.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         visibleItems.forEach { item ->
                             val col = bucketColor(item.key, accent)
@@ -357,7 +357,7 @@ internal fun ContextBucketsTabContent(
                                             .fillMaxWidth()
                                             .padding(start = 16.dp, top = 2.dp)
                                             .clip(childShape)
-                                            .background(theme.insetBg)
+                                            .background(theme.colors.insetBg)
                                             .border(0.6.dp, dividerCol, childShape)
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {

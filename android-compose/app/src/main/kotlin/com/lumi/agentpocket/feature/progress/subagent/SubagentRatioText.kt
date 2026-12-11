@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.sin
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal enum class SubagentRatioTone {
     ACTIVE,
@@ -110,14 +113,14 @@ internal fun resolveSubagentClusterGeometry(hierarchy: SubagentIconHierarchy): S
         )
     }
 
-internal fun resolveSubagentClusterPalette(tokens: PocketSkinTokens): SubagentClusterPalette =
+internal fun resolveSubagentClusterPalette(tokens: UiSkinTokens): SubagentClusterPalette =
     when {
-        !tokens.floatingChrome && tokens.night -> SubagentClusterPalette(
+        !tokens.capabilities.floatingChrome && tokens.night -> SubagentClusterPalette(
             left = Color(0xFF7DAAD4),
             center = Color(0xFF78C7AC),
             right = Color(0xFFA198DA)
         )
-        !tokens.floatingChrome -> SubagentClusterPalette(
+        !tokens.capabilities.floatingChrome -> SubagentClusterPalette(
             left = Color(0xFF35628C),
             center = Color(0xFF1F634F),
             right = Color(0xFF5E5694)
@@ -136,7 +139,7 @@ internal fun resolveSubagentClusterPalette(tokens: PocketSkinTokens): SubagentCl
 
 internal fun resolveSubagentClusterPalette(night: Boolean, paper: Boolean): SubagentClusterPalette =
     resolveSubagentClusterPalette(
-        PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
+        BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
     )
 
 /**
@@ -310,12 +313,12 @@ internal object SubagentRatioDisplay {
     fun resolveHeaderHorizontalPaddingDp(
         hasActiveEmphasis: Boolean,
         isIconOnly: Boolean,
-        tokens: PocketSkinTokens
+        tokens: UiSkinTokens
     ): Float = when {
         isIconOnly && hasActiveEmphasis -> 6f
-        isIconOnly && !tokens.floatingChrome -> 3f
+        isIconOnly && !tokens.capabilities.floatingChrome -> 3f
         isIconOnly -> 5f
-        !tokens.floatingChrome -> if (hasActiveEmphasis) 3.5f else 2f
+        !tokens.capabilities.floatingChrome -> if (hasActiveEmphasis) 3.5f else 2f
         else -> if (hasActiveEmphasis) 4.5f else 3.5f
     }
 
@@ -326,7 +329,7 @@ internal object SubagentRatioDisplay {
     ): Float = resolveHeaderHorizontalPaddingDp(
         hasActiveEmphasis = hasActiveEmphasis,
         isIconOnly = isIconOnly,
-        tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = false)
+        tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = false)
     )
 
     fun resolveSurfaceSpec(
@@ -360,7 +363,7 @@ internal object SubagentRatioDisplay {
         english: Boolean = shouldUseEnglishModelLabels()
     ): SubagentRatioTextSpec = resolveTextSpec(
         counts = counts,
-        tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night),
+        tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night),
         ink = ink,
         inMenu = inMenu,
         hierarchy = hierarchy,
@@ -370,7 +373,7 @@ internal object SubagentRatioDisplay {
 
     fun resolveTextSpec(
         counts: SubagentCounts,
-        tokens: PocketSkinTokens,
+        tokens: UiSkinTokens,
         ink: Color,
         inMenu: Boolean = false,
         hierarchy: SubagentIconHierarchy = SubagentIconHierarchy.PRIMARY,
@@ -378,7 +381,7 @@ internal object SubagentRatioDisplay {
         english: Boolean = shouldUseEnglishModelLabels()
     ): SubagentRatioTextSpec {
         val night = tokens.night
-        val editorial = !tokens.floatingChrome
+        val editorial = !tokens.capabilities.floatingChrome
         val isLeafSecondary = hierarchy == SubagentIconHierarchy.SECONDARY && counts.total == 0
         if (isLeafSecondary) {
             val desc = secondaryLeafContentDescription(secondarySessionRunning, english = english)
@@ -457,12 +460,12 @@ internal object SubagentRatioDisplay {
                 }
             }
             val mutedIcon = if (editorial) {
-                tokens.inkSecondary.copy(alpha = 0.84f)
+                tokens.colors.inkSecondary.copy(alpha = 0.84f)
             } else {
                 ink.copy(alpha = if (night) 0.64f else 0.60f)
             }
             val mutedLabel = if (editorial) {
-                tokens.inkSecondary
+                tokens.colors.inkSecondary
             } else {
                 ink.copy(alpha = if (night) 0.68f else 0.65f)
             }
@@ -620,12 +623,12 @@ internal object SubagentRatioDisplay {
         }
 
         val mutedIcon = if (editorial) {
-            tokens.inkSecondary.copy(alpha = 0.84f)
+            tokens.colors.inkSecondary.copy(alpha = 0.84f)
         } else {
             ink.copy(alpha = if (night) 0.64f else 0.60f)
         }
         val mutedTotal = if (editorial) {
-            tokens.inkSecondary
+            tokens.colors.inkSecondary
         } else {
             ink.copy(alpha = if (night) 0.68f else 0.65f)
         }
@@ -910,8 +913,8 @@ internal fun SubagentClusterIcon(
     night: Boolean = false,
     @Suppress("UNUSED_PARAMETER") paper: Boolean = false
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -1018,8 +1021,8 @@ internal fun SubagentRatioText(
     hierarchy: SubagentIconHierarchy = SubagentIconHierarchy.PRIMARY,
     secondarySessionRunning: Boolean = false
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -1120,7 +1123,7 @@ internal fun SubagentRatioText(
                 haloColor = spec.dotHaloColor,
                 coreDp = spec.dotCoreDp,
                 haloDp = spec.dotHaloDp,
-                floatingChrome = skinTokens.floatingChrome
+                floatingChrome = skinTokens.capabilities.floatingChrome
             )
         }
         if (spec.showIcon) {

@@ -21,6 +21,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private data class HubTileSpec(val title: String, val count: Int, val subLabel: String, val dotColor: Color, val highlight: Boolean, val tab: Int)
 
@@ -34,12 +38,12 @@ internal fun HomeProjectHubBentoCard(
     onOpenArchitecture: () -> Unit = {},
     onOpenTab: (Int) -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val hubStamp = skinTokens.accent
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val hubStamp = skinTokens.colors.accent
 
     val tiles = listOf(
         HubTileSpec(
@@ -50,7 +54,7 @@ internal fun HomeProjectHubBentoCard(
                 summary.activeBatches > 0 -> stringResource(R.string.hub_home_batches_active)
                 else -> stringResource(R.string.hub_home_issues_sub)
             },
-            dotColor = if (summary.p0Issues > 0) skinTokens.danger else skinTokens.warn,
+            dotColor = if (summary.p0Issues > 0) skinTokens.colors.danger else skinTokens.colors.warn,
             highlight = summary.p0Issues > 0,
             tab = 1
         ),
@@ -63,9 +67,9 @@ internal fun HomeProjectHubBentoCard(
             tab = 2
         ),
         when {
-            summary.attentionMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.attentionMembers, stringResource(R.string.hub_home_swarm_attention_fmt, summary.attentionMembers), skinTokens.danger, true, 3)
-            summary.workingMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.workingMembers, stringResource(R.string.hub_home_swarm_working), skinTokens.live, true, 3)
-            summary.standbyMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.standbyMembers, stringResource(R.string.hub_home_swarm_standby_fmt, summary.standbyMembers), skinTokens.warn, true, 3)
+            summary.attentionMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.attentionMembers, stringResource(R.string.hub_home_swarm_attention_fmt, summary.attentionMembers), skinTokens.colors.danger, true, 3)
+            summary.workingMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.workingMembers, stringResource(R.string.hub_home_swarm_working), skinTokens.colors.live, true, 3)
+            summary.standbyMembers > 0 -> HubTileSpec(stringResource(R.string.hub_page_swarm), summary.standbyMembers, stringResource(R.string.hub_home_swarm_standby_fmt, summary.standbyMembers), skinTokens.colors.warn, true, 3)
             else -> HubTileSpec(stringResource(R.string.hub_page_swarm), 0, stringResource(R.string.hub_home_swarm_sub), inkSub, false, 3)
         }
     )
@@ -107,18 +111,18 @@ internal fun HomeProjectHubBentoCard(
 private fun HubHeaderPill(
     label: String,
     contentDesc: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     accented: Boolean,
     tint: Color,
     textColor: Color,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val pillMod = with(surfaceProvider) {
         Modifier
             .controlPillSurface(
                 tokens = tokens,
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
                 active = accented,
                 tint = tint,
             )
@@ -134,19 +138,18 @@ private fun HubHeaderPill(
 @Composable
 private fun ProjectHubTile(
     spec: HubTileSpec,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     inkMain: Color,
     inkSub: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val surfaceMod = with(surfaceProvider) {
         modifier.cardSurface(
             tokens = tokens,
-            note = false,
+            elevated = true,
             accentEdge = if (spec.highlight) spec.dotColor else null,
-            stackedShadow = true,
         )
     }
     val tileDesc = stringResource(R.string.hub_home_cd_tile, spec.title)
@@ -180,22 +183,21 @@ internal fun HubDomainEntryCard(
     statusColor: Color,
     highlight: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     val surfaceMod = with(surfaceProvider) {
         if (highlight) {
             modifier.cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = false,
                 accentEdge = dotColor,
-                stackedShadow = false,
             )
         } else {
-            modifier.groupedContainerSurface(tokens = skinTokens)
+            modifier.groupedContainerSurface(tokens = skinTokens, cornerDp = Dp.Unspecified)
         }
     }
     val domainDesc = stringResource(R.string.hub_cd_open_domain, title)
@@ -204,8 +206,8 @@ internal fun HubDomainEntryCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
                 Spacer(Modifier.width(5.dp))
-                Text(title, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = skinTokens.inkSecondary, maxLines = 1, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = skinTokens.inkSecondary.copy(alpha = 0.56f), modifier = Modifier.size(14.dp))
+                Text(title, fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = skinTokens.colors.inkSecondary, maxLines = 1, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = skinTokens.colors.inkSecondary.copy(alpha = 0.56f), modifier = Modifier.size(14.dp))
             }
             Text(count.toString(), fontSize = 21.sp, lineHeight = 25.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, color = valueColor, maxLines = 1)
             Text(statusLabel, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium, color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -223,9 +225,9 @@ internal fun SectionSyncErrorBanner(
     inkSub: Color,
     onRetry: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
-    val warnColor = skinTokens.warn
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val warnColor = skinTokens.colors.warn
     val issuesLabel = stringResource(R.string.hub_page_issues)
     val ideasLabel = stringResource(R.string.hub_page_ideas)
     val batchesLabel = stringResource(R.string.hub_section_batches)
@@ -255,18 +257,19 @@ internal fun SectionSyncErrorBanner(
     val bannerMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = skinTokens,
-                note = true,
+                elevated = false,
                 accentEdge = warnColor,
-                stackedShadow = false,
+                shape = skinTokens.shapes.card,
+                note = true,
             )
     }
     val retryMod = with(surfaceProvider) {
         Modifier
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = true,
                 tint = warnColor,
             )
@@ -291,7 +294,7 @@ internal data class PendingSettleRequest(val mission: BacklogModels.MissionItem,
 
 @Composable
 internal fun MissionSettleDialog(req: PendingSettleRequest, accent: Color, onDismiss: () -> Unit, onConfirm: (Boolean) -> Unit) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val targets = remember(req) {
         if (req.memberIds.isNullOrEmpty()) {
             req.mission.members.filter { it.state.equals("standby", ignoreCase = true) && it.hasAction("settle") }
@@ -311,14 +314,14 @@ internal fun MissionSettleDialog(req: PendingSettleRequest, accent: Color, onDis
     }
     LocalizedAlertDialog(
         onDismissRequest = onDismiss,
-        shape = skinTokens.dialogShape,
-        title = { Text(stringResource(if (req.memberIds.isNullOrEmpty()) R.string.hub_settle_dialog_title_all else R.string.hub_settle_dialog_title_single), fontFamily = skinTokens.titleFont) },
+        shape = skinTokens.shapes.dialog,
+        title = { Text(stringResource(if (req.memberIds.isNullOrEmpty()) R.string.hub_settle_dialog_title_all else R.string.hub_settle_dialog_title_single), fontFamily = skinTokens.typography.titleFont) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.hub_settle_dialog_body, summaryLine), fontSize = 13.sp, lineHeight = 19.sp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clip(skinTokens.inputShape).clickable { archiveSession = !archiveSession }.padding(vertical = 2.dp)
+                    modifier = Modifier.fillMaxWidth().clip(skinTokens.shapes.input).clickable { archiveSession = !archiveSession }.padding(vertical = 2.dp)
                 ) {
                     Checkbox(checked = archiveSession, onCheckedChange = { archiveSession = it })
                     Text(stringResource(R.string.hub_settle_archive_sessions), fontSize = 13.sp, modifier = Modifier.weight(1f))

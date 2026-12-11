@@ -116,6 +116,33 @@ export function createProjectContext(config, overrides, projectState = apmServic
     }
   }
 
-  return { projectState, snapshot, metadata, workspaces, validateWork, update,
-    close() { projectState.close(); overrides?.close(); } };
+  let closed = false;
+  return {
+    projectState, snapshot, metadata, workspaces, validateWork, update,
+    async projects(options) {
+      return (await snapshot(options)).projects;
+    },
+    async classify(session, options) {
+      const state = await snapshot(options);
+      return metadata(state)(session).fields;
+    },
+    async summary(options) {
+      const state = await snapshot(options);
+      return {
+        available: Boolean(state.available),
+        stale: Boolean(state.stale),
+        projectCount: state.projects.length,
+        projectRevision: state.projectRevision,
+      };
+    },
+    async available(options) {
+      return Boolean((await snapshot(options)).available);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      projectState.close();
+      overrides?.close();
+    },
+  };
 }

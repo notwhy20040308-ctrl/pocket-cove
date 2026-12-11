@@ -21,6 +21,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun JournalProjectArchiveSheet(
@@ -33,18 +37,25 @@ internal fun JournalProjectArchiveSheet(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val tokens = remember(activeTokens, provider, night, palette) {
-        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
-        else provider.resolveTokens(night = night, palette = palette)
-    }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val rule = tokens.divider
-    val stamp = tokens.accent
-    val seal = tokens.sealAccent
-    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val rule = tokens.colors.divider
+    val stamp = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
+    PocketBottomSheetHost(
+        onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
+        tokens = tokens,
+        provider = provider,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -73,7 +84,7 @@ internal fun JournalProjectArchiveSheet(
             if (milestones.isNotEmpty()) {
                 val apmNodeFallback = stringResource(R.string.home_sheet_apm_node_fallback)
                 val noSummaryLabel = stringResource(R.string.home_sheet_no_summary)
-                Text(stringResource(R.string.home_sheet_apm_milestones), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = tokens.platformAccent("apm"))
+                Text(stringResource(R.string.home_sheet_apm_milestones), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = tokens.colors.platformAccent("apm"))
                 Spacer(Modifier.height(6.dp))
                 milestones.forEachIndexed { idx, m ->
                     val mId = PocketStore.fact(m, "id").ifBlank { "apm-$idx" }
@@ -82,9 +93,9 @@ internal fun JournalProjectArchiveSheet(
                     val timeStr = PocketModels.shortTime(PocketStore.fact(m, "time"))
                     val stMeta = SessionCapabilities.resolveApmStatus(PocketStore.fact(m, "status"), PocketStore.fact(m, "apmStage"))
                     val accentColor = when (stMeta.tone) {
-                        SessionCapabilities.ApmTone.ACTIVE -> tokens.live
-                        SessionCapabilities.ApmTone.DELIVERED -> tokens.platformAccent("apm")
-                        SessionCapabilities.ApmTone.WAITING -> tokens.warn
+                        SessionCapabilities.ApmTone.ACTIVE -> tokens.colors.live
+                        SessionCapabilities.ApmTone.DELIVERED -> tokens.colors.platformAccent("apm")
+                        SessionCapabilities.ApmTone.WAITING -> tokens.colors.warn
                         SessionCapabilities.ApmTone.BLOCKED -> seal
                         SessionCapabilities.ApmTone.NEUTRAL -> inkMuted
                     }
@@ -94,12 +105,12 @@ internal fun JournalProjectArchiveSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 6.dp)
-                                .cardSurface(
+                                .cardSurfaceWithNote(
                                     tokens = tokens,
-                                    note = stMeta.tone == SessionCapabilities.ApmTone.ACTIVE,
+                                    elevated = false,
                                     accentEdge = accentColor,
-                                    stackedShadow = false,
                                     shape = RoundedCornerShape(5.dp),
+                                    note = stMeta.tone == SessionCapabilities.ApmTone.ACTIVE,
                                 )
                                 .semantics { contentDescription = "apm_card:${stMeta.label}:$title" }
                                 .clickable { expandedMilestoneId = if (isExpanded) null else mId }
@@ -121,7 +132,7 @@ internal fun JournalProjectArchiveSheet(
                                 modifier = with(provider) {
                                     Modifier
                                         .clip(RoundedCornerShape(4.dp))
-                                        .chipSurface(tokens = tokens, tint = accentColor, selected = true, cornerRadius = 4.dp)
+                                        .chipSurfaceWithRadius(tokens = tokens, tint = accentColor, selected = true, cornerRadius = 4.dp)
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 }
                             ) {
@@ -155,7 +166,7 @@ internal fun JournalProjectArchiveSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 6.dp)
-                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         }
                     ) {
@@ -183,7 +194,7 @@ internal fun JournalProjectArchiveSheet(
                             modifier = with(provider) {
                                 Modifier
                                     .fillMaxWidth()
-                                    .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                    .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                             }
                         ) {
                             JournalProjectSessionRow(s, s.id in state.draftSessionIds, night) {
@@ -206,15 +217,22 @@ internal fun JournalProjectQuickSheet(
     onDismiss: () -> Unit,
     onSelect: (BubbleSatItem) -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val tokens = remember(activeTokens, provider, night, palette) {
-        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
-        else provider.resolveTokens(night = night, palette = palette)
-    }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    PocketBottomSheetHost(
+        onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
+        tokens = tokens,
+        provider = provider,
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.home_sheet_quick_jump, orb.title), fontSize = 16.5.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.weight(1f))
@@ -228,7 +246,7 @@ internal fun JournalProjectQuickSheet(
                         modifier = with(provider) {
                             Modifier
                                 .weight(1f)
-                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                                 .clickable { onSelect(sat) }
                                 .padding(vertical = 13.dp, horizontal = 8.dp)
                         }
@@ -254,14 +272,21 @@ internal fun JournalProjectPlatformSheet(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val tokens = remember(activeTokens, provider, night, palette) {
-        if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
-        else provider.resolveTokens(night = night, palette = palette)
-    }
-    val ink = tokens.inkPrimary
-    provider.BottomSheet(onDismiss = onDismiss, tokens = tokens) {
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
+    val ink = tokens.colors.inkPrimary
+    PocketBottomSheetHost(
+        onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
+        tokens = tokens,
+        provider = provider,
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 26.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(title, fontSize = 16.5.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.weight(1f))
@@ -277,7 +302,7 @@ internal fun JournalProjectPlatformSheet(
                         modifier = with(provider) {
                             Modifier
                                 .fillMaxWidth()
-                                .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                                .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                         }
                     ) {
                         JournalProjectSessionRow(s, s.id in state.draftSessionIds, night) {

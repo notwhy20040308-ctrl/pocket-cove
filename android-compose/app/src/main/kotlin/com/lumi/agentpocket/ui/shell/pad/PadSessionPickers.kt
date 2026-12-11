@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal enum class PadSwitcherFilter {
     ALL,
@@ -140,8 +142,8 @@ internal fun PadSessionSwitcherPopover(
     onSelectSession: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(PadSwitcherFilter.ALL) }
     val sorted = remember(sessions) { HomeHeadlessPresenter.sortSessions(sessions) }
@@ -158,7 +160,7 @@ internal fun PadSessionSwitcherPopover(
         )
     }
 
-    val shape = tokens.dialogShape
+    val shape = tokens.shapes.dialog
     val closeDesc = stringResource(R.string.pad_cmd_close_modal)
 
     Column(
@@ -182,23 +184,23 @@ internal fun PadSessionSwitcherPopover(
                         R.string.pad_switcher_title_secondary
                     }
                 ),
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
             )
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(tokens.controlShape)
+                    .clip(tokens.shapes.control)
                     .semantics { contentDescription = closeDesc }
                     .clickable(role = Role.Button, onClick = onDismiss),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -209,10 +211,10 @@ internal fun PadSessionSwitcherPopover(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = stringResource(R.string.pad_switcher_hot_label),
-                    color = tokens.inkSecondary,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                 )
                 Row(
                     modifier = Modifier
@@ -226,7 +228,7 @@ internal fun PadSessionSwitcherPopover(
                         val chipMod = with(surfaceProvider) {
                             Modifier.chipSurface(
                                 tokens = tokens,
-                                tint = if (isRunning) tokens.runningAccent else tokens.accent,
+                                tint = if (isRunning) tokens.colors.runningAccent else tokens.colors.accent,
                                 selected = isCurrent,
                             )
                         }
@@ -234,7 +236,7 @@ internal fun PadSessionSwitcherPopover(
                             modifier = Modifier
                                 .widthIn(max = 200.dp)
                                 .height(36.dp)
-                                .clip(tokens.chipShape)
+                                .clip(tokens.shapes.chip)
                                 .then(chipMod)
                                 .clickable(role = Role.Button) { onSelectSession(session.id) }
                                 .padding(horizontal = 10.dp),
@@ -247,12 +249,12 @@ internal fun PadSessionSwitcherPopover(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(tokens.runningAccent),
+                                        .background(tokens.colors.runningAccent),
                                 )
                             }
                             Text(
                                 text = session.displayTitle,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -266,13 +268,13 @@ internal fun PadSessionSwitcherPopover(
 
         // Search input + filter pills
         val inputMod = with(surfaceProvider) {
-            Modifier.composerInputSurface(tokens = tokens, focused = query.isNotEmpty())
+            Modifier.inputFieldSurface(tokens = tokens, focused = query.isNotEmpty())
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .clip(tokens.inputShape)
+                .clip(tokens.shapes.input)
                 .then(inputMod)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -281,16 +283,16 @@ internal fun PadSessionSwitcherPopover(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = tokens.inkSecondary,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(16.dp),
             )
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
                         text = stringResource(R.string.pad_switcher_search_hint),
-                        color = tokens.inkSecondary.copy(alpha = 0.78f),
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         fontSize = 13.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                     )
                 }
                 BasicTextField(
@@ -298,11 +300,11 @@ internal fun PadSessionSwitcherPopover(
                     onValueChange = { query = it },
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 13.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                     ),
-                    cursorBrush = SolidColor(tokens.accent),
+                    cursorBrush = SolidColor(tokens.colors.accent),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(searchFocusRequester),
@@ -312,7 +314,7 @@ internal fun PadSessionSwitcherPopover(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.pad_shell_nav_clear_search),
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier
                         .size(16.dp)
                         .clickable { query = "" },
@@ -327,21 +329,21 @@ internal fun PadSessionSwitcherPopover(
             PadSwitcherFilter.entries.forEach { item ->
                 val selected = filter == item
                 val chipMod = with(surfaceProvider) {
-                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = selected)
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = selected)
                 }
                 Box(
                     modifier = Modifier
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(chipMod)
                         .clickable(role = Role.Tab) { filter = item }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = stringResource(item.labelRes()),
-                        color = if (selected) tokens.accent else tokens.inkSecondary,
+                        color = if (selected) tokens.colors.accent else tokens.colors.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                     )
                 }
             }
@@ -356,7 +358,7 @@ internal fun PadSessionSwitcherPopover(
             ) {
                 Text(
                     text = stringResource(R.string.pad_shell_sessions_empty),
-                    color = tokens.inkSecondary,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 13.sp,
                 )
             }
@@ -370,19 +372,19 @@ internal fun PadSessionSwitcherPopover(
                     val isOther = session.id == otherPaneSessionId
                     val isRunning = session.status.trim().lowercase(Locale.ROOT) in activeStates
                     val rowBg = if (isCurrent) {
-                        tokens.accent.copy(alpha = if (tokens.night) 0.16f else 0.10f)
+                        tokens.colors.accent.copy(alpha = if (tokens.night) 0.16f else 0.10f)
                     } else {
-                        tokens.insetBg.copy(alpha = if (tokens.floatingChrome) 0.66f else 0.85f)
+                        tokens.colors.insetBg.copy(alpha = if (tokens.capabilities.floatingChrome) 0.66f else 0.85f)
                     }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(tokens.inputShape)
+                            .clip(tokens.shapes.input)
                             .background(rowBg)
                             .border(
                                 width = if (isCurrent) 1.dp else 0.6.dp,
-                                color = if (isCurrent) tokens.accent.copy(alpha = 0.65f) else padShellDividerColor(tokens).copy(alpha = 0.7f),
-                                shape = tokens.inputShape,
+                                color = if (isCurrent) tokens.colors.accent.copy(alpha = 0.65f) else padShellDividerColor(tokens).copy(alpha = 0.7f),
+                                shape = tokens.shapes.input,
                             )
                             .clickable(role = Role.Button) { onSelectSession(session.id) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -400,7 +402,7 @@ internal fun PadSessionSwitcherPopover(
                             ) {
                                 Text(
                                     text = session.displayTitle,
-                                    color = tokens.inkPrimary,
+                                    color = tokens.colors.inkPrimary,
                                     fontSize = 13.5.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
@@ -412,14 +414,14 @@ internal fun PadSessionSwitcherPopover(
                                         modifier = Modifier
                                             .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(tokens.runningAccent),
+                                            .background(tokens.colors.runningAccent),
                                     )
                                 }
                             }
                             if (session.preview.isNotBlank()) {
                                 Text(
                                     text = session.preview,
-                                    color = tokens.inkSecondary,
+                                    color = tokens.colors.inkSecondary,
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -429,10 +431,10 @@ internal fun PadSessionSwitcherPopover(
                         if (isCurrent) {
                             Text(
                                 text = stringResource(R.string.pad_switcher_current_badge),
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                             )
                         } else if (isOther) {
                             Text(
@@ -443,9 +445,9 @@ internal fun PadSessionSwitcherPopover(
                                         R.string.pad_split_pane_primary_tag
                                     }
                                 ),
-                                color = tokens.inkSecondary,
+                                color = tokens.colors.inkSecondary,
                                 fontSize = 11.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                             )
                         }
                     }
@@ -461,8 +463,8 @@ internal fun PadInlineSplitSessionPicker(
     excludeSessionId: String?,
     onSelectSession: (String) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(PadSwitcherFilter.ALL) }
     val sorted = remember(sessions, excludeSessionId) {
@@ -488,27 +490,27 @@ internal fun PadInlineSplitSessionPicker(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = stringResource(R.string.pad_split_picker_title),
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
             )
             Text(
                 text = stringResource(R.string.pad_split_picker_subtitle),
-                color = tokens.inkSecondary,
+                color = tokens.colors.inkSecondary,
                 fontSize = 12.5.sp,
-                fontFamily = tokens.bodyFont,
+                fontFamily = tokens.typography.bodyFont,
             )
         }
 
         val inputMod = with(surfaceProvider) {
-            Modifier.composerInputSurface(tokens = tokens, focused = query.isNotEmpty())
+            Modifier.inputFieldSurface(tokens = tokens, focused = query.isNotEmpty())
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .clip(tokens.inputShape)
+                .clip(tokens.shapes.input)
                 .then(inputMod)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -517,14 +519,14 @@ internal fun PadInlineSplitSessionPicker(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = tokens.inkSecondary,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(16.dp),
             )
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
                         text = stringResource(R.string.pad_switcher_search_hint),
-                        color = tokens.inkSecondary.copy(alpha = 0.78f),
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         fontSize = 13.sp,
                     )
                 }
@@ -533,11 +535,11 @@ internal fun PadInlineSplitSessionPicker(
                     onValueChange = { query = it },
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 13.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                     ),
-                    cursorBrush = SolidColor(tokens.accent),
+                    cursorBrush = SolidColor(tokens.colors.accent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -545,7 +547,7 @@ internal fun PadInlineSplitSessionPicker(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.pad_shell_nav_clear_search),
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier
                         .size(16.dp)
                         .clickable { query = "" },
@@ -557,21 +559,21 @@ internal fun PadInlineSplitSessionPicker(
             PadSwitcherFilter.entries.forEach { item ->
                 val selected = filter == item
                 val chipMod = with(surfaceProvider) {
-                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = selected)
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = selected)
                 }
                 Box(
                     modifier = Modifier
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(chipMod)
                         .clickable(role = Role.Tab) { filter = item }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = stringResource(item.labelRes()),
-                        color = if (selected) tokens.accent else tokens.inkSecondary,
+                        color = if (selected) tokens.colors.accent else tokens.colors.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                     )
                 }
             }
@@ -587,7 +589,7 @@ internal fun PadInlineSplitSessionPicker(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(tokens.cardShape)
+                        .clip(tokens.shapes.card)
                         .then(cardMod)
                         .clickable(role = Role.Button) { onSelectSession(session.id) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -605,7 +607,7 @@ internal fun PadInlineSplitSessionPicker(
                         ) {
                             Text(
                                 text = session.displayTitle,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -617,14 +619,14 @@ internal fun PadInlineSplitSessionPicker(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(tokens.runningAccent),
+                                        .background(tokens.colors.runningAccent),
                                 )
                             }
                         }
                         if (session.preview.isNotBlank()) {
                             Text(
                                 text = session.preview,
-                                color = tokens.inkSecondary,
+                                color = tokens.colors.inkSecondary,
                                 fontSize = 12.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,

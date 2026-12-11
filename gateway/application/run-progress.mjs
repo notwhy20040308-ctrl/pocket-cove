@@ -108,7 +108,13 @@ export function buildProgress(session, source, live, policy = {}) {
   const liveNote = policy.commentaryInProgress && status === "running" && live?.activeTurnId === turnId
     ? live?.messages?.findLast(message => message.meta?.phase === "commentary")?.text : undefined;
   const focus = words(liveNote, 96) ?? local?.focus;
-  const headline = words(focus ?? currentStep?.title ?? task?.title ??
+  const backgroundTaskCount = Number.isSafeInteger(local?.backgroundTaskCount) && local.backgroundTaskCount > 0
+    ? local.backgroundTaskCount
+    : Number.isSafeInteger(session?.extensions?.backgroundTaskCount) && session.extensions.backgroundTaskCount > 0
+      ? session.extensions.backgroundTaskCount
+      : undefined;
+  const backgroundHeadline = status !== "running" && backgroundTaskCount ? local?.headline : undefined;
+  const headline = words(backgroundHeadline ?? focus ?? currentStep?.title ?? task?.title ??
     activities.at(-1)?.title ?? local?.goal?.title ?? (status === "running" ? policy.defaultRunningHeadline : undefined), 40);
   const extension = policy.progressExtension;
   const legacy = extension?.key && local?.[extension.key];
@@ -123,9 +129,10 @@ export function buildProgress(session, source, live, policy = {}) {
     waitReason, waitDetail: words(pendingApproval?.title ?? (waitReason === "subagent" ? "等待子代理返回"
       : waitReason === "queued" ? "等待当前队列" : task?.title ?? local?.focus), 72),
     headline, phase: local?.phase, goal: local?.goal, ...(pastGoals ? { pastGoals } : {}), focus, pendingApproval,
+    ...(backgroundTaskCount ? { backgroundTaskCount } : {}),
     ...(local?.observedActivityCount !== undefined && activities.every(row => row.activityOrdinal !== undefined) &&
       { observedActivityCount: local.observedActivityCount }),
-    steps, subagents: local?.subagents, activities, changes: local?.changes, extensions: { ...local?.extensions, ...session.extensions },
+    steps, subagents: local?.subagents, activities, changes: local?.changes, extensions: { ...session.extensions, ...local?.extensions },
     ...(legacy ? { [extension.key]: legacy } : {}) }, extension);
 }
 

@@ -85,6 +85,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal fun partitionPlatformTimeBuckets(
     sessions: List<SessionProjection>,
@@ -143,15 +146,16 @@ internal fun SessionDirectory(
     autoGroupAndFoldSubagents: Boolean = false,
     archivingIds: Set<String> = emptySet(),
     onArchiveSession: ((SessionProjection) -> Unit)? = null,
-    footer: (@Composable () -> Unit)? = null
+    footer: (@Composable () -> Unit)? = null,
+    fastScrollerSide: FastScrollerSide = LocalFastScrollerSide.current,
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
-    val rowDividerColor = tokens.edge.copy(alpha = if (!floatingChrome) 0.72f else if (night) 0.14f else 0.55f)
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val rowDividerColor = tokens.colors.divider.copy(alpha = if (!floatingChrome) 0.72f else if (night) 0.14f else 0.55f)
     val activeBucketLabel = stringResource(R.string.home_bucket_active)
     val pinnedBucketLabel = stringResource(R.string.home_group_pinned)
     val todayBucketLabel = stringResource(R.string.home_group_today)
@@ -257,13 +261,20 @@ internal fun SessionDirectory(
     val showRail by remember(listState, fastScrollPreviews.size) {
         derivedStateOf { listState.showOverflowFastScroller(fastScrollPreviews.size, minItems = 3) }
     }
+    val placement = resolveFastScrollerPlacement(fastScrollerSide)
+    val railExtra = if (showRail) 10.dp else 0.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Top,
-        contentPadding = PaddingValues(start = 12.dp, end = if (showRail) 22.dp else 12.dp, top = topPadding, bottom = 100.dp)
+        contentPadding = PaddingValues(
+            start = 12.dp + placement.startEdgePadding(railExtra),
+            end = 12.dp + placement.endEdgePadding(railExtra),
+            top = topPadding,
+            bottom = 100.dp,
+        )
     ) {
         header?.let {
             item(key = "account", contentType = "account_header") {
@@ -277,7 +288,7 @@ internal fun SessionDirectory(
         }
         nonEmptyGroups.forEachIndexed { groupIdx, (label, sessions) ->
             val isActiveGroup = label == activeBucketLabel
-            val liveAccent = tokens.live
+            val liveAccent = tokens.colors.live
             val groupTint = if (isActiveGroup) liveAccent else Color.Unspecified
             val topGap = if (groupIdx > 0) 9.dp else 0.dp
             if (label.isNotBlank()) {
@@ -389,7 +400,7 @@ internal fun SessionDirectory(
                             modifier = Modifier.weight(1f)
                         )
                         Surface(
-                            shape = skinTokens.badgeShape,
+                            shape = skinTokens.shapes.badge,
                             color = accent.copy(alpha = if (night) 0.18f else 0.11f)
                         ) {
                             Text(
@@ -491,7 +502,7 @@ internal fun SessionDirectory(
                                         color = inkSub
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        val subActionShape = skinTokens.chipShape
+                                        val subActionShape = skinTokens.shapes.chip
                                         if (remainingSubs > 0) {
                                             Text(
                                                 text = stringResource(R.string.home_subagents_show_more, minOf(15, remainingSubs)),
@@ -556,6 +567,7 @@ internal fun SessionDirectory(
             ink = inkMain,
             secondary = inkSub,
             accent = accent,
+            side = fastScrollerSide,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = topPadding, bottom = 96.dp)
@@ -567,27 +579,27 @@ internal fun SessionDirectory(
 @Composable
 private fun Modifier.directoryGroupSurface(
     shape: androidx.compose.ui.graphics.Shape,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     nightCardAlpha: Float,
     tint: Color = Color.Unspecified
 ): Modifier {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     return with(surfaceProvider) {
         this@directoryGroupSurface
             .controlPillSurface(
                 tokens = skinTokens,
                 shape = shape,
                 active = false,
-                tint = if (tint != Color.Unspecified) tint else skinTokens.accent,
+                tint = if (tint != Color.Unspecified) tint else skinTokens.colors.accent,
             )
             .let { mod ->
-                if (skinTokens.floatingChrome) {
+                if (skinTokens.capabilities.floatingChrome) {
                     mod.glassTouchLumen(
                         shape = shape,
                         night = night,
-                        accent = if (tint != Color.Unspecified) tint else tokens.accent,
+                        accent = if (tint != Color.Unspecified) tint else tokens.colors.accent,
                     )
                 } else mod
             }
@@ -614,15 +626,15 @@ internal fun DirectorySessionRow(
     archiving: Boolean = false,
     nowMs: Long = System.currentTimeMillis(),
     onArchive: (() -> Unit)? = null,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, palette),
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, palette),
     onOpen: () -> Unit
 ) {
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val floatingChrome = skinTokens.floatingChrome
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val haptics = LocalHapticFeedback.current
     val displayStatus = SessionDisplayStatusResolver.resolve(
         status = session.status,
@@ -640,13 +652,14 @@ internal fun DirectorySessionRow(
     val projectMenu = LocalProjectActions.current?.available == true
     var menuExpanded by remember(session.id) { mutableStateOf(false) }
 
-    val subtitleRaw = when {
-        isRunning && session.runHeadline.isNotBlank() -> session.runHeadline.trim()
-        !session.preview.isNullOrBlank() -> session.preview.trim()
-        isRunning -> displayStatusLabel
-        else -> ""
-    }
-    val preview = rememberPreviewMarkdown(subtitleRaw, night, if (isRunning) statusAccent else inkMain)
+    val subtitleRaw = HomeSessionSearchEngine.resolveRowPreview(
+        session = session,
+        isRunning = isRunning,
+        runningFallback = displayStatusLabel,
+        defaultFallback = ""
+    )
+    val preview = session.searchExcerpt?.highlighted(inkMain)
+        ?: rememberPreviewMarkdown(subtitleRaw, night, if (isRunning) statusAccent else inkMain)
     val yesterdayLabel = stringResource(R.string.home_card_yesterday)
     val compactTime = remember(session.timestampMs, session.updatedAt, isRunning, elapsed, displayStatusLabel, yesterdayLabel) {
         when {
@@ -660,7 +673,7 @@ internal fun DirectorySessionRow(
     }
 
     val containerModifier = if (!floatingChrome) {
-        modifier.fillMaxWidth().background(skinTokens.canvasBg)
+        modifier.fillMaxWidth().background(skinTokens.colors.canvasBg)
     } else if (grouped) {
         modifier.fillMaxWidth()
     } else {
@@ -704,7 +717,7 @@ internal fun DirectorySessionRow(
                                 .size(if (floatingChrome) 7.5.dp else 6.5.dp)
                                 .clip(CircleShape)
                                 .background(statusAccent)
-                                .border(1.2.dp, if (!floatingChrome) skinTokens.canvasBg else if (night) Color(0xFF141822) else Color.White, CircleShape)
+                                .border(1.2.dp, if (!floatingChrome) skinTokens.colors.canvasBg else if (night) Color(0xFF141822) else Color.White, CircleShape)
                         )
                     }
                 }
@@ -740,7 +753,7 @@ internal fun DirectorySessionRow(
                     } else if (displayStatus.isBackgroundDerived || displayStatus.kind == SessionDisplayKind.WAITING) {
                         Box(
                             modifier = Modifier
-                                .clip(if (floatingChrome) skinTokens.badgeShape else RoundedCornerShape(3.dp))
+                                .clip(if (floatingChrome) skinTokens.shapes.badge else RoundedCornerShape(3.dp))
                                 .background(statusAccent.copy(alpha = if (night) 0.22f else 0.12f))
                                 .padding(horizontal = 5.5.dp, vertical = 1.dp)
                         ) {
@@ -811,7 +824,7 @@ internal fun DirectorySessionRow(
                                 Text(
                                     text = compactTime,
                                     fontSize = 10.sp,
-                                    color = if (!floatingChrome) skinTokens.sealAccent.copy(alpha = 0.86f) else inkSub.copy(alpha = 0.80f),
+                                    color = if (!floatingChrome) skinTokens.colors.sealAccent.copy(alpha = 0.86f) else inkSub.copy(alpha = 0.80f),
                                     style = TabularNumStyle,
                                     maxLines = 1,
                                     softWrap = false
@@ -860,11 +873,11 @@ internal fun WorkbenchBottomNav(
     modifier: Modifier = Modifier,
     showFridgeTab: Boolean = true
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = tokens.accent
-    val inkSub = tokens.inkSub
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = tokens.colors.accent
+    val inkSub = tokens.colors.inkSecondary
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val platformTabLabel = stringResource(R.string.home_tab_platform)
@@ -878,14 +891,14 @@ internal fun WorkbenchBottomNav(
         }
     }
 
-    if (!skinTokens.floatingChrome) {
-        val tabBgIdle = skinTokens.insetBg
+    if (!skinTokens.capabilities.floatingChrome) {
+        val tabBgIdle = skinTokens.colors.insetBg
 
         // Docked Folder-Edge Index Tabs (completely distinct from Liquid Glass floating capsule dock)
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .background(tokens.insetBg)
+                .background(tokens.colors.insetBg)
                 .navigationBarsPadding()
         ) {
             Row(
@@ -893,7 +906,7 @@ internal fun WorkbenchBottomNav(
                     .fillMaxWidth()
                     .drawBehind {
                         drawLine(
-                            color = tokens.edge,
+                            color = tokens.colors.divider,
                             start = Offset(0f, 0f),
                             end = Offset(size.width, 0f),
                             strokeWidth = 1.dp.toPx()
@@ -906,7 +919,7 @@ internal fun WorkbenchBottomNav(
             ) {
                 tabs.forEach { (tab, label) ->
                     val selected = perspective == tab
-                    val tint = if (selected) tokens.accent else tokens.inkSub
+                    val tint = if (selected) tokens.colors.accent else tokens.colors.inkSecondary
                     val tabShape = RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -914,8 +927,8 @@ internal fun WorkbenchBottomNav(
                             .weight(1f)
                             .padding(top = if (selected) 0.dp else 4.dp)
                             .clip(tabShape)
-                            .background(if (selected) tokens.cardBg else tabBgIdle)
-                            .border(if (selected) 1.1.dp else 0.8.dp, if (selected) tokens.accent.copy(alpha = 0.72f) else tokens.edge, tabShape)
+                            .background(if (selected) tokens.colors.cardBg else tabBgIdle)
+                            .border(if (selected) 1.1.dp else 0.8.dp, if (selected) tokens.colors.accent.copy(alpha = 0.72f) else tokens.colors.divider, tabShape)
                             .semantics { contentDescription = "tab_$tab"; this.selected = selected }
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -926,7 +939,7 @@ internal fun WorkbenchBottomNav(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(if (selected) 2.8.dp else 0.dp)
-                                .background(tokens.accent)
+                                .background(tokens.colors.accent)
                         )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -942,7 +955,7 @@ internal fun WorkbenchBottomNav(
                             }
                             Text(
                                 text = label,
-                                color = if (selected) tokens.inkMain else tokens.inkSub,
+                                color = if (selected) tokens.colors.inkPrimary else tokens.colors.inkSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
@@ -986,7 +999,7 @@ internal fun WorkbenchBottomNav(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        val dockCapsuleShape = skinTokens.chipShape
+        val dockCapsuleShape = skinTokens.shapes.chip
         Box(
             modifier = with(surfaceProvider) {
                 Modifier.surfaceRole(
@@ -994,6 +1007,7 @@ internal fun WorkbenchBottomNav(
                     tokens = skinTokens,
                     shape = dockCapsuleShape,
                     tint = accent,
+                    active = false,
                 )
             }
         ) {
@@ -1046,7 +1060,7 @@ internal fun WorkbenchBottomNav(
                             targetValue = when {
                                 !selected -> inkSub
                                 night -> accent
-                                else -> tokens.inkMain
+                                else -> tokens.colors.inkPrimary
                             },
                             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                             label = "dockTabTint_$tab"

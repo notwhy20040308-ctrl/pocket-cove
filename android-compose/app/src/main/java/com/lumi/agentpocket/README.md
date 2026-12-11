@@ -4,7 +4,6 @@
 
 | 成员 | 说明 |
 | --- | --- |
-| `Anim.java` | 底层动画插值与过渡辅助 |
 | `BuildConfigLocal.java` | 本地构建配置注入常量（网关基址、应用密钥与内置证书口令） |
 | `ConnectionProbe.java` | 多路径连通性探测记录与安全错误归因模型 |
 | `FridgeSyncClient.java` | FridgeLedger 离线队列回放、epoch 冲突保护与 `/v1/capabilities` 同步 |
@@ -22,5 +21,6 @@
 | `PocketStore.java` | SQLite Schema v2 本地缓存（会话、消息、草稿、操作回执、小冰箱快照/队列） |
 | `PocketStreamClient.java` | SSE 实时流、断线退避重连、路由故障转移与 `cursorExpired` 重置 |
 | `PocketUpdateDownloader.java` | 签名 APK / bsdiff 差分包断点续传下载与摘要校验 |
+| `StreamRouteRecovery.java` | SSE 实时流断线重连路由选择与故障恢复状态机 |
 | `Theme.java` | Java 层共享颜色与视觉常量 |
 | `TimelineModel.java` | 时间线项目组与里程碑数据模型 |

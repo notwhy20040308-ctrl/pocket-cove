@@ -3,8 +3,6 @@
 
 package com.lumi.agentpocket
 
-import android.os.Build
-import android.view.WindowManager
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
@@ -27,11 +25,22 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material3.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,8 +77,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
+import com.lumi.agentpocket.skin.glass.surface.AppliedGlassWindowBlur
+import com.lumi.agentpocket.skin.glass.surface.GlassSheetPreset
+import com.lumi.agentpocket.skin.glass.surface.resolveGlassSheetOpticalSpec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal enum class SettingsDestination(@StringRes val titleRes: Int) {
     Overview(R.string.common_settings),
@@ -230,8 +244,8 @@ internal fun AdaptiveThemeBottomSheet(
             dismissOnClickOutside = false
         )
     ) {
-        val provider = LocalPocketSurfaceProvider.current
-        val activeTokens = LocalPocketSkinTokens.current
+        val provider = LocalUiSurfaceProvider.current
+        val activeTokens = LocalUiSkinTokens.current
         val resolvedTokens = remember(activeTokens, provider, night, palette) {
             if (
                 activeTokens.skinId == provider.skinId &&
@@ -250,25 +264,15 @@ internal fun AdaptiveThemeBottomSheet(
             resolveGlassSheetOpticalSpec(GlassSheetPreset.DENSE_READER, night, palette).dialogBlurBehindDp.dp.roundToPx()
         }
         val renderPolicy = LocalRenderPolicy.current
-        val policyAllowsBlur = (renderPolicy.allowWindowBlur || renderPolicy.allowDownsampledOpticalBackdrop) &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val manager = LocalView.current.context.getSystemService(WindowManager::class.java)
-        val hasWindowBlur = resolvedTokens.supportsLiveBackdrop && policyAllowsBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            manager?.isCrossWindowBlurEnabled == true
-        LaunchedEffect(window, hasWindowBlur, settingsBlurPx) {
+        val appliedBlur = AppliedGlassWindowBlur.rememberApplied(
+            enabled = resolvedTokens.capabilities.supportsLiveBackdrop &&
+                (renderPolicy.allowWindowBlur || renderPolicy.allowDownsampledOpticalBackdrop),
+            radiusPx = settingsBlurPx,
+            dialog = window,
+        )
+        LaunchedEffect(window) {
             window?.setDimAmount(0f)
             window?.setWindowAnimations(0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && window != null) {
-                runCatching {
-                    if (!hasWindowBlur) {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                        window.attributes = window.attributes.apply { blurBehindRadius = 0 }
-                    } else {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                        window.attributes = window.attributes.apply { blurBehindRadius = settingsBlurPx }
-                    }
-                }
-            }
         }
         DialogBackPressInterceptor(
             enabled = true,
@@ -277,7 +281,7 @@ internal fun AdaptiveThemeBottomSheet(
 
         ProvideAppLanguageLocals {
         val scrimBase by animateColorAsState(
-            targetValue = resolvedTokens.scrimColor,
+            targetValue = resolvedTokens.colors.scrimColor,
             animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
             label = "settingsScrimColor"
         )
@@ -359,7 +363,7 @@ internal fun AdaptiveThemeBottomSheet(
                     // Layer 1: Theme-crossfaded stateless backdrop shell (ISS-189 zero-flash Glass <-> Paper / Day <-> Night / Palette).
                     // Strictly decoupled from SaveableStateHolder & AnimatedContent so concurrent transition frames
                     // can never mount duplicate page keys (ISS-207).
-                    val editorialSurface = !resolvedTokens.floatingChrome
+                    val editorialSurface = !resolvedTokens.capabilities.floatingChrome
                     Crossfade(
                         targetState = SettingsChromeKey(
                             paper = editorialSurface,
@@ -372,13 +376,14 @@ internal fun AdaptiveThemeBottomSheet(
                         label = "settingsThemeCrossfade"
                     ) { chrome ->
                         // Crossfade can retain an outgoing live-backdrop frame after an editorial window takes ownership.
-                        SettingsSheetBackdropShell(
-                            skinId = chrome.skinId,
-                            paper = editorialSurface || chrome.paper,
-                            night = chrome.night,
-                            palette = chrome.palette,
-                            hasWindowBlur = hasWindowBlur,
-                        )
+                        CompositionLocalProvider(LocalAppliedGlassWindowBlur provides appliedBlur) {
+                            SettingsSheetBackdropShell(
+                                skinId = chrome.skinId,
+                                paper = editorialSurface || chrome.paper,
+                                night = chrome.night,
+                                palette = chrome.palette,
+                            )
+                        }
                     }
 
                     // Layer 2: Single persistent settings host outside theme Crossfade (ISS-207).
@@ -392,28 +397,28 @@ internal fun AdaptiveThemeBottomSheet(
                     )
                     val chromeColorSpec = tween<Color>(durationMillis = 220, easing = FastOutSlowInEasing)
                     val accent by animateColorAsState(
-                        targetValue = resolvedTokens.accent,
+                        targetValue = resolvedTokens.colors.accent,
                         animationSpec = chromeColorSpec,
                         label = "settingsAccent"
                     )
                     val ink by animateColorAsState(
-                        targetValue = resolvedTokens.inkPrimary,
+                        targetValue = resolvedTokens.colors.inkPrimary,
                         animationSpec = chromeColorSpec,
                         label = "settingsInk"
                     )
                     val edge by animateColorAsState(
-                        targetValue = resolvedTokens.divider,
+                        targetValue = resolvedTokens.colors.divider,
                         animationSpec = chromeColorSpec,
                         label = "settingsEdge"
                     )
                     val pillIdleBg by animateColorAsState(
-                        targetValue = resolvedTokens.pillIdleBg,
+                        targetValue = resolvedTokens.colors.pillIdleBg,
                         animationSpec = chromeColorSpec,
                         label = "settingsPillIdleBg"
                     )
                     val handleColor by animateColorAsState(
-                        targetValue = if (resolvedTokens.showEditorialDoubleRules) {
-                            resolvedTokens.divider.copy(alpha = 0.92f)
+                        targetValue = if (resolvedTokens.capabilities.showEditorialDoubleRules) {
+                            resolvedTokens.colors.divider.copy(alpha = 0.92f)
                         } else {
                             ink.copy(alpha = if (night) 0.30f else 0.22f)
                         },
@@ -423,8 +428,8 @@ internal fun AdaptiveThemeBottomSheet(
                     val pageStateHolder = rememberSaveableStateHolder()
 
                     CompositionLocalProvider(
-                        LocalPocketSurfaceProvider provides provider,
-                        LocalPocketSkinTokens provides resolvedTokens,
+                        LocalUiSurfaceProvider provides provider,
+                        LocalUiSkinTokens provides resolvedTokens,
                         LocalContentColor provides ink
                     ) {
                         Column(
@@ -453,7 +458,7 @@ internal fun AdaptiveThemeBottomSheet(
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                if (resolvedTokens.showEditorialDoubleRules) {
+                                if (resolvedTokens.capabilities.showEditorialDoubleRules) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -464,16 +469,16 @@ internal fun AdaptiveThemeBottomSheet(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(if (resolvedTokens.floatingChrome) 24.dp else 22.dp),
+                                        .height(if (resolvedTokens.capabilities.floatingChrome) 24.dp else 22.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .size(
-                                                width = if (resolvedTokens.floatingChrome) 38.dp else 40.dp,
-                                                height = if (resolvedTokens.floatingChrome) 4.dp else 3.dp
+                                                width = if (resolvedTokens.capabilities.floatingChrome) 38.dp else 40.dp,
+                                                height = if (resolvedTokens.capabilities.floatingChrome) 4.dp else 3.dp
                                             )
-                                            .clip(if (resolvedTokens.floatingChrome) CircleShape else RoundedCornerShape(2.dp))
+                                            .clip(if (resolvedTokens.capabilities.floatingChrome) CircleShape else RoundedCornerShape(2.dp))
                                             .background(handleColor)
                                     )
                                 }
@@ -488,7 +493,7 @@ internal fun AdaptiveThemeBottomSheet(
                                     onBackPill = { handleNavEvent(SettingsSheetNavEvent.BackPillTap) },
                                     onCloseAll = { handleNavEvent(SettingsSheetNavEvent.CloseButtonTap) }
                                 )
-                                if (resolvedTokens.showEditorialDoubleRules) {
+                                if (resolvedTokens.capabilities.showEditorialDoubleRules) {
                                     Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) {
                                         provider.ChromeDivider(resolvedTokens)
                                     }

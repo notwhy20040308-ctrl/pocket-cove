@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ColumnScope.JournalProjectList(
@@ -32,14 +34,14 @@ internal fun ColumnScope.JournalProjectList(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val stamp = tokens.accent
+    val ink = tokens.colors.inkPrimary
+    val stamp = tokens.colors.accent
     val toggleViewDesc = stringResource(R.string.home_cd_toggle_view)
 
     // Full List View Mode (toggled via "All N")
@@ -63,7 +65,7 @@ internal fun ColumnScope.JournalProjectList(
                     Modifier
                         .semantics { contentDescription = toggleViewDesc }
                         .clip(RoundedCornerShape(4.dp))
-                        .chipSurface(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
+                        .chipSurfaceWithRadius(tokens = tokens, tint = stamp, selected = true, cornerRadius = 4.dp)
                         .clickable(onClick = onToggleList)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 }
@@ -91,7 +93,7 @@ internal fun ColumnScope.JournalProjectList(
                     modifier = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                            .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                     }
                 ) {
                     JournalProjectSessionRow(session, session.id in state.draftSessionIds, night) { onOpenSession(session) }

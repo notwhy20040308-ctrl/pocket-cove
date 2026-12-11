@@ -102,9 +102,7 @@ function managedSession(regular, worker, instance) {
     ]);
     return [...source, ...scoped].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
   };
-  adapter.pinnedSessions = async () => (await Promise.all([
-    regular.pinnedSessions(), workerReady() ? worker.session.pinnedSessions() : [],
-  ])).flat();
+  adapter.ownsNativePin = (id) => !id?.startsWith("managed-") && regular.ownsNativePin();
   adapter.listSubagents = adapter.list;
   return { adapter, telemetryOwner: id => {
     route(id);

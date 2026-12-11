@@ -11,9 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,18 +27,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun XmlTagRuleRow(
     rule: XmlTagRule,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     canDelete: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onCycleMode: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val skinTokens = tokens.skinTokens
+    val skinTokens = tokens
     val modeTint = modeAccentColor(rule.mode, skinTokens)
     val contentAlpha = if (rule.enabled) 1f else 0.52f
 
@@ -63,7 +64,7 @@ internal fun XmlTagRuleRow(
                     fontSize = 13.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkMain.copy(alpha = contentAlpha),
+                    color = tokens.colors.inkPrimary.copy(alpha = contentAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -72,7 +73,7 @@ internal fun XmlTagRuleRow(
                         text = stringResource(R.string.chat_xml_regex_badge),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.accent.copy(alpha = contentAlpha)
+                        color = tokens.colors.accent.copy(alpha = contentAlpha)
                     )
                 }
             }
@@ -80,7 +81,7 @@ internal fun XmlTagRuleRow(
             Text(
                 text = displayRuleLabel,
                 fontSize = 11.5.sp,
-                color = tokens.inkSub.copy(alpha = contentAlpha),
+                color = tokens.colors.inkSecondary.copy(alpha = contentAlpha),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -97,11 +98,11 @@ internal fun XmlTagRuleRow(
 
         if (canDelete) {
             val deleteRuleDesc = stringResource(R.string.chat_xml_delete_rule_desc, rule.pattern)
-            val deleteTint = skinTokens.danger.copy(alpha = if (skinTokens.floatingChrome) 0.85f else 1f)
+            val deleteTint = skinTokens.colors.danger.copy(alpha = if (skinTokens.capabilities.floatingChrome) 0.85f else 1f)
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(skinTokens.controlShape)
+                    .clip(skinTokens.shapes.control)
                     .clickable(onClick = onDelete)
                     .semantics { contentDescription = deleteRuleDesc },
                 contentAlignment = Alignment.Center
@@ -115,13 +116,10 @@ internal fun XmlTagRuleRow(
             }
         }
 
-        Switch(
+        PocketSwitch(
             checked = rule.enabled,
             onCheckedChange = onToggleEnabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = tokens.accent
-            )
+            accentColor = tokens.colors.accent,
         )
     }
 }
@@ -131,13 +129,13 @@ internal fun RuleChip(
     text: String,
     selected: Boolean,
     tint: Color,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val mod = with(surfaceProvider) {
         modifier
             .chipSurface(
@@ -154,25 +152,25 @@ internal fun RuleChip(
             text = text,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) (if (night) skinTokens.inkPrimary else tint) else skinTokens.inkSecondary,
+            color = if (selected) (if (night) skinTokens.colors.inkPrimary else tint) else skinTokens.colors.inkSecondary,
             maxLines = 1
         )
     }
 }
 
-internal fun modeAccentColor(mode: TagDisplayMode, tokens: PocketSkinTokens): Color =
+internal fun modeAccentColor(mode: TagDisplayMode, tokens: UiSkinTokens): Color =
     when (mode) {
-        TagDisplayMode.COLLAPSE -> tokens.accent
-        TagDisplayMode.CALLOUT -> tokens.warn
-        TagDisplayMode.HIDE -> tokens.inkSecondary
+        TagDisplayMode.COLLAPSE -> tokens.colors.accent
+        TagDisplayMode.CALLOUT -> tokens.colors.warn
+        TagDisplayMode.HIDE -> tokens.colors.inkSecondary
     }
 
 internal fun modeAccentColor(mode: TagDisplayMode, defaultAccent: Color, night: Boolean, paper: Boolean): Color =
     when (mode) {
         TagDisplayMode.COLLAPSE -> defaultAccent
-        TagDisplayMode.CALLOUT -> PocketSkinRegistry.resolveLegacySkinTokens(
+        TagDisplayMode.CALLOUT -> BuiltInSkinsBootstrap.resolveSkinTokens(
             editorialSurface = paper,
             night = night,
-        ).warn
+        ).colors.warn
         TagDisplayMode.HIDE -> if (night) Color(0xFF94A3B8) else Color(0xFF64748B)
     }

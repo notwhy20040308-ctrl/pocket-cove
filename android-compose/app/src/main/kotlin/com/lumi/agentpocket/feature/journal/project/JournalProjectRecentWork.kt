@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun JournalProjectRecentWork(
@@ -40,16 +42,16 @@ internal fun JournalProjectRecentWork(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val rule = tokens.divider
-    val stamp = tokens.accent
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val rule = tokens.colors.divider
+    val stamp = tokens.colors.accent
 
     // Recent Work Section + Stamp Platform Filters
     val recentPeers = remember(filteredSessions) { filteredSessions.take(6) }
@@ -124,7 +126,7 @@ internal fun JournalProjectRecentWork(
                             .semantics { contentDescription = "filter_platform_$key" }
                             .paperStampAction(stamp) { onPlatformFilterChange(key) }
                             .clip(RoundedCornerShape(5.dp))
-                            .chipSurface(tokens = tokens, tint = stamp, selected = active, cornerRadius = 5.dp)
+                            .chipSurfaceWithRadius(tokens = tokens, tint = stamp, selected = active, cornerRadius = 5.dp)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     }
                 ) {
@@ -145,7 +147,7 @@ internal fun JournalProjectRecentWork(
                 modifier = with(provider) {
                     Modifier
                         .fillMaxWidth()
-                        .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                        .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                         .padding(16.dp)
                 }
             ) {
@@ -156,7 +158,7 @@ internal fun JournalProjectRecentWork(
                 modifier = with(provider) {
                     Modifier
                         .fillMaxWidth()
-                        .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(5.dp))
+                        .cardSurface(tokens = tokens, elevated = true, accentEdge = null, shape = RoundedCornerShape(5.dp))
                 }
             ) {
                 recentPeers.forEachIndexed { idx, s ->
@@ -178,21 +180,51 @@ internal fun JournalProjectRecentWork(
         }
 
         if (state.platformSchedules.isNotEmpty()) {
+            val scheduleSummary = ScheduleCountSummary.fromPlatformSchedules(state.platformSchedules)
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.home_schedules_title),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = inkMuted
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.home_schedules_title),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                val badgeTint = if (scheduleSummary.hasActive) stamp else inkMuted
+                Box(
+                    modifier = with(provider) {
+                        Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .chipSurfaceWithRadius(tokens = tokens, tint = badgeTint, selected = false, cornerRadius = 4.dp)
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    }
+                ) {
+                    Text(
+                        text = scheduleSummary.localizedText(scheduleSummary.headerBadgeLabelRes()),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeTint,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             Column(
                 modifier = with(provider) {
                     Modifier
                         .fillMaxWidth()
-                        .cardSurface(tokens = tokens, stackedShadow = false, shape = RoundedCornerShape(5.dp))
+                        .cardSurface(tokens = tokens, elevated = false, accentEdge = null, shape = RoundedCornerShape(5.dp))
                 }
             ) {
                 state.platformSchedules.forEachIndexed { idx, sched ->
+                    val isActive = ScheduleCountSummary.isActiveState(sched.status)
                     if (idx > 0) {
                         HorizontalDivider(thickness = 0.65.dp, color = rule, modifier = Modifier.padding(horizontal = 12.dp))
                     }
@@ -216,28 +248,53 @@ internal fun JournalProjectRecentWork(
                                 color = inkMuted
                             )
                         }
-                        Box(
-                            modifier = with(provider) {
-                                Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .chipSurface(tokens = tokens, tint = stamp, selected = false, cornerRadius = 4.dp)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = stringResource(
-                                    when (sched.kind) {
-                                        "wakeup" -> R.string.home_schedule_kind_wakeup
-                                        "approval" -> R.string.home_schedule_kind_approval
-                                        else -> R.string.home_schedule_kind_cron
+                            if (!isActive) {
+                                Box(
+                                    modifier = with(provider) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .chipSurfaceWithRadius(tokens = tokens, tint = inkMuted, selected = false, cornerRadius = 4.dp)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     }
-                                ),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = stamp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                                ) {
+                                    Text(
+                                        text = stringResource(ScheduleCountSummary.stateLabelRes(sched.status)),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = inkMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            val kindTint = if (isActive) stamp else inkMuted
+                            Box(
+                                modifier = with(provider) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .chipSurfaceWithRadius(tokens = tokens, tint = kindTint, selected = false, cornerRadius = 4.dp)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                }
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        when (sched.kind) {
+                                            "wakeup" -> R.string.home_schedule_kind_wakeup
+                                            "approval" -> R.string.home_schedule_kind_approval
+                                            else -> R.string.home_schedule_kind_cron
+                                        }
+                                    ),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kindTint,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -253,19 +310,19 @@ internal fun JournalProjectSessionRow(
     night: Boolean,
     onClick: () -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night) {
         if (activeTokens.night == night) activeTokens
         else provider.resolveTokens(night = night, palette = activeTokens.palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val seal = tokens.sealAccent
-    val warn = tokens.warn
-    val live = tokens.live
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val seal = tokens.colors.sealAccent
+    val warn = tokens.colors.warn
+    val live = tokens.colors.live
     val isRunning = session.status in setOf("running", "streaming")
-    val pInk = tokens.platformAccent(session.agent)
+    val pInk = tokens.colors.platformAccent(session.agent)
     val ts = PocketModels.shortTime(session.updatedAt)
 
     Row(
@@ -305,7 +362,7 @@ internal fun JournalProjectSessionRow(
                         modifier = with(provider) {
                             Modifier
                                 .clip(RoundedCornerShape(3.dp))
-                                .chipSurface(tokens = tokens, tint = warn, selected = true, cornerRadius = 3.dp)
+                                .chipSurfaceWithRadius(tokens = tokens, tint = warn, selected = true, cornerRadius = 3.dp)
                                 .padding(horizontal = 4.5.dp, vertical = 1.dp)
                         }
                     ) {
@@ -316,7 +373,7 @@ internal fun JournalProjectSessionRow(
                         modifier = with(provider) {
                             Modifier
                                 .clip(RoundedCornerShape(3.dp))
-                                .chipSurface(tokens = tokens, tint = live, selected = true, cornerRadius = 3.dp)
+                                .chipSurfaceWithRadius(tokens = tokens, tint = live, selected = true, cornerRadius = 3.dp)
                                 .padding(horizontal = 4.5.dp, vertical = 1.dp)
                         }
                     ) {

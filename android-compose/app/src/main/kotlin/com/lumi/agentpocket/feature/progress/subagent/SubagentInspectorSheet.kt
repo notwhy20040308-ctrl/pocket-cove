@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure data models & cleaning facade for the Subagent Execution Inspector (ISS-012).
@@ -244,7 +246,7 @@ internal fun SubagentInspectorContent(
         parentSubagentCount = parentSubagentCount
     )
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
     val inspecting = state.selectedSub
     if (embeddedInDock) {
         androidx.activity.compose.BackHandler(enabled = inspecting != null) {
@@ -300,7 +302,7 @@ private fun SubagentListPanel(
     onDismiss: () -> Unit,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     embeddedInDock: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -349,7 +351,7 @@ private fun SubagentListPanel(
             when (phase) {
                 SubagentListPhase.SKELETON -> SubagentListSkeleton(night = night, tokens = tokens)
                 SubagentListPhase.ERROR -> Box(Modifier.fillMaxSize().padding(vertical = 12.dp), Alignment.TopStart) {
-                    Text(error.orEmpty(), fontSize = 12.5.sp, color = tokens.danger)
+                    Text(error.orEmpty(), fontSize = 12.5.sp, color = tokens.colors.danger)
                 }
                 SubagentListPhase.EMPTY -> SubagentListEmptyCard(filterMode = filterMode, night = night, tokens = tokens)
                 SubagentListPhase.CONTENT -> {
@@ -392,12 +394,12 @@ private fun SubagentListPanel(
                                 },
                                 listState = listState,
                                 hasHeaderRow = false,
-                                paper = !tokens.skinTokens.floatingChrome,
+                                paper = !tokens.capabilities.floatingChrome,
                                 night = night,
                                 palette = palette,
-                                ink = tokens.inkMain,
-                                secondary = tokens.inkSub,
-                                accent = tokens.accent,
+                                ink = tokens.colors.inkPrimary,
+                                secondary = tokens.colors.inkSecondary,
+                                accent = tokens.colors.accent,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -414,7 +416,7 @@ private fun SubagentReadOnlyDetailPanel(
     resources: ChatResources,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onBack: () -> Unit,
     onOpenAsChat: () -> Unit,
     onToast: (String) -> Unit,
@@ -422,7 +424,7 @@ private fun SubagentReadOnlyDetailPanel(
     embeddedInDock: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val editorialSurface = !tokens.skinTokens.floatingChrome
+    val editorialSurface = !tokens.capabilities.floatingChrome
     val loadState = rememberSubagentDetailLoadState(sub.id, resources)
     var briefExpanded by remember(sub.id) { mutableStateOf(false) }
     var stepsExpanded by remember(sub.id) { mutableStateOf(false) }
@@ -462,7 +464,7 @@ private fun SubagentReadOnlyDetailPanel(
             when (phase) {
                 0 -> SubagentListSkeleton(night = night, tokens = tokens)
                 1 -> Box(Modifier.fillMaxSize()) {
-                    Text(loadState.error.orEmpty(), fontSize = 12.5.sp, color = tokens.danger)
+                    Text(loadState.error.orEmpty(), fontSize = 12.5.sp, color = tokens.colors.danger)
                 }
                 else -> {
                     val view = loadState.detail
@@ -497,11 +499,11 @@ private fun SubagentReadOnlyDetailPanel(
                                                 .heightIn(max = SubagentInspectorModels.BRIEF_EXPANDED_MAX_HEIGHT_DP.dp)
                                                 .verticalScroll(rememberScrollState())
                                         ) {
-                                            CompositionLocalProvider(LocalContentColor provides tokens.inkMain) {
+                                            CompositionLocalProvider(LocalContentColor provides tokens.colors.inkPrimary) {
                                                 ChatMarkdown(
                                                     content = brief,
                                                     nightMode = night,
-                                                    accent = tokens.accent,
+                                                    accent = tokens.colors.accent,
                                                     onAccentSurface = false,
                                                     stableKey = "sub-brief-${sub.id}",
                                                     isStreaming = false
@@ -521,15 +523,15 @@ private fun SubagentReadOnlyDetailPanel(
                             description = stringResource(R.string.common_fast_scroll_named, roleBadge),
                             paper = editorialSurface,
                             night = night,
-                            secondary = tokens.inkSub,
-                            accent = tokens.accent,
+                            secondary = tokens.colors.inkSecondary,
+                            accent = tokens.colors.accent,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             }
         }
-        SubagentDetailBottomBar(editorialSurface, night, palette, tokens.inkSub, onOpenAsChat)
+        SubagentDetailBottomBar(editorialSurface, night, palette, tokens.colors.inkSecondary, onOpenAsChat)
     }
 }
 
@@ -537,7 +539,7 @@ private fun SubagentReadOnlyDetailPanel(
 private fun DockedSubagentRefreshButton(
     refreshing: Boolean,
     contentDesc: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onRefresh: () -> Unit,
 ) {
     Box(
@@ -545,17 +547,17 @@ private fun DockedSubagentRefreshButton(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(tokens.pillIdleBg)
-            .border(0.8.dp, tokens.edge, CircleShape)
+            .background(tokens.colors.pillIdleBg)
+            .border(0.8.dp, tokens.colors.divider, CircleShape)
             .clickable(enabled = !refreshing, onClick = onRefresh)
     ) {
         if (refreshing) {
-            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp, color = tokens.accent)
+            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp, color = tokens.colors.accent)
         } else {
             Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = contentDesc,
-                tint = tokens.inkMain,
+                tint = tokens.colors.inkPrimary,
                 modifier = Modifier.size(15.dp)
             )
         }
@@ -568,24 +570,24 @@ private fun DockedSubagentListHeader(
     runningCount: Int,
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 text = stringResource(R.string.dialog_subagent_board_title),
                 fontSize = 18.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitleText,
                 fontSize = 11.sp,
-                color = if (runningCount > 0) skinTokens.live else tokens.inkSub,
+                color = if (runningCount > 0) skinTokens.colors.live else tokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -607,9 +609,9 @@ private fun DockedSubagentDetailHeader(
     refreshing: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val backToListDesc = stringResource(R.string.dialog_subagent_back_desc)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -621,20 +623,20 @@ private fun DockedSubagentDetailHeader(
             modifier = Modifier
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(tokens.pillIdleBg)
-                .border(0.8.dp, tokens.edge, CircleShape)
+                .background(tokens.colors.pillIdleBg)
+                .border(0.8.dp, tokens.colors.divider, CircleShape)
                 .semantics { contentDescription = backToListDesc }
                 .clickable(onClick = onBack)
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = tokens.inkMain, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = tokens.colors.inkPrimary, modifier = Modifier.size(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = roleBadge,
                 fontSize = 16.5.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -645,7 +647,7 @@ private fun DockedSubagentDetailHeader(
                     stringResource(R.string.dialog_subagent_readonly_view)
                 ).joinToString(" · "),
                 fontSize = 11.sp,
-                color = if (isRunning) skinTokens.live else tokens.inkSub,
+                color = if (isRunning) skinTokens.colors.live else tokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

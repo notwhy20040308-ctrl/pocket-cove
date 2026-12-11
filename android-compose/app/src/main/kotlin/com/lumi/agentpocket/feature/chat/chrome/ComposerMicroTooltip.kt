@@ -44,6 +44,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Unified spacious bottom-toolbar sizing spec shared by Liquid Glass and Paper Journal composers (ISS-164 + ISS-165).
@@ -126,16 +129,16 @@ internal object ComposerMicroTooltipSpec {
         WorkbenchModels.SendActionKind.STEER -> labelResFor(ComposerActionHint.SEND_MODE_STEER)
     }
 
-    fun resolveColors(tokens: PocketSkinTokens): ComposerMicroTooltipColors =
+    fun resolveColors(tokens: UiSkinTokens): ComposerMicroTooltipColors =
         ComposerMicroTooltipColors(
-            container = tokens.modalBg.copy(alpha = tokens.modalBg.alpha.coerceAtLeast(0.95f)),
-            border = tokens.divider,
-            text = tokens.inkPrimary,
+            container = tokens.colors.modalBg.copy(alpha = tokens.colors.modalBg.alpha.coerceAtLeast(0.95f)),
+            border = tokens.colors.divider,
+            text = tokens.colors.inkPrimary,
         )
 
     fun resolveColors(paper: Boolean, night: Boolean, palette: String): ComposerMicroTooltipColors =
         resolveColors(
-            tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+            tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
                 editorialSurface = paper,
                 night = night,
                 palette = palette,
@@ -179,8 +182,8 @@ internal fun ComposerMicroTooltipAnchor(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.(pressed: Boolean) -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -263,7 +266,7 @@ internal fun ComposerMicroTooltipAnchor(
                             animationSpec = tween(170),
                         ),
                     ) {
-                        val bubbleShape = skinTokens.chipShape
+                        val bubbleShape = skinTokens.shapes.chip
                         val bubbleMod = with(provider) {
                             Modifier.floatingOverlaySurface(
                                 tokens = skinTokens,

@@ -36,7 +36,6 @@ class StreamProcessOpticsInteractionTest {
     private fun exercise(paper: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val skin = if (paper) "paper" else "glass"
-        val surfaces = if (paper) JournalChatSurfaces else GlassChatSurfaces
         val (registry, original) = productionSurveyFixture()
         val (_, withTopPill) = productionSurveyFixture(withSecondProcessUpdate = true)
         var night by mutableStateOf(false)
@@ -50,7 +49,6 @@ class StreamProcessOpticsInteractionTest {
             compose.setContent {
                 CompositionLocalProvider(
                     LocalChatPlatformRegistry provides registry,
-                    LocalChatSurfaces provides surfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true,
                 ) {

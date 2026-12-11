@@ -136,6 +136,7 @@ internal object HomeSessionSearchEngine {
             session.projectName.lowercase(Locale.ROOT).contains(needle) ||
             session.projectId.lowercase(Locale.ROOT).contains(needle) ||
             session.preview.lowercase(Locale.ROOT).contains(needle) ||
+            session.searchSnippet.lowercase(Locale.ROOT).contains(needle) ||
             session.runHeadline.lowercase(Locale.ROOT).contains(needle) ||
             session.agent.lowercase(Locale.ROOT).contains(needle)
     }
@@ -164,18 +165,57 @@ internal object HomeSessionSearchEngine {
         val needle = rawQuery.trim()
         if (needle.isEmpty()) return loaded
         val localHits = loaded.filter { matches(it, needle) }
-        if (remote.isEmpty()) {
-            return localHits.sortedWith(HomeHeadlessPresenter.DIRECTORY_SESSION_ORDER)
-        }
         val merged = LinkedHashMap<String, SessionProjection>(localHits.size + remote.size)
         for (item in localHits) {
             merged[item.id] = item
         }
+        // Always preserve every server-returned remote hit (including full-text earlier-message body
+        // matches whose header/latest preview do not contain the keyword) and enrich overlapping local
+        // rows with the matched searchSnippet / searchMatchedIn metadata.
         for (item in remote) {
-            if (item.id.isNotBlank() && !merged.containsKey(item.id)) {
+            if (item.id.isBlank()) continue
+            val existing = merged[item.id]
+            if (existing == null) {
                 merged[item.id] = item
+            } else if (
+                (existing.searchSnippet.isBlank() && item.searchSnippet.isNotBlank()) ||
+                (existing.searchMatchedIn.isBlank() && item.searchMatchedIn.isNotBlank())
+            ) {
+                merged[item.id] = existing.copy(
+                    searchSnippet = item.searchSnippet.ifBlank { existing.searchSnippet },
+                    searchMatchedIn = item.searchMatchedIn.ifBlank { existing.searchMatchedIn },
+                )
             }
         }
-        return merged.values.sortedWith(HomeHeadlessPresenter.DIRECTORY_SESSION_ORDER)
+        return merged.values
+            .map { recenterSessionSearchHit(it, needle) }
+            .sortedWith(HomeHeadlessPresenter.DIRECTORY_SESSION_ORDER)
+    }
+
+    private fun recenterSessionSearchHit(
+        session: SessionProjection,
+        query: String
+    ): SessionProjection {
+        val excerpt = sequenceOf(session.searchSnippet, session.preview, session.runHeadline)
+            .firstNotNullOfOrNull { SearchExcerpt.find(it, query) }
+        return if (excerpt == null) session else session.copy(searchExcerpt = excerpt)
+    }
+
+    /**
+     * Resolves the preview subtitle for a Home directory row, preferring the gateway-provided
+     * matched [SessionProjection.searchSnippet] when present so full-text search hits surface
+     * their exact matched message context immediately.
+     */
+    fun resolveRowPreview(
+        session: SessionProjection,
+        isRunning: Boolean,
+        runningFallback: String,
+        defaultFallback: String = ""
+    ): String = when {
+        session.searchSnippet.isNotBlank() -> session.searchSnippet.trim()
+        isRunning && session.runHeadline.isNotBlank() -> session.runHeadline.trim()
+        session.preview.isNotBlank() -> session.preview.trim()
+        isRunning -> runningFallback
+        else -> defaultFallback
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal class WorkbenchAuxiliaryDock : ShellAuxiliaryDock {
     private val panels = mutableStateListOf<Panel>()
@@ -39,7 +40,7 @@ internal class WorkbenchAuxiliaryDock : ShellAuxiliaryDock {
     }
 
     @Composable
-    fun Body(tokens: AdaptiveSheetTokens, night: Boolean) {
+    fun Body(tokens: UiSkinTokens, night: Boolean) {
         val active = panels.lastOrNull() ?: return
         val dividerColor = shellPaneDividerColor(tokens, night)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -50,7 +51,7 @@ internal class WorkbenchAuxiliaryDock : ShellAuxiliaryDock {
                 Text(
                     stringResource(active.kind.title()),
                     Modifier.weight(1f),
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     style = MaterialTheme.typography.titleMedium,
                 )
                 ShellRailIconPill(
@@ -81,7 +82,7 @@ internal class WorkbenchAuxiliaryDock : ShellAuxiliaryDock {
 @Composable
 internal fun WorkbenchAuxiliaryPane(
     dock: WorkbenchAuxiliaryDock,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -89,7 +90,7 @@ internal fun WorkbenchAuxiliaryPane(
     Row(modifier.fillMaxHeight().background(shellPaneColor(tokens, night, elevated = false))) {
         VerticalDivider(
             modifier = Modifier.fillMaxHeight(),
-            thickness = if (tokens.skinTokens.floatingChrome) 0.75.dp else 0.5.dp,
+            thickness = if (tokens.capabilities.floatingChrome) 0.75.dp else 0.5.dp,
             color = shellPaneDividerColor(tokens, night),
         )
         Box(Modifier.weight(1f).fillMaxHeight()) { dock.Body(tokens, night) }

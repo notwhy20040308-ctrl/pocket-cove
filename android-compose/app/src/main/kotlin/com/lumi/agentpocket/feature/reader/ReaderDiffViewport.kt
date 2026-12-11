@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ReaderDiffBody(
@@ -87,8 +88,8 @@ internal fun ReaderDiffBody(
             .coerceIn(READER_MIN_SCROLL_VIEWPORT_DP, READER_MAX_SCROLL_VIEWPORT_DP)
             .dp
     }
-    val skinTokens = LocalPocketSkinTokens.current
-    val viewportShape: Shape = skinTokens.cardShape
+    val skinTokens = LocalUiSkinTokens.current
+    val viewportShape: Shape = skinTokens.shapes.card
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -100,7 +101,7 @@ internal fun ReaderDiffBody(
                 .weight(1f)
                 .clip(viewportShape)
                 .background(tokens.viewportBg)
-                .border(if (skinTokens.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
+                .border(if (skinTokens.capabilities.floatingChrome) 0.85.dp else 1.dp, tokens.hairlineBorder, viewportShape)
         ) {
             val availableCodeWidthDp = (maxWidth - gutterTotalWidthDp).coerceAtLeast(120.dp)
             val effectiveCodeWidthDp = maxOf(availableCodeWidthDp, boundedCodeWidthDp)
@@ -156,7 +157,7 @@ internal fun ReaderDiffBody(
                         wrapLines = wrapLines,
                         hScrollOffsetProvider = { hScrollPx },
                         tokens = tokens,
-                        floatingChrome = skinTokens.floatingChrome
+                        floatingChrome = skinTokens.capabilities.floatingChrome
                     )
                 }
             }
@@ -175,7 +176,7 @@ internal fun ReaderDiffBody(
                     },
                     listState = diffListState,
                     hasHeaderRow = false,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = tokens.night,
                     palette = palette,
                     ink = tokens.inkPrimary,

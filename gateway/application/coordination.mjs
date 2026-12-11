@@ -20,7 +20,7 @@ import { projectSendModes } from "./send-modes.mjs";
 import { workspaceKey } from "../shared/workspace-path.mjs";
 import { matchesSessionFamily, sessionFamily } from "../contracts/session-family.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
-import { matchesSessionQuery, sessionSearchWorkspace } from "./session-search.mjs";
+import { searchDirectorySessions, sessionSearchWorkspace } from "./session-search.mjs";
 
 async function runningQueueSupport(platform, id, session) {
   if (session?.acceptsRunningQueue !== undefined) return session.acceptsRunningQueue;
@@ -163,7 +163,15 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     return adapter.describe(id);
   }
 
-  async function pinSnapshot(agent) {
+  const pinWrites = new Map();
+  function localPins() {
+    return [...(pins?.snapshot() ?? [])].filter(([key]) => {
+      const peer = registry.parse(key);
+      return !peer?.platform.session.ownsNativePin?.(peer.id);
+    });
+  }
+
+  async function pinSnapshot(agent, strict = false) {
     const ports = agent === "all" ? registry.values() : [registry.get(agent)].filter(Boolean);
     const native = await Promise.allSettled([...ports].map(port => port.session.pinnedSessions?.()));
     const selected = new Map();
@@ -172,7 +180,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         selected.set(key, { pinned: true, pinnedAt: null, pinSource: "native" });
       }
     }
-    for (const [key, override] of pins?.snapshot() ?? []) selected.set(key, override);
+    for (const [key, pin] of localPins()) selected.set(key, pin);
     return selected;
   }
 
@@ -286,20 +294,41 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     async setPin(encoded, input) {
       if (!pins || holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
       const peer = pinPeer(encoded);
-      const key = peer.key;
+      const { key, id, adapter } = peer;
       const prior = pins.replay(key, input ?? {});
       if (prior) return prior;
       await visiblePinTarget(peer);
-      return pins.commit(key, input);
+      const { pinned, operationId } = input;
+      const pending = pinWrites.get(operationId);
+      if (pending) {
+        if (pending.key !== key || pending.pinned !== pinned) {
+          throw new HttpError(409, "OP_CONFLICT", "此操作编号已用于其他置顶决定");
+        }
+        return { ...await pending.result, replayed: true };
+      }
+      const replay = pins.replay(key, input);
+      if (replay) return replay;
+      if (!adapter.ownsNativePin?.(id)) {
+        const result = pins.commit(key, input);
+        invalidateDirectory(registry);
+        return result;
+      }
+      const result = directoryWrite(registry, adapter.setPinned(id, pinned)
+        .then(() => pins.commit(key, input, "native")));
+      pinWrites.set(operationId, { key, pinned, result });
+      try { return await result; }
+      finally { pinWrites.delete(operationId); }
     },
-    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs } = {}) {
+    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal } = {}) {
       const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
       const { sessions, state } = await projectDirectory(agent, fetchLimit, query);
-      const baseMatched = sessions.filter(row =>
-        (projectId === undefined || row.projectId === projectId) && (!q || matchesSessionQuery(row, q)))
+      const sorted = sessions.filter(row => projectId === undefined || row.projectId === projectId)
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
           (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
           b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      const baseMatched = q
+        ? await searchDirectorySessions(sorted, q, { peerFor: (id) => this.peer(id), sanitize: true, signal })
+        : sorted;
       let matched = baseMatched;
       let olderCount = 0;
       if (updatedAfterMs && !q) {
@@ -339,13 +368,15 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       };
     },
     async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
-    async runtimeListPage(agent, limit, query, { offset = 0, q = "", updatedAfterMs, hotAfterMs } = {}) {
+    async runtimeListPage(agent, limit, query, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal } = {}) {
       const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
       const rows = (await readSessions(agent, fetchLimit, query))
         .filter(row => !row.archived && !hidden?.has(row.id))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       const described = await Promise.all(rows.map(session => describeSession(session, registry.parse(session.id)?.id, false, false)));
-      const baseMatched = q ? described.filter(row => matchesSessionQuery(row, q)) : described;
+      const baseMatched = q
+        ? await searchDirectorySessions(described, q, { peerFor: (id) => this.peer(id), sanitize: false, signal })
+        : described;
       let matched = baseMatched;
       let olderCount = 0;
       if (updatedAfterMs && !q) {
@@ -434,6 +465,10 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         turnAction: adapter.turnAction && (input => directoryWrite(registry, adapter.turnAction(id, input))),
         readStudioConfig: adapter.readStudioConfig?.bind(adapter, id),
         patchStudioConfig: adapter.patchStudioConfig && (input => directoryWrite(registry, adapter.patchStudioConfig(id, input))),
+        async readerAccess() {
+          const session = await projectExecution(await adapter.describe(id, { fresh: true }));
+          return { id: session.id, archived: session.archived, readable: session.capabilities?.includes("read") === true };
+        },
         async describe({ includeProject = false, fresh = false, preserveReplyOrder = false } = {}) {
           return describeSession(await adapter.describe(id, { fresh, preserveReplyOrder }), id, includeProject);
         },
@@ -447,7 +482,11 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             waitReason: progress?.waitReason ?? raw.waitReason,
             pendingApproval: progress?.pendingApproval ?? raw.pendingApproval,
             activeStepStartedAt: progress?.activeStepStartedAt ?? raw.activeStepStartedAt,
-            headline: progress?.headline ?? raw.headline ?? (raw.extensions?.backgroundActive ? "后台任务进行中" : undefined),
+            headline: progress?.headline ?? raw.headline ?? (raw.extensions?.backgroundActive
+              ? (Number.isSafeInteger(raw.extensions?.backgroundTaskCount) && raw.extensions.backgroundTaskCount > 0
+                ? "后台 " + raw.extensions.backgroundTaskCount + " 个任务进行中"
+                : "后台任务进行中")
+              : undefined),
             ...(raw.goal ? { goal: raw.goal } : {}),
             ...(raw.pastGoals?.length ? { pastGoals: raw.pastGoals } : {}),
             extensions: raw.extensions,
@@ -469,6 +508,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           signal?.throwIfAborted();
           return { ...source, session:await projectExecution(source.session), mediaWorkspace:source.session.workspace };
         }),
+        searchMessages: adapter.searchMessages && ((query, options) => adapter.searchMessages(id, query, options)),
         async page(before, limit, { includeProject = true, signal } = {}) {
           signal?.throwIfAborted();
           const head = before == null;

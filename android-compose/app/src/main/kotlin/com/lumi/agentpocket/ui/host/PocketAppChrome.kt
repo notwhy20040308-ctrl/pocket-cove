@@ -312,7 +312,6 @@ internal fun PocketAppRootCompositionLocals(
         LocalActiveSkinId provides skin.id,
         LocalAppLanguageController provides appLanguageController,
         LocalEngineeringHubController provides engineeringHubController,
-        LocalChatSurfaces provides skin.controls,
         LocalSlashController provides vm.slashCommands,
         LocalPendingInteractionsController provides vm.pendingInteractions,
         LocalHandoffDraftSlot provides { sid ->

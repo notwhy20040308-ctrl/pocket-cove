@@ -6,6 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Behavioral contract tests for dual-state subagent indicator labels, visibility, hierarchy, and accessibility.
@@ -13,7 +15,7 @@ import org.junit.Test
 class SubagentRatioDisplayTest {
 
     private fun inkFor(night: Boolean, paper: Boolean): Color =
-        if (paper) resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary else resolveGlassSkinTokens(night = night, palette = "sky").inkPrimary
+        if (paper) resolvePaperUiSkinTokens(night = night, palette = "mint").colors.inkPrimary else resolveGlassUiSkinTokens(night = night, palette = "sky").colors.inkPrimary
 
     @Test
     fun activeStateOverwhelmsLargeResidualTotalWithEmeraldClusterIconAndPulseAcrossAllSkins() {

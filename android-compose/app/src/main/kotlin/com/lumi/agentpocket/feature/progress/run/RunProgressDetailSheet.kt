@@ -103,27 +103,28 @@ internal fun RunProgressInspectorContent(
     turnAnchorMessageId: String? = null
 ) {
     val ctx = LocalContext.current
-    val sheet = rememberAdaptiveSheetTokens(night, palette)
-    val skin = sheet.skinTokens
-    val editorial = !skin.floatingChrome
-    val inkMain = sheet.inkMain
-    val inkSub = sheet.inkSub
-    val accent = sheet.accent
-    val glassEdge = sheet.edge
-    val platformCol = skin.platformAccent(platform)
-    val liveCol = skin.live
-    val warnCol = skin.warn
-    val dangerCol = skin.danger
-    val cardBg = skin.cardBg
-    val noteBg = if (editorial) skin.badgeBacking else cardBg
+    val sheet = rememberUiSkinTokens(night, palette)
+    val skin = sheet
+    val editorial = !skin.capabilities.floatingChrome
+    val inkMain = sheet.colors.inkPrimary
+    val inkSub = sheet.colors.inkSecondary
+    val accent = sheet.colors.accent
+    val glassEdge = sheet.colors.divider
+    val platformCol = skin.colors.platformAccent(platform)
+    val liveCol = skin.colors.live
+    val warnCol = skin.colors.warn
+    val dangerCol = skin.colors.danger
+    val cardBg = skin.colors.cardBg
+    val noteBg = if (editorial) skin.colors.badgeBacking else cardBg
     val cardShape: Shape = RoundedCornerShape(if (editorial) 6.dp else 18.dp)
     val compactCardShape: Shape = RoundedCornerShape(if (editorial) 6.dp else 15.dp)
     val pillShape: Shape = if (editorial) RoundedCornerShape(4.dp) else CircleShape
 
     val active = chatStatus in setOf("running", "waiting", "streaming")
+    val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(snapshot, liveTools)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(active, snapshot?.turnStartedAt, snapshot?.lumi?.upcomingTimers) {
-        while (active || !snapshot?.lumi?.upcomingTimers.isNullOrEmpty()) {
+    LaunchedEffect(active, hasBackgroundTasks, snapshot?.turnStartedAt, snapshot?.lumi?.upcomingTimers) {
+        while (active || hasBackgroundTasks || !snapshot?.lumi?.upcomingTimers.isNullOrEmpty()) {
             nowMs = System.currentTimeMillis()
             delay(1000L)
         }
@@ -144,8 +145,9 @@ internal fun RunProgressInspectorContent(
     }
     var fetchedTurnDetail by remember(turnKey, turnAnchorMessageId) { mutableStateOf<TurnProcessDetail?>(null) }
     var loadingFullTurn by remember(turnKey, turnAnchorMessageId) { mutableStateOf(false) }
-    LaunchedEffect(sessionId, turnKey, turnAnchorMessageId, liveAlreadyComplete, resources, platform) {
-        if (liveAlreadyComplete) {
+    val backgroundOnlySnapshot = hasBackgroundTasks && snapshot?.turnId.isNullOrBlank()
+    LaunchedEffect(sessionId, turnKey, turnAnchorMessageId, liveAlreadyComplete, backgroundOnlySnapshot, resources, platform) {
+        if (liveAlreadyComplete || backgroundOnlySnapshot) {
             loadingFullTurn = false
             return@LaunchedEffect
         }
@@ -203,7 +205,12 @@ internal fun RunProgressInspectorContent(
     val changes = snapshot?.changes?.takeIf { !it.isEmpty }
     val lumi = snapshot?.lumi?.takeIf { it.hasContent }
     val phaseLabel = localizedRunPhaseLabel(snapshot?.phase)
-    val elapsedText = if (active) RunProgressModels.formatElapsedMmSs(snapshot?.turnStartedAt, nowMs) else ""
+    val elapsedText = if (active || hasBackgroundTasks) RunProgressModels.formatElapsedMmSs(snapshot?.turnStartedAt, nowMs) else ""
+    val backgroundCount = snapshot?.backgroundTaskCount?.takeIf { it > 0 }
+        ?: liveActivities.count {
+            it.toolKind.equals("background", ignoreCase = true) &&
+                it.state.lowercase(java.util.Locale.ROOT) in setOf("running", "waiting", "scheduled")
+        }
 
     val copiedFormat = stringResource(R.string.chat_progress_copied_label)
     val goalSectionTitle = stringResource(R.string.chat_progress_goal_title)
@@ -259,6 +266,7 @@ internal fun RunProgressInspectorContent(
     val showRail by remember(listState, totalRows) {
         derivedStateOf { listState.showOverflowFastScroller(totalRows, minItems = 4) }
     }
+    val hasInspectorDivBlock = LocalV3DynamicCatalog.current.blockForSlot(POCKET_DIV_SLOT_CHAT_INSPECTOR_EXTRA) != null
 
     fun copyText(label: String, text: String) {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -296,25 +304,28 @@ internal fun RunProgressInspectorContent(
                             Text(
                                 text = stringResource(R.string.chat_progress_sheet_title),
                                 fontSize = 18.sp,
-                                fontFamily = skin.titleFont,
+                                fontFamily = skin.typography.titleFont,
                                 fontWeight = FontWeight.Bold,
                                 color = inkMain
                             )
                             Box(
                                 modifier = Modifier
                                     .clip(pillShape)
-                                    .background((if (active) liveCol else inkSub).copy(alpha = if (night) 0.22f else 0.13f))
+                                    .background((if (active) liveCol else if (hasBackgroundTasks) accent else inkSub).copy(alpha = if (night) 0.22f else 0.13f))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = when {
                                         active && elapsedText.isNotEmpty() -> stringResource(R.string.chat_progress_status_running_elapsed, elapsedText)
                                         active -> stringResource(R.string.chat_progress_status_running)
+                                        hasBackgroundTasks && backgroundCount > 0 && elapsedText.isNotEmpty() -> "后台 $backgroundCount 个任务 · $elapsedText"
+                                        hasBackgroundTasks && backgroundCount > 0 -> "后台 $backgroundCount 个任务"
+                                        hasBackgroundTasks -> "后台任务进行中"
                                         else -> stringResource(R.string.chat_progress_status_ended)
                                     },
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) liveCol else inkSub
+                                    color = if (active) liveCol else if (hasBackgroundTasks) accent else inkSub
                                 )
                             }
                             if (phaseLabel.isNotEmpty()) {
@@ -606,6 +617,23 @@ internal fun RunProgressInspectorContent(
                     loadingFullTurn = loadingFullTurn,
                     partialHint = fetchedTurnDetail?.availability == TurnToolAvailability.Partial
                 )
+            }
+
+            if (hasInspectorDivBlock) {
+                item(key = "v3_div_inspector_extra") {
+                    PocketInspectorDivSlot(
+                        slotId = POCKET_DIV_SLOT_CHAT_INSPECTOR_EXTRA,
+                        sessionId = sessionId,
+                        platform = platform,
+                        chatStatus = chatStatus,
+                        runProgress = snapshot,
+                        tokens = skin,
+                        onToast = onToast,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                    )
+                }
             }
 
             if (approval == null && goal == null && focus == null && lumi == null && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {

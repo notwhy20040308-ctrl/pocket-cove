@@ -21,11 +21,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 /**
  * Single skin-driven surface primitives for pending interaction cards, option rows,
  * free-text inputs, detail boxes, chips, home banners, and modal sheets.
- * Routes 100% of surface material through [LocalPocketSurfaceProvider] and [LocalPocketSkinTokens].
+ * Routes 100% of surface material through [LocalUiSurfaceProvider] and [LocalUiSkinTokens].
  */
 @Composable
 internal fun PendingCardSurface(
@@ -34,8 +38,8 @@ internal fun PendingCardSurface(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -44,7 +48,7 @@ internal fun PendingCardSurface(
                     mod.floatingOverlaySurface(
                         tokens = tokens,
                         tint = emphasizedAccent,
-                        shape = tokens.cardShape,
+                        shape = tokens.shapes.card,
                     )
                 }
             }
@@ -63,10 +67,10 @@ internal fun PendingOptionRowSurface(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val shape = tokens.inputShape
-    val tone = accentOverride ?: tokens.accent
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val shape = tokens.shapes.input
+    val tone = accentOverride ?: tokens.colors.accent
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -104,9 +108,9 @@ internal fun PendingInputSurface(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val shape = tokens.inputShape
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val shape = tokens.shapes.input
     val active = focused || hasText
     Row(
         verticalAlignment = Alignment.Top,
@@ -121,7 +125,7 @@ internal fun PendingInputSurface(
                 }
             }
             .then(
-                if (active) Modifier.border(1.2.dp, tokens.accent, shape)
+                if (active) Modifier.border(1.2.dp, tokens.colors.accent, shape)
                 else Modifier
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -135,8 +139,8 @@ internal fun PendingDetailBox(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -144,7 +148,7 @@ internal fun PendingDetailBox(
                 with(provider) {
                     mod.codeBlockSurface(
                         tokens = tokens,
-                        shape = tokens.inputShape,
+                        shape = tokens.shapes.input,
                     )
                 }
             }
@@ -164,13 +168,13 @@ internal fun PendingPrimaryButton(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val active = enabled || busy
-    val shape = tokens.chipShape
-    val activeFill = if (danger) tokens.danger else tokens.accent
-    val fill = if (active) activeFill else tokens.pillIdleBg
-    val fg = if (active) tokens.onAccent else tokens.inkSecondary.copy(alpha = 0.65f)
-    val borderColor = if (active) activeFill else tokens.divider
+    val shape = tokens.shapes.chip
+    val activeFill = if (danger) tokens.colors.danger else tokens.colors.accent
+    val fill = if (active) activeFill else tokens.colors.pillIdleBg
+    val fg = if (active) tokens.colors.onAccent else tokens.colors.inkSecondary.copy(alpha = 0.65f)
+    val borderColor = if (active) activeFill else tokens.colors.divider
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -204,16 +208,16 @@ internal fun PendingChip(
     verticalPadding: Dp = 4.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val tone = accentOverride ?: tokens.accent
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val tone = accentOverride ?: tokens.colors.accent
     val surfaceMod = with(provider) {
         if (selected) {
             Modifier.tintedBadgeSurface(
                 tokens = tokens,
                 tone = tone,
                 selected = true,
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
             )
         } else {
             Modifier.chipSurface(
@@ -244,19 +248,20 @@ internal fun PendingHomeBannerSurface(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .let { mod ->
                 with(provider) {
-                    mod.cardSurface(
+                    mod.cardSurfaceWithNote(
                         tokens = tokens,
+                        elevated = true,
+                        accentEdge = tokens.colors.sealAccent,
+                        shape = tokens.shapes.card,
                         note = true,
-                        accentEdge = tokens.sealAccent,
-                        stackedShadow = true,
                     )
                 }
             }
@@ -274,11 +279,18 @@ internal fun PendingModalSheet(
     onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    provider.BottomSheet(
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    PocketBottomSheetHost(
         onDismiss = onDismissRequest,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
+        provider = provider,
         content = content,
     )
 }

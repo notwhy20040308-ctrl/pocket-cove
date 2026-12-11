@@ -5,7 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.util.Locale
 
 internal enum class ReaderUnavailableReason {
     NOT_FOUND_OR_UNSUPPORTED,
@@ -13,14 +15,28 @@ internal enum class ReaderUnavailableReason {
     NETWORK_OR_SERVER
 }
 
+internal data class ReaderErrorClassification(
+    val reason: ReaderUnavailableReason,
+    val detail: String,
+    val errorCode: String = ""
+)
+
 internal sealed interface DiffFetchResult {
     data class Success(val payload: FileDiffPayload) : DiffFetchResult
-    data class Unavailable(val reason: ReaderUnavailableReason, val detail: String = "") : DiffFetchResult
+    data class Unavailable(
+        val reason: ReaderUnavailableReason,
+        val detail: String = "",
+        val errorCode: String = ""
+    ) : DiffFetchResult
 }
 
 internal sealed interface MarkdownDocFetchResult {
     data class Success(val payload: MarkdownDocPayload) : MarkdownDocFetchResult
-    data class Unavailable(val reason: ReaderUnavailableReason, val detail: String = "") : MarkdownDocFetchResult
+    data class Unavailable(
+        val reason: ReaderUnavailableReason,
+        val detail: String = "",
+        val errorCode: String = ""
+    ) : MarkdownDocFetchResult
 }
 
 /**
@@ -342,10 +358,24 @@ internal fun parseMarkdownDocResponse(
         .ifBlank { displayPath }
         .ifBlank { title }
         .ifBlank { fallbackFileName }
-    val content = (docObj.opt("content") as? String) ?: return null
+    val content = (docObj.opt("content") as? String)
+        ?: (response.opt("content") as? String)
+        ?: return null
     val truncated = docObj.optBoolean("truncated", false)
     val revision = docObj.optString("revision").ifBlank { docObj.optString("rev") }
     val sourceKind = normalizeMarkdownSourceKind(docObj.optString("sourceKind"))
+    val rawDocKind = docObj.optString("docKind").trim()
+        .ifBlank { response.optString("docKind").trim() }
+    val ext = docObj.optString("ext").trim()
+        .ifBlank { response.optString("ext").trim() }
+    val kindHintName = listOf(displayPath, fileName, fallbackFileName)
+        .firstOrNull { isSupportedDocumentFileName(it) }
+        ?: fileName
+    val docKind = resolveDocumentKind(
+        docKind = rawDocKind,
+        ext = ext,
+        fileName = kindHintName
+    )
     return MarkdownDocPayload(
         fileName = fileName,
         content = content,
@@ -354,21 +384,50 @@ internal fun parseMarkdownDocResponse(
         sourceKind = sourceKind,
         displayPath = displayPath,
         title = title,
-        review = ReaderVersion.from(response.optJSONObject("review"))
+        review = ReaderVersion.from(response.optJSONObject("review")),
+        docKind = docKind,
+        ext = ext
     )
 }
 
-private fun classifyReaderException(error: Throwable): Pair<ReaderUnavailableReason, String> {
+internal fun classifyReaderException(error: Throwable): ReaderErrorClassification {
     if (error is PocketHttp.ApiError) {
+        val rawCode = error.code.orEmpty().trim()
+            .ifBlank { error.detail.optString("code", "").trim() }
+            .ifBlank { error.detail.optString("error", "").trim() }
+            .takeUnless { it.equals("null", ignoreCase = true) }
+            .orEmpty()
+            .uppercase(Locale.ROOT)
+        val serverMsg = error.detail.optString("message", "").trim()
+            .takeUnless { it.equals("null", ignoreCase = true) }
+            .orEmpty()
+        val detail = serverMsg.ifBlank { error.message?.trim().orEmpty() }.take(280)
         val reason = when {
-            error.status == 401 || error.status == 403 -> ReaderUnavailableReason.UNAUTHORIZED
+            rawCode == "DOCUMENT_OUTSIDE_ROOT" ||
+                rawCode == "DOCUMENT_FILE_MISSING" ||
+                rawCode == "DOCUMENT_NOT_FOUND" ||
+                rawCode == "DOCUMENT_UNSUPPORTED_TYPE" -> ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED
+            rawCode == "DOCUMENT_FORBIDDEN" ||
+                rawCode == "UNAUTHORIZED" ||
+                error.status == 401 ||
+                error.status == 403 -> ReaderUnavailableReason.UNAUTHORIZED
             error.status == 400 || error.status == 404 || error.status == 405 || error.status == 501 ->
                 ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED
             else -> ReaderUnavailableReason.NETWORK_OR_SERVER
         }
-        return reason to (error.message?.take(120).orEmpty())
+        return ReaderErrorClassification(
+            reason = reason,
+            detail = detail,
+            errorCode = rawCode
+        )
     }
-    return ReaderUnavailableReason.NETWORK_OR_SERVER to ""
+    val timeout = error is SocketTimeoutException || error.cause is SocketTimeoutException
+    val detail = error.message?.trim().orEmpty().take(280)
+    return ReaderErrorClassification(
+        reason = ReaderUnavailableReason.NETWORK_OR_SERVER,
+        detail = detail,
+        errorCode = if (timeout) "NETWORK_TIMEOUT" else ""
+    )
 }
 
 /**
@@ -429,8 +488,12 @@ internal suspend fun fetchToolChildDiff(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
-            val (reason, detail) = classifyReaderException(error)
-            DiffFetchResult.Unavailable(reason, detail)
+            val classified = classifyReaderException(error)
+            DiffFetchResult.Unavailable(
+                reason = classified.reason,
+                detail = classified.detail,
+                errorCode = classified.errorCode
+            )
         }
     }
 }
@@ -491,9 +554,72 @@ internal suspend fun fetchMessageMarkdownDoc(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
-            val (reason, detail) = classifyReaderException(error)
-            MarkdownDocFetchResult.Unavailable(reason, detail)
+            val classified = classifyReaderException(error)
+            MarkdownDocFetchResult.Unavailable(
+                reason = classified.reason,
+                detail = classified.detail,
+                errorCode = classified.errorCode
+            )
         }
+    }
+}
+
+internal data class MarkdownDiffBaseTarget(
+    val eventId: String?,
+    val contentId: String?,
+    val expectedSha256: String?,
+    val isReviewedBookmark: Boolean
+)
+
+internal fun resolveMarkdownDiffBaseTarget(
+    currentVersion: ReaderVersion?,
+    bookmarkedEventId: String?
+): MarkdownDiffBaseTarget? {
+    val version = currentVersion ?: return null
+    val mark = bookmarkedEventId?.takeIf { it.isNotBlank() && it != version.event }
+    if (mark != null) {
+        return MarkdownDiffBaseTarget(
+            eventId = mark,
+            contentId = null,
+            expectedSha256 = null,
+            isReviewedBookmark = true
+        )
+    }
+    val prevEvent = version.previousEvent?.takeIf { it != version.event }
+    val prevContent = version.previousContent?.takeIf { it != version.content }
+    if (prevEvent == null && prevContent == null) return null
+    return MarkdownDiffBaseTarget(
+        eventId = prevEvent,
+        contentId = prevContent,
+        expectedSha256 = version.previousSha256,
+        isReviewedBookmark = false
+    )
+}
+
+/**
+ * Loads the base Markdown text for the local `变更` diff tab, preferring 0-network-byte lookup
+ * from `reviewed-text-v1.sqlite` whenever [baseTarget.contentId] is already cached locally.
+ */
+internal suspend fun fetchMarkdownDiffBaseText(
+    context: Context,
+    request: ReaderSheetRequest.MessageMarkdownDoc,
+    currentVersion: ReaderVersion,
+    baseTarget: MarkdownDiffBaseTarget
+): String? {
+    if (!baseTarget.isReviewedBookmark && baseTarget.contentId != null) {
+        val localCached = readCachedReviewBody(
+            context = context,
+            version = currentVersion,
+            field = "content",
+            contentId = baseTarget.contentId,
+            expectedSha256 = baseTarget.expectedSha256
+        )
+        if (localCached != null) return localCached
+    }
+    val targetEvent = baseTarget.eventId ?: return null
+    return when (val res = fetchMessageMarkdownDoc(context, request, event = targetEvent)) {
+        is MarkdownDocFetchResult.Success -> res.payload.content
+        is MarkdownDocFetchResult.Unavailable -> null
     }
 }
 

@@ -1,113 +1,82 @@
 package com.lumi.agentpocket
 
-import com.lumi.agentpocket.skin.paper.PaperMaterialSource
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import com.kyant.capsule.ContinuousCapsule
-import com.kyant.capsule.ContinuousRoundedRectangle
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.components.controls.PocketButton
+import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
+import com.lumi.agentpocket.ui.components.controls.PocketSurface
+import com.lumi.agentpocket.ui.components.data.PocketNeutralProgressBar
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlin.math.roundToInt
 
 @Composable
 fun AppUpdateBanner(
     update: AppUpdater.AppUpdateUiState,
-    night: Boolean,
-    palette: String,
+    @Suppress("UNUSED_PARAMETER") night: Boolean,
+    @Suppress("UNUSED_PARAMETER") palette: String,
     onOpenSheet: () -> Unit,
     onDismiss: (Long) -> Unit
 ) {
     val rel = update.availableRelease ?: return
     if (!update.hasUnreadUpdate && !update.downloading) return
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val paper = theme.paper
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val bannerShape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(20.dp)
-    val pillShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-    val liveInk = theme.live
-    val onAccentInk = theme.onAccent
+    val uiTokens = LocalUiSkinTokens.current
+    val inkMain = uiTokens.colors.inkPrimary
+    val inkSub = uiTokens.colors.inkSecondary
+    val accent = uiTokens.colors.accent
+    val liveInk = uiTokens.colors.live
+    val onAccentInk = uiTokens.colors.onAccent
+    val bannerShape = uiTokens.shapes.card
+    val controlShape = uiTokens.shapes.control
 
     val bannerCd = stringResource(R.string.app_update_banner_cd)
     val dismissCd = stringResource(R.string.app_update_dismiss_cd)
 
-    Surface(
+    PocketSurface(
+        role = UiSurfaceRole.INSET,
         shape = bannerShape,
-        color = if (paper) PaperMaterialSource.resolve(night).note else accent.copy(alpha = if (night) 0.18f else 0.11f),
+        tint = accent,
+        active = true,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, accent.copy(alpha = 0.38f), bannerShape)
             .semantics { contentDescription = bannerCd }
             .clickable(onClick = onOpenSheet)
     ) {
@@ -152,7 +121,7 @@ fun AppUpdateBanner(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(if (paper) RoundedCornerShape(8.dp) else CircleShape)
+                        .clip(controlShape)
                         .background(accent)
                         .semantics { contentDescription = actionDesc }
                 ) {
@@ -176,7 +145,7 @@ fun AppUpdateBanner(
                                 drawPath(
                                     path = check,
                                     color = onAccentInk,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                    style = Stroke(
                                         width = sw,
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
@@ -192,7 +161,7 @@ fun AppUpdateBanner(
                                 drawPath(
                                     path = head,
                                     color = onAccentInk,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                    style = Stroke(
                                         width = sw,
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
@@ -209,7 +178,7 @@ fun AppUpdateBanner(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(if (paper) RoundedCornerShape(6.dp) else CircleShape)
+                            .clip(controlShape)
                             .semantics { contentDescription = dismissCd }
                             .clickable(role = Role.Button, onClick = { onDismiss(rel.versionCode) })
                     ) {
@@ -220,11 +189,9 @@ fun AppUpdateBanner(
             if (update.downloading && update.totalBytes > 0L) {
                 Spacer(Modifier.height(7.dp))
                 val progress = (update.downloadedBytes.toFloat() / update.totalBytes.toFloat()).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = accent,
-                    trackColor = inkSub.copy(alpha = 0.18f),
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(pillShape)
+                PocketNeutralProgressBar(
+                    fraction = progress,
+                    height = 4.dp,
                 )
             }
         }
@@ -246,19 +213,17 @@ fun AppUpdateSheet(
     onOpenPermissionSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val paper = theme.paper
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val glassEdge = theme.edge
-    val pillShape = if (paper) RoundedCornerShape(6.dp) else ContinuousCapsule
-    val cardShape = if (paper) RoundedCornerShape(8.dp) else ContinuousRoundedRectangle(18.dp)
-    val alertShape = if (paper) RoundedCornerShape(6.dp) else ContinuousRoundedRectangle(14.dp)
-    val liveInk = theme.live
-    val warnInk = theme.warn
-    val dangerInk = theme.danger
-    val onAccentInk = theme.onAccent
+    val uiTokens = LocalUiSkinTokens.current
+    val uiProvider = LocalUiSurfaceProvider.current
+    val inkMain = uiTokens.colors.inkPrimary
+    val inkSub = uiTokens.colors.inkSecondary
+    val accent = uiTokens.colors.accent
+    val pillShape = uiTokens.shapes.chip
+    val cardShape = uiTokens.shapes.card
+    val alertShape = uiTokens.shapes.input
+    val liveInk = uiTokens.colors.live
+    val warnInk = uiTokens.colors.warn
+    val dangerInk = uiTokens.colors.danger
     val rel = update.availableRelease
 
     AdaptiveThemeBottomSheet(
@@ -277,38 +242,37 @@ fun AppUpdateSheet(
             val checkUpdateCd = stringResource(R.string.app_update_check_cd)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.app_update_sheet_title), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = inkMain)
+                    Text(
+                        text = stringResource(R.string.app_update_sheet_title),
+                        fontSize = 18.sp,
+                        fontFamily = uiTokens.typography.titleFont,
+                        fontWeight = FontWeight.Bold,
+                        color = inkMain
+                    )
                     Text(
                         text = stringResource(R.string.app_update_installed_version, update.currentVersionName, update.currentVersionCode),
                         fontSize = 12.sp,
                         color = inkSub
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .semantics { contentDescription = checkUpdateCd }
-                        .clip(pillShape)
-                        .background(theme.pillIdleBg)
-                        .border(0.85.dp, glassEdge, pillShape)
-                        .clickable(enabled = !update.checking && !update.downloading, onClick = onCheckNow)
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = stringResource(if (update.checking) R.string.app_update_checking else R.string.app_update_check_now),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = inkMain
-                    )
-                }
+                PocketButton(
+                    text = stringResource(if (update.checking) R.string.app_update_checking else R.string.app_update_check_now),
+                    onClick = onCheckNow,
+                    tone = PocketButtonTone.SECONDARY,
+                    enabled = !update.checking && !update.downloading,
+                    compact = true,
+                    shape = pillShape,
+                    modifier = Modifier.semantics { contentDescription = checkUpdateCd }
+                )
                 Spacer(Modifier.width(8.dp))
                 AdaptiveSheetCloseButton(night = night, inkMain = inkMain, onClick = onDismiss)
             }
 
             if (rel != null) {
-                Surface(
+                PocketSurface(
+                    role = UiSurfaceRole.CARD,
                     shape = cardShape,
-                    color = theme.cardBg,
-                    modifier = Modifier.fillMaxWidth().border(0.9.dp, glassEdge, cardShape)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,16 +301,16 @@ fun AppUpdateSheet(
                             color = liveInk
                         )
                         if (rel.notes.isNotBlank()) {
-                            HorizontalDivider(color = glassEdge.copy(alpha = 0.5f), thickness = 0.7.dp)
+                            uiProvider.ChromeDivider(uiTokens)
                             Text(rel.notes, fontSize = 12.5.sp, color = inkMain, lineHeight = 18.sp)
                         }
                     }
                 }
             } else {
-                Surface(
+                PocketSurface(
+                    role = UiSurfaceRole.CARD,
                     shape = cardShape,
-                    color = theme.cardBg,
-                    modifier = Modifier.fillMaxWidth().border(0.9.dp, glassEdge, cardShape)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = update.statusMessage.ifBlank { stringResource(R.string.app_update_default_desc) },
@@ -374,19 +338,19 @@ fun AppUpdateSheet(
                         )
                         Text("$pct%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
                     }
-                    LinearProgressIndicator(
-                        progress = { (pct / 100f).coerceIn(0f, 1f) },
-                        color = accent,
-                        trackColor = inkSub.copy(alpha = 0.16f),
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(pillShape)
+                    PocketNeutralProgressBar(
+                        fraction = (pct / 100f).coerceIn(0f, 1f),
+                        height = 6.dp,
                     )
                 }
             }
 
             if (update.needsInstallPermission) {
-                Surface(
+                PocketSurface(
+                    role = UiSurfaceRole.INSET,
                     shape = alertShape,
-                    color = if (paper) PaperMaterialSource.resolve(night).note else warnInk.copy(alpha = 0.14f),
+                    tint = warnInk,
+                    active = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -401,17 +365,23 @@ fun AppUpdateSheet(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = onOpenPermissionSettings) {
-                            Text(stringResource(R.string.app_update_permission_action), fontWeight = FontWeight.Bold, color = accent)
-                        }
+                        PocketButton(
+                            text = stringResource(R.string.app_update_permission_action),
+                            onClick = onOpenPermissionSettings,
+                            tone = PocketButtonTone.GHOST,
+                            compact = true,
+                            accentColor = accent,
+                        )
                     }
                 }
             }
 
             if (update.errorMessage.isNotBlank()) {
-                Surface(
+                PocketSurface(
+                    role = UiSurfaceRole.INSET,
                     shape = alertShape,
-                    color = if (paper) PaperMaterialSource.resolve(night).note else dangerInk.copy(alpha = 0.12f),
+                    tint = dangerInk,
+                    active = false,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -426,27 +396,22 @@ fun AppUpdateSheet(
             }
 
             if (rel != null) {
-                Button(
+                PocketButton(
+                    text = when {
+                        update.downloading -> stringResource(R.string.app_update_btn_downloading)
+                        update.readyToInstall -> stringResource(R.string.app_update_btn_install_now, rel.versionName)
+                        else -> stringResource(
+                            R.string.app_update_btn_download_install,
+                            rel.versionName,
+                            AppUpdater.formatBytes(update.delta?.bytes ?: rel.bytes)
+                        )
+                    },
                     onClick = onDownloadOrInstall,
+                    tone = PocketButtonTone.PRIMARY,
                     enabled = !update.downloading,
                     shape = pillShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = onAccentInk),
                     modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Text(
-                        text = when {
-                            update.downloading -> stringResource(R.string.app_update_btn_downloading)
-                            update.readyToInstall -> stringResource(R.string.app_update_btn_install_now, rel.versionName)
-                            else -> stringResource(
-                                R.string.app_update_btn_download_install,
-                                rel.versionName,
-                                AppUpdater.formatBytes(update.delta?.bytes ?: rel.bytes)
-                            )
-                        },
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                )
             }
         }
     }

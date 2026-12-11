@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import com.lumi.agentpocket.skin.glass.GlassUiSurfaceProvider
+import com.lumi.agentpocket.skin.paper.PaperUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.registry.UiSkinMeta
 import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
@@ -14,6 +16,7 @@ import com.lumi.agentpocket.ui.contract.tokens.FallbackUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -22,7 +25,7 @@ import org.junit.Test
 class UiSkinRegistryRuntimeMountTest {
 
     @Test
-    fun thirdPartyPluginMountsAcrossRegistrySettingsEngineAndAdapters() {
+    fun thirdPartyPluginMountsAcrossRegistrySettingsAndEngineDirectly() {
         val skinId = "test_brushed_metal"
         val dayAccent = Color(0xFF8C96A4)
         val dayCanvas = Color(0xFFE7EBEF)
@@ -125,64 +128,114 @@ class UiSkinRegistryRuntimeMountTest {
 
             // 2. UiSkinRegistry.resolveProvider returns the exact plugin UiSurfaceProvider
             assertSame(metalProvider, UiSkinRegistry.resolveProvider(skinId))
+            assertSame(metalProvider, BuiltInSkinsBootstrap.resolveProvider(skinId))
+            assertNotSame(GlassUiSurfaceProvider, UiSkinRegistry.resolveProvider(skinId))
 
-            // 3. PocketSkinRegistry resolves a cached adapter backed by the custom plugin (NOT GlassSurfaceProvider)
-            assertTrue(PocketSkinRegistry.isRegistered(skinId))
-            assertTrue(skinId in PocketSkinRegistry.registeredIds())
-            assertFalse(PocketSkinRegistry.hasNativeDescriptor(skinId))
-
-            val resolvedPocketProvider = PocketSkinRegistry.resolve(skinId)
-            assertNotSame(GlassSurfaceProvider, resolvedPocketProvider)
-            assertTrue(resolvedPocketProvider is UiSurfaceToPocketAdapter)
-            assertSame(resolvedPocketProvider, PocketSkinRegistry.resolve(skinId))
-            assertEquals(skinId, resolvedPocketProvider.skinId)
-            assertFalse(resolvedPocketProvider.supportsLiveBackdrop)
-
-            val dayTokens = resolvedPocketProvider.resolveTokens(night = false, palette = "mint")
+            val dayTokens = metalProvider.resolveTokens(night = false, palette = "mint")
             assertEquals(skinId, dayTokens.skinId)
-            assertEquals(dayAccent, dayTokens.accent)
-            assertEquals(dayCanvas, dayTokens.canvasBg)
-            assertEquals(dayCard, dayTokens.cardBg)
+            assertEquals(dayAccent, dayTokens.colors.accent)
+            assertEquals(dayCanvas, dayTokens.colors.canvasBg)
+            assertEquals(dayCard, dayTokens.colors.cardBg)
 
-            val nightTokens = resolvedPocketProvider.resolveTokens(night = true, palette = "sky")
+            val nightTokens = metalProvider.resolveTokens(night = true, palette = "sky")
             assertEquals(skinId, nightTokens.skinId)
-            assertEquals(nightAccent, nightTokens.accent)
-            assertEquals(nightCanvas, nightTokens.canvasBg)
-            assertEquals(nightCard, nightTokens.cardBg)
+            assertEquals(nightAccent, nightTokens.colors.accent)
+            assertEquals(nightCanvas, nightTokens.colors.canvasBg)
+            assertEquals(nightCard, nightTokens.colors.cardBg)
 
-            // 4. Token round-trip preserves skinId, night flag, and custom palette colors
-            val roundTrippedUi = dayTokens.toUiSkinTokens()
-            assertEquals(skinId, roundTrippedUi.skinId)
-            assertEquals(dayAccent, roundTrippedUi.colors.accent)
-            assertEquals(dayCanvas, roundTrippedUi.colors.canvasBg)
-            assertEquals(dayCard, roundTrippedUi.colors.cardBg)
-
-            val roundTrippedPocket = roundTrippedUi.toPocketSkinTokens()
-            assertEquals(skinId, roundTrippedPocket.skinId)
-            assertEquals(dayAccent, roundTrippedPocket.accent)
-            assertEquals(dayCanvas, roundTrippedPocket.canvasBg)
-            assertEquals(dayCard, roundTrippedPocket.cardBg)
-
-            // 5. Verify PocketSurfaceProvider & UiSurfaceProvider both expose 5-arg / 4-arg shape-aware cardSurface
+            // 3. Verify UiSurfaceProvider exposes 4-arg shape-aware cardSurface overload
             val uiCardShapeMethod = UiSurfaceProvider::class.java.methods.firstOrNull {
                 it.name.startsWith("cardSurface") && it.parameterTypes.any { p -> p == Shape::class.java }
             }
-            val pocketCardShapeMethod = PocketSurfaceProvider::class.java.methods.firstOrNull {
-                it.name.startsWith("cardSurface") && it.parameterTypes.any { p -> p == Shape::class.java }
-            }
             assertTrue("UiSurfaceProvider must expose shape-aware cardSurface overload", uiCardShapeMethod != null)
-            assertTrue("PocketSurfaceProvider must expose shape-aware cardSurface overload", pocketCardShapeMethod != null)
         } finally {
             UiSkinRegistry.unregister(skinId)
         }
 
         // Clean unregister restores registry, engine, and fallback resolution
         assertFalse(UiSkinRegistry.isRegistered(skinId))
-        assertFalse(PocketSkinRegistry.isRegistered(skinId))
-        assertFalse(skinId in PocketSkinRegistry.registeredIds())
         assertFalse(engine.hasSkin(skinId))
         assertFalse(builtInSkinMetas.any { it.id == skinId })
-        assertSame(GlassSurfaceProvider, PocketSkinRegistry.resolve(skinId))
+        assertSame(GlassUiSurfaceProvider, UiSkinRegistry.resolveProvider(skinId))
     }
 
+    @Test
+    fun builtInBrushedMetalSkinModuleMountsExclusivelyViaUiSkinRegistry() {
+        val skinId = "brushed_metal"
+
+        BuiltInSkinsBootstrap.ensureRegistered()
+        if (!UiSkinRegistry.isRegistered(skinId)) return
+        assertTrue(skinId in UiSkinRegistry.registeredIds())
+
+        val pluginMeta = UiSkinRegistry.allMetas().firstOrNull { it.id == skinId }
+        assertTrue("brushed_metal meta must be registered in UiSkinRegistry", pluginMeta != null)
+        assertFalse(pluginMeta!!.supportsLiveBackdrop)
+        assertTrue(builtInSkinMetas.any { it.id == skinId })
+
+        val defaultSettings = SettingsProjection(
+            appUpdate = AppUpdater.AppUpdateUiState(),
+            connMeta = ConnectionProjection(online = true, stale = false, via = "lan"),
+            demoTools = false,
+            developerArchitecture = false,
+            fixtureScenario = WorkbenchModels.FixtureScenario.LIVE,
+            nightMode = false,
+            paperJournal = false,
+            rttMs = 12L,
+            streamPacePreset = StreamingRenderPacer.PacePreset.BALANCED,
+            themePalette = "mint",
+        )
+        assertTrue(defaultSettings.availableSkins.any { it.id == skinId })
+
+        val projectedSettings = AgentPocketUiState(activeSkinId = skinId).settingsProjection()
+        assertTrue(projectedSettings.availableSkins.any { it.id == skinId })
+        assertEquals(skinId, projectedSettings.activeSkinId)
+
+        val engine = NativeThemeEngine()
+        assertTrue(engine.availableMetas.any { it.id == skinId })
+        assertTrue(engine.hasSkin(skinId))
+        assertTrue(engine.select(skinId).isEmpty())
+        assertEquals(skinId, engine.active.id)
+
+        val uiProvider = UiSkinRegistry.resolveProvider(skinId)
+        assertEquals(skinId, uiProvider.skinId)
+        assertFalse(uiProvider.supportsLiveBackdrop)
+        assertNotSame(GlassUiSurfaceProvider, uiProvider)
+        assertNotSame(PaperUiSurfaceProvider, uiProvider)
+        assertSame(GlassUiSurfaceProvider, UiSkinRegistry.resolveProvider("liquid_glass"))
+        assertSame(PaperUiSurfaceProvider, UiSkinRegistry.resolveProvider("paper_journal"))
+
+        val palettes = listOf("mint", "sky", "cream")
+        val dayTokensByPalette = palettes.associateWith { palette ->
+            uiProvider.resolveTokens(night = false, palette = palette)
+        }
+        val nightTokensByPalette = palettes.associateWith { palette ->
+            uiProvider.resolveTokens(night = true, palette = palette)
+        }
+
+        for (palette in palettes) {
+            val day = dayTokensByPalette.getValue(palette)
+            val night = nightTokensByPalette.getValue(palette)
+            assertEquals(skinId, day.skinId)
+            assertEquals(skinId, night.skinId)
+            assertFalse(day.night)
+            assertTrue(night.night)
+            assertEquals(palette, day.palette)
+            assertEquals(palette, night.palette)
+            assertFalse(day.capabilities.supportsLiveBackdrop)
+            assertFalse(night.capabilities.supportsLiveBackdrop)
+            assertNotEquals("Day and night canvasBg must differ for $palette", day.colors.canvasBg, night.colors.canvasBg)
+            assertNotEquals("Day and night inkPrimary must differ for $palette", day.colors.inkPrimary, night.colors.inkPrimary)
+        }
+
+        assertEquals(
+            "Day palettes (mint/sky/cream) must resolve distinct accents",
+            palettes.size,
+            dayTokensByPalette.values.map { it.colors.accent }.toSet().size,
+        )
+        assertEquals(
+            "Night palettes (mint/sky/cream) must resolve distinct accents",
+            palettes.size,
+            nightTokensByPalette.values.map { it.colors.accent }.toSet().size,
+        )
+    }
 }

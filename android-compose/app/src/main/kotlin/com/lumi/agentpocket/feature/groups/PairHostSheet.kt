@@ -1,12 +1,26 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.controls.PocketButton
+import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
+import com.lumi.agentpocket.ui.components.controls.PocketTextField
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlinx.coroutines.launch
 
 @Composable
@@ -21,7 +35,7 @@ internal fun PairHostSheet(
     var error by remember(uri) { mutableStateOf("") }
     var shortLabel by remember(uri) { mutableStateOf("") }
     var customAlias by remember(uri) { mutableStateOf("") }
-    val tokens = rememberAdaptiveSheetTokens(state.nightMode, state.themePalette)
+    val uiTokens = LocalUiSkinTokens.current
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -34,12 +48,19 @@ internal fun PairHostSheet(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.groups_pair), style = MaterialTheme.typography.titleLarge, color = tokens.inkMain)
+            Text(
+                text = stringResource(R.string.groups_pair),
+                fontSize = 20.sp,
+                fontFamily = uiTokens.typography.titleFont,
+                fontWeight = FontWeight.Bold,
+                color = uiTokens.colors.inkPrimary,
+            )
             if (uri.isEmpty()) {
-                OutlinedTextField(
+                PocketTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text(stringResource(R.string.groups_paste)) },
+                    label = stringResource(R.string.groups_paste),
+                    isError = input.isNotEmpty() && result !is PairingParseResult.Valid,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -52,30 +73,33 @@ internal fun PairHostSheet(
                     text = listOf(pc.hostLabel, pc.lanBase, pc.tailscaleUrl, pc.relayBase, pc.publicBase)
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
-                    color = tokens.inkSub,
+                    color = uiTokens.colors.inkSecondary,
                     fontSize = 12.5.sp
                 )
-                OutlinedTextField(
+                PocketTextField(
                     value = shortLabel,
                     onValueChange = { shortLabel = HostEntry.sanitizeShortLabel(it) },
-                    label = { Text(stringResource(R.string.device_hub_pair_short_label)) },
+                    label = stringResource(R.string.device_hub_pair_short_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                PocketTextField(
                     value = customAlias,
                     onValueChange = { customAlias = HostEntry.sanitizeAlias(it) },
-                    label = { Text(stringResource(R.string.device_hub_pair_alias_label)) },
+                    label = stringResource(R.string.device_hub_pair_alias_label),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = stringResource(R.string.device_hub_pair_window_hint),
                     fontSize = 11.5.sp,
-                    color = tokens.inkSub
+                    color = uiTokens.colors.inkSecondary
                 )
-                Button(
+                PocketButton(
+                    text = stringResource(R.string.groups_confirm_pair),
+                    tone = PocketButtonTone.PRIMARY,
                     enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         saving = true
                         scope.launch {
@@ -92,12 +116,17 @@ internal fun PairHostSheet(
                             }
                         }
                     }
-                ) { Text(stringResource(R.string.groups_confirm_pair)) }
+                )
             } else if (input.isNotEmpty()) {
-                Text(stringResource(R.string.groups_bad_link), color = tokens.inkSub)
+                Text(stringResource(R.string.groups_bad_link), color = uiTokens.colors.inkSecondary)
             }
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.groups_cancel)) }
+            if (error.isNotBlank()) Text(error, color = uiTokens.colors.danger)
+            PocketButton(
+                text = stringResource(R.string.groups_cancel),
+                tone = PocketButtonTone.GHOST,
+                enabled = !saving,
+                onClick = onDismiss,
+            )
         }
     }
 }

@@ -36,18 +36,18 @@ internal fun RunChangesCapsule(
     defaultExpanded: Boolean = false,
     onCopyPath: (String, String) -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skin = theme.skinTokens
-    val editorial = !skin.floatingChrome
-    if (skin.floatingChrome && TRACE_GLASS) GlassProbe.hit("RunChangesCapsule")
+    val theme = rememberUiSkinTokens(night, palette)
+    val skin = theme
+    val editorial = !skin.capabilities.floatingChrome
+    if (skin.capabilities.floatingChrome && TRACE_GLASS) GlassProbe.hit("RunChangesCapsule")
     if (changes == null || changes.isEmpty) return
     var expanded by remember(changes) { mutableStateOf(defaultExpanded) }
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val glassEdge = theme.edge
-    val liveColor = skin.live
-    val dangerColor = skin.danger
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
+    val glassEdge = theme.colors.divider
+    val liveColor = skin.colors.live
+    val dangerColor = skin.colors.danger
     val cardShape = RoundedCornerShape(if (editorial) 6.dp else 16.dp)
     val rowShape = RoundedCornerShape(8.dp)
     val badgeShape = CircleShape
@@ -59,7 +59,7 @@ internal fun RunChangesCapsule(
 
     Surface(
         shape = cardShape,
-        color = theme.cardBg,
+        color = theme.colors.cardBg,
         modifier = Modifier
             .fillMaxWidth()
             .border(0.85.dp, glassEdge, cardShape)

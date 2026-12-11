@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 /**
  * Independent Editorial-Stationery Project Home Screen for Paper Journal (Hybrid B+A):
@@ -100,17 +102,17 @@ internal fun JournalProjectHomeScreen(
     val haptic = LocalHapticFeedback.current
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val rule = tokens.divider
-    val stamp = tokens.accent
-    val seal = tokens.sealAccent
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val rule = tokens.colors.divider
+    val stamp = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
     val heroOrb = orbs.firstOrNull { it.id == heroId } ?: orbs.firstOrNull()
 
     val group = heroOrb?.projectGroup
@@ -274,7 +276,7 @@ internal fun JournalProjectHomeScreen(
                             modifier = with(provider) {
                                 Modifier
                                     .fillMaxWidth()
-                                    .cardSurface(tokens = tokens, stackedShadow = true, shape = RoundedCornerShape(6.dp))
+                                    .cardSurface(tokens = tokens, elevated = true, accentEdge = null, shape = RoundedCornerShape(6.dp))
                                     .padding(20.dp)
                             }
                         ) {
@@ -307,7 +309,7 @@ internal fun JournalProjectHomeScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onSizeChanged { headerHeightPx = it.height }
-                .background(tokens.badgeBacking)
+                .background(tokens.colors.badgeBacking)
                 .statusBarsPadding()
         ) {
             JournalEditorialMasthead(

@@ -18,6 +18,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 class JournalPlatformLedgerTest {
 
@@ -397,9 +398,9 @@ class JournalPlatformLedgerTest {
                 "Glass 5h vs 7d night=$night RGB distance should be >= 0.35, got ${rgbDistance(glass5h, glass7d)}",
                 rgbDistance(glass5h, glass7d) >= 0.35f
             )
-            val glassTokens = resolveGlassSkinTokens(night = night, palette = "mint")
-            assertEquals(glassTokens.warn, glassWarn)
-            assertEquals(glassTokens.danger, glassCrit)
+            val glassTokens = resolveGlassUiSkinTokens(night = night, palette = "mint")
+            assertEquals(glassTokens.colors.warn, glassWarn)
+            assertEquals(glassTokens.colors.danger, glassCrit)
             assertTrue(hueDistance(glass7d, glassWarn) >= 120f)
             assertTrue(hueDistance(glass7d, glassCrit) >= 120f)
         }

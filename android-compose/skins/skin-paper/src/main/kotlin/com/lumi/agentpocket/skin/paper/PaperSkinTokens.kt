@@ -199,6 +199,7 @@ public fun resolvePaperUiSkinTokens(
             modalBg = cardBg,
             onAccent = PaperPalette.onSeal(night),
             connectedAccent = PaperPalette.connectedAccent(palette = palette, night = night, live = live),
+            scrim = Color(0x5214110E),
             platforms = PaperMaterialSource.resolve(night).platforms,
         ),
         shapes = PaperShapes,

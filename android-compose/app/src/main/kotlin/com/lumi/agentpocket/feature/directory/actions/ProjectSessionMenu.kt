@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal class ProjectActions(
     val available: Boolean,
@@ -54,8 +55,8 @@ internal fun selectedProjectWork(
 
 @Composable
 internal fun UnassignedEntry(night: Boolean, open: () -> Unit) {
-    val tokens = rememberAdaptiveSheetTokens(night, "mint")
-    Text(stringResource(R.string.home_unassigned_name), color = tokens.inkMain, fontSize = 14.sp,
+    val tokens = rememberUiSkinTokens(night, "mint")
+    Text(stringResource(R.string.home_unassigned_name), color = tokens.colors.inkPrimary, fontSize = 14.sp,
         modifier = Modifier.clickable(onClick = open).padding(vertical = 12.dp, horizontal = 8.dp))
 }
 
@@ -63,10 +64,10 @@ internal fun UnassignedEntry(night: Boolean, open: () -> Unit) {
 internal fun ProjectOverflow(session: PocketModels.SessionItem, night: Boolean, palette: String) {
     if (LocalProjectActions.current?.available != true) return
     var expanded by remember(session.id) { mutableStateOf(false) }
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
     Box {
         IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_cd_session_project_menu), tint = tokens.inkMain)
+            Icon(Icons.Rounded.MoreVert, stringResource(R.string.home_cd_session_project_menu), tint = tokens.colors.inkPrimary)
         }
         AdaptiveDropdownMenu(expanded, { expanded = false }, night, palette) {
             ProjectMenuItems(session.forTheme(), night, palette, tokens = tokens) { expanded = false }
@@ -79,14 +80,14 @@ internal fun ProjectMenuItems(
     session: SessionProjection,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, palette),
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, palette),
     close: () -> Unit
 ) {
     val actions = LocalProjectActions.current ?: return
     if (!actions.available) return
     var choosing by remember(session.id) { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val spec = AdaptiveMenuTokens.resolve(tokens = tokens.skinTokens)
+    val spec = AdaptiveMenuTokens.resolve(tokens = tokens)
     val source = when (session.projectSource) {
         "manual" -> stringResource(R.string.home_project_source_manual)
         "apm_mission" -> stringResource(R.string.home_project_source_mission)
@@ -111,7 +112,7 @@ internal fun ProjectMenuItems(
         BasicTextField(value = query, onValueChange = { query = it }, singleLine = true,
             textStyle = TextStyle(color = spec.textPrimary, fontSize = 14.sp), cursorBrush = SolidColor(spec.textPrimary),
             modifier = Modifier.width(180.dp).padding(horizontal = 8.dp, vertical = 4.dp)
-                .border(1.dp, spec.textSecondary, RoundedCornerShape(if (tokens.skinTokens.floatingChrome) 12.dp else 4.dp)).padding(8.dp),
+                .border(1.dp, spec.textSecondary, RoundedCornerShape(if (tokens.capabilities.floatingChrome) 12.dp else 4.dp)).padding(8.dp),
             decorationBox = { input ->
                 Box {
                     if (query.isEmpty()) Text(stringResource(R.string.home_project_search_placeholder), color = spec.textSecondary, fontSize = 14.sp)

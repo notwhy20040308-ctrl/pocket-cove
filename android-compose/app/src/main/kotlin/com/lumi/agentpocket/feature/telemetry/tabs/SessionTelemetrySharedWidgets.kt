@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val TabularNumStyle = TextStyle(fontFeatureSettings = "tnum")
 
@@ -334,13 +335,13 @@ internal fun TelemetryDetailTile(
     dotColor: Color?,
     valueColor: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     modifier: Modifier = Modifier
 ) {
-    val tileShape = theme.inputShape
+    val tileShape = theme.shapes.input
     Surface(
         shape = tileShape,
-        color = theme.insetBg,
+        color = theme.colors.insetBg,
         modifier = modifier.border(0.7.dp, hubContainerBorderColor(night, theme), tileShape)
     ) {
         Column(
@@ -355,7 +356,7 @@ internal fun TelemetryDetailTile(
                     text = title,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = theme.inkSub,
+                    color = theme.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -374,7 +375,7 @@ internal fun TelemetryDetailTile(
                 Text(
                     text = subtitle,
                     fontSize = 10.sp,
-                    color = theme.inkSub.copy(alpha = 0.86f),
+                    color = theme.colors.inkSecondary.copy(alpha = 0.86f),
                     style = TabularNumStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -389,11 +390,11 @@ internal fun TelemetryObservationBadge(
     status: WorkbenchModels.ObservationStatus,
     observedAt: String,
     night: Boolean,
-    theme: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, LocalThemePalette.current)
+    theme: UiSkinTokens = rememberUiSkinTokens(night, LocalThemePalette.current)
 ) {
     val textCol = when (status) {
-        WorkbenchModels.ObservationStatus.UNAVAILABLE -> theme.inkMain
-        else -> theme.inkSub
+        WorkbenchModels.ObservationStatus.UNAVAILABLE -> theme.colors.inkPrimary
+        else -> theme.colors.inkSecondary
     }
     val label = when (status) {
         WorkbenchModels.ObservationStatus.AVAILABLE -> stringResource(R.string.telemetry_obs_live)
@@ -405,11 +406,11 @@ internal fun TelemetryObservationBadge(
         WorkbenchModels.ObservationStatus.UNAVAILABLE -> stringResource(R.string.telemetry_obs_unavailable)
         WorkbenchModels.ObservationStatus.UNSUPPORTED -> stringResource(R.string.telemetry_obs_unsupported)
     }
-    val badgeShape = theme.badgeShape
+    val badgeShape = theme.shapes.badge
     Box(
         modifier = Modifier
             .clip(badgeShape)
-            .background(theme.insetBg)
+            .background(theme.colors.insetBg)
             .border(0.7.dp, hubContainerBorderColor(night, theme), badgeShape)
             .padding(horizontal = 7.5.dp, vertical = 2.5.dp)
     ) {
@@ -447,44 +448,44 @@ internal data class TelemetrySegmentColors(
  * - Paper Journal uses pure flat stationery stocks with zero GlassProbe hits.
  */
 internal fun resolveTelemetrySegmentColors(
-    tokens: PocketSkinTokens,
-    accent: Color = tokens.accent,
-    inkMain: Color = tokens.inkPrimary,
-    inkSub: Color = tokens.inkSecondary
+    tokens: UiSkinTokens,
+    accent: Color = tokens.colors.accent,
+    inkMain: Color = tokens.colors.inkPrimary,
+    inkSub: Color = tokens.colors.inkSecondary
 ): TelemetrySegmentColors {
     val night = tokens.night
-    val floating = tokens.floatingChrome
+    val floating = tokens.capabilities.floatingChrome
     return when {
         !floating && night -> TelemetrySegmentColors(
-            trackBg = tokens.insetBg,
-            trackBorder = tokens.divider,
-            pillBg = accent.copy(alpha = 0.18f).compositeOver(tokens.badgeBacking),
+            trackBg = tokens.colors.insetBg,
+            trackBorder = tokens.colors.divider,
+            pillBg = accent.copy(alpha = 0.18f).compositeOver(tokens.colors.badgeBacking),
             pillHighlightTop = accent.copy(alpha = 0.48f),
             pillHighlightBottom = accent.copy(alpha = 0.26f),
             selectedInk = inkMain,
             unselectedInk = inkSub,
             selectedBadgeBg = accent.copy(alpha = 0.22f),
             selectedBadgeInk = inkMain,
-            unselectedBadgeBg = tokens.divider,
+            unselectedBadgeBg = tokens.colors.divider,
             unselectedBadgeInk = inkSub
         )
         !floating -> TelemetrySegmentColors(
-            trackBg = tokens.insetBg,
-            trackBorder = tokens.divider,
-            pillBg = accent.copy(alpha = 0.06f).compositeOver(tokens.cardBg),
+            trackBg = tokens.colors.insetBg,
+            trackBorder = tokens.colors.divider,
+            pillBg = accent.copy(alpha = 0.06f).compositeOver(tokens.colors.cardBg),
             pillHighlightTop = accent.copy(alpha = 0.36f),
             pillHighlightBottom = accent.copy(alpha = 0.22f),
             selectedInk = inkMain,
             unselectedInk = inkSub,
             selectedBadgeBg = accent.copy(alpha = 0.14f),
             selectedBadgeInk = inkMain,
-            unselectedBadgeBg = tokens.divider.copy(alpha = 0.65f),
+            unselectedBadgeBg = tokens.colors.divider.copy(alpha = 0.65f),
             unselectedBadgeInk = inkSub
         )
         night -> TelemetrySegmentColors(
-            trackBg = tokens.insetBg.copy(alpha = 0.78f),
-            trackBorder = tokens.divider,
-            pillBg = accent.copy(alpha = 0.24f).compositeOver(tokens.cardBg).copy(alpha = 0.94f),
+            trackBg = tokens.colors.insetBg.copy(alpha = 0.78f),
+            trackBorder = tokens.colors.divider,
+            pillBg = accent.copy(alpha = 0.24f).compositeOver(tokens.colors.cardBg).copy(alpha = 0.94f),
             pillHighlightTop = accent.copy(alpha = 0.46f),
             pillHighlightBottom = accent.copy(alpha = 0.18f),
             selectedInk = inkMain,
@@ -498,7 +499,7 @@ internal fun resolveTelemetrySegmentColors(
             trackBg = inkMain.copy(alpha = 0.055f),
             trackBorder = inkMain.copy(alpha = 0.11f),
             pillBg = accent.copy(alpha = 0.09f).compositeOver(
-                androidx.compose.ui.graphics.lerp(tokens.cardBg, Color.White, 0.55f)
+                androidx.compose.ui.graphics.lerp(tokens.colors.cardBg, Color.White, 0.55f)
             ).copy(alpha = 0.96f),
             pillHighlightTop = Color.White.copy(alpha = 0.92f),
             pillHighlightBottom = accent.copy(alpha = 0.26f),
@@ -519,7 +520,7 @@ internal fun resolveTelemetrySegmentColors(
     inkMain: Color,
     inkSub: Color
 ): TelemetrySegmentColors = resolveTelemetrySegmentColors(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night),
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night),
     accent = accent,
     inkMain = inkMain,
     inkSub = inkSub
@@ -551,7 +552,7 @@ internal fun TelemetrySlidingSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     modifier: Modifier = Modifier,
     fillMaxWidth: Boolean = false,
     horizontalPadding: Dp = 12.dp,
@@ -560,16 +561,16 @@ internal fun TelemetrySlidingSegmentedControl(
 ) {
     if (options.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
-    val skinTokens = theme.skinTokens
-    val trackShape = skinTokens.chipShape
-    val pillShape = skinTokens.chipShape
-    val badgeShape = skinTokens.badgeShape
-    val colors = remember(skinTokens, theme.accent, theme.inkMain, theme.inkSub) {
+    val skinTokens = theme
+    val trackShape = skinTokens.shapes.chip
+    val pillShape = skinTokens.shapes.chip
+    val badgeShape = skinTokens.shapes.badge
+    val colors = remember(skinTokens, theme.colors.accent, theme.colors.inkPrimary, theme.colors.inkSecondary) {
         resolveTelemetrySegmentColors(
             tokens = skinTokens,
-            accent = theme.accent,
-            inkMain = theme.inkMain,
-            inkSub = theme.inkSub
+            accent = theme.colors.accent,
+            inkMain = theme.colors.inkPrimary,
+            inkSub = theme.colors.inkSecondary
         )
     }
 

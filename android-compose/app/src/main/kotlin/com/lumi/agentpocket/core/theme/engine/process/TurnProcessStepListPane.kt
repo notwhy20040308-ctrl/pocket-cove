@@ -257,7 +257,7 @@ private fun TurnProcessLocalEntry(
         { href ->
             val document = resolveTurnProcessDocument(state.sessionId, node, href)
             if (document != null) reading?.reader = document
-            else if (!isLocalMarkdownHref(href)) SafeExternalLink.openExternalHttpsLink(context, href, onToast)
+            else if (!isInAppMarkdownHref(href)) SafeExternalLink.openExternalHttpsLink(context, href, onToast)
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -303,6 +303,16 @@ private fun TurnProcessLocalEntry(
                     )
                 }
             }
+        }
+        if (node.documentRefs.isNotEmpty() && reading != null) {
+            DocumentRefChipsRow(
+                sessionId = state.sessionId,
+                messageId = node.id,
+                documentRefs = node.documentRefs,
+                nightMode = state.night,
+                onAccentSurface = false,
+                onOpenMarkdownDoc = { reading.reader = it },
+            )
         }
         state.resources?.let { resources ->
             for (attachment in node.attachments) {

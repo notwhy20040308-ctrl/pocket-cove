@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Lightweight dual-skin Session Info Card opened when tapping the chat top-bar title (ISS-261).
@@ -65,22 +66,23 @@ internal fun SessionInfoSheet(
     onDismiss: () -> Unit
 ) {
     val androidCtx = LocalContext.current
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val pillShape: Shape = skinTokens.chipShape
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val pillShape: Shape = skinTokens.shapes.chip
     val dividerColor = hubContainerBorderColor(night, theme)
 
-    val displayStatus = remember(chatStatus, subagents.active, session.activeSubagentCount, session.backgroundActive) {
+    val displayStatus = remember(chatStatus, subagents.active, session.activeSubagentCount, session.backgroundActive, session.backgroundTaskCount) {
         SessionDisplayStatusResolver.resolve(
             status = chatStatus,
             activeSubagentCount = maxOf(subagents.active, session.activeSubagentCount),
-            backgroundActive = session.backgroundActive
+            backgroundActive = session.backgroundActive,
+            backgroundTaskCount = session.backgroundTaskCount
         )
     }
     val statusDotColor = SessionDisplayStatusResolver.accentColor(
         status = displayStatus,
         night = night,
-        idleColor = theme.inkSub.copy(alpha = 0.55f)
+        idleColor = theme.colors.inkSecondary.copy(alpha = 0.55f)
     )
     val fullTitle = localizedChatTopBarTitle(session)
     val permissions = session.permissionEditor
@@ -108,11 +110,11 @@ internal fun SessionInfoSheet(
     val permTint: Color = permSpec?.let {
         resolvePermissionPostureTint(
             posture = it.posture,
-            paper = !skinTokens.floatingChrome,
+            paper = !skinTokens.capabilities.floatingChrome,
             night = night,
             palette = palette
         )
-    } ?: theme.accent
+    } ?: theme.colors.accent
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
@@ -142,14 +144,14 @@ internal fun SessionInfoSheet(
                 Text(
                     text = stringResource(R.string.chat_session_info_title),
                     fontSize = 18.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 AdaptiveSheetCloseButton(
                     night = night,
-                    inkMain = theme.inkMain,
+                    inkMain = theme.colors.inkPrimary,
                     onClick = onDismiss
                 )
             }
@@ -165,9 +167,9 @@ internal fun SessionInfoSheet(
                             text = fullTitle,
                             fontSize = 15.5.sp,
                             lineHeight = 22.sp,
-                            fontFamily = skinTokens.titleFont,
+                            fontFamily = skinTokens.typography.titleFont,
                             fontWeight = FontWeight.Bold,
-                            color = theme.inkMain
+                            color = theme.colors.inkPrimary
                         )
                     }
                     Row(
@@ -181,7 +183,7 @@ internal fun SessionInfoSheet(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(theme.insetBg)
+                                .background(theme.colors.insetBg)
                                 .border(0.75.dp, dividerColor, pillShape)
                                 .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
@@ -195,7 +197,7 @@ internal fun SessionInfoSheet(
                                 text = displayStatus.localizedDirectoryLabel(),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (displayStatus.hasActiveIndicator) statusDotColor else theme.inkSub,
+                                color = if (displayStatus.hasActiveIndicator) statusDotColor else theme.colors.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -207,8 +209,8 @@ internal fun SessionInfoSheet(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(theme.accent.copy(alpha = if (night) 0.18f else 0.10f))
-                                .border(0.85.dp, theme.accent.copy(alpha = if (night) 0.40f else 0.28f), pillShape)
+                                .background(theme.colors.accent.copy(alpha = if (night) 0.18f else 0.10f))
+                                .border(0.85.dp, theme.colors.accent.copy(alpha = if (night) 0.40f else 0.28f), pillShape)
                                 .clickable(role = Role.Button) {
                                     onDismiss()
                                     onRename()
@@ -218,14 +220,14 @@ internal fun SessionInfoSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = null,
-                                tint = theme.accent,
+                                tint = theme.colors.accent,
                                 modifier = Modifier.size(13.5.dp)
                             )
                             Text(
                                 text = stringResource(R.string.chat_session_info_rename),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = theme.accent,
+                                color = theme.colors.accent,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -250,7 +252,7 @@ internal fun SessionInfoSheet(
                                 text = localizedPlatformName(session.agent),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -268,7 +270,7 @@ internal fun SessionInfoSheet(
                                 text = workspace,
                                 fontSize = 12.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -292,7 +294,7 @@ internal fun SessionInfoSheet(
                                 text = branchDisplay,
                                 fontSize = 12.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -316,13 +318,13 @@ internal fun SessionInfoSheet(
                             Text(
                                 text = copyLabel,
                                 fontSize = 11.sp,
-                                color = theme.inkSub
+                                color = theme.colors.inkSecondary
                             )
                             Text(
                                 text = session.id,
                                 fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -331,7 +333,7 @@ internal fun SessionInfoSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(theme.insetBg)
+                                .background(theme.colors.insetBg)
                                 .border(0.75.dp, dividerColor, pillShape)
                                 .clickable(role = Role.Button) {
                                     val cm = androidCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -344,7 +346,7 @@ internal fun SessionInfoSheet(
                                 text = stringResource(R.string.chat_session_info_copy_id),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = theme.accent,
+                                color = theme.colors.accent,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -364,7 +366,7 @@ internal fun SessionInfoSheet(
                     if (permissions == ComposerPermissionPlatform.ANTIGRAVITY) R.string.chat_session_info_manage_agy_perm
                     else R.string.chat_session_info_manage_codex_perm
                 )
-                val rowShape: Shape = skinTokens.cardShape
+                val rowShape: Shape = skinTokens.shapes.card
                 HubGroupCard(night = night, theme = theme) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -388,7 +390,7 @@ internal fun SessionInfoSheet(
                             text = permTitle,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = theme.inkMain,
+                            color = theme.colors.inkPrimary,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -414,7 +416,7 @@ internal fun SessionInfoSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = theme.inkSub,
+                            tint = theme.colors.inkSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -425,10 +427,10 @@ internal fun SessionInfoSheet(
             ScrollStateFastScroller(
                 scrollState = scrollState,
                 description = stringResource(R.string.common_fast_scroll_named, infoTitle),
-                paper = !skinTokens.floatingChrome,
+                paper = !skinTokens.capabilities.floatingChrome,
                 night = night,
-                secondary = theme.inkSub,
-                accent = theme.accent,
+                secondary = theme.colors.inkSecondary,
+                accent = theme.colors.accent,
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -439,7 +441,7 @@ internal fun SessionInfoSheet(
 @Composable
 private fun SessionInfoRow(
     label: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     trailing: @Composable () -> Unit
 ) {
     Row(
@@ -452,7 +454,7 @@ private fun SessionInfoRow(
         Text(
             text = label,
             fontSize = 12.sp,
-            color = theme.inkSub,
+            color = theme.colors.inkSecondary,
             modifier = Modifier.width(76.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

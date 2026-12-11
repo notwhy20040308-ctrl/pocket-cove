@@ -31,6 +31,8 @@ import com.lumi.agentpocket.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -51,24 +53,24 @@ internal fun JournalEditorialMasthead(
     searchActive: Boolean = false,
     offlineDemoMode: Boolean = false
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val stamp = tokens.accent
-    val seal = tokens.sealAccent
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val stamp = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
     val locale = Locale.getDefault()
     val dateStamp = remember(locale) {
         SimpleDateFormat("MM·dd EEE", locale).format(Date()).uppercase(locale)
     }
     val dotCol = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> stamp
-        !offline -> tokens.live
-        else -> tokens.warn
+        !offline -> tokens.colors.live
+        else -> tokens.colors.warn
     }
     val statusWord = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> stringResource(R.string.home_status_demo)
@@ -118,7 +120,7 @@ internal fun JournalEditorialMasthead(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.6.sp,
-                        color = if (offline) tokens.warn else inkMuted,
+                        color = if (offline) tokens.colors.warn else inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -146,7 +148,7 @@ internal fun JournalEditorialMasthead(
                             modifier = Modifier
                                 .size(5.5.dp)
                                 .clip(CircleShape)
-                                .background(if (otherPending > 0) tokens.warn else stamp)
+                                .background(if (otherPending > 0) tokens.colors.warn else stamp)
                         )
                     }
                 }
@@ -188,7 +190,7 @@ internal fun JournalEditorialMasthead(
                             .size(7.dp)
                             .clip(CircleShape)
                             .background(seal)
-                            .border(1.dp, tokens.canvasBg, CircleShape)
+                            .border(1.dp, tokens.colors.canvasBg, CircleShape)
                     )
                 }
             }

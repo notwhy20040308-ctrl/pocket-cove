@@ -28,6 +28,23 @@ export function validatePlatformModule(port) {
   for (const name of requiredSessionMethods) {
     if (typeof port.session?.[name] !== "function") throw new TypeError(port.id + " is missing session." + name);
   }
+  if (port.capabilities.turnActions?.rollbackTurn === true && typeof port.session.rollbackTurn !== "function")
+    throw new TypeError(port.id + " is missing session.rollbackTurn");
+  // turnActionFacts may return candidates: all native user inputs for the selected turn.
+  // An empty array means no target was found. Omit it when native evidence is incomplete.
+  // matchNativeTurnIds also declares that projected history groups are contiguous by native turn ID.
+  // rollbackWholeTurn declares that reverting any member removes the entire turn. Its candidates
+  // must include every native input in order, also for a default read of the current head.
+  if (port.session.turnActionFacts !== undefined && typeof port.session.turnActionFacts !== "function")
+    throw new TypeError(port.id + " has an invalid session.turnActionFacts");
+  if ((port.session.canClearGoal !== undefined || port.session.clearGoal !== undefined) &&
+      (typeof port.session.canClearGoal !== "function" || typeof port.session.clearGoal !== "function")) {
+    throw new TypeError(port.id + " requires both session.canClearGoal and session.clearGoal");
+  }
+  if (port.session.ownsNativePin !== undefined &&
+      [port.session.ownsNativePin, port.session.pinnedSessions, port.session.setPinned].some(handler => typeof handler !== "function")) {
+    throw new TypeError(port.id + " requires a native pin owner, reader, and writer");
+  }
   if (port.capabilities.canCreate && typeof port.session.create !== "function") throw new TypeError(port.id + " is missing session.create");
   if (port.capabilities.canArchive && (typeof port.session.archive !== "function" || typeof port.session.unarchive !== "function")) {
     throw new TypeError(port.id + " is missing archive handlers");

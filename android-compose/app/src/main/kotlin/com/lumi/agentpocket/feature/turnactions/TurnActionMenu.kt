@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal class TurnActionSnapshotCache {
     private data class Key(val sessionId: String, val anchor: TurnActionAnchor)
@@ -164,14 +168,14 @@ internal fun TurnBubbleActionItems(
         }
     } else {
         key(refreshKey, candidates) {
-            val skinTokens = LocalPocketSkinTokens.current
+            val skinTokens = LocalUiSkinTokens.current
             rows.accessBlock?.let { TurnActionNoticeText(stringResource(it.reasonRes)) }
             TurnActionCandidatePicker(
                 sessionId = sessionId,
                 candidates = candidates.withLocalLabels(sessionId, mapData),
                 source = source,
                 paper = paper,
-                pillShape = skinTokens.chipShape,
+                pillShape = skinTokens.shapes.chip,
                 refreshKey = refreshKey,
                 onEditResendCoveredChanged = onEditResendCoveredChanged,
                 dismiss = dismiss
@@ -223,10 +227,10 @@ private fun TurnActionCandidatePicker(
     if (selected == null) {
         SideEffect { onEditResendCoveredChanged?.invoke(false) }
     }
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val mutedInk = skinTokens.inkSecondary
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val mutedInk = skinTokens.colors.inkSecondary
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -253,7 +257,7 @@ private fun TurnActionCandidatePicker(
                     labelCounts.getValue(preview) > 1 -> "$fallbackLabel · $preview"
                     else -> preview
                 }
-                val fg = if (isSelected) accent else skinTokens.inkPrimary.copy(alpha = 0.84f)
+                val fg = if (isSelected) accent else skinTokens.colors.inkPrimary.copy(alpha = 0.84f)
                 val chipMod = with(surfaceProvider) {
                     Modifier
                         .heightIn(min = 30.dp)
@@ -299,12 +303,12 @@ private fun TurnActionCandidatePicker(
 
 @Composable
 private fun TurnActionNoticeText(text: String) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Text(
         text = text,
         fontSize = 11.5.sp,
         lineHeight = 16.sp,
-        color = skinTokens.inkSecondary,
+        color = skinTokens.colors.inkSecondary,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
@@ -340,11 +344,11 @@ internal fun TurnActionItems(
 
 @Composable
 private fun SessionTurnActionMenuItems(state: TurnActionRowsState, @Suppress("UNUSED_PARAMETER") paper: Boolean) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val pillShape = skinTokens.chipShape
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val pillShape = skinTokens.shapes.chip
     if (state.capabilities.isNotEmpty()) {
-        val ink = skinTokens.inkPrimary
+        val ink = skinTokens.colors.inkPrimary
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -362,7 +366,7 @@ private fun SessionTurnActionMenuItems(state: TurnActionRowsState, @Suppress("UN
                             tokens = skinTokens,
                             shape = pillShape,
                             active = false,
-                            tint = skinTokens.accent,
+                            tint = skinTokens.colors.accent,
                         )
                         .clickable(enabled = enabled) { state.select(capability.action) }
                         .padding(horizontal = 6.dp, vertical = 5.dp)
@@ -412,11 +416,11 @@ private fun turnActionUnavailableSummary(state: TurnActionRowsState): String? {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAMETER") paper: Boolean) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val bubbleCapabilities = state.capabilities
     val loadError = state.loadError
-    val pillShape = skinTokens.chipShape
+    val pillShape = skinTokens.shapes.chip
     val rowPhase = when {
         bubbleCapabilities.isNotEmpty() -> TurnActionRowPhase.READY
         state.waiting -> TurnActionRowPhase.LOADING
@@ -458,7 +462,7 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                     tokens = skinTokens,
                                     shape = pillShape,
                                     active = false,
-                                    tint = skinTokens.accent,
+                                    tint = skinTokens.colors.accent,
                                 )
                                 .padding(horizontal = 12.dp)
                         }
@@ -474,12 +478,12 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(13.dp),
                                     strokeWidth = 1.6.dp,
-                                    color = skinTokens.inkSecondary,
+                                    color = skinTokens.colors.inkSecondary,
                                 )
                                 Text(
                                     text = stringResource(R.string.turn_actions_loading_status),
                                     fontSize = 12.sp,
-                                    color = skinTokens.inkSecondary,
+                                    color = skinTokens.colors.inkSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -492,7 +496,7 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                             tokens = skinTokens,
                                             shape = pillShape,
                                             active = true,
-                                            tint = skinTokens.accent,
+                                            tint = skinTokens.colors.accent,
                                         )
                                         .clickable(role = Role.Button, onClick = state.retry)
                                         .padding(horizontal = 12.dp)
@@ -505,7 +509,7 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                         text = stringResource(R.string.turn_actions_retry_load),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = skinTokens.accent,
+                                        color = skinTokens.colors.accent,
                                         maxLines = 1,
                                     )
                                 }
@@ -537,14 +541,14 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                     val enabled = state.selectionEnabled && capability.available
                                     val select = { state.select(action) }
                                     val semanticTint = if (action == TurnAction.rollbackTurn) {
-                                        skinTokens.warn
+                                        skinTokens.colors.warn
                                     } else {
-                                        skinTokens.accent
+                                        skinTokens.colors.accent
                                     }
                                     val tint = if (enabled) {
                                         semanticTint
                                     } else {
-                                        skinTokens.inkSecondary.copy(alpha = 0.65f)
+                                        skinTokens.colors.inkSecondary.copy(alpha = 0.65f)
                                     }
                                     val chipMod = with(surfaceProvider) {
                                         Modifier
@@ -588,7 +592,7 @@ internal fun TurnActionRows(state: TurnActionRowsState, @Suppress("UNUSED_PARAME
                                     text = unavailableSummary,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
-                                    color = skinTokens.inkSecondary
+                                    color = skinTokens.colors.inkSecondary
                                 )
                             }
                             val refreshErr = loadError
@@ -613,9 +617,9 @@ private fun TurnActionLoadErrorRow(
     pillShape: androidx.compose.ui.graphics.Shape,
     onRetry: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val retryTint = skinTokens.accent
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val retryTint = skinTokens.colors.accent
     val retryMod = with(surfaceProvider) {
         Modifier
             .height(28.dp)
@@ -637,7 +641,7 @@ private fun TurnActionLoadErrorRow(
             text = stringResource(R.string.turn_actions_load_failed, error),
             fontSize = 11.5.sp,
             lineHeight = 16.sp,
-            color = skinTokens.danger.copy(alpha = 0.90f),
+            color = skinTokens.colors.danger.copy(alpha = 0.90f),
             modifier = Modifier.weight(1f)
         )
         Row(
@@ -698,7 +702,7 @@ internal fun ProvideTurnActions(
         val action = confirmation.action
         val snapshot = confirmation.snapshot
         val ctx = LocalContext.current
-        val colors = rememberAdaptiveSheetTokens(night, palette)
+        val colors = rememberUiSkinTokens(night, palette)
         val canRevertResend = confirmation.canRevertResend
         val hasFileReverts = confirmation.hasFileReverts
         val isMultiInput = confirmation.isMultiInput
@@ -745,19 +749,19 @@ internal fun ProvideTurnActions(
             }
         }
 
-        val surfaceProvider = LocalPocketSurfaceProvider.current
-        val skinTokens = colors.skinTokens
-        val dialogBg = if (skinTokens.modalBg.alpha >= 0.99f) {
-            skinTokens.modalBg
+        val surfaceProvider = LocalUiSurfaceProvider.current
+        val skinTokens = colors
+        val dialogBg = if (skinTokens.colors.modalBg.alpha >= 0.99f) {
+            skinTokens.colors.modalBg
         } else {
-            skinTokens.modalBg.copy(alpha = 0.96f)
+            skinTokens.colors.modalBg.copy(alpha = 0.96f)
         }
         val dialogFills = listOf(dialogBg)
         fun readable(preferred: Color) = ContrastGuard.surfaceInk(
-            preferred.compositeOver(dialogBg), skinTokens.inkPrimary, dialogFills, minRatio = 7.0
+            preferred.compositeOver(dialogBg), skinTokens.colors.inkPrimary, dialogFills, minRatio = 7.0
         )
-        val supportingInk = readable(skinTokens.inkSecondary)
-        val dangerColor = readable(skinTokens.danger)
+        val supportingInk = readable(skinTokens.colors.inkSecondary)
+        val dangerColor = readable(skinTokens.colors.danger)
         val confirmColor = if (
             action == TurnAction.rollbackTurn ||
             action == TurnAction.resetSession ||
@@ -766,14 +770,14 @@ internal fun ProvideTurnActions(
         ) {
             dangerColor
         } else {
-            readable(skinTokens.accent)
+            readable(skinTokens.colors.accent)
         }
-        val chipShape = skinTokens.chipShape
+        val chipShape = skinTokens.shapes.chip
         LocalizedAlertDialog(
             onDismissRequest = dismiss,
-            shape = skinTokens.dialogShape,
-            containerColor = dialogBg, textContentColor = skinTokens.inkPrimary, titleContentColor = skinTokens.inkPrimary,
-            title = { Text(stringResource(action.label), color = skinTokens.inkPrimary, fontFamily = skinTokens.titleFont) },
+            shape = skinTokens.shapes.dialog,
+            containerColor = dialogBg, textContentColor = skinTokens.colors.inkPrimary, titleContentColor = skinTokens.colors.inkPrimary,
+            title = { Text(stringResource(action.label), color = skinTokens.colors.inkPrimary, fontFamily = skinTokens.typography.titleFont) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (action) {
@@ -781,7 +785,7 @@ internal fun ProvideTurnActions(
                             if (snapshot.turnInputs.size > 1) {
                                 Text(
                                     text = stringResource(R.string.turn_edit_draft_picker_label),
-                                    color = skinTokens.inkSecondary,
+                                    color = skinTokens.colors.inkSecondary,
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Row(
@@ -797,14 +801,14 @@ internal fun ProvideTurnActions(
                                         } else {
                                             stringResource(R.string.turn_edit_draft_followup, draft.index)
                                         }
-                                        val fg = if (active) readable(skinTokens.accent) else supportingInk
+                                        val fg = if (active) readable(skinTokens.colors.accent) else supportingInk
                                         val draftChipMod = with(surfaceProvider) {
                                             Modifier
                                                 .controlPillSurface(
                                                     tokens = skinTokens,
                                                     shape = chipShape,
                                                     active = active,
-                                                    tint = skinTokens.accent,
+                                                    tint = skinTokens.colors.accent,
                                                 )
                                                 .clickable(enabled = canEdit) {
                                                     if (editsUnlocked()) {
@@ -830,11 +834,11 @@ internal fun ProvideTurnActions(
                                 onValueChange = { if (editsUnlocked()) confirmation.edited = it },
                                 enabled = canEdit,
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.accent,
-                                    unfocusedBorderColor = colors.edge,
-                                    focusedTextColor = colors.inkMain,
-                                    unfocusedTextColor = colors.inkMain,
-                                    cursorColor = colors.accent
+                                    focusedBorderColor = colors.colors.accent,
+                                    unfocusedBorderColor = colors.colors.divider,
+                                    focusedTextColor = colors.colors.inkPrimary,
+                                    unfocusedTextColor = colors.colors.inkPrimary,
+                                    cursorColor = colors.colors.accent
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -851,14 +855,15 @@ internal fun ProvideTurnActions(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.turn_edit_revert_toggle),
-                                        color = colors.inkMain,
+                                        color = colors.colors.inkPrimary,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
-                                    Switch(
+                                    PocketSwitch(
                                         checked = confirmation.revertOriginal,
                                         onCheckedChange = { if (editsUnlocked()) confirmation.revertOriginal = it },
-                                        colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
+                                        enabled = canEdit,
+                                        accentColor = colors.colors.accent,
                                     )
                                 }
                             }
@@ -1012,17 +1017,18 @@ private fun TurnMultiInputLossWarningCard(
     title: String,
     body: String,
     dangerColor: Color,
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val cardMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = tokens,
-                note = true,
+                elevated = false,
                 accentEdge = dangerColor,
-                stackedShadow = false,
+                shape = tokens.shapes.card,
+                note = true,
             )
             .padding(horizontal = 10.dp, vertical = 8.dp)
     }
@@ -1039,7 +1045,7 @@ private fun TurnMultiInputLossWarningCard(
         )
         Text(
             text = body,
-            color = tokens.inkPrimary.copy(alpha = 0.87f),
+            color = tokens.colors.inkPrimary.copy(alpha = 0.87f),
             fontSize = 12.sp,
             lineHeight = 17.sp
         )

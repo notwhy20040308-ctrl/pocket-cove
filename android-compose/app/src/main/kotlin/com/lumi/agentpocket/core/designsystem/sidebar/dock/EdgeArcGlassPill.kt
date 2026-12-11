@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousCapsule
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 @Composable
 internal fun LiquidGlassEdgeArcPill(
@@ -48,9 +49,9 @@ internal fun LiquidGlassEdgeArcPill(
             else -> null
         }
     }
-    val glassTokens = remember(night, palette) { resolveGlassSkinTokens(night = night, palette = palette) }
-    val inkMain = glassTokens.inkPrimary
-    val accent = glassTokens.accent
+    val glassTokens = remember(night, palette) { resolveGlassUiSkinTokens(night = night, palette = palette) }
+    val inkMain = glassTokens.colors.inkPrimary
+    val accent = glassTokens.colors.accent
     val surfaceFill = goalSpec?.surfaceFill ?: if (armed) spec.activeFill else spec.surfaceCore
     val labelColor = goalSpec?.labelColor ?: if (armed) spec.activeInk else inkMain.copy(alpha = 0.92f)
     val iconColor = goalSpec?.iconColor ?: if (armed) spec.activeInk else accent

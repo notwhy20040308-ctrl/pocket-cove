@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal class TurnInspectorUi(
     val node: PocketModels.TurnNode,
@@ -47,7 +49,7 @@ internal fun NativeTurnInspector(
     val state = controller.state
     val night = state.nightMode
     val palette = state.themePalette
-    val editorialSurface = !LocalPocketSkinTokens.current.floatingChrome
+    val editorialSurface = !LocalUiSkinTokens.current.capabilities.floatingChrome
     val selection = continuity.turnInspectorSelection.value
     val node = selection?.resolve(controller.session.id, state.mapData)
     if (selection != null && node == null) SideEffect {
@@ -182,7 +184,7 @@ internal fun NativeTurnInspector(
             dismiss = dismiss
         )
         val scroll = rememberScrollState()
-        val skinTokens = rememberAdaptiveSheetTokens(night, palette).skinTokens
+        val skinTokens = rememberUiSkinTokens(night, palette)
         val dock = LocalShellAuxiliaryDock.current
         val body = rememberAuxiliaryContent(docked = dock != null) {
             Column(
@@ -219,7 +221,10 @@ internal fun NativeTurnInspector(
                             hasServerDocumentRefs = node.hasServerDocumentRefs
                         )
                         if (document != null) continuity.openedReaderRequest.value = document
-                        else if (!isLocalMarkdownHref(href)) controller.openExternalLink(href)
+                        else if (!isInAppMarkdownHref(href)) controller.openExternalLink(href)
+                    },
+                    onOpenMarkdownDoc = { docReq ->
+                        continuity.openedReaderRequest.value = docReq
                     }
                 )
             }
@@ -273,7 +278,7 @@ private fun RemoteTurnReceiptRow(
     palette: String
 ) {
     if (disabled.isEmpty() && receipts.isEmpty()) return
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
     Column {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((action, _) in disabled) {
@@ -286,7 +291,7 @@ private fun RemoteTurnReceiptRow(
             }
         }
         for (reason in disabled.map { it.second }.distinct()) {
-            Text(stringResource(reason.label), color = tokens.inkSub, fontSize = 12.sp)
+            Text(stringResource(reason.label), color = tokens.colors.inkSecondary, fontSize = 12.sp)
         }
     }
 }
@@ -298,16 +303,17 @@ private fun ColumnScope.TurnInspectorBody(
     resources: ChatResources,
     night: Boolean,
     palette: String,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     qa: QuestionAnswerRecord?,
     renderer: PlatformRenderer,
     spacedByLayout: Boolean,
     onImageTap: (SharedAttachment) -> Unit,
     onOpenRichMedia: (OpenedRichMediaImage) -> Unit,
-    onOpenExternalLink: (String) -> Unit
+    onOpenExternalLink: (String) -> Unit,
+    onOpenMarkdownDoc: (ReaderSheetRequest.MessageMarkdownDoc) -> Unit
 ) {
     val presentation = rememberStreamMessage(node, renderer).platform
-    val accent = skinTokens.accent
+    val accent = skinTokens.colors.accent
     if (node.attachments.isNotEmpty()) {
         if (!spacedByLayout) Spacer(Modifier.height(10.dp))
         node.attachments.forEach { attachment ->
@@ -330,7 +336,7 @@ private fun ColumnScope.TurnInspectorBody(
     if (qa != null) {
         SelectionContainer {
             QuestionAnswerHistoryCard(
-                record = qa, night = night, palette = palette, paper = !skinTokens.floatingChrome,
+                record = qa, night = night, palette = palette, paper = !skinTokens.capabilities.floatingChrome,
                 showOuterSurface = false, modifier = Modifier.fillMaxWidth()
             )
         }
@@ -350,7 +356,7 @@ private fun ColumnScope.TurnInspectorBody(
             )
         }
         SelectionContainer {
-            CompositionLocalProvider(LocalContentColor provides skinTokens.inkPrimary, content = markdown)
+            CompositionLocalProvider(LocalContentColor provides skinTokens.colors.inkPrimary, content = markdown)
         }
     }
     val images = remember(node.id, node.richRefs) { resolveRichImageRefs(node) }
@@ -358,6 +364,17 @@ private fun ColumnScope.TurnInspectorBody(
         if (!spacedByLayout) Spacer(Modifier.height(10.dp))
         RichMediaImageGallery(
             sessionId, node.id, images, resources, night, palette, onOpenLightbox = onOpenRichMedia
+        )
+    }
+    if (node.documentRefs.isNotEmpty()) {
+        if (!spacedByLayout) Spacer(Modifier.height(10.dp))
+        DocumentRefChipsRow(
+            sessionId = sessionId,
+            messageId = node.id,
+            documentRefs = node.documentRefs,
+            nightMode = night,
+            onAccentSurface = false,
+            onOpenMarkdownDoc = onOpenMarkdownDoc,
         )
     }
 }
@@ -369,8 +386,8 @@ private fun RemoteTurnConfirmationDialog(
 ) {
     val night = controller.state.nightMode
     val palette = controller.state.themePalette
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
     val editing = confirmation.action == RemoteTurnAction.EDIT
     val receipt = confirmation.receipt
     val started = confirmation.request != null
@@ -390,19 +407,19 @@ private fun RemoteTurnConfirmationDialog(
     }
     val draft by confirmation.draft
     val close = { controller.dismissRemoteTurn(confirmation) }
-    val dialogBg = if (skinTokens.floatingChrome) {
-        skinTokens.modalBg.copy(alpha = if (night) 0.92f else 0.88f)
+    val dialogBg = if (skinTokens.capabilities.floatingChrome) {
+        skinTokens.colors.modalBg.copy(alpha = if (night) 0.92f else 0.88f)
     } else {
-        skinTokens.canvasBg
+        skinTokens.colors.canvasBg
     }
     LocalizedAlertDialog(
         onDismissRequest = close,
         containerColor = dialogBg,
-        titleContentColor = tokens.inkMain,
-        textContentColor = tokens.inkMain,
-        shape = tokens.dialogShape,
+        titleContentColor = tokens.colors.inkPrimary,
+        textContentColor = tokens.colors.inkPrimary,
+        shape = tokens.shapes.dialog,
         title = {
-            Text(stringResource(confirmation.action.label), fontFamily = tokens.titleFont)
+            Text(stringResource(confirmation.action.label), fontFamily = tokens.typography.titleFont)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -420,21 +437,21 @@ private fun RemoteTurnConfirmationDialog(
                         PocketModels.truncate(confirmation.originalText.replace('\n', ' '), 60)))
                 }
                 if (confirmation.receiptCheck != RemoteTurnReceiptCheck.NOT_FOUND) {
-                    receipt?.status?.let { Text(stringResource(it.label), color = tokens.inkSub) }
+                    receipt?.status?.let { Text(stringResource(it.label), color = tokens.colors.inkSecondary) }
                 }
-                receipt?.failureLabel?.let { Text(stringResource(it), color = tokens.inkSub) }
-                if (blocked != null && blocked != reselectBlock) Text(stringResource(blocked.label), color = tokens.inkSub)
-                if (reselectBlock != null) Text(stringResource(reselectBlock.label), color = tokens.inkSub)
-                confirmation.receiptCheck?.let { Text(stringResource(it.label), color = tokens.inkSub) }
+                receipt?.failureLabel?.let { Text(stringResource(it), color = tokens.colors.inkSecondary) }
+                if (blocked != null && blocked != reselectBlock) Text(stringResource(blocked.label), color = tokens.colors.inkSecondary)
+                if (reselectBlock != null) Text(stringResource(reselectBlock.label), color = tokens.colors.inkSecondary)
+                confirmation.receiptCheck?.let { Text(stringResource(it.label), color = tokens.colors.inkSecondary) }
                 if (unconfirmed && !confirmation.policy.canReadReceipt) {
-                    Text(stringResource(R.string.remote_turn_receipt_unavailable), color = tokens.inkSub)
+                    Text(stringResource(R.string.remote_turn_receipt_unavailable), color = tokens.colors.inkSecondary)
                 }
                 confirmation.request?.let { request ->
                     SelectionContainer {
-                        Text(stringResource(R.string.remote_turn_operation_id, request.operationId), color = tokens.inkSub)
+                        Text(stringResource(R.string.remote_turn_operation_id, request.operationId), color = tokens.colors.inkSecondary)
                     }
                 }
-                if (confirmation.busy) CircularProgressIndicator(Modifier.size(20.dp), color = tokens.accent)
+                if (confirmation.busy) CircularProgressIndicator(Modifier.size(20.dp), color = tokens.colors.accent)
             }
         },
         confirmButton = {
@@ -503,7 +520,7 @@ internal fun turnInspectorDockItems(
     processTint: Color,
     editTint: Color
 ): List<TurnDockItem> {
-    val editorialSurface = !LocalPocketSkinTokens.current.floatingChrome
+    val editorialSurface = !LocalUiSkinTokens.current.capabilities.floatingChrome
     return ui.dock.map { action ->
         val select = if (action == TurnInspectorAction.CHECK_RECEIPT) ui.checkReceiptAndReturn else { { ui.dispatch(action) } }
         when (action) {

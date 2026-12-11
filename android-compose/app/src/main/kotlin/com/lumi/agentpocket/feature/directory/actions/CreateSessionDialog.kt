@@ -26,20 +26,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 private fun CodexPolicyChoiceChip(
     label: String,
     selected: Boolean,
     enabled: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val chipMod = with(provider) {
         Modifier.chipSurface(
             tokens = tokens,
-            tint = tokens.accent,
+            tint = tokens.colors.accent,
             selected = selected,
         )
     }
@@ -53,9 +56,9 @@ private fun CodexPolicyChoiceChip(
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = when {
-                !enabled -> tokens.inkSecondary.copy(alpha = 0.45f)
-                selected -> tokens.accent
-                else -> tokens.inkPrimary
+                !enabled -> tokens.colors.inkSecondary.copy(alpha = 0.45f)
+                selected -> tokens.colors.accent
+                else -> tokens.colors.inkPrimary
             },
             maxLines = 1,
             softWrap = false
@@ -69,12 +72,12 @@ private fun CodexCreateSessionPolicySection(
     sandbox: CodexSandboxOption,
     expanded: Boolean,
     enabled: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     onToggleExpanded: () -> Unit,
     onSelectApprovalPolicy: (CodexApprovalPolicyOption) -> Unit,
     onSelectSandbox: (CodexSandboxOption) -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val summary = formatCodexPolicySummaryLocalized(approvalPolicy, sandbox)
     val customized = approvalPolicy != CodexApprovalPolicyOption.DEFAULT ||
         sandbox != CodexSandboxOption.DEFAULT
@@ -90,9 +93,8 @@ private fun CodexCreateSessionPolicySection(
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = false,
                 accentEdge = null,
-                stackedShadow = false,
             )
     }
 
@@ -110,7 +112,7 @@ private fun CodexCreateSessionPolicySection(
                 text = stringResource(R.string.dialog_codex_policy_title),
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = skinTokens.inkPrimary,
+                color = skinTokens.colors.inkPrimary,
                 maxLines = 1,
                 softWrap = false
             )
@@ -118,7 +120,7 @@ private fun CodexCreateSessionPolicySection(
                 text = summary,
                 fontSize = 11.5.sp,
                 fontWeight = if (customized) FontWeight.Medium else FontWeight.Normal,
-                color = if (customized) skinTokens.accent else skinTokens.inkSecondary,
+                color = if (customized) skinTokens.colors.accent else skinTokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -128,7 +130,7 @@ private fun CodexCreateSessionPolicySection(
                 contentDescription = stringResource(
                     if (expanded) R.string.dialog_codex_policy_collapse_desc else R.string.dialog_codex_policy_expand_desc
                 ),
-                tint = skinTokens.inkSecondary,
+                tint = skinTokens.colors.inkSecondary,
                 modifier = Modifier
                     .size(18.dp)
                     .rotate(chevronRotation)
@@ -142,7 +144,7 @@ private fun CodexCreateSessionPolicySection(
                     .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                HorizontalDivider(thickness = 0.5.dp, color = skinTokens.divider)
+                HorizontalDivider(thickness = 0.5.dp, color = skinTokens.colors.divider)
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
@@ -153,12 +155,12 @@ private fun CodexCreateSessionPolicySection(
                             text = stringResource(R.string.dialog_codex_approval_label),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = skinTokens.inkPrimary
+                            color = skinTokens.colors.inkPrimary
                         )
                         Text(
                             text = stringResource(approvalPolicy.descriptionRes),
                             fontSize = 11.sp,
-                            color = skinTokens.inkSecondary,
+                            color = skinTokens.colors.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -188,12 +190,12 @@ private fun CodexCreateSessionPolicySection(
                             text = stringResource(R.string.dialog_codex_sandbox_label),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = skinTokens.inkPrimary
+                            color = skinTokens.colors.inkPrimary
                         )
                         Text(
                             text = stringResource(sandbox.descriptionRes),
                             fontSize = 11.sp,
-                            color = skinTokens.inkSecondary,
+                            color = skinTokens.colors.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -221,7 +223,7 @@ private fun CodexCreateSessionPolicySection(
                 text = stringResource(codexHighRiskPolicyWarningRes),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                color = skinTokens.warn,
+                color = skinTokens.colors.warn,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
             )
         }
@@ -260,28 +262,28 @@ fun CreateSessionDialog(
     val supportsPolicy = selected?.createPolicySupported == true
     val canSubmit = selected != null && !creating && (!needMessage || initialMessage.trim().isNotEmpty())
 
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val night = skinTokens.night
     val palette = skinTokens.palette
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val mutedCol = skinTokens.inkSecondary
-    val sealCol = skinTokens.accent
+    val tokens = rememberUiSkinTokens(night, palette)
+    val mutedCol = skinTokens.colors.inkSecondary
+    val sealCol = skinTokens.colors.accent
     val fieldColors = dialogFieldColors(tokens)
-    val fieldShape = skinTokens.inputShape
-    val dialogBg = skinTokens.modalBg.copy(alpha = skinTokens.modalBg.alpha.coerceAtLeast(0.95f))
+    val fieldShape = skinTokens.shapes.input
+    val dialogBg = skinTokens.colors.modalBg.copy(alpha = skinTokens.colors.modalBg.alpha.coerceAtLeast(0.95f))
 
     LocalizedAlertDialog(
         onDismissRequest = { if (!creating) onDismiss() },
         containerColor = dialogBg,
-        titleContentColor = skinTokens.inkPrimary,
-        textContentColor = skinTokens.inkPrimary,
-        shape = skinTokens.dialogShape,
+        titleContentColor = skinTokens.colors.inkPrimary,
+        textContentColor = skinTokens.colors.inkPrimary,
+        shape = skinTokens.shapes.dialog,
         title = {
             Text(
                 text = stringResource(R.string.dialog_create_session_title),
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = skinTokens.inkPrimary
+                color = skinTokens.colors.inkPrimary
             )
         },
         text = {
@@ -388,7 +390,7 @@ fun CreateSessionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = skinTokens.accent)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = skinTokens.colors.accent)
                         Text(
                             stringResource(R.string.dialog_creating_session, selected?.label.orEmpty()),
                             fontSize = 12.sp,
@@ -398,7 +400,7 @@ fun CreateSessionDialog(
                 }
 
                 if (errorMsg.isNotEmpty()) {
-                    Text(errorMsg, fontSize = 12.sp, color = skinTokens.danger)
+                    Text(errorMsg, fontSize = 12.sp, color = skinTokens.colors.danger)
                 }
             }
         },

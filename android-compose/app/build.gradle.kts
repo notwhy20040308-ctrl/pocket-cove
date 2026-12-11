@@ -147,3 +147,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation("org.json:json:20250517")
 }
+
+tasks.named("check") {
+  dependsOn(rootProject.tasks.named("verifyStructureGates"))
+}

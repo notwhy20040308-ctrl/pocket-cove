@@ -55,6 +55,8 @@ import com.lumi.agentpocket.core.theme.PocketDialog
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import java.time.Instant
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private enum class CollaborationScope {
     FOCUSED,
@@ -98,9 +100,9 @@ internal fun SessionTopologyModal(
     if (!visible) return
 
     val context = LocalContext.current
-    val provider = LocalPocketSurfaceProvider.current
-    val sheetTokens = rememberAdaptiveSheetTokens(night, palette)
-    val tokens = sheetTokens.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val sheetTokens = rememberUiSkinTokens(night, palette)
+    val tokens = sheetTokens
 
     var activeFocusId by remember(focusSessionId) {
         mutableStateOf(focusSessionId?.trim()?.takeIf { it.isNotEmpty() })
@@ -203,18 +205,18 @@ internal fun SessionTopologyModal(
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                val containerShape = if (isLandscapePad) tokens.dialogShape else RectangleShape
+                val containerShape = if (isLandscapePad) tokens.shapes.dialog else RectangleShape
                 val containerMod = with(provider) {
                     if (isLandscapePad) {
                         Modifier
                             .fillMaxWidth(0.76f)
                             .widthIn(max = 860.dp)
                             .fillMaxHeight(0.84f)
-                            .dialogBackdropSurface(tokens = tokens, shape = containerShape)
+                            .dialogBackdropSurface(tokens = tokens, shape = containerShape, hasWindowBlur = false)
                     } else {
                         Modifier
                             .fillMaxSize()
-                            .dialogBackdropSurface(tokens = tokens, shape = containerShape)
+                            .dialogBackdropSurface(tokens = tokens, shape = containerShape, hasWindowBlur = false)
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     }
@@ -231,19 +233,19 @@ internal fun SessionTopologyModal(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PadTopologyGraphGlyph(tint = tokens.accent, size = 18.dp)
+                        PadTopologyGraphGlyph(tint = tokens.colors.accent, size = 18.dp)
                         Text(
                             text = stringResource(R.string.topology_title),
-                            color = tokens.inkPrimary,
+                            color = tokens.colors.inkPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = tokens.titleFont,
+                            fontFamily = tokens.typography.titleFont,
                             maxLines = 1,
                         )
-                        val sourceColor = if (graph.fromServer) tokens.live else tokens.inkSecondary
+                        val sourceColor = if (graph.fromServer) tokens.colors.live else tokens.colors.inkSecondary
                         Box(
                             modifier = Modifier
-                                .clip(tokens.badgeShape)
+                                .clip(tokens.shapes.badge)
                                 .background(sourceColor.copy(alpha = if (night) 0.16f else 0.10f))
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
@@ -254,7 +256,7 @@ internal fun SessionTopologyModal(
                                 color = sourceColor,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                             )
                         }
                         Spacer(Modifier.weight(1f))
@@ -266,7 +268,7 @@ internal fun SessionTopologyModal(
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = null,
-                                tint = tokens.inkPrimary,
+                                tint = tokens.colors.inkPrimary,
                                 modifier = Modifier.size(17.dp),
                             )
                         }
@@ -278,7 +280,7 @@ internal fun SessionTopologyModal(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = null,
-                                tint = tokens.inkPrimary,
+                                tint = tokens.colors.inkPrimary,
                                 modifier = Modifier.size(17.dp),
                             )
                         }
@@ -315,9 +317,9 @@ internal fun SessionTopologyModal(
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = summaryText,
-                            color = tokens.inkSecondary,
+                            color = tokens.colors.inkSecondary,
                             fontSize = 11.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             maxLines = 1,
                         )
                     }
@@ -340,11 +342,11 @@ internal fun SessionTopologyModal(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(24.dp),
                                         strokeWidth = 2.dp,
-                                        color = tokens.accent,
+                                        color = tokens.colors.accent,
                                     )
                                     Text(
                                         text = stringResource(R.string.topology_loading),
-                                        color = tokens.inkSecondary,
+                                        color = tokens.colors.inkSecondary,
                                         fontSize = 13.sp,
                                     )
                                 }
@@ -392,8 +394,8 @@ private fun FocusedCollaborationBody(
     upstreamLinks: List<DeduplicatedLink>,
     downstreamLinks: List<DeduplicatedLink>,
     canGoBack: Boolean,
-    tokens: PocketSkinTokens,
-    sheetTokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    sheetTokens: UiSkinTokens,
     onBackFocus: () -> Unit,
     onSwitchToClusters: () -> Unit,
     onDrillInto: (String) -> Unit,
@@ -415,22 +417,22 @@ private fun FocusedCollaborationBody(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
-                    .clip(tokens.chipShape)
+                    .clip(tokens.shapes.chip)
                     .clickable(role = Role.Button, onClick = onBackFocus)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = null,
-                    tint = tokens.accent,
+                    tint = tokens.colors.accent,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
                     text = stringResource(R.string.topology_back_prev_focus),
-                    color = tokens.accent,
+                    color = tokens.colors.accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                 )
             }
         }
@@ -511,15 +513,15 @@ private fun FocusedCollaborationBody(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(tokens.cardShape)
-                    .background(tokens.insetBg)
+                    .clip(tokens.shapes.card)
+                    .background(tokens.colors.insetBg)
                     .padding(horizontal = 16.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = stringResource(R.string.topology_focus_empty),
-                    color = tokens.inkSecondary,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 13.sp,
                 )
                 TopologyActionChip(
@@ -536,8 +538,8 @@ private fun FocusedCollaborationBody(
 @Composable
 private fun ClustersCollaborationBody(
     clusters: List<CollaborationCluster>,
-    tokens: PocketSkinTokens,
-    sheetTokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    sheetTokens: UiSkinTokens,
     onDrillInto: (String) -> Unit,
     onSelectPrimary: (String) -> Unit,
     onSelectSecondarySplit: ((String) -> Unit)?,
@@ -551,7 +553,7 @@ private fun ClustersCollaborationBody(
         ) {
             Text(
                 text = stringResource(R.string.topology_clusters_empty),
-                color = tokens.inkSecondary,
+                color = tokens.colors.inkSecondary,
                 fontSize = 13.5.sp,
             )
         }
@@ -592,8 +594,8 @@ private fun ClustersCollaborationBody(
 @Composable
 private fun ClusterCard(
     cluster: CollaborationCluster,
-    tokens: PocketSkinTokens,
-    sheetTokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    sheetTokens: UiSkinTokens,
     onDrillInto: (String) -> Unit,
     onSelectPrimary: (String) -> Unit,
     onSelectSecondarySplit: ((String) -> Unit)?,
@@ -603,15 +605,14 @@ private fun ClusterCard(
     val hubStatusText = topologyStatusLabel(cluster.hub.status)
     val shownLinks = if (expandedMembers) cluster.links else cluster.links.take(DEFAULT_VISIBLE_CLUSTER_MEMBERS)
 
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val cardMod = with(provider) {
         Modifier
             .fillMaxWidth()
             .cardSurface(
                 tokens = tokens,
-                note = false,
-                accentEdge = if (cluster.runningCount > 0) tokens.live else null,
-                stackedShadow = false,
+                elevated = false,
+                accentEdge = if (cluster.runningCount > 0) tokens.colors.live else null,
             )
             .padding(12.dp)
     }
@@ -635,10 +636,10 @@ private fun ClusterCard(
             ) {
                 Text(
                     text = cluster.hub.title.ifBlank { cluster.hub.sessionId },
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -654,23 +655,23 @@ private fun ClusterCard(
                     )
                     Text(
                         text = hubStatusText,
-                        color = if (isNodeRunning(cluster.hub.status)) hubStatusColor else tokens.inkSecondary,
+                        color = if (isNodeRunning(cluster.hub.status)) hubStatusColor else tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                     )
                     Text(
                         text = stringResource(R.string.topology_cluster_member_count, cluster.links.size),
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                     )
                     val relTime = rememberRelativeEpochLabel(cluster.latestEpochMs)
                     if (relTime.isNotEmpty()) {
                         Text(
                             text = "· $relTime",
-                            color = tokens.inkSecondary,
+                            color = tokens.colors.inkSecondary,
                             fontSize = 11.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                         )
                     }
                 }
@@ -691,7 +692,7 @@ private fun ClusterCard(
             )
         }
 
-        HorizontalDivider(thickness = 0.5.dp, color = sheetTokens.edge.copy(alpha = 0.7f))
+        HorizontalDivider(thickness = 0.5.dp, color = sheetTokens.colors.divider.copy(alpha = 0.7f))
 
         // Indented linked members
         shownLinks.forEach { link ->
@@ -702,7 +703,7 @@ private fun ClusterCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 10.dp)
-                    .clip(tokens.chipShape)
+                    .clip(tokens.shapes.chip)
                     .clickable(role = Role.Button) { onSelectPrimary(link.peer.sessionId) }
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -710,12 +711,12 @@ private fun ClusterCard(
             ) {
                 Text(
                     text = "\u21B3",
-                    color = tokens.inkSecondary.copy(alpha = 0.65f),
+                    color = tokens.colors.inkSecondary.copy(alpha = 0.65f),
                     fontSize = 12.sp,
                 )
                 Box(
                     modifier = Modifier
-                        .clip(tokens.badgeShape)
+                        .clip(tokens.shapes.badge)
                         .background(edgeTint.copy(alpha = if (tokens.night) 0.20f else 0.12f))
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                 ) {
@@ -724,14 +725,14 @@ private fun ClusterCard(
                         color = edgeTint,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
                 PocketRoleTile(roleKey = link.peer.agent, size = 16.dp, nightMode = tokens.night)
                 Text(
                     text = link.peer.title.ifBlank { link.peer.sessionId },
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -747,12 +748,12 @@ private fun ClusterCard(
                 if (link.peerHasMoreLinks) {
                     Text(
                         text = stringResource(R.string.topology_drill_down),
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         modifier = Modifier
-                            .clip(tokens.badgeShape)
+                            .clip(tokens.shapes.badge)
                             .clickable(role = Role.Button) { onDrillInto(link.peer.sessionId) }
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     )
@@ -760,11 +761,11 @@ private fun ClusterCard(
                 if (onSelectSecondarySplit != null) {
                     Text(
                         text = stringResource(R.string.topology_action_split_short),
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         modifier = Modifier
-                            .clip(tokens.badgeShape)
+                            .clip(tokens.shapes.badge)
                             .clickable(role = Role.Button) { onSelectSecondarySplit(link.peer.sessionId) }
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     )
@@ -788,22 +789,23 @@ private fun FocusAnchorCard(
     node: TopologyNode,
     upstreamCount: Int,
     downstreamCount: Int,
-    tokens: PocketSkinTokens,
-    sheetTokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    sheetTokens: UiSkinTokens,
     onOpenPrimary: () -> Unit,
     onOpenSplit: (() -> Unit)?,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val statusColor = topologyStatusColor(node.status, tokens)
     val statusLabel = topologyStatusLabel(node.status)
     val anchorMod = with(provider) {
         Modifier
             .fillMaxWidth()
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = tokens,
+                elevated = false,
+                accentEdge = tokens.colors.accent,
+                shape = tokens.shapes.card,
                 note = true,
-                accentEdge = tokens.accent,
-                stackedShadow = false,
             )
             .padding(horizontal = 12.dp, vertical = 10.dp)
     }
@@ -819,10 +821,10 @@ private fun FocusAnchorCard(
         ) {
             Text(
                 text = node.title.ifBlank { node.sessionId },
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -838,15 +840,15 @@ private fun FocusAnchorCard(
                 )
                 Text(
                     text = statusLabel,
-                    color = if (isNodeRunning(node.status)) statusColor else tokens.inkSecondary,
+                    color = if (isNodeRunning(node.status)) statusColor else tokens.colors.inkSecondary,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                 )
                 Text(
                     text = stringResource(R.string.topology_focus_direction_summary, upstreamCount, downstreamCount),
-                    color = tokens.inkSecondary,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                 )
             }
         }
@@ -871,8 +873,8 @@ private fun FocusAnchorCard(
 private fun CollaborationPeerRow(
     link: DeduplicatedLink,
     directionPrefix: String,
-    tokens: PocketSkinTokens,
-    sheetTokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    sheetTokens: UiSkinTokens,
     onDrillInto: (() -> Unit)?,
     onOpenPrimary: () -> Unit,
     onOpenSplit: (() -> Unit)?,
@@ -884,7 +886,7 @@ private fun CollaborationPeerRow(
     val edgeTint = topologyEdgeKindColor(link.primaryKind, tokens)
     val relTime = rememberRelativeEpochLabel(link.latestEpochMs)
 
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val rowMod = with(provider) {
         Modifier
             .fillMaxWidth()
@@ -905,10 +907,10 @@ private fun CollaborationPeerRow(
         ) {
             Text(
                 text = peer.title.ifBlank { peer.sessionId },
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -918,7 +920,7 @@ private fun CollaborationPeerRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(tokens.badgeShape)
+                        .clip(tokens.shapes.badge)
                         .background(edgeTint.copy(alpha = if (tokens.night) 0.20f else 0.12f))
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                 ) {
@@ -932,7 +934,7 @@ private fun CollaborationPeerRow(
                         color = edgeTint,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -944,17 +946,17 @@ private fun CollaborationPeerRow(
                 )
                 Text(
                     text = statusLabel,
-                    color = if (isNodeRunning(peer.status)) statusColor else tokens.inkSecondary,
+                    color = if (isNodeRunning(peer.status)) statusColor else tokens.colors.inkSecondary,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     maxLines = 1,
                 )
                 if (link.taskRef.isNotBlank()) {
                     Text(
                         text = "· ${link.taskRef}",
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -963,9 +965,9 @@ private fun CollaborationPeerRow(
                 if (relTime.isNotEmpty()) {
                     Text(
                         text = "· $relTime",
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -999,14 +1001,14 @@ private fun CollaborationPeerRow(
 @Composable
 private fun SectionTitleLabel(
     text: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
 ) {
     Text(
         text = text,
-        color = tokens.inkSecondary,
+        color = tokens.colors.inkSecondary,
         fontSize = 11.5.sp,
         fontWeight = FontWeight.SemiBold,
-        fontFamily = tokens.metaFont,
+        fontFamily = tokens.typography.metaFont,
     )
 }
 
@@ -1014,13 +1016,13 @@ private fun SectionTitleLabel(
 private fun ExpandCollapseToggleRow(
     expanded: Boolean,
     hiddenCount: Int,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onToggle: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .clickable(role = Role.Button, onClick = onToggle)
             .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1031,10 +1033,10 @@ private fun ExpandCollapseToggleRow(
             } else {
                 stringResource(R.string.topology_expand_more, hiddenCount)
             },
-            color = tokens.accent,
+            color = tokens.colors.accent,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
         )
     }
 }
@@ -1043,18 +1045,18 @@ private fun ExpandCollapseToggleRow(
 private fun TopologyTabPill(
     label: String,
     selected: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val pillMod = with(provider) {
         Modifier
             .height(30.dp)
             .controlPillSurface(
                 tokens = tokens,
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
                 active = selected,
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
             )
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 11.dp)
@@ -1065,10 +1067,10 @@ private fun TopologyTabPill(
     ) {
         Text(
             text = label,
-            color = if (selected) (if (tokens.night && tokens.floatingChrome) tokens.onAccent else tokens.accent) else tokens.inkSecondary,
+            color = if (selected) (if (tokens.night && tokens.capabilities.floatingChrome) tokens.colors.onAccent else tokens.colors.accent) else tokens.colors.inkSecondary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             maxLines = 1,
         )
     }
@@ -1078,16 +1080,16 @@ private fun TopologyTabPill(
 private fun TopologyActionChip(
     label: String,
     primary: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val chipMod = with(provider) {
         if (primary) {
             Modifier
                 .height(28.dp)
-                .clip(tokens.chipShape)
-                .background(tokens.accent)
+                .clip(tokens.shapes.chip)
+                .background(tokens.colors.accent)
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 9.dp)
         } else {
@@ -1095,9 +1097,9 @@ private fun TopologyActionChip(
                 .height(28.dp)
                 .controlPillSurface(
                     tokens = tokens,
-                    shape = tokens.chipShape,
+                    shape = tokens.shapes.chip,
                     active = false,
-                    tint = tokens.accent,
+                    tint = tokens.colors.accent,
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 9.dp)
@@ -1109,10 +1111,10 @@ private fun TopologyActionChip(
     ) {
         Text(
             text = label,
-            color = if (primary) tokens.onAccent else tokens.inkPrimary,
+            color = if (primary) tokens.colors.onAccent else tokens.colors.inkPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             maxLines = 1,
         )
     }
@@ -1121,16 +1123,16 @@ private fun TopologyActionChip(
 @Composable
 private fun TopologyHeaderIconButton(
     desc: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val btnMod = with(provider) {
         Modifier
             .size(32.dp)
-            .clip(tokens.controlShape)
-            .toolbarIconSurface(tokens = tokens, active = false)
+            .clip(tokens.shapes.control)
+            .toolbarButtonSurface(tokens = tokens, active = false)
             .semantics { contentDescription = desc }
             .clickable(role = Role.Button, onClick = onClick)
     }
@@ -1247,10 +1249,10 @@ private fun isNodeRunning(status: String): Boolean =
 private fun isNodeWaiting(status: String): Boolean =
     status.trim().lowercase(Locale.ROOT) == "waiting"
 
-private fun topologyStatusColor(status: String, tokens: PocketSkinTokens): Color = when {
-    isNodeWaiting(status) -> tokens.warn
-    isNodeRunning(status) -> tokens.live
-    else -> tokens.inkSecondary
+private fun topologyStatusColor(status: String, tokens: UiSkinTokens): Color = when {
+    isNodeWaiting(status) -> tokens.colors.warn
+    isNodeRunning(status) -> tokens.colors.live
+    else -> tokens.colors.inkSecondary
 }
 
 @Composable
@@ -1269,11 +1271,11 @@ private fun topologyEdgeKindLabel(kind: String): String = when (kind.trim().lowe
     else -> stringResource(R.string.topology_edge_reference)
 }
 
-private fun topologyEdgeKindColor(kind: String, tokens: PocketSkinTokens): Color = when (kind.trim().lowercase(Locale.ROOT)) {
-    "dispatch", "handoff" -> tokens.accent
-    "receipt" -> tokens.live
-    "reference" -> tokens.warn
-    else -> tokens.inkSecondary
+private fun topologyEdgeKindColor(kind: String, tokens: UiSkinTokens): Color = when (kind.trim().lowercase(Locale.ROOT)) {
+    "dispatch", "handoff" -> tokens.colors.accent
+    "receipt" -> tokens.colors.live
+    "reference" -> tokens.colors.warn
+    else -> tokens.colors.inkSecondary
 }
 
 private fun parseIsoEpochMs(raw: String): Long {

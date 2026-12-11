@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class ResolvedAttachmentMeta(
     val name: String,
@@ -141,12 +142,12 @@ private fun JSONObject.streamDisplayField(key: String) = if (isNull(key)) "" els
  * - Editorial stationery skins: warm stationery stock with crisp rule and `8.dp` corners (strictly 0 [GlassProbe] hits).
  */
 internal fun resolveAttachmentBubbleVisualSpec(
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onAccentSurface: Boolean = false,
 ): AttachmentBubbleVisualSpec {
     val night = tokens.night
     val palette = tokens.palette
-    return if (!tokens.floatingChrome) {
+    return if (!tokens.capabilities.floatingChrome) {
         AttachmentBubbleVisualSpec(
             paper = true,
             glassTier = null,
@@ -155,11 +156,11 @@ internal fun resolveAttachmentBubbleVisualSpec(
             borderWidthDp = 0.75f,
             imageCornerRadiusDp = 8f,
             fileCornerRadiusDp = 8f,
-            iconTint = tokens.accent,
-            accentTint = tokens.sealAccent,
-            primaryInk = tokens.inkPrimary,
-            secondaryInk = tokens.inkSecondary,
-            loaderTrackColor = tokens.divider,
+            iconTint = tokens.colors.accent,
+            accentTint = tokens.colors.sealAccent,
+            primaryInk = tokens.colors.inkPrimary,
+            secondaryInk = tokens.colors.inkSecondary,
+            loaderTrackColor = tokens.colors.divider,
         )
     } else if (onAccentSurface) {
         AttachmentBubbleVisualSpec(
@@ -182,8 +183,8 @@ internal fun resolveAttachmentBubbleVisualSpec(
             night = night,
             palette = palette,
         )
-        val inkMain = tokens.inkPrimary
-        val inkSub = tokens.inkSecondary
+        val inkMain = tokens.colors.inkPrimary
+        val inkSub = tokens.colors.inkSecondary
         val containerFill = if (night) {
             Color.White.copy(alpha = 0.085f)
         } else {
@@ -217,7 +218,7 @@ internal fun resolveAttachmentBubbleVisualSpec(
     palette: String,
     onAccentSurface: Boolean = false,
 ): AttachmentBubbleVisualSpec = resolveAttachmentBubbleVisualSpec(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,

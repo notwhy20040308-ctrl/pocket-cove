@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal const val PAD_SPLIT_RATIO_MIN: Float = 0.30f
 internal const val PAD_SPLIT_RATIO_MAX: Float = 0.70f
@@ -161,7 +162,7 @@ internal fun PadSplitDragHandle(
     onDragFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val density = LocalDensity.current
     var isDragging by remember { mutableStateOf(false) }
 
@@ -172,11 +173,11 @@ internal fun PadSplitDragHandle(
     val latestOnDragFinished by rememberUpdatedState(onDragFinished)
 
     val lineColor = if (isDragging) {
-        tokens.accent.copy(alpha = if (tokens.night) 0.65f else 0.50f)
+        tokens.colors.accent.copy(alpha = if (tokens.night) 0.65f else 0.50f)
     } else {
-        tokens.divider
+        tokens.colors.divider
     }
-    val gripColor = if (isDragging) tokens.accent else tokens.divider
+    val gripColor = if (isDragging) tokens.colors.accent else tokens.colors.divider
     val badgeOffsetY = with(density) { (-34).dp.roundToPx() }
 
     Box(
@@ -249,16 +250,16 @@ internal fun PadSplitDragHandle(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(tokens.cardBg)
-                        .border(0.75.dp, tokens.accent.copy(alpha = 0.55f), CircleShape)
+                        .background(tokens.colors.cardBg)
+                        .border(0.75.dp, tokens.colors.accent.copy(alpha = 0.55f), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = formatPadSplitPercent(latestRatio),
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }

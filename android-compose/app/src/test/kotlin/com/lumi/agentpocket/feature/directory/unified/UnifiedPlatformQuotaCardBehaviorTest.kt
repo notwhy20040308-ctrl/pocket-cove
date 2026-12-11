@@ -4,6 +4,8 @@ import com.lumi.agentpocket.ui.contract.tokens.FallbackUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Pure behavioral tests for the single-owner [UnifiedPlatformQuotaCard] row layout & skin routing
@@ -99,16 +101,16 @@ class UnifiedPlatformQuotaCardBehaviorTest {
 
     @Test
     fun resolveUnifiedQuotaLayoutModeFollowsActiveSkinTokensAndFallsBackCleanly() {
-        val glassPocket = resolveGlassSkinTokens(night = false, palette = "mint")
-        val paperPocket = resolvePaperSkinTokens(night = false, palette = "mint")
+        val glassPocket = resolveGlassUiSkinTokens(night = false, palette = "mint")
+        val paperPocket = resolvePaperUiSkinTokens(night = false, palette = "mint")
 
         assertEquals(
             QuotaLayoutMode.BENTO_RINGS,
-            resolveUnifiedQuotaLayoutMode(glassPocket, glassPocket.toUiSkinTokens()),
+            resolveUnifiedQuotaLayoutMode(glassPocket, glassPocket),
         )
         assertEquals(
             QuotaLayoutMode.EDITORIAL_LEDGER,
-            resolveUnifiedQuotaLayoutMode(paperPocket, paperPocket.toUiSkinTokens()),
+            resolveUnifiedQuotaLayoutMode(paperPocket, paperPocket),
         )
         // When LocalUiSkinTokens is still the default fallback, pocket skin tokens still govern layout mode
         assertEquals(
@@ -123,16 +125,16 @@ class UnifiedPlatformQuotaCardBehaviorTest {
 
     @Test
     fun unifiedSkinTokensDrivePaperEditorialLedgerAndGlassBentoWithoutDuplicatedScreens() {
-        val glassDay = GlassSurfaceProvider.resolveTokens(night = false, palette = "mint")
-        val paperDay = PaperSurfaceProvider.resolveTokens(night = false, palette = "mint")
-        val paperNight = PaperSurfaceProvider.resolveTokens(night = true, palette = "mint")
+        val glassDay = BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
+        val paperDay = BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = false, palette = "mint")
+        val paperNight = BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = true, palette = "mint")
 
-        org.junit.Assert.assertTrue(glassDay.floatingChrome)
-        org.junit.Assert.assertFalse(glassDay.showEditorialDoubleRules)
-        org.junit.Assert.assertFalse(paperDay.floatingChrome)
-        org.junit.Assert.assertTrue(paperDay.showEditorialDoubleRules)
-        org.junit.Assert.assertNotEquals(paperDay.platformAccent("codex"), paperDay.platformAccent("lumi"))
-        org.junit.Assert.assertNotEquals(paperDay.inkPrimary, paperNight.inkPrimary)
+        org.junit.Assert.assertTrue(glassDay.capabilities.floatingChrome)
+        org.junit.Assert.assertFalse(glassDay.capabilities.showEditorialDoubleRules)
+        org.junit.Assert.assertFalse(paperDay.capabilities.floatingChrome)
+        org.junit.Assert.assertTrue(paperDay.capabilities.showEditorialDoubleRules)
+        org.junit.Assert.assertNotEquals(paperDay.colors.platformAccent("codex"), paperDay.colors.platformAccent("lumi"))
+        org.junit.Assert.assertNotEquals(paperDay.colors.inkPrimary, paperNight.colors.inkPrimary)
 
         val normalPolicy = resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.BALANCED,

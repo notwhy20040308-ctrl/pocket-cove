@@ -10,7 +10,8 @@ internal const val READER_MAX_SCROLL_VIEWPORT_DP = 1200f
 
 internal enum class DocumentViewMode {
     RENDERED,
-    RAW
+    RAW,
+    DIFF
 }
 
 internal enum class DiffLineKind {
@@ -80,6 +81,11 @@ internal data class FileDiffPayload(
     val review: ReaderVersion? = null
 )
 
+internal enum class ReaderDocumentKind {
+    MARKDOWN,
+    HTML
+}
+
 internal data class MarkdownDocPayload(
     val fileName: String,
     val content: String,
@@ -88,8 +94,12 @@ internal data class MarkdownDocPayload(
     val sourceKind: String = "current_file",
     val displayPath: String = "",
     val title: String = "",
-    val review: ReaderVersion? = null
-)
+    val review: ReaderVersion? = null,
+    val docKind: ReaderDocumentKind = ReaderDocumentKind.MARKDOWN,
+    val ext: String = ""
+) {
+    val isHtml: Boolean get() = docKind == ReaderDocumentKind.HTML
+}
 
 internal fun normalizeDiffScope(raw: String?): String = when (raw?.trim()?.lowercase(Locale.ROOT)) {
     "snippet" -> "snippet"
@@ -525,6 +535,30 @@ internal fun isMarkdownFileName(name: String): Boolean {
     return clean.endsWith(".md") || clean.endsWith(".markdown")
 }
 
+internal fun isHtmlFileName(name: String): Boolean {
+    val clean = stripUriQueryAndFragment(name).trim().lowercase(Locale.ROOT)
+    return clean.endsWith(".html") || clean.endsWith(".htm")
+}
+
+internal fun isSupportedDocumentFileName(name: String): Boolean =
+    isMarkdownFileName(name) || isHtmlFileName(name)
+
+internal fun resolveDocumentKind(
+    docKind: String? = null,
+    ext: String? = null,
+    fileName: String? = null
+): ReaderDocumentKind {
+    when (docKind?.trim()?.lowercase(Locale.ROOT)) {
+        "html", "htm" -> return ReaderDocumentKind.HTML
+        "markdown", "md" -> return ReaderDocumentKind.MARKDOWN
+    }
+    val normalizedExt = ext?.trim()?.trimStart('.')?.lowercase(Locale.ROOT).orEmpty()
+    if (normalizedExt == "html" || normalizedExt == "htm") return ReaderDocumentKind.HTML
+    if (normalizedExt == "md" || normalizedExt == "markdown") return ReaderDocumentKind.MARKDOWN
+    if (!fileName.isNullOrBlank() && isHtmlFileName(fileName)) return ReaderDocumentKind.HTML
+    return ReaderDocumentKind.MARKDOWN
+}
+
 internal fun stripUriQueryAndFragment(raw: String): String {
     val trimmed = raw.trim()
     val hashIdx = trimmed.indexOf('#')
@@ -583,10 +617,66 @@ internal fun extractParentDirPath(pathOrHref: String): String {
 
 private val EXTERNAL_OR_NON_FILE_SCHEME_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*://""")
 private val OTHER_SCHEME_REGEX = Regex("""^(?:mailto|javascript|data|tel|intent|content):""", RegexOption.IGNORE_CASE)
+private val POCKET_DOC_REF_REGEX = Regex("""^pocket-doc://ref/(\d+)$""", RegexOption.IGNORE_CASE)
 
 /**
- * Returns true strictly for local Markdown document links (`file:///.../doc.md`, `docs/plan.md`, etc.)
- * and false for external web URLs (`https://`, `http://`), non-file schemes, and non-markdown files.
+ * Parses a gateway-rewritten virtual Markdown reference link (`pocket-doc://ref/<refIndex>`)
+ * into its non-negative integer `refIndex`, or returns `null` for any other URI.
+ */
+internal fun parsePocketDocRefIndex(rawHref: String?): Int? {
+    val trimmed = rawHref?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val unwrapped = if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) {
+        trimmed.substring(1, trimmed.length - 1).trim()
+    } else {
+        trimmed
+    }
+    val match = POCKET_DOC_REF_REGEX.matchEntire(unwrapped) ?: return null
+    return match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }
+}
+
+internal fun isPocketDocScheme(rawHref: String?): Boolean {
+    val trimmed = rawHref?.trim().orEmpty()
+    if (trimmed.isEmpty()) return false
+    val unwrapped = if (trimmed.startsWith("<") && trimmed.endsWith(">") && trimmed.length >= 2) {
+        trimmed.substring(1, trimmed.length - 1).trim()
+    } else {
+        trimmed
+    }
+    return unwrapped.startsWith("pocket-doc://", ignoreCase = true)
+}
+
+/**
+ * Returns true if the link targets either a local Markdown document or the virtual `pocket-doc://`
+ * scheme so callers never forward unmatched local/virtual doc URIs to the external HTTPS browser.
+ */
+internal fun isInAppMarkdownHref(rawHref: String?): Boolean =
+    isPocketDocScheme(rawHref) || isLocalMarkdownHref(rawHref)
+
+internal fun buildMarkdownDocRequestFromRef(
+    sessionId: String,
+    messageId: String,
+    ref: PocketModels.DocumentRef
+): ReaderSheetRequest.MessageMarkdownDoc {
+    val rawLabel = ref.label.trim()
+    val fallbackExt = if (resolveDocumentKind(ref.docKind, ref.ext, rawLabel) == ReaderDocumentKind.HTML) "html" else "md"
+    val fileName = extractFileBasename(rawLabel).ifBlank {
+        rawLabel.ifBlank { "document-${ref.refIndex}.$fallbackExt" }
+    }
+    return ReaderSheetRequest.MessageMarkdownDoc(
+        sessionId = sessionId,
+        messageId = messageId,
+        refIndex = ref.refIndex,
+        fileName = fileName,
+        fallbackPath = rawLabel,
+        rev = ref.rev
+    )
+}
+
+/**
+ * Returns true strictly for local supported document links (`file:///.../doc.md`, `docs/plan.md`,
+ * `report.html`, `summary.htm`, etc.) and false for external web URLs (`https://`, `http://`),
+ * non-file schemes, and unsupported file types.
  */
 internal fun isLocalMarkdownHref(rawHref: String?): Boolean {
     val trimmed = rawHref?.trim().orEmpty()
@@ -601,7 +691,7 @@ internal fun isLocalMarkdownHref(rawHref: String?): Boolean {
     if (schemeMatch != null) {
         if (!unwrapped.startsWith("file://", ignoreCase = true)) return false
     }
-    return isMarkdownFileName(unwrapped)
+    return isSupportedDocumentFileName(unwrapped)
 }
 
 private val MARKDOWN_LINK_REGEX = Regex("""(?<!!)\[([^\]]+)]\(([^)\r\n]+)\)""")
@@ -669,6 +759,27 @@ internal fun resolveMarkdownDocRequest(
     documentRefs: List<PocketModels.DocumentRef> = emptyList(),
     hasServerDocumentRefs: Boolean = false
 ): ReaderSheetRequest.MessageMarkdownDoc? {
+    // 1. Gateway-rewritten virtual document reference link: pocket-doc://ref/<refIndex>
+    if (isPocketDocScheme(tappedHref)) {
+        val refIndex = parsePocketDocRefIndex(tappedHref) ?: return null
+        val matchedServer = documentRefs.firstOrNull { it.refIndex == refIndex }
+        if (matchedServer != null) {
+            return buildMarkdownDocRequestFromRef(sessionId, messageId, matchedServer)
+        }
+        if (isReaderDemoSession(sessionId)) {
+            val demoLocal = extractMarkdownFileRefs(messageText).firstOrNull { it.index == refIndex }
+            return ReaderSheetRequest.MessageMarkdownDoc(
+                sessionId = sessionId,
+                messageId = messageId,
+                refIndex = refIndex,
+                fileName = demoLocal?.fileName ?: "document-$refIndex.md",
+                fallbackPath = demoLocal?.normalizedPath.orEmpty(),
+                rev = ""
+            )
+        }
+        return null
+    }
+
     if (!isLocalMarkdownHref(tappedHref)) return null
     val tappedNorm = normalizeLocalMarkdownPath(tappedHref)
     val tappedBasename = extractFileBasename(tappedNorm)

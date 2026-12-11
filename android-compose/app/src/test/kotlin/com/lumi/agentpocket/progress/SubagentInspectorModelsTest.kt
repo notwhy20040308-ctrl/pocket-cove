@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class SubagentInspectorModelsTest {
 
@@ -92,9 +93,9 @@ class SubagentInspectorModelsTest {
                     val paperSpec = resolveSubagentInspectorBottomBarSpec(paper = true, night = night, palette = palette)
                     assertEquals("只读审阅态", paperSpec.readOnlyLabel)
                     assertEquals("进入对话", paperSpec.ctaLabel)
-                    val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
-                    assertEquals(paperTokens.accent, paperSpec.ctaBgStart)
-                    assertEquals(paperTokens.onAccent, paperSpec.ctaInk)
+                    val paperTokens = resolvePaperUiSkinTokens(night = night, palette = palette)
+                    assertEquals(paperTokens.colors.accent, paperSpec.ctaBgStart)
+                    assertEquals(paperTokens.colors.onAccent, paperSpec.ctaInk)
 
                     val glassSpec = resolveSubagentInspectorBottomBarSpec(paper = false, night = night, palette = palette)
                     assertEquals("只读审阅态", glassSpec.readOnlyLabel)

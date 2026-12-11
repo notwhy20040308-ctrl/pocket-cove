@@ -36,6 +36,15 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -49,14 +58,14 @@ internal fun FridgeItemDetailSheet(
     onMarkEmpty: () -> Unit,
     onRemoveWish: (() -> Unit)?,
     onDismiss: () -> Unit,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val night = tokens.night
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val seal = tokens.sealAccent
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
 
     val name = item.optString("name")
     val location = PocketStore.fact(item, "location").ifBlank { "位置待定" }
@@ -72,10 +81,16 @@ internal fun FridgeItemDetailSheet(
     val heroTextTone = colorSpec.resolveText(night, inkMain)
     val heroGlow = colorSpec.resolveGlow(night)
 
-    provider.AdaptiveBottomSheet(
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        cornerRadius = tokens.sheetTopCorner,
+        provider = provider,
     ) {
         Column(
             modifier = Modifier
@@ -91,16 +106,15 @@ internal fun FridgeItemDetailSheet(
                     .fillMaxWidth()
                     .cardSurface(
                         tokens = tokens,
-                        note = false,
+                        elevated = false,
                         accentEdge = stripeColor,
-                        stackedShadow = false,
                     )
             }
             Box(modifier = heroCardMod) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(tokens.cardShape)
+                        .clip(tokens.shapes.card)
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
@@ -141,7 +155,7 @@ internal fun FridgeItemDetailSheet(
                                 Text(
                                     text = meta,
                                     fontSize = 11.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = heroTextTone,
                                 )
@@ -150,7 +164,7 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = name,
                                 fontSize = 20.sp,
-                                fontFamily = tokens.titleFont,
+                                fontFamily = tokens.typography.titleFont,
                                 fontWeight = FontWeight.Bold,
                                 color = inkMain,
                             )
@@ -159,21 +173,26 @@ internal fun FridgeItemDetailSheet(
                                 Text(
                                     text = "更新于 ${SimpleDateFormat("M/d HH:mm", Locale.CHINA).format(Date(updatedSec * 1000))}",
                                     fontSize = 11.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     color = inkSub,
                                 )
                             }
                         }
-                        provider.SheetCloseButton(tokens = tokens, onClick = onDismiss)
+                        PocketSheetCloseButton(
+                            onClick = onDismiss,
+                            contentDescription = stringResource(R.string.common_close_panel),
+                            tokens = tokens,
+                            provider = provider,
+                        )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         val qtyMod = with(provider) {
                             Modifier
-                                .clip(tokens.chipShape)
+                                .clip(tokens.shapes.chip)
                                 .chipSurface(
                                     tokens = tokens,
-                                    tint = if (depleted) tokens.divider else stripeColor,
+                                    tint = if (depleted) tokens.colors.divider else stripeColor,
                                     selected = !depleted,
                                 )
                                 .padding(horizontal = 13.dp, vertical = 5.5.dp)
@@ -182,7 +201,7 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = qtyText,
                                 fontSize = 16.5.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.Bold,
                                 color = if (depleted) inkSub else heroTextTone,
                             )
@@ -191,7 +210,7 @@ internal fun FridgeItemDetailSheet(
                             Spacer(Modifier.width(8.dp))
                             val packMod = with(provider) {
                                 Modifier
-                                    .clip(tokens.chipShape)
+                                    .clip(tokens.shapes.chip)
                                     .chipSurface(tokens = tokens, tint = accent, selected = false)
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             }
@@ -199,7 +218,7 @@ internal fun FridgeItemDetailSheet(
                                 Text(
                                     text = packSpec,
                                     fontSize = 12.sp,
-                                    fontFamily = tokens.bodyFont,
+                                    fontFamily = tokens.typography.bodyFont,
                                     fontWeight = FontWeight.Medium,
                                     color = inkMain,
                                 )
@@ -213,7 +232,7 @@ internal fun FridgeItemDetailSheet(
             val noteMod = with(provider) {
                 Modifier
                     .fillMaxWidth()
-                    .groupedContainerSurface(tokens = tokens)
+                    .groupedContainerSurface(tokens = tokens, cornerDp = Dp.Unspecified)
                     .clickable(onClick = onEdit)
             }
             Box(modifier = noteMod) {
@@ -222,7 +241,7 @@ internal fun FridgeItemDetailSheet(
                         Text(
                             text = "备注",
                             fontSize = 11.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                             modifier = Modifier.weight(1f),
@@ -240,7 +259,7 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = "编辑",
                                 fontSize = 11.5.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent,
                             )
@@ -250,7 +269,7 @@ internal fun FridgeItemDetailSheet(
                     Text(
                         text = note.ifEmpty { "暂无备注，点此添加或修改" },
                         fontSize = 13.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         color = if (note.isEmpty()) inkSub.copy(alpha = 0.72f) else inkMain,
                         lineHeight = 19.sp,
                     )
@@ -261,7 +280,7 @@ internal fun FridgeItemDetailSheet(
                 val metaBlockMod = with(provider) {
                     Modifier
                         .fillMaxWidth()
-                        .groupedContainerSurface(tokens = tokens)
+                        .groupedContainerSurface(tokens = tokens, cornerDp = Dp.Unspecified)
                 }
                 Box(modifier = metaBlockMod) {
                     Column(
@@ -277,10 +296,10 @@ internal fun FridgeItemDetailSheet(
                                     val warnTag = tg in listOf("临期", "待清理", "过期", "尽快吃")
                                     val tagMod = with(provider) {
                                         Modifier
-                                            .clip(tokens.chipShape)
+                                            .clip(tokens.shapes.chip)
                                             .chipSurface(
                                                 tokens = tokens,
-                                                tint = if (warnTag) tokens.warn else accent,
+                                                tint = if (warnTag) tokens.colors.warn else accent,
                                                 selected = warnTag,
                                             )
                                             .padding(horizontal = 9.dp, vertical = 4.dp)
@@ -289,9 +308,9 @@ internal fun FridgeItemDetailSheet(
                                         Text(
                                             text = "#$tg",
                                             fontSize = 11.5.sp,
-                                            fontFamily = tokens.metaFont,
+                                            fontFamily = tokens.typography.metaFont,
                                             fontWeight = if (warnTag) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (warnTag) tokens.warn.fridgeReadableOnTint(tokens) else inkMain,
+                                            color = if (warnTag) tokens.colors.warn.fridgeReadableOnTint(tokens) else inkMain,
                                         )
                                     }
                                 }
@@ -301,7 +320,7 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = "别名：${aliases.joinToString(" / ")}",
                                 fontSize = 12.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 color = inkSub,
                             )
                         }
@@ -315,7 +334,7 @@ internal fun FridgeItemDetailSheet(
             ) {
                 if (isWish) {
                     Surface(
-                        shape = tokens.chipShape,
+                        shape = tokens.shapes.chip,
                         color = seal,
                         modifier = Modifier
                             .weight(1f)
@@ -326,9 +345,9 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = "已买入入库",
                                 fontSize = 13.5.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 fontWeight = FontWeight.Bold,
-                                color = tokens.onAccent,
+                                color = tokens.colors.onAccent,
                             )
                         }
                     }
@@ -336,14 +355,14 @@ internal fun FridgeItemDetailSheet(
                         Modifier
                             .weight(0.8f)
                             .height(42.dp)
-                            .controlPillSurface(tokens = tokens, shape = tokens.chipShape, active = false)
+                            .controlPillSurface(tokens = tokens, shape = tokens.shapes.chip, active = false, tint = tokens.colors.accent)
                             .clickable(onClick = onEdit)
                     }
                     Box(contentAlignment = Alignment.Center, modifier = editBtnMod) {
                         Text(
                             text = "编辑",
                             fontSize = 13.5.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkMain,
                         )
@@ -354,9 +373,9 @@ internal fun FridgeItemDetailSheet(
                                 .height(42.dp)
                                 .controlPillSurface(
                                     tokens = tokens,
-                                    shape = tokens.chipShape,
+                                    shape = tokens.shapes.chip,
                                     active = true,
-                                    tint = tokens.danger,
+                                    tint = tokens.colors.danger,
                                 )
                                 .clickable(onClick = onRemoveWish)
                                 .padding(horizontal = 14.dp)
@@ -365,15 +384,15 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = "移除",
                                 fontSize = 13.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 fontWeight = FontWeight.SemiBold,
-                                color = tokens.danger.fridgeReadableOnTint(tokens),
+                                color = tokens.colors.danger.fridgeReadableOnTint(tokens),
                             )
                         }
                     }
                 } else {
                     Surface(
-                        shape = tokens.chipShape,
+                        shape = tokens.shapes.chip,
                         color = seal,
                         modifier = Modifier
                             .weight(1f)
@@ -384,9 +403,9 @@ internal fun FridgeItemDetailSheet(
                             Text(
                                 text = "编辑信息",
                                 fontSize = 13.5.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 fontWeight = FontWeight.Bold,
-                                color = tokens.onAccent,
+                                color = tokens.colors.onAccent,
                             )
                         }
                     }
@@ -395,14 +414,14 @@ internal fun FridgeItemDetailSheet(
                             Modifier
                                 .weight(0.75f)
                                 .height(42.dp)
-                                .controlPillSurface(tokens = tokens, shape = tokens.chipShape, active = false)
+                                .controlPillSurface(tokens = tokens, shape = tokens.shapes.chip, active = false, tint = tokens.colors.accent)
                                 .clickable(onClick = onConsume)
                         }
                         Box(contentAlignment = Alignment.Center, modifier = consumeMod) {
                             Text(
                                 text = "用掉",
                                 fontSize = 13.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 fontWeight = FontWeight.SemiBold,
                                 color = inkMain,
                             )
@@ -412,14 +431,14 @@ internal fun FridgeItemDetailSheet(
                         Modifier
                             .weight(0.75f)
                             .height(42.dp)
-                            .controlPillSurface(tokens = tokens, shape = tokens.chipShape, active = false)
+                            .controlPillSurface(tokens = tokens, shape = tokens.shapes.chip, active = false, tint = tokens.colors.accent)
                             .clickable(onClick = onPurchaseMore)
                     }
                     Box(contentAlignment = Alignment.Center, modifier = purchaseMod) {
                         Text(
                             text = "再买入",
                             fontSize = 13.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkMain,
                         )
@@ -437,9 +456,9 @@ internal fun FridgeItemDetailSheet(
                             .weight(1f)
                             .controlPillSurface(
                                 tokens = tokens,
-                                shape = tokens.chipShape,
+                                shape = tokens.shapes.chip,
                                 active = true,
-                                tint = tokens.danger,
+                                tint = tokens.colors.danger,
                             )
                             .clickable(onClick = onDiscard)
                             .padding(vertical = 9.5.dp)
@@ -448,15 +467,15 @@ internal fun FridgeItemDetailSheet(
                         Text(
                             text = "丢弃食材",
                             fontSize = 12.5.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.Bold,
-                            color = tokens.danger.fridgeReadableOnTint(tokens),
+                            color = tokens.colors.danger.fridgeReadableOnTint(tokens),
                         )
                     }
                     val emptyMod = with(provider) {
                         Modifier
                             .weight(1f)
-                            .controlPillSurface(tokens = tokens, shape = tokens.chipShape, active = false)
+                            .controlPillSurface(tokens = tokens, shape = tokens.shapes.chip, active = false, tint = tokens.colors.accent)
                             .clickable(onClick = onMarkEmpty)
                             .padding(vertical = 9.5.dp)
                     }
@@ -464,7 +483,7 @@ internal fun FridgeItemDetailSheet(
                         Text(
                             text = "标为已用完",
                             fontSize = 12.5.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                         )

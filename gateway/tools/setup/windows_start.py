@@ -1,5 +1,6 @@
 """Run the Windows gateway, setup page, or Codex desktop entry."""
 
+import json
 import os
 from pathlib import Path
 import runpy
@@ -26,6 +27,14 @@ def check_connectivity(config):
     )
 
 
+def has_codex_bridge(config):
+    try:
+        data = json.loads(Path(config).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("codexNativeDesktop"), dict)
+
+
 def start(arguments, *, run=subprocess.run, service=SERVICE):
     if arguments[:1] == ["--status"]:
         if not STATUS.is_file():
@@ -39,6 +48,9 @@ def start(arguments, *, run=subprocess.run, service=SERVICE):
     config = runpy.run_path(str(service))["CONFIG"] if managed else Path(
         os.environ.get("AGENT_POCKET_CONFIG") or Path.home() / ".agent-pocket/gateway.json"
     )
+    gateway_only = "--gateway-only" in arguments
+    if gateway_only:
+        arguments = [arg for arg in arguments if arg != "--gateway-only"]
     codex = arguments[:1] == ["--codex"]
     if codex:
         arguments = arguments[1:]
@@ -61,6 +73,8 @@ def start(arguments, *, run=subprocess.run, service=SERVICE):
         if started.returncode:
             return started.returncode
         run([node, ROOT / "gateway/tools/setup/desktop-entry.mjs", "ensure", str(config)])
+        if not gateway_only and not open_page and has_codex_bridge(config):
+            run_desktop(run, node, config)
         check_connectivity(config)
         return 0
     if not config.is_file() or not managed or extra:

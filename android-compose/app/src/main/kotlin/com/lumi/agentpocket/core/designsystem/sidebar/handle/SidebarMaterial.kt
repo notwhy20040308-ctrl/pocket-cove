@@ -17,9 +17,14 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
-import com.lumi.agentpocket.PocketHazeDefaults.pocketHazeEffect
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
+import com.lumi.agentpocket.skin.glass.surface.LocalPocketHazeState
+import com.lumi.agentpocket.skin.glass.surface.PocketHazeDefaults
+import com.lumi.agentpocket.skin.glass.surface.PocketHazeDefaults.pocketHazeEffect
+import com.lumi.agentpocket.skin.glass.surface.exteriorDropShadow
 import com.lumi.agentpocket.skin.paper.PaperMaterialSource
+import com.lumi.agentpocket.skin.paper.PaperSkinManifest
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class PanelStyle(
     val surface: Color, val ink: Color, val muted: Color, val accent: Color, val divider: Color,
@@ -63,7 +68,7 @@ internal class SidebarMaterial(
         val hazeStyle = remember(night, style.surface) {
             PocketHazeDefaults.resolveStyle(
                 night = night,
-                backgroundColor = style.surface.copy(alpha = 0.96f),
+                backgroundColor = Color.Transparent,
                 tintColor = style.surface.copy(alpha = if (night) 0.52f else 0.36f),
                 blurRadiusDp = 24.dp,
             )
@@ -111,20 +116,22 @@ internal fun sidebarReadableColor(preferred: Color, surface: Color, minRatio: Do
     return readable.copy(alpha = high).compositeOver(base)
 }
 
-internal fun resolveSidebarSurface(night: Boolean, palette: String, skin: AdaptiveSheetTokens): B0Surface {
-    val base = if (skin.paper) skin.cardBg else GlassMaterialSource.resolve(night = night, palette = palette).sheetTop
-    val surface = base.copy(alpha = if (skin.paper) 1f else .82f)
+internal fun resolveSidebarSurface(night: Boolean, palette: String, skin: UiSkinTokens): B0Surface {
+    val paper = skin.skinId == PaperSkinManifest.SKIN_ID || !skin.capabilities.floatingChrome
+    val base = if (paper) skin.colors.cardBg else GlassMaterialSource.resolve(night = night, palette = palette).sheetTop
+    val surface = base.copy(alpha = if (paper) 1f else .82f)
     val contrastSurface = sidebarContrastSurface(surface, night)
-    val ink = sidebarReadableColor(skin.inkMain, contrastSurface, minRatio = 7.0)
-    val muted = sidebarReadableColor(skin.inkSub, contrastSurface, minRatio = 4.8)
-    val accent = sidebarReadableColor(skin.accent, contrastSurface, minRatio = 4.8)
+    val ink = sidebarReadableColor(skin.colors.inkPrimary, contrastSurface, minRatio = 7.0)
+    val muted = sidebarReadableColor(skin.colors.inkSecondary, contrastSurface, minRatio = 4.8)
+    val accent = sidebarReadableColor(skin.colors.accent, contrastSurface, minRatio = 4.8)
     return B0Surface(surface.toArgb(), ink.toArgb(), muted.toArgb(), accent.toArgb(),
-        skin.edge.toArgb(), if (skin.paper) "paper" else "glass")
+        skin.colors.divider.toArgb(), if (paper) "paper" else "glass")
 }
 
 @Composable
 internal fun sidebarMaterial(night: Boolean, palette: String): SidebarMaterial {
-    val skin = rememberAdaptiveSheetTokens(night, palette)
+    val skin = rememberUiSkinTokens(night, palette)
+    val paper = skin.skinId == PaperSkinManifest.SKIN_ID || !skin.capabilities.floatingChrome
     val type = MaterialTheme.typography
     val resolved = remember(night, palette, skin) { resolveSidebarSurface(night, palette, skin) }
     val resolvedSurface = Color(resolved.backgroundArgb)
@@ -137,7 +144,7 @@ internal fun sidebarMaterial(night: Boolean, palette: String): SidebarMaterial {
     val bodySize = type.bodyMedium.fontSize
     val inset = 12.dp
     val gap = 8.dp
-    val radius = if (skin.paper) 8.dp else 22.dp
+    val radius = if (paper) 8.dp else 22.dp
     val layered = true
 
     val style = PanelStyle(
@@ -153,9 +160,9 @@ internal fun sidebarMaterial(night: Boolean, palette: String): SidebarMaterial {
         radius = radius,
         layered = layered
     )
-    val onAccent = sidebarReadableColor(if (skin.paper) PaperMaterialSource.resolve(night).onSeal else Color.White, resolvedAccent)
+    val onAccent = sidebarReadableColor(if (paper) PaperMaterialSource.resolve(night).onSeal else Color.White, resolvedAccent)
     return SidebarMaterial(
-        night, palette, skin.paper, style,
+        night, palette, paper, style,
         type.titleMedium.copy(fontSize = titleSize),
         type.bodyMedium.copy(fontSize = bodySize),
         type.labelMedium, type.labelLarge, onAccent

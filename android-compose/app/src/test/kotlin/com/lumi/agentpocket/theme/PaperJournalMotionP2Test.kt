@@ -5,6 +5,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.Modifier
 import org.junit.Assert.*
 import org.junit.Test
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class PaperJournalMotionP2Test {
     @Test fun creaseSharesTheHeightClockAndClearsAtBothEnds() {
@@ -82,7 +83,7 @@ class PaperJournalMotionP2Test {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
                 Modifier.journalCard(night).paperFoldLine(night) { 1f }
-                Modifier.journalStamp(night, resolvePaperSkinTokens(night = night, palette = "mint").sealAccent, true)
+                Modifier.journalStamp(night, resolvePaperUiSkinTokens(night = night, palette = "mint").colors.sealAccent, true)
             }
             assertTrue(hits.toString(), hits.isEmpty())
         } finally {

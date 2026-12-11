@@ -1,3 +1,6 @@
+// Increment when preview eligibility or redaction becomes more restrictive.
+export const previewPolicyRevision = 1;
+
 const DEFAULT_MAX_INPUT_BYTES = 256 * 1024;
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
 

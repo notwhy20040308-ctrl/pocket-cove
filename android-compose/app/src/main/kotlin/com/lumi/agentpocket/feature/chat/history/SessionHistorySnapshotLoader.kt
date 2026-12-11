@@ -662,10 +662,13 @@ internal fun applySessionSnapshotMetadata(
     val normalizedEffectiveStatus = effectiveStatus.trim().lowercase(Locale.ROOT)
     val isSnapActive = normalizedEffectiveStatus in setOf("running", "waiting", "streaming")
     val confirmedSnapIdle = !isSnapActive && isConfirmedIdleSessionStatus(normalizedEffectiveStatus)
-    val effectiveProgress = if (isSnapActive) hydratedProgress else null
+    val hasActiveBackground = !isSnapActive &&
+        RunProgressModels.hasActiveBackgroundTasks(hydratedProgress) &&
+        (refreshed == null || refreshed.backgroundActive || (hydratedProgress?.backgroundTaskCount ?: 0) > 0)
+    val effectiveProgress = if (isSnapActive || hasActiveBackground) hydratedProgress else null
     val effectiveSteps = if (isSnapActive) hydratedSteps else emptyList()
-    val effectiveTools = if (isSnapActive) hydratedTools else emptyList()
-    val archivedCompleted = if (!isSnapActive) {
+    val effectiveTools = if (isSnapActive || hasActiveBackground) hydratedTools else emptyList()
+    val archivedCompleted = if (!isSnapActive && !hasActiveBackground) {
         val richCandidate = hydratedProgress?.takeIf { it.hasRichContent } ?: st.runProgress?.takeIf { it.hasRichContent }
         richCandidate?.copy(
             status = if (effectiveStatus == "error") "error" else "completed"
@@ -673,11 +676,15 @@ internal fun applySessionSnapshotMetadata(
     } else st.lastCompletedRunProgress
     if (effectiveProgress != null) onSaveRunProgress(effectiveProgress)
     else if (archivedCompleted != null && !isSnapActive) onSaveRunProgress(archivedCompleted)
+    val resolvedBgTaskCount = refreshed?.backgroundTaskCount?.takeIf { it > 0 }
+        ?: hydratedProgress?.backgroundTaskCount?.takeIf { it > 0 }
+        ?: (if (refreshed?.backgroundActive == false) 0 else null)
     val syncedSessions = if (st.sessions.any { s ->
             s.id == sid && (
                 s.status != effectiveStatus ||
                     (refreshed != null && (
                         s.backgroundActive != refreshed.backgroundActive ||
+                            s.backgroundTaskCount != (resolvedBgTaskCount ?: refreshed.backgroundTaskCount) ||
                             s.activeSubagentCount != refreshed.activeSubagentCount ||
                             s.subagentCount != refreshed.subagentCount
                         ))
@@ -691,13 +698,21 @@ internal fun applySessionSnapshotMetadata(
                     null,
                     refreshed?.backgroundActive,
                     refreshed?.activeSubagentCount,
-                    refreshed?.subagentCount
+                    refreshed?.subagentCount,
+                    resolvedBgTaskCount ?: refreshed?.backgroundTaskCount
                 )
             } else s
         }
     } else st.sessions
     val updatedActiveSession = (refreshed ?: st.activeSession).let { base ->
-        if (base.status != effectiveStatus) base.withStatusUpdate(effectiveStatus, null, null, null, null) else base
+        val nextBgActive = if (hasActiveBackground) true else refreshed?.backgroundActive
+        val nextBgCount = resolvedBgTaskCount ?: refreshed?.backgroundTaskCount
+        if (base.status != effectiveStatus ||
+            (nextBgActive != null && base.backgroundActive != nextBgActive) ||
+            (nextBgCount != null && base.backgroundTaskCount != nextBgCount)
+        ) {
+            base.withStatusUpdate(effectiveStatus, null, nextBgActive, null, null, nextBgCount)
+        } else base
     }
     val explicitSnapTurnId = snapSendModes?.immediate?.expectedTurnId?.ifBlank { null }
         ?: refreshed?.currentTurnId?.ifBlank { null }

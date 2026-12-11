@@ -91,7 +91,7 @@ class ContextFreshnessSelectionTest {
         val aborted = SessionTelemetryModels.TelemetryAlert("turn_aborted", "轮次中断", "danger")
         val nearCompaction = SessionTelemetryModels.TelemetryAlert("near_compaction", "逼近压缩", "warn")
 
-        val tokens = PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
+        val tokens = BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
 
         for (pct in listOf(0.0, 58.0, 80.0, 85.0, 90.0, 95.0, 100.0)) {
             val alerts = selectFreshestSessionAlerts(
@@ -109,8 +109,8 @@ class ContextFreshnessSelectionTest {
                 ctxElevated = budget.elevatedFill,
                 hasAnyAlert = alerts.isNotEmpty(),
                 hasDangerAlert = alerts.any { it.severity == "danger" },
-                warnColor = tokens.warn,
-                dangerColor = tokens.danger,
+                warnColor = tokens.colors.warn,
+                dangerColor = tokens.colors.danger,
             )
             assertFalse("$pct% must never show top-bar context alert dot under neutral policy", dot.showDot)
         }
@@ -118,12 +118,12 @@ class ContextFreshnessSelectionTest {
         val dotNoData = resolveTopBarContextAlertDot(
             ctxHasData = false,
             ctxPct = null,
-            ctxColor = tokens.inkSecondary,
+            ctxColor = tokens.colors.inkSecondary,
             ctxElevated = false,
             hasAnyAlert = true,
             hasDangerAlert = true,
-            warnColor = tokens.warn,
-            dangerColor = tokens.danger,
+            warnColor = tokens.colors.warn,
+            dangerColor = tokens.colors.danger,
         )
         assertFalse("Missing context data must not show alert dot", dotNoData.showDot)
     }

@@ -92,6 +92,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     richMediaRoots: cfg.richMediaRoots ?? {},
     toolMediaWorkspaces: cfg.toolMediaWorkspaces ?? {},
     ...(cfg.documentRoots !== undefined ? { documentRoots: cfg.documentRoots } : {}),
+    ...(cfg.tempReportDir !== undefined ? { tempReportDir: cfg.tempReportDir } : {}),
     extraDocumentRoots: cfg.extraDocumentRoots,
     modelOverrides: parseModelOverrides(cfg.modelOverrides),
     holdSessionWrites: cfg.holdSessionWrites === true,

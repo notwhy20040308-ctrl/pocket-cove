@@ -5,10 +5,10 @@ export const sessionSearchWorkspace = Symbol("sessionSearchWorkspace");
 
 const additionalMetadataBlock = /<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g;
 
-export function matchesSessionQuery(session, query) {
-  if (!query) return true;
+export function matchSessionHeader(session, query, { maxSnippetLength = 100 } = {}) {
+  if (!query) return { matchedIn: "title" };
   const needle = query.toLowerCase();
-  const candidates = [
+  const titleCandidates = [
     session?.title,
     session?.displayTitle,
     session?.platformTitle,
@@ -18,14 +18,34 @@ export function matchesSessionQuery(session, query) {
     session?.[sessionSearchWorkspace],
     session?.projectName,
     session?.project?.name,
+  ];
+  for (const value of titleCandidates) {
+    if (typeof value === "string" && value.toLowerCase().includes(needle)) {
+      return { matchedIn: "title" };
+    }
+  }
+  const previewCandidates = [
     session?.preview,
     session?.lastPreview,
     session?.lastMessagePreview,
+    session?.runHeadline,
+    session?.headline,
   ];
-  for (const value of candidates) {
-    if (typeof value === "string" && value.toLowerCase().includes(needle)) return true;
+  for (const value of previewCandidates) {
+    if (typeof value === "string" && value.toLowerCase().includes(needle)) {
+      const hit = buildSearchSnippet(value, query, maxSnippetLength);
+      return {
+        matchedIn: "preview",
+        ...(hit?.snippet ? { snippet: hit.snippet } : {}),
+      };
+    }
   }
-  return false;
+  return null;
+}
+
+export function matchesSessionQuery(session, query) {
+  if (!query) return true;
+  return Boolean(matchSessionHeader(session, query));
 }
 
 function scrubSearchText(text) {
@@ -161,12 +181,37 @@ export function matchMessageForSearch(rawMessage, query, { sanitize = true, maxS
 export async function searchSessionMessages(
   peer,
   query,
-  { limit = 30, pageSize = 50, maxPages = 20, timeBudgetMs = 2500, sanitize = true, signal } = {},
+  {
+    limit = 30,
+    pageSize = 100,
+    maxPages = 50,
+    timeBudgetMs = 8000,
+    maxBytes,
+    maxSnippetLength = 220,
+    stopAtFirstMatch = false,
+    sanitize = true,
+    signal,
+  } = {},
 ) {
+  signal?.throwIfAborted();
+  if (typeof peer?.searchMessages === "function") {
+    const direct = await peer.searchMessages(query, {
+      limit,
+      sanitize,
+      maxSnippetLength,
+      stopAtFirstMatch,
+      timeBudgetMs,
+      ...(maxBytes !== undefined ? { maxBytes } : {}),
+      signal,
+    });
+    if (direct) return direct;
+  }
+
   const startedAt = performance.now();
   const matches = [];
   let totalMatched = 0;
   let hitCap = false;
+  let stoppedEarly = false;
   let cursor = null;
   let pagesRead = 0;
   const seenCursors = new Set();
@@ -204,11 +249,16 @@ export async function searchSessionMessages(
       const item = messages[i];
       if (!item || typeof item.id !== "string" || seenMessages.has(item.id)) continue;
       seenMessages.add(item.id);
-      const hit = matchMessageForSearch(item, query, { sanitize });
+      const hit = matchMessageForSearch(item, query, { sanitize, maxSnippetLength });
       if (!hit) continue;
       totalMatched += 1;
       if (matches.length < limit) matches.push(hit);
+      if (stopAtFirstMatch && matches.length >= limit) {
+        stoppedEarly = true;
+        break;
+      }
     }
+    if (stoppedEarly) break;
 
     const next = page?.nextBefore ?? null;
     if (!next) {
@@ -229,7 +279,101 @@ export async function searchSessionMessages(
 
   return {
     totalMatched,
-    truncated: hitCap || totalMatched > limit,
+    truncated: !stoppedEarly && (hitCap || totalMatched > limit),
     matches,
   };
+}
+
+export async function searchDirectorySessions(
+  sessions,
+  query,
+  {
+    peerFor,
+    sanitize = true,
+    maxBodySessions = 80,
+    concurrency = 6,
+    totalBudgetMs = 4500,
+    perSessionBudgetMs = 600,
+    maxBytes = 32 * 1024 * 1024,
+    snippetMaxLength = 100,
+    signal,
+  } = {},
+) {
+  if (!query) return sessions;
+  const titleMatches = [];
+  const previewMatches = [];
+  const unmatched = [];
+
+  for (const row of sessions) {
+    const header = matchSessionHeader(row, query, { maxSnippetLength: snippetMaxLength });
+    if (header?.matchedIn === "title") {
+      titleMatches.push({ ...row, searchMatchedIn: "title" });
+    } else if (header?.matchedIn === "preview") {
+      previewMatches.push({
+        ...row,
+        searchMatchedIn: "preview",
+        ...(header.snippet ? { searchSnippet: header.snippet } : {}),
+      });
+    } else {
+      unmatched.push(row);
+    }
+  }
+
+  if (!peerFor || !unmatched.length || maxBodySessions <= 0) {
+    return [...titleMatches, ...previewMatches];
+  }
+
+  const scanTargets = unmatched.slice(0, maxBodySessions);
+  const bodyHits = new Array(scanTargets.length);
+  const startedAt = performance.now();
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      if (signal?.aborted) return;
+      const elapsed = performance.now() - startedAt;
+      const remainingTotal = totalBudgetMs - elapsed;
+      if (remainingTotal <= 0) return;
+      const idx = nextIndex++;
+      if (idx >= scanTargets.length) return;
+      const row = scanTargets[idx];
+      let peer;
+      try {
+        peer = peerFor(row.id);
+      } catch {
+        continue;
+      }
+      if (!peer) continue;
+      const sessionBudget = Math.max(50, Math.min(perSessionBudgetMs, Math.floor(remainingTotal)));
+      try {
+        const result = await searchSessionMessages(peer, query, {
+          limit: 1,
+          stopAtFirstMatch: true,
+          sanitize,
+          maxSnippetLength: snippetMaxLength,
+          pageSize: 100,
+          maxPages: 15,
+          maxBytes,
+          timeBudgetMs: sessionBudget,
+          signal,
+        });
+        const hit = result?.matches?.[0];
+        if (hit) {
+          bodyHits[idx] = {
+            ...row,
+            searchMatchedIn: "body",
+            searchSnippet: hit.snippet,
+          };
+        }
+      } catch {
+        if (signal?.aborted) return;
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, scanTargets.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const bodyMatches = bodyHits.filter(Boolean);
+  return [...titleMatches, ...previewMatches, ...bodyMatches];
 }

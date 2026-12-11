@@ -36,11 +36,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Skin-agnostic chat history card for answered `ask_question` / `request_user_input` turns (ISS-236).
  * Delegates all surface materials, shapes, typography, and colors uniformly to
- * [LocalPocketSurfaceProvider] & [LocalPocketSkinTokens].
+ * [LocalUiSurfaceProvider] & [LocalUiSkinTokens].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -55,29 +59,30 @@ internal fun QuestionAnswerHistoryCard(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val semanticsLabel = remember(record) {
         if (record.items.isNotEmpty()) "${record.title}，${record.countLabel}" else record.title
     }
     val cardModifier = modifier.semantics { contentDescription = semanticsLabel }
-    val accentEdge = if (highlighted) skinTokens.sealAccent else skinTokens.accent
+    val accentEdge = if (highlighted) skinTokens.colors.sealAccent else skinTokens.colors.accent
 
     val baseModifier = if (showOuterSurface) {
         with(surfaceProvider) {
-            cardModifier.cardSurface(
+            cardModifier.cardSurfaceWithNote(
                 tokens = skinTokens,
-                note = true,
+                elevated = true,
                 accentEdge = accentEdge,
-                stackedShadow = true,
+                shape = skinTokens.shapes.card,
+                note = true,
             )
         }
             .then(
                 if (highlighted) {
                     Modifier.border(
                         width = 1.4.dp,
-                        color = skinTokens.sealAccent,
-                        shape = skinTokens.cardShape,
+                        color = skinTokens.colors.sealAccent,
+                        shape = skinTokens.shapes.card,
                     )
                 } else {
                     Modifier
@@ -113,11 +118,11 @@ internal fun QuestionAnswerHistoryCard(
 @Composable
 private fun QuestionAnswerHistoryCardBody(
     record: QuestionAnswerRecord,
-    skinTokens: PocketSkinTokens,
-    surfaceProvider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    surfaceProvider: UiSurfaceProvider,
 ) {
-    val headerTint = if (record.cancelled) skinTokens.danger else skinTokens.accent
-    val titleFontFamily = skinTokens.titleFont
+    val headerTint = if (record.cancelled) skinTokens.colors.danger else skinTokens.colors.accent
+    val titleFontFamily = skinTokens.typography.titleFont
 
     // Header row: crisp Compose vector icon + title + tabular count pill
     Row(
@@ -137,14 +142,14 @@ private fun QuestionAnswerHistoryCardBody(
             lineHeight = 18.sp,
             fontFamily = titleFontFamily,
             fontWeight = FontWeight.SemiBold,
-            color = skinTokens.inkPrimary,
+            color = skinTokens.colors.inkPrimary,
             modifier = Modifier.weight(1f)
         )
         if (record.items.isNotEmpty()) {
             QuestionAnswerBadgeSurface(
                 skinTokens = skinTokens,
                 surfaceProvider = surfaceProvider,
-                tone = skinTokens.accent,
+                tone = skinTokens.colors.accent,
             ) {
                 Text(
                     text = stringResource(record.countLabelRes, record.items.size),
@@ -153,7 +158,7 @@ private fun QuestionAnswerHistoryCardBody(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
-                    color = skinTokens.accent,
+                    color = skinTokens.colors.accent,
                     maxLines = 1
                 )
             }
@@ -165,7 +170,7 @@ private fun QuestionAnswerHistoryCardBody(
             text = stringResource(if (record.cancelled) R.string.chat_qa_cancelled_empty else R.string.chat_qa_no_details),
             fontSize = 12.sp,
             lineHeight = 17.sp,
-            color = skinTokens.inkSecondary
+            color = skinTokens.colors.inkSecondary
         )
         return
     }
@@ -178,7 +183,7 @@ private fun QuestionAnswerHistoryCardBody(
             if (index > 0) {
                 HorizontalDivider(
                     thickness = 0.65.dp,
-                    color = skinTokens.divider
+                    color = skinTokens.colors.divider
                 )
             }
             QuestionAnswerItemSection(
@@ -195,8 +200,8 @@ private fun QuestionAnswerHistoryCardBody(
 private fun QuestionAnswerItemSection(
     index: Int,
     item: QuestionAnswerItem,
-    skinTokens: PocketSkinTokens,
-    surfaceProvider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    surfaceProvider: UiSurfaceProvider,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -211,7 +216,7 @@ private fun QuestionAnswerItemSection(
             QuestionAnswerBadgeSurface(
                 skinTokens = skinTokens,
                 surfaceProvider = surfaceProvider,
-                tone = skinTokens.accent,
+                tone = skinTokens.colors.accent,
                 modifier = Modifier.padding(top = 1.dp)
             ) {
                 Text(
@@ -221,7 +226,7 @@ private fun QuestionAnswerItemSection(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
-                    color = skinTokens.accent,
+                    color = skinTokens.colors.accent,
                     maxLines = 1
                 )
             }
@@ -231,7 +236,7 @@ private fun QuestionAnswerItemSection(
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
-                    color = skinTokens.inkSecondary,
+                    color = skinTokens.colors.inkSecondary,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -251,7 +256,7 @@ private fun QuestionAnswerItemSection(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = skinTokens.accent,
+                            tint = skinTokens.colors.accent,
                             modifier = Modifier
                                 .padding(top = 2.5.dp)
                                 .size(13.5.dp)
@@ -261,7 +266,7 @@ private fun QuestionAnswerItemSection(
                             fontSize = 13.sp,
                             lineHeight = 18.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = skinTokens.inkPrimary,
+                            color = skinTokens.colors.inkPrimary,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -279,17 +284,17 @@ private fun QuestionAnswerItemSection(
                     text = stringResource(R.string.chat_qa_supplement_tag),
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp,
-                    fontFamily = skinTokens.metaFont,
+                    fontFamily = skinTokens.typography.metaFont,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.4.sp,
-                    color = skinTokens.sealAccent
+                    color = skinTokens.colors.sealAccent
                 )
                 Text(
                     text = item.writeInText,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                     fontWeight = FontWeight.Normal,
-                    color = skinTokens.inkPrimary
+                    color = skinTokens.colors.inkPrimary
                 )
             }
         }
@@ -299,14 +304,14 @@ private fun QuestionAnswerItemSection(
             QuestionAnswerBadgeSurface(
                 skinTokens = skinTokens,
                 surfaceProvider = surfaceProvider,
-                tone = skinTokens.inkSecondary,
+                tone = skinTokens.colors.inkSecondary,
             ) {
                 Text(
                     text = stringResource(R.string.chat_qa_skipped_tag),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = skinTokens.inkSecondary,
+                    color = skinTokens.colors.inkSecondary,
                     maxLines = 1
                 )
             }
@@ -316,8 +321,8 @@ private fun QuestionAnswerItemSection(
 
 @Composable
 private fun QuestionAnswerBadgeSurface(
-    skinTokens: PocketSkinTokens,
-    surfaceProvider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    surfaceProvider: UiSurfaceProvider,
     tone: Color,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
@@ -331,7 +336,7 @@ private fun QuestionAnswerBadgeSurface(
                     tokens = skinTokens,
                     tone = tone,
                     selected = false,
-                    shape = skinTokens.badgeShape,
+                    shape = skinTokens.shapes.badge,
                 )
                 .padding(horizontal = 7.dp, vertical = 2.dp)
         },
@@ -341,8 +346,8 @@ private fun QuestionAnswerBadgeSurface(
 
 @Composable
 private fun QuestionAnswerSelectedOptionSurface(
-    skinTokens: PocketSkinTokens,
-    surfaceProvider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    surfaceProvider: UiSurfaceProvider,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -354,9 +359,9 @@ private fun QuestionAnswerSelectedOptionSurface(
                 .fillMaxWidth()
                 .tintedBadgeSurface(
                     tokens = skinTokens,
-                    tone = skinTokens.accent,
+                    tone = skinTokens.colors.accent,
                     selected = true,
-                    shape = skinTokens.chipShape,
+                    shape = skinTokens.shapes.chip,
                 )
                 .padding(horizontal = 10.dp, vertical = 7.dp)
         },
@@ -366,8 +371,8 @@ private fun QuestionAnswerSelectedOptionSurface(
 
 @Composable
 private fun QuestionAnswerSupplementSurface(
-    skinTokens: PocketSkinTokens,
-    surfaceProvider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    surfaceProvider: UiSurfaceProvider,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -377,11 +382,11 @@ private fun QuestionAnswerSupplementSurface(
                 .fillMaxWidth()
                 .codeBlockSurface(
                     tokens = skinTokens,
-                    shape = skinTokens.inputShape,
+                    shape = skinTokens.shapes.input,
                 )
                 .drawBehind {
                     drawRect(
-                        color = skinTokens.sealAccent,
+                        color = skinTokens.colors.sealAccent,
                         topLeft = Offset.Zero,
                         size = Size(3.dp.toPx(), size.height)
                     )

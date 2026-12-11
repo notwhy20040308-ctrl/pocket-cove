@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class LiveToolPreviewWindow(
     val totalSteps: Int,
@@ -91,8 +93,8 @@ internal fun RunProgressActivityPreview(
     palette: String = "mint",
     observedActivityCount: Int? = null
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skin = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -100,13 +102,13 @@ internal fun RunProgressActivityPreview(
             surfaceProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    val editorial = !skin.floatingChrome
-    val cardBg = if (editorial) skin.badgeBacking else skin.cardBg
-    val cardBorder = if (editorial) skin.divider else glassEdge
+    val editorial = !skin.capabilities.floatingChrome
+    val cardBg = if (editorial) skin.colors.badgeBacking else skin.colors.cardBg
+    val cardBorder = if (editorial) skin.colors.divider else glassEdge
     val pillShape = if (editorial) RoundedCornerShape(6.dp) else CircleShape
     val cardShape = RoundedCornerShape(if (editorial) 6.dp else 10.dp)
-    val doneTone = skin.live
-    val failTone = skin.danger
+    val doneTone = skin.colors.live
+    val failTone = skin.colors.danger
 
     // C. Steps Checklist
     if (effectiveSteps.isNotEmpty()) {
@@ -289,7 +291,7 @@ internal fun RunProgressActivityPreview(
                             }
                         }
                         t.subagentLink?.let { link ->
-                            SubagentLinkRow(link, inkMain, inkSub, !skin.floatingChrome, night, palette)
+                            SubagentLinkRow(link, inkMain, inkSub, !skin.capabilities.floatingChrome, night, palette)
                         }
                         if (subtitle != null) {
                             Text(

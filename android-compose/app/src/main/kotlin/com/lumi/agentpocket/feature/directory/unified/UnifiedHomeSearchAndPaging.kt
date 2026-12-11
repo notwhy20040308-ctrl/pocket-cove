@@ -39,6 +39,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun UnifiedHomeSearchBar(
@@ -49,8 +53,8 @@ internal fun UnifiedHomeSearchBar(
     modifier: Modifier = Modifier,
     focusOnOpen: Boolean = true,
     onFocusRequested: () -> Unit = {},
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val focusRequester = remember { FocusRequester() }
     val focus = LocalFocusManager.current
@@ -63,7 +67,7 @@ internal fun UnifiedHomeSearchBar(
     val searchDesc = stringResource(R.string.home_cd_search_sessions)
     val clearDesc = stringResource(R.string.home_search_clear_desc)
     val closeDesc = stringResource(R.string.home_search_close_desc)
-    val horizontalPad = if (tokens.floatingChrome) 12.dp else 14.dp
+    val horizontalPad = if (tokens.capabilities.floatingChrome) 12.dp else 14.dp
 
     Row(
         modifier = modifier
@@ -78,7 +82,7 @@ internal fun UnifiedHomeSearchBar(
                 .weight(1f)
                 .heightIn(min = 38.dp)
                 .focusRequester(focusRequester)
-                .composerInputSurface(tokens = tokens, focused = query.isNotEmpty())
+                .inputFieldSurface(tokens = tokens, focused = query.isNotEmpty())
                 .semantics { contentDescription = searchDesc }
         }
         BasicTextField(
@@ -88,11 +92,11 @@ internal fun UnifiedHomeSearchBar(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             textStyle = TextStyle(
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 13.5.sp,
-                fontFamily = tokens.bodyFont,
+                fontFamily = tokens.typography.bodyFont,
             ),
-            cursorBrush = SolidColor(tokens.accent),
+            cursorBrush = SolidColor(tokens.colors.accent),
             modifier = inputModifier,
             decorationBox = { inner ->
                 Row(
@@ -102,7 +106,7 @@ internal fun UnifiedHomeSearchBar(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = tokens.inkSecondary,
+                        tint = tokens.colors.inkSecondary,
                         modifier = Modifier.size(16.dp),
                     )
                     Box(
@@ -114,9 +118,9 @@ internal fun UnifiedHomeSearchBar(
                         if (query.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.home_search_sessions_placeholder),
-                                color = tokens.inkSecondary.copy(alpha = 0.80f),
+                                color = tokens.colors.inkSecondary.copy(alpha = 0.80f),
                                 fontSize = 12.5.sp,
-                                fontFamily = tokens.bodyFont,
+                                fontFamily = tokens.typography.bodyFont,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -127,7 +131,7 @@ internal fun UnifiedHomeSearchBar(
                         CircularProgressIndicator(
                             modifier = Modifier.size(13.dp),
                             strokeWidth = 1.6.dp,
-                            color = tokens.accent,
+                            color = tokens.colors.accent,
                         )
                         Spacer(Modifier.width(6.dp))
                     }
@@ -136,14 +140,14 @@ internal fun UnifiedHomeSearchBar(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(24.dp)
-                                .clip(tokens.controlShape)
+                                .clip(tokens.shapes.control)
                                 .semantics { contentDescription = clearDesc }
                                 .clickable(role = Role.Button) { onQueryChange("") },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = null,
-                                tint = tokens.inkSecondary,
+                                tint = tokens.colors.inkSecondary,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -160,7 +164,7 @@ internal fun UnifiedHomeSearchBar(
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = null,
-                tint = tokens.inkSecondary,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(15.5.dp),
             )
         }
@@ -174,16 +178,16 @@ internal fun UnifiedHomeLoadMoreFooter(
     loading: Boolean,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val effectiveTotal = maxOf(totalCount, loadedCount)
     val loadMoreDesc = stringResource(R.string.home_load_more_sessions)
     val footerModifier = with(provider) {
         modifier
             .fillMaxWidth()
-            .clip(tokens.chipShape)
-            .chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+            .clip(tokens.shapes.chip)
+            .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
             .semantics { contentDescription = loadMoreDesc }
             .clickable(enabled = !loading, role = Role.Button, onClick = onLoadMore)
             .padding(horizontal = 15.dp, vertical = 10.dp)
@@ -198,31 +202,31 @@ internal fun UnifiedHomeLoadMoreFooter(
             CircularProgressIndicator(
                 modifier = Modifier.size(13.5.dp),
                 strokeWidth = 1.7.dp,
-                color = tokens.accent,
+                color = tokens.colors.accent,
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.home_loading_more_sessions),
                 fontSize = 12.sp,
-                fontFamily = tokens.metaFont,
+                fontFamily = tokens.typography.metaFont,
                 fontWeight = FontWeight.Medium,
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
             )
         } else {
             Text(
                 text = stringResource(R.string.home_load_more_sessions),
                 fontSize = 12.5.sp,
-                fontFamily = tokens.titleFont,
-                fontWeight = if (tokens.showEditorialDoubleRules) FontWeight.Bold else FontWeight.SemiBold,
-                color = tokens.accent,
+                fontFamily = tokens.typography.titleFont,
+                fontWeight = if (tokens.capabilities.showEditorialDoubleRules) FontWeight.Bold else FontWeight.SemiBold,
+                color = tokens.colors.accent,
             )
             if (effectiveTotal > loadedCount) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.home_sessions_shown_progress, loadedCount, effectiveTotal),
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
-                    color = tokens.inkSecondary,
+                    fontFamily = tokens.typography.metaFont,
+                    color = tokens.colors.inkSecondary,
                     style = TabularNumStyle,
                 )
             }

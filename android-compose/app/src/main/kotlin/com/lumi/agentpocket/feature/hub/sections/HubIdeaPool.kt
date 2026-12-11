@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val BacklogModels.IdeaItem.hubKey: String get() = "idea:${project.length}:$project:$id"
 
@@ -19,7 +20,7 @@ internal fun IdeasPoolTab(
     filter: String,
     onFilterChange: (String) -> Unit,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     palette: String,
     ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit
 ) {
@@ -72,7 +73,7 @@ internal fun IdeasPoolTab(
             contentPadding = PaddingValues(top = 2.dp, end = if (showRail) 12.dp else 0.dp, bottom = 28.dp)
         ) {
             item("filters") {
-                HubFilterRow(filters, filter, onFilterChange, night, theme.inkMain, theme.accent, theme.edge, counts)
+                HubFilterRow(filters, filter, onFilterChange, night, theme.colors.inkPrimary, theme.colors.accent, theme.colors.divider, counts)
                 Spacer(Modifier.height(10.dp))
             }
             if (visible.isEmpty()) {
@@ -109,12 +110,12 @@ internal fun IdeasPoolTab(
                 previewAt = { idx -> fastScrollPreviews.getOrNull(idx) },
                 listState = listState,
                 hasHeaderRow = false,
-                paper = !theme.skinTokens.floatingChrome,
+                paper = !theme.capabilities.floatingChrome,
                 night = night,
                 palette = palette,
-                ink = theme.inkMain,
-                secondary = theme.inkSub,
-                accent = theme.accent,
+                ink = theme.colors.inkPrimary,
+                secondary = theme.colors.inkSecondary,
+                accent = theme.colors.accent,
                 modifier = Modifier.fillMaxSize()
             )
         }

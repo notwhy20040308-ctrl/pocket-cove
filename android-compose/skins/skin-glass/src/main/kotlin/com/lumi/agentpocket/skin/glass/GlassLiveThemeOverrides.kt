@@ -51,6 +51,9 @@ public data class GlassLiveModeOverride(
     val bodyTop: Color? = null,
     val bodyMid: Color? = null,
     val bodyBottom: Color? = null,
+    val sheetTop: Color? = null,
+    val sheetMid: Color? = null,
+    val sheetBottom: Color? = null,
     val rimColor: Color? = null,
     val borderColor: Color? = null,
     val backdropBaseTop: Color? = null,
@@ -68,6 +71,12 @@ public data class GlassLiveModeOverride(
     val chromeAlphaMid: Float? = null,
     val chromeAlphaBot: Float? = null,
     val chromeBlurDp: Float? = null,
+    val modalAlphaTop: Float? = null,
+    val modalAlphaMid: Float? = null,
+    val modalAlphaBot: Float? = null,
+    val modalBlurDp: Float? = null,
+    val sheetTopSheenAlpha: Float? = null,
+    val sheetRimHighlightAlpha: Float? = null,
     val rimPeakAlpha: Float? = null,
     val sheenAlpha: Float? = null,
     val assistantBubbleAlphaTop: Float? = null,
@@ -194,7 +203,21 @@ public object GlassLiveOverrides {
             base.borderColor
         }
         val bodyChanged = ov.bodyTop != null || ov.bodyMid != null || ov.bodyBottom != null
+        val sheetTop = ov.sheetTop ?: if (bodyChanged) bodyTop.copy(alpha = base.sheetTop.alpha) else base.sheetTop
+        val sheetMid = ov.sheetMid ?: if (bodyChanged) bodyMid.copy(alpha = base.sheetMid.alpha) else base.sheetMid
+        val sheetBottom = ov.sheetBottom ?: if (bodyChanged) bodyBottom.copy(alpha = base.sheetBottom.alpha) else base.sheetBottom
+        val sheetSolid = ov.sheetMid?.copy(alpha = base.sheetSolid.alpha)
+            ?: if (bodyChanged) bodyMid.copy(alpha = base.sheetSolid.alpha) else base.sheetSolid
+        val nextPhysics = if (ov.sheetTopSheenAlpha != null || ov.sheetRimHighlightAlpha != null) {
+            base.physics.copy(
+                sheetTopSheenAlpha = ov.sheetTopSheenAlpha ?: base.physics.sheetTopSheenAlpha,
+                sheetRimHighlightAlpha = ov.sheetRimHighlightAlpha ?: base.physics.sheetRimHighlightAlpha,
+            )
+        } else {
+            base.physics
+        }
         return base.copy(
+            physics = nextPhysics,
             accent = accent,
             userBubbleAccent = userAccent,
             bodyTop = bodyTop,
@@ -205,10 +228,10 @@ public object GlassLiveOverrides {
             pillIdleBg = if (bodyChanged) bodyTop.copy(alpha = base.pillIdleBg.alpha) else base.pillIdleBg,
             pillActiveBg = if (bodyChanged) bodyTop.copy(alpha = base.pillActiveBg.alpha) else base.pillActiveBg,
             floatingIslandCore = if (bodyChanged) bodyMid.copy(alpha = base.floatingIslandCore.alpha) else base.floatingIslandCore,
-            sheetTop = if (bodyChanged) bodyTop.copy(alpha = base.sheetTop.alpha) else base.sheetTop,
-            sheetMid = if (bodyChanged) bodyMid.copy(alpha = base.sheetMid.alpha) else base.sheetMid,
-            sheetBottom = if (bodyChanged) bodyBottom.copy(alpha = base.sheetBottom.alpha) else base.sheetBottom,
-            sheetSolid = if (bodyChanged) bodyMid.copy(alpha = base.sheetSolid.alpha) else base.sheetSolid,
+            sheetTop = sheetTop,
+            sheetMid = sheetMid,
+            sheetBottom = sheetBottom,
+            sheetSolid = sheetSolid,
             assistantBubbleTop = if (bodyChanged) bodyTop else base.assistantBubbleTop,
             assistantBubbleMid = if (bodyChanged) bodyMid else base.assistantBubbleMid,
             assistantBubbleBottom = if (bodyChanged) bodyBottom else base.assistantBubbleBottom,

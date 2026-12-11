@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Phone & Portrait Pad two-row chat header:
@@ -36,7 +37,7 @@ internal fun UnifiedPhoneChatTopBarContent(
     state: ChatProjection,
     session: SessionProjection,
     continuity: ChatContinuity,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     hasModelSettings: Boolean,
     subagents: SubagentCounts,
     openPermissions: (() -> Unit)?,
@@ -87,10 +88,10 @@ internal fun UnifiedPhoneChatTopBarContent(
                 .then(backClickModifier)
                 .padding(start = 3.dp),
         ) {
-            ChatTopBarBackChevronIcon(tint = tokens.inkPrimary, size = 16.dp)
+            ChatTopBarBackChevronIcon(tint = tokens.colors.inkPrimary, size = 16.dp)
         }
 
-        val roleTileSize = if (tokens.floatingChrome) {
+        val roleTileSize = if (tokens.capabilities.floatingChrome) {
             ChatTopBarMetrics.GLASS_ROLE_TILE_SIZE_DP.dp
         } else {
             ChatTopBarMetrics.PAPER_ROLE_TILE_SIZE_DP.dp
@@ -114,11 +115,11 @@ internal fun UnifiedPhoneChatTopBarContent(
         ) {
             Text(
                 text = localizedChatTopBarTitle(session),
-                fontFamily = tokens.titleFont,
-                fontSize = tokens.topBarTitleSp.sp,
-                lineHeight = (tokens.topBarTitleSp + 4.5f).sp,
+                fontFamily = tokens.typography.titleFont,
+                fontSize = tokens.typography.topBarTitleSp.sp,
+                lineHeight = (tokens.typography.topBarTitleSp + 4.5f).sp,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 maxLines = ChatTopBarMetrics.TOP_BAR_TITLE_MAX_LINES,
                 overflow = TextOverflow.Ellipsis,
             )

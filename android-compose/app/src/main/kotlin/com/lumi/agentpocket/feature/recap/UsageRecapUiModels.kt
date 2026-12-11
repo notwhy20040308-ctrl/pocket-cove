@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal enum class RecapHeatTier {
     ZERO,
@@ -64,11 +65,11 @@ internal object RecapPalette {
     val Thinking = Color(0xFFDF9634)
     private val CodexNightReadable = Color(0xFF7FA6D6)
 
-    private fun resolveCompatTokens(paper: Boolean, night: Boolean): PocketSkinTokens =
-        PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
+    private fun resolveCompatTokens(paper: Boolean, night: Boolean): UiSkinTokens =
+        BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
 
-    fun tokenColor(kind: RecapTokenSegmentKind, tokens: PocketSkinTokens): Color {
-        val floating = tokens.floatingChrome
+    fun tokenColor(kind: RecapTokenSegmentKind, tokens: UiSkinTokens): Color {
+        val floating = tokens.capabilities.floatingChrome
         val night = tokens.night
         return when (kind) {
             RecapTokenSegmentKind.FRESH_INPUT -> if (!floating) (if (night) Color(0xFFB39AE8) else Color(0xFF6B4EA8)) else FreshInput
@@ -81,25 +82,25 @@ internal object RecapPalette {
     fun tokenColor(kind: RecapTokenSegmentKind, paper: Boolean, night: Boolean): Color =
         tokenColor(kind, resolveCompatTokens(paper, night))
 
-    fun agentColor(agent: String, tokens: PocketSkinTokens): Color {
-        if (tokens.floatingChrome && tokens.night && agent.trim().equals("codex", ignoreCase = true)) {
+    fun agentColor(agent: String, tokens: UiSkinTokens): Color {
+        if (tokens.capabilities.floatingChrome && tokens.night && agent.trim().equals("codex", ignoreCase = true)) {
             return CodexNightReadable
         }
-        return tokens.platformAccent(agent)
+        return tokens.colors.platformAccent(agent)
     }
 
     fun agentColor(agent: String, paper: Boolean, night: Boolean): Color =
         agentColor(agent, resolveCompatTokens(paper, night))
 
-    fun effortColor(effort: String, accent: Color, tokens: PocketSkinTokens): Color {
-        val floating = tokens.floatingChrome
+    fun effortColor(effort: String, accent: Color, tokens: UiSkinTokens): Color {
+        val floating = tokens.capabilities.floatingChrome
         val night = tokens.night
         return when (effort.trim().lowercase(Locale.ROOT)) {
             "xhigh" -> if (!floating) (if (night) Color(0xFFE591AA) else Color(0xFFA63D4E)) else Color(0xFFE05A7A)
             "high" -> if (!floating) (if (night) Color(0xFFB39AE8) else Color(0xFF5D46A0)) else Color(0xFF7B61FF)
             "medium" -> if (!floating) (if (night) Color(0xFF7BC49F) else Color(0xFF286B64)) else Color(0xFF2EA8A1)
             "low" -> if (!floating) (if (night) Color(0xFF9AC98E) else Color(0xFF3E784B)) else Color(0xFF56B870)
-            "minimal" -> if (!floating) tokens.inkSecondary else Color(0xFF94A3B8)
+            "minimal" -> if (!floating) tokens.colors.inkSecondary else Color(0xFF94A3B8)
             else -> accent
         }
     }

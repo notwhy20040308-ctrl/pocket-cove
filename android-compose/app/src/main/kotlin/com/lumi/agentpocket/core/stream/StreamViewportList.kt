@@ -122,8 +122,6 @@ internal fun StreamViewportList(
         LocalStickyThoughtsHost provides stickyHost,
         LocalStreamStickyMarginAnchor provides stickyMarginAnchor,
     ) {
-        val viewportSurfaceObserver = LocalViewportSurfaceObserver.current
-        val surfaceProxyHolder = remember { StreamViewportProxyEmitHolder() }
         LazyColumn(
             state = viewport.listState,
             reverseLayout = true,
@@ -133,14 +131,6 @@ internal fun StreamViewportList(
                     viewport.observeViewportDraw()
                     drawContent()
                     viewport.onViewportDrawn(view)
-                    if (viewportSurfaceObserver != null) {
-                        surfaceProxyHolder.emitIfDirty(
-                            observer = viewportSurfaceObserver,
-                            paneKey = viewport.paneId,
-                            layoutInfo = viewport.listState.layoutInfo,
-                            rows = rows,
-                        )
-                    }
                 }
                 .layout { measurable, constraints ->
                     // Read the paragraph coordinates before LazyColumn measures at the new width.
@@ -157,7 +147,6 @@ internal fun StreamViewportList(
                     expandCompensator.updateViewportCoordinates(coordinates)
                     stickyHost.updateViewportCoordinates(coordinates)
                     stickyMarginAnchor.viewportTopInRootPx = coordinates.positionInRoot().y
-                    surfaceProxyHolder.viewportCoordinates = coordinates
                 },
             verticalArrangement = Arrangement.spacedBy(spacing.itemDp.dp, Alignment.Bottom),
             contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding)
@@ -217,152 +206,6 @@ internal fun StreamViewportList(
                 }
             }
             if (olderContent != null) item("older") { olderContent() }
-        }
-    }
-}
-
-private class StreamViewportProxyEmitHolder {
-    var viewportCoordinates: androidx.compose.ui.layout.LayoutCoordinates? = null
-    private var lastHash: Long = Long.MIN_VALUE
-
-    fun emitIfDirty(
-        observer: ViewportSurfaceObserver,
-        paneKey: String,
-        layoutInfo: androidx.compose.foundation.lazy.LazyListLayoutInfo,
-        rows: List<PocketModels.TurnNode>,
-    ) {
-        val coords = viewportCoordinates ?: return
-        if (!coords.isAttached) return
-        val vw = coords.size.width.toFloat()
-        val vh = coords.size.height.toFloat()
-        if (vw <= 1f || vh <= 1f) return
-        val rootPos = coords.positionInRoot()
-        val visible = layoutInfo.visibleItemsInfo
-
-        var hash = paneKey.hashCode().toLong() * 31L + rows.size.toLong()
-        hash = hash * 31L + rootPos.x.toInt().toLong()
-        hash = hash * 31L + rootPos.y.toInt().toLong()
-        hash = hash * 31L + vw.toInt().toLong()
-        hash = hash * 31L + vh.toInt().toLong()
-        for (i in visible.indices) {
-            val item = visible[i]
-            val node = rows.getOrNull(item.index)
-            hash = hash * 31L + item.index.toLong()
-            hash = hash * 31L + item.offset.toLong()
-            hash = hash * 31L + item.size.toLong()
-            hash = hash * 31L + (node?.fullText?.length ?: 0).toLong()
-        }
-        if (hash == lastHash) return
-        lastHash = hash
-
-        val regions = ArrayList<ViewportContentRegion>(visible.size)
-        val reverse = layoutInfo.reverseLayout
-        for (i in visible.indices) {
-            val item = visible[i]
-            val topLocal = if (reverse) {
-                (layoutInfo.viewportEndOffset - item.offset - item.size).toFloat()
-            } else {
-                (item.offset - layoutInfo.viewportStartOffset).toFloat()
-            }
-            val bottomLocal = topLocal + item.size.toFloat()
-            if (bottomLocal <= -180f || topLocal >= vh + 180f) continue
-
-            val node = rows.getOrNull(item.index)
-            val region = classifyRowRegion(
-                node = node,
-                topRootPx = rootPos.y + topLocal,
-                bottomRootPx = rootPos.y + bottomLocal,
-            )
-            regions.add(region)
-        }
-        observer.onViewportRegionsChanged(
-            paneKey = paneKey,
-            viewportLeftInRootPx = rootPos.x,
-            viewportTopInRootPx = rootPos.y,
-            viewportWidthPx = vw,
-            viewportHeightPx = vh,
-            regions = regions,
-        )
-    }
-
-    private fun classifyRowRegion(
-        node: PocketModels.TurnNode?,
-        topRootPx: Float,
-        bottomRootPx: Float,
-    ): ViewportContentRegion {
-        if (node == null) {
-            return ViewportContentRegion(
-                leftFraction = 0.08f,
-                rightFraction = 0.92f,
-                topInRootPx = topRootPx,
-                bottomInRootPx = bottomRootPx,
-                kind = ViewportContentKind.SURFACE_CARD,
-            )
-        }
-        val textLen = node.fullText?.length ?: node.shortLabel?.length ?: 0
-        return when {
-            node.role == "user" -> {
-                val widthFrac = (0.28f + (textLen.coerceAtMost(220) / 220f) * 0.48f).coerceIn(0.28f, 0.78f)
-                ViewportContentRegion(
-                    leftFraction = (0.94f - widthFrac).coerceAtLeast(0.14f),
-                    rightFraction = 0.94f,
-                    topInRootPx = topRootPx,
-                    bottomInRootPx = bottomRootPx,
-                    kind = ViewportContentKind.USER_BUBBLE,
-                    lineCountHint = 1,
-                    densityHint = 0.85f,
-                    accentMix = 1.0f,
-                )
-            }
-
-            node.hasRichImages() || node.hasAttachment || node.attachments.isNotEmpty() -> {
-                ViewportContentRegion(
-                    leftFraction = 0.06f,
-                    rightFraction = 0.72f,
-                    topInRootPx = topRootPx,
-                    bottomInRootPx = bottomRootPx,
-                    kind = ViewportContentKind.MEDIA_CARD,
-                    lineCountHint = 1,
-                    densityHint = 0.72f,
-                )
-            }
-
-            node.fullText?.contains("```") == true -> {
-                ViewportContentRegion(
-                    leftFraction = 0.06f,
-                    rightFraction = 0.92f,
-                    topInRootPx = topRootPx,
-                    bottomInRootPx = bottomRootPx,
-                    kind = ViewportContentKind.CODE_BLOCK,
-                    lineCountHint = 2,
-                    densityHint = 0.64f,
-                )
-            }
-
-            node.documentRefs.isNotEmpty() || node.kind == "tool" || node.kind == "thinking" -> {
-                ViewportContentRegion(
-                    leftFraction = 0.06f,
-                    rightFraction = 0.82f,
-                    topInRootPx = topRootPx,
-                    bottomInRootPx = bottomRootPx,
-                    kind = ViewportContentKind.TOOL_CARD,
-                    lineCountHint = 1,
-                    densityHint = 0.58f,
-                )
-            }
-
-            else -> {
-                val lines = (textLen / 85 + 1).coerceIn(1, 3)
-                ViewportContentRegion(
-                    leftFraction = 0.06f,
-                    rightFraction = 0.88f,
-                    topInRootPx = topRootPx,
-                    bottomInRootPx = bottomRootPx,
-                    kind = ViewportContentKind.ASSISTANT_PROSE,
-                    lineCountHint = lines,
-                    densityHint = 0.48f,
-                )
-            }
         }
     }
 }

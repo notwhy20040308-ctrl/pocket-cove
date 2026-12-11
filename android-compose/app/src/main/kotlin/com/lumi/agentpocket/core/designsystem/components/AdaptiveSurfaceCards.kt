@@ -37,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * App-wide four-state adaptive surface & grouping primitives shared across Liquid Glass (day/night)
@@ -57,23 +60,23 @@ internal fun hubPositionFor(index: Int, total: Int): HubGroupPosition = when {
     else -> HubGroupPosition.MIDDLE
 }
 
-internal fun hubDividerColor(night: Boolean, theme: AdaptiveSheetTokens): Color =
-    theme.edge.copy(alpha = if (night) 0.72f else 0.68f)
+internal fun hubDividerColor(night: Boolean, theme: UiSkinTokens): Color =
+    theme.colors.divider.copy(alpha = if (night) 0.72f else 0.68f)
 
 internal fun hubContainerBorderColor(
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens
-): Color = theme.edge
+    theme: UiSkinTokens
+): Color = theme.colors.divider
 
 internal fun hubContainerFillColor(
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens
-): Color = theme.cardBg
+    theme: UiSkinTokens
+): Color = theme.colors.cardBg
 
 @Composable
 internal fun HubInsetDivider(
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     startInset: Dp = 30.dp,
     endInset: Dp = 14.dp
 ) {
@@ -87,16 +90,16 @@ internal fun HubInsetDivider(
 @Composable
 internal fun Modifier.hubGroupSurface(
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     @Suppress("UNUSED_PARAMETER") glassCorner: Dp = 18.dp,
     @Suppress("UNUSED_PARAMETER") paperCorner: Dp = 8.dp
 ): Modifier {
-    val provider = LocalPocketSurfaceProvider.current
-    val tokens = if (theme.skinTokens.night == night) {
-        theme.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = if (theme.night == night) {
+        theme
     } else {
-        remember(provider, night, theme.skinTokens.palette) {
-            provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+        remember(provider, night, theme.palette) {
+            provider.resolveTokens(night = night, palette = theme.palette)
         }
     }
     return with(provider) {
@@ -110,7 +113,7 @@ internal fun Modifier.hubGroupSurface(
 @Composable
 internal fun HubGroupCard(
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -140,27 +143,27 @@ private fun groupedRowShape(position: HubGroupPosition, baseShape: Shape): Shape
 internal fun Modifier.hubGroupedRowSurface(
     position: HubGroupPosition,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     dividerStartInset: Dp = 30.dp
 ): Modifier {
     if (position == HubGroupPosition.IN_CONTAINER) return this
     if (position == HubGroupPosition.SINGLE) {
         return this.hubGroupSurface(night = night, theme = theme)
     }
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = when {
         activeTokens.night == night -> activeTokens
-        theme.skinTokens.night == night -> theme.skinTokens
+        theme.night == night -> theme
         else -> remember(provider, night, activeTokens.palette) {
             provider.resolveTokens(night = night, palette = activeTokens.palette)
         }
     }
-    val rowShape = remember(position, tokens.cardShape) {
-        groupedRowShape(position = position, baseShape = tokens.cardShape)
+    val rowShape = remember(position, tokens.shapes.card) {
+        groupedRowShape(position = position, baseShape = tokens.shapes.card)
     }
-    val rowFill = tokens.cardBg
-    val borderColor = tokens.divider.copy(alpha = if (night) 0.56f else 0.60f)
+    val rowFill = tokens.colors.cardBg
+    val borderColor = tokens.colors.divider.copy(alpha = if (night) 0.56f else 0.60f)
     val divCol = hubDividerColor(night, theme)
     val clipped = if (position == HubGroupPosition.MIDDLE) this else this.clip(rowShape)
     return clipped.drawWithCache {
@@ -223,7 +226,7 @@ internal fun HubGroupHeading(
     title: String,
     count: Int,
     expanded: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     toggle: () -> Unit
@@ -247,19 +250,19 @@ internal fun HubGroupHeading(
                 text = title,
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
-                fontFamily = theme.titleFont,
+                fontFamily = theme.typography.titleFont,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.35.sp,
-                color = theme.inkMain.copy(alpha = 0.74f)
+                color = theme.colors.inkPrimary.copy(alpha = 0.74f)
             )
             Text(
                 text = "· $count",
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = theme.inkSub.copy(alpha = 0.78f)
+                color = theme.colors.inkSecondary.copy(alpha = 0.78f)
             )
-            HubDisclosureArrow(expanded, theme.inkSub.copy(alpha = 0.62f), size = 14.dp)
+            HubDisclosureArrow(expanded, theme.colors.inkSecondary.copy(alpha = 0.62f), size = 14.dp)
         }
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             Text(
@@ -267,10 +270,10 @@ internal fun HubGroupHeading(
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = theme.accent,
+                color = theme.colors.accent,
                 maxLines = 1,
                 modifier = Modifier
-                    .clip(theme.chipShape)
+                    .clip(theme.shapes.chip)
                     .clickable(onClick = onAction)
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             )
@@ -279,13 +282,13 @@ internal fun HubGroupHeading(
 }
 
 @Composable
-internal fun OverviewEmptyRow(label: String, theme: AdaptiveSheetTokens) {
+internal fun OverviewEmptyRow(label: String, theme: UiSkinTokens) {
     Text(
         text = label,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 14.dp),
-        color = theme.inkSub,
+        color = theme.colors.inkSecondary,
         fontSize = 12.sp,
         lineHeight = 17.sp
     )

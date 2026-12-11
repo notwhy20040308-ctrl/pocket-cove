@@ -32,12 +32,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 private fun SubagentRefreshButton(
     refreshing: Boolean,
     contentDesc: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onRefresh: () -> Unit,
 ) {
     Box(
@@ -45,17 +47,17 @@ private fun SubagentRefreshButton(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(tokens.pillIdleBg)
-            .border(0.8.dp, tokens.edge, CircleShape)
+            .background(tokens.colors.pillIdleBg)
+            .border(0.8.dp, tokens.colors.divider, CircleShape)
             .clickable(enabled = !refreshing, onClick = onRefresh)
     ) {
         if (refreshing) {
-            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp, color = tokens.accent)
+            CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp, color = tokens.colors.accent)
         } else {
             Icon(
                 Icons.Rounded.Refresh,
                 contentDesc,
-                tint = tokens.inkMain,
+                tint = tokens.colors.inkPrimary,
                 modifier = Modifier.size(15.dp)
             )
         }
@@ -70,7 +72,7 @@ internal fun SubagentListHeader(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
@@ -78,14 +80,14 @@ internal fun SubagentListHeader(
                 text = stringResource(R.string.dialog_subagent_board_title),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitleText,
                 fontSize = 11.sp,
-                color = if (runningCount > 0) tokens.live else tokens.inkSub,
+                color = if (runningCount > 0) tokens.colors.live else tokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -97,7 +99,7 @@ internal fun SubagentListHeader(
             onRefresh = onRefresh
         )
         Spacer(Modifier.width(6.dp))
-        AdaptiveSheetCloseButton(night = night, inkMain = tokens.inkMain, onClick = onDismiss)
+        AdaptiveSheetCloseButton(night = night, inkMain = tokens.colors.inkPrimary, onClick = onDismiss)
     }
 }
 
@@ -111,7 +113,7 @@ internal fun SubagentDetailHeader(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
     val backToListDesc = stringResource(R.string.dialog_subagent_back_desc)
     Row(
@@ -124,19 +126,19 @@ internal fun SubagentDetailHeader(
             modifier = Modifier
                 .size(30.dp)
                 .clip(CircleShape)
-                .background(tokens.pillIdleBg)
-                .border(0.8.dp, tokens.edge, CircleShape)
+                .background(tokens.colors.pillIdleBg)
+                .border(0.8.dp, tokens.colors.divider, CircleShape)
                 .semantics { contentDescription = backToListDesc }
                 .clickable(onClick = onBack)
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = tokens.inkMain, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = tokens.colors.inkPrimary, modifier = Modifier.size(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 roleBadge,
                 fontSize = 16.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -147,7 +149,7 @@ internal fun SubagentDetailHeader(
                     stringResource(R.string.dialog_subagent_readonly_view)
                 ).joinToString(" · "),
                 fontSize = 11.sp,
-                color = if (isRunning) tokens.live else tokens.inkSub,
+                color = if (isRunning) tokens.colors.live else tokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -158,7 +160,7 @@ internal fun SubagentDetailHeader(
             tokens = tokens,
             onRefresh = onRefresh
         )
-        AdaptiveSheetCloseButton(night = night, inkMain = tokens.inkMain, onClick = onDismiss)
+        AdaptiveSheetCloseButton(night = night, inkMain = tokens.colors.inkPrimary, onClick = onDismiss)
     }
 }
 
@@ -170,7 +172,7 @@ internal fun SubagentFilterAndSearchBar(
     onFilterChange: (String) -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
     val filterTabs = listOf(
         "all" to stringResource(R.string.dialog_subagent_filter_all, totalCount),
@@ -182,8 +184,8 @@ internal fun SubagentFilterAndSearchBar(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (active) tokens.accent else tokens.insetBg)
-                    .border(0.75.dp, if (active) Color.Transparent else tokens.edge, CircleShape)
+                    .background(if (active) tokens.colors.accent else tokens.colors.insetBg)
+                    .border(0.75.dp, if (active) Color.Transparent else tokens.colors.divider, CircleShape)
                     .clickable { onFilterChange(key) }
                     .padding(horizontal = 11.dp, vertical = 5.5.dp)
             ) {
@@ -191,7 +193,7 @@ internal fun SubagentFilterAndSearchBar(
                     text = label,
                     fontSize = 11.5.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) Color.White else tokens.inkMain,
+                    color = if (active) Color.White else tokens.colors.inkPrimary,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -224,7 +226,7 @@ internal fun SubagentTaskCard(
     denseMode: Boolean,
     fallbackSubagentName: String,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onInspect: (PocketModels.SessionItem) -> Unit,
 ) {
     val row = remember(
@@ -249,18 +251,20 @@ internal fun SubagentTaskCard(
             shortModelId = sub.modelId.take(18),
         )
     }
-    val railColor = if (row.isRunning) tokens.live else tokens.accent.copy(alpha = 0.55f)
-    val modelPillBg = tokens.insetBg
+    val railColor = if (row.isRunning) tokens.colors.live else tokens.colors.accent.copy(alpha = 0.55f)
+    val modelPillBg = tokens.colors.insetBg
 
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(
-                night = night,
-                glassShape = RoundedCornerShape(18.dp),
-                paperCorner = 6.dp,
-                tint = if (row.isRunning) tokens.live else Color.Unspecified
-            )
+        modifier = with(surfaceProvider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(
+                    tokens = tokens,
+                    elevated = false,
+                    accentEdge = if (row.isRunning) tokens.colors.live else null,
+                )
+        }
             .clickable { onInspect(sub) }
             .padding(horizontal = 12.dp, vertical = 11.dp)
             .drawBehind {
@@ -282,13 +286,13 @@ internal fun SubagentTaskCard(
                     Modifier
                         .size(6.5.dp)
                         .clip(CircleShape)
-                        .background(if (row.isRunning) tokens.live else tokens.inkSub.copy(alpha = 0.45f))
+                        .background(if (row.isRunning) tokens.colors.live else tokens.colors.inkSecondary.copy(alpha = 0.45f))
                 )
                 Text(
                     text = row.badgeTitle,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -298,7 +302,7 @@ internal fun SubagentTaskCard(
                         text = row.shortModelId,
                         fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier
@@ -315,16 +319,16 @@ internal fun SubagentTaskCard(
                     },
                     fontSize = 10.5.sp,
                     fontWeight = if (row.isRunning) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (row.isRunning) tokens.live else tokens.inkSub,
+                    color = if (row.isRunning) tokens.colors.live else tokens.colors.inkSecondary,
                     maxLines = 1,
                     softWrap = false
                 )
             }
             if (row.cleanedPreview.isNotBlank()) {
                 Text(
-                    text = rememberPreviewMarkdown(row.cleanedPreview, night, tokens.inkMain),
+                    text = rememberPreviewMarkdown(row.cleanedPreview, night, tokens.colors.inkPrimary),
                     fontSize = if (denseMode && !row.isRunning) 11.5.sp else 12.sp,
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     maxLines = if (denseMode && !row.isRunning) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = if (denseMode && !row.isRunning) 15.sp else 16.5.sp
@@ -333,7 +337,7 @@ internal fun SubagentTaskCard(
                 Text(
                     text = stringResource(R.string.dialog_subagent_card_cta),
                     fontSize = 11.5.sp,
-                    color = tokens.accent,
+                    color = tokens.colors.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -346,12 +350,15 @@ internal fun SubagentTaskCard(
 internal fun SubagentListEmptyCard(
     filterMode: String,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(night = night, glassShape = RoundedCornerShape(18.dp), paperCorner = 6.dp)
+        modifier = with(surfaceProvider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(tokens = tokens)
+        }
             .padding(18.dp)
     ) {
         Text(
@@ -360,7 +367,7 @@ internal fun SubagentListEmptyCard(
                 else R.string.dialog_subagent_empty_all
             ),
             fontSize = 12.5.sp,
-            color = tokens.inkSub
+            color = tokens.colors.inkSecondary
         )
     }
 }
@@ -368,26 +375,25 @@ internal fun SubagentListEmptyCard(
 @Composable
 internal fun SubagentListSkeleton(
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
-    val barColor = if (!tokens.skinTokens.floatingChrome) {
-        tokens.edge.copy(alpha = if (night) 0.48f else 0.55f)
+    val barColor = if (!tokens.capabilities.floatingChrome) {
+        tokens.colors.divider.copy(alpha = if (night) 0.48f else 0.55f)
     } else {
-        tokens.insetBg.copy(alpha = if (night) 0.85f else 0.92f)
+        tokens.colors.insetBg.copy(alpha = if (night) 0.85f else 0.92f)
     }
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         repeat(5) { idx ->
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .adaptiveThemeCard(
-                        night = night,
-                        glassShape = RoundedCornerShape(18.dp),
-                        paperCorner = 6.dp,
-                    )
+                modifier = with(surfaceProvider) {
+                    Modifier
+                        .fillMaxWidth()
+                        .cardSurface(tokens = tokens)
+                }
                     .padding(horizontal = 14.dp, vertical = 13.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

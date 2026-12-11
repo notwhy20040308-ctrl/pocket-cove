@@ -34,7 +34,7 @@ import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } fr
 import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
   platformsPath, isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.230";
+const gatewayVersion = "0.1.0-coordination.238";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -192,10 +192,14 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           Promise.all(registry.values().map((port) => port.healthDetails?.(healthOptions))),
         ]);
         const overload = overloadGuard.snapshot();
+        const extensionHealth = !runtime
+          ? Object.assign({}, ...extensions.map(extension => extension.healthFields?.()))
+          : {};
         json(res, 200, {
           ok: true, app: "agent-pocket-gateway", version: gatewayVersion, time: now(),
           ...(config.hostMode ? { hostMode: config.hostMode } : {}),
           ...Object.assign({}, ...healthDetails),
+          ...extensionHealth,
           gatewayId,
           sessionWritesHeld: config.holdSessionWrites === true,
           runtime: {
@@ -290,5 +294,5 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
     })();
     return closing;
   }
-  return { server, runtimeServer, close, registry, projectContext, setupToken };
+  return { server, runtimeServer, close, registry, coordination, projectContext, setupToken };
 }

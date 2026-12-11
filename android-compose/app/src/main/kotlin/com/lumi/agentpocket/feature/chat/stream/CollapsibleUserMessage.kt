@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal const val USER_MESSAGE_TOP_COLLAPSE_CHAR_THRESHOLD = 320
 internal const val USER_MESSAGE_TOP_COLLAPSE_LINE_THRESHOLD = 6
@@ -237,8 +239,8 @@ internal fun CollapsibleUserMessage(
 
     // Scope the restored LazyColumn item state to its conversation as well as its turn.
     key(messageKey) {
-        val skinTokens = LocalPocketSkinTokens.current
-        val surfaceProvider = LocalPocketSurfaceProvider.current
+        val skinTokens = LocalUiSkinTokens.current
+        val surfaceProvider = LocalUiSurfaceProvider.current
         val compensator = LocalReverseStreamExpandCompensator.current
         var expanded by rememberSaveable(messageKey) { mutableStateOf(false) }
         var settledExpanded by remember(messageKey) { mutableStateOf(expanded) }
@@ -407,7 +409,7 @@ internal fun CollapsibleUserMessage(
             label = "userMsgChevron"
         )
         val ink = LocalContentColor.current
-        val onAccentSurface = ink == skinTokens.onAccent
+        val onAccentSurface = ink == skinTokens.colors.onAccent
         val collapsedPreview = remember(text, ink, onAccentSurface) {
             formatCollapsedUserMessagePreview(
                 raw = text,
@@ -418,7 +420,7 @@ internal fun CollapsibleUserMessage(
         val topHeaderLabel = localizedUserMessageTopHeaderLabel(count, isSecondarySession)
         val collapseFullDesc = stringResource(R.string.chat_user_msg_collapse_full)
         val toggleLabelDesc = localizedUserMessageToggleLabel(expanded)
-        val pillShape = skinTokens.chipShape
+        val pillShape = skinTokens.shapes.chip
         val toggleInteraction = remember { MutableInteractionSource() }
 
         Column(

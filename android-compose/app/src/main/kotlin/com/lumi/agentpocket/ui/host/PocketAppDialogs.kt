@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ObserveActivityWindowEffects(
@@ -353,7 +354,7 @@ internal fun PocketAppDialogsHost(
             palette = palette
         ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                val ink = LocalPocketSkinTokens.current.inkPrimary
+                val ink = LocalUiSkinTokens.current.colors.inkPrimary
                 Text(message, Modifier.weight(1f), color = ink)
                 AdaptiveSheetCloseButton(night = night, inkMain = ink, onClick = { overlays.handoffError = null })
             }

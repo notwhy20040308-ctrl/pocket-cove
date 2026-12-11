@@ -1,6 +1,8 @@
 package com.lumi.agentpocket
 
-import java.io.File
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,11 +13,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit & architectural redline tests for P-1QP & P-1QQ:
+ * Search and paging behavior across home and chat:
  * - Home directory pagination beyond 60 sessions up to 300 (aligned with local LRU cache)
  * - Dual-skin Home session search (instant local matching + remote full-search merge & dedup)
  * - Dual-skin In-Chat message search (local indexing, prev/next wrap-around, remote snippet parsing)
- * - Paper Journal & shared file craft invariants
  */
 class SessionSearchAndPagingTest {
 
@@ -254,4 +255,168 @@ class SessionSearchAndPagingTest {
         assertNull(ChatMessageSearchEngine.buildSnippetWithSpan("Nothing here", "missing"))
     }
 
+    @Test
+    fun homeSessionSearchPreservesGatewayFullTextBodyMatchesAndSurfacesSnippet() {
+        // 1. Parse gateway full-text search JSON where neither title nor latest preview contains "土豆"
+        val remoteJson = JSONObject().apply {
+            put("id", "codex:body-hit-1")
+            put("agent", "codex")
+            put("title", "日常架构讨论")
+            put("preview", "已完成最终验证")
+            put("status", "idle")
+            put("updatedAt", "2026-12-09T12:00:00Z")
+            put("timestampMs", 5_000L)
+            put("searchMatchedIn", "body")
+            put("searchSnippet", "…土豆姐之前提到的方案已经合入…")
+        }
+        val remoteItem = PocketModels.SessionItem().apply {
+            id = remoteJson.getString("id")
+            agent = remoteJson.getString("agent")
+            displayTitle = remoteJson.getString("title")
+            preview = remoteJson.getString("preview")
+            status = remoteJson.getString("status")
+            updatedAt = remoteJson.getString("updatedAt")
+            timestampMs = remoteJson.getLong("timestampMs")
+            raw = remoteJson
+        }
+        PocketModels.parseSessionSearchFields(remoteJson, remoteItem)
+        val parsedRemote = remoteItem.forTheme()
+        assertEquals("body", parsedRemote.searchMatchedIn)
+        assertEquals("…土豆姐之前提到的方案已经合入…", parsedRemote.searchSnippet)
+
+        val local = listOf(
+            sessionProjection(
+                id = "codex:unrelated",
+                title = "其他话题",
+                preview = "没有任何关键词",
+                timestampMs = 4_000L
+            ),
+            sessionProjection(
+                id = "codex:both-hit",
+                title = "土豆食谱整理",
+                preview = "最后一条普通回复",
+                timestampMs = 6_000L
+            )
+        )
+        val overlappingRemote = sessionProjection(
+            id = "codex:both-hit",
+            title = "土豆食谱整理",
+            preview = "最后一条普通回复",
+            timestampMs = 6_000L
+        ).copy(
+            searchMatchedIn = "body",
+            searchSnippet = "…土豆炖牛腩步骤…"
+        )
+
+        // 2. HomeSessionSearchEngine.filterAndMerge preserves body-only remote hit AND enriches overlapping hit
+        val merged = HomeSessionSearchEngine.filterAndMerge(
+            loaded = local,
+            remote = listOf(parsedRemote, overlappingRemote),
+            rawQuery = "土豆"
+        )
+        assertEquals(listOf("codex:both-hit", "codex:body-hit-1"), merged.map { it.id })
+        val bodyHit = merged.first { it.id == "codex:body-hit-1" }
+        assertEquals("body", bodyHit.searchMatchedIn)
+        assertEquals("土豆", checkNotNull(bodyHit.searchExcerpt).highlightedWord())
+        val enrichedLocal = merged.first { it.id == "codex:both-hit" }
+        assertEquals("土豆", checkNotNull(enrichedLocal.searchExcerpt).highlightedWord())
+
+        // 3. Pad Home search (filterPadHomeSessions) also preserves body-only remote hits
+        val padMerged = filterPadHomeSessions(
+            sortedSessions = local,
+            remoteSearchResults = listOf(parsedRemote),
+            platformFilter = null,
+            searchQuery = "土豆"
+        )
+        assertEquals(listOf("codex:both-hit", "codex:body-hit-1"), padMerged.map { it.id })
+
+        // 4. Home directory row preview prefers searchSnippet when non-blank
+        assertEquals(
+            "…土豆姐之前提到的方案已经合入…",
+            HomeSessionSearchEngine.resolveRowPreview(
+                session = bodyHit,
+                isRunning = false,
+                runningFallback = "运行中"
+            )
+        )
+        assertEquals(
+            "没有任何关键词",
+            HomeSessionSearchEngine.resolveRowPreview(
+                session = local[0],
+                isRunning = false,
+                runningFallback = "运行中"
+            )
+        )
+    }
+
+    @Test
+    fun localOnlyHomeSearchHighlightsLiteralKeywordNearStartOfSingleLinePreview() {
+        val preview = "跨端兼容检查确认" + "👩‍💻".repeat(14) + "İ 这次修复 Foo_Bar*[x].? 的匹配逻辑"
+        val local = sessionProjection(id = "codex:local", title = "回归测试", preview = preview)
+        val row = HomeSessionSearchEngine.currentResults(
+            listOf(local), emptyList(), "  foo_bar*[X].?  ", loading = true
+        ).single()
+
+        val excerpt = checkNotNull(row.searchExcerpt)
+        assertTrue(excerpt.text.startsWith("…"))
+        assertTrue(excerpt.matchStart in 1..12)
+        assertEquals("Foo_Bar*[x].?", excerpt.highlightedWord())
+    }
+
+    @Test
+    fun metadataOnlyMatchRetainsPreviewWithoutInventingHighlight() {
+        val local = sessionProjection(id = "codex:local", title = "修复土豆同步", preview = "Latest status")
+        val row = HomeSessionSearchEngine.filterAndMerge(listOf(local), emptyList(), "土豆").single()
+        assertNull(row.searchExcerpt)
+        assertEquals("Latest status", HomeSessionSearchEngine.resolveRowPreview(row, false, "正在运行"))
+    }
+
+    @Test
+    fun historySearchKeepsUnloadedAnchorsAndDeduplicatesDirectoryRows() = runBlocking {
+        val page = ChatRemoteSearchState(
+            sessionId = "codex:1",
+            query = "土",
+            totalMatched = 4,
+            truncated = true,
+            matches = listOf(
+                ChatRemoteSearchMatch("m-local", "user", "", "已加载的土豆消息", 4, 1),
+                ChatRemoteSearchMatch("m-older", "assistant", "", "更早历史的土豆姐方案", 5, 1),
+                ChatRemoteSearchMatch("m-older", "assistant", "", "更早历史的土豆姐方案", 5, 1),
+            )
+        )
+        val result = searchOutlineHistory("codex:1", "土") { query ->
+            assertEquals("土", query)
+            page
+        } as OutlineHistoryResult.Loaded
+
+        assertEquals(listOf("m-older"), result.additionalMatches(setOf("m-local")).map { it.messageId })
+        assertTrue(result.page.truncated)
+        assertEquals(OutlineHistoryResult.Failed, searchOutlineHistory("codex:2", "土") { page })
+        assertEquals(OutlineHistoryResult.Failed, searchOutlineHistory("codex:1", "豆") { page })
+    }
+
+    @Test
+    fun historySearchDistinguishesEmptyUnavailableAndFailedAndPropagatesCancellation() = runBlocking {
+        val empty = ChatRemoteSearchState("codex:1", "土豆")
+        assertEquals(OutlineHistoryResult.Loaded(empty), searchOutlineHistory("codex:1", "土豆") { empty })
+        assertEquals(OutlineHistoryResult.Unavailable, searchOutlineHistory("codex:1", "土豆") { null })
+        assertEquals(
+            OutlineHistoryResult.Unavailable,
+            searchOutlineHistory("codex:1", "土豆") { throw PocketHttp.ApiError(404, JSONObject()) }
+        )
+        assertEquals(
+            OutlineHistoryResult.Failed,
+            searchOutlineHistory("codex:1", "土豆") { throw PocketHttp.ApiError(503, JSONObject()) }
+        )
+        val cancelled = runCatching {
+            searchOutlineHistory("codex:1", "土豆") { throw CancellationException() }
+        }.exceptionOrNull()
+        assertTrue(cancelled is CancellationException)
+    }
+
+    private fun SearchExcerpt.highlightedWord(): String {
+        val rendered = highlighted(Color.Black)
+        val span = rendered.spanStyles.single()
+        return rendered.text.substring(span.start, span.end)
+    }
 }

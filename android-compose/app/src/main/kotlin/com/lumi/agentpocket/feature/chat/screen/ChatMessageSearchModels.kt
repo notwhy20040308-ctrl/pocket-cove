@@ -1,5 +1,7 @@
 package com.lumi.agentpocket
 
+import android.content.Context
+import java.net.URLEncoder
 import java.util.Locale
 import org.json.JSONObject
 
@@ -159,4 +161,22 @@ internal object ChatMessageSearchEngine {
         val matchStart = prefix.length + (idx - start)
         return Triple(snippet, matchStart, needle.length)
     }
+}
+
+internal fun readSessionMessageSearch(
+    context: Context,
+    store: PocketStore,
+    sessionId: String,
+    query: String
+): ChatRemoteSearchState {
+    val encodedId = URLEncoder.encode(sessionId, "UTF-8")
+    val encodedQuery = URLEncoder.encode(query, "UTF-8")
+    val response = PocketHttp.request(
+        context,
+        store,
+        "GET",
+        "/api/agents/sessions/$encodedId/messages/search?q=$encodedQuery&limit=30",
+        null,
+    )
+    return ChatMessageSearchEngine.parseRemoteSearchResponse(response, sessionId, query)
 }

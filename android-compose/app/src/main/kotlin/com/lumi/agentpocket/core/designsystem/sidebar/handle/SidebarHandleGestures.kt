@@ -75,7 +75,7 @@ internal fun rememberEdgeArcHandleMotion(
 internal fun Modifier.edgeArcHandleSemantics(
     hasPendingDraft: Boolean,
     goalModeActive: Boolean,
-    scheduledTaskCount: Int = 0,
+    scheduledTaskSummary: ScheduleCountSummary = ScheduleCountSummary.EMPTY,
     latestPosition: () -> SidebarPosition,
     onQuickCapture: () -> Unit,
     onOpenGoalInspector: (() -> Unit)?,
@@ -88,8 +88,8 @@ internal fun Modifier.edgeArcHandleSemantics(
         if (hasPendingDraft) R.string.chat_handle_quick_idea_desc_draft else R.string.chat_handle_quick_idea_desc
     )
     val goalModeDescSuffix = if (goalModeActive) stringResource(R.string.chat_handle_goal_mode_suffix) else ""
-    val scheduledDescSuffix = if (scheduledTaskCount > 0) {
-        stringResource(R.string.session_tasks_handle_suffix, scheduledTaskCount)
+    val scheduledDescSuffix = if (scheduledTaskSummary.hasAny) {
+        scheduledTaskSummary.localizedText(scheduledTaskSummary.handleSuffixRes())
     } else ""
     val quickIdeaDesc = baseQuickIdeaDesc + goalModeDescSuffix + scheduledDescSuffix
     val actionCapture = stringResource(R.string.chat_handle_action_capture)
@@ -109,7 +109,7 @@ internal fun Modifier.edgeArcHandleSemantics(
             if (onOpenGoalInspector != null) {
                 add(CustomAccessibilityAction(actionViewGoal) { onOpenGoalInspector.invoke(); true })
             }
-            if (scheduledTaskCount > 0 && onOpenScheduledTasks != null) {
+            if (scheduledTaskSummary.hasAny && onOpenScheduledTasks != null) {
                 add(CustomAccessibilityAction(actionScheduledTasks) { onOpenScheduledTasks.invoke(); true })
             }
             add(CustomAccessibilityAction(actionHub) { onOpenHub(); true })
@@ -253,7 +253,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
     fromStationaryHold: Boolean,
     dualEntries: Boolean,
     activeGoalMode: Boolean,
-    scheduledTaskCount: Int = 0,
+    scheduledTaskSummary: ScheduleCountSummary = ScheduleCountSummary.EMPTY,
     holdVerticalCancelDp: Float,
     initialPullState: EdgeInwardPullToHubState,
     initialSelectedDualTarget: EdgeArcDualTarget,
@@ -265,7 +265,8 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
     onOverlayChange: (EdgeArcOverlayState) -> Unit,
     nextTransitionSeq: () -> Long,
 ) {
-    val scheduledAvailable = dualEntries && scheduledTaskCount > 0 && onOpenScheduledTasks != null
+    val scheduledAvailable = dualEntries && scheduledTaskSummary.hasAny && onOpenScheduledTasks != null
+    val overlayScheduledSummary = if (scheduledAvailable) scheduledTaskSummary else ScheduleCountSummary.EMPTY
     var pullState = initialPullState
     var selectedDualTarget = initialSelectedDualTarget
     var exitEmitted = false
@@ -282,7 +283,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                 transitionSeq = nextTransitionSeq(),
                 dualEntriesAvailable = dualEntries,
                 goalModeActive = activeGoalMode,
-                scheduledTaskCount = if (scheduledAvailable) scheduledTaskCount else 0,
+                scheduledTaskSummary = overlayScheduledSummary,
                 selectedDualTarget = selectedDualTarget,
             )
         )
@@ -302,7 +303,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                             transitionSeq = nextTransitionSeq(),
                             dualEntriesAvailable = dualEntries,
                             goalModeActive = activeGoalMode,
-                            scheduledTaskCount = if (scheduledAvailable) scheduledTaskCount else 0,
+                            scheduledTaskSummary = overlayScheduledSummary,
                             selectedDualTarget = selectedDualTarget,
                         )
                     )
@@ -318,7 +319,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                             transitionSeq = nextTransitionSeq(),
                             dualEntriesAvailable = dualEntries,
                             goalModeActive = activeGoalMode,
-                            scheduledTaskCount = if (scheduledAvailable) scheduledTaskCount else 0,
+                            scheduledTaskSummary = overlayScheduledSummary,
                         )
                     )
                 }
@@ -365,7 +366,7 @@ internal suspend fun AwaitPointerEventScope.runEdgeArcHoldPullLoop(
                         transitionSeq = nextTransitionSeq(),
                         dualEntriesAvailable = dualEntries,
                         goalModeActive = activeGoalMode,
-                        scheduledTaskCount = if (scheduledAvailable) scheduledTaskCount else 0,
+                        scheduledTaskSummary = overlayScheduledSummary,
                         selectedDualTarget = selectedDualTarget,
                     )
                 )

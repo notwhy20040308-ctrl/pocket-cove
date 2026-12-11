@@ -66,6 +66,32 @@ import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+
+internal val POCKET_LINK_BLUE_DAY = Color(0xFF0B63CE)
+internal val POCKET_LINK_BLUE_NIGHT = Color(0xFF6EB5FF)
+
+internal fun resolveMarkdownLinkColor(
+    nightMode: Boolean,
+    onAccentSurface: Boolean,
+    ink: Color,
+): Color = if (onAccentSurface) {
+    ink
+} else if (nightMode) {
+    POCKET_LINK_BLUE_NIGHT
+} else {
+    POCKET_LINK_BLUE_DAY
+}
+
+/**
+ * Paragraphs or table cells containing links embed the message-scoped [UriHandler] inside
+ * `LinkAnnotation.Url.linkInteractionListener`, so they must never be shared across messages
+ * via [MarkdownAnnotatedStringCache].
+ */
+internal fun isMarkdownAnnotatedCacheable(slice: String): Boolean =
+    !slice.contains("](") && !slice.contains("://") && !slice.contains("www.", ignoreCase = true)
 
 private val TRUNCATED_LINE_REGEX = Regex("""^\s*<truncated\s+(\d+)\s+bytes>\s*$""", RegexOption.IGNORE_CASE)
 private val FENCE_OPEN_REGEX = Regex("""^\s{0,3}(`{3,}|~{3,})(.*)$""")
@@ -255,7 +281,8 @@ internal fun blockNeedsMarkdownAst(block: MarkdownRenderBlock): Boolean = when (
     }
     MarkdownBlockKind.PARAGRAPH_GROUP -> hasMarkdownSyntax(block.markdown, isStreaming = false) ||
         block.markdown.contains("https://", ignoreCase = true) ||
-        block.markdown.contains("http://", ignoreCase = true)
+        block.markdown.contains("http://", ignoreCase = true) ||
+        block.markdown.contains("pocket-doc://", ignoreCase = true)
     else -> true
 }
 
@@ -672,12 +699,12 @@ internal data class MarkdownBodyInkSpec(
 
 internal fun resolveMarkdownBodyInkSpec(
     ink: Color,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onAccentSurface: Boolean,
 ): MarkdownBodyInkSpec = when {
     onAccentSurface -> MarkdownBodyInkSpec(
         inlineCodeInk = ink,
-        inlineCodeBg = tokens.scrimColor.copy(alpha = if (tokens.night) 0.18f else 0.08f),
+        inlineCodeBg = tokens.colors.scrimColor.copy(alpha = if (tokens.night) 0.18f else 0.08f),
         orderedListNumberColor = ink.copy(alpha = 0.86f),
         depth0BulletColor = ink.copy(alpha = 0.72f),
         depth1BulletColor = ink.copy(alpha = 0.56f),
@@ -685,16 +712,16 @@ internal fun resolveMarkdownBodyInkSpec(
         blockQuoteBarColor = ink.copy(alpha = 0.60f),
     )
     else -> {
-        val useOpaqueInset = tokens.insetBg.alpha >= 0.9f
-        val muted = tokens.inkSecondary
+        val useOpaqueInset = tokens.colors.insetBg.alpha >= 0.9f
+        val muted = tokens.colors.inkSecondary
         MarkdownBodyInkSpec(
-            inlineCodeInk = if (useOpaqueInset) tokens.inkPrimary else ink.copy(alpha = if (tokens.night) 0.94f else 0.92f),
-            inlineCodeBg = if (useOpaqueInset) tokens.insetBg else ink.copy(alpha = if (tokens.night) 0.13f else 0.075f),
+            inlineCodeInk = if (useOpaqueInset) tokens.colors.inkPrimary else ink.copy(alpha = if (tokens.night) 0.94f else 0.92f),
+            inlineCodeBg = if (useOpaqueInset) tokens.colors.insetBg else ink.copy(alpha = if (tokens.night) 0.13f else 0.075f),
             orderedListNumberColor = if (useOpaqueInset) muted else ink.copy(alpha = if (tokens.night) 0.68f else 0.62f),
             depth0BulletColor = if (useOpaqueInset) muted.copy(alpha = 0.86f) else ink.copy(alpha = if (tokens.night) 0.56f else 0.52f),
             depth1BulletColor = if (useOpaqueInset) muted.copy(alpha = 0.68f) else ink.copy(alpha = 0.46f),
             depth2BulletColor = if (useOpaqueInset) muted.copy(alpha = 0.56f) else ink.copy(alpha = 0.40f),
-            blockQuoteBarColor = if (useOpaqueInset) tokens.divider else ink.copy(alpha = if (tokens.night) 0.34f else 0.28f),
+            blockQuoteBarColor = if (useOpaqueInset) tokens.colors.divider else ink.copy(alpha = if (tokens.night) 0.34f else 0.28f),
         )
     }
 }
@@ -706,7 +733,7 @@ internal fun resolveMarkdownBodyInkSpec(
     onAccentSurface: Boolean,
 ): MarkdownBodyInkSpec {
     val useEditorialSkin = paper
-    val provider = PocketSkinRegistry.resolve(if (useEditorialSkin) "paper_journal" else "liquid_glass")
+    val provider = BuiltInSkinsBootstrap.resolveProvider(if (useEditorialSkin) "paper_journal" else "liquid_glass")
     return resolveMarkdownBodyInkSpec(
         ink = ink,
         tokens = provider.resolveTokens(night = nightMode, palette = "mint"),
@@ -766,12 +793,15 @@ internal fun ChatMarkdown(
             lineHeight = 21.5.sp
         )
     }
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val ink = LocalContentColor.current
     val resolvedAccent = when {
         onAccentSurface -> ink
         accent != Color.Unspecified -> accent
-        else -> skinTokens.accent
+        else -> skinTokens.colors.accent
+    }
+    val resolvedLinkColor = remember(nightMode, onAccentSurface, ink) {
+        resolveMarkdownLinkColor(nightMode = nightMode, onAccentSurface = onAccentSurface, ink = ink)
     }
     val isMarkdown = remember(sanitized, isStreaming) { hasMarkdownSyntax(sanitized, isStreaming) }
     val markers = LocalParagraphMarkers.current
@@ -789,11 +819,11 @@ internal fun ChatMarkdown(
         }
         val textBody: @Composable (Modifier) -> Unit = { bodyMod ->
             if (hasAnyLinks) {
-                val annotated = remember(sanitized, richRefs, resolvedAccent, safeUriHandler, titleRegistryVersion) {
+                val annotated = remember(sanitized, richRefs, resolvedLinkColor, safeUriHandler, titleRegistryVersion) {
                     buildPlainTextWithHttpsLinks(
                         text = sanitized,
                         richRefs = richRefs,
-                        linkColor = resolvedAccent,
+                        linkColor = resolvedLinkColor,
                         onOpenHref = { href -> safeUriHandler.openUri(href) }
                     )
                 }
@@ -820,7 +850,7 @@ internal fun ChatMarkdown(
                 SessionJumpChipsRow(
                     mentions = inlineSessionMentions,
                     nightMode = nightMode,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     onAccentSurface = onAccentSurface,
                     onOpenSession = openSessionReference
                 )
@@ -978,7 +1008,7 @@ internal fun ChatMarkdown(
     val smallHeading = remember(bodyStyle) {
         bodyStyle.copy(fontSize = 14.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
     }
-    val quoteColor = if (onAccentSurface) ink.copy(alpha = 0.86f) else skinTokens.inkPrimary.copy(alpha = 0.88f)
+    val quoteColor = if (onAccentSurface) ink.copy(alpha = 0.86f) else skinTokens.colors.inkPrimary.copy(alpha = 0.88f)
     val h1Style = remember(bodyStyle) { bodyStyle.copy(fontSize = 17.sp, lineHeight = 23.5.sp, fontWeight = FontWeight.Bold) }
     val h2Style = remember(bodyStyle) { bodyStyle.copy(fontSize = 15.8.sp, lineHeight = 22.5.sp, fontWeight = FontWeight.Bold) }
     val h3Style = remember(bodyStyle) { bodyStyle.copy(fontSize = 14.8.sp, lineHeight = 21.5.sp, fontWeight = FontWeight.SemiBold) }
@@ -995,10 +1025,10 @@ internal fun ChatMarkdown(
         bodyStyle.copy(fontSize = 13.8.sp, lineHeight = 20.5.sp, color = quoteColor)
     }
     val tableStyle = remember(bodyStyle) { bodyStyle.copy(fontSize = 13.sp, lineHeight = 18.5.sp) }
-    val linkStyles = remember(resolvedAccent) {
+    val linkStyles = remember(resolvedLinkColor) {
         TextLinkStyles(
             style = SpanStyle(
-                color = resolvedAccent,
+                color = resolvedLinkColor,
                 fontWeight = FontWeight.Medium,
                 textDecoration = TextDecoration.Underline,
             )
@@ -1034,12 +1064,12 @@ internal fun ChatMarkdown(
     ) { defaultTypography }
     val rawColors = markdownColor(
         text = ink,
-        codeBackground = skinTokens.insetBg,
+        codeBackground = skinTokens.colors.insetBg,
         inlineCodeBackground = inlineCodeBg,
-        dividerColor = skinTokens.divider,
+        dividerColor = skinTokens.colors.divider,
         tableBackground = Color.Transparent,
     )
-    val colors = remember(ink, skinTokens.insetBg, inlineCodeBg, skinTokens.divider) { rawColors }
+    val colors = remember(ink, skinTokens.colors.insetBg, inlineCodeBg, skinTokens.colors.divider) { rawColors }
     val rawPadding = markdownPadding(
         block = 5.dp,
         list = 3.dp,
@@ -1061,7 +1091,7 @@ internal fun ChatMarkdown(
     val parentParagraph = LocalMarkdownComponents.current.paragraph
     val cacheParagraphAnnotated = !isStreaming
     val components = remember(
-        nightMode, resolvedAccent, bodyInkSpec, markers, stableKey, parentParagraph,
+        nightMode, resolvedAccent, resolvedLinkColor, bodyInkSpec, markers, stableKey, parentParagraph,
         sourceParagraphs, cacheParagraphAnnotated
     ) {
         markdownComponents(
@@ -1078,23 +1108,23 @@ internal fun ChatMarkdown(
                         val paragraphStyle = model.typography.paragraph
                         val styleSig = remember(
                             currentInk,
-                            resolvedAccent,
+                            resolvedLinkColor,
                             bodyInkSpec.inlineCodeInk,
                             bodyInkSpec.inlineCodeBg,
                             paragraphStyle.fontSize,
                             paragraphStyle.lineHeight,
                             paragraphStyle.fontWeight,
                         ) {
-                            "p:${currentInk.toArgb()}:${resolvedAccent.toArgb()}:${bodyInkSpec.inlineCodeInk.toArgb()}:${bodyInkSpec.inlineCodeBg.toArgb()}:${paragraphStyle.fontSize.value}:${paragraphStyle.lineHeight.value}:${paragraphStyle.fontWeight?.weight ?: 0}"
+                            "p:${currentInk.toArgb()}:${resolvedLinkColor.toArgb()}:${bodyInkSpec.inlineCodeInk.toArgb()}:${bodyInkSpec.inlineCodeBg.toArgb()}:${paragraphStyle.fontSize.value}:${paragraphStyle.lineHeight.value}:${paragraphStyle.fontWeight?.weight ?: 0}"
                         }
-                        val annotated = remember(model.content, node.startOffset, node.endOffset, styleSig, cacheParagraphAnnotated) {
+                        val annotated = remember(model.content, node.startOffset, node.endOffset, settings, styleSig, cacheParagraphAnnotated) {
                             val start = node.startOffset.coerceIn(0, model.content.length)
                             val end = node.endOffset.coerceIn(start, model.content.length)
                             val slice = model.content.substring(start, end)
                             MarkdownAnnotatedStringCache.getOrBuild(
                                 slice = slice,
                                 styleSignature = styleSig,
-                                cacheEnabled = cacheParagraphAnnotated,
+                                cacheEnabled = cacheParagraphAnnotated && isMarkdownAnnotatedCacheable(slice),
                             ) {
                                 runCatching {
                                     model.content.buildMarkdownAnnotatedString(
@@ -1177,7 +1207,7 @@ internal fun ChatMarkdown(
                     content = model.content,
                     node = model.node,
                     typography = model.typography,
-                    resolvedAccent = resolvedAccent,
+                    resolvedAccent = resolvedLinkColor,
                     bodyInkSpec = bodyInkSpec,
                     cacheEnabled = cacheParagraphAnnotated,
                 )
@@ -1201,7 +1231,7 @@ internal fun ChatMarkdown(
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 4.dp),
                                         thickness = 1.dp,
-                                        color = skinTokens.divider,
+                                        color = skinTokens.colors.divider,
                                     )
                                 }
                                 MarkdownBlockKind.HEADING -> {
@@ -1335,7 +1365,7 @@ internal fun ChatMarkdown(
                 SessionJumpChipsRow(
                     mentions = inlineSessionMentions,
                     nightMode = nightMode,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     onAccentSurface = onAccentSurface,
                     onOpenSession = openSessionReference
                 )
@@ -1356,7 +1386,7 @@ private fun PocketMarkdownList(
     bodyInkSpec: MarkdownBodyInkSpec
 ) {
     val components = LocalMarkdownComponents.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val ink = LocalContentColor.current
     val stepIndent = computeMarkdownListStepIndentDp(depth).dp
     val listItems = remember(node) {
@@ -1409,7 +1439,7 @@ private fun PocketMarkdownList(
                                         .size(13.5.dp)
                                         .clip(boxShape)
                                         .background(if (taskChecked) accent.copy(alpha = 0.85f) else Color.Transparent)
-                                        .border(1.1.dp, if (taskChecked) accent else skinTokens.divider, boxShape),
+                                        .border(1.1.dp, if (taskChecked) accent else skinTokens.colors.divider, boxShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (taskChecked) {
@@ -1418,7 +1448,7 @@ private fun PocketMarkdownList(
                                             fontSize = 9.sp,
                                             lineHeight = 9.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = skinTokens.onAccent
+                                            color = skinTokens.colors.onAccent
                                         )
                                     }
                                 }
@@ -1526,8 +1556,8 @@ private fun PocketMarkdownBlockQuote(
     barColor: Color
 ) {
     val components = LocalMarkdownComponents.current
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
     val ink = LocalContentColor.current
     val quoteJump = LocalQuoteBlockJump.current
     val quoteChildren = remember(node) {
@@ -1547,7 +1577,7 @@ private fun PocketMarkdownBlockQuote(
     val jumpDesc = if (quoteSnippet != null && quoteJump != null) stringResource(R.string.chat_quote_jump_desc) else null
 
     val surface = with(provider) {
-        Modifier.codeBlockSurface(tokens = skinTokens, shape = skinTokens.cardShape)
+        Modifier.codeBlockSurface(tokens = skinTokens, shape = skinTokens.shapes.card)
     }.drawBehind {
         val barW = 3.dp.toPx()
         val vInset = 5.dp.toPx()
@@ -1575,7 +1605,7 @@ private fun PocketMarkdownBlockQuote(
             .padding(start = 13.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        val quoteInk = if (ink == skinTokens.inkPrimary) skinTokens.inkPrimary.copy(alpha = 0.88f) else ink.copy(alpha = 0.86f)
+        val quoteInk = if (ink == skinTokens.colors.inkPrimary) skinTokens.colors.inkPrimary.copy(alpha = 0.88f) else ink.copy(alpha = 0.86f)
         CompositionLocalProvider(LocalContentColor provides quoteInk) {
             quoteChildren.forEach { child ->
                 MarkdownElement(
@@ -1618,16 +1648,16 @@ private fun PocketMarkdownCodeBlockCard(
         }
     }
 
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
     val surface = with(provider) {
-        Modifier.codeBlockSurface(tokens = skinTokens, shape = skinTokens.cardShape)
+        Modifier.codeBlockSurface(tokens = skinTokens, shape = skinTokens.shapes.card)
     }
     val codeStyle = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontSize = 12.5.sp,
         lineHeight = 18.5.sp,
-        color = skinTokens.inkPrimary
+        color = skinTokens.colors.inkPrimary
     )
 
     Column(
@@ -1641,7 +1671,7 @@ private fun PocketMarkdownCodeBlockCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(skinTokens.insetBg)
+                .background(skinTokens.colors.insetBg)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1650,7 +1680,7 @@ private fun PocketMarkdownCodeBlockCard(
                 text = block.language.ifBlank { stringResource(R.string.chat_code_fallback_lang) },
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = skinTokens.inkSecondary,
+                color = skinTokens.colors.inkSecondary,
                 modifier = Modifier.weight(1f)
             )
             // Toggle between Auto-Wrap (default) and Normal Horizontal Scroll mode
@@ -1658,9 +1688,9 @@ private fun PocketMarkdownCodeBlockCard(
                 modifier = with(provider) {
                     Modifier.tintedBadgeSurface(
                         tokens = skinTokens,
-                        tone = if (wrapLines) skinTokens.accent else skinTokens.inkSecondary,
+                        tone = if (wrapLines) skinTokens.colors.accent else skinTokens.colors.inkSecondary,
                         selected = wrapLines,
-                        shape = skinTokens.badgeShape,
+                        shape = skinTokens.shapes.badge,
                     )
                 }
                     .clickable { wrapLines = !wrapLines }
@@ -1670,16 +1700,16 @@ private fun PocketMarkdownCodeBlockCard(
                     text = stringResource(if (wrapLines) R.string.chat_code_wrap_lines else R.string.chat_code_scroll_lines),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (wrapLines) skinTokens.accent else skinTokens.inkSecondary
+                    color = if (wrapLines) skinTokens.colors.accent else skinTokens.colors.inkSecondary
                 )
             }
             Box(
                 modifier = with(provider) {
                     Modifier.tintedBadgeSurface(
                         tokens = skinTokens,
-                        tone = if (copied) skinTokens.live else skinTokens.inkSecondary,
+                        tone = if (copied) skinTokens.colors.live else skinTokens.colors.inkSecondary,
                         selected = copied,
-                        shape = skinTokens.badgeShape,
+                        shape = skinTokens.shapes.badge,
                     )
                 }
                     .clickable {
@@ -1692,12 +1722,12 @@ private fun PocketMarkdownCodeBlockCard(
                     text = stringResource(if (copied) R.string.common_copied else R.string.common_copy),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (copied) skinTokens.live else skinTokens.inkPrimary
+                    color = if (copied) skinTokens.colors.live else skinTokens.colors.inkPrimary
                 )
             }
         }
 
-        HorizontalDivider(thickness = 0.6.dp, color = skinTokens.divider)
+        HorizontalDivider(thickness = 0.6.dp, color = skinTokens.colors.divider)
 
         if (wrapLines) {
             Text(
@@ -1811,11 +1841,11 @@ private fun PocketMarkdownTable(
     }
     val totalWidthDp = remember(colWidthsDp) { colWidthsDp.fold(0.dp) { acc, w -> acc + w } }
 
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val ink = LocalContentColor.current
-    val borderCol = skinTokens.divider
-    val headerBg = skinTokens.insetBg
-    val altRowBg = skinTokens.insetBg.copy(alpha = 0.45f)
+    val borderCol = skinTokens.colors.divider
+    val headerBg = skinTokens.colors.insetBg
+    val altRowBg = skinTokens.colors.insetBg.copy(alpha = 0.45f)
     // Use RoundedCornerShape (Outline.Rounded) instead of ContinuousRoundedRectangle (Outline.Generic)
     // so very tall tables never lose descendant touch hit-testing, and key ScrollState per AST span
     // so multiple tables in one message always hold independent horizontal scroll state (ISS-250).
@@ -1893,7 +1923,7 @@ private fun PocketMarkdownTable(
                                         MarkdownAnnotatedStringCache.getOrBuild(
                                             slice = slice,
                                             styleSignature = cellStyleSig,
-                                            cacheEnabled = cacheEnabled,
+                                            cacheEnabled = cacheEnabled && isMarkdownAnnotatedCacheable(slice),
                                         ) {
                                             runCatching {
                                                 trimAnnotatedString(
@@ -1925,7 +1955,7 @@ private fun PocketMarkdownTable(
             Text(
                 text = stringResource(R.string.chat_table_scroll_hint),
                 fontSize = 10.sp,
-                color = skinTokens.inkSecondary,
+                color = skinTokens.colors.inkSecondary,
                 modifier = Modifier
                     .align(Alignment.End)
                     .padding(top = 3.dp, end = 2.dp)

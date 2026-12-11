@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Editorial list of recently advanced sessions inside a single four-state HubGroupCard
@@ -35,12 +36,12 @@ import androidx.compose.ui.unit.sp
 internal fun RecapSessionsCard(
     sessions: List<RecapSessionItem>,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onOpenSession: (String) -> Unit
 ) {
     if (sessions.isEmpty()) return
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
-    val headingFont = theme.titleFont
+    val headingFont = theme.typography.titleFont
 
     HubGroupCard(night = night, theme = theme) {
         Row(
@@ -52,13 +53,13 @@ internal fun RecapSessionsCard(
                 fontSize = 13.5.sp,
                 fontFamily = headingFont,
                 fontWeight = FontWeight.Bold,
-                color = theme.inkMain
+                color = theme.colors.inkPrimary
             )
             Spacer(Modifier.weight(1f))
             Text(
                 text = "Top ${sessions.size}",
                 fontSize = 10.5.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 style = tnum
             )
         }
@@ -70,7 +71,7 @@ internal fun RecapSessionsCard(
                 startInset = if (idx == 0) 14.dp else 30.dp,
                 endInset = 14.dp
             )
-            val tint = RecapPalette.agentColor(session.agent, theme.skinTokens)
+            val tint = RecapPalette.agentColor(session.agent, theme)
             val meta = localizedRecapSessionMeta(session)
             Row(
                 modifier = Modifier
@@ -86,14 +87,14 @@ internal fun RecapSessionsCard(
                         text = session.title,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = meta,
                         fontSize = 10.5.sp,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         style = tnum,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -102,7 +103,7 @@ internal fun RecapSessionsCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = stringResource(R.string.recap_open_session_cd),
-                    tint = theme.inkSub.copy(alpha = 0.58f),
+                    tint = theme.colors.inkSecondary.copy(alpha = 0.58f),
                     modifier = Modifier.size(16.dp)
                 )
             }

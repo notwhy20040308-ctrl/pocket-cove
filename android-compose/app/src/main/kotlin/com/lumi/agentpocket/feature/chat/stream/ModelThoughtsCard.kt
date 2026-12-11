@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal sealed interface ThoughtBlock {
     data class Prose(val text: String) : ThoughtBlock
@@ -198,7 +200,7 @@ internal fun shouldShowThoughtsBottomCollapse(
 
 /**
  * Collapsible card rendered above an AI response when native model thoughts / reasoning text is present.
- * Delegates all surface styling, shapes, and colors to [LocalPocketSurfaceProvider] & [LocalPocketSkinTokens].
+ * Delegates all surface styling, shapes, and colors to [LocalUiSurfaceProvider] & [LocalUiSkinTokens].
  */
 @Composable
 internal fun ModelThoughtsCard(
@@ -210,8 +212,8 @@ internal fun ModelThoughtsCard(
     messageKey: String = ""
 ) {
     if (thoughts.isBlank()) return
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val stickyHost = LocalStickyThoughtsHost.current
     val density = LocalDensity.current.density
     val stableStateKey = if (messageKey.isNotBlank()) "thoughts:$messageKey" else "thoughts_default"
@@ -225,13 +227,13 @@ internal fun ModelThoughtsCard(
         label = "thoughtsChevron"
     )
 
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val dividerColor = skinTokens.divider
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val dividerColor = skinTokens.colors.divider
     val bodyInk = inkMain.copy(alpha = 0.88f)
     val strongInk = inkMain
-    val codeBg = skinTokens.badgeBacking
+    val codeBg = skinTokens.colors.badgeBacking
     val codeInk = inkMain
 
     val titleText = stringResource(if (streaming) R.string.chat_thoughts_streaming_title else R.string.chat_thoughts_title)
@@ -283,9 +285,8 @@ internal fun ModelThoughtsCard(
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = true,
                 accentEdge = accent,
-                stackedShadow = true,
             )
     }
 
@@ -436,7 +437,7 @@ internal fun ModelThoughtsCard(
                                                     .excludeMessageTuck()
                                                     .codeBlockSurface(
                                                         tokens = skinTokens,
-                                                        shape = skinTokens.inputShape,
+                                                        shape = skinTokens.shapes.input,
                                                     )
                                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                                             },
@@ -493,8 +494,8 @@ internal fun ThoughtsBottomCollapseMicroPill(
     label: String = "",
     onCollapse: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val defaultPillLabel = stringResource(R.string.chat_thoughts_collapse_pill)
     val defaultCollapseDesc = stringResource(R.string.chat_thoughts_collapse_desc)
     val displayLabel = label.ifEmpty { defaultPillLabel }
@@ -504,7 +505,7 @@ internal fun ThoughtsBottomCollapseMicroPill(
     Column(modifier = Modifier.fillMaxWidth()) {
         HorizontalDivider(
             thickness = 0.5.dp,
-            color = skinTokens.divider.copy(alpha = 0.55f),
+            color = skinTokens.colors.divider.copy(alpha = 0.55f),
             modifier = Modifier.padding(horizontal = 14.dp)
         )
         Box(
@@ -532,9 +533,9 @@ internal fun ThoughtsBottomCollapseMicroPill(
                         Modifier
                             .controlPillSurface(
                                 tokens = skinTokens,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                                 active = false,
-                                tint = skinTokens.accent,
+                                tint = skinTokens.colors.accent,
                             )
                             .indication(interaction, LocalIndication.current)
                             .padding(horizontal = 11.dp, vertical = 3.5.dp)
@@ -543,7 +544,7 @@ internal fun ThoughtsBottomCollapseMicroPill(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = null,
-                        tint = skinTokens.inkSecondary,
+                        tint = skinTokens.colors.inkSecondary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
@@ -551,7 +552,7 @@ internal fun ThoughtsBottomCollapseMicroPill(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.15.sp,
-                        color = skinTokens.inkPrimary,
+                        color = skinTokens.colors.inkPrimary,
                         maxLines = 1
                     )
                 }

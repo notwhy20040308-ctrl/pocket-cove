@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Platform share distribution, Top Models (with sanitized display labels), Thinking Effort
@@ -34,10 +35,10 @@ internal fun RecapPlatformsCard(
     platforms: List<RecapPlatformItem>,
     accent: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
-    val headingFont = theme.titleFont
+    val headingFont = theme.typography.titleFont
     val anyTotalTokens = remember(platforms) { platforms.any { it.tokenBreakdown().totalTokens > 0L } }
     var selectedMetric by remember(anyTotalTokens) {
         mutableStateOf(if (anyTotalTokens) RecapPlatformMetric.TOTAL_TOKENS else RecapPlatformMetric.REQUESTS)
@@ -45,10 +46,10 @@ internal fun RecapPlatformsCard(
     val rows = remember(platforms, selectedMetric) {
         UsageRecapModels.computePlatformShares(platforms, selectedMetric)
     }
-    val pillShape = theme.chipShape
-    val barSegments = remember(rows, theme.skinTokens) {
+    val pillShape = theme.shapes.chip
+    val barSegments = remember(rows, theme) {
         rows.filter { it.share > 0.005 }.map {
-            RecapPalette.agentColor(it.item.agent, theme.skinTokens) to it.value.coerceAtLeast(1L)
+            RecapPalette.agentColor(it.item.agent, theme) to it.value.coerceAtLeast(1L)
         }
     }
 
@@ -67,14 +68,14 @@ internal fun RecapPlatformsCard(
                     fontSize = 13.5.sp,
                     fontFamily = headingFont,
                     fontWeight = FontWeight.Bold,
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
                 Row(
                     modifier = Modifier
                         .clip(pillShape)
-                        .background(theme.insetBg)
+                        .background(theme.colors.insetBg)
                         .border(0.65.dp, hubContainerBorderColor(night, theme), pillShape)
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -99,7 +100,7 @@ internal fun RecapPlatformsCard(
                                 text = metricLabel,
                                 fontSize = 10.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) (if (theme.skinTokens.floatingChrome) theme.inkMain else accent) else theme.inkSub,
+                                color = if (active) (if (theme.capabilities.floatingChrome) theme.colors.inkPrimary else accent) else theme.colors.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -114,7 +115,7 @@ internal fun RecapPlatformsCard(
             HubInsetDivider(night = night, theme = theme, startInset = if (idx == 0) 14.dp else 28.dp, endInset = 14.dp)
             val p = row.item
             val b = row.breakdown
-            val color = RecapPalette.agentColor(p.agent, theme.skinTokens)
+            val color = RecapPalette.agentColor(p.agent, theme)
             val primaryMetricText = when (selectedMetric) {
                 RecapPlatformMetric.TOTAL_TOKENS -> UsageRecapModels.formatCompact(b.totalTokens)
                 RecapPlatformMetric.OUTPUT_TOKENS -> UsageRecapModels.formatCompact(b.outputTokens)
@@ -130,14 +131,14 @@ internal fun RecapPlatformsCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-                    Text(localizedPlatformName(p.agent), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = theme.inkMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(localizedPlatformName(p.agent), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = theme.colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(UsageRecapPresentation.formatShareWholePct(row.share), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = color, style = tnum, maxLines = 1, softWrap = false)
                     b.cacheHitRate?.let { hit ->
-                        val hitColor = if (hit >= 0.65) theme.live else RecapPalette.tokenColor(RecapTokenSegmentKind.CACHED_INPUT, theme.skinTokens)
+                        val hitColor = if (hit >= 0.65) theme.colors.live else RecapPalette.tokenColor(RecapTokenSegmentKind.CACHED_INPUT, theme)
                         Text(stringResource(R.string.recap_hit_dot, UsageRecapModels.formatPercent(hit)), fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = hitColor, style = tnum, maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(primaryMetricText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = theme.inkMain, style = tnum, maxLines = 1, softWrap = false)
+                    Text(primaryMetricText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = theme.colors.inkPrimary, style = tnum, maxLines = 1, softWrap = false)
                 }
                 if (b.totalTokens > 0L) {
                     FlowRow(
@@ -145,12 +146,12 @@ internal fun RecapPlatformsCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(stringResource(R.string.recap_fresh_in, UsageRecapModels.formatCompact(b.freshInputTokens)), fontSize = 10.5.sp, color = theme.inkSub, style = tnum, maxLines = 1, softWrap = false)
-                        Text(stringResource(R.string.recap_cached_in, UsageRecapModels.formatCompact(b.cachedInputTokens)), fontSize = 10.5.sp, color = theme.inkSub, style = tnum, maxLines = 1, softWrap = false)
-                        Text(stringResource(R.string.recap_out_val, UsageRecapModels.formatCompact(b.outputTokens)), fontSize = 10.5.sp, color = theme.inkSub, style = tnum, maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.recap_fresh_in, UsageRecapModels.formatCompact(b.freshInputTokens)), fontSize = 10.5.sp, color = theme.colors.inkSecondary, style = tnum, maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.recap_cached_in, UsageRecapModels.formatCompact(b.cachedInputTokens)), fontSize = 10.5.sp, color = theme.colors.inkSecondary, style = tnum, maxLines = 1, softWrap = false)
+                        Text(stringResource(R.string.recap_out_val, UsageRecapModels.formatCompact(b.outputTokens)), fontSize = 10.5.sp, color = theme.colors.inkSecondary, style = tnum, maxLines = 1, softWrap = false)
                     }
                 } else {
-                    Text(stringResource(R.string.recap_metered_reqs, p.requests), fontSize = 10.5.sp, color = theme.inkSub, style = tnum, modifier = Modifier.padding(start = 13.dp))
+                    Text(stringResource(R.string.recap_metered_reqs, p.requests), fontSize = 10.5.sp, color = theme.colors.inkSecondary, style = tnum, modifier = Modifier.padding(start = 13.dp))
                 }
             }
         }
@@ -164,12 +165,12 @@ internal fun RecapModelsAndThinkingCard(
     coverage: RecapThinkingCoverage,
     tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
-    val headingFont = theme.titleFont
+    val headingFont = theme.typography.titleFont
     val trackBg = when {
-        !theme.skinTokens.floatingChrome -> theme.insetBg
+        !theme.capabilities.floatingChrome -> theme.colors.insetBg
         night -> Color.White.copy(alpha = 0.08f)
         else -> Color.Black.copy(alpha = 0.055f)
     }
@@ -183,9 +184,9 @@ internal fun RecapModelsAndThinkingCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.recap_top_models), fontSize = 13.5.sp, fontFamily = headingFont, fontWeight = FontWeight.Bold, color = theme.inkMain)
+                    Text(stringResource(R.string.recap_top_models), fontSize = 13.5.sp, fontFamily = headingFont, fontWeight = FontWeight.Bold, color = theme.colors.inkPrimary)
                     Spacer(Modifier.weight(1f))
-                    Text("Top ${topModels.size}", fontSize = 10.5.sp, color = theme.inkSub, style = tnum)
+                    Text("Top ${topModels.size}", fontSize = 10.5.sp, color = theme.colors.inkSecondary, style = tnum)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     topModels.forEachIndexed { idx, m ->
@@ -204,8 +205,8 @@ internal fun RecapModelsAndThinkingCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(cleanName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = theme.inkMain, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(metric, fontSize = 11.sp, color = theme.inkSub, style = tnum, maxLines = 1, softWrap = false)
+                                Text(cleanName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = theme.colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(metric, fontSize = 11.sp, color = theme.colors.inkSecondary, style = tnum, maxLines = 1, softWrap = false)
                             }
                             Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(trackBg)) {
                                 Box(modifier = Modifier.fillMaxWidth(frac).fillMaxHeight().clip(CircleShape).background(barColor))
@@ -221,25 +222,25 @@ internal fun RecapModelsAndThinkingCard(
         }
 
         if (efforts.isNotEmpty()) {
-            val effortSegments = remember(efforts, tint, theme.skinTokens) {
-                efforts.filter { it.share > 0.005 }.map { RecapPalette.effortColor(it.effort, tint, theme.skinTokens) to it.requests.coerceAtLeast(1L) }
+            val effortSegments = remember(efforts, tint, theme) {
+                efforts.filter { it.share > 0.005 }.map { RecapPalette.effortColor(it.effort, tint, theme) to it.requests.coerceAtLeast(1L) }
             }
-            val chipShape = theme.badgeShape
+            val chipShape = theme.shapes.badge
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.recap_thinking_effort), fontSize = 13.5.sp, fontFamily = headingFont, fontWeight = FontWeight.Bold, color = theme.inkMain)
+                    Text(stringResource(R.string.recap_thinking_effort), fontSize = 13.5.sp, fontFamily = headingFont, fontWeight = FontWeight.Bold, color = theme.colors.inkPrimary)
                     Spacer(Modifier.weight(1f))
                     if (coverage.totalRequests > 0) {
-                        Text("${coverage.reportedRequests}/${coverage.totalRequests}", fontSize = 11.sp, color = theme.inkSub, style = tnum)
+                        Text("${coverage.reportedRequests}/${coverage.totalRequests}", fontSize = 11.sp, color = theme.colors.inkSecondary, style = tnum)
                     }
                 }
                 RecapStackedBar(segments = effortSegments, heightDp = 7.5f)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(efforts, key = { it.effort }) { e ->
-                        val c = RecapPalette.effortColor(e.effort, tint, theme.skinTokens)
+                        val c = RecapPalette.effortColor(e.effort, tint, theme)
                         val effortCn = localizedThinkingEffortLabel(e.effort).ifBlank { localizedThinkingEffortLabel(e.label) }.ifBlank { e.label.ifBlank { e.effort } }
                         Row(
                             modifier = Modifier.clip(chipShape).background(c.copy(alpha = if (night) 0.16f else 0.10f)).padding(horizontal = 7.5.dp, vertical = 3.dp),
@@ -247,7 +248,7 @@ internal fun RecapModelsAndThinkingCard(
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Box(Modifier.size(6.dp).clip(CircleShape).background(c))
-                            Text("$effortCn ${UsageRecapPresentation.formatShareWholePct(e.share)}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = theme.inkMain, style = tnum, maxLines = 1, softWrap = false)
+                            Text("$effortCn ${UsageRecapPresentation.formatShareWholePct(e.share)}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = theme.colors.inkPrimary, style = tnum, maxLines = 1, softWrap = false)
                         }
                     }
                 }

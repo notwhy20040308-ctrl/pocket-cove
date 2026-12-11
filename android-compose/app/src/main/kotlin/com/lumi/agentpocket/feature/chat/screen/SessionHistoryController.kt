@@ -689,24 +689,11 @@ internal class SessionHistoryController(
                     connGen != directory.currentConnectionGeneration() ||
                     state.value.activeSession?.id != sid
                 ) return@launch
-                val encodedSid = URLEncoder.encode(sid, "UTF-8")
-                val encodedQ = URLEncoder.encode(trimmed, "UTF-8")
-                val res = PocketHttp.request(
-                    appContext,
-                    store,
-                    "GET",
-                    "/api/agents/sessions/$encodedSid/messages/search?q=$encodedQ&limit=30",
-                    null
-                )
+                val parsed = readSessionMessageSearch(appContext, store, sid, trimmed)
                 if (chatGen != history.chatGeneration.get() ||
                     connGen != directory.currentConnectionGeneration() ||
                     state.value.activeSession?.id != sid
                 ) return@launch
-                val parsed = ChatMessageSearchEngine.parseRemoteSearchResponse(
-                    json = res,
-                    fallbackSessionId = sid,
-                    fallbackQuery = trimmed
-                )
                 state.update { st ->
                     if (chatGen == history.chatGeneration.get() &&
                         connGen == directory.currentConnectionGeneration() &&

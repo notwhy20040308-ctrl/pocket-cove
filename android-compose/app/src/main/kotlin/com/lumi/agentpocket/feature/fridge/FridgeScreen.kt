@@ -55,6 +55,9 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 fun FridgeGlassScreen(
@@ -68,10 +71,10 @@ fun FridgeGlassScreen(
     onReverseEvent: ((JSONObject) -> Unit)? = null,
     bottomNav: (@Composable (Modifier) -> Unit)? = null
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = state.nightMode, palette = state.themePalette)
     provider.ScreenBackdrop(
-        night = state.nightMode,
-        palette = state.themePalette,
+        tokens = tokens,
         captureContent = false,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -116,14 +119,14 @@ fun FridgeGlassContent(
     var searchOpen by remember { mutableStateOf(state.fridgeQuery.isNotBlank()) }
     var expandedEventId by remember { mutableStateOf<String?>(null) }
 
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val night = tokens.night
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val divider = tokens.divider
-    val seal = tokens.sealAccent
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val divider = tokens.colors.divider
+    val seal = tokens.colors.sealAccent
 
     LaunchedEffect(state.fridgeView) {
         val current = inspectedItem ?: return@LaunchedEffect
@@ -208,11 +211,11 @@ fun FridgeGlassContent(
             PocketRoleTile(roleKey = "fridge", size = 34.dp, nightMode = night)
             Spacer(Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
-                if (tokens.showEditorialDoubleRules) {
+                if (tokens.capabilities.showEditorialDoubleRules) {
                     Text(
                         text = "PANTRY LEDGER",
                         fontSize = 9.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
                         color = seal,
@@ -229,7 +232,7 @@ fun FridgeGlassContent(
                             else -> "小冰箱"
                         },
                         fontSize = 18.sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = inkMain,
                     )
@@ -237,7 +240,7 @@ fun FridgeGlassContent(
                         Text(
                             text = "${activeItemsCount} 种",
                             fontSize = 12.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = accent,
                         )
@@ -247,8 +250,8 @@ fun FridgeGlassContent(
                     Text(
                         text = state.fridgeStatus,
                         fontSize = 11.sp,
-                        fontFamily = tokens.bodyFont,
-                        color = if ("冲突" in state.fridgeStatus) tokens.warn else inkSub,
+                        fontFamily = tokens.typography.bodyFont,
+                        color = if ("冲突" in state.fridgeStatus) tokens.colors.warn else inkSub,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -258,8 +261,8 @@ fun FridgeGlassContent(
             val searchBtnMod = with(provider) {
                 Modifier
                     .size(34.dp)
-                    .clip(tokens.controlShape)
-                    .toolbarIconSurface(tokens = tokens, active = searchOpen)
+                    .clip(tokens.shapes.control)
+                    .toolbarButtonSurface(tokens = tokens, active = searchOpen)
                     .clickable {
                         if (searchOpen) {
                             searchOpen = false
@@ -275,7 +278,7 @@ fun FridgeGlassContent(
                     contentDescription = "搜索食材",
                     tint = when {
                         !searchOpen -> inkMain
-                        tokens.floatingChrome -> tokens.onAccent
+                        tokens.capabilities.floatingChrome -> tokens.colors.onAccent
                         else -> accent
                     },
                     modifier = Modifier.size(17.dp),
@@ -285,8 +288,8 @@ fun FridgeGlassContent(
             val syncBtnMod = with(provider) {
                 Modifier
                     .size(34.dp)
-                    .clip(tokens.controlShape)
-                    .toolbarIconSurface(tokens = tokens, active = false)
+                    .clip(tokens.shapes.control)
+                    .toolbarButtonSurface(tokens = tokens, active = false)
                     .clickable(onClick = onSync)
             }
             Box(modifier = syncBtnMod, contentAlignment = Alignment.Center) {
@@ -302,8 +305,8 @@ fun FridgeGlassContent(
                 val closeBtnMod = with(provider) {
                     Modifier
                         .size(34.dp)
-                        .clip(tokens.controlShape)
-                        .toolbarIconSurface(tokens = tokens, active = false)
+                        .clip(tokens.shapes.control)
+                        .toolbarButtonSurface(tokens = tokens, active = false)
                         .semantics { contentDescription = "关闭小冰箱" }
                         .clickable(onClick = onClose)
                 }
@@ -330,9 +333,9 @@ fun FridgeGlassContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(tokens.chipShape)
-                    .background(tokens.insetBg)
-                    .border(0.85.dp, divider, tokens.chipShape)
+                    .clip(tokens.shapes.chip)
+                    .background(tokens.colors.insetBg)
+                    .border(0.85.dp, divider, tokens.shapes.chip)
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -346,13 +349,13 @@ fun FridgeGlassContent(
                                 with(provider) {
                                     base.controlPillSurface(
                                         tokens = tokens,
-                                        shape = tokens.chipShape,
+                                        shape = tokens.shapes.chip,
                                         active = true,
                                         tint = tabTint,
                                     )
                                 }
                             } else {
-                                base.clip(tokens.chipShape)
+                                base.clip(tokens.shapes.chip)
                             }
                         }
                         .clickable { onSubTab(k) }
@@ -361,14 +364,14 @@ fun FridgeGlassContent(
                         Text(
                             text = label,
                             fontSize = 12.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) inkMain else inkSub,
                         )
                     }
                 }
             }
-            if (tokens.showEditorialDoubleRules) {
+            if (tokens.capabilities.showEditorialDoubleRules) {
                 Spacer(Modifier.height(6.dp))
                 provider.ChromeDivider(tokens)
             }
@@ -383,7 +386,7 @@ fun FridgeGlassContent(
                     Text(
                         text = "搜食材、别名、分类、标签或备注…",
                         fontSize = 13.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         color = inkSub,
                     )
                 },
@@ -399,10 +402,10 @@ fun FridgeGlassContent(
                         }
                     }
                 } else null,
-                shape = tokens.inputShape,
+                shape = tokens.shapes.input,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = tokens.cardBg,
-                    unfocusedContainerColor = tokens.insetBg,
+                    focusedContainerColor = tokens.colors.cardBg,
+                    unfocusedContainerColor = tokens.colors.insetBg,
                     focusedBorderColor = accent.copy(alpha = 0.85f),
                     unfocusedBorderColor = divider,
                     focusedTextColor = inkMain,
@@ -429,7 +432,7 @@ fun FridgeGlassContent(
                     val active = (f == "全部" && state.fridgeFilter.isEmpty()) || f == state.fridgeFilter
                     val chipMod = with(provider) {
                         Modifier
-                            .clip(tokens.chipShape)
+                            .clip(tokens.shapes.chip)
                             .chipSurface(tokens = tokens, tint = accent, selected = active)
                             .clickable { onFilter(if (f == "全部") "" else f) }
                             .padding(horizontal = 12.dp, vertical = 5.5.dp)
@@ -438,7 +441,7 @@ fun FridgeGlassContent(
                         Text(
                             text = f,
                             fontSize = 12.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) accent.fridgeReadableOnTint(tokens) else inkMain,
                         )
@@ -459,7 +462,7 @@ fun FridgeGlassContent(
                     val emptyMod = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .groupedContainerSurface(tokens = tokens)
+                            .groupedContainerSurface(tokens = tokens, cornerDp = Dp.Unspecified)
                     }
                     Box(modifier = emptyMod) {
                         Text(
@@ -469,7 +472,7 @@ fun FridgeGlassContent(
                                 else -> "这里目前空空的，点下方记一笔。"
                             },
                             fontSize = 13.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             color = inkSub,
                             modifier = Modifier.padding(18.dp),
                         )
@@ -489,13 +492,13 @@ fun FridgeGlassContent(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(fridgeZoneDotColor(zoneName, night, warnColor = tokens.warn)),
+                                        .background(fridgeZoneDotColor(zoneName, night, warnColor = tokens.colors.warn)),
                                 )
                                 Spacer(Modifier.width(7.dp))
                                 Text(
                                     text = zoneName,
                                     fontSize = 12.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
                                     color = inkSub,
                                 )
@@ -503,7 +506,7 @@ fun FridgeGlassContent(
                                 Text(
                                     text = "${zoneItems.size}",
                                     fontSize = 11.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     color = inkSub.copy(alpha = 0.72f),
                                 )
                             }
@@ -545,9 +548,8 @@ fun FridgeGlassContent(
                             .fillMaxWidth()
                             .cardSurface(
                                 tokens = tokens,
-                                note = false,
+                                elevated = false,
                                 accentEdge = stripeCol,
-                                stackedShadow = false,
                             )
                             .clickable { inspectedItem = true to item }
                     }
@@ -571,7 +573,7 @@ fun FridgeGlassContent(
                                 Text(
                                     text = item.optString("name"),
                                     fontSize = 14.5.sp,
-                                    fontFamily = tokens.titleFont,
+                                    fontFamily = tokens.typography.titleFont,
                                     fontWeight = FontWeight.Bold,
                                     color = inkMain,
                                     maxLines = 1,
@@ -586,7 +588,7 @@ fun FridgeGlassContent(
                                     Text(
                                         text = sub,
                                         fontSize = 11.5.sp,
-                                        fontFamily = tokens.bodyFont,
+                                        fontFamily = tokens.typography.bodyFont,
                                         color = inkSub,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -598,7 +600,7 @@ fun FridgeGlassContent(
                                 Modifier
                                     .controlPillSurface(
                                         tokens = tokens,
-                                        shape = tokens.chipShape,
+                                        shape = tokens.shapes.chip,
                                         active = true,
                                         tint = accent,
                                     )
@@ -609,7 +611,7 @@ fun FridgeGlassContent(
                                 Text(
                                     text = "已买",
                                     fontSize = 12.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
                                     color = accent.fridgeReadableOnTint(tokens),
                                 )
@@ -643,12 +645,12 @@ fun FridgeGlassContent(
                             ) {
                                 Surface(
                                     color = kindColor.copy(alpha = 0.14f),
-                                    shape = tokens.badgeShape,
+                                    shape = tokens.shapes.badge,
                                 ) {
                                     Text(
                                         text = kindLabel,
                                         fontSize = 10.5.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         fontWeight = FontWeight.SemiBold,
                                         color = kindColor.fridgeReadableOnTint(tokens),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
@@ -658,7 +660,7 @@ fun FridgeGlassContent(
                                 Text(
                                     text = item.optString("name"),
                                     fontSize = 14.sp,
-                                    fontFamily = tokens.titleFont,
+                                    fontFamily = tokens.typography.titleFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = inkMain,
                                     maxLines = 1,
@@ -670,7 +672,7 @@ fun FridgeGlassContent(
                                     Text(
                                         text = qtyBadge,
                                         fontSize = 13.5.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         fontWeight = FontWeight.Bold,
                                         color = kindColor.fridgeReadableOnTint(tokens),
                                     )
@@ -680,7 +682,7 @@ fun FridgeGlassContent(
                             Text(
                                 text = "$actor · $stamp" + if (!expanded && noteText.isNotEmpty()) " · $noteText" else "",
                                 fontSize = 11.5.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 color = inkSub,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -691,7 +693,7 @@ fun FridgeGlassContent(
                                     Text(
                                         text = noteText,
                                         fontSize = 12.sp,
-                                        fontFamily = tokens.bodyFont,
+                                        fontFamily = tokens.typography.bodyFont,
                                         color = inkMain.copy(alpha = 0.85f),
                                         lineHeight = 17.sp,
                                     )
@@ -702,7 +704,7 @@ fun FridgeGlassContent(
                                     Text(
                                         text = "依据：$sourceText",
                                         fontSize = 11.sp,
-                                        fontFamily = tokens.bodyFont,
+                                        fontFamily = tokens.typography.bodyFont,
                                         color = inkSub,
                                     )
                                 }
@@ -723,8 +725,9 @@ fun FridgeGlassContent(
                                             Modifier
                                                 .controlPillSurface(
                                                     tokens = tokens,
-                                                    shape = tokens.chipShape,
+                                                    shape = tokens.shapes.chip,
                                                     active = false,
+                                                    tint = tokens.colors.accent,
                                                 )
                                                 .clickable { onReverseEvent(item) }
                                                 .padding(horizontal = 12.dp, vertical = 5.dp)
@@ -733,7 +736,7 @@ fun FridgeGlassContent(
                                             Text(
                                                 text = "撤回这笔记录",
                                                 fontSize = 11.5.sp,
-                                                fontFamily = tokens.metaFont,
+                                                fontFamily = tokens.typography.metaFont,
                                                 fontWeight = FontWeight.Medium,
                                                 color = inkMain,
                                             )
@@ -750,7 +753,7 @@ fun FridgeGlassContent(
         if (state.fridgeSubTab != "events") {
             Spacer(Modifier.height(6.dp))
             Surface(
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
                 color = seal,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -766,16 +769,16 @@ fun FridgeGlassContent(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = tokens.onAccent,
+                        tint = tokens.colors.onAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (state.fridgeSubTab == "wishes") "添加待购" else "记一笔入库",
                         fontSize = 13.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.onAccent,
+                        color = tokens.colors.onAccent,
                     )
                 }
             }

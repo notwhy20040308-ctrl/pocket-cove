@@ -29,7 +29,6 @@ class StreamPlatformIntegrationTest {
         compose.setContent {
             CompositionLocalProvider(
                 LocalChatPlatformRegistry provides registry,
-                LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                 LocalPaperJournal provides paper, LocalReduceMotion provides true
             ) {
                 val projection = remember(night) { state.copy(nightMode = night).chatProjection() }

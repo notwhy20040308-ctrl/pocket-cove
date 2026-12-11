@@ -663,8 +663,8 @@ class ChatPortTest {
 
     @Test
     fun dualChatScreens_wireRememberChatPortOrchestratorAndDecoupleLocalPaperJournal() {
-        assertTrue(GlassChatSurfaces.isPaperSurface.not())
-        assertTrue(JournalChatSurfaces.isPaperSurface)
+        assertTrue(liquidGlassSkin.paper.not())
+        assertTrue(paperJournalSkin.paper)
     }
 
     // ---- Helpers ----

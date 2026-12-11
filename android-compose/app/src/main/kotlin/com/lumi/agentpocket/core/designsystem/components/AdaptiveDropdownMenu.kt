@@ -62,6 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupProperties
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure deterministic visual specification for [AdaptiveDropdownMenu] across all four skin × lighting states:
@@ -114,9 +118,9 @@ internal object AdaptiveMenuTokens {
     const val DEFAULT_MAX_WIDTH_DP = 272f
     const val ITEM_MIN_HEIGHT_DP = 40f
 
-    internal fun resolveProviderForCompat(useEditorialSkin: Boolean): PocketSurfaceProvider {
+    internal fun resolveProviderForCompat(useEditorialSkin: Boolean): UiSurfaceProvider {
         val targetSkinId = if (useEditorialSkin) "paper_journal" else "liquid_glass"
-        return PocketSkinRegistry.resolve(targetSkinId)
+        return BuiltInSkinsBootstrap.resolveProvider(targetSkinId)
     }
 
     fun resolve(
@@ -133,31 +137,31 @@ internal object AdaptiveMenuTokens {
     }
 
     fun resolve(
-        tokens: PocketSkinTokens,
+        tokens: UiSkinTokens,
         accentOverride: Color? = null
     ): AdaptiveMenuSpec {
         val night = tokens.night
         val palette = tokens.palette
-        val editorialSurface = !tokens.floatingChrome
-        val accent = accentOverride ?: tokens.accent
-        val surface = tokens.modalBg.copy(alpha = tokens.modalBg.alpha.coerceAtLeast(0.95f))
+        val editorialSurface = !tokens.capabilities.floatingChrome
+        val accent = accentOverride ?: tokens.colors.accent
+        val surface = tokens.colors.modalBg.copy(alpha = tokens.colors.modalBg.alpha.coerceAtLeast(0.95f))
         val surfaceLum = surface.luminance()
-        val dangerLum = tokens.danger.luminance()
+        val dangerLum = tokens.colors.danger.luminance()
         val dangerContrast = (maxOf(surfaceLum, dangerLum) + 0.05f) / (minOf(surfaceLum, dangerLum) + 0.05f)
         val resolvedDanger = if (dangerContrast >= 5.2f) {
-            tokens.danger
+            tokens.colors.danger
         } else {
-            lerp(tokens.danger, tokens.inkPrimary, 0.38f)
+            lerp(tokens.colors.danger, tokens.colors.inkPrimary, 0.38f)
         }
-        val pressHighlight = tokens.softTint(accent).copy(alpha = 0.09f)
+        val pressHighlight = tokens.colors.softTint(accent).copy(alpha = 0.09f)
         val shadowAlpha = if (night) 0.55f else 0.14f
 
         return AdaptiveMenuSpec(
             paper = editorialSurface,
             night = night,
             palette = palette,
-            cornerRadiusDp = if (tokens.floatingChrome) GLASS_CORNER_DP else PAPER_CORNER_DP,
-            itemCornerRadiusDp = if (tokens.floatingChrome) GLASS_ITEM_CORNER_DP else PAPER_ITEM_CORNER_DP,
+            cornerRadiusDp = if (tokens.capabilities.floatingChrome) GLASS_CORNER_DP else PAPER_CORNER_DP,
+            itemCornerRadiusDp = if (tokens.capabilities.floatingChrome) GLASS_ITEM_CORNER_DP else PAPER_ITEM_CORNER_DP,
             minWidthDp = DEFAULT_MIN_WIDTH_DP,
             maxWidthDp = DEFAULT_MAX_WIDTH_DP,
             itemMinHeightDp = ITEM_MIN_HEIGHT_DP,
@@ -165,24 +169,24 @@ internal object AdaptiveMenuTokens {
             containerMidColor = surface,
             containerBottomColor = surface,
             representativeSurfaceColor = surface,
-            borderTopColor = tokens.divider,
-            borderMidColor = tokens.divider,
-            borderBottomColor = tokens.divider,
+            borderTopColor = tokens.colors.divider,
+            borderMidColor = tokens.colors.divider,
+            borderBottomColor = tokens.colors.divider,
             borderWidthDp = 1.0f,
-            innerCatchlightColor = tokens.divider,
+            innerCatchlightColor = tokens.colors.divider,
             paperTopBindingColor = Color.Transparent,
-            shadowColor = tokens.scrimColor.copy(alpha = shadowAlpha),
+            shadowColor = tokens.colors.scrimColor.copy(alpha = shadowAlpha),
             shadowElevationDp = if (night) 12f else 8f,
-            textPrimary = tokens.inkPrimary,
-            textSecondary = tokens.inkSecondary,
+            textPrimary = tokens.colors.inkPrimary,
+            textSecondary = tokens.colors.inkSecondary,
             accentColor = accent,
             dangerColor = resolvedDanger,
-            iconDefaultTint = tokens.inkSecondary,
+            iconDefaultTint = tokens.colors.inkSecondary,
             pressHighlightColor = pressHighlight,
-            dividerColor = tokens.divider,
+            dividerColor = tokens.colors.divider,
             usesPaperTexture = editorialSurface,
-            usesContinuousSquircle = tokens.floatingChrome,
-            usesFresnelHighlight = tokens.floatingChrome,
+            usesContinuousSquircle = tokens.capabilities.floatingChrome,
+            usesFresnelHighlight = tokens.capabilities.floatingChrome,
         )
     }
 }
@@ -210,7 +214,7 @@ internal fun AdaptiveDropdownMenu(
     onDismissRequest: () -> Unit,
     night: Boolean,
     palette: String = "mint",
-    paper: Boolean = !LocalPocketSkinTokens.current.floatingChrome,
+    paper: Boolean = !LocalUiSkinTokens.current.capabilities.floatingChrome,
     modifier: Modifier = Modifier,
     minWidth: Dp = AdaptiveMenuTokens.DEFAULT_MIN_WIDTH_DP.dp,
     maxWidth: Dp = AdaptiveMenuTokens.DEFAULT_MAX_WIDTH_DP.dp,
@@ -219,10 +223,10 @@ internal fun AdaptiveDropdownMenu(
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val activeProvider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val activeProvider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val requestedEditorial = paper
-    val resolvedProvider = if (requestedEditorial == !activeTokens.floatingChrome) {
+    val resolvedProvider = if (requestedEditorial == !activeTokens.capabilities.floatingChrome) {
         activeProvider
     } else {
         AdaptiveMenuTokens.resolveProviderForCompat(useEditorialSkin = requestedEditorial)
@@ -238,7 +242,7 @@ internal fun AdaptiveDropdownMenu(
             resolvedProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    if (skinTokens.supportsLiveBackdrop && expanded && TRACE_GLASS) {
+    if (skinTokens.capabilities.supportsLiveBackdrop && expanded && TRACE_GLASS) {
         GlassProbe.hit("AdaptiveDropdownMenu")
     }
     val spec = remember(skinTokens, accentOverride) {
@@ -251,8 +255,8 @@ internal fun AdaptiveDropdownMenu(
     val menuBody: @Composable () -> Unit = {
         ProvideAppLanguageLocals {
             CompositionLocalProvider(
-                LocalPocketSurfaceProvider provides resolvedProvider,
-                LocalPocketSkinTokens provides skinTokens,
+                LocalUiSurfaceProvider provides resolvedProvider,
+                LocalUiSkinTokens provides skinTokens,
                 LocalAdaptiveMenuSpec provides spec,
                 LocalContentColor provides spec.textPrimary
             ) {
@@ -265,11 +269,13 @@ internal fun AdaptiveDropdownMenu(
                         bottom = 12.dp
                     )
                 ) {
-                    val menuShape: Shape = skinTokens.dialogShape
+                    val menuShape: Shape = skinTokens.shapes.dialog
                     val menuTokens = remember(skinTokens, spec) {
                         skinTokens.copy(
-                            accent = spec.accentColor,
-                            modalBg = spec.representativeSurfaceColor,
+                            colors = skinTokens.colors.copy(
+                                accent = spec.accentColor,
+                                modalBg = spec.representativeSurfaceColor,
+                            ),
                         )
                     }
                     val surfaceModifier = with(resolvedProvider) {
@@ -369,7 +375,7 @@ internal fun AdaptiveDropdownMenuItem(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val spec = LocalAdaptiveMenuSpec.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val textColor = when {
         tint != null -> tint
         destructive -> spec.dangerColor
@@ -396,7 +402,7 @@ internal fun AdaptiveDropdownMenuItem(
             text = label,
             fontSize = 13.5.sp,
             lineHeight = 18.sp,
-            fontFamily = if (emphasized) skinTokens.titleFont else skinTokens.bodyFont,
+            fontFamily = if (emphasized) skinTokens.typography.titleFont else skinTokens.typography.bodyFont,
             fontWeight = when {
                 emphasized || destructive -> FontWeight.SemiBold
                 else -> FontWeight.Medium
@@ -480,13 +486,13 @@ internal fun AdaptiveDropdownMenuDivider(
     modifier: Modifier = Modifier,
     horizontalInset: Dp = 10.dp
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalInset, vertical = 3.5.dp)
             .height(0.75.dp)
-            .background(skinTokens.divider)
+            .background(skinTokens.colors.divider)
     )
 }
 
@@ -498,7 +504,7 @@ internal fun AdaptiveMenuSwatchDot(
     color: Color,
     size: Dp = 8.5.dp
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val animatedColor by animateColorAsState(
         targetValue = color,
         animationSpec = tween(durationMillis = 160),
@@ -509,7 +515,7 @@ internal fun AdaptiveMenuSwatchDot(
             .size(size)
             .clip(CircleShape)
             .background(animatedColor)
-            .border(0.8.dp, skinTokens.divider, CircleShape)
+            .border(0.8.dp, skinTokens.colors.divider, CircleShape)
     )
 }
 
@@ -606,7 +612,7 @@ internal object AdaptiveMenuIcons {
         hierarchy: SubagentIconHierarchy = SubagentIconHierarchy.PRIMARY,
         active: Boolean = false,
         night: Boolean = false,
-        paper: Boolean = !LocalPocketSkinTokens.current.floatingChrome
+        paper: Boolean = !LocalUiSkinTokens.current.capabilities.floatingChrome
     ) {
         val aspect = SubagentRatioDisplay.CLUSTER_VIEWBOX_HEIGHT / SubagentRatioDisplay.CLUSTER_VIEWBOX_WIDTH
         SubagentClusterIcon(

@@ -47,9 +47,11 @@ import com.lumi.agentpocket.core.theme.SessionNavigationController
 import com.lumi.agentpocket.core.theme.SyncWindowStatusBar
 import com.lumi.agentpocket.core.theme.applyFullscreenStatusBar
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
+import com.lumi.agentpocket.ui.contract.host.LocalUiDialogHost
+import com.lumi.agentpocket.ui.contract.host.LocalUiSkinDiagnosticHook
+import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnosticHook
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.plugin.UiWidgetSlotOverrides
-import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
@@ -438,17 +440,15 @@ class MainActivity : ComponentActivity() {
                     fontScale = baseDensity.fontScale * displayPrefs.fontScale
                 )
             }
-            val hasNativeSurfaceOverride = remember(skin.id) { PocketSkinRegistry.hasNativeDescriptor(skin.id) }
-            val customUiPlugin = remember(skin.id, hasNativeSurfaceOverride, v3Catalog.revision) {
-                if (hasNativeSurfaceOverride) null else UiSkinRegistry.resolve(skin.id)
+            val uiSurfaceProvider = remember(skin.id, v3Catalog.revision) {
+                BuiltInSkinsBootstrap.resolveProvider(skin.id)
             }
-            val surfaceProvider = remember(skin.id, customUiPlugin, v3Catalog.revision) { PocketSkinRegistry.resolve(skin.id) }
             val displayMetrics = resources.displayMetrics
             val performanceProfile = remember(
                 displayPrefs.renderTier,
                 displayPrefs.prewarmEnabled,
                 displayPrefs.downsampledBackdropEnabled,
-                surfaceProvider.supportsLiveBackdrop,
+                uiSurfaceProvider.supportsLiveBackdrop,
                 displayMetrics.widthPixels,
                 displayMetrics.heightPixels,
                 baseConfiguration.smallestScreenWidthDp,
@@ -456,7 +456,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 PocketPerformanceHost.resolveProfile(
                     tier = displayPrefs.renderTier,
-                    supportsLiveBackdrop = surfaceProvider.supportsLiveBackdrop,
+                    supportsLiveBackdrop = uiSurfaceProvider.supportsLiveBackdrop,
                     prewarmEnabled = displayPrefs.prewarmEnabled,
                     downsampledBackdropEnabled = displayPrefs.downsampledBackdropEnabled,
                     screenWidthPx = displayMetrics.widthPixels,
@@ -478,24 +478,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val uiSurfaceProvider = if (customUiPlugin != null) {
-                remember(skin.id, customUiPlugin, v3Catalog.revision) { UiSkinRegistry.resolveProvider(skin.id) }
-            } else {
-                rememberUiSurfaceProviderAdapter(surfaceProvider)
-            }
-            val directPluginUiTokens = if (customUiPlugin != null) {
-                remember(uiSurfaceProvider, chrome.nightMode, chrome.themePalette, v3Catalog.revision) {
-                    uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
-                }
-            } else {
-                null
-            }
             val activeV3Theme = remember(v3Catalog, skin.id) {
                 v3Catalog.themeCatalog.resolveActive(V3CatalogRuntime.rawThemeId(skin.id))
             }
-            val skinTokens = remember(surfaceProvider, directPluginUiTokens, chrome.nightMode, chrome.themePalette, glassLiveRevision) {
-                directPluginUiTokens?.toPocketSkinTokens()
-                    ?: surfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
+            val uiSkinTokens = remember(
+                uiSurfaceProvider,
+                chrome.nightMode,
+                chrome.themePalette,
+                v3Catalog.revision,
+                glassLiveRevision,
+            ) {
+                uiSurfaceProvider.resolveTokens(chrome.nightMode, chrome.themePalette)
             }
             val perfCaptureEnabled by PerformanceDiagnosticsRecorder.captureEnabledFlow.collectAsStateWithLifecycle()
             val frameMonitor = remember(displayPrefs.showFpsOverlay || perfCaptureEnabled) {
@@ -531,8 +524,12 @@ class MainActivity : ComponentActivity() {
                     )
                 }.distinctUntilChanged().collect { scene -> PerformanceDiagnosticsRecorder.updateScene(scene) }
             }
-            val uiSkinTokens = directPluginUiTokens ?: remember(skinTokens) { skinTokens.toUiSkinTokens() }
-            val uiRenderPolicy = remember(renderPolicy) { renderPolicy.toUiRenderPolicy() }
+            val uiRenderPolicy = remember(performanceProfile, reduceMotion) {
+                performanceProfile.toUiRenderPolicy(reduceMotion = reduceMotion)
+            }
+            val skinDiagnosticHook = remember {
+                UiSkinDiagnosticHook { component -> if (TRACE_GLASS) GlassProbe.hit(component) }
+            }
             val forceReconnect = remember(vm) {
                 {
                     vm.forceReconnectAndRefresh()
@@ -555,12 +552,13 @@ class MainActivity : ComponentActivity() {
                 LocalPocketPerformanceProfile provides performanceProfile,
                 LocalRenderPolicy provides renderPolicy,
                 LocalGlassRenderMode provides renderPolicy.glassRenderMode,
-                LocalPocketSurfaceProvider provides surfaceProvider,
-                LocalPocketSkinTokens provides skinTokens,
                 LocalUiRenderPolicy provides uiRenderPolicy,
                 LocalUiSurfaceProvider provides uiSurfaceProvider,
                 LocalUiSkinTokens provides uiSkinTokens,
+                LocalUiDialogHost provides AppUiDialogHost,
+                LocalUiSkinDiagnosticHook provides skinDiagnosticHook,
                 LocalUiWidgetSlots provides UiWidgetSlotOverrides.Empty,
+                LocalFastScrollerSide provides resolveFastScrollerSide(chrome.edgeHandleLeft),
                 LocalForceReconnect provides forceReconnect,
                 LocalReconnectInProgress provides reconnecting,
             ) {
@@ -581,7 +579,9 @@ class MainActivity : ComponentActivity() {
                     if (workbenchPolicy == performanceProfile.renderPolicy) performanceProfile
                     else performanceProfile.copy(renderPolicy = workbenchPolicy)
                 }
-                val uiWorkbenchPolicy = remember(workbenchPolicy) { workbenchPolicy.toUiRenderPolicy() }
+                val uiWorkbenchPolicy = remember(workbenchProfile, reduceMotion) {
+                    workbenchProfile.toUiRenderPolicy(reduceMotion = reduceMotion)
+                }
                 CompositionLocalProvider(
                     LocalPocketPerformanceProfile provides workbenchProfile,
                     LocalRenderPolicy provides workbenchPolicy,
@@ -666,7 +666,7 @@ class MainActivity : ComponentActivity() {
             )
             if (overlays.showAntigravityPermissionsSheet) {
                 PocketAntigravityPermissionsHost(
-                    chrome.nightMode, chrome.themePalette, skin, appLanguageController, engineeringHubController, fullscreenModeController
+                    chrome.nightMode, chrome.themePalette, appLanguageController, engineeringHubController, fullscreenModeController
                 ) {
                     RenderPermissionsPanelPlugin(
                         binding = PermissionsPanelBinding(

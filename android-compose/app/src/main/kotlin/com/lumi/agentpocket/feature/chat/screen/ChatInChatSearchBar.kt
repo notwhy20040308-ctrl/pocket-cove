@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Skin-driven floating in-chat message search bar docked directly beneath the chat top bar.
@@ -225,20 +228,20 @@ internal fun ChatInChatSearchBar(
         else emptyList()
     }
 
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val rule = skinTokens.divider
-    val wellBg = skinTokens.insetBg
-    val wellShape = skinTokens.inputShape
-    val btnShape = skinTokens.controlShape
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val rule = skinTokens.colors.divider
+    val wellBg = skinTokens.colors.insetBg
+    val wellShape = skinTokens.shapes.input
+    val btnShape = skinTokens.shapes.control
 
     val containerModifier = modifier
         .fillMaxWidth()
         .padding(
-            horizontal = skinTokens.chromeHorizontalMargin.coerceAtLeast(10.dp),
+            horizontal = skinTokens.metrics.chromeHorizontalMargin.coerceAtLeast(10.dp),
             vertical = 4.dp,
         )
         .let { mod ->
@@ -246,7 +249,7 @@ internal fun ChatInChatSearchBar(
                 mod.floatingOverlaySurface(
                     tokens = skinTokens,
                     tint = accent,
-                    shape = skinTokens.cardShape,
+                    shape = skinTokens.shapes.card,
                 )
             }
         }
@@ -346,7 +349,7 @@ internal fun ChatInChatSearchBar(
                 Text(
                     text = countText,
                     fontSize = 11.sp,
-                    fontFamily = skinTokens.metaFont,
+                    fontFamily = skinTokens.typography.metaFont,
                     fontWeight = FontWeight.SemiBold,
                     color = if (localMatchesCount > 0) inkMain else inkSub,
                     style = TabularNumStyle,
@@ -458,7 +461,7 @@ internal fun ChatInChatSearchBar(
                         Text(
                             text = headerLabel,
                             fontSize = 11.5.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = accent,
                             modifier = Modifier.weight(1f),
@@ -530,19 +533,19 @@ internal fun ChatInChatSearchBar(
 private fun RemoteSearchMatchRow(
     match: ChatRemoteSearchMatch,
     locating: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val rowShape = tokens.inputShape
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
+    val rowShape = tokens.shapes.input
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
     val roleLabel = stringResource(
         if (match.role.equals("user", ignoreCase = true)) R.string.chat_search_older_role_user
         else R.string.chat_search_older_role_ai
     )
     val timeLabel = remember(match.createdAt) { PocketModels.shortTime(match.createdAt) }
-    val highlightBg = tokens.softTint(accent, strong = true)
+    val highlightBg = tokens.colors.softTint(accent, strong = true)
     val annotatedSnippet = remember(match.snippet, match.matchStart, match.matchLength, highlightBg, inkMain) {
         buildAnnotatedString {
             val text = match.snippet
@@ -564,8 +567,8 @@ private fun RemoteSearchMatchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(tokens.insetBg)
-            .border(0.6.dp, tokens.divider, rowShape)
+            .background(tokens.colors.insetBg)
+            .border(0.6.dp, tokens.colors.divider, rowShape)
             .clickable(enabled = !locating, role = Role.Button, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -578,7 +581,7 @@ private fun RemoteSearchMatchRow(
             Text(
                 text = roleLabel,
                 fontSize = 10.sp,
-                fontFamily = tokens.metaFont,
+                fontFamily = tokens.typography.metaFont,
                 fontWeight = FontWeight.Bold,
                 color = accent,
                 maxLines = 1
@@ -587,7 +590,7 @@ private fun RemoteSearchMatchRow(
                 Text(
                     text = timeLabel,
                     fontSize = 10.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     color = inkSub,
                     style = TabularNumStyle,
                     maxLines = 1

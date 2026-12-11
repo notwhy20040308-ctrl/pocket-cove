@@ -40,12 +40,17 @@ internal fun ProjectHubModalOverlays(
         )
     }
 
+    val hubProjectChoices = remember(hub.issues, hub.ideas, hub.batches, hub.missions, state.sessions) {
+        buildHubProjectChoices(hub, state.sessions)
+    }
+
     if (modals.showCreateIssue) {
         QuickCaptureIssueSheet(
             draft = hub.issueDraft,
             store = store,
             night = night,
             palette = palette,
+            availableProjects = hubProjectChoices,
             onUpdateDraft = actions.onUpdateIssueDraft,
             onClearDraft = actions.onClearIssueDraft,
             onAttachmentUploaded = actions.onAppendIssueDraftAttachment,
@@ -65,6 +70,7 @@ internal fun ProjectHubModalOverlays(
             store = store,
             night = night,
             palette = palette,
+            availableProjects = hubProjectChoices,
             onUpdateDraft = actions.onUpdateIdeaDraft,
             onClearDraft = actions.onClearIdeaDraft,
             onAttachmentUploaded = actions.onAppendIdeaDraftAttachment,
@@ -176,4 +182,49 @@ internal fun ProjectHubModalOverlays(
             }
         )
     }
+}
+
+internal fun buildHubProjectChoices(
+    hub: BacklogModels.ProjectHubState,
+    sessions: List<PocketModels.SessionItem>,
+): List<Pair<String, String>> {
+    val entries = LinkedHashMap<String, String>()
+    fun record(rawId: String?, rawLabel: String? = null) {
+        val trimmed = rawId?.trim().orEmpty()
+        if (trimmed.isEmpty()) return
+        val normalized = ProjectCoordinatorStore.normalizeProjectKey(trimmed)
+        if (entries.containsKey(normalized)) return
+        val label = rawLabel?.trim()?.takeIf { it.isNotEmpty() }
+            ?: ProjectCoordinatorStore.projectDisplayName(trimmed)
+        entries[normalized] = label
+    }
+    record("agent-pocket", "AgentPocket")
+    record("AIProjectManager", "APM")
+    hub.issues.forEach { record(it.project) }
+    hub.ideas.forEach { record(it.project) }
+    hub.batches.forEach { record(it.project) }
+    hub.missions.forEach { record(it.project) }
+    sessions.forEach { session ->
+        record(session.projectId, session.projectName)
+    }
+    return entries.entries.map { it.key to it.value }
+}
+
+internal fun resolveHubProjectChoices(
+    availableProjects: List<Pair<String, String>>,
+    currentProject: String,
+): List<Pair<String, String>> {
+    val base = if (availableProjects.isNotEmpty()) {
+        availableProjects
+    } else {
+        listOf(
+            "agent-pocket" to "AgentPocket",
+            "AIProjectManager" to "APM",
+        )
+    }
+    val trimmedCurrent = currentProject.trim()
+    if (trimmedCurrent.isEmpty() || base.any { it.first.equals(trimmedCurrent, ignoreCase = true) }) {
+        return base
+    }
+    return base + (trimmedCurrent to ProjectCoordinatorStore.projectDisplayName(trimmedCurrent))
 }

@@ -9,6 +9,8 @@ import { access, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
 import { firstPrompt, logChanges, logPage, logRecentRecords, validateLogCursor } from "../history/log-feed.mjs";
+import { createRawLineMatcher, scanJsonlBackwards } from "../history/log-search.mjs";
+import { matchMessageForSearch } from "../../application/session-search.mjs";
 import { antigravityActivityDetail, antigravityActivityDiff } from "../history/activity-detail.mjs";
 import { mediaRecords } from "../history/media-record.mjs";
 import { toolActivity } from "../history/tool-activity.mjs";
@@ -25,6 +27,7 @@ import { plannerMeta } from "./planner-phase.mjs";
 import { hasCompletedCompact, nativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
 import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
+import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
 import { antigravityUserImages } from "./input-media.mjs";
@@ -96,6 +99,36 @@ function statusExtensions(family, nativeExtensions) {
   return family.sessionKind === "primary"
     ? { ...nativeExtensions, subagentCount: family.subagentCount, activeSubagentCount: family.activeSubagentCount }
     : nativeExtensions;
+}
+
+function backgroundTaskHeadline(count) {
+  return Number.isSafeInteger(count) && count > 0 ? "后台 " + count + " 个任务进行中" : "后台任务进行中";
+}
+
+function mergeBackgroundExtensions(extensions, bgTasks) {
+  if (!Array.isArray(bgTasks) || !bgTasks.length) return extensions;
+  return {
+    ...extensions,
+    backgroundActive: true,
+    backgroundTaskCount: bgTasks.length,
+    backgroundRevision: bgTasks.slice(0, 12).map(task => task.stepIndex).join(","),
+  };
+}
+
+function backgroundTaskActivities(bgTasks) {
+  if (!Array.isArray(bgTasks) || !bgTasks.length) return [];
+  return bgTasks.map(task => ({
+    id: "ag-bg:" + task.shortId,
+    kind: "tool",
+    toolKind: "background",
+    name: task.toolName || "background_task",
+    title: task.title || task.toolName || task.shortId,
+    summary: "后台挂起 · " + task.shortId,
+    ...(task.description ? { detailSummary: task.description } : {}),
+    target: task.shortId,
+    state: "running",
+    ...(task.startedAt ? { at: task.startedAt } : {}),
+  }));
 }
 
 function antigravityRecord(record, offset, decorate, child) {
@@ -330,8 +363,17 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   const directoryPreviews = versionedRead();
   const directoryStates = versionedRead();
   const firstPrompts = versionedRead();
+  const backgroundTasksCache = versionedRead();
   const messagePages = new Map();
   const fileStamp = info => snapshotStamp(info) + ":" + (info?.ctimeMs ?? "");
+  async function readBackgroundTasks(id, row) {
+    const database = row?.database ?? await source.resolveNative(id).catch(() => undefined);
+    if (!database) return [];
+    const [dbStat, walStat] = await source.nativeStats(id);
+    if (!dbStat) return [];
+    const version = JSON.stringify([database, fileStamp(dbStat), fileStamp(walStat)]);
+    return backgroundTasksCache(id, version, () => readAgyBackgroundTasks(database, 16));
+  }
   async function directoryVersion(id, row) {
     const [database, wal] = await source.nativeStats(id);
     return JSON.stringify([row.file, row.fileVersion, row.database, fileStamp(database), fileStamp(wal)]);
@@ -512,26 +554,30 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   async function describe(id, { fresh = false, preserveReplyOrder = false } = {}) {
     const row = await get(id);
     const nativeSession = useNative(id);
-    const [state, goalHistory] = await Promise.all([
+    const archived = Boolean(hidden?.has(row.scope));
+    const [state, goalHistory, bgTasks] = await Promise.all([
       readStatus(id, { row, includeTurn: true, fresh, probe: true, preserveReplyOrder }),
       readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })),
+      !archived ? readBackgroundTasks(id, row).catch(() => []) : Promise.resolve([]),
     ]);
     const goal = goalHistory?.goal;
     const pastGoals = goalHistory?.pastGoals;
     const { status, killed, currentTurnId = null } = state;
-    const archived = Boolean(hidden?.has(row.scope));
     const family = await visibleFamily(id);
     const title = family.subagentMeta?.role || titles.read(id) || family.subagentMeta?.nickname;
     const model = nativeSession ? modelProfiles?.read(id)?.profile ?? undefined : undefined;
+    const mergedExtensions = mergeBackgroundExtensions(statusExtensions(family, state.extensions), bgTasks);
     recordDirectoryStatus(id, status);
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), row.updatedAt,
         { writable: !archived && (bridge.has(id) || nativeSession), status }),
-      ...family, platformTitle: title, workspace: titles.workspace(id), archived, extensions: statusExtensions(family, state.extensions),
+      ...family, platformTitle: title, workspace: titles.workspace(id), archived, extensions: mergedExtensions,
       acceptsRunningQueue: acceptsRunningQueue(id),
       model, slashCatalogProfile: model,
       ...(goal ? { goal } : {}),
       ...(pastGoals?.length ? { pastGoals } : {}),
+      ...(mergedExtensions?.backgroundActive && status !== "running"
+        ? { runHeadline: backgroundTaskHeadline(bgTasks.length) } : {}),
       ...(nativeSession ? {
         modelSettings: true, steerSupported: !killed, immediateIdle: state.idleConfirmed && !currentTurnId,
         canInterruptTurn: Boolean(!archived && status === "running" && currentTurnId),
@@ -668,15 +714,19 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     const goal = goalHistory?.goal;
     const pastGoals = goalHistory?.pastGoals;
+    const bgTasks = !historical && (!directory || extensions?.backgroundActive)
+      ? await readBackgroundTasks(id, row).catch(() => [])
+      : [];
     if (!historical) recordDirectoryStatus(id, status);
     const session = await project(id, row.updatedAt, { ...parsed, status }, row.file, row.fileVersion, child, historical);
+    const mergedExtensions = mergeBackgroundExtensions(statusExtensions(session, extensions), bgTasks);
     return { ...parsed, status, unexportedMessages, session: {
-      ...session, extensions: statusExtensions(session, extensions),
+      ...session, extensions: mergedExtensions,
       writable: !historical && session.writable && !hidden?.has(row.scope),
       idleQueueStart: !historical && !killed && queuedStartState(status, currentTurnId),
       ...(goal ? { goal } : {}),
       ...(pastGoals?.length ? { pastGoals } : {}),
-      ...(extensions?.backgroundActive ? { runHeadline: "后台任务进行中" } : {}),
+      ...(mergedExtensions?.backgroundActive ? { runHeadline: backgroundTaskHeadline(bgTasks.length) } : {}),
       ...(nativeSession && !historical ? {
         steerSupported: !killed, currentTurnId, immediateIdle: idleConfirmed && !currentTurnId,
         canInterruptTurn: Boolean(!hidden?.has(row.scope) && status === "running" && currentTurnId),
@@ -744,11 +794,119 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       await access(config.antigravityBrain, constants.R_OK);
       return { ready: true, detail: (config.antigravityBridge || config.antigravityAgentApi) ? "会话原件可读，本机会话使用投递桥" : "会话原件可读，投递桥尚未接入" };
     },
-    async pinnedSessions() {
-      const ids = await native.pinnedIds(titles.pinnedIds());
-      return [...ids].map(id => "antigravity:" + id);
+    ownsNativePin(id) {
+      return Boolean(config.antigravityAgentApi?.connectionFile || config.antigravityAgentApi?.daemonDirectory) &&
+        (id === undefined || useNative(id));
     },
+    async pinnedSessions() {
+      if (!this.ownsNativePin()) return [];
+      const ids = await native.pinnedIds(titles.pinnedIds());
+      return [...ids].filter(id => this.ownsNativePin(id)).map(id => "antigravity:" + id);
+    },
+    setPinned: native.setPinned,
     list, listSubagents: list, page, describe, acceptsRunningQueue,
+    async searchMessages(
+      id,
+      query,
+      {
+        limit = 30,
+        sanitize = true,
+        maxSnippetLength = 220,
+        stopAtFirstMatch = false,
+        maxBytes = 128 * 1024 * 1024,
+        timeBudgetMs = 8000,
+        signal,
+      } = {},
+    ) {
+      signal?.throwIfAborted();
+      const row = await get(id, { localOnly: true });
+      if (!row.file) return undefined;
+      const child = await childContext(id);
+      const decorate = files && ((text, reference) => files.desktop(row.scope, text, reference));
+      const rawLineMayMatch = createRawLineMatcher(query);
+      const nativeSession = useNative(id);
+      const hasRepairs = nativeSession && replyRepairs.has(id);
+      const matches = [];
+      const seenIds = new Set();
+      let totalMatched = 0;
+      let minStep = Infinity;
+      let checkedUnexported = false;
+
+      function considerMessage(msg) {
+        if (!msg || typeof msg.id !== "string" || seenIds.has(msg.id)) return false;
+        seenIds.add(msg.id);
+        const hit = matchMessageForSearch(msg, query, { sanitize, maxSnippetLength });
+        if (!hit) return false;
+        totalMatched += 1;
+        if (matches.length < limit) matches.push(hit);
+        return stopAtFirstMatch && matches.length >= limit;
+      }
+
+      async function checkUnexported(tailStep) {
+        if (checkedUnexported || !hasRepairs) return false;
+        checkedUnexported = true;
+        const unexported = await cachedPhases(id, replyRepairs.latest(id, tailStep));
+        for (let i = unexported.length - 1; i >= 0; i -= 1) {
+          if (considerMessage(unexported[i])) return true;
+        }
+        return false;
+      }
+
+      const scan = await scanJsonlBackwards(
+        row.file,
+        { maxBytes, timeBudgetMs, signal },
+        async (lineBuf, offset) => {
+          const lineStr = lineBuf.toString("utf8");
+          const isUserOrPlanner = lineStr.includes('"USER_INPUT"') || lineStr.includes('"PLANNER_RESPONSE"');
+          const isChildDispatch = Boolean(child?.dispatch) && lineStr.includes('"SYSTEM_MESSAGE"');
+          if (!isUserOrPlanner && !isChildDispatch) return false;
+
+          const stepMatch = /"step_index"\s*:\s*(\d+)/.exec(lineStr);
+          const step = stepMatch ? Number(stepMatch[1]) : null;
+          if (!checkedUnexported && hasRepairs && step !== null) {
+            if (await checkUnexported(step)) return true;
+          }
+
+          if (isUserOrPlanner && step !== null && /"status"\s*:\s*"DONE"/.test(lineStr)) {
+            if (step >= minStep) return false;
+            minStep = step;
+          }
+
+          const maybeTruncated = lineStr.includes("truncated_fields") || lineStr.includes("<truncated ");
+          const maybeDesktopAttachment = Boolean(files) && lineStr.includes('"USER_INPUT"') &&
+            (lineStr.includes("AgentPocket") || lineStr.includes("附件"));
+          if (!maybeTruncated && !maybeDesktopAttachment && !rawLineMayMatch(lineStr)) {
+            return false;
+          }
+
+          let record;
+          try { record = JSON.parse(lineStr); } catch { return false; }
+          if (needsFullContent(record)) {
+            const patch = await fullRecord(id, record).catch(() => undefined);
+            record = restoreRecord(record, patch);
+            if (needsFullContent(record) && patch?.content === undefined && nativeSession) {
+              const repaired = replyRepairs.read(id, "ag-" + record.step_index);
+              if (repaired !== undefined) {
+                record = { ...record, content: repaired, truncated_fields: undefined };
+              }
+            }
+          }
+          const entry = antigravityRecord(record, offset, decorate, child);
+          if (entry?.message && considerMessage(entry.message)) return true;
+          return false;
+        },
+      );
+
+      if (!scan.stoppedEarly && !checkedUnexported && hasRepairs) {
+        await checkUnexported(-1);
+      }
+
+      return {
+        totalMatched,
+        truncated: !stopAtFirstMatch && (scan.truncated || totalMatched > limit),
+        matches,
+      };
+    },
     historyDeliveryReferences: true,
     async directoryMember(id, query, { overview = false } = {}) {
       if (!overview) return describe(id, query);
@@ -856,7 +1014,9 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         const turnId = state && status !== "running" ? null : live.turnId ?? probed?.currentTurnId ?? null;
         const idleConfirmed = live.idleConfirmed || probed?.idleConfirmed === true;
         if (state) recordDirectoryStatus(id, status);
-        return { ...result, ...family, status, currentTurnId: turnId, extensions: statusExtensions(family, state?.extensions ?? live.extensions ?? probed?.extensions),
+        const bgTasks = await readBackgroundTasks(id, row).catch(() => []);
+        return { ...result, ...family, status, currentTurnId: turnId,
+          extensions: mergeBackgroundExtensions(statusExtensions(family, state?.extensions ?? live.extensions ?? probed?.extensions), bgTasks),
           acceptsRunningQueue: false, steerSupported: useNative(id),
           ...(status ? { idleQueueStart: queuedStartState(status, turnId) } : {}),
           immediateIdle: idleConfirmed && !turnId, canInterruptTurn: status === "running" && Boolean(turnId),
@@ -926,8 +1086,10 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       if (!useNative(id)) {
         const observed = state || result.next === base ? undefined : (await readTranscriptState(row, id))?.status ?? result.status;
         const status = state?.status ?? (observed && displayedStatus(observed, row.updatedAt));
+        const bgTasks = await readBackgroundTasks(id, row).catch(() => []);
         recordDirectoryStatus(id, status);
-        return { ...result, status, steerSupported: false, extensions: statusExtensions(family),
+        return { ...result, status, steerSupported: false,
+          extensions: mergeBackgroundExtensions(statusExtensions(family), bgTasks),
           ...(status ? { idleQueueStart: queuedStartState(status) } : {}) };
       }
       const started = result.events.some(event => !event.correction && event.message?.role === "user" && event.message.kind !== "question_answer");
@@ -945,8 +1107,10 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const status = state?.status ?? (started && !exported?.idleConfirmed ? "running" : live.status ?? transcriptStatus);
       const turnId = state && status !== "running" ? null : live.turnId ?? probed?.currentTurnId ?? null;
       const idleConfirmed = live.idleConfirmed || probed?.idleConfirmed === true;
+      const bgTasks = await readBackgroundTasks(id, row).catch(() => []);
       recordDirectoryStatus(id, status);
-      return { ...result, status, currentTurnId: turnId, extensions: statusExtensions(family, state?.extensions ?? live.extensions ?? probed?.extensions) ?? null,
+      return { ...result, status, currentTurnId: turnId,
+        extensions: mergeBackgroundExtensions(statusExtensions(family, state?.extensions ?? live.extensions ?? probed?.extensions), bgTasks) ?? null,
         ...(live.terminalTurnId && !started ? { turnEnded: true, terminalTurnId: live.terminalTurnId,
           terminalMessages: live.terminalMessages } : {}),
         steerSupported: true, immediateIdle: idleConfirmed && !turnId,
@@ -955,35 +1119,72 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     },
     async progress(id, session) {
       const row = await get(id);
-      if (!row.file) return;
-      const [progressState, goalHistory] = await Promise.all([
-        readProgress(row, id),
-        readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })),
+      if (!row.file && !row.database) return;
+      const [progressState, goalHistory, bgTasks] = await Promise.all([
+        row.file ? readProgress(row, id) : Promise.resolve({ turn: undefined }),
+        row.file ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })) : Promise.resolve({ goal: undefined, pastGoals: [] }),
+        readBackgroundTasks(id, row).catch(() => []),
       ]);
       const sessionGoal = goalHistory?.goal;
       const pastGoals = goalHistory?.pastGoals;
       const hasPastGoals = Boolean(pastGoals?.length);
       const trace = progressState.turn?.snapshot();
       const goal = sessionGoal ?? trace?.goal;
-      const lastEventAt = [trace?.lastEventAt, sessionGoal?.updatedAt, pastGoals?.[0]?.completedAt].filter(Boolean).sort().at(-1);
-      if (!trace || trace.ended) {
-        return goal || hasPastGoals ? {
+      const bgActivities = backgroundTaskActivities(bgTasks);
+      const bgCount = bgTasks.length;
+      const bgTimes = bgTasks.map(task => task.startedAt).filter(Boolean).sort();
+      const bgEarliestAt = bgTimes[0];
+      const bgLatestAt = bgTimes.at(-1);
+      const lastEventAt = [trace?.lastEventAt, sessionGoal?.updatedAt, pastGoals?.[0]?.completedAt, bgLatestAt].filter(Boolean).sort().at(-1);
+      const foregroundRunning = Boolean(trace && !trace.ended) && (!session || running(session));
+      if (!foregroundRunning) {
+        if (bgCount > 0) {
+          return {
+            activities: bgActivities,
+            backgroundTaskCount: bgCount,
+            headline: backgroundTaskHeadline(bgCount),
+            ...(bgEarliestAt ? { turnStartedAt: bgEarliestAt } : {}),
+            ...(lastEventAt ? { lastEventAt } : {}),
+            ...(goal ? { goal } : {}),
+            ...(hasPastGoals ? { pastGoals } : {}),
+            extensions: mergeBackgroundExtensions(session?.extensions, bgTasks),
+          };
+        }
+        if (!trace || trace.ended) {
+          return goal || hasPastGoals ? {
+            ...(goal ? { goal } : {}),
+            ...(hasPastGoals ? { pastGoals } : {}),
+            ...(lastEventAt ? { lastEventAt } : {}),
+          } : undefined;
+        }
+        if (session && !running(session) && !session.extensions?.backgroundActive) {
+          return goal || hasPastGoals ? {
+            turnId: trace.turnId,
+            turnStartedAt: trace.turnStartedAt,
+            ...(lastEventAt ? { lastEventAt } : {}),
+            ...(goal ? { goal } : {}),
+            ...(hasPastGoals ? { pastGoals } : {}),
+          } : undefined;
+        }
+        return {
+          ...trace,
           ...(goal ? { goal } : {}),
           ...(hasPastGoals ? { pastGoals } : {}),
           ...(lastEventAt ? { lastEventAt } : {}),
-        } : undefined;
+        };
       }
-      if (session && !running(session) && !session.extensions?.backgroundActive) {
-        return goal || hasPastGoals ? {
-          turnId: trace.turnId,
-          turnStartedAt: trace.turnStartedAt,
-          ...(lastEventAt ? { lastEventAt } : {}),
-          ...(goal ? { goal } : {}),
-          ...(hasPastGoals ? { pastGoals } : {}),
-        } : undefined;
-      }
+      const traceActivities = trace.activities ?? [];
+      const seen = new Set(traceActivities.map(item => item.id));
+      const mergedActivities = bgCount > 0
+        ? [...traceActivities, ...bgActivities.filter(item => !seen.has(item.id))]
+        : traceActivities;
       return {
         ...trace,
+        ...(mergedActivities.length ? { activities: mergedActivities } : {}),
+        ...(bgCount > 0 ? {
+          backgroundTaskCount: bgCount,
+          extensions: mergeBackgroundExtensions(trace.extensions ?? session?.extensions, bgTasks),
+        } : {}),
         ...(goal ? { goal } : {}),
         ...(hasPastGoals ? { pastGoals } : {}),
         ...(lastEventAt ? { lastEventAt } : {}),

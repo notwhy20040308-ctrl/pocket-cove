@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 /**
  * Dual-pane split workspace container.
@@ -89,8 +91,9 @@ internal fun PadSplitWorkspace(
     onClearSplitCodeRequest: () -> Unit = {},
     onOpenArchitectureDocs: (() -> Unit)? = null,
     onToast: ((String) -> Unit)? = null,
+    onSubmitReviewFeedback: ((String) -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val context = LocalContext.current
     val showToast: (String) -> Unit = remember(onToast, context) {
         onToast ?: { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
@@ -115,7 +118,7 @@ internal fun PadSplitWorkspace(
                     if (isSplitActive && primaryFocused) {
                         Modifier.border(
                             width = 1.dp,
-                            color = tokens.accent.copy(alpha = if (tokens.night) 0.45f else 0.36f),
+                            color = tokens.colors.accent.copy(alpha = if (tokens.night) 0.45f else 0.36f),
                         )
                     } else {
                         Modifier
@@ -174,7 +177,7 @@ internal fun PadSplitWorkspace(
                         if (secondaryFocused) {
                             Modifier.border(
                                 width = 1.dp,
-                                color = tokens.accent.copy(alpha = if (tokens.night) 0.45f else 0.36f),
+                                color = tokens.colors.accent.copy(alpha = if (tokens.night) 0.45f else 0.36f),
                             )
                         } else {
                             Modifier
@@ -215,13 +218,22 @@ internal fun PadSplitWorkspace(
                             ) {
                                 FileAndDiffReaderContent(
                                     request = splitCodeRequest,
-                                    paper = !tokens.floatingChrome,
+                                    paper = !tokens.capabilities.floatingChrome,
                                     night = tokens.night,
                                     palette = tokens.palette,
                                     onToast = showToast,
                                     onDismiss = onClearSplitCodeRequest,
                                     embeddedInDock = true,
                                     modifier = Modifier.fillMaxSize(),
+                                    onSubmitReviewFeedback = if (
+                                        onSubmitReviewFeedback != null &&
+                                        splitCodeRequest is ReaderSheetRequest.MessageMarkdownDoc &&
+                                        splitCodeRequest.sessionId == activeSessionId
+                                    ) {
+                                        onSubmitReviewFeedback
+                                    } else {
+                                        null
+                                    },
                                 )
                             }
                         } else {
@@ -271,8 +283,8 @@ internal fun PadSplitPaneHeader(
     splitCodeTitle: String? = null,
     onSecondaryPaneModeChange: ((PadSecondaryPaneMode) -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val closeDesc = stringResource(R.string.pad_split_close_pane_desc)
     val swapDesc = stringResource(R.string.pad_split_swap_to_primary_desc)
     val switcherDesc = stringResource(R.string.pad_cmd_switch_session_desc)
@@ -281,9 +293,9 @@ internal fun PadSplitPaneHeader(
     val isRunning = statusLower in activeStates
     val isWaiting = statusLower == "waiting"
     val statusColor = when {
-        isWaiting -> tokens.warn
-        isRunning -> tokens.runningAccent
-        else -> tokens.inkSecondary
+        isWaiting -> tokens.colors.warn
+        isRunning -> tokens.colors.runningAccent
+        else -> tokens.colors.inkSecondary
     }
     val statusLabel = when {
         isWaiting -> stringResource(R.string.pad_split_status_waiting)
@@ -296,7 +308,7 @@ internal fun PadSplitPaneHeader(
             .fillMaxWidth()
             .background(
                 if (focused) {
-                    tokens.accent.copy(alpha = if (tokens.night) 0.08f else 0.05f)
+                    tokens.colors.accent.copy(alpha = if (tokens.night) 0.08f else 0.05f)
                 } else {
                     padShellPaneBackground(tokens = tokens, elevated = false)
                 }
@@ -312,7 +324,7 @@ internal fun PadSplitPaneHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(if (focused) tokens.accent else Color.Transparent),
+                .background(if (focused) tokens.colors.accent else Color.Transparent),
         )
         Row(
             modifier = Modifier
@@ -335,13 +347,13 @@ internal fun PadSplitPaneHeader(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(tokens.insetBg)
-                            .border(0.75.dp, tokens.divider, RoundedCornerShape(6.dp))
+                            .background(tokens.colors.insetBg)
+                            .border(0.75.dp, tokens.colors.divider, RoundedCornerShape(6.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = "</>",
-                            color = tokens.accent,
+                            color = tokens.colors.accent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
@@ -350,10 +362,10 @@ internal fun PadSplitPaneHeader(
                     }
                     Text(
                         text = splitCodeTitle ?: "代码与 Diff 视图",
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -365,7 +377,7 @@ internal fun PadSplitPaneHeader(
                     modifier = Modifier
                         .weight(1f)
                         .height(30.dp)
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .semantics { contentDescription = switcherDesc }
                         .clickable(role = Role.Button) {
                             onFocusPane()
@@ -380,17 +392,17 @@ internal fun PadSplitPaneHeader(
                     }
                     Text(
                         text = session?.displayTitle ?: stringResource(R.string.pad_split_picker_title),
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Text(
                         text = "\u25BE",
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.5.sp,
                     )
                 }
@@ -413,7 +425,7 @@ internal fun PadSplitPaneHeader(
                 Row(
                     modifier = Modifier
                         .height(24.dp)
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(pillMod)
                         .clickable(role = Role.Button) {
                             onFocusPane()
@@ -431,10 +443,10 @@ internal fun PadSplitPaneHeader(
                     )
                     Text(
                         text = statusLabel,
-                        color = if (isRunning || isWaiting) statusColor else tokens.inkSecondary,
+                        color = if (isRunning || isWaiting) statusColor else tokens.colors.inkSecondary,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -442,13 +454,13 @@ internal fun PadSplitPaneHeader(
 
             if (!isCodeMode && onSwapToPrimary != null) {
                 val swapMod = with(surfaceProvider) {
-                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                 }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .height(26.dp)
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(swapMod)
                         .semantics { contentDescription = swapDesc }
                         .clickable(role = Role.Button, onClick = onSwapToPrimary)
@@ -456,7 +468,7 @@ internal fun PadSplitPaneHeader(
                 ) {
                     Text(
                         text = "\u21C4",
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -465,13 +477,13 @@ internal fun PadSplitPaneHeader(
             }
 
             val closeMod = with(surfaceProvider) {
-                Modifier.toolbarIconSurface(tokens = tokens, active = false)
+                Modifier.toolbarButtonSurface(tokens = tokens, active = false)
             }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(tokens.controlShape)
+                    .clip(tokens.shapes.control)
                     .then(closeMod)
                     .semantics { contentDescription = closeDesc }
                     .clickable(role = Role.Button, onClick = onClosePane),
@@ -479,7 +491,7 @@ internal fun PadSplitPaneHeader(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -492,7 +504,7 @@ private fun PadSecondaryModeSwitcher(
     selectedMode: PadSecondaryPaneMode,
     onSelectMode: (PadSecondaryPaneMode) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val trackShape = RoundedCornerShape(999.dp)
     val pillShape = RoundedCornerShape(999.dp)
     val options = listOf(
@@ -503,8 +515,8 @@ private fun PadSecondaryModeSwitcher(
         modifier = Modifier
             .height(26.dp)
             .clip(trackShape)
-            .background(tokens.insetBg)
-            .border(0.75.dp, tokens.divider, trackShape)
+            .background(tokens.colors.insetBg)
+            .border(0.75.dp, tokens.colors.divider, trackShape)
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -519,8 +531,8 @@ private fun PadSecondaryModeSwitcher(
                     .then(
                         if (isSelected) {
                             Modifier
-                                .background(tokens.cardBg, pillShape)
-                                .border(0.75.dp, tokens.accent.copy(alpha = 0.55f), pillShape)
+                                .background(tokens.colors.cardBg, pillShape)
+                                .border(0.75.dp, tokens.colors.accent.copy(alpha = 0.55f), pillShape)
                         } else {
                             Modifier
                         }
@@ -531,10 +543,10 @@ private fun PadSecondaryModeSwitcher(
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) tokens.accent else tokens.inkSecondary,
+                    color = if (isSelected) tokens.colors.accent else tokens.colors.inkSecondary,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -549,10 +561,16 @@ private fun PadSecondaryCodeEmptyPane(
     onOpenArchitectureDocs: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val cardMod = with(surfaceProvider) {
-        Modifier.surfaceRole(role = UiSurfaceRole.CARD, tokens = tokens)
+        Modifier.surfaceRole(
+            role = UiSurfaceRole.CARD,
+            tokens = tokens,
+            shape = null,
+            tint = Color.Unspecified,
+            active = false,
+        )
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -570,13 +588,13 @@ private fun PadSecondaryCodeEmptyPane(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(tokens.insetBg)
-                    .border(0.75.dp, tokens.divider, CircleShape)
+                    .background(tokens.colors.insetBg)
+                    .border(0.75.dp, tokens.colors.divider, CircleShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = "</> DIFF & CODE",
-                    color = tokens.accent,
+                    color = tokens.colors.accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
@@ -585,15 +603,15 @@ private fun PadSecondaryCodeEmptyPane(
             }
             Text(
                 text = "右侧代码与 Diff 阅读区",
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 textAlign = TextAlign.Center,
             )
             Text(
                 text = "点击左侧对话中的任意代码变更、Diff 或 Markdown 文档卡片，点顶部「右侧分屏」即可固定到此侧对照阅读。",
-                color = tokens.inkSecondary,
+                color = tokens.colors.inkSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 textAlign = TextAlign.Center,
@@ -604,43 +622,43 @@ private fun PadSecondaryCodeEmptyPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val chatBtnMod = with(surfaceProvider) {
-                    Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = true)
+                    Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = true)
                 }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(chatBtnMod)
                         .clickable(role = Role.Button, onClick = onSwitchToChat)
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = "切回「对话」",
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
                 if (onOpenArchitectureDocs != null) {
                     val archBtnMod = with(surfaceProvider) {
-                        Modifier.chipSurface(tokens = tokens, tint = tokens.inkSecondary, selected = false)
+                        Modifier.chipSurface(tokens = tokens, tint = tokens.colors.inkSecondary, selected = false)
                     }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .clip(tokens.chipShape)
+                            .clip(tokens.shapes.chip)
                             .then(archBtnMod)
                             .clickable(role = Role.Button, onClick = onOpenArchitectureDocs)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
                         Text(
                             text = "架构文档",
-                            color = tokens.inkPrimary,
+                            color = tokens.colors.inkPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             maxLines = 1,
                         )
                     }

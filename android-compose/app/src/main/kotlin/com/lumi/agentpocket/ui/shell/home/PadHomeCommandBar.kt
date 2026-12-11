@@ -50,6 +50,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun PadHomeCommandBar(
@@ -70,8 +73,8 @@ internal fun PadHomeCommandBar(
     onDismissModal: (() -> Unit)?,
     onOpenArchitecture: () -> Unit = {},
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val hostHub = LocalHostHubController.current
     val activeHost = hostHub.index.activeEntry()
     val hostDesc = stringResource(R.string.pad_shell_home_switch_host)
@@ -106,7 +109,7 @@ internal fun PadHomeCommandBar(
             Modifier.floatingOverlaySurface(
                 tokens = tokens,
                 tint = Color.Unspecified,
-                shape = tokens.islandShape,
+                shape = tokens.shapes.island,
             )
         }
         Row(
@@ -144,25 +147,25 @@ internal fun PadHomeCommandBar(
             }
             Box(
                 modifier = Modifier
-                    .clip(tokens.badgeShape)
-                    .background(tokens.softTint(tokens.accent))
+                    .clip(tokens.shapes.badge)
+                    .background(tokens.colors.softTint(tokens.colors.accent))
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             ) {
                 Text(
                     text = activeHost.displayShortBadge(),
-                    color = tokens.accent,
+                    color = tokens.colors.accent,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     maxLines = 1,
                 )
             }
             Text(
                 text = activeHost.displayTitle(),
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -172,8 +175,8 @@ internal fun PadHomeCommandBar(
         val searchIslandMod = with(surfaceProvider) {
             Modifier.floatingOverlaySurface(
                 tokens = tokens,
-                tint = if (searchQuery.isNotEmpty()) tokens.accent else Color.Unspecified,
-                shape = tokens.islandShape,
+                tint = if (searchQuery.isNotEmpty()) tokens.colors.accent else Color.Unspecified,
+                shape = tokens.shapes.island,
             )
         }
         Row(
@@ -189,7 +192,7 @@ internal fun PadHomeCommandBar(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = tokens.inkSecondary,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(16.dp),
             )
             Box(
@@ -199,9 +202,9 @@ internal fun PadHomeCommandBar(
                 if (searchQuery.isEmpty()) {
                     Text(
                         text = stringResource(R.string.pad_shell_home_search_hint),
-                        color = tokens.inkSecondary.copy(alpha = 0.78f),
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         fontSize = 12.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -211,11 +214,11 @@ internal fun PadHomeCommandBar(
                     onValueChange = onSearchChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 13.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                     ),
-                    cursorBrush = SolidColor(tokens.accent),
+                    cursorBrush = SolidColor(tokens.colors.accent),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(searchFocusRequester),
@@ -233,7 +236,7 @@ internal fun PadHomeCommandBar(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = null,
-                        tint = tokens.inkSecondary,
+                        tint = tokens.colors.inkSecondary,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -246,8 +249,8 @@ internal fun PadHomeCommandBar(
         Row(
             modifier = Modifier
                 .height(islandHeight)
-                .clip(tokens.islandShape)
-                .background(tokens.accent)
+                .clip(tokens.shapes.island)
+                .background(tokens.colors.accent)
                 .semantics { contentDescription = newDesc }
                 .clickable(role = Role.Button, onClick = onCreateSession)
                 .padding(horizontal = 14.dp),
@@ -257,15 +260,15 @@ internal fun PadHomeCommandBar(
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = null,
-                tint = tokens.onAccent,
+                tint = tokens.colors.onAccent,
                 modifier = Modifier.size(17.dp),
             )
             Text(
                 text = stringResource(R.string.pad_home_new_session),
-                color = tokens.onAccent,
+                color = tokens.colors.onAccent,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.metaFont,
+                fontFamily = tokens.typography.metaFont,
                 maxLines = 1,
             )
         }
@@ -276,7 +279,7 @@ internal fun PadHomeCommandBar(
             Modifier.floatingOverlaySurface(
                 tokens = tokens,
                 tint = Color.Unspecified,
-                shape = tokens.islandShape,
+                shape = tokens.shapes.island,
             )
         }
         Row(
@@ -290,7 +293,7 @@ internal fun PadHomeCommandBar(
             if (onOpenTopology != null) {
                 val topoLabel = stringResource(R.string.pad_cmd_topology)
                 PadHomeIslandIconAction(
-                    inkColor = tokens.inkPrimary,
+                    inkColor = tokens.colors.inkPrimary,
                     contentDesc = topoLabel,
                     onClick = onOpenTopology,
                 ) { tint ->
@@ -300,7 +303,7 @@ internal fun PadHomeCommandBar(
 
             if (effectiveHubEnabled) {
                 PadHomeIslandIconAction(
-                    inkColor = tokens.inkPrimary,
+                    inkColor = tokens.colors.inkPrimary,
                     contentDesc = hubDesc,
                     onClick = onOpenProjectHub,
                 ) { tint ->
@@ -313,18 +316,18 @@ internal fun PadHomeCommandBar(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .height(30.dp)
-                        .clip(tokens.chipShape)
-                        .background(tokens.softTint(tokens.accent))
+                        .clip(tokens.shapes.chip)
+                        .background(tokens.colors.softTint(tokens.colors.accent))
                         .semantics { contentDescription = archDesc }
                         .clickable(role = Role.Button, onClick = onOpenArchitecture)
                         .padding(horizontal = 10.dp),
                 ) {
                     Text(
                         text = archLabel,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -335,7 +338,7 @@ internal fun PadHomeCommandBar(
                     modifier = Modifier
                         .padding(horizontal = 2.dp)
                         .size(width = 1.dp, height = 16.dp)
-                        .background(tokens.divider.copy(alpha = 0.55f)),
+                        .background(tokens.colors.divider.copy(alpha = 0.55f)),
                 )
             }
 
@@ -352,7 +355,7 @@ internal fun PadHomeCommandBar(
             Modifier.floatingOverlaySurface(
                 tokens = tokens,
                 tint = Color.Unspecified,
-                shape = tokens.islandShape,
+                shape = tokens.shapes.island,
             )
         }
         Row(
@@ -364,7 +367,7 @@ internal fun PadHomeCommandBar(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             PadHomeIslandIconAction(
-                inkColor = tokens.inkPrimary,
+                inkColor = tokens.colors.inkPrimary,
                 contentDesc = refreshDesc,
                 onClick = onRefresh,
             ) { tint ->
@@ -378,14 +381,14 @@ internal fun PadHomeCommandBar(
 
             if (!embeddedInModal) {
                 PadHomeIslandIconAction(
-                    inkColor = tokens.inkPrimary,
+                    inkColor = tokens.colors.inkPrimary,
                     contentDesc = themeDesc,
                     onClick = onToggleNightMode,
                 ) { tint ->
                     DayNightLineIcon(nightMode = tokens.night, tint = tint, size = 18.dp)
                 }
                 PadHomeIslandIconAction(
-                    inkColor = tokens.inkPrimary,
+                    inkColor = tokens.colors.inkPrimary,
                     contentDesc = settingsDesc,
                     onClick = onOpenSettings,
                 ) { tint ->
@@ -398,7 +401,7 @@ internal fun PadHomeCommandBar(
                 }
             } else if (onDismissModal != null) {
                 PadHomeIslandIconAction(
-                    inkColor = tokens.inkPrimary,
+                    inkColor = tokens.colors.inkPrimary,
                     contentDesc = closeDesc,
                     onClick = onDismissModal,
                 ) { tint ->
@@ -417,7 +420,7 @@ internal fun PadHomeCommandBar(
 @Composable
 private fun PadHomeFridgeActionButton(
     modalsHubSlice: StateFlow<ModalsHubSlice>,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     contentDesc: String,
     onClick: () -> Unit,
 ) {
@@ -429,7 +432,7 @@ private fun PadHomeFridgeActionButton(
     )
     Box(contentAlignment = Alignment.Center) {
         PadHomeIslandIconAction(
-            inkColor = tokens.inkPrimary,
+            inkColor = tokens.colors.inkPrimary,
             contentDesc = contentDesc,
             onClick = onClick,
         ) { tint ->
@@ -442,12 +445,12 @@ private fun PadHomeFridgeActionButton(
                     .align(Alignment.TopEnd)
                     .padding(top = 1.dp, end = 1.dp)
                     .clip(CircleShape)
-                    .background(tokens.accent)
+                    .background(tokens.colors.accent)
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(
                     text = queueCount.coerceAtMost(99).toString(),
-                    color = tokens.onAccent,
+                    color = tokens.colors.onAccent,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
                     style = TabularNumStyle,
@@ -479,8 +482,8 @@ private fun PadHomeIslandIconAction(
 
 @Composable
 private fun PadHomeConnectionBadge(directorySlice: StateFlow<DirectorySlice>) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val connFlow = remember(directorySlice) {
         directorySlice.map { it.connMeta to it.rttMs }.distinctUntilChanged()
     }
@@ -489,9 +492,9 @@ private fun PadHomeConnectionBadge(directorySlice: StateFlow<DirectorySlice>) {
     ).value
 
     val statusColor = when {
-        !connMeta.online -> tokens.inkSecondary
-        connMeta.stale -> tokens.warn
-        else -> tokens.connectedAccent
+        !connMeta.online -> tokens.colors.inkSecondary
+        connMeta.stale -> tokens.colors.warn
+        else -> tokens.colors.connectedAccent
     }
     val statusText = when {
         !connMeta.online -> stringResource(R.string.pad_shell_home_offline)
@@ -502,7 +505,7 @@ private fun PadHomeConnectionBadge(directorySlice: StateFlow<DirectorySlice>) {
         Modifier.floatingOverlaySurface(
             tokens = tokens,
             tint = Color.Unspecified,
-            shape = tokens.islandShape,
+            shape = tokens.shapes.island,
         )
     }
 
@@ -522,18 +525,18 @@ private fun PadHomeConnectionBadge(directorySlice: StateFlow<DirectorySlice>) {
         )
         Text(
             text = statusText,
-            color = tokens.inkPrimary,
+            color = tokens.colors.inkPrimary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             maxLines = 1,
         )
         if (connMeta.online && rttMs > 0L) {
             Text(
                 text = stringResource(R.string.pad_shell_home_rtt, rttMs),
-                color = tokens.inkSecondary,
+                color = tokens.colors.inkSecondary,
                 fontSize = 11.sp,
-                fontFamily = tokens.metaFont,
+                fontFamily = tokens.typography.metaFont,
                 style = TabularNumStyle,
                 maxLines = 1,
             )

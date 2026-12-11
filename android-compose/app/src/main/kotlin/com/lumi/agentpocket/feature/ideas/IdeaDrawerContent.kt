@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal fun ideaTakeText(idea: BacklogModels.IdeaItem): String {
     val title = idea.title.trim()
@@ -181,11 +182,11 @@ internal fun IdeaDrawerContent(
                                 }
                             }
                             if (showTop) {
-                                val skinTokens = LocalPocketSkinTokens.current
+                                val skinTokens = LocalUiSkinTokens.current
                                 Surface(
                                     onClick = { scope.launch { list.animateScrollToItem(0) } },
                                     modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp),
-                                    shape = if (skinTokens.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.chipShape,
+                                    shape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.shapes.chip,
                                     color = material.readableSurface, contentColor = style.ink
                                 ) {
                                     Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -212,9 +213,9 @@ private fun DrawerQuickComposer(
     project: String, sessionId: String, preferences: IdeaPanelPreferences, material: SidebarMaterial,
     notice: String?, onFocus: (Boolean) -> Unit, onCapture: (String) -> Boolean, modifier: Modifier = Modifier
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val style = material.style
-    val shape = RoundedCornerShape(if (skinTokens.floatingChrome) 16.dp else 8.dp)
+    val shape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 16.dp else 8.dp)
     var draft by remember(preferences, sessionId, project) {
         mutableStateOf(preferences.captureDraft(sessionId, project))
     }

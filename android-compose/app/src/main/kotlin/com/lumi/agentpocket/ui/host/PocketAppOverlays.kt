@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.UUID
+import androidx.compose.ui.res.stringResource
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Stable
 internal class PadTopologyHostBridge(
@@ -183,6 +186,12 @@ internal fun PocketAppMainStage(
             onOpenHeatmap = { agent -> themeHost.dispatch(PocketIntent.OpenUsageHeatmap(agent)) },
             onSendDraft = { themeHost.continuity.submitComposerDraft?.invoke() },
             onSearchQueryChange = { query -> themeHost.dispatch(PocketIntent.SearchSessions(query)) },
+            onSubmitReviewFeedback = { feedback ->
+                val ok = themeHost.dispatch(
+                    PocketIntent.Send(feedback, WorkbenchModels.SendActionKind.QUEUE.wireMode)
+                )
+                if (ok) vm.showToast(ctx.getString(R.string.chat_reader_review_sent_toast))
+            },
         )
     }
 
@@ -410,9 +419,10 @@ internal fun PadDockInspectorTabContent(
         PadInspectorTab.READER -> {
             val req = continuity.openedReaderRequest.value
             if (req != null) {
+                val reviewSentToast = androidx.compose.ui.res.stringResource(R.string.chat_reader_review_sent_toast)
                 FileAndDiffReaderContent(
                     request = req,
-                    paper = !LocalPocketSkinTokens.current.floatingChrome,
+                    paper = !LocalUiSkinTokens.current.capabilities.floatingChrome,
                     night = night,
                     palette = palette,
                     onToast = vm::showToast,
@@ -420,6 +430,16 @@ internal fun PadDockInspectorTabContent(
                         if (continuity.openedReaderRequest.value == req) continuity.openedReaderRequest.value = null
                     },
                     embeddedInDock = true,
+                    onSubmitReviewFeedback = if (req is ReaderSheetRequest.MessageMarkdownDoc && req.sessionId == sessionId) {
+                        { feedback ->
+                            val ok = themeHost.dispatch(
+                                PocketIntent.Send(feedback, WorkbenchModels.SendActionKind.QUEUE.wireMode)
+                            )
+                            if (ok) vm.showToast(reviewSentToast)
+                        }
+                    } else {
+                        null
+                    },
                 )
             } else {
                 PadInspectorEmptyPlaceholder()
@@ -458,7 +478,7 @@ internal fun PadDockInspectorTabContent(
         PadInspectorTab.OUTLINE -> {
             val stream = vm.chatStreamSlice.collectAsStateWithLifecycle().value
             val modals = vm.modalsHubSlice.collectAsStateWithLifecycle().value
-            val outlineProjection = remember(stream.mapData, stream.hasOlderMessages, stream.loadingHistory, modals.remoteOutline, modals.outlineLoading, chrome.nightMode, chrome.themePalette) {
+            val outlineProjection = remember(stream.mapData, stream.hasOlderMessages, stream.loadingHistory, modals.remoteOutline, modals.outlineLoading, chrome.nightMode, chrome.themePalette, chrome.connMeta, sessionId) {
                 vm.state.value.chatProjection()
             }
             UnifiedOutlineContent(
@@ -469,6 +489,7 @@ internal fun PadDockInspectorTabContent(
                     themeHost.dispatch(PocketIntent.JumpToUnloadedAnchor(anchorId, complete))
                 },
                 onLoadOlder = { themeHost.dispatch(PocketIntent.LoadOlder) },
+                searchHistory = { query -> resources?.searchHistory(query) },
                 onToggleMapMode = { themeHost.dispatch(PocketIntent.ToggleMapMode) },
                 embeddedInDock = true,
             )
@@ -708,8 +729,8 @@ private fun PocketAppHomeCenter(
 ) {
     val state = vm.homeCenterSlice.collectAsStateWithLifecycle().value
     val night = state.nightMode
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     var platformInSubroute by remember { mutableStateOf(false) }
     val showPersistentDock = state.perspective != "platform" || !platformInSubroute
 
@@ -812,11 +833,10 @@ internal fun PocketSettingsOverlayHost(
 ) {
     val state = vm.settingsOverlaySlice.collectAsStateWithLifecycle().value
     val goBack = { onNavigate(SettingsDestination.Overview) }
-    val hostSkinTokens = LocalPocketSkinTokens.current
+    val hostSkinTokens = LocalUiSkinTokens.current
     AgentPocketTheme(nightMode = state.nightMode, palette = state.themePalette) {
         CompositionLocalProvider(
             LocalReduceMotion provides reduceMotion,
-            LocalChatSurfaces provides skin.controls,
             LocalAppLanguageController provides appLanguageController,
             LocalEngineeringHubController provides engineeringHubController,
             LocalBackgroundLiveSyncController provides backgroundLiveSyncController,
@@ -824,7 +844,7 @@ internal fun PocketSettingsOverlayHost(
         ) {
             AdaptiveThemeBottomSheet(
                 settingsDestination = settingsDestination,
-                paper = !hostSkinTokens.floatingChrome,
+                paper = !hostSkinTokens.capabilities.floatingChrome,
                 night = state.nightMode,
                 palette = state.themePalette,
                 onDismiss = onDismiss,
@@ -909,7 +929,6 @@ internal fun PocketQrScannerOverlayHost(
 internal fun PocketAntigravityPermissionsHost(
     nightMode: Boolean,
     themePalette: String,
-    skin: NativeSkin,
     appLanguageController: AppLanguageController,
     engineeringHubController: EngineeringHubController,
     fullscreenModeController: FullscreenModeController,
@@ -917,7 +936,6 @@ internal fun PocketAntigravityPermissionsHost(
 ) {
     AgentPocketTheme(nightMode = nightMode, palette = themePalette) {
         CompositionLocalProvider(
-            LocalChatSurfaces provides skin.controls,
             LocalAppLanguageController provides appLanguageController,
             LocalEngineeringHubController provides engineeringHubController,
             LocalFullscreenModeController provides fullscreenModeController,

@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -35,18 +37,18 @@ internal fun JournalProjectHeroCard(
     onOpenMilestones: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night, palette) {
         if (activeTokens.night == night && activeTokens.palette == palette) activeTokens
         else provider.resolveTokens(night = night, palette = palette)
     }
-    val ink = tokens.inkPrimary
-    val inkMuted = tokens.inkSecondary
-    val rule = tokens.divider
-    val stamp = tokens.accent
-    val seal = tokens.sealAccent
-    val live = tokens.live
+    val ink = tokens.colors.inkPrimary
+    val inkMuted = tokens.colors.inkSecondary
+    val rule = tokens.colors.divider
+    val stamp = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
+    val live = tokens.colors.live
     val isLive = orb.activeCount > 0
     val stripeColor = if (isLive) live else stamp
 
@@ -56,8 +58,8 @@ internal fun JournalProjectHeroCard(
                 .fillMaxWidth()
                 .cardSurface(
                     tokens = tokens,
+                    elevated = true,
                     accentEdge = if (isLive) live else null,
-                    stackedShadow = true,
                     shape = RoundedCornerShape(6.dp),
                 )
                 .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
@@ -80,7 +82,7 @@ internal fun JournalProjectHeroCard(
                         Modifier
                             .paperStateInk(orb.id, isLive, stripeColor)
                             .clip(RoundedCornerShape(4.dp))
-                            .chipSurface(tokens = tokens, tint = if (isLive) live else inkMuted, selected = isLive, cornerRadius = 4.dp)
+                            .chipSurfaceWithRadius(tokens = tokens, tint = if (isLive) live else inkMuted, selected = isLive, cornerRadius = 4.dp)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     }
                 ) {
@@ -168,8 +170,8 @@ internal fun JournalProjectHeroCard(
                 val stMeta = orb.topMilestoneStatus
                 val msColor = when (stMeta?.tone) {
                     SessionCapabilities.ApmTone.ACTIVE -> live
-                    SessionCapabilities.ApmTone.DELIVERED -> tokens.platformAccent("apm")
-                    SessionCapabilities.ApmTone.WAITING -> tokens.warn
+                    SessionCapabilities.ApmTone.DELIVERED -> tokens.colors.platformAccent("apm")
+                    SessionCapabilities.ApmTone.WAITING -> tokens.colors.warn
                     SessionCapabilities.ApmTone.BLOCKED -> seal
                     else -> stamp
                 }
@@ -179,7 +181,7 @@ internal fun JournalProjectHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(tokens.insetBg.copy(alpha = 0.65f))
+                        .background(tokens.colors.insetBg.copy(alpha = 0.65f))
                         .border(0.75.dp, rule, RoundedCornerShape(4.dp))
                         .clickable(onClick = onOpenMilestones)
                         .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -199,7 +201,7 @@ internal fun JournalProjectHeroCard(
                             modifier = with(provider) {
                                 Modifier
                                     .clip(RoundedCornerShape(3.dp))
-                                    .chipSurface(tokens = tokens, tint = msColor, selected = true, cornerRadius = 3.dp)
+                                    .chipSurfaceWithRadius(tokens = tokens, tint = msColor, selected = true, cornerRadius = 3.dp)
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             }
                         ) {
@@ -248,7 +250,7 @@ internal fun JournalProjectHeroCard(
                         ),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.onAccent,
+                        color = tokens.colors.onAccent,
                         maxLines = 1,
                         softWrap = false
                     )

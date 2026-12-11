@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal object HomeQuotaRingMetrics {
     const val POOL_DUAL_RING_DIAMETER_DP = 40
@@ -50,11 +51,11 @@ internal fun PoolDualGaugeTile(
     glassEdge: Color,
     modifier: Modifier = Modifier
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Surface(
         modifier = modifier,
-        shape = skinTokens.inputShape,
-        color = skinTokens.insetBg,
+        shape = skinTokens.shapes.input,
+        color = skinTokens.colors.insetBg,
         border = BorderStroke(0.75.dp, glassEdge)
     ) {
         Column(
@@ -69,16 +70,16 @@ internal fun PoolDualGaugeTile(
                     stale = stale,
                     isSecondarySlot = false,
                     night = night,
-                    warnColor = skinTokens.warn,
-                    dangerColor = skinTokens.danger,
+                    warnColor = skinTokens.colors.warn,
+                    dangerColor = skinTokens.colors.danger,
                 )
                 val innerColor = quotaWindowRingColor(
                     slice = gauge.secondary,
                     stale = stale,
                     isSecondarySlot = true,
                     night = night,
-                    warnColor = skinTokens.warn,
-                    dangerColor = skinTokens.danger,
+                    warnColor = skinTokens.colors.warn,
+                    dangerColor = skinTokens.colors.danger,
                 )
                 val trackColor = inkSub.copy(alpha = if (night) 0.22f else 0.14f)
                 Row(
@@ -183,14 +184,14 @@ internal fun DualWindowGaugeContent(
     inkSub: Color,
     ringDiameter: Dp
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val outerColor = quotaWindowRingColor(
         slice = gauge.primary,
         stale = stale,
         isSecondarySlot = false,
         night = night,
-        warnColor = skinTokens.warn,
-        dangerColor = skinTokens.danger,
+        warnColor = skinTokens.colors.warn,
+        dangerColor = skinTokens.colors.danger,
     )
     val innerSlice = gauge.secondary
     val innerColor = innerSlice?.let {
@@ -199,8 +200,8 @@ internal fun DualWindowGaugeContent(
             stale = stale,
             isSecondarySlot = true,
             night = night,
-            warnColor = skinTokens.warn,
-            dangerColor = skinTokens.danger,
+            warnColor = skinTokens.colors.warn,
+            dangerColor = skinTokens.colors.danger,
         )
     }
     val trackColor = inkSub.copy(alpha = if (night) 0.22f else 0.14f)

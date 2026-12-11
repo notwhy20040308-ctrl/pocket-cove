@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class QueuedTrayActionStrings(
     val checkReceiptDesc: String,
@@ -43,7 +45,7 @@ internal fun QueuedTrayCompactItemRow(
     busyAction: String?,
     online: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     trayColors: QueuedTrayColors,
     strings: QueuedTrayActionStrings,
     onToggleExpand: () -> Unit,
@@ -52,17 +54,17 @@ internal fun QueuedTrayCompactItemRow(
     onCancelQueuedOnly: (QueuedOperationItem) -> Unit,
     onPollReceipt: (String) -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val ruleColor = skinTokens.divider
-    val primaryAccent = skinTokens.accent
-    val warnAccent = skinTokens.warn
-    val dangerAccent = skinTokens.danger
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val ruleColor = skinTokens.colors.divider
+    val primaryAccent = skinTokens.colors.accent
+    val warnAccent = skinTokens.colors.warn
+    val dangerAccent = skinTokens.colors.danger
     val promoteInk = trayColors.promoteInk
     val dangerInk = trayColors.dangerInk
-    val pillShape = skinTokens.chipShape
+    val pillShape = skinTokens.shapes.chip
     val ref = item.displayRef()
     val isBusy = busyAction != null
 
@@ -99,7 +101,7 @@ internal fun QueuedTrayCompactItemRow(
             Text(
                 text = item.localizedWaitReasonLabel(),
                 fontSize = 10.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 color = inkSub,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -290,23 +292,23 @@ internal fun QueuedFullSheetActionRow(
     busyAction: String?,
     online: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     trayColors: QueuedTrayColors,
     onPromoteQueued: (QueuedOperationItem) -> Unit,
     onEditQueued: (QueuedOperationItem) -> Unit,
     onCancelQueuedOnly: (QueuedOperationItem) -> Unit,
     onPollReceipt: (String) -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val primaryAccent = skinTokens.accent
-    val dangerAccent = skinTokens.danger
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val primaryAccent = skinTokens.colors.accent
+    val dangerAccent = skinTokens.colors.danger
     val promoteInk = trayColors.promoteInk
     val dangerInk = trayColors.dangerInk
     val isBusy = busyAction != null
-    val pillShape = skinTokens.chipShape
+    val pillShape = skinTokens.shapes.chip
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -394,20 +396,20 @@ internal fun QueuedFullSheetActionRow(
 private fun QueuedFullSheetActionPill(
     label: String,
     textColor: Color,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     active: Boolean,
     tint: Color,
     dimmed: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val pillMod = with(surfaceProvider) {
         Modifier
             .alpha(if (dimmed) 0.45f else 1f)
             .controlPillSurface(
                 tokens = tokens,
-                shape = tokens.chipShape,
+                shape = tokens.shapes.chip,
                 active = active,
                 tint = tint,
             )

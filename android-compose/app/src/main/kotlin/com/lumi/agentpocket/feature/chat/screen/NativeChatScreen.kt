@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
 
 @Composable
 internal fun NativeChatScreen(
@@ -48,6 +49,7 @@ internal fun NativeChatScreen(
     BackHandler(enabled = LocalChatPaneFocused.current && (controller.snapshot.pureReadingMode || controller.search.open)) {
         if (controller.search.open) controller.search.onClose() else orchestrator.setPureReadingMode(false)
     }
+    val backdropProvidedByShell = LocalUiBackdropProvidedByShell.current
     val maxContentWidth = LocalPadChatMaxWidth.current
     val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val snapshot = controller.snapshot
@@ -149,10 +151,18 @@ internal fun NativeChatScreen(
                 onJump = orchestrator::requestJumpToMessage,
                 onJumpToUnloadedAnchor = inspect::jumpToUnloadedAnchor,
                 onLoadOlder = queue::loadOlder,
+                searchHistory = resources::searchHistory,
                 onToggleMapMode = shell::toggleMapMode,
             )
         },
+        overlaySheetsContent = {
+            NativeTurnInspector(controller, resources, paper)
+            if (!backdropProvidedByShell) {
+                NativeChatSheets(controller, resources)
+            }
+        },
     )
-    NativeTurnInspector(controller, resources, paper)
-    NativeChatSheets(controller, resources)
+    if (backdropProvidedByShell) {
+        NativeChatSheets(controller, resources)
+    }
 }

@@ -1,9 +1,16 @@
 package com.lumi.agentpocket
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
@@ -17,14 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.R
 
@@ -81,52 +84,6 @@ internal class StreamRowPresentation(
         StreamPolicy.Form.TERMINAL -> PaddingValues(horizontal = 10.dp, vertical = 4.dp)
         StreamPolicy.Form.JOURNAL -> PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)
         StreamPolicy.Form.READER -> PaddingValues(horizontal = 4.dp, vertical = 10.dp)
-    }
-
-    fun shapedSurface(
-        native: ChatSurfaces,
-        shape: Shape,
-        night: Boolean,
-        accent: Color,
-        ink: Color,
-        highlighted: Boolean,
-        skinTokens: PocketSkinTokens? = null,
-    ): Modifier {
-        val editorialTokens = skinTokens?.takeIf { !it.floatingChrome }
-        val rule = editorialTokens?.divider ?: ink.copy(alpha = 0.19f)
-        val glow = editorialTokens?.insetBg ?: accent.copy(alpha = 0.13f)
-        val focus = if (highlighted) {
-            Modifier.border(0.75.dp, accent.copy(alpha = 0.7f), shape)
-        } else Modifier
-        return when (form) {
-            StreamPolicy.Form.NATIVE -> native.message(shape, night, isUser, accent, highlighted)
-            StreamPolicy.Form.BUBBLES -> when {
-                editorialTokens != null -> Modifier
-                    .background(if (isUser) editorialTokens.insetBg else editorialTokens.cardBg, shape)
-                    .border(0.5.dp, rule, shape)
-                    .then(focus)
-                else -> native.message(shape, night, isUser, accent, highlighted)
-            }
-            StreamPolicy.Form.TERMINAL -> {
-                val terminal = RoundedCornerShape(4.dp)
-                val stock = editorialTokens?.insetBg ?: ink.copy(alpha = 0.055f)
-                Modifier.background(stock, terminal)
-                    .border(0.5.dp, if (highlighted) accent else rule, terminal)
-            }
-            StreamPolicy.Form.JOURNAL -> (if (highlighted) Modifier.background(glow) else Modifier)
-                .drawBehind {
-                    val stroke = (if (isUser) 1.5.dp else 0.75.dp).toPx()
-                    val x = if (layoutDirection == LayoutDirection.Ltr) {
-                        stroke / 2
-                    } else size.width - stroke / 2
-                    drawLine(
-                        if (isUser || highlighted) accent else rule,
-                        Offset(x, 0f), Offset(x, size.height), stroke,
-                    )
-                }
-            StreamPolicy.Form.READER -> (if (highlighted) Modifier.background(glow, shape) else Modifier)
-                .then(focus)
-        }
     }
 }
 

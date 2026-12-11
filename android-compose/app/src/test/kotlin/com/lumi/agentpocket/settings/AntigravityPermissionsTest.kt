@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 /**
  * Unit & contract tests for ISS-260 (Antigravity Platform-Global Permissions) and
@@ -256,13 +257,13 @@ class AntigravityPermissionsTest {
         for (paper in listOf(false, true)) {
             for (night in listOf(false, true)) {
                 for (palette in listOf("mint", "sky", "cream")) {
-                    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
+                    val glassTokens = resolveGlassUiSkinTokens(night = night, palette = palette)
                     val paperStock = PaperMaterialSource.resolve(night)
                     val greenColor = if (paper) paperStock.pine else if (night) SessionDisplayStatusResolver.RunningDark else SessionDisplayStatusResolver.RunningLight
                     val warnColor = if (paper) paperStock.warn else if (night) SessionDisplayStatusResolver.WaitingDark else SessionDisplayStatusResolver.WaitingLight
-                    val alertColor = if (paper) paperStock.vermilion else glassTokens.danger
+                    val alertColor = if (paper) paperStock.vermilion else glassTokens.colors.danger
                     val blueColor = if (paper) paperStock.blue else if (night) SessionDisplayStatusResolver.BackgroundActiveDark else SessionDisplayStatusResolver.BackgroundActiveLight
-                    val mutedColor = if (paper) paperStock.inkMuted else glassTokens.inkPrimary.copy(alpha = 0.84f)
+                    val mutedColor = if (paper) paperStock.inkMuted else glassTokens.colors.inkPrimary.copy(alpha = 0.84f)
 
                     val fullAutoTint = resolvePermissionPostureTint(PermissionPostureTone.FULL_AUTO, paper, night, palette)
                     val highRiskTint = resolvePermissionPostureTint(PermissionPostureTone.FULL_HIGH_RISK, paper, night, palette)

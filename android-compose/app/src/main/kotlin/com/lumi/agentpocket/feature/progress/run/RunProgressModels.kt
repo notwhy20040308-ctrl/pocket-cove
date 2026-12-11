@@ -535,7 +535,8 @@ object RunProgressModels {
         val changes: RunChanges? = null,
         val lumi: LumiProgressMeta? = null,
         val sessionId: String = "",
-        val hasGoalField: Boolean = false
+        val hasGoalField: Boolean = false,
+        val backgroundTaskCount: Int = 0
     ) {
         val doneStepsCount: Int get() = steps.count { it.isDone }
         val activeStep: RunStepItem? get() = steps.firstOrNull { it.isInProgress }
@@ -546,8 +547,21 @@ object RunProgressModels {
                 steps.isNotEmpty() ||
                 subagents.isNotEmpty() ||
                 activities.isNotEmpty() ||
+                backgroundTaskCount > 0 ||
                 (changes != null && !changes.isEmpty) ||
                 (lumi != null && lumi.hasContent)
+    }
+
+    fun hasActiveBackgroundTasks(
+        snapshot: RunProgressSnapshot?,
+        fallbackTools: List<LiveToolActivity> = emptyList()
+    ): Boolean {
+        if ((snapshot?.backgroundTaskCount ?: 0) > 0) return true
+        val list = snapshot?.activities?.takeIf { it.isNotEmpty() } ?: fallbackTools
+        return list.any {
+            it.toolKind.equals("background", ignoreCase = true) &&
+                it.state.trim().lowercase(Locale.ROOT) in setOf("running", "waiting", "scheduled")
+        }
     }
 
     fun phaseLabel(phase: String?, english: Boolean = shouldUseEnglishModelLabels()): String =
@@ -720,6 +734,9 @@ object RunProgressModels {
         snapshot?.activeStep?.title?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.lumi?.pipeline?.firstOrNull { it.isInProgress }?.label?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.headline?.takeIf { it.isNotBlank() }?.let { return it }
+        snapshot?.backgroundTaskCount?.takeIf { it > 0 }?.let { count ->
+            return if (english) "$count background tasks running" else "后台 $count 个任务进行中"
+        }
         val tools = snapshot?.activities?.takeIf { it.isNotEmpty() } ?: fallbackTools
         tools.lastOrNull()?.let { last ->
             val verb = if (last.state == "returned" || last.state == "completed") {
@@ -847,6 +864,7 @@ object RunProgressModels {
             obj.put("subagents", arr)
         }
         snapshot.observedActivityCount?.takeIf { it > 0 }?.let { obj.put("observedActivityCount", it) }
+        if (snapshot.backgroundTaskCount > 0) obj.put("backgroundTaskCount", snapshot.backgroundTaskCount)
         if (snapshot.activities.isNotEmpty()) {
             val arr = org.json.JSONArray()
             snapshot.activities.forEach { act ->
@@ -1021,9 +1039,23 @@ object RunProgressModels {
                 )
             }
         } else emptyList()
-        val activities = if (sameTurn) {
-            mergeActivitiesPreserveOrder(existing!!.activities, parsedActivities)
-        } else parsedActivities
+        val normalizedStatus = status.trim().lowercase(Locale.ROOT)
+        val authoritativeIdleActivities = isFullSnapshot &&
+            normalizedStatus !in setOf("running", "waiting", "streaming") &&
+            raw.containsKey("activities")
+        val activities = when {
+            authoritativeIdleActivities -> parsedActivities
+            sameTurn -> mergeActivitiesPreserveOrder(existing!!.activities, parsedActivities)
+            else -> parsedActivities
+        }
+        val extBgCount = optSubMap(raw, "extensions")?.let { optInt(it, "backgroundTaskCount") }
+        val parsedBgCount = optInt(raw, "backgroundTaskCount") ?: extBgCount
+        val backgroundTaskCount = when {
+            parsedBgCount != null -> parsedBgCount.coerceAtLeast(0)
+            isFullSnapshot -> 0
+            keepExisting -> existing!!.backgroundTaskCount
+            else -> 0
+        }
         val parsedObservedActivityCount = optInt(raw, "observedActivityCount")?.takeIf { it > 0 }
         val maxKnownOrdinal = activities.mapNotNull { it.activityOrdinal }.maxOrNull()
         val observedActivityCount = when {
@@ -1115,7 +1147,8 @@ object RunProgressModels {
             observedActivityCount = observedActivityCount,
             changes = changes,
             lumi = lumi,
-            hasGoalField = goalField.present
+            hasGoalField = goalField.present,
+            backgroundTaskCount = backgroundTaskCount
         )
     }
 

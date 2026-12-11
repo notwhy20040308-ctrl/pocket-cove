@@ -74,6 +74,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.*
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class IslandGeo(
     val chapter: PocketModels.ChapterIsland,
@@ -133,12 +135,12 @@ internal fun OrganicArchipelagoCanvas(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val skinTokens = LocalPocketSkinTokens.current
-    val warnColor = skinTokens.warn
-    val dangerColor = skinTokens.danger
-    val liveColor = skinTokens.live
-    val codexColor = skinTokens.platformAccent("codex")
-    val antigravityColor = skinTokens.platformAccent("antigravity")
+    val skinTokens = LocalUiSkinTokens.current
+    val warnColor = skinTokens.colors.warn
+    val dangerColor = skinTokens.colors.danger
+    val liveColor = skinTokens.colors.live
+    val codexColor = skinTokens.colors.platformAccent("codex")
+    val antigravityColor = skinTokens.colors.platformAccent("antigravity")
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val world = remember(mapData, density) { buildAtlasWorld(mapData, density.density) }
 
@@ -741,8 +743,8 @@ internal fun buildAtlasWorld(data: PocketModels.ConversationMapData, d: Float): 
 
 @Composable
 internal fun HeaderPill(label: String, desc: String = label, nightMode: Boolean = false, onClick: () -> Unit) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val resolvedTokens = if (skinTokens.night == nightMode) {
         skinTokens
     } else {
@@ -760,7 +762,7 @@ internal fun HeaderPill(label: String, desc: String = label, nightMode: Boolean 
                         tokens = resolvedTokens,
                         shape = CircleShape,
                         active = false,
-                        tint = resolvedTokens.accent,
+                        tint = resolvedTokens.colors.accent,
                     )
                 }
             }
@@ -768,6 +770,6 @@ internal fun HeaderPill(label: String, desc: String = label, nightMode: Boolean 
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = resolvedTokens.inkPrimary)
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = resolvedTokens.colors.inkPrimary)
     }
 }

@@ -86,7 +86,6 @@ class ComposerEditInteractionTest {
                     val projection = live.chatProjection()
                     CompositionLocalProvider(
                         LocalPaperJournal provides paper,
-                        LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                         LocalReduceMotion provides true
                     ) {
                         AgentPocketTheme(false) {

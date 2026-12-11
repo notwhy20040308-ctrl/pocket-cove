@@ -20,6 +20,10 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 class StreamBadgeContrastInteractionTest {
     @get:Rule val compose = createComposeRule()
@@ -38,22 +42,22 @@ class StreamBadgeContrastInteractionTest {
         val night = mutableStateOf(false)
         compose.setContent {
             val activeTokens = if (paper.value) {
-                resolvePaperSkinTokens(night = night.value, palette = "mint")
+                resolvePaperUiSkinTokens(night = night.value, palette = "mint")
             } else {
-                resolveGlassSkinTokens(night = night.value, palette = "mint")
+                resolveGlassUiSkinTokens(night = night.value, palette = "mint")
             }
-            val activeProvider = if (paper.value) PaperSurfaceProvider else GlassSurfaceProvider
+            val activeProvider = BuiltInSkinsBootstrap.resolveProvider(if (paper.value) "paper_journal" else "liquid_glass")
             CompositionLocalProvider(
                 LocalPaperJournal provides paper.value,
-                LocalPocketSkinTokens provides activeTokens,
-                LocalPocketSurfaceProvider provides activeProvider,
+                LocalUiSkinTokens provides activeTokens,
+                LocalUiSurfaceProvider provides activeProvider,
             ) {
                 AgentPocketTheme(night.value) {
                     Box(Modifier.testTag("badge-on-backdrop").background(backdrop.value).padding(16.dp)) {
                         if (paper.value) {
-                            JournalMetaStamp(badge, night.value, activeTokens.accent, activeTokens.inkPrimary)
+                            JournalMetaStamp(badge, night.value, activeTokens.colors.accent, activeTokens.colors.inkPrimary)
                         } else {
-                            PlatformMetaBadgePill(badge, night.value, activeTokens.accent, activeTokens.inkSecondary)
+                            PlatformMetaBadgePill(badge, night.value, activeTokens.colors.accent, activeTokens.colors.inkSecondary)
                         }
                     }
                 }

@@ -13,12 +13,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.SessionCapabilities.OutlineAnchor
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
+import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Session Outline v2 — dual-skin (Liquid Glass frosted crystal / Paper Journal stationery dossier):
@@ -63,6 +78,7 @@ internal fun OutlineContents(
     onLoadOlder: () -> Unit,
     onJump: (String) -> Unit,
     onJumpToUnloadedAnchor: (String, (Boolean) -> Unit) -> Unit,
+    searchHistory: suspend (String) -> ChatRemoteSearchState?,
     docked: Boolean = false,
 ) {
     val night = state.nightMode
@@ -75,11 +91,32 @@ internal fun OutlineContents(
         HierarchicalOutline(turns, state.remoteOutline, tailActive = tailActive, renderer = renderer)
     }
     var query by continuity.outlineQuery
-    val rows = remember(index, query, expandedTurnProcessKeys) { index.filter(query, expandedTurnProcessKeys) }
+    val trimmedQuery = query.trim()
+    val searching = trimmedQuery.isNotEmpty()
+    val rows = remember(index, trimmedQuery, expandedTurnProcessKeys) { index.filter(trimmedQuery, expandedTurnProcessKeys) }
+    val loadedIds = remember(turns) { turns.mapNotNull { it.id }.toHashSet() }
+    val sessionId = state.activeSession?.id.orEmpty()
+    val canSearch = state.offlineDemoMode || (state.connMeta.online && !state.connMeta.stale)
+    var retry by remember(sessionId, trimmedQuery) { mutableIntStateOf(0) }
+    var historyResult by remember(sessionId, trimmedQuery, canSearch, retry) {
+        mutableStateOf<OutlineHistoryResult?>(null)
+    }
+    LaunchedEffect(sessionId, trimmedQuery, canSearch, retry) {
+        if (searching && canSearch && sessionId.isNotEmpty()) {
+            if (retry == 0) delay(350)
+            historyResult = searchOutlineHistory(sessionId, trimmedQuery, searchHistory)
+        }
+    }
+    val historyStatus = if (searching && (!canSearch || sessionId.isEmpty())) OutlineHistoryResult.Unavailable else historyResult
+    val historyPage = historyStatus as? OutlineHistoryResult.Loaded
+    val remoteMatches = remember(historyPage, rows) {
+        val localIds = rows.mapTo(HashSet(rows.size)) { it.messageId }
+        historyPage?.additionalMatches(localIds).orEmpty()
+    }
     val mainCount = remember(index, rows) { rows.count { index.headingOf(it.messageId)?.kind == TurnNodeKind.QUESTION } }
     val current = remember(index, readingId, expandedTurnProcessKeys) { index.currentId(readingId, expandedTurnProcessKeys) }
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -87,18 +124,16 @@ internal fun OutlineContents(
             surfaceProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    val heading = skinTokens.titleFont
-    val actionShape = skinTokens.cardShape
-    val searchShape = skinTokens.inputShape
+    val heading = skinTokens.typography.titleFont
+    val actionShape = skinTokens.shapes.card
+    val searchShape = skinTokens.shapes.input
 
-    var pending by remember { mutableStateOf<String?>(null) }
-    var readyTarget by remember { mutableStateOf<String?>(null) }
-    val jump by rememberUpdatedState(onJump)
-    DisposableEffect(Unit) { onDispose { pending = null } }
+    var pending by remember(sessionId, trimmedQuery) { mutableStateOf<OutlineJump?>(null) }
+    DisposableEffect(sessionId, trimmedQuery) { onDispose { pending = null } }
 
     fun go(id: String) {
         pending = null
-        jump(id)
+        onJump(id)
         onDismiss()
     }
 
@@ -106,23 +141,24 @@ internal fun OutlineContents(
         if (loaded) {
             go(id)
         } else if (pending == null) {
-            pending = id
+            val request = OutlineJump(id)
+            pending = request
             onJumpToUnloadedAnchor(id) { ok ->
-                if (pending == id && continuity.showOutlineSheet.value) {
-                    if (ok) readyTarget = id else pending = null
+                if (pending === request) {
+                    pending = if (ok) request.copy(ready = true) else null
                 }
             }
         }
     }
 
-    // Wait for the fetched page to reach the chat projection before emitting its jump nonce.
-    LaunchedEffect(readyTarget, turns) {
-        val id = readyTarget
-        if (id != null && turns.any { it.id == id }) go(id)
+    // The history callback may arrive before the loaded page reaches the stream projection.
+    val readyTarget = pending?.takeIf { it.ready }?.id
+    LaunchedEffect(readyTarget, loadedIds) {
+        if (readyTarget != null && readyTarget in loadedIds) go(readyTarget)
     }
 
-    val actionPillBg = skinTokens.pillIdleBg
-    val headerIconShape = skinTokens.controlShape
+    val actionPillBg = skinTokens.colors.pillIdleBg
+    val headerIconShape = skinTokens.shapes.control
 
     Column(
         modifier = Modifier
@@ -142,7 +178,7 @@ internal fun OutlineContents(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(if (skinTokens.showEditorialDoubleRules) R.string.chat_outline_title_paper else R.string.chat_outline_title),
+                text = stringResource(if (skinTokens.capabilities.showEditorialDoubleRules) R.string.chat_outline_title_paper else R.string.chat_outline_title),
                 color = ink,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -151,12 +187,16 @@ internal fun OutlineContents(
             Box(
                 modifier = Modifier
                     .padding(start = 8.dp)
-                    .clip(skinTokens.badgeShape)
+                    .clip(skinTokens.shapes.badge)
                     .background(actionPillBg)
                     .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.chat_outline_turn_count, mainCount),
+                    text = if (searching) {
+                        stringResource(R.string.chat_outline_match_count, rows.size + remoteMatches.size)
+                    } else {
+                        stringResource(R.string.chat_outline_turn_count, mainCount)
+                    },
                     color = secondary,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -230,7 +270,13 @@ internal fun OutlineContents(
                 .fillMaxWidth()
                 .padding(end = 4.dp)
                 .heightIn(min = 40.dp)
-                .surfaceRole(UiSurfaceRole.INSET, skinTokens, shape = searchShape)
+                .surfaceRole(
+                    role = UiSurfaceRole.INSET,
+                    tokens = skinTokens,
+                    shape = searchShape,
+                    tint = Color.Unspecified,
+                    active = false,
+                )
                 .semantics { contentDescription = searchOutlineDesc }
         }
         BasicTextField(
@@ -269,20 +315,29 @@ internal fun OutlineContents(
 
         Spacer(Modifier.height(8.dp))
 
-        val older = state.hasOlderMessages
-        key(query) {
+        val showLoadOlder = state.hasOlderMessages && !searching
+        val statusLabel = when {
+            searching && historyStatus == null -> R.string.chat_outline_searching
+            historyStatus == OutlineHistoryResult.Unavailable -> R.string.chat_outline_search_unavailable
+            historyStatus == OutlineHistoryResult.Failed -> R.string.chat_outline_search_failed
+            rows.isEmpty() && remoteMatches.isEmpty() && historyPage?.page?.truncated != true ->
+                if (searching) R.string.chat_outline_no_match else R.string.chat_outline_empty
+            else -> null
+        }
+        val rowCount = rows.size + remoteMatches.size
+        key(trimmedQuery) {
             val initial = if (query.isBlank()) current else null
-            val scroll = rememberLazyListState(OutlineIndex.openingIndex(rows, initial, older))
+            val scroll = rememberLazyListState(OutlineIndex.openingIndex(rows, initial, showLoadOlder))
             // A cold chat can receive its first anchor after the sheet has mounted.
             var positioned by remember { mutableStateOf(initial != null) }
             LaunchedEffect(initial) {
                 if (!positioned && initial != null) {
-                    scroll.scrollToItem(OutlineIndex.openingIndex(rows, initial, older))
+                    scroll.scrollToItem(OutlineIndex.openingIndex(rows, initial, showLoadOlder))
                     positioned = true
                 }
             }
 
-            val showFastScroller = scroll.showFastScroller(rows.size)
+            val showFastScroller = scroll.showFastScroller(rowCount)
             var isScrubbing by remember { mutableStateOf(false) }
             val scrubDimAlpha by animateFloatAsState(
                 targetValue = if (isScrubbing) (if (night) 0.36f else 0.16f) else 0f,
@@ -299,7 +354,7 @@ internal fun OutlineContents(
                     contentPadding = PaddingValues(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (older) {
+                    if (showLoadOlder) {
                         item(key = "_load_older") {
                             Row(
                                 modifier = Modifier
@@ -326,14 +381,28 @@ internal fun OutlineContents(
                             }
                         }
                     }
-                    if (rows.isEmpty()) {
-                        item(key = "_empty") {
-                            Text(
-                                text = stringResource(if (query.isNotBlank()) R.string.chat_outline_no_match else R.string.chat_outline_empty),
-                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp),
-                                color = secondary,
-                                fontSize = 13.sp
-                            )
+                    if (statusLabel != null) {
+                        item(key = "_search_status") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(statusLabel),
+                                    modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                                    color = secondary,
+                                    fontSize = 13.sp,
+                                )
+                                if (historyStatus == OutlineHistoryResult.Failed) {
+                                    IconButton(onClick = { retry++ }) {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = stringResource(R.string.chat_outline_search_retry),
+                                            tint = ink,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     items(rows, key = { it.messageId }) { row ->
@@ -341,7 +410,8 @@ internal fun OutlineContents(
                             row = row,
                             heading = index.headingOf(row.messageId),
                             current = current == row.messageId,
-                            pending = pending == row.messageId,
+                            pending = pending?.id == row.messageId,
+                            highlightQuery = trimmedQuery,
                             skinTokens = skinTokens,
                             family = heading,
                             ink = ink,
@@ -350,22 +420,44 @@ internal fun OutlineContents(
                             onClick = { selectTarget(row.messageId, row.listIndex >= 0) }
                         )
                     }
+                    items(remoteMatches, key = { "history:" + it.messageId }) { match ->
+                        OutlineRemoteMatchRow(
+                            match = match,
+                            query = trimmedQuery,
+                            pending = pending?.id == match.messageId,
+                            skinTokens = skinTokens,
+                            ink = ink,
+                            secondary = secondary,
+                            accent = accent,
+                            onClick = { selectTarget(match.messageId, match.messageId in loadedIds) },
+                        )
+                    }
+                    if (historyPage?.page?.truncated == true) {
+                        item(key = "_search_truncated") {
+                            Text(
+                                text = stringResource(R.string.chat_outline_search_truncated),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                color = secondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
                 }
 
                 if (scrubDimAlpha > 0.005f) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(skinTokens.cardShape)
+                            .clip(skinTokens.shapes.card)
                             .background(
-                                skinTokens.scrimColor.copy(alpha = scrubDimAlpha)
+                                skinTokens.colors.scrimColor.copy(alpha = scrubDimAlpha)
                             )
                     )
                 }
 
                 if (showFastScroller) {
                     ListFastScroller(
-                        rowCount = rows.size,
+                        rowCount = rowCount,
                         description = fastScrollerDesc,
                         previewAt = { position ->
                             rows.getOrNull(position)?.let { row ->
@@ -374,11 +466,17 @@ internal fun OutlineContents(
                                     distillOutlineTitle(row.snippet).title,
                                     row.timeLabel
                                 )
+                            } ?: remoteMatches.getOrNull(position - rows.size)?.let { match ->
+                                FastScrollPreview(
+                                    "#${position + 1}",
+                                    SearchExcerpt.find(match.snippet, trimmedQuery)?.text ?: match.snippet,
+                                    PocketModels.shortTime(match.createdAt),
+                                )
                             }
                         },
                         listState = scroll,
-                        hasHeaderRow = older,
-                        paper = !skinTokens.floatingChrome,
+                        hasHeaderRow = showLoadOlder || statusLabel != null,
+                        paper = !skinTokens.capabilities.floatingChrome,
                         night = night,
                         palette = palette,
                         ink = ink,
@@ -399,7 +497,8 @@ private fun OutlineRow(
     heading: TurnHierarchyNode?,
     current: Boolean,
     pending: Boolean,
-    skinTokens: PocketSkinTokens,
+    highlightQuery: String,
+    skinTokens: UiSkinTokens,
     family: FontFamily,
     ink: Color,
     secondary: Color,
@@ -407,6 +506,10 @@ private fun OutlineRow(
     onClick: () -> Unit
 ) {
     val parts = remember(row.snippet) { distillOutlineTitle(row.snippet) }
+    val titleMatch = remember(parts.title, row.snippet, highlightQuery) {
+        SearchExcerpt.find(parts.title, highlightQuery) ?: SearchExcerpt.find(row.snippet, highlightQuery)
+    }
+    val replyMatch = remember(row.reply, highlightQuery) { SearchExcerpt.find(row.reply, highlightQuery) }
     val replyExcerpt = remember(row.reply) { distillOutlineReply(row.reply) }
     val metaLine = remember(row.timeLabel, replyExcerpt) {
         listOfNotNull(
@@ -415,11 +518,11 @@ private fun OutlineRow(
         ).joinToString(" · ")
     }
 
-    val rowShape = skinTokens.cardShape
-    val rowBg = if (!current) Color.Transparent else skinTokens.softTint(accent, strong = false)
-    val dividerColor = skinTokens.divider.copy(alpha = 0.55f)
-    val badgeBg = skinTokens.badgeBacking
-    val errorColor = skinTokens.danger
+    val rowShape = skinTokens.shapes.card
+    val rowBg = if (!current) Color.Transparent else skinTokens.colors.softTint(accent, strong = false)
+    val dividerColor = skinTokens.colors.divider.copy(alpha = 0.55f)
+    val badgeBg = skinTokens.colors.badgeBacking
+    val errorColor = skinTokens.colors.danger
 
     if (heading?.childNumber != null) {
         val isInterruption = heading.kind == TurnNodeKind.INTERRUPTION
@@ -499,7 +602,7 @@ private fun OutlineRow(
                     if (!parts.badge.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
-                                .clip(skinTokens.badgeShape)
+                                .clip(skinTokens.shapes.badge)
                                 .background(badgeBg)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
@@ -517,8 +620,8 @@ private fun OutlineRow(
                     if (current || pending) {
                         Box(
                             modifier = Modifier
-                                .clip(skinTokens.badgeShape)
-                                .background(skinTokens.softTint(accent, strong = true))
+                                .clip(skinTokens.shapes.badge)
+                                .background(skinTokens.colors.softTint(accent, strong = true))
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -537,7 +640,7 @@ private fun OutlineRow(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(20.dp)
-                                .clip(skinTokens.controlShape)
+                                .clip(skinTokens.shapes.control)
                                 .background(badgeBg)
                                 .semantics { contentDescription = hasAttachmentDesc }
                         ) {
@@ -554,9 +657,9 @@ private fun OutlineRow(
                     }
                 }
 
-                // Primary focus: distilled user question headline
+                // Primary focus: distilled user question headline (highlighted when searching)
                 Text(
-                    text = parts.title,
+                    text = titleMatch?.highlighted(accent) ?: AnnotatedString(parts.title),
                     color = ink,
                     fontFamily = family,
                     fontSize = 14.sp,
@@ -566,15 +669,15 @@ private fun OutlineRow(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                // De-emphasized secondary meta row: time · concise reply landing point
-                if (metaLine.isNotEmpty()) {
+                // De-emphasized secondary meta row: time · concise reply landing point (centered around keyword when searching)
+                if (replyMatch != null || metaLine.isNotEmpty()) {
                     Text(
-                        text = metaLine,
+                        text = replyMatch?.highlighted(accent) ?: AnnotatedString(metaLine),
                         modifier = Modifier.padding(top = 3.dp),
                         color = secondary.copy(alpha = 0.78f),
                         fontSize = 11.5.sp,
                         lineHeight = 15.5.sp,
-                        maxLines = 1,
+                        maxLines = if (replyMatch != null) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -673,6 +776,87 @@ private fun OutlineAttachmentClipIcon(tint: Color) {
             path = clipPath,
             color = tint,
             style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+private data class OutlineJump(val id: String, val ready: Boolean = false)
+
+@Composable
+private fun OutlineRemoteMatchRow(
+    match: ChatRemoteSearchMatch,
+    query: String,
+    pending: Boolean,
+    skinTokens: UiSkinTokens,
+    ink: Color,
+    secondary: Color,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val rowShape = skinTokens.shapes.card
+    val rowBg = if (pending) skinTokens.colors.softTint(accent, strong = false) else Color.Transparent
+    val roleLabel = stringResource(
+        if (match.role.equals("user", ignoreCase = true)) R.string.chat_outline_search_user else R.string.chat_outline_search_assistant
+    )
+    val timeText = remember(match.createdAt) {
+        val raw = match.createdAt.trim()
+        val tIdx = raw.indexOf('T')
+        when {
+            tIdx >= 10 && raw.length >= tIdx + 6 -> "${raw.substring(5, 10)} ${raw.substring(tIdx + 1, tIdx + 6)}"
+            raw.length >= 16 -> raw.substring(0, 16)
+            else -> raw
+        }
+    }
+    val highlighted = remember(match.snippet, query, accent) {
+        SearchExcerpt.find(match.snippet, query)?.highlighted(accent) ?: AnnotatedString(match.snippet)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(rowBg)
+            .clickable(enabled = !pending, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = roleLabel,
+                color = accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            if (timeText.isNotEmpty()) {
+                Text(
+                    text = timeText,
+                    color = secondary.copy(alpha = 0.78f),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
+                )
+            }
+            if (pending) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.chat_outline_search_locating),
+                    color = accent,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        Text(
+            text = highlighted,
+            color = ink,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -33,8 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
-internal fun slashMaterial(tokens: PocketSkinTokens) =
+internal fun slashMaterial(tokens: UiSkinTokens) =
     AdaptiveMenuTokens.resolve(tokens).let { spec ->
         spec.copy(
             containerTopColor = spec.containerTopColor.copy(alpha = 1f),
@@ -45,7 +48,7 @@ internal fun slashMaterial(tokens: PocketSkinTokens) =
 
 internal fun slashMaterial(paper: Boolean, night: Boolean, palette: String) =
     slashMaterial(
-        PocketSkinRegistry.resolveLegacySkinTokens(
+        BuiltInSkinsBootstrap.resolveSkinTokens(
             editorialSurface = paper,
             night = night,
             palette = palette,
@@ -132,8 +135,8 @@ internal fun SlashCommandPalette(
     canSendLiteral: Boolean,
     literal: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
     val spring = spring<androidx.compose.ui.unit.IntSize>(
         dampingRatio = 0.90f,
         stiffness = 640f
@@ -143,7 +146,7 @@ internal fun SlashCommandPalette(
         enter = expandVertically(spring, expandFrom = Alignment.Bottom),
         exit = shrinkVertically(spring, shrinkTowards = Alignment.Bottom)
     ) {
-        val shape = skinTokens.dialogShape
+        val shape = skinTokens.shapes.dialog
         val surface = with(provider) {
             Modifier.menuOverlaySurface(tokens = skinTokens, shape = shape)
         }
@@ -173,7 +176,7 @@ internal fun SlashCommandPalette(
                         else -> stringResource(R.string.chat_slash_section_platform)
                     }
                 }
-                val headerText = when (skinTokens.showEditorialDoubleRules) {
+                val headerText = when (skinTokens.capabilities.showEditorialDoubleRules) {
                     true -> stringResource(R.string.chat_slash_paper_index_prefix, section)
                     false -> section
                 }
@@ -193,7 +196,7 @@ internal fun SlashCommandPalette(
                     color = spec.textSecondary,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier
-                        .background(skinTokens.insetBg, skinTokens.badgeShape)
+                        .background(skinTokens.colors.insetBg, skinTokens.shapes.badge)
                         .padding(horizontal = 5.dp, vertical = 1.dp)
                 )
                 Spacer(Modifier.weight(1f))
@@ -204,7 +207,7 @@ internal fun SlashCommandPalette(
                         fontWeight = FontWeight.Medium,
                         color = spec.textSecondary,
                         modifier = Modifier
-                            .clip(skinTokens.badgeShape)
+                            .clip(skinTokens.shapes.badge)
                             .clickable(enabled = visible, onClick = literal)
                             .padding(horizontal = 4.dp, vertical = 2.dp)
                     )
@@ -222,7 +225,7 @@ internal fun SlashCommandPalette(
                 ) {
                     categories.forEach { category ->
                         val isSelected = category == activeCategory
-                        val chipShape = skinTokens.chipShape
+                        val chipShape = skinTokens.shapes.chip
                         val chipMod = with(provider) {
                             Modifier.controlPillSurface(
                                 tokens = skinTokens,
@@ -300,7 +303,7 @@ internal fun SlashCommandPalette(
                                         )
                                         val rawBadge = localizedSlashCommandBadge(row)
                                         val badge = if (enabled) rawBadge else stringResource(R.string.chat_slash_badge_view_only, rawBadge)
-                                        val badgeShape = skinTokens.badgeShape
+                                        val badgeShape = skinTokens.shapes.badge
                                         Text(
                                             text = badge,
                                             fontSize = 10.sp,
@@ -311,7 +314,7 @@ internal fun SlashCommandPalette(
                                             modifier = with(provider) {
                                                 Modifier.tintedBadgeSurface(
                                                     tokens = skinTokens,
-                                                    tone = if (enabled) spec.accentColor else skinTokens.inkSecondary,
+                                                    tone = if (enabled) spec.accentColor else skinTokens.colors.inkSecondary,
                                                     selected = false,
                                                     shape = badgeShape,
                                                 )
@@ -377,7 +380,7 @@ internal fun SlashCommandPalette(
                         modifier = Modifier.weight(1f)
                     )
                     if (syncStatus.state == SlashSyncState.ROUTE_UNSUPPORTED || syncStatus.state == SlashSyncState.ERROR) {
-                        val retryShape = skinTokens.controlShape
+                        val retryShape = skinTokens.shapes.control
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = with(provider) {
@@ -416,13 +419,13 @@ internal fun SlashActionStrip(
     cancel: (() -> Unit)? = null,
     leadingAction: Boolean = false
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
     val stripMod = with(provider) {
         Modifier.floatingOverlaySurface(
             tokens = skinTokens,
             tint = Color.Unspecified,
-            shape = skinTokens.cardShape,
+            shape = skinTokens.shapes.card,
         )
     }
     Row(
@@ -475,18 +478,18 @@ internal data class GoalModeStripVisualSpec(
  * - Flat/stationery skins: warm note card + seal accent target dot, strictly 0 GlassProbe hits.
  */
 internal fun resolveGoalModeStripVisualSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): GoalModeStripVisualSpec {
-    val beacon = if (tokens.floatingChrome) tokens.warn else tokens.sealAccent
+    val beacon = if (tokens.capabilities.floatingChrome) tokens.colors.warn else tokens.colors.sealAccent
     return GoalModeStripVisualSpec(
-        containerColor = tokens.cardBg,
-        borderColor = tokens.divider,
+        containerColor = tokens.colors.cardBg,
+        borderColor = tokens.colors.divider,
         beaconColor = beacon,
-        beaconHaloColor = if (tokens.supportsLiveBackdrop) tokens.softTint(beacon, strong = true) else Color.Transparent,
-        titleColor = tokens.inkPrimary,
-        hintColor = tokens.inkSecondary,
-        hideActionColor = tokens.inkSecondary,
-        hideActionBg = tokens.insetBg,
+        beaconHaloColor = if (tokens.capabilities.supportsLiveBackdrop) tokens.colors.softTint(beacon, strong = true) else Color.Transparent,
+        titleColor = tokens.colors.inkPrimary,
+        hintColor = tokens.colors.inkSecondary,
+        hideActionColor = tokens.colors.inkSecondary,
+        hideActionBg = tokens.colors.insetBg,
     )
 }
 
@@ -495,7 +498,7 @@ internal fun resolveGoalModeStripVisualSpec(
     night: Boolean,
     palette: String
 ): GoalModeStripVisualSpec = resolveGoalModeStripVisualSpec(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,
@@ -512,8 +515,8 @@ internal fun GoalModeStatusStrip(
     palette: String,
     onDismiss: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -528,7 +531,7 @@ internal fun GoalModeStatusStrip(
         Modifier.floatingOverlaySurface(
             tokens = skinTokens,
             tint = visual.beaconColor,
-            shape = skinTokens.cardShape,
+            shape = skinTokens.shapes.card,
         )
     }
     val titleText = stringResource(
@@ -577,7 +580,7 @@ internal fun GoalModeStatusStrip(
                 text = titleText,
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
                 color = visual.titleColor,
                 maxLines = 1,
@@ -587,7 +590,7 @@ internal fun GoalModeStatusStrip(
                 text = hintText,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 color = visual.hintColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -595,7 +598,7 @@ internal fun GoalModeStatusStrip(
         }
 
         if (dismissible) {
-            val hideShape = skinTokens.badgeShape
+            val hideShape = skinTokens.shapes.badge
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

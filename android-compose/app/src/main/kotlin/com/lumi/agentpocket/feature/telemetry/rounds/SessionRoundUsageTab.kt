@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val ROUND_2D_CONTEXT_BAR_KEY = "round-2d-context-bar"
 private const val ARCHIVED_ROUNDS_TOGGLE_KEY = "archived-rounds-toggle"
@@ -28,7 +30,7 @@ internal fun buildRoundLazyColumnKeys(has2DBar: Boolean, entryKeys: List<String>
 internal fun SessionRoundUsageTab(
     reading: RoundUsageReading,
     controller: SessionRoundUsageQueries,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     palette: String,
     modifier: Modifier = Modifier,
@@ -94,7 +96,7 @@ private fun RoundRows(
     feed: RoundUsageFeed,
     pageKey: RoundPageKey,
     controller: SessionRoundUsageQueries,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     palette: String,
     telemetry: SessionTelemetryModels.SessionTelemetrySnapshot?,
@@ -109,12 +111,12 @@ private fun RoundRows(
     val breakdown = remember(page, telemetry, isMainScope) {
         buildCurrentWindowRoundBreakdown(page = page, telemetry = telemetry, isMainScope = isMainScope)
     }
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = if (theme.skinTokens.night == night) {
-        theme.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = if (theme.night == night) {
+        theme
     } else {
-        remember(provider, night, theme.skinTokens.palette) {
-            provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+        remember(provider, night, theme.palette) {
+            provider.resolveTokens(night = night, palette = theme.palette)
         }
     }
     val breakdownPalette = remember(skinTokens) {
@@ -316,12 +318,12 @@ private fun RoundRows(
                 previewAt = { index -> fastScrollPreviews.getOrNull(index) },
                 listState = scroll,
                 hasHeaderRow = false,
-                paper = !skinTokens.floatingChrome,
+                paper = !skinTokens.capabilities.floatingChrome,
                 night = night,
                 palette = palette,
-                ink = theme.inkMain,
-                secondary = theme.inkSub,
-                accent = theme.accent,
+                ink = theme.colors.inkPrimary,
+                secondary = theme.colors.inkSecondary,
+                accent = theme.colors.accent,
                 modifier = Modifier.fillMaxSize()
             )
         }

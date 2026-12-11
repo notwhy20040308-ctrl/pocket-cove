@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun JournalMetaStamp(
@@ -24,21 +26,21 @@ internal fun JournalMetaStamp(
     stamp: Color,
     inkMuted: Color
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val tokens = remember(activeTokens, provider, night) {
         if (activeTokens.night == night) activeTokens
         else provider.resolveTokens(night = night, palette = activeTokens.palette)
     }
     val col = when (badge.tone) {
         MessageMetaBadge.BadgeTone.ACCENT -> stamp
-        MessageMetaBadge.BadgeTone.WARN -> tokens.warn
-        MessageMetaBadge.BadgeTone.LIVE -> tokens.live
-        MessageMetaBadge.BadgeTone.DANGER -> tokens.sealAccent
+        MessageMetaBadge.BadgeTone.WARN -> tokens.colors.warn
+        MessageMetaBadge.BadgeTone.LIVE -> tokens.colors.live
+        MessageMetaBadge.BadgeTone.DANGER -> tokens.colors.sealAccent
         MessageMetaBadge.BadgeTone.NEUTRAL -> inkMuted
     }
     val fill = col.copy(alpha = if (night) 0.07f else 0.045f)
-        .compositeOver(tokens.cardBg.copy(alpha = 0.90f))
+        .compositeOver(tokens.colors.cardBg.copy(alpha = 0.90f))
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(3.dp))

@@ -17,11 +17,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.lumi.agentpocket.core.theme.LocalAppLanguageContext
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
+import com.lumi.agentpocket.ui.contract.host.LocalUiDialogHost
+import com.lumi.agentpocket.ui.contract.host.LocalUiSkinDiagnosticHook
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 // A composition exception invalidates its Recomposer. Keep the host and controllers on
 // the activity composition, so recovery can dispose the failed tree and mount a fresh one.
@@ -45,11 +52,11 @@ internal fun ThemeMount(
     val latestPerformanceProfile = rememberUpdatedState(LocalPocketPerformanceProfile.current)
     val latestRenderPolicy = rememberUpdatedState(LocalRenderPolicy.current)
     val latestGlassRenderMode = rememberUpdatedState(LocalGlassRenderMode.current)
-    val latestSurfaceProvider = rememberUpdatedState(LocalPocketSurfaceProvider.current)
-    val latestSkinTokens = rememberUpdatedState(LocalPocketSkinTokens.current)
     val latestUiRenderPolicy = rememberUpdatedState(LocalUiRenderPolicy.current)
     val latestUiSurfaceProvider = rememberUpdatedState(LocalUiSurfaceProvider.current)
     val latestUiSkinTokens = rememberUpdatedState(LocalUiSkinTokens.current)
+    val latestUiDialogHost = rememberUpdatedState(LocalUiDialogHost.current)
+    val latestUiSkinDiagnosticHook = rememberUpdatedState(LocalUiSkinDiagnosticHook.current)
     val latestUiWidgetSlots = rememberUpdatedState(LocalUiWidgetSlots.current)
     val latestV3Catalog = rememberUpdatedState(LocalV3DynamicCatalog.current)
     val latestMaterialThemeV3 = rememberUpdatedState(LocalMaterialThemeV3.current)
@@ -69,11 +76,11 @@ internal fun ThemeMount(
                             LocalPocketPerformanceProfile provides latestPerformanceProfile.value,
                             LocalRenderPolicy provides latestRenderPolicy.value,
                             LocalGlassRenderMode provides latestGlassRenderMode.value,
-                            LocalPocketSurfaceProvider provides latestSurfaceProvider.value,
-                            LocalPocketSkinTokens provides latestSkinTokens.value,
                             LocalUiRenderPolicy provides latestUiRenderPolicy.value,
                             LocalUiSurfaceProvider provides latestUiSurfaceProvider.value,
                             LocalUiSkinTokens provides latestUiSkinTokens.value,
+                            LocalUiDialogHost provides latestUiDialogHost.value,
+                            LocalUiSkinDiagnosticHook provides latestUiSkinDiagnosticHook.value,
                             LocalUiWidgetSlots provides latestUiWidgetSlots.value,
                             LocalV3DynamicCatalog provides latestV3Catalog.value,
                             LocalMaterialThemeV3 provides latestMaterialThemeV3.value,

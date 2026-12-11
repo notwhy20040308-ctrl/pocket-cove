@@ -4,10 +4,15 @@
     <string name="session_tasks_stale">定时任务 · 上次同步状态</string>
     <string name="session_tasks_stale_tag">上次同步</string>
     <string name="session_tasks_sheet_subtitle">挂载在当前会话的后台定时规则，按周期自动触发。</string>
-    <string name="session_tasks_top_badge_desc">定时任务（%1$d 项）</string>
+    <string name="session_tasks_header_active_only">已启用 %1$d</string>
+    <string name="session_tasks_header_active_of_total">已启用 %1$d/%2$d</string>
+    <string name="session_tasks_top_badge_desc">定时任务（已启用 %1$d 项）</string>
+    <string name="session_tasks_top_badge_desc_partial">定时任务（已启用 %1$d/%2$d 项）</string>
     <string name="session_tasks_edge_arc_pill">定时 · %1$d</string>
+    <string name="session_tasks_edge_arc_pill_partial">定时 · %1$d/%2$d</string>
     <string name="session_tasks_edge_arc_action">查看定时任务</string>
-    <string name="session_tasks_handle_suffix">，%1$d 项定时任务运行中</string>
+    <string name="session_tasks_handle_suffix">，%1$d 项定时任务已启用</string>
+    <string name="session_tasks_handle_suffix_partial">，已启用 %1$d/%2$d 项定时任务</string>
     <string name="session_task_active">已启用</string>
     <string name="session_task_paused">已暂停</string>
     <string name="session_task_recorded">已记录创建</string>

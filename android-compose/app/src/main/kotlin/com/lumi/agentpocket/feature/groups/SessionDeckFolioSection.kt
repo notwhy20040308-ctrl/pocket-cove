@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun FolioSection(
@@ -49,15 +50,15 @@ internal fun FolioSection(
     deck: DeckActions,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     dividerThickness: Dp,
     dividerColor: Color,
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val haptics = LocalHapticFeedback.current
     var expanded by rememberSaveable(group.id) { mutableStateOf(false) }
     var showAllMembers by rememberSaveable(group.id) { mutableStateOf(false) }
@@ -77,8 +78,8 @@ internal fun FolioSection(
         sorted.count { it.id == group.leadId || members[it.id]?.let { m -> m.active || m.pending } == true }
     }
     val hasFoldableStandby = activeOrPriorityCount > 0 && activeOrPriorityCount < sorted.size
-    val warnCol = skinTokens.warn
-    val liveInk = if (floatingChrome) colors.liveCountInk else skinTokens.live
+    val warnCol = skinTokens.colors.warn
+    val liveInk = if (floatingChrome) colors.liveCountInk else skinTokens.colors.live
     val countLabel = stringResource(R.string.groups_sessions_count, group.totalCount)
     val focus = group.focusPreview.ifBlank {
         if (group.pendingCount > 0) stringResource(R.string.deck_pending) else countLabel
@@ -86,10 +87,10 @@ internal fun FolioSection(
     val focusColor = when {
         group.pendingCount > 0 -> warnCol
         group.runningCount > 0 -> liveInk
-        else -> tokens.inkSub
+        else -> tokens.colors.inkSecondary
     }
-    val pillShape = skinTokens.chipShape
-    val idlePillBg = if (floatingChrome) tokens.pillIdleBg else tokens.insetBg
+    val pillShape = skinTokens.shapes.chip
+    val idlePillBg = if (floatingChrome) tokens.colors.pillIdleBg else tokens.colors.insetBg
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -117,15 +118,15 @@ internal fun FolioSection(
                     Text(
                         text = group.name,
                         modifier = Modifier.weight(1f, fill = false),
-                        color = tokens.inkMain,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 14.sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (group.pinned) {
-                        SessionPinIcon(tokens.inkSub.copy(alpha = 0.65f), description = null, size = 11.dp)
+                        SessionPinIcon(tokens.colors.inkSecondary.copy(alpha = 0.65f), description = null, size = 11.dp)
                     }
                 }
                 Text(
@@ -141,7 +142,7 @@ internal fun FolioSection(
                 SubagentRatioText(
                     counts = SubagentCounts(group.runningCount, group.totalCount),
                     night = night,
-                    ink = tokens.inkMain,
+                    ink = tokens.colors.inkPrimary,
                     modifier = Modifier.clearAndSetSemantics { contentDescription = metric },
                     paper = !floatingChrome,
                     fontFamily = FontFamily.Monospace
@@ -167,7 +168,7 @@ internal fun FolioSection(
             } else {
                 Text(
                     text = group.totalCount.toString(),
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     style = TabularNumStyle
@@ -176,7 +177,7 @@ internal fun FolioSection(
             Icon(
                 imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = tokens.inkSub,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -197,7 +198,7 @@ internal fun FolioSection(
                 Text(
                     text = stringResource(R.string.groups_empty_hint),
                     fontSize = 11.5.sp,
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             } else {
@@ -236,7 +237,7 @@ internal fun FolioSection(
                         text = stringResource(if (showAllMembers) R.string.deck_fold else R.string.deck_more_remaining, filtered.size - 4),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         modifier = Modifier
                             .clip(pillShape)
                             .clickable { showAllMembers = !showAllMembers }
@@ -248,7 +249,7 @@ internal fun FolioSection(
                     Text(
                         text = stringResource(if (hideStandby) R.string.deck_show_standby else R.string.deck_fold_standby),
                         fontSize = 11.sp,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         modifier = Modifier
                             .clip(pillShape)
                             .background(idlePillBg)
@@ -265,8 +266,8 @@ internal fun FolioSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = tokens.inkSub, modifier = Modifier.size(12.dp))
-                    Text(text = stringResource(R.string.groups_edit), fontSize = 11.sp, color = tokens.inkSub)
+                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = tokens.colors.inkSecondary, modifier = Modifier.size(12.dp))
+                    Text(text = stringResource(R.string.groups_edit), fontSize = 11.sp, color = tokens.colors.inkSecondary)
                 }
             }
         }

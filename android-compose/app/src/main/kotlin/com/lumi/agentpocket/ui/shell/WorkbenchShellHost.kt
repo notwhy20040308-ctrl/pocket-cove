@@ -32,6 +32,7 @@ internal data class WorkbenchShellCallbacks(
     val onOpenHeatmap: (String?) -> Unit = {},
     val onSendDraft: () -> Unit = {},
     val onSearchQueryChange: (String) -> Unit = {},
+    val onSubmitReviewFeedback: ((String) -> Unit)? = null,
 )
 
 @Stable

@@ -1,6 +1,8 @@
-import { parseTurnAction, parseTurnSelection } from "../contracts/turn-actions.mjs";
-import { sessionTurnActions } from "../application/turn-actions.mjs";
+import { join } from "node:path";
+import { fileReview, reviewLocator } from "../application/file-review.mjs";
+import { reviewObservations } from "../storage/review-observations.mjs";
 import { attachmentSummaries } from "../storage/attachments.mjs";
+import { reviewFile, reviewTime } from "../contracts/review-file.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMedia } from "../application/rich-media.mjs";
 import { documentPreview } from "../application/document-preview.mjs";
@@ -23,6 +25,9 @@ import { permissionPatch } from "../contracts/session-permissions.mjs";
 import { modelSettingsPatch } from "../contracts/model-settings.mjs";
 import { validateSlashInput } from "../application/slash-commands.mjs";
 import { acceptsLegacyReleaseChannel, attachmentDownload, isSessionWriteHeld, matchPlatformPermissionsPath, matchSessionPath, matchSessionTurnToolsPath, mediaDownload, requestLimit } from "../contracts/mobile-routes.mjs";
+
+import { parseTurnAction, parseTurnSelection } from "../contracts/turn-actions.mjs";
+import { sessionTurnActions } from "../application/turn-actions.mjs";
 
 function withReceiptIdentity(message, history) {
   const id = message.role === "user" && history.operationIds.get(message.reference);
@@ -48,6 +53,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden }) {
   const media = richMedia({ gatewayId, appKey: config.appKey, rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
     toolResultAllowed:key => !Object.hasOwn(config.richMediaRoots ?? {}, key) || mediaRoots(config, key).length > 0,
+    sessionTargetAllowed: key => Boolean(registry.parse(key)),
     referencesFor: (key, message) => {
       const target = registry.parse(key);
       return target?.platform.session.messageReferences?.(target.id, message);
@@ -56,6 +62,28 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
   shutdown.addEventListener("abort", media.close, { once: true });
   const documents = documentPreview({ config, coordination, hidden });
   shutdown.addEventListener("abort", documents.close, { once: true });
+  const reviews = fileReview({ gatewayId, key:config.appKey || gatewayId,
+    storage:reviewObservations(config.stateDir ? join(config.stateDir,"reader-history.sqlite") : ":memory:"),
+    async grant(source,signal) {
+      if (hidden?.has(source.key)) throw new HttpError(404,"REVIEW_UNAVAILABLE","审阅来源不可用");
+      if (source.view === "document") {
+        const doc = await documents.readDocument(source.key,source,signal);
+        if (hidden?.has(source.key)) throw new HttpError(404,"REVIEW_UNAVAILABLE","审阅来源不可用");
+        return {file:doc.reviewFile, payload:doc.payload, locator:{...source,rev:doc.sourceRevision}, evidence:doc.payload.mtimeMs};
+      }
+      const owner = coordination.peer(source.key);
+      const session = await owner.readerAccess();
+      if (session?.id !== source.key || session.archived || !session.readable || !owner.activityDiff)
+        throw new HttpError(404,"REVIEW_UNAVAILABLE","审阅来源不可用");
+      const diff = await owner.activityDiff(source.activityId,source,signal);
+      if (!diff || hidden?.has(source.key)) throw new HttpError(404,"REVIEW_UNAVAILABLE","审阅来源不可用");
+      return { file:diff[reviewFile], sourceTime:diff[reviewTime], evidence:[diff.op,diff.diffScope,diff.truncated],
+        payload:{ok:true,sessionId:source.key,activityId:source.activityId,childId:diff.childId,
+          path:diff.path,op:diff.op,diffScope:diff.diffScope,added:diff.added,removed:diff.removed,
+          diff:diff.diff,truncated:diff.truncated,byteLength:diff.byteLength} };
+    },
+  });
+  shutdown.addEventListener("abort", reviews.close, { once:true });
   async function pendingSnapshot(key, session, history = {}) {
     const target = registry.parse(key);
     const adapter = target?.platform.session;
@@ -164,7 +192,14 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       const snapshot = await sessionScheduledTasks(platform.session, id);
       return { ...snapshot, tasks: snapshot.tasks.map(task => ({ ...task, name: safeDisplay(task.name) })) };
     };
-    if (action === "turn-actions" && req.method === "GET") {
+    if (action === "goal/clear" && req.method === "POST") {
+      const input = await body(req, requestLimit(req.method, path));
+      if (req.url.includes("?") || typeof input?.operationId !== "string" || Object.keys(input).length !== 1) {
+        throw new HttpError(400, "INVALID_OPERATION", "清除会话目标需要唯一的 operationId");
+      }
+      const { cleared, goal } = await mutate(key + ":goal/clear", input, runtime, () => peer.clearGoal());
+      json(res, 200, { ok: true, cleared, goal });
+    } else if (action === "turn-actions" && req.method === "GET") {
       const selection = parseTurnSelection(url.searchParams);
       res.setHeader("Cache-Control", "no-store");
       json(res, 200, copies(await actions().read(selection)));
@@ -234,6 +269,17 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       }
       json(res, 200, settings);
     } else if (req.method === "GET" && action === "messages") {
+      if (!runtime && url.searchParams.has("review")) {
+        const closed = new AbortController();
+        const abort = () => closed.abort();
+        res.once("close",abort);
+        try {
+          const signal = AbortSignal.any([closed.signal,shutdown,AbortSignal.timeout(11000)]);
+          const source = reviewLocator(key,url.searchParams);
+          json(res,200,await reviews.read(source,url.searchParams,signal));
+        } finally { res.off("close",abort); }
+        return;
+      }
       if (url.searchParams.get("view") === "activity") {
         const activityId = url.searchParams.get("activityId") ?? "";
         if (!/^[\w.:-]{1,115}$/.test(activityId)) throw new HttpError(400, "INVALID_ACTIVITY", "活动编号格式有误");
@@ -346,10 +392,12 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
             continue;
           }
           const provisional = page.provisionalMessageIds?.includes(message.id);
+          const { refs: documentRefs, resolveLink } = documents.projectMessage(
+            key, session, message, page.mediaWorkspace, { provisional }
+          );
           const projected = await media.project(key, session, message, {
-            workspace: page.mediaWorkspace, provisional, signal,
+            workspace: page.mediaWorkspace, provisional, signal, documentTarget: resolveLink,
           });
-          const documentRefs = documents.projectRefs(key, session, message, page.mediaWorkspace, { provisional });
           messages.push(documentRefs.length ? { ...projected, documentRefs } : projected);
         }
       } finally { res.off("close", abort); }
@@ -474,9 +522,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           ? await readWithin(() => peer.progress(snapshot.session, native?.snapshot())).catch(() => undefined) : undefined;
         if (lifetime.signal.aborted) return;
         const provisional = new Set(snapshot.provisionalMessageIds);
+        const replaying = after !== snapshot.latestEventId;
         const initialReplies = snapshot.messages.filter(message => message.role === "assistant" &&
           message.status === "final" && !provisional.has(message.id));
-        const replaying = after !== snapshot.latestEventId;
         await stream(req, res, {
           gatewayId,
           signal: lifetime.signal, after: resume, replaying, initialState, initialTurnId: snapshot.session.currentTurnId,
@@ -485,9 +533,11 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           project: async (m, options) => {
             const history = sends.confirmHistory(key, [m]);
             if (runtime) return withReceiptIdentity(m, history);
+            const { refs: documentRefs, resolveLink } = documents.projectMessage(
+              key, snapshot.session, m, snapshot.mediaWorkspace, options
+            );
             const projected = await media.project(key, snapshot.session, m,
-              { ...options, workspace: snapshot.mediaWorkspace, signal: lifetime.signal });
-            const documentRefs = documents.projectRefs(key, snapshot.session, m, snapshot.mediaWorkspace, options);
+              { ...options, workspace: snapshot.mediaWorkspace, signal: lifetime.signal, documentTarget: resolveLink });
             return withReceiptIdentity(documentRefs.length ? { ...projected, documentRefs } : projected, history);
           },
           initialExtensions: snapshot.session.extensions, slashCatalog: snapshot.session.slashCatalog,

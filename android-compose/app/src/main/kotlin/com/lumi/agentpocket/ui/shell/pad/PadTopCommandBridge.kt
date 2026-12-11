@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun PadTopCommandBridge(
@@ -44,8 +46,8 @@ internal fun PadTopCommandBridge(
     onToggleRailSide: () -> Unit,
     onCollapseRail: () -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val barBg = padShellPaneBackground(tokens = tokens, elevated = false)
     val homeLabel = stringResource(R.string.pad_cmd_home)
     val topoLabel = stringResource(R.string.pad_cmd_topology)
@@ -96,13 +98,13 @@ internal fun PadTopCommandBridge(
         }
 
         val settingsMod = with(surfaceProvider) {
-            Modifier.toolbarIconSurface(tokens = tokens, active = false)
+            Modifier.toolbarButtonSurface(tokens = tokens, active = false)
         }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(38.dp)
-                .clip(tokens.controlShape)
+                .clip(tokens.shapes.control)
                 .semantics { contentDescription = settingsDesc }
                 .clickable(role = Role.Button, onClick = onOpenSettings),
         ) {
@@ -110,13 +112,13 @@ internal fun PadTopCommandBridge(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(tokens.controlShape)
+                    .clip(tokens.shapes.control)
                     .then(settingsMod),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = null,
-                    tint = tokens.inkPrimary,
+                    tint = tokens.colors.inkPrimary,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -133,17 +135,17 @@ private fun PadCommandBridgePill(
     onClick: () -> Unit,
     icon: @Composable (Color) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val iconMod = with(surfaceProvider) {
-        Modifier.toolbarIconSurface(tokens = tokens, active = active)
+        Modifier.toolbarButtonSurface(tokens = tokens, active = active)
     }
-    val tint = if (active) tokens.onAccent else tokens.inkPrimary
+    val tint = if (active) tokens.colors.onAccent else tokens.colors.inkPrimary
 
     // Pure icon + long-press micro-tooltip (zero text labels so English/Chinese stay compact & uniform)
     ComposerMicroTooltipAnchor(
         tooltipText = label,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         night = tokens.night,
         palette = tokens.palette,
         clickEnabled = true,
@@ -156,7 +158,7 @@ private fun PadCommandBridgePill(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(34.dp)
-                .clip(tokens.controlShape)
+                .clip(tokens.shapes.control)
                 .then(iconMod),
         ) {
             icon(tint)

@@ -130,11 +130,14 @@ export async function stream(req, res, opts) {
       checkedAt = -Infinity;
     }
     const active = ["running", "waiting", "queued"].includes(nextState);
-    if (!active && ["running", "waiting", "queued"].includes(emittedProgress?.status)) {
+    const backgroundCleared = !active && !extensions?.backgroundActive &&
+      (emittedProgress?.extensions?.backgroundActive === true || Number(emittedProgress?.backgroundTaskCount) > 0);
+    if (!active && (["running", "waiting", "queued"].includes(emittedProgress?.status) || backgroundCleared)) {
       pendingProgress = { schemaVersion: 2, sessionId,
         platform: emittedProgress.platform, turnId: emittedProgress.turnId, status: nextState,
         ...(emittedProgress.goal ? { goal: emittedProgress.goal } : {}),
-        ...(emittedProgress.pastGoals?.length ? { pastGoals: emittedProgress.pastGoals } : {}) };
+        ...(emittedProgress.pastGoals?.length ? { pastGoals: emittedProgress.pastGoals } : {}),
+        ...(extensions ? { extensions } : {}) };
     }
     const now = Date.now();
     const shouldCheckIdle = !active && (keyChanged || hasNewEvents);

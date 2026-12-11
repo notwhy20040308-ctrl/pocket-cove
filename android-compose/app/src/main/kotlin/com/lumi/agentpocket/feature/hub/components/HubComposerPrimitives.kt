@@ -38,11 +38,14 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun HubComposerHeader(
     title: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     badgeText: String? = null,
     badgeColor: Color = Color.Unspecified,
@@ -51,13 +54,13 @@ internal fun HubComposerHeader(
     onClear: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val resolvedBadgeColor = if (badgeColor == Color.Unspecified) skinTokens.warn else badgeColor
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val resolvedBadgeColor = if (badgeColor == Color.Unspecified) skinTokens.colors.warn else badgeColor
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, lineHeight = 23.sp, letterSpacing = (-0.2).sp, fontFamily = skinTokens.titleFont, fontWeight = FontWeight.Bold, color = skinTokens.inkPrimary, maxLines = 1)
+                Text(title, fontSize = 18.sp, lineHeight = 23.sp, letterSpacing = (-0.2).sp, fontFamily = skinTokens.typography.titleFont, fontWeight = FontWeight.Bold, color = skinTokens.colors.inkPrimary, maxLines = 1)
                 if (!badgeText.isNullOrBlank()) HubTagPill(badgeText, resolvedBadgeColor, night, monospace = badgeMonospace, tokens = theme)
             }
             if (showClear) {
@@ -65,19 +68,24 @@ internal fun HubComposerHeader(
                     Modifier
                         .controlPillSurface(
                             tokens = skinTokens,
-                            shape = skinTokens.chipShape,
+                            shape = skinTokens.shapes.chip,
                             active = false,
-                            tint = skinTokens.accent,
+                            tint = skinTokens.colors.accent,
                         )
                         .clickable(onClick = onClear)
                         .padding(horizontal = 9.5.dp, vertical = 5.dp)
                 }
-                Box(clearMod) { Text(stringResource(R.string.common_clear), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = skinTokens.inkSecondary, maxLines = 1, softWrap = false) }
+                Box(clearMod) { Text(stringResource(R.string.common_clear), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = skinTokens.colors.inkSecondary, maxLines = 1, softWrap = false) }
                 Spacer(Modifier.width(7.dp))
             }
-            surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = onDismiss)
+            PocketSheetCloseButton(
+                onClick = onDismiss,
+                contentDescription = stringResource(R.string.common_close_panel),
+                tokens = skinTokens,
+                provider = surfaceProvider,
+            )
         }
-        if (skinTokens.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
+        if (skinTokens.capabilities.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
     }
 }
 
@@ -86,7 +94,7 @@ internal fun HubComposerTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 13.5.sp,
@@ -97,7 +105,7 @@ internal fun HubComposerTextField(
     maxLines: Int = if (singleLine) 1 else 6
 ) {
     val textStyle = TextStyle(
-        color = theme.inkMain,
+        color = theme.colors.inkPrimary,
         fontSize = fontSize,
         fontWeight = fontWeight,
         fontFamily = fontFamily,
@@ -110,14 +118,14 @@ internal fun HubComposerTextField(
         minLines = minLines,
         maxLines = maxLines,
         textStyle = textStyle,
-        cursorBrush = SolidColor(theme.accent),
+        cursorBrush = SolidColor(theme.colors.accent),
         modifier = modifier,
         decorationBox = { innerTextField ->
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = textStyle.copy(color = theme.inkSub.copy(alpha = if (night) 0.56f else 0.60f), fontWeight = FontWeight.Normal),
+                        style = textStyle.copy(color = theme.colors.inkSecondary.copy(alpha = if (night) 0.56f else 0.60f), fontWeight = FontWeight.Normal),
                         maxLines = if (singleLine) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -139,19 +147,19 @@ internal data class IssueUploadSlot(
 @Composable
 private fun AttachmentChip(
     label: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
     onPreview: (() -> Unit)? = null,
     onRemove: () -> Unit,
     leading: @Composable () -> Unit = {}
 ) {
-    val skinTokens = theme.skinTokens
-    val shape = skinTokens.chipShape
+    val skinTokens = theme
+    val shape = skinTokens.shapes.chip
     val previewLabel = stringResource(R.string.hub_composer_cd_preview_attachment)
     val removeDesc = stringResource(R.string.hub_composer_cd_remove_attachment, label)
     Row(
         modifier = Modifier.height(34.dp).clip(shape)
-            .background(skinTokens.insetBg),
+            .background(skinTokens.colors.insetBg),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
@@ -162,17 +170,17 @@ private fun AttachmentChip(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             leading()
-            Text(label, Modifier.widthIn(max = 88.dp), color = skinTokens.inkPrimary, fontSize = 11.sp,
+            Text(label, Modifier.widthIn(max = 88.dp), color = skinTokens.colors.inkPrimary, fontSize = 11.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(34.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, removeDesc, tint = skinTokens.inkPrimary, modifier = Modifier.size(15.dp))
+            Icon(Icons.Rounded.Close, removeDesc, tint = skinTokens.colors.inkPrimary, modifier = Modifier.size(15.dp))
         }
     }
 }
 
 @Composable
-private fun AttachmentThumbnail(att: BacklogModels.IssueDraftAttachment, store: PocketStore, theme: AdaptiveSheetTokens) {
+private fun AttachmentThumbnail(att: BacklogModels.IssueDraftAttachment, store: PocketStore, theme: UiSkinTokens) {
     val ctx = LocalContext.current
     val url = "/api/attachments/${att.serverId}?thumb=1"
     val bmp by produceState<Bitmap?>(PocketAttachmentClient.getCachedBitmap(url, 96), url, store) {
@@ -185,23 +193,23 @@ private fun AttachmentThumbnail(att: BacklogModels.IssueDraftAttachment, store: 
         if (image != null) {
             Image(image.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
-            Text(stringResource(R.string.hub_composer_img_fallback), color = theme.inkSub, fontSize = 11.sp)
+            Text(stringResource(R.string.hub_composer_img_fallback), color = theme.colors.inkSecondary, fontSize = 11.sp)
         }
     }
 }
 
 @Composable
-private fun AttachmentPicker(label: String, theme: AdaptiveSheetTokens, onClick: () -> Unit) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+private fun AttachmentPicker(label: String, theme: UiSkinTokens, onClick: () -> Unit) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     val pickerMod = with(surfaceProvider) {
         Modifier
             .height(34.dp)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = false,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp)
@@ -210,7 +218,7 @@ private fun AttachmentPicker(label: String, theme: AdaptiveSheetTokens, onClick:
         pickerMod,
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = skinTokens.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = skinTokens.colors.inkPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -220,7 +228,7 @@ internal fun HubInlineAttachmentBar(
     inFlightUploads: List<IssueUploadSlot>,
     store: PocketStore,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
     onRemoveReady: (String) -> Unit,
@@ -254,7 +262,7 @@ internal fun HubInlineAttachmentBar(
                 onRemove = { onDismissSlot(slot.slotId) }
             ) {
                 if (slot.uploading) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = theme.accent)
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = theme.colors.accent)
                 }
             }
         }
@@ -267,13 +275,13 @@ internal fun HubComposerActionBar(
     primaryLabel: String,
     primaryEnabled: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onSecondary: () -> Unit,
     onPrimary: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val pillShape = skinTokens.chipShape
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val pillShape = skinTokens.shapes.chip
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -286,29 +294,29 @@ internal fun HubComposerActionBar(
                     tokens = skinTokens,
                     shape = pillShape,
                     active = false,
-                    tint = skinTokens.accent,
+                    tint = skinTokens.colors.accent,
                 )
                 .clickable(onClick = onSecondary)
         }
         Box(
             contentAlignment = Alignment.Center,
             modifier = secondaryMod
-        ) { Text(secondaryLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = skinTokens.inkPrimary, maxLines = 1) }
+        ) { Text(secondaryLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = skinTokens.colors.inkPrimary, maxLines = 1) }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .weight(0.66f)
                 .height(44.dp)
                 .clip(pillShape)
-                .background(if (primaryEnabled) skinTokens.accent else skinTokens.insetBg)
-                .border(0.85.dp, if (primaryEnabled) Color.Transparent else skinTokens.divider.copy(alpha = 0.7f), pillShape)
+                .background(if (primaryEnabled) skinTokens.colors.accent else skinTokens.colors.insetBg)
+                .border(0.85.dp, if (primaryEnabled) Color.Transparent else skinTokens.colors.divider.copy(alpha = 0.7f), pillShape)
                 .clickable(enabled = primaryEnabled, onClick = onPrimary)
         ) {
             Text(
                 text = primaryLabel,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (primaryEnabled) skinTokens.onAccent else skinTokens.inkSecondary.copy(alpha = 0.60f),
+                color = if (primaryEnabled) skinTokens.colors.onAccent else skinTokens.colors.inkSecondary.copy(alpha = 0.60f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -346,7 +354,7 @@ internal data class HubMetaMenuOption(
 @Composable
 internal fun HubComposerMetaDropdownPill(
     label: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     palette: String,
     accentColor: Color? = null,
@@ -358,16 +366,16 @@ internal fun HubComposerMetaDropdownPill(
     onSelect: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val resolvedTint = accentColor ?: skinTokens.accent
-    val textColor = if (active) resolvedTint else skinTokens.inkPrimary
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val resolvedTint = accentColor ?: skinTokens.colors.accent
+    val textColor = if (active) resolvedTint else skinTokens.colors.inkPrimary
     val pillMod = with(surfaceProvider) {
         Modifier
             .heightIn(min = 32.dp)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = active,
                 tint = resolvedTint,
             )
@@ -406,7 +414,7 @@ internal fun HubComposerMetaDropdownPill(
             onDismissRequest = { expanded = false },
             night = night,
             palette = palette,
-            accentOverride = theme.accent,
+            accentOverride = theme.colors.accent,
             minWidth = 152.dp,
             maxWidth = 224.dp
         ) {
@@ -420,7 +428,7 @@ internal fun HubComposerMetaDropdownPill(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = stringResource(R.string.hub_composer_cd_selected),
-                                tint = opt.tint ?: theme.accent,
+                                tint = opt.tint ?: theme.colors.accent,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -450,20 +458,20 @@ internal fun HubComposerMetaDropdownPill(
 internal fun HubComposerMetaTogglePill(
     label: String,
     checked: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    accentColor: Color = theme.accent,
+    accentColor: Color = theme.colors.accent,
     onToggle: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val textColor = if (checked) accentColor else skinTokens.inkSecondary
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val textColor = if (checked) accentColor else skinTokens.colors.inkSecondary
     val pillMod = with(surfaceProvider) {
         Modifier
             .heightIn(min = 32.dp)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = checked,
                 tint = accentColor,
             )
@@ -479,7 +487,7 @@ internal fun HubComposerMetaTogglePill(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(if (checked) accentColor else skinTokens.inkSecondary.copy(alpha = 0.42f))
+                .background(if (checked) accentColor else skinTokens.colors.inkSecondary.copy(alpha = 0.42f))
         )
         Text(
             text = label,
@@ -498,26 +506,26 @@ internal fun HubComposerCustomInputDialog(
     title: String,
     placeholder: String,
     initialValue: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     monospace: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var draft by remember(initialValue) { mutableStateOf(initialValue) }
-    val skinTokens = theme.skinTokens
-    val fieldShape = skinTokens.inputShape
+    val skinTokens = theme
+    val fieldShape = skinTokens.shapes.input
     LocalizedAlertDialog(
         onDismissRequest = onDismiss,
-        shape = skinTokens.dialogShape,
-        title = { Text(title, fontSize = 16.sp, fontFamily = skinTokens.titleFont, fontWeight = FontWeight.Bold) },
+        shape = skinTokens.shapes.dialog,
+        title = { Text(title, fontSize = 16.sp, fontFamily = skinTokens.typography.titleFont, fontWeight = FontWeight.Bold) },
         text = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(fieldShape)
-                    .background(skinTokens.insetBg)
-                    .border(0.85.dp, skinTokens.divider, fieldShape)
+                    .background(skinTokens.colors.insetBg)
+                    .border(0.85.dp, skinTokens.colors.divider, fieldShape)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 HubComposerTextField(
@@ -535,7 +543,7 @@ internal fun HubComposerCustomInputDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(draft.trim()) }) {
-                Text(stringResource(R.string.common_confirm), color = theme.accent, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_confirm), color = theme.colors.accent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

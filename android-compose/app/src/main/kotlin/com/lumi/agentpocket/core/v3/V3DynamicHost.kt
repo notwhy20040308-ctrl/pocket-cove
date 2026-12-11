@@ -24,6 +24,8 @@ import com.lumi.agentpocket.material.engine.v3MaterialSurface
 import com.lumi.agentpocket.ui.contract.registry.UiSkinMeta
 import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.sheet.UiSheetChromeSpec
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
 import com.lumi.agentpocket.ui.contract.tokens.UiColorTokens
@@ -394,6 +396,18 @@ internal class V3DynamicSurfaceProvider(
             shape = shape,
             shadowElevationDp = if (tokens.night) 11.0f else 7.5f,
         )
+
+    override fun resolveSheetChromeSpec(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+    ): UiSheetChromeSpec = UiSheetChromeSpec(
+        scrimColor = tokens.colors.scrim.copy(alpha = 1f),
+        maxScrimAlpha = if (tokens.night) 0.60f else 0.30f,
+        defaultTopCorner = tokens.shapes.sheetTopCorner,
+        supportsPadFloatingCard = true,
+        preferOverlayPortal = false,
+        topInsetPadding = 12.dp,
+    )
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable

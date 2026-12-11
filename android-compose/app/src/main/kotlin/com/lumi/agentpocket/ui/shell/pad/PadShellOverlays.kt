@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal val Transition<Boolean>.hasVisibleContent: Boolean
     get() = currentState || targetState || isRunning
@@ -94,7 +95,7 @@ internal fun BoxScope.PadShellOverlays(
     onSelectCustomTab: (String) -> Unit,
     onInspectorFullExpandedChange: (Boolean) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
 
     // 1. Centered Floating Home Hub Modal (~74% width, ~84% height)
     PadOverlayScrim(
@@ -112,7 +113,7 @@ internal fun BoxScope.PadShellOverlays(
     ) {
         val modalWidth = (widthDp * 0.74f).coerceIn(660f, 1080f).dp
         val modalHeight = (heightDp * 0.84f).coerceIn(440f, 760f).dp
-        val modalShape = tokens.dialogShape
+        val modalShape = tokens.shapes.dialog
         Box(
             modifier = Modifier
                 .size(width = modalWidth, height = modalHeight)

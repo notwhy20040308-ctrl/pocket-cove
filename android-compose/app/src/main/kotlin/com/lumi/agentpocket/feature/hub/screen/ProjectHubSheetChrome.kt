@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 internal class HubSheetDragController(
     val handleDragState: DraggableState,
@@ -176,15 +177,14 @@ internal fun ProjectHubSheetSurface(
     dragController: HubSheetDragController,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = rememberAdaptiveSheetTokens(night = night, palette = palette).skinTokens
-    val topCorner = skinTokens.sheetTopCorner
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = rememberUiSkinTokens(night = night, palette = palette)
+    val topCorner = skinTokens.shapes.sheetTopCorner
     val sheetShape = RoundedCornerShape(topStart = topCorner, topEnd = topCorner)
-    val hasWindowBlur = LocalRenderPolicy.current.allowWindowBlur && skinTokens.supportsLiveBackdrop
-    val handleColor = if (skinTokens.floatingChrome) {
-        skinTokens.inkPrimary.copy(alpha = if (night) 0.30f else 0.22f)
+    val handleColor = if (skinTokens.capabilities.floatingChrome) {
+        skinTokens.colors.inkPrimary.copy(alpha = if (night) 0.30f else 0.22f)
     } else {
-        skinTokens.divider
+        skinTokens.colors.divider
     }
     val sheetMod = with(surfaceProvider) {
         Modifier
@@ -192,24 +192,24 @@ internal fun ProjectHubSheetSurface(
             .sheetBackdropSurface(
                 tokens = skinTokens,
                 shape = sheetShape,
-                hasWindowBlur = hasWindowBlur,
+                hasWindowBlur = false,
             )
             .navigationBarsPadding()
     }
     Column(modifier = sheetMod) {
-        if (skinTokens.showEditorialDoubleRules) {
+        if (skinTokens.capabilities.showEditorialDoubleRules) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(skinTokens.accent.copy(alpha = if (night) 0.72f else 0.85f))
+                    .background(skinTokens.colors.accent.copy(alpha = if (night) 0.72f else 0.85f))
             )
         }
         HubSheetDragHandle(visible = visible, dragController = dragController) {
             Box(
                 modifier = Modifier
                     .size(width = 38.dp, height = 4.dp)
-                    .clip(skinTokens.chipShape)
+                    .clip(skinTokens.shapes.chip)
                     .background(handleColor)
             )
         }

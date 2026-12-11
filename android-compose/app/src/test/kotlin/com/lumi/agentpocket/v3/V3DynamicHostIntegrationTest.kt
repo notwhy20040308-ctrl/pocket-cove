@@ -1,7 +1,6 @@
 package com.lumi.agentpocket.v3
 
 import androidx.compose.ui.graphics.Color
-import com.lumi.agentpocket.PocketSkinRegistry
 import com.lumi.agentpocket.V3CatalogRuntime
 import com.lumi.agentpocket.normalizeSkinPreference
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
@@ -60,7 +59,6 @@ void main() { fragColor = vec4(0.9, 0.85, 0.8, 1.0); }
         }
         val state1 = V3CatalogRuntime.applyIncomingCatalogJson(catalog1, persist = false)
         assertTrue("Dynamic v3 skin must register in UiSkinRegistry", UiSkinRegistry.isRegistered(skinId))
-        assertTrue("Dynamic v3 skin must resolve via PocketSkinRegistry", PocketSkinRegistry.isRegistered(skinId))
         assertEquals(Color(0xFF9E5C32), UiSkinRegistry.resolveProvider(skinId).resolveTokens(night = false, palette = "mint").colors.accent)
         assertNotNull(state1.blockForSlot("home"))
 

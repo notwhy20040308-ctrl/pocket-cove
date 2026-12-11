@@ -2,6 +2,20 @@ import { posix, win32 } from "node:path";
 import { countLines, redactTextForPreview } from "../../shared/document-redaction.mjs";
 import { fileLabel } from "./command-summary.mjs";
 import { shortName, toolText } from "./turn-changes.mjs";
+import { reviewFile } from "../../contracts/review-file.mjs";
+
+function attachFile(diff, raw, workspace) {
+  raw = toolText(raw);
+  if (!diff || typeof raw !== "string" || typeof workspace !== "string") return diff;
+  const paths = win32.isAbsolute(workspace) && /^[A-Za-z]:/.test(workspace) ? win32 : posix;
+  if (!paths.isAbsolute(workspace) || (!paths.isAbsolute(raw) && /^[A-Za-z]:|^[/\\]/.test(raw))) return diff;
+  const file = paths.resolve(workspace, raw);
+  const rel = paths.relative(workspace, file);
+  if (rel && !paths.isAbsolute(rel) && !rel.split(paths.sep).includes("..")) {
+    Object.defineProperty(diff, reviewFile, { value: paths === win32 ? file.toLowerCase() : file });
+  }
+  return diff;
+}
 
 const MAX_DIFF_OUTPUT_BYTES = 65536;
 const MAX_DIFF_INPUT_BYTES = 256 * 1024;
@@ -179,6 +193,7 @@ function appendPrefixedBoundedLines(out, content, prefix, maxBytes) {
 
 export function hasCodexFileChangeDiff(rawPath, change, state) {
   if (state !== "returned" || !change || !safeDiffPath(rawPath)) return false;
+  if (change.move_path && !safeDiffPath(change.move_path)) return false;
   if (change.type === "update") {
     return typeof change.unified_diff === "string" && change.unified_diff.length > 0;
   }
@@ -188,7 +203,12 @@ export function hasCodexFileChangeDiff(rawPath, change, state) {
   return false;
 }
 
-export function buildCodexFileChangeDiff(rawPath, change, state, { childId, workspace } = {}) {
+export function buildCodexFileChangeDiff(rawPath, change, state, options = {}) {
+  if (change?.move_path && !safeDiffPath(change.move_path, options.workspace)) return undefined;
+  return attachFile(codexDiff(rawPath, change, state, options), rawPath, options.workspace);
+}
+
+function codexDiff(rawPath, change, state, { childId, workspace } = {}) {
   if (state !== "returned" || !change || typeof childId !== "string" || !childId) return undefined;
   const displayPath = safeDiffPath(rawPath, workspace);
   if (!displayPath) return undefined;
@@ -323,6 +343,10 @@ export function buildAntigravityFileDiff(name, raw, state, { childId, includeDif
 
   const parsed = extractAntigravityFileArgs(name, raw);
   if (!parsed) return undefined;
+  return attachFile(agDiff(parsed, workspace), parsed.rawPath, workspace);
+}
+
+function agDiff(parsed, workspace) {
   const displayPath = safeDiffPath(parsed.rawPath, workspace);
   if (!displayPath) return undefined;
 

@@ -38,6 +38,8 @@ import androidx.core.view.WindowCompat
 import com.lumi.agentpocket.core.theme.PocketDialog
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ArchitectureViewerSheet(
@@ -49,25 +51,25 @@ internal fun ArchitectureViewerSheet(
     onSelectSection: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val isNight = tokens.night
     val activePalette = tokens.palette
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val pillShape = tokens.chipShape
-    val iconBtnShape = tokens.controlShape
-    val badgeShape = tokens.badgeShape
-    val errorShape = tokens.cardShape
-    val indexBoxShape = tokens.inputShape
-    val warnInk = tokens.warn
-    val liveInk = tokens.live
-    val opaqueBg = if (tokens.floatingChrome) {
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val pillShape = tokens.shapes.chip
+    val iconBtnShape = tokens.shapes.control
+    val badgeShape = tokens.shapes.badge
+    val errorShape = tokens.shapes.card
+    val indexBoxShape = tokens.shapes.input
+    val warnInk = tokens.colors.warn
+    val liveInk = tokens.colors.live
+    val opaqueBg = if (tokens.capabilities.floatingChrome) {
         accent.copy(alpha = if (isNight) 0.04f else 0.05f)
-            .compositeOver(tokens.modalBg.copy(alpha = 1f))
+            .compositeOver(tokens.colors.modalBg.copy(alpha = 1f))
     } else {
-        tokens.modalBg.copy(alpha = 1f)
+        tokens.colors.modalBg.copy(alpha = 1f)
     }
 
     var directory by rememberSaveable { mutableStateOf(true) }
@@ -97,8 +99,7 @@ internal fun ArchitectureViewerSheet(
 
         ProvideAppLanguageLocals {
             surfaceProvider.ScreenBackdrop(
-                night = isNight,
-                palette = activePalette,
+                tokens = tokens,
                 captureContent = false,
             ) {
                 Column(
@@ -156,7 +157,7 @@ internal fun ArchitectureViewerSheet(
                                 text = if (directory) archTitleDefault else section?.title ?: archTitleDefault,
                                 color = inkMain,
                                 fontSize = if (directory) 18.sp else 15.5.sp,
-                                fontFamily = tokens.titleFont,
+                                fontFamily = tokens.typography.titleFont,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -206,7 +207,7 @@ internal fun ArchitectureViewerSheet(
 
                     if (directory) {
                         val refreshBtnMod = with(surfaceProvider) {
-                            Modifier.controlPillSurface(tokens = tokens, shape = iconBtnShape, active = false)
+                            Modifier.controlPillSurface(tokens = tokens, shape = iconBtnShape, active = false, tint = tokens.colors.accent)
                         }
                         Box(
                             contentAlignment = Alignment.Center,
@@ -250,7 +251,7 @@ internal fun ArchitectureViewerSheet(
                     }
 
                     val closeBtnMod = with(surfaceProvider) {
-                        Modifier.controlPillSurface(tokens = tokens, shape = iconBtnShape, active = false)
+                        Modifier.controlPillSurface(tokens = tokens, shape = iconBtnShape, active = false, tint = tokens.colors.accent)
                     }
                     Box(
                         contentAlignment = Alignment.Center,
@@ -304,8 +305,8 @@ internal fun ArchitectureViewerSheet(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 4.dp)
                             .clip(pillShape)
-                            .background(tokens.insetBg)
-                            .border(0.6.dp, tokens.divider, pillShape)
+                            .background(tokens.colors.insetBg)
+                            .border(0.6.dp, tokens.colors.divider, pillShape)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -315,7 +316,7 @@ internal fun ArchitectureViewerSheet(
                                 with(surfaceProvider) {
                                     Modifier
                                         .weight(1f)
-                                        .cardSurface(tokens = tokens, note = false, accentEdge = null, stackedShadow = false)
+                                        .cardSurface(tokens = tokens, elevated = false, accentEdge = null)
                                 }
                             } else {
                                 Modifier
@@ -364,9 +365,8 @@ internal fun ArchitectureViewerSheet(
                                             .fillMaxWidth()
                                             .cardSurface(
                                                 tokens = tokens,
-                                                note = false,
+                                                elevated = false,
                                                 accentEdge = accent,
-                                                stackedShadow = false,
                                             )
                                     }
                                     Box(modifier = heroMod.padding(14.dp)) {
@@ -565,7 +565,7 @@ internal fun ArchitectureViewerSheet(
                                 },
                                 listState = dirListState,
                                 hasHeaderRow = hasHero,
-                                paper = !tokens.floatingChrome,
+                                paper = !tokens.capabilities.floatingChrome,
                                 night = isNight,
                                 palette = activePalette,
                                 ink = inkMain,
@@ -626,7 +626,7 @@ internal fun ArchitectureViewerSheet(
                                     derivedStateOf { ScrollStateFastScrollMath.shouldShow(rawScroll.maxValue) }
                                 }
                                 val rawBoxMod = with(surfaceProvider) {
-                                    Modifier.codeBlockSurface(tokens = tokens, shape = tokens.cardShape)
+                                    Modifier.codeBlockSurface(tokens = tokens, shape = tokens.shapes.card)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -659,7 +659,7 @@ internal fun ArchitectureViewerSheet(
                                             R.string.common_fast_scroll_named,
                                             section.title.ifBlank { stringResource(R.string.settings_arch_view) }
                                         ),
-                                        paper = !tokens.floatingChrome,
+                                        paper = !tokens.capabilities.floatingChrome,
                                         night = isNight,
                                         secondary = inkSub,
                                         accent = accent,

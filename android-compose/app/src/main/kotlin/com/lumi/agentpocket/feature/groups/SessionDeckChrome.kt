@@ -35,6 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class DeckChromeTokens(
     val trackShape: Shape,
@@ -91,12 +94,12 @@ internal fun DeckExpandIcon(tint: Color, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Modifier.deckPillSurface(
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     tint: Color,
     floatingFallbackBg: Color,
 ): Modifier {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    return if (skinTokens.floatingChrome) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    return if (skinTokens.capabilities.floatingChrome) {
         this.background(floatingFallbackBg)
     } else {
         with(surfaceProvider) {
@@ -115,15 +118,15 @@ internal fun SessionDeckCardHeader(
     totalRunningCount: Int,
     partial: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     chrome: DeckChromeTokens,
     onExpandFullscreen: () -> Unit,
     onCreateGroup: () -> Unit,
     onOrganize: () -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -141,9 +144,9 @@ internal fun SessionDeckCardHeader(
             Text(
                 text = "${stringResource(R.string.deck_groups)} · $groupCount",
                 fontSize = 13.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 style = TabularNumStyle,
                 maxLines = 1,
                 softWrap = false
@@ -164,7 +167,7 @@ internal fun SessionDeckCardHeader(
                 Text(
                     text = "· ${stringResource(R.string.groups_partial)}",
                     fontSize = 10.sp,
-                    color = tokens.inkSub.copy(alpha = 0.72f),
+                    color = tokens.colors.inkSecondary.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -208,15 +211,15 @@ internal fun SessionDeckCardHeader(
 @Composable
 private fun DeckActionButtons(
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     chrome: DeckChromeTokens,
     compact: Boolean,
     onCreateGroup: () -> Unit,
     onOrganize: () -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val buttonSize = if (compact) 28.dp else 30.dp
     val createDesc = stringResource(R.string.deck_new_group)
     Box(
@@ -272,14 +275,14 @@ private fun DeckActionButtons(
 internal fun SessionDeckCardFooter(
     observedCount: Int,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     chrome: DeckChromeTokens,
     onSwitchToSessions: () -> Unit,
     onShowMore: () -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -352,7 +355,7 @@ internal fun SessionDeckFullscreenSheet(
     deck: DeckActions,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     chrome: DeckChromeTokens,
     fastScrollDesc: String,
@@ -366,8 +369,8 @@ internal fun SessionDeckFullscreenSheet(
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val fullScrollState = rememberScrollState()
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
@@ -392,9 +395,9 @@ internal fun SessionDeckFullscreenSheet(
                 Text(
                     text = "${stringResource(R.string.deck_groups)} · ${directory.groups.size}",
                     fontSize = 16.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     style = TabularNumStyle
                 )
                 if (snapshot.totalRunningCount > 0) {
@@ -423,7 +426,12 @@ internal fun SessionDeckFullscreenSheet(
                         deck.organize()
                     },
                 )
-                surfaceProvider.SheetCloseButton(tokens = skinTokens, onClick = onDismiss)
+                PocketSheetCloseButton(
+                    onClick = onDismiss,
+                    contentDescription = stringResource(R.string.common_close_panel),
+                    tokens = skinTokens,
+                    provider = surfaceProvider,
+                )
             }
             HorizontalDivider(thickness = chrome.dividerThickness, color = chrome.dividerColor)
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -461,10 +469,10 @@ internal fun SessionDeckFullscreenSheet(
                 ScrollStateFastScroller(
                     scrollState = fullScrollState,
                     description = fastScrollDesc,
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = night,
-                    secondary = tokens.inkSub,
-                    accent = tokens.accent,
+                    secondary = tokens.colors.inkSecondary,
+                    accent = tokens.colors.accent,
                     modifier = Modifier.matchParentSize()
                 )
             }

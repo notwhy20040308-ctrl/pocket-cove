@@ -9,10 +9,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun HubEditorForm(
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     title: String,
     onTitleChange: (String) -> Unit,

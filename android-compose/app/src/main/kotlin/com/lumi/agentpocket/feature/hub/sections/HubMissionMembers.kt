@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun localizedMemberState(state: String): String = when (state.trim().lowercase(Locale.ROOT)) {
@@ -103,8 +105,8 @@ internal fun MissionMembersPreviewList(
     onRequestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
     onInspectAllMembers: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val pillShape = skinTokens.chipShape
+    val skinTokens = LocalUiSkinTokens.current
+    val pillShape = skinTokens.shapes.chip
     val prioritized = remember(mission.members) { BacklogModels.prioritizeMissionMembers(mission.members) }
     val isLarge = prioritized.size > BacklogModels.MISSION_LARGE_MEMBER_THRESHOLD
     var inlineLimit by remember(mission.missionId) {
@@ -204,7 +206,7 @@ internal fun MissionMembersPreviewList(
                             .weight(1f)
                             .heightIn(min = 34.dp)
                             .clip(pillShape)
-                            .background(skinTokens.insetBg)
+                            .background(skinTokens.colors.insetBg)
                             .border(0.75.dp, glassEdge, pillShape)
                             .clickable { inlineLimit += BacklogModels.MISSION_INLINE_PAGE_STEP }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -224,7 +226,7 @@ internal fun MissionMembersPreviewList(
                             .weight(1f)
                             .heightIn(min = 34.dp)
                             .clip(pillShape)
-                            .background(skinTokens.insetBg)
+                            .background(skinTokens.colors.insetBg)
                             .border(0.75.dp, glassEdge, pillShape)
                             .clickable { inlineLimit = BacklogModels.MISSION_INLINE_PREVIEW_LIMIT }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -272,8 +274,8 @@ private fun CompactEndedMemberRow(
     glassEdge: Color,
     onJumpToSession: (String) -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val pillShape = skinTokens.chipShape
+    val skinTokens = LocalUiSkinTokens.current
+    val pillShape = skinTokens.shapes.chip
     var expanded by remember(member.memberId) { mutableStateOf(false) }
     val compactTok = BacklogModels.formatCompactTokens(member.tokensUsed)
     val hasSession = member.sessionKey.isNotBlank()
@@ -344,7 +346,7 @@ private fun CompactEndedMemberRow(
                     .fillMaxWidth()
                     .padding(start = 12.dp, bottom = 2.dp)
                     .clip(detailShape)
-                    .background(skinTokens.insetBg)
+                    .background(skinTokens.colors.insetBg)
                     .border(0.6.dp, glassEdge.copy(alpha = 0.6f), detailShape)
                     .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
@@ -396,13 +398,13 @@ internal fun MissionMembersSheet(
     onRequestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val glassEdge = skinTokens.divider
-    val chipShape = skinTokens.chipShape
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val glassEdge = skinTokens.colors.divider
+    val chipShape = skinTokens.shapes.chip
 
     var stateFilter by remember(mission.missionId) { mutableStateOf("all") }
     var query by remember(mission.missionId) { mutableStateOf("") }
@@ -484,7 +486,7 @@ internal fun MissionMembersSheet(
                 onValueChange = { query = it },
                 placeholder = { Text(stringResource(R.string.hub_members_search_placeholder), fontSize = 12.sp) },
                 singleLine = true,
-                shape = skinTokens.inputShape,
+                shape = skinTokens.shapes.input,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -495,7 +497,7 @@ internal fun MissionMembersSheet(
                         Box(
                             modifier = Modifier
                                 .clip(chipShape)
-                                .background(if (active) accent else skinTokens.insetBg)
+                                .background(if (active) accent else skinTokens.colors.insetBg)
                                 .border(0.75.dp, if (active) Color.Transparent else glassEdge, chipShape)
                                 .clickable { stateFilter = key }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -504,7 +506,7 @@ internal fun MissionMembersSheet(
                                 text = label,
                                 fontSize = 11.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) skinTokens.onAccent else inkMain
+                                color = if (active) skinTokens.colors.onAccent else inkMain
                             )
                         }
                     }
@@ -528,10 +530,13 @@ internal fun MissionMembersSheet(
                 ) {
                     items(filtered, key = { it.memberId }, contentType = { if (it.state.equals("ended", ignoreCase = true)) "compact_ended" else "active_member" }) { member ->
                         val isEnded = member.state.equals("ended", ignoreCase = true)
+                        val surfaceProvider = LocalUiSurfaceProvider.current
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .adaptiveThemeCard(night = night, glassShape = skinTokens.cardShape, paperCorner = 5.dp)
+                            modifier = with(surfaceProvider) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .cardSurface(tokens = skinTokens)
+                            }
                                 .padding(horizontal = 11.dp, vertical = if (isEnded) 7.dp else 10.dp)
                         ) {
                             if (isEnded) {
@@ -577,10 +582,10 @@ private fun MissionMemberRow(
     onSettle: () -> Unit,
     onHalt: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val liveColor = skinTokens.live
-    val warnColor = skinTokens.warn
-    val dangerColor = skinTokens.danger
+    val skinTokens = LocalUiSkinTokens.current
+    val liveColor = skinTokens.colors.live
+    val warnColor = skinTokens.colors.warn
+    val dangerColor = skinTokens.colors.danger
     var detailExpanded by remember(member.memberId) { mutableStateOf(false) }
     val stateNorm = member.state.trim().lowercase(java.util.Locale.ROOT)
     val isAttention = stateNorm == "attention"
@@ -811,7 +816,7 @@ private fun MissionMemberRow(
                     .fillMaxWidth()
                     .padding(start = 14.dp, top = 2.dp)
                     .clip(drawerShape)
-                    .background(skinTokens.insetBg)
+                    .background(skinTokens.colors.insetBg)
                     .border(0.6.dp, glassEdge.copy(alpha = 0.65f), drawerShape)
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
@@ -894,8 +899,8 @@ internal fun MissionActionButton(
     night: Boolean,
     onClick: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val buttonShape = skinTokens.chipShape
+    val skinTokens = LocalUiSkinTokens.current
+    val buttonShape = skinTokens.shapes.chip
     val bg = when {
         filled -> color.copy(alpha = if (night) 0.28f else 0.16f)
         else -> color.copy(alpha = if (night) 0.14f else 0.08f)
@@ -930,12 +935,12 @@ internal fun MissionHaltDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val isRetry = member.hasAction("retry_halt")
     LocalizedAlertDialog(
         onDismissRequest = onDismiss,
-        shape = skinTokens.dialogShape,
-        title = { Text(stringResource(if (isRetry) R.string.hub_halt_dialog_title_retry else R.string.hub_halt_dialog_title), fontFamily = skinTokens.titleFont) },
+        shape = skinTokens.shapes.dialog,
+        title = { Text(stringResource(if (isRetry) R.string.hub_halt_dialog_title_retry else R.string.hub_halt_dialog_title), fontFamily = skinTokens.typography.titleFont) },
         text = {
             Text(
                 text = stringResource(R.string.hub_halt_dialog_body, member.title),
@@ -947,7 +952,7 @@ internal fun MissionHaltDialog(
             TextButton(onClick = onConfirm) {
                 Text(
                     text = stringResource(if (isRetry) R.string.hub_halt_confirm_retry else R.string.hub_halt_confirm),
-                    color = skinTokens.danger,
+                    color = skinTokens.colors.danger,
                     fontWeight = FontWeight.Bold
                 )
             }

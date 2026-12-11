@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal fun ChatContinuity.openOutline(fetchOutline: () -> Unit) {
     if (showOutlineSheet.value) return
@@ -43,7 +44,7 @@ internal fun JumpPrevTurnAction(
 ) {
     val iconColor = if (enabled) tint else disabledTint
     val desc = stringResource(R.string.chat_jump_prev_turn)
-    val chipShape = LocalPocketSkinTokens.current.chipShape
+    val chipShape = LocalUiSkinTokens.current.shapes.chip
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -90,7 +91,7 @@ internal fun JumpNextTurnAction(
 ) {
     val iconColor = if (enabled) tint else disabledTint
     val desc = stringResource(R.string.chat_jump_next_turn)
-    val chipShape = LocalPocketSkinTokens.current.chipShape
+    val chipShape = LocalUiSkinTokens.current.shapes.chip
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -134,7 +135,7 @@ internal fun JumpOutlineAction(
     modifier: Modifier = Modifier
 ) {
     val desc = stringResource(R.string.chat_jump_open_outline)
-    val chipShape = LocalPocketSkinTokens.current.chipShape
+    val chipShape = LocalUiSkinTokens.current.shapes.chip
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -177,7 +178,7 @@ internal fun JumpLatestAction(
     modifier: Modifier = Modifier
 ) {
     val desc = stringResource(if (hasHiddenUpdates) R.string.chat_jump_latest_unread else R.string.chat_jump_latest)
-    val chipShape = LocalPocketSkinTokens.current.chipShape
+    val chipShape = LocalUiSkinTokens.current.shapes.chip
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier

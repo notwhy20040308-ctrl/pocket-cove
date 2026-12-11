@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class JumpPillNavigationState(
     val showPill: Boolean,
@@ -83,7 +84,7 @@ internal fun FloatingJumpPillActionRow(
     onJumpPrevUser: (Int) -> Unit,
     onJumpLatest: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     CompositionLocalProvider(LocalIndication provides GlassChromeIndication(if (nightMode) Color.Black else Color.White)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +127,7 @@ internal fun FloatingJumpPillActionRow(
             JumpLatestAction(
                 hasHiddenUpdates = hasHiddenUpdates,
                 tint = inkMain,
-                badgeColor = skinTokens.live,
+                badgeColor = skinTokens.colors.live,
                 onClick = onJumpLatest,
             )
         }
@@ -218,7 +219,7 @@ internal fun resolveFloatingJumpPillGlassSpec(
     dividerHeightDp = 13f,
     dividerAlpha = if (night) 0.14f else 0.12f,
     palette = palette,
-    accentTint = PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette).accent,
+    accentTint = BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = night, palette = palette).colors.accent,
 )
 
 @Composable
@@ -229,12 +230,12 @@ internal fun PlatformMetaBadgePill(
     inkSub: Color,
 ) {
     if (TRACE_GLASS) GlassProbe.hit("PlatformMetaBadgePill")
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val col = when (badge.tone) {
         MessageMetaBadge.BadgeTone.ACCENT -> accent
-        MessageMetaBadge.BadgeTone.WARN -> skinTokens.warn
-        MessageMetaBadge.BadgeTone.LIVE -> skinTokens.live
-        MessageMetaBadge.BadgeTone.DANGER -> skinTokens.danger
+        MessageMetaBadge.BadgeTone.WARN -> skinTokens.colors.warn
+        MessageMetaBadge.BadgeTone.LIVE -> skinTokens.colors.live
+        MessageMetaBadge.BadgeTone.DANGER -> skinTokens.colors.danger
         MessageMetaBadge.BadgeTone.NEUTRAL -> inkSub
     }
     val baseFill = if (nightMode) Color(0xFF0E1116).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.82f)

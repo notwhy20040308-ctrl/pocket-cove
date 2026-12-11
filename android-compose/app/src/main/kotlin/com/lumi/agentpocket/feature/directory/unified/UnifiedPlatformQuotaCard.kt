@@ -71,15 +71,15 @@ internal fun resolveUnifiedPlatformQuotaModel(
 }
 
 internal fun resolveUnifiedQuotaLayoutMode(
-    pocketTokens: PocketSkinTokens,
+    pocketTokens: UiSkinTokens,
     uiTokens: UiSkinTokens,
 ): QuotaLayoutMode {
     if (uiTokens.skinId == pocketTokens.skinId && uiTokens.night == pocketTokens.night) {
         return uiTokens.capabilities.quotaLayout
     }
-    return when (pocketTokens.quotaLayout) {
-        QuotaPresentation.BENTO_RINGS -> QuotaLayoutMode.BENTO_RINGS
-        QuotaPresentation.EDITORIAL_LEDGER -> QuotaLayoutMode.EDITORIAL_LEDGER
+    return when (pocketTokens.capabilities.quotaLayout) {
+        QuotaLayoutMode.BENTO_RINGS -> QuotaLayoutMode.BENTO_RINGS
+        QuotaLayoutMode.EDITORIAL_LEDGER -> QuotaLayoutMode.EDITORIAL_LEDGER
     }
 }
 
@@ -109,16 +109,8 @@ internal fun UnifiedPlatformQuotaCard(
     onReleaseQuick: () -> Unit = {},
     onCancelQuick: () -> Unit = {},
 ) {
-    val pocketTokens = LocalPocketSkinTokens.current
-    val rawUiTokens = LocalUiSkinTokens.current
-    val uiTokens = remember(pocketTokens, rawUiTokens) {
-        if (rawUiTokens.skinId == pocketTokens.skinId && rawUiTokens.night == pocketTokens.night) {
-            rawUiTokens
-        } else {
-            pocketTokens.toUiSkinTokens()
-        }
-    }
-    val layoutMode = resolveUnifiedQuotaLayoutMode(pocketTokens = pocketTokens, uiTokens = rawUiTokens)
+    val uiTokens = LocalUiSkinTokens.current
+    val layoutMode = uiTokens.capabilities.quotaLayout
 
     if (layoutMode == QuotaLayoutMode.EDITORIAL_LEDGER) {
         Box(modifier = modifier.fillMaxWidth()) {
@@ -139,8 +131,8 @@ internal fun UnifiedPlatformQuotaCard(
                 loading = loading,
                 sectionTitle = sectionTitle,
                 heatmapLabel = heatmapLabel,
-                tokens = pocketTokens,
-                provider = LocalPocketSurfaceProvider.current,
+                tokens = uiTokens,
+                provider = LocalUiSurfaceProvider.current,
             )
         }
         return

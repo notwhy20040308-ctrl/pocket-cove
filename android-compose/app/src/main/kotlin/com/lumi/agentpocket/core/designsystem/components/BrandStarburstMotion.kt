@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import kotlin.math.PI
 import kotlin.math.sin
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 /**
  * Brand starburst motion & editorial state surface primitives (ISS-225):
@@ -225,8 +226,8 @@ internal fun resolveBrandStarburstSurfaceSpec(
             hairlineColor = stock.rule
         )
     }
-    val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
-    val accent = glassTokens.accent
+    val glassTokens = resolveGlassUiSkinTokens(night = night, palette = palette)
+    val accent = glassTokens.colors.accent
     val leftStar = when {
         night -> Color(0xFF38BDF8)
         palette == "sky" -> Color(0xFF0EA5E9)
@@ -247,9 +248,9 @@ internal fun resolveBrandStarburstSurfaceSpec(
         auraColor = accent,
         badgeFill = if (night) Color(0xFF0E1729).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.56f),
         badgeBorder = if (night) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.88f),
-        titleInk = glassTokens.inkPrimary,
-        subtitleInk = glassTokens.inkSecondary,
-        hairlineColor = glassTokens.divider.copy(alpha = if (night) 0.24f else 0.46f)
+        titleInk = glassTokens.colors.inkPrimary,
+        subtitleInk = glassTokens.colors.inkSecondary,
+        hairlineColor = glassTokens.colors.divider.copy(alpha = if (night) 0.24f else 0.46f)
     )
 }
 

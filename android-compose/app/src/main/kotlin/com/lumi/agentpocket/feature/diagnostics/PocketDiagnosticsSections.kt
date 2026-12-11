@@ -34,6 +34,8 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 private val diagnosticsTime = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
 
@@ -128,15 +130,15 @@ internal fun DiagnosticsSummaryHeader(
     inkMain: Color,
     inkSub: Color,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val statusTone = if (hasIssues) skinTokens.warn else skinTokens.live
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val statusTone = if (hasIssues) skinTokens.colors.warn else skinTokens.colors.live
     val statusBadgeMod = with(surfaceProvider) {
         Modifier.tintedBadgeSurface(
             tokens = skinTokens,
             tone = statusTone,
             selected = false,
-            shape = skinTokens.badgeShape,
+            shape = skinTokens.shapes.badge,
         )
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +147,7 @@ internal fun DiagnosticsSummaryHeader(
             text = stringResource(R.string.diag_card_title),
             color = inkMain,
             fontSize = 15.5.sp,
-            fontFamily = skinTokens.titleFont,
+            fontFamily = skinTokens.typography.titleFont,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
@@ -179,8 +181,8 @@ internal fun DiagnosticsIssuePreviewCard(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     SettingsCardGroup(night, glassEdge) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -191,7 +193,7 @@ internal fun DiagnosticsIssuePreviewCard(
                 Icon(
                     Icons.Rounded.Warning,
                     contentDescription = null,
-                    tint = if (crashCount > 0) skinTokens.danger else skinTokens.warn,
+                    tint = if (crashCount > 0) skinTokens.colors.danger else skinTokens.colors.warn,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
@@ -218,14 +220,14 @@ internal fun DiagnosticsIssuePreviewCard(
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 14.dp),
                     thickness = 0.7.dp,
-                    color = skinTokens.divider,
+                    color = skinTokens.colors.divider,
                 )
                 SelectionContainer {
                     val previewContainerModifier = with(surfaceProvider) {
                         Modifier
                             .fillMaxWidth()
                             .padding(14.dp)
-                            .codeBlockSurface(tokens = skinTokens, shape = skinTokens.inputShape)
+                            .codeBlockSurface(tokens = skinTokens, shape = skinTokens.shapes.input)
                             .padding(10.dp)
                     }
                     Column(modifier = previewContainerModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -233,7 +235,7 @@ internal fun DiagnosticsIssuePreviewCard(
                             Text(latestAnrPreview, color = inkMain, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace)
                         }
                         if (latestCrashPreview.isNotBlank()) {
-                            Text(latestCrashPreview, color = skinTokens.danger, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace)
+                            Text(latestCrashPreview, color = skinTokens.colors.danger, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace)
                         }
                     }
                 }
@@ -259,7 +261,7 @@ internal fun DiagnosticsPerformanceModuleCard(
     onToggleAutoUpload: (Boolean) -> Unit,
     onFlushNow: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     SettingsCardGroup(night, glassEdge) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SettingsToggleRow(
@@ -275,7 +277,7 @@ internal fun DiagnosticsPerformanceModuleCard(
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 14.dp),
                 thickness = 0.7.dp,
-                color = skinTokens.divider,
+                color = skinTokens.colors.divider,
             )
             SettingsToggleRow(
                 title = stringResource(R.string.diag_perf_auto_upload_title),
@@ -290,7 +292,7 @@ internal fun DiagnosticsPerformanceModuleCard(
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 14.dp),
                 thickness = 0.7.dp,
-                color = skinTokens.divider,
+                color = skinTokens.colors.divider,
             )
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -347,7 +349,7 @@ internal fun DiagnosticsPcUploadCard(
     onUploadNow: () -> Unit,
     onToggleContinuous: (Boolean) -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     SettingsCardGroup(night, glassEdge) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SettingsToggleRow(
@@ -363,7 +365,7 @@ internal fun DiagnosticsPcUploadCard(
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 14.dp),
                 thickness = 0.7.dp,
-                color = skinTokens.divider,
+                color = skinTokens.colors.divider,
             )
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -373,7 +375,7 @@ internal fun DiagnosticsPcUploadCard(
                     onClick = onUploadNow,
                     enabled = enabled && !uploading,
                     shape = buttonShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = skinTokens.onAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = skinTokens.colors.onAccent),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Rounded.Send, null, modifier = Modifier.size(17.dp))
@@ -429,7 +431,7 @@ internal fun DiagnosticsEventsHeaderRow(
     onCancelClear: () -> Unit,
     onConfirmClear: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.diag_network_events_header, eventsCount),
@@ -439,11 +441,11 @@ internal fun DiagnosticsEventsHeaderRow(
         )
         if (confirmClear) {
             TextButton(onClick = onCancelClear) { Text(stringResource(R.string.common_cancel)) }
-            TextButton(onClick = onConfirmClear) { Text(stringResource(R.string.diag_confirm_clear), color = skinTokens.danger) }
+            TextButton(onClick = onConfirmClear) { Text(stringResource(R.string.diag_confirm_clear), color = skinTokens.colors.danger) }
         } else {
             TextButton(
                 enabled = canClear,
-                colors = ButtonDefaults.textButtonColors(contentColor = skinTokens.danger),
+                colors = ButtonDefaults.textButtonColors(contentColor = skinTokens.colors.danger),
                 onClick = onRequestClear,
             ) {
                 Text(stringResource(R.string.diag_clear_all_btn))
@@ -516,7 +518,7 @@ internal fun DiagnosticsEventRow(
         "HTTP ${event.status}".takeIf { event.status > 0 },
         event.code.takeUnless { it == "NONE" || it == "OK" },
     ).joinToString(" · ")
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     SettingsCardGroup(night, glassEdge) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -524,7 +526,7 @@ internal fun DiagnosticsEventRow(
                 Text(diagnosticsTime.format(Instant.ofEpochMilli(event.timestampMs).atZone(ZoneId.systemDefault())), color = inkSub, fontSize = 12.sp)
             }
             val failed = event.phase in listOf("failure", "failed", "error", "timeout") || event.status >= 400
-            Text(detail, color = if (failed) skinTokens.warn else inkSub, style = MaterialTheme.typography.bodySmall)
+            Text(detail, color = if (failed) skinTokens.colors.warn else inkSub, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

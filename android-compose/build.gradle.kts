@@ -25,3 +25,18 @@ subprojects {
     }
   }
 }
+
+val isWindowsHost = System.getProperty("os.name").lowercase().contains("win")
+
+tasks.register<Exec>("verifyStructureGates") {
+  group = "verification"
+  description = "Runs android-compose/tools/check_structure.py architecture, theme decoupling, and Material3 hard gates."
+  workingDir(layout.projectDirectory.asFile)
+  commandLine(
+    if (isWindowsHost) "python" else "python3",
+    "-B",
+    "-X",
+    "utf8",
+    "tools/check_structure.py",
+  )
+}

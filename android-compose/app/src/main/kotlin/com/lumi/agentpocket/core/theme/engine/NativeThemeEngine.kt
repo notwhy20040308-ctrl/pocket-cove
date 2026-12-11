@@ -38,11 +38,9 @@ internal open class NativeSkin(
     val id: String,
     val surfaces: Set<ThemeSurface>,
     pages: NativePages,
-    val controls: ChatSurfaces = GlassChatSurfaces,
+    val paper: Boolean = false,
     val meta: NativeSkinMeta = NativeSkinMeta(id = id, title = id, subtitle = "")
-) : NativePages by pages {
-    val paper get() = controls.isPaperSurface
-}
+) : NativePages by pages
 
 // Liquid Glass uses the glass pages; Paper Journal overrides Directory, ProjectHome, Chat, Process and Settings
 // with an independent editorial-stationery page architecture.
@@ -120,7 +118,7 @@ internal val liquidGlassSkin = NativeSkin(
         ThemeSurface.Subagents, ThemeSurface.Rename, ThemeSurface.Empty, ThemeSurface.Loading, ThemeSurface.Error
     ),
     pages = GlassPages,
-    controls = GlassChatSurfaces,
+    paper = false,
     meta = NativeSkinMeta(
         id = "liquid_glass",
         title = "液态玻璃",
@@ -140,7 +138,7 @@ internal val paperJournalSkin = NativeSkin(
         ThemeSurface.Subagents, ThemeSurface.Rename, ThemeSurface.Empty, ThemeSurface.Loading, ThemeSurface.Error
     ),
     pages = JournalPages,
-    controls = JournalChatSurfaces,
+    paper = true,
     meta = NativeSkinMeta(
         id = "paper_journal",
         title = "纸质手账",
@@ -161,6 +159,7 @@ internal fun UiSkinMeta.toNativeSkinMeta(): NativeSkinMeta = NativeSkinMeta(
 internal fun resolveAvailableSkinMetas(
     baseMetas: List<NativeSkinMeta> = builtInSkins.map { it.meta },
 ): List<NativeSkinMeta> {
+    BuiltInSkinsBootstrap.ensureRegistered()
     val merged = LinkedHashMap<String, NativeSkinMeta>(baseMetas.size + 4)
     for (meta in baseMetas) {
         merged[meta.id] = meta
@@ -201,6 +200,7 @@ internal class NativeThemeEngine(
         private set
 
     init {
+        BuiltInSkinsBootstrap.ensureRegistered()
         require(registry.size == baseSkins.size && fallback.surfaces.containsAll(ThemeSurface.entries))
     }
 
@@ -236,7 +236,7 @@ internal class NativeThemeEngine(
             id = plugin.id,
             surfaces = ThemeSurface.entries.toSet(),
             pages = GlassPages,
-            controls = if (isPaperLike) JournalChatSurfaces else GlassChatSurfaces,
+            paper = isPaperLike,
             meta = plugin.meta.toNativeSkinMeta(),
         )
         dynamicPluginSkins[id] = plugin to skin

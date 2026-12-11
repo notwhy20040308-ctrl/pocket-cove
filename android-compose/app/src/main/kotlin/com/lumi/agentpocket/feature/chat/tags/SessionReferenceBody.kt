@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val LocalOpenSessionReference = staticCompositionLocalOf<((String) -> Unit)?> { null }
 internal val LocalActiveSessionPrefix = staticCompositionLocalOf { "codex" }
@@ -536,7 +539,7 @@ internal fun SessionReferenceBody(
     prose: @Composable (ReferenceBodyPart.Prose, Int) -> Unit
 ) {
     val open = LocalOpenSessionReference.current
-    val tokens = rememberAdaptiveSheetTokens(night = night, palette = palette)
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { i, part ->
             when (part) {
@@ -557,17 +560,17 @@ internal fun SessionReferenceBody(
  * Dual-skin interactive card for created/referenced child sessions (ISS-205):
  * - Liquid Glass: translucent crystal inlay card via [hubGroupSurface]
  * - Paper Journal: warm archival cotton-paper card via [hubGroupSurface] (strictly zero glass probes)
- * - Reads skin tokens exclusively through [AdaptiveSheetTokens] with zero direct skin-boolean reads.
+ * - Reads skin tokens exclusively through [UiSkinTokens] with zero direct skin-boolean reads.
  */
 @Composable
 private fun SessionReferenceCard(
     target: ReferenceBodyPart.Target,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val skinTokens = tokens.skinTokens
+    val skinTokens = tokens
     val defaultThreadLabel = stringResource(R.string.chat_session_ref_created_thread)
     val hasCustomTitle = !target.isFallbackDirective &&
         target.ref.label.isNotBlank() &&
@@ -579,10 +582,10 @@ private fun SessionReferenceCard(
         stringResource(R.string.chat_session_ref_thread_code, shortSessionReferenceCode(target.ref.sessionId))
     }
     val openDesc = stringResource(R.string.chat_session_ref_open_desc, defaultThreadLabel, titleText)
-    val actionShape = skinTokens.chipShape
-    val actionBg = skinTokens.softTint(skinTokens.accent)
-    val iconWellBg = skinTokens.accent.copy(alpha = if (night) 0.14f else 0.10f)
-    val iconWellShape = if (skinTokens.floatingChrome) RoundedCornerShape(10.dp) else RoundedCornerShape(6.dp)
+    val actionShape = skinTokens.shapes.chip
+    val actionBg = skinTokens.colors.softTint(skinTokens.colors.accent)
+    val iconWellBg = skinTokens.colors.accent.copy(alpha = if (night) 0.14f else 0.10f)
+    val iconWellShape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(10.dp) else RoundedCornerShape(6.dp)
 
     Row(
         modifier = Modifier
@@ -604,7 +607,7 @@ private fun SessionReferenceCard(
                 .background(iconWellBg),
             contentAlignment = Alignment.Center
         ) {
-            SessionThreadBranchIcon(tint = tokens.accent)
+            SessionThreadBranchIcon(tint = tokens.colors.accent)
         }
 
         Column(
@@ -615,9 +618,9 @@ private fun SessionReferenceCard(
                 text = subtitleText,
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp,
-                fontFamily = if (!hasCustomTitle) skinTokens.metaFont else skinTokens.bodyFont,
+                fontFamily = if (!hasCustomTitle) skinTokens.typography.metaFont else skinTokens.typography.bodyFont,
                 fontWeight = FontWeight.Medium,
-                color = tokens.inkSub,
+                color = tokens.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -625,9 +628,9 @@ private fun SessionReferenceCard(
                 text = titleText,
                 fontSize = 13.5.sp,
                 lineHeight = 18.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -646,7 +649,7 @@ private fun SessionReferenceCard(
                 fontSize = 11.5.sp,
                 lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.accent,
+                color = tokens.colors.accent,
                 maxLines = 1
             )
         }
@@ -674,15 +677,15 @@ private fun SessionThreadBranchIcon(tint: Color) {
     }
 }
 
-private fun sessionPlatformChipAccent(platform: String, skinTokens: PocketSkinTokens): Color {
+private fun sessionPlatformChipAccent(platform: String, skinTokens: UiSkinTokens): Color {
     val normalized = when (platform.lowercase(Locale.ROOT)) {
         "agy" -> "antigravity"
         else -> platform.lowercase(Locale.ROOT)
     }
     return when (normalized) {
         "codex", "antigravity", "lumi", "cyberlife", "aistudio", "ai_studio", "gemini", "apm" ->
-            skinTokens.platformAccent(normalized)
-        else -> skinTokens.sealAccent
+            skinTokens.colors.platformAccent(normalized)
+        else -> skinTokens.colors.sealAccent
     }
 }
 
@@ -701,8 +704,8 @@ internal fun SessionJumpChipsRow(
     modifier: Modifier = Modifier
 ) {
     if (mentions.isEmpty()) return
-    val activeTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == nightMode) {
         activeTokens
     } else {
@@ -744,25 +747,25 @@ private fun SessionJumpPill(
     platform: String,
     label: String,
     nightMode: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     onAccentSurface: Boolean,
     onClick: () -> Unit
 ) {
     val accent = sessionPlatformChipAccent(platform, skinTokens)
-    val shape = skinTokens.chipShape
+    val shape = skinTokens.shapes.chip
     val bgColor = when {
         onAccentSurface -> Color.White.copy(alpha = 0.17f)
-        !skinTokens.floatingChrome -> skinTokens.badgeBacking.copy(alpha = 0.96f)
+        !skinTokens.capabilities.floatingChrome -> skinTokens.colors.badgeBacking.copy(alpha = 0.96f)
         else -> accent.copy(alpha = if (nightMode) 0.16f else 0.095f)
     }
     val borderColor = when {
         onAccentSurface -> Color.White.copy(alpha = 0.34f)
-        !skinTokens.floatingChrome -> accent.copy(alpha = if (nightMode) 0.34f else 0.28f)
+        !skinTokens.capabilities.floatingChrome -> accent.copy(alpha = if (nightMode) 0.34f else 0.28f)
         else -> accent.copy(alpha = if (nightMode) 0.36f else 0.24f)
     }
     val textColor = when {
         onAccentSurface -> Color.White.copy(alpha = 0.96f)
-        else -> skinTokens.inkPrimary
+        else -> skinTokens.colors.inkPrimary
     }
     val arrowTint = when {
         onAccentSurface -> Color.White.copy(alpha = 0.88f)
@@ -779,7 +782,7 @@ private fun SessionJumpPill(
         modifier = Modifier
             .clip(shape)
             .background(bgColor)
-            .border(width = if (skinTokens.floatingChrome) 0.75.dp else 0.85.dp, color = borderColor, shape = shape)
+            .border(width = if (skinTokens.capabilities.floatingChrome) 0.75.dp else 0.85.dp, color = borderColor, shape = shape)
             .semantics {
                 role = Role.Button
                 contentDescription = openDesc
@@ -798,7 +801,7 @@ private fun SessionJumpPill(
             text = label,
             fontSize = 11.8.sp,
             lineHeight = 15.sp,
-            fontFamily = skinTokens.titleFont,
+            fontFamily = skinTokens.typography.titleFont,
             fontWeight = FontWeight.SemiBold,
             color = textColor,
             maxLines = 1,

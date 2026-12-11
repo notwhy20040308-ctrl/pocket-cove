@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class TelemetryTabItem(
     val index: Int,
@@ -46,14 +48,14 @@ internal data class TelemetryTabItem(
 @Composable
 internal fun AdaptiveSheetRefreshButton(
     refreshing: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val size = if (skinTokens.floatingChrome) 32.dp else 30.dp
-    val iconSize = if (skinTokens.floatingChrome) 16.dp else 15.dp
-    val shape = skinTokens.controlShape
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val size = if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp
+    val iconSize = if (skinTokens.capabilities.floatingChrome) 16.dp else 15.dp
+    val shape = skinTokens.shapes.control
     val motion = rememberVisibleDecorativeMotion(active = refreshing)
     val rotation = rememberDecorativePhase(
         enabled = motion.enabled,
@@ -69,7 +71,7 @@ internal fun AdaptiveSheetRefreshButton(
             Modifier
                 .size(size)
                 .then(motion.modifier)
-                .controlPillSurface(tokens = skinTokens, shape = shape, active = false)
+                .controlPillSurface(tokens = skinTokens, shape = shape, active = false, tint = skinTokens.colors.accent)
         }
             .semantics { contentDescription = refreshDesc }
             .clickable(enabled = !refreshing, role = Role.Button, onClick = onClick)
@@ -77,7 +79,7 @@ internal fun AdaptiveSheetRefreshButton(
         Icon(
             imageVector = Icons.Rounded.Refresh,
             contentDescription = null,
-            tint = if (refreshing) theme.accent else theme.inkMain,
+            tint = if (refreshing) theme.colors.accent else theme.colors.inkPrimary,
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer { rotationZ = rotation?.value ?: 0f }
@@ -143,7 +145,7 @@ internal fun WorkbenchQuotaContextBucketsPane(
     error: String?,
     night: Boolean,
     palette: String,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -201,10 +203,10 @@ internal fun WorkbenchQuotaContextBucketsPane(
                         R.string.common_fast_scroll_named,
                         stringResource(R.string.chat_round_window)
                     ),
-                    paper = !theme.skinTokens.floatingChrome,
+                    paper = !theme.capabilities.floatingChrome,
                     night = night,
-                    secondary = theme.inkSub,
-                    accent = theme.accent,
+                    secondary = theme.colors.inkSecondary,
+                    accent = theme.colors.accent,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -221,14 +223,14 @@ internal fun WorkbenchQuotaOverviewContent(
     activeChanges: RunProgressModels.RunChanges?,
     night: Boolean,
     palette: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onSelectFixtureScenario: (WorkbenchModels.FixtureScenario) -> Unit,
     onToast: (String) -> Unit,
     modelCardSlot: @Composable () -> Unit
 ) {
     val androidCtx = LocalContext.current
-    val pillShape = theme.chipShape
-    val onAccentInk = theme.onAccent
+    val pillShape = theme.shapes.chip
+    val onAccentInk = theme.colors.onAccent
 
     // Demo / Fixture Switcher (only shown in explicit dev fixture mode, hidden in A3 Offline Demo)
     if (state.demoTools && sessionId.startsWith("fixture:") && !WorkbenchFixtures.isOfflineDemoSessionId(sessionId)) {
@@ -238,8 +240,8 @@ internal fun WorkbenchQuotaOverviewContent(
                 Box(
                     modifier = Modifier
                         .clip(pillShape)
-                        .background(if (selected) theme.accent else theme.cardBg)
-                        .border(0.85.dp, if (selected) Color.Transparent else theme.edge, pillShape)
+                        .background(if (selected) theme.colors.accent else theme.colors.cardBg)
+                        .border(0.85.dp, if (selected) Color.Transparent else theme.colors.divider, pillShape)
                         .clickable { onSelectFixtureScenario(sc) }
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
@@ -247,7 +249,7 @@ internal fun WorkbenchQuotaOverviewContent(
                         text = sc.label,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) onAccentInk else theme.inkMain
+                        color = if (selected) onAccentInk else theme.colors.inkPrimary
                     )
                 }
             }

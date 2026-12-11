@@ -7,6 +7,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Dual-skin polish verification for:
@@ -153,25 +156,25 @@ class ProcessTimelineAndJumpPillTest {
                 assertEquals(0.5f, jumpSpec.dividerWidthDp, 0.001f)
                 assertEquals(13f, jumpSpec.dividerHeightDp, 0.001f)
                 assertEquals(if (night) 0.14f else 0.12f, jumpSpec.dividerAlpha, 0.001f)
-                val glassTokens = resolveGlassSkinTokens(night = night, palette = palette)
-                assertEquals(glassTokens.accent, jumpSpec.accentTint)
+                val glassTokens = resolveGlassUiSkinTokens(night = night, palette = palette)
+                assertEquals(glassTokens.colors.accent, jumpSpec.accentTint)
 
-                val paperTokens = resolvePaperSkinTokens(night = night, palette = palette)
-                val paperInk = paperTokens.inkPrimary
-                val paperMuted = paperTokens.inkSecondary
+                val paperTokens = resolvePaperUiSkinTokens(night = night, palette = palette)
+                val paperInk = paperTokens.colors.inkPrimary
+                val paperMuted = paperTokens.colors.inkSecondary
                 for (state in TimelineStepVisualState.entries) {
                     val paperNode = resolveTimelineNodeColors(state, paperInk, paperMuted, night, palette, paper = true)
                     val glassNode = resolveTimelineNodeColors(
                         state,
-                        glassTokens.inkPrimary,
-                        glassTokens.inkSecondary,
+                        glassTokens.colors.inkPrimary,
+                        glassTokens.colors.inkSecondary,
                         night,
                         palette,
                         paper = false
                     )
                     if (state == TimelineStepVisualState.FAILED) {
-                        assertEquals(paperTokens.sealAccent, paperNode.numberInk)
-                        assertEquals(glassTokens.danger, glassNode.numberInk)
+                        assertEquals(paperTokens.colors.sealAccent, paperNode.numberInk)
+                        assertEquals(glassTokens.colors.danger, glassNode.numberInk)
                     }
                     if (state == TimelineStepVisualState.RUNNING) {
                         assertNotEquals(0f, paperNode.haloColor.alpha, 0.001f)

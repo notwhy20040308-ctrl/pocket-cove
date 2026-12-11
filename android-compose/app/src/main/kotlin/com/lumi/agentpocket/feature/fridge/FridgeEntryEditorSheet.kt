@@ -38,6 +38,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import java.math.BigDecimal
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -47,8 +56,8 @@ internal fun FridgeEntryEditorSheet(
     capabilities: JSONObject?,
     onSubmit: (String, AgentPocketViewModel.FridgeEntryDraft) -> Unit,
     onDismiss: () -> Unit,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val locationsEnum = remember(capabilities) { fridgeEnumList(capabilities, "locations", FRIDGE_LOCATIONS) }
     val approxPresetsEnum = remember(capabilities) { fridgeEnumList(capabilities, "approx_presets", FRIDGE_APPROX_PRESETS) }
@@ -57,10 +66,10 @@ internal fun FridgeEntryEditorSheet(
     val discardReasonsEnum = remember(capabilities) { fridgeEnumList(capabilities, "discard_reasons", FRIDGE_DISCARD_REASONS) }
 
     val night = tokens.night
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val divider = tokens.divider
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val divider = tokens.colors.divider
 
     val isFullEdit = kind == "adjust" || (kind == "purchase" && item == null) || kind == "fulfill"
     val isWish = kind == "wish_add" || kind == "wish_edit"
@@ -152,8 +161,8 @@ internal fun FridgeEntryEditorSheet(
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = tokens.cardBg,
-        unfocusedContainerColor = tokens.insetBg,
+        focusedContainerColor = tokens.colors.cardBg,
+        unfocusedContainerColor = tokens.colors.insetBg,
         focusedBorderColor = accent.copy(alpha = 0.85f),
         unfocusedBorderColor = divider,
         focusedTextColor = inkMain,
@@ -161,15 +170,21 @@ internal fun FridgeEntryEditorSheet(
         focusedLabelColor = accent,
         unfocusedLabelColor = inkSub,
     )
-    val fieldShape = tokens.inputShape
-    val chipShape = tokens.chipShape
-    val selectionTint = tokens.sealAccent
-    val primaryBtnBg = if (isDiscard) tokens.danger else tokens.sealAccent
+    val fieldShape = tokens.shapes.input
+    val chipShape = tokens.shapes.chip
+    val selectionTint = tokens.colors.sealAccent
+    val primaryBtnBg = if (isDiscard) tokens.colors.danger else tokens.colors.sealAccent
 
-    provider.AdaptiveBottomSheet(
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = tokens.colors.inkPrimary,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        cornerRadius = tokens.sheetTopCorner,
+        provider = provider,
     ) {
         Column(
             modifier = Modifier
@@ -186,7 +201,7 @@ internal fun FridgeEntryEditorSheet(
                         text = title,
                         fontSize = 17.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         color = inkMain,
                     )
                     if (isQuickDelta && item != null) {
@@ -194,12 +209,17 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "当前：$curQty" + if (curPack.isNotEmpty()) "（$curPack）" else "",
                             fontSize = 11.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             color = inkSub,
                         )
                     }
                 }
-                provider.SheetCloseButton(tokens = tokens, onClick = onDismiss)
+                PocketSheetCloseButton(
+                    onClick = onDismiss,
+                    contentDescription = stringResource(R.string.common_close_panel),
+                    tokens = tokens,
+                    provider = provider,
+                )
             }
 
             if (isFullEdit || isWish) {
@@ -219,7 +239,7 @@ internal fun FridgeEntryEditorSheet(
                     Text(
                         text = "存放分区",
                         fontSize = 12.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.SemiBold,
                         color = inkSub,
                     )
@@ -241,7 +261,7 @@ internal fun FridgeEntryEditorSheet(
                                 Text(
                                     text = choice,
                                     fontSize = 12.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) selectionTint.fridgeReadableOnTint(tokens) else inkMain,
                                 )
@@ -260,7 +280,7 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "卡片色标",
                             fontSize = 12.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                             modifier = Modifier.weight(1f),
@@ -268,7 +288,7 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = if (selectedColorKey == "auto") "自动 · ${autoSpec.label}" else "${activeSpec.label}（${activeSpec.hint}）",
                             fontSize = 11.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             color = activeSpec.resolve(night),
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -290,7 +310,7 @@ internal fun FridgeEntryEditorSheet(
                                 Text(
                                     text = "自动",
                                     fontSize = 11.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) accent.fridgeReadableOnTint(tokens) else inkMain,
                                 )
@@ -330,7 +350,7 @@ internal fun FridgeEntryEditorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(chipShape)
-                            .background(tokens.insetBg)
+                            .background(tokens.colors.insetBg)
                             .border(0.85.dp, divider, chipShape)
                             .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -362,7 +382,7 @@ internal fun FridgeEntryEditorSheet(
                                 Text(
                                     text = label,
                                     fontSize = 12.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) inkMain else inkSub,
                                 )
@@ -388,7 +408,7 @@ internal fun FridgeEntryEditorSheet(
                                     Text(
                                         text = preset,
                                         fontSize = 11.5.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) selectionTint.fridgeReadableOnTint(tokens) else inkMain,
                                     )
@@ -424,7 +444,7 @@ internal fun FridgeEntryEditorSheet(
                         val allMod = with(provider) {
                             Modifier
                                 .clip(chipShape)
-                                .chipSurface(tokens = tokens, tint = tokens.danger, selected = isAll)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.danger, selected = isAll)
                                 .clickable {
                                     qty = fullQtyStr
                                     unit = itemUnit
@@ -435,9 +455,9 @@ internal fun FridgeEntryEditorSheet(
                             Text(
                                 text = "全部丢弃",
                                 fontSize = 12.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isAll) tokens.danger.fridgeReadableOnTint(tokens) else inkMain,
+                                color = if (isAll) tokens.colors.danger.fridgeReadableOnTint(tokens) else inkMain,
                             )
                         }
                     }
@@ -446,7 +466,7 @@ internal fun FridgeEntryEditorSheet(
                         val halfMod = with(provider) {
                             Modifier
                                 .clip(chipShape)
-                                .chipSurface(tokens = tokens, tint = tokens.warn, selected = isHalf)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.warn, selected = isHalf)
                                 .clickable {
                                     qty = halfQtyStr
                                     unit = itemUnit
@@ -457,9 +477,9 @@ internal fun FridgeEntryEditorSheet(
                             Text(
                                 text = "丢掉一半（$halfQtyStr$itemUnit）",
                                 fontSize = 12.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = if (isHalf) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isHalf) tokens.warn.fridgeReadableOnTint(tokens) else inkMain,
+                                color = if (isHalf) tokens.colors.warn.fridgeReadableOnTint(tokens) else inkMain,
                             )
                         }
                     }
@@ -507,7 +527,7 @@ internal fun FridgeEntryEditorSheet(
                             else -> "备注"
                         },
                         fontSize = 12.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.SemiBold,
                         color = inkSub,
                         modifier = Modifier.weight(1f),
@@ -516,9 +536,9 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "清空",
                             fontSize = 11.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
-                            color = tokens.warn,
+                            color = tokens.colors.warn,
                             modifier = Modifier
                                 .clip(chipShape)
                                 .clickable { note = "" }
@@ -536,7 +556,7 @@ internal fun FridgeEntryEditorSheet(
                             val reasonMod = with(provider) {
                                 Modifier
                                     .clip(chipShape)
-                                    .chipSurface(tokens = tokens, tint = tokens.danger, selected = selected)
+                                    .chipSurface(tokens = tokens, tint = tokens.colors.danger, selected = selected)
                                     .clickable { note = if (selected) "" else reason }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             }
@@ -544,9 +564,9 @@ internal fun FridgeEntryEditorSheet(
                                 Text(
                                     text = reason,
                                     fontSize = 11.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) tokens.danger.fridgeReadableOnTint(tokens) else inkMain,
+                                    color = if (selected) tokens.colors.danger.fridgeReadableOnTint(tokens) else inkMain,
                                 )
                             }
                         }
@@ -559,7 +579,7 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = if (isDiscard) "如：过期了、变质发霉、放太久清理…" else "写保质期、买价或提醒…",
                             fontSize = 12.5.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             color = inkSub,
                         )
                     },
@@ -575,7 +595,7 @@ internal fun FridgeEntryEditorSheet(
                 val advancedMod = with(provider) {
                     Modifier
                         .fillMaxWidth()
-                        .groupedContainerSurface(tokens = tokens)
+                        .groupedContainerSurface(tokens = tokens, cornerDp = Dp.Unspecified)
                         .clickable { showAdvanced = !showAdvanced }
                         .padding(horizontal = 12.dp, vertical = 9.dp)
                 }
@@ -586,7 +606,7 @@ internal fun FridgeEntryEditorSheet(
                     Text(
                         text = "更多（分类 / 标签 / 规格 / 别名）",
                         fontSize = 12.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         fontWeight = FontWeight.SemiBold,
                         color = inkMain,
                         modifier = Modifier.weight(1f),
@@ -594,7 +614,7 @@ internal fun FridgeEntryEditorSheet(
                     Text(
                         text = if (showAdvanced) "收起 ▴" else "展开 ▾",
                         fontSize = 11.5.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         color = accent,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -615,7 +635,7 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "分类",
                             fontSize = 12.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                         )
@@ -636,7 +656,7 @@ internal fun FridgeEntryEditorSheet(
                                     Text(
                                         text = cat,
                                         fontSize = 11.5.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         color = if (selected) selectionTint.fridgeReadableOnTint(tokens) else inkMain,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     )
@@ -658,7 +678,7 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "标签",
                             fontSize = 12.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                         )
@@ -683,7 +703,7 @@ internal fun FridgeEntryEditorSheet(
                                     Text(
                                         text = "#$preset",
                                         fontSize = 11.5.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         color = if (selected) selectionTint.fridgeReadableOnTint(tokens) else inkMain,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     )
@@ -727,7 +747,7 @@ internal fun FridgeEntryEditorSheet(
                                 tokens = tokens,
                                 shape = chipShape,
                                 active = true,
-                                tint = tokens.danger,
+                                tint = tokens.colors.danger,
                             )
                             .clickable { onSubmit("adjust", buildDraft(overrideQty = "0")) }
                             .padding(horizontal = 14.dp, vertical = 11.dp)
@@ -736,9 +756,9 @@ internal fun FridgeEntryEditorSheet(
                         Text(
                             text = "已用完",
                             fontSize = 12.5.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.SemiBold,
-                            color = tokens.danger.fridgeReadableOnTint(tokens),
+                            color = tokens.colors.danger.fridgeReadableOnTint(tokens),
                         )
                     }
                 }
@@ -758,9 +778,9 @@ internal fun FridgeEntryEditorSheet(
                                 else -> "确认记录"
                             },
                             fontSize = 14.sp,
-                            fontFamily = tokens.bodyFont,
+                            fontFamily = tokens.typography.bodyFont,
                             fontWeight = FontWeight.Bold,
-                            color = tokens.onAccent,
+                            color = tokens.colors.onAccent,
                         )
                     }
                 }

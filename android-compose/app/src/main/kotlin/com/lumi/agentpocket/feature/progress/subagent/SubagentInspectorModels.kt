@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import com.lumi.agentpocket.R
 import org.json.JSONObject
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private val subagentSystemXmlBlockRegex = Regex(
     """<(environment_context|permissions instructions|collaboration_mode|AGENTS\.md|ADDITIONAL_METADATA)[^>]*>[\s\S]*?</\1>""",
@@ -220,23 +221,23 @@ internal data class SubagentInspectorBottomBarSpec(
 )
 
 internal fun resolveSubagentInspectorBottomBarSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): SubagentInspectorBottomBarSpec {
     val night = tokens.night
-    if (!tokens.floatingChrome) {
-        val stamp = tokens.accent
+    if (!tokens.capabilities.floatingChrome) {
+        val stamp = tokens.colors.accent
         return SubagentInspectorBottomBarSpec(
             readOnlyLabel = "只读审阅态",
             ctaLabel = "进入对话",
             ctaBgStart = stamp,
             ctaBgEnd = stamp,
-            ctaInk = tokens.onAccent,
+            ctaInk = tokens.colors.onAccent,
             ctaBorder = if (night) Color(0xFFFFFCF3).copy(alpha = 0.09f) else stamp.copy(alpha = 0.28f),
             ctaBorderWidthDp = 0.75f,
-            dividerColor = tokens.divider.copy(alpha = 0.72f)
+            dividerColor = tokens.colors.divider.copy(alpha = 0.72f)
         )
     }
-    val accent = tokens.accent
+    val accent = tokens.colors.accent
     return SubagentInspectorBottomBarSpec(
         readOnlyLabel = "只读审阅态",
         ctaLabel = "进入对话",
@@ -245,7 +246,7 @@ internal fun resolveSubagentInspectorBottomBarSpec(
         ctaInk = Color.White,
         ctaBorder = Color.White.copy(alpha = if (night) 0.34f else 0.56f),
         ctaBorderWidthDp = 0.8f,
-        dividerColor = tokens.divider.copy(alpha = 0.58f)
+        dividerColor = tokens.colors.divider.copy(alpha = 0.58f)
     )
 }
 
@@ -254,7 +255,7 @@ internal fun resolveSubagentInspectorBottomBarSpec(
     night: Boolean,
     palette: String
 ): SubagentInspectorBottomBarSpec = resolveSubagentInspectorBottomBarSpec(
-    PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night, palette = palette)
+    BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night, palette = palette)
 )
 
 @StringRes

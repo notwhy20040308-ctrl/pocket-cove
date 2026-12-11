@@ -56,6 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal fun resolveHomeElapsedTickerIntervalMs(policy: PocketRenderPolicy): Long = when {
     policy.tier == RenderPerformanceTier.BATTERY_SAVER || !policy.allowDecorativeAnimations -> 15_000L
@@ -77,8 +81,8 @@ internal fun UnifiedHomeSessionsSection(
     groupsCount: Int = 0,
     onSwitchToGroups: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val projection = remember(sessions, offline, loading, visibleRowLimit) {
         buildHomeSessionsTabsProjection(
@@ -88,10 +92,10 @@ internal fun UnifiedHomeSessionsSection(
             pageLimit = visibleRowLimit,
         )
     }
-    val colors = remember(tokens.night, tokens.floatingChrome, tokens.palette) {
+    val colors = remember(tokens.night, tokens.capabilities.floatingChrome, tokens.palette) {
         resolveHomeSessionsTabBarColors(
             night = tokens.night,
-            paper = !tokens.floatingChrome,
+            paper = !tokens.capabilities.floatingChrome,
             palette = tokens.palette,
         )
     }
@@ -114,11 +118,11 @@ internal fun UnifiedHomeSessionsSection(
             .fillMaxWidth()
             .cardSurface(tokens = tokens)
             .let { mod ->
-                if (tokens.floatingChrome) {
+                if (tokens.capabilities.floatingChrome) {
                     mod.glassTouchLumen(
-                        shape = tokens.cardShape,
+                        shape = tokens.shapes.card,
                         night = tokens.night,
-                        accent = tokens.accent,
+                        accent = tokens.colors.accent,
                     )
                 } else {
                     mod
@@ -128,7 +132,7 @@ internal fun UnifiedHomeSessionsSection(
 
     Column(
         modifier = cardMod.padding(
-            top = if (tokens.showEditorialDoubleRules) 8.dp else 10.dp,
+            top = if (tokens.capabilities.showEditorialDoubleRules) 8.dp else 10.dp,
             bottom = 5.dp,
         ),
     ) {
@@ -142,10 +146,10 @@ internal fun UnifiedHomeSessionsSection(
             }
         }
         val activeItemCount = projection.countFor(activeTab)
-        val fixedBodyHeight = remember(fontScale, visibleRowLimit, tokens.floatingChrome) {
+        val fixedBodyHeight = remember(fontScale, visibleRowLimit, tokens.capabilities.floatingChrome) {
             resolveHomeSessionsFixedBodyHeightDp(
                 fontScale = fontScale,
-                paper = !tokens.floatingChrome,
+                paper = !tokens.capabilities.floatingChrome,
                 rowCount = visibleRowLimit,
             ).dp
         }
@@ -154,12 +158,12 @@ internal fun UnifiedHomeSessionsSection(
             visibleRowLimit = visibleRowLimit,
         )
         val bodyNestedScroll = rememberHomeSessionTabsNestedScrollConnection(enabled = isolateActiveTabScroll)
-        val dividerColor = if (tokens.showEditorialDoubleRules) {
-            tokens.divider
+        val dividerColor = if (tokens.capabilities.showEditorialDoubleRules) {
+            tokens.colors.divider
         } else {
-            tokens.divider.copy(alpha = if (tokens.night) 0.24f else 0.42f)
+            tokens.colors.divider.copy(alpha = if (tokens.night) 0.24f else 0.42f)
         }
-        val dividerThickness = if (tokens.showEditorialDoubleRules) 0.75.dp else 0.55.dp
+        val dividerThickness = if (tokens.capabilities.showEditorialDoubleRules) 0.75.dp else 0.55.dp
 
         CyclicSwipeTabs(
             tabCount = HomeSessionsTab.entries.size,
@@ -180,9 +184,9 @@ internal fun UnifiedHomeSessionsSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
-                            start = if (tokens.showEditorialDoubleRules) 10.dp else 12.dp,
-                            end = if (tokens.showEditorialDoubleRules) 10.dp else 12.dp,
-                            bottom = if (tokens.showEditorialDoubleRules) 0.dp else 8.dp,
+                            start = if (tokens.capabilities.showEditorialDoubleRules) 10.dp else 12.dp,
+                            end = if (tokens.capabilities.showEditorialDoubleRules) 10.dp else 12.dp,
+                            bottom = if (tokens.capabilities.showEditorialDoubleRules) 0.dp else 8.dp,
                         ),
                 ) {
                     UnifiedHomeSlidingTabBar(
@@ -197,7 +201,7 @@ internal fun UnifiedHomeSessionsSection(
                 HorizontalDivider(
                     thickness = dividerThickness,
                     color = dividerColor,
-                    modifier = if (tokens.showEditorialDoubleRules) Modifier else Modifier.padding(horizontal = 12.dp),
+                    modifier = if (tokens.capabilities.showEditorialDoubleRules) Modifier else Modifier.padding(horizontal = 12.dp),
                 )
             },
         ) { page ->
@@ -217,25 +221,25 @@ internal fun UnifiedHomeSessionsSection(
                     dataReady = !loading,
                     night = tokens.night,
                     palette = tokens.palette,
-                    paper = !tokens.floatingChrome,
-                    ink = tokens.inkPrimary,
-                    secondary = tokens.inkSecondary,
-                    accent = tokens.accent,
+                    paper = !tokens.capabilities.floatingChrome,
+                    ink = tokens.colors.inkPrimary,
+                    secondary = tokens.colors.inkSecondary,
+                    accent = tokens.colors.accent,
                     visibleRowLimit = visibleRowLimit,
                 ) { idx, session ->
                     if (idx > 0) {
                         HorizontalDivider(
-                            thickness = if (tokens.showEditorialDoubleRules) {
+                            thickness = if (tokens.capabilities.showEditorialDoubleRules) {
                                 HomeSessionsFixedHeightSpec.PAPER_DIVIDER_THICKNESS_DP.dp
                             } else {
                                 HomeSessionsFixedHeightSpec.GLASS_DIVIDER_THICKNESS_DP.dp
                             },
-                            color = if (tokens.showEditorialDoubleRules) {
-                                tokens.divider
+                            color = if (tokens.capabilities.showEditorialDoubleRules) {
+                                tokens.colors.divider
                             } else {
-                                tokens.divider.copy(alpha = if (tokens.night) 0.34f else 0.50f)
+                                tokens.colors.divider.copy(alpha = if (tokens.night) 0.34f else 0.50f)
                             },
-                            modifier = if (tokens.showEditorialDoubleRules) {
+                            modifier = if (tokens.capabilities.showEditorialDoubleRules) {
                                 Modifier.padding(horizontal = 12.dp)
                             } else {
                                 Modifier.padding(start = 50.dp, end = 14.dp)
@@ -258,12 +262,12 @@ internal fun UnifiedHomeSessionsSection(
         HorizontalDivider(
             thickness = dividerThickness,
             color = dividerColor,
-            modifier = if (tokens.showEditorialDoubleRules) Modifier else Modifier.padding(horizontal = 12.dp),
+            modifier = if (tokens.capabilities.showEditorialDoubleRules) Modifier else Modifier.padding(horizontal = 12.dp),
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (tokens.showEditorialDoubleRules) 10.dp else 12.dp, vertical = 6.dp),
+                .padding(horizontal = if (tokens.capabilities.showEditorialDoubleRules) 10.dp else 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -272,8 +276,8 @@ internal fun UnifiedHomeSessionsSection(
                 val groupBtnMod = with(provider) {
                     Modifier
                         .height(28.dp)
-                        .clip(tokens.chipShape)
-                        .chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                        .clip(tokens.shapes.chip)
+                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                         .clickable(onClick = onSwitchToGroups)
                         .semantics { contentDescription = switchDesc }
                         .padding(horizontal = 10.dp)
@@ -282,9 +286,9 @@ internal fun UnifiedHomeSessionsSection(
                     Text(
                         text = "${stringResource(R.string.deck_groups)} $groupsCount",
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false,
@@ -295,8 +299,8 @@ internal fun UnifiedHomeSessionsSection(
                 val organizeMod = with(provider) {
                     Modifier
                         .height(28.dp)
-                        .clip(tokens.chipShape)
-                        .chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                        .clip(tokens.shapes.chip)
+                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                         .clickable(onClick = onOrganizeGroups)
                         .semantics { contentDescription = organizeDesc }
                         .padding(horizontal = 10.dp)
@@ -306,13 +310,13 @@ internal fun UnifiedHomeSessionsSection(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = organizeMod,
                 ) {
-                    DeckSparkleIcon(tint = tokens.accent, modifier = Modifier.size(13.dp))
+                    DeckSparkleIcon(tint = tokens.colors.accent, modifier = Modifier.size(13.dp))
                     Text(
                         text = organizeDesc,
                         fontSize = 11.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -330,8 +334,8 @@ internal fun UnifiedHomeSessionsSection(
             val viewAllMod = with(provider) {
                 Modifier
                     .height(28.dp)
-                    .clip(tokens.chipShape)
-                    .chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                    .clip(tokens.shapes.chip)
+                    .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                     .clickable(onClick = onShowMore)
                     .semantics { contentDescription = viewAllDesc }
                     .padding(horizontal = 10.dp)
@@ -340,7 +344,7 @@ internal fun UnifiedHomeSessionsSection(
                 Text(
                     text = allBtnLabel,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.allButtonInk,
                     style = TabularNumStyle,
@@ -358,14 +362,14 @@ internal fun UnifiedHomeSlidingTabBar(
     motion: CyclicTabsMotion,
     projection: HomeSessionsTabsProjection,
     colors: HomeSessionsTabBarColors,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     modifier: Modifier = Modifier,
     onSelectTab: (Int) -> Unit,
 ) {
     val tabs = HomeSessionsTab.entries
     val boundsMap = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     var rowHeightPx by remember { mutableFloatStateOf(0f) }
-    val editorial = tokens.showEditorialDoubleRules
+    val editorial = tokens.capabilities.showEditorialDoubleRules
     val pillBorderBrush = remember(colors.pillHighlightTop, colors.pillHighlightBottom) {
         Brush.verticalGradient(listOf(colors.pillHighlightTop, colors.pillHighlightBottom))
     }
@@ -375,15 +379,15 @@ internal fun UnifiedHomeSlidingTabBar(
     } else {
         modifier
             .height(31.dp)
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .background(colors.trackBg)
-            .border(0.75.dp, colors.trackBorder, tokens.chipShape)
+            .border(0.75.dp, colors.trackBorder, tokens.shapes.chip)
             .padding(2.5.dp)
     }
 
     val indicatorMod = if (editorial) {
         Modifier
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .background(colors.pillBg)
             .drawBehind {
                 val barH = 2.2.dp.toPx()
@@ -395,9 +399,9 @@ internal fun UnifiedHomeSlidingTabBar(
             }
     } else {
         Modifier
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .background(colors.pillBg)
-            .border(0.75.dp, pillBorderBrush, tokens.chipShape)
+            .border(0.75.dp, pillBorderBrush, tokens.shapes.chip)
     }
 
     Box(modifier = containerMod) {
@@ -447,7 +451,7 @@ internal fun UnifiedHomeSlidingTabBar(
                                 rowHeightPx = coords.size.height.toFloat()
                             }
                         }
-                        .clip(tokens.chipShape)
+                        .clip(tokens.shapes.chip)
                         .then(preMeasureMod)
                         .selectable(
                             selected = active,
@@ -471,7 +475,7 @@ internal fun UnifiedHomeSlidingTabBar(
                             ),
                             fontSize = if (editorial) 12.sp else 11.5.sp,
                             lineHeight = if (editorial) 15.sp else 14.sp,
-                            fontFamily = if (active) tokens.titleFont else tokens.bodyFont,
+                            fontFamily = if (active) tokens.typography.titleFont else tokens.typography.bodyFont,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = textColor,
                             maxLines = 1,
@@ -489,7 +493,7 @@ internal fun UnifiedHomeSlidingTabBar(
                                 text = badge,
                                 fontSize = 10.5.sp,
                                 lineHeight = 13.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.liveCountInk,
                                 style = TabularNumStyle,
@@ -501,7 +505,7 @@ internal fun UnifiedHomeSlidingTabBar(
                                 text = badge,
                                 fontSize = 10.sp,
                                 lineHeight = 13.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (active) colors.selectedCountInk else colors.unselectedCountInk,
                                 style = TabularNumStyle,
@@ -520,10 +524,10 @@ internal fun UnifiedHomeSlidingTabBar(
 internal fun UnifiedHomeSessionsEmptyState(
     tab: HomeSessionsTab,
     loading: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     modifier: Modifier = Modifier,
 ) {
-    if (loading && !tokens.showEditorialDoubleRules) {
+    if (loading && !tokens.capabilities.showEditorialDoubleRules) {
         val motion = rememberVisibleDecorativeMotion(active = true)
         val staticAlpha = if (tokens.night) 0.14f else 0.10f
         val shimmer = rememberDecorativePhase(
@@ -532,7 +536,7 @@ internal fun UnifiedHomeSessionsEmptyState(
             initialValue = if (tokens.night) 0.08f else 0.06f,
             targetValue = if (tokens.night) 0.20f else 0.14f,
         )
-        val barBaseColor = tokens.inkSecondary.copy(alpha = 1f)
+        val barBaseColor = tokens.colors.inkSecondary.copy(alpha = 1f)
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -565,14 +569,14 @@ internal fun UnifiedHomeSessionsEmptyState(
                                 Modifier
                                     .fillMaxWidth(if (idx == 0) 0.56f else 0.44f)
                                     .height(10.dp)
-                                    .clip(tokens.chipShape)
+                                    .clip(tokens.shapes.chip)
                                     .background(barBaseColor),
                             )
                             Box(
                                 Modifier
                                     .fillMaxWidth(if (idx == 0) 0.78f else 0.62f)
                                     .height(8.dp)
-                                    .clip(tokens.chipShape)
+                                    .clip(tokens.shapes.chip)
                                     .background(barBaseColor.copy(alpha = 0.75f)),
                             )
                         }
@@ -582,7 +586,7 @@ internal fun UnifiedHomeSessionsEmptyState(
             Text(
                 text = stringResource(R.string.home_sessions_refreshing_hint),
                 fontSize = 11.sp,
-                color = tokens.inkSecondary.copy(alpha = 0.85f),
+                color = tokens.colors.inkSecondary.copy(alpha = 0.85f),
                 maxLines = 1,
             )
         }
@@ -607,20 +611,20 @@ internal fun UnifiedHomeSessionsEmptyState(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (tab == HomeSessionsTab.PINNED) {
-                SessionPinIcon(tokens.inkSecondary.copy(alpha = 0.76f), description = null)
+                SessionPinIcon(tokens.colors.inkSecondary.copy(alpha = 0.76f), description = null)
             } else if (tab == HomeSessionsTab.RUNNING) {
                 Box(
                     Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(tokens.inkSecondary.copy(alpha = 0.44f)),
+                        .background(tokens.colors.inkSecondary.copy(alpha = 0.44f)),
                 )
             }
             Text(
                 text = message,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                color = tokens.inkSecondary,
+                color = tokens.colors.inkSecondary,
                 textAlign = TextAlign.Center,
             )
         }
@@ -633,7 +637,7 @@ internal fun UnifiedHomeSessionRow(
     tab: HomeSessionsTab,
     nowMs: Long,
     colors: HomeSessionsTabBarColors,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onOpen: () -> Unit,
     onArchive: (SessionProjection) -> Unit,
 ) {
@@ -641,46 +645,46 @@ internal fun UnifiedHomeSessionRow(
         status = session.status,
         activeSubagentCount = session.activeSubagentCount,
         backgroundActive = session.backgroundActive,
+        backgroundTaskCount = session.backgroundTaskCount,
     )
     val displayStatusLabel = displayStatus.localizedDirectoryLabel()
     val runningLabel = stringResource(R.string.status_running)
     val isRunning = displayStatus.kind == SessionDisplayKind.RUNNING
-    val statusAccent = SessionDisplayStatusResolver.accentColor(displayStatus, tokens.night, tokens.inkSecondary, tokens.runningAccent)
+    val statusAccent = SessionDisplayStatusResolver.accentColor(displayStatus, tokens.night, tokens.colors.inkSecondary, tokens.colors.runningAccent)
     val elapsed = remember(session.turnStartedAt, nowMs, isRunning) {
         if (isRunning) RunProgressModels.formatElapsedCompact(session.turnStartedAt, nowMs) else ""
     }
-    val sub = when {
-        isRunning && session.runHeadline.isNotBlank() -> session.runHeadline
-        !session.preview.isNullOrBlank() -> session.preview.trim()
-        isRunning -> runningLabel
-        displayStatus.isBackgroundDerived -> displayStatusLabel
-        else -> localizedPlatformName(session.agent)
-    }
+    val sub = HomeSessionSearchEngine.resolveRowPreview(
+        session = session,
+        isRunning = isRunning,
+        runningFallback = runningLabel,
+        defaultFallback = if (displayStatus.isBackgroundDerived) displayStatusLabel else localizedPlatformName(session.agent),
+    )
     val rightTimeText = when {
         isRunning && elapsed.isNotEmpty() -> elapsed
         tab == HomeSessionsTab.RUNNING -> runningLabel
         else -> PocketModels.shortTime(session.updatedAt)
     }
 
-    val titleLineHeight = if (tokens.showEditorialDoubleRules) {
+    val titleLineHeight = if (tokens.capabilities.showEditorialDoubleRules) {
         HomeSessionsFixedHeightSpec.PAPER_TITLE_LINE_HEIGHT_SP.sp
     } else {
         HomeSessionsFixedHeightSpec.GLASS_TITLE_LINE_HEIGHT_SP.sp
     }
-    val previewLineHeight = if (tokens.showEditorialDoubleRules) {
+    val previewLineHeight = if (tokens.capabilities.showEditorialDoubleRules) {
         HomeSessionsFixedHeightSpec.PAPER_PREVIEW_LINE_HEIGHT_SP.sp
     } else {
         HomeSessionsFixedHeightSpec.GLASS_PREVIEW_LINE_HEIGHT_SP.sp
     }
-    val rowMod = if (tokens.showEditorialDoubleRules) {
+    val rowMod = if (tokens.capabilities.showEditorialDoubleRules) {
         val edgeColor = when (displayStatus.kind) {
             SessionDisplayKind.RUNNING -> colors.liveCountInk
-            SessionDisplayKind.WAITING -> tokens.warn
+            SessionDisplayKind.WAITING -> tokens.colors.warn
             SessionDisplayKind.SUBAGENT_ACTIVE,
             SessionDisplayKind.BACKGROUND_ACTIVE -> statusAccent
             SessionDisplayKind.IDLE -> RecapPalette.agentColor(
                 agent = session.agent,
-                paper = !tokens.floatingChrome,
+                paper = !tokens.capabilities.floatingChrome,
                 night = tokens.night,
             ).copy(alpha = 0.72f)
         }
@@ -708,7 +712,7 @@ internal fun UnifiedHomeSessionRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box {
-            PocketRoleTile(session.agent, if (tokens.showEditorialDoubleRules) 24.dp else 26.dp, tokens.night)
+            PocketRoleTile(session.agent, if (tokens.capabilities.showEditorialDoubleRules) 24.dp else 26.dp, tokens.night)
             if (displayStatus.hasActiveIndicator) {
                 Box(
                     Modifier
@@ -716,7 +720,7 @@ internal fun UnifiedHomeSessionRow(
                         .size(7.dp)
                         .clip(CircleShape)
                         .background(if (isRunning) colors.liveCountInk else statusAccent)
-                        .border(1.1.dp, tokens.cardBg, CircleShape),
+                        .border(1.1.dp, tokens.colors.cardBg, CircleShape),
                 )
             }
         }
@@ -733,9 +737,9 @@ internal fun UnifiedHomeSessionRow(
                     text = session.displayTitle,
                     fontSize = 13.5.sp,
                     lineHeight = titleLineHeight,
-                    fontFamily = tokens.bodyFont,
+                    fontFamily = tokens.typography.bodyFont,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -743,14 +747,14 @@ internal fun UnifiedHomeSessionRow(
                 if (displayStatus.isBackgroundDerived || displayStatus.kind == SessionDisplayKind.WAITING) {
                     Box(
                         modifier = Modifier
-                            .clip(tokens.badgeShape)
+                            .clip(tokens.shapes.badge)
                             .background(statusAccent.copy(alpha = if (tokens.night) 0.21f else 0.12f))
                             .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     ) {
                         Text(
                             text = displayStatusLabel,
                             fontSize = 9.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = statusAccent,
                             maxLines = 1,
@@ -760,7 +764,7 @@ internal fun UnifiedHomeSessionRow(
                     }
                 }
                 if (session.pinned) {
-                    SessionPinIcon(tokens.inkSecondary.copy(alpha = 0.80f), size = 12.dp)
+                    SessionPinIcon(tokens.colors.inkSecondary.copy(alpha = 0.80f), size = 12.dp)
                 }
             }
             Row(
@@ -769,10 +773,11 @@ internal fun UnifiedHomeSessionRow(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = rememberPreviewMarkdown(sub, tokens.night, tokens.inkPrimary),
-                    fontSize = if (tokens.showEditorialDoubleRules) 11.5.sp else 11.sp,
+                    text = session.searchExcerpt?.highlighted(tokens.colors.inkPrimary)
+                        ?: rememberPreviewMarkdown(sub, tokens.night, tokens.colors.inkPrimary),
+                    fontSize = if (tokens.capabilities.showEditorialDoubleRules) 11.5.sp else 11.sp,
                     lineHeight = previewLineHeight,
-                    color = if (isRunning) colors.liveCountInk else tokens.inkSecondary,
+                    color = if (isRunning) colors.liveCountInk else tokens.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -782,9 +787,9 @@ internal fun UnifiedHomeSessionRow(
                         text = rightTimeText,
                         fontSize = if (isRunning && elapsed.isNotEmpty()) 10.5.sp else 10.sp,
                         lineHeight = previewLineHeight,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = if (isRunning) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isRunning) colors.liveCountInk else tokens.inkSecondary.copy(alpha = 0.78f),
+                        color = if (isRunning) colors.liveCountInk else tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false,

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 internal val LocalAmbientPulse = compositionLocalOf {
     AmbientPulseSignal(phase = B0PulsePhase.IDLE)
@@ -90,7 +91,7 @@ internal object ContrastGuard {
 
         val solid = preferred.copy(alpha = 1f)
         if (legible(solid)) return solid
-        val primary = resolveGlassSkinTokens(night = night, palette = "mint").inkPrimary
+        val primary = resolveGlassUiSkinTokens(night = night, palette = "mint").colors.inkPrimary
         val shaded = lerp(solid, primary, 0.66f)
         return if (legible(shaded)) shaded else primary
     }

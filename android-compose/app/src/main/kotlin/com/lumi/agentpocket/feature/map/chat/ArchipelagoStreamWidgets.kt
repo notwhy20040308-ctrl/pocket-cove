@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun HistoryEmptyOverlay(
@@ -34,16 +36,16 @@ internal fun HistoryEmptyOverlay(
     liveProgressDetail: String = "",
     onOpenSubagents: (() -> Unit)? = null
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night = nightMode, palette = LocalThemePalette.current)
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = nightMode, palette = LocalThemePalette.current)
     val showSubagentCard = isSecondarySession && !loadingHistory && !hasOlder
     val boxMod = modifier
         .padding(horizontal = if (showSubagentCard) 24.dp else 28.dp)
         .let { mod ->
             with(surfaceProvider) {
                 if (showSubagentCard) {
-                    mod.floatingOverlaySurface(tokens = skinTokens, tint = skinTokens.accent, shape = skinTokens.cardShape)
+                    mod.floatingOverlaySurface(tokens = skinTokens, tint = skinTokens.colors.accent, shape = skinTokens.shapes.card)
                 } else {
                     mod.cardSurface(tokens = skinTokens)
                 }
@@ -82,20 +84,20 @@ internal fun PaperBookmarkJumpTab(
     renderer: PlatformRenderer = GenericFallbackRenderer
 ) {
     val navState = rememberJumpPillNavigationState(listState, reversedTurns, hasHiddenUpdates, suppressBottomOffsetPill, renderer)
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = if (activeTokens.night == nightMode && activeTokens.palette == palette && !activeTokens.floatingChrome) {
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = if (activeTokens.night == nightMode && activeTokens.palette == palette && !activeTokens.capabilities.floatingChrome) {
         activeTokens
     } else {
         remember(nightMode, palette) {
-            PocketSkinRegistry.resolveTokens(skinId = "paper_journal", night = nightMode, palette = palette)
+            BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = nightMode, palette = palette)
         }
     }
-    val ink = skinTokens.inkPrimary
+    val ink = skinTokens.colors.inkPrimary
     val noteEdge = if (nightMode) Color(0xFF745A3E) else Color(0xFFC5A675)
-    val rule = skinTokens.divider
-    val inkMuted = skinTokens.inkSecondary
-    val marginAccent = skinTokens.sealAccent
+    val rule = skinTokens.colors.divider
+    val inkMuted = skinTokens.colors.inkSecondary
+    val marginAccent = skinTokens.colors.sealAccent
 
     JumpPillVisibilityContainer(visible = navState.showPill, bottomPadding = bottomPadding, modifier = modifier) {
         Box(
@@ -106,6 +108,8 @@ internal fun PaperBookmarkJumpTab(
                             role = UiSurfaceRole.CARD,
                             tokens = skinTokens,
                             shape = RoundedCornerShape(8.dp),
+                            tint = Color.Unspecified,
+                            active = false,
                         )
                     }
                 }
@@ -166,8 +170,8 @@ internal fun FloatingJumpPill(
         resolveFloatingJumpPillGlassSpec(night = nightMode, palette = palette)
     }
 
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     JumpPillVisibilityContainer(visible = navState.showPill, bottomPadding = bottomPadding, modifier = modifier) {
         Box(
             modifier = Modifier
@@ -176,11 +180,11 @@ internal fun FloatingJumpPill(
                         mod.floatingOverlaySurface(
                             tokens = skinTokens,
                             tint = accent,
-                            shape = skinTokens.chipShape,
+                            shape = skinTokens.shapes.chip,
                         )
                     }
                 }
-                .glassTouchLumen(shape = skinTokens.chipShape, night = nightMode, accent = accent)
+                .glassTouchLumen(shape = skinTokens.shapes.chip, night = nightMode, accent = accent)
         ) {
             FloatingJumpPillActionRow(
                 navState = navState,
@@ -238,8 +242,8 @@ private fun Modifier.liquidGlassAttachmentContainer(
     palette: String,
     cornerRadius: Dp,
 ): Modifier {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val shape = RoundedCornerShape(cornerRadius)
     return with(surfaceProvider) {
         this@liquidGlassAttachmentContainer
@@ -263,7 +267,7 @@ internal fun AttachmentBubbleItem(
     palette: String = LocalThemePalette.current,
     onAccentSurface: Boolean = false,
 ) {
-    val editorialSurface = !LocalPocketSkinTokens.current.floatingChrome
+    val editorialSurface = !LocalUiSkinTokens.current.capabilities.floatingChrome
     val spec = remember(editorialSurface, nightMode, palette, onAccentSurface) {
         resolveAttachmentBubbleVisualSpec(paper = editorialSurface, night = nightMode, palette = palette, onAccentSurface = onAccentSurface)
     }

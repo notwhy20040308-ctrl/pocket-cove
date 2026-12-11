@@ -14,6 +14,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.core.port.HomeDirectoryDerivation
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun UnifiedHomeSubrouteContent(
@@ -28,12 +32,12 @@ internal fun UnifiedHomeSubrouteContent(
     onOpenSession: (SessionProjection) -> Unit,
     onRequestArchiveSession: (SessionProjection) -> Unit,
     onLoadMoreSessions: () -> Unit,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val sessions = derived.sortedSessions
     val running = derived.runningSessions
-    val topListPad = headerPadTopDp + if (tokens.floatingChrome) 4.dp else 8.dp
+    val topListPad = headerPadTopDp + if (tokens.capabilities.floatingChrome) 4.dp else 8.dp
     val loadMoreFooter: (@Composable () -> Unit)? = if (state.hasMoreSessions) {
         {
             UnifiedHomeLoadMoreFooter(
@@ -58,7 +62,7 @@ internal fun UnifiedHomeSubrouteContent(
             AnimatedContent(
                 targetState = recentPhase,
                 transitionSpec = {
-                    brandStarburstSurfaceTransition(paper = !tokens.floatingChrome, reduceMotion = reduceMotion)
+                    brandStarburstSurfaceTransition(paper = !tokens.capabilities.floatingChrome, reduceMotion = reduceMotion)
                 },
                 label = "unified_recent_phase",
             ) { phase ->
@@ -71,12 +75,12 @@ internal fun UnifiedHomeSubrouteContent(
                         BrandStarburstLoader(
                             label = state.statusLine.takeIf { it.isNotBlank() }
                                 ?: stringResource(
-                                    if (tokens.showEditorialDoubleRules) R.string.home_paper_syncing_sessions
+                                    if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_syncing_sessions
                                     else R.string.home_syncing_sessions,
                                 ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -88,16 +92,16 @@ internal fun UnifiedHomeSubrouteContent(
                     ) {
                         BrandStarburstEmptyState(
                             title = stringResource(
-                                if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_recent_title
+                                if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_recent_title
                                 else R.string.home_empty_no_sessions_title,
                             ),
                             subtitle = stringResource(
-                                if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_recent_subtitle
+                                if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_recent_subtitle
                                 else R.string.home_empty_recent_subtitle,
                             ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -128,7 +132,7 @@ internal fun UnifiedHomeSubrouteContent(
             AnimatedContent(
                 targetState = unassignedPhase,
                 transitionSpec = {
-                    brandStarburstSurfaceTransition(paper = !tokens.floatingChrome, reduceMotion = reduceMotion)
+                    brandStarburstSurfaceTransition(paper = !tokens.capabilities.floatingChrome, reduceMotion = reduceMotion)
                 },
                 label = "unified_unassigned_phase",
             ) { phase ->
@@ -141,12 +145,12 @@ internal fun UnifiedHomeSubrouteContent(
                         BrandStarburstLoader(
                             label = state.statusLine.takeIf { it.isNotBlank() }
                                 ?: stringResource(
-                                    if (tokens.showEditorialDoubleRules) R.string.home_paper_loading_unassigned
+                                    if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_loading_unassigned
                                     else R.string.home_loading_sessions,
                                 ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -159,12 +163,12 @@ internal fun UnifiedHomeSubrouteContent(
                         BrandStarburstEmptyState(
                             title = stringResource(R.string.home_empty_unassigned_title),
                             subtitle = stringResource(
-                                if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_unassigned_subtitle
+                                if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_unassigned_subtitle
                                 else R.string.home_empty_unassigned_subtitle,
                             ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -192,7 +196,7 @@ internal fun UnifiedHomeSubrouteContent(
             AnimatedContent(
                 targetState = runningPhase,
                 transitionSpec = {
-                    brandStarburstSurfaceTransition(paper = !tokens.floatingChrome, reduceMotion = reduceMotion)
+                    brandStarburstSurfaceTransition(paper = !tokens.capabilities.floatingChrome, reduceMotion = reduceMotion)
                 },
                 label = "unified_running_phase",
             ) { phase ->
@@ -205,12 +209,12 @@ internal fun UnifiedHomeSubrouteContent(
                         BrandStarburstLoader(
                             label = state.statusLine.takeIf { it.isNotBlank() }
                                 ?: stringResource(
-                                    if (tokens.showEditorialDoubleRules) R.string.home_paper_checking_running
+                                    if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_checking_running
                                     else R.string.home_checking_running,
                                 ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -222,16 +226,16 @@ internal fun UnifiedHomeSubrouteContent(
                     ) {
                         BrandStarburstEmptyState(
                             title = stringResource(
-                                if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_running_title
+                                if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_running_title
                                 else R.string.home_empty_running_title,
                             ),
                             subtitle = stringResource(
-                                if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_running_subtitle
+                                if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_running_subtitle
                                 else R.string.home_empty_running_subtitle,
                             ),
                             night = tokens.night,
                             palette = tokens.palette,
-                            paper = !tokens.floatingChrome,
+                            paper = !tokens.capabilities.floatingChrome,
                             reduceMotion = reduceMotion,
                         )
                     }
@@ -243,7 +247,7 @@ internal fun UnifiedHomeSubrouteContent(
                         palette = tokens.palette,
                         onOpenSession = onOpenSession,
                         emptyLabel = stringResource(
-                            if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_running_title
+                            if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_running_title
                             else R.string.home_empty_running_title,
                         ),
                         topPadding = topListPad,
@@ -267,7 +271,7 @@ internal fun UnifiedHomeSubrouteContent(
             AnimatedContent(
                 targetState = platformPhase,
                 transitionSpec = {
-                    brandStarburstSurfaceTransition(paper = !tokens.floatingChrome, reduceMotion = reduceMotion)
+                    brandStarburstSurfaceTransition(paper = !tokens.capabilities.floatingChrome, reduceMotion = reduceMotion)
                 },
                 label = "unified_platform_phase",
             ) { phase ->
@@ -282,7 +286,7 @@ internal fun UnifiedHomeSubrouteContent(
                             top = topListPad,
                             bottom = 104.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(tokens.homeSectionSpacing),
+                        verticalArrangement = Arrangement.spacedBy(tokens.metrics.homeSectionSpacing),
                     ) {
                         item(key = "account") {
                             AccountPanel(accounts, tokens.night, tokens.palette)
@@ -292,26 +296,26 @@ internal fun UnifiedHomeSubrouteContent(
                                 BrandStarburstLoader(
                                     label = state.statusLine.takeIf { it.isNotBlank() }
                                         ?: stringResource(
-                                            if (tokens.showEditorialDoubleRules) R.string.home_paper_syncing_platform
+                                            if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_syncing_platform
                                             else R.string.home_syncing_platform_sessions,
                                             platformLabel,
                                         ),
                                     night = tokens.night,
                                     palette = tokens.palette,
-                                    paper = !tokens.floatingChrome,
+                                    paper = !tokens.capabilities.floatingChrome,
                                     reduceMotion = reduceMotion,
                                 )
                             } else {
                                 BrandStarburstEmptyState(
                                     title = stringResource(
-                                        if (tokens.showEditorialDoubleRules) R.string.home_paper_empty_platform_title
+                                        if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_empty_platform_title
                                         else R.string.home_empty_platform_title,
                                         platformLabel,
                                     ),
                                     subtitle = stringResource(R.string.home_empty_recent_subtitle),
                                     night = tokens.night,
                                     palette = tokens.palette,
-                                    paper = !tokens.floatingChrome,
+                                    paper = !tokens.capabilities.floatingChrome,
                                     reduceMotion = reduceMotion,
                                 )
                             }

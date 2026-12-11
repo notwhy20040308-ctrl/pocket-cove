@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.compositeOver
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val HOME_SESSIONS_PAGE_LIMIT = 5
 
@@ -53,7 +54,7 @@ internal object HomeSessionsFixedHeightSpec {
  */
 internal fun resolveHomeSessionsFixedBodyHeightDp(
     fontScale: Float,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     rowCount: Int = HOME_SESSIONS_PAGE_LIMIT
 ): Float {
     val safeRows = rowCount.coerceAtLeast(1)
@@ -62,7 +63,7 @@ internal fun resolveHomeSessionsFixedBodyHeightDp(
     } else {
         1.0f
     }
-    val rowHeight = if (!tokens.floatingChrome) {
+    val rowHeight = if (!tokens.capabilities.floatingChrome) {
         val raw = HomeSessionsFixedHeightSpec.PAPER_VERTICAL_PADDING_DP +
             HomeSessionsFixedHeightSpec.PAPER_ROW_GAP_DP +
             (HomeSessionsFixedHeightSpec.PAPER_TITLE_LINE_HEIGHT_SP + HomeSessionsFixedHeightSpec.PAPER_PREVIEW_LINE_HEIGHT_SP) * safeScale +
@@ -75,7 +76,7 @@ internal fun resolveHomeSessionsFixedBodyHeightDp(
             HomeSessionsFixedHeightSpec.GLASS_ROW_METRICS_BUFFER_DP
         raw.coerceAtLeast(HomeSessionsFixedHeightSpec.GLASS_MIN_ROW_HEIGHT_DP)
     }
-    val dividerThickness = if (!tokens.floatingChrome) {
+    val dividerThickness = if (!tokens.capabilities.floatingChrome) {
         HomeSessionsFixedHeightSpec.PAPER_DIVIDER_THICKNESS_DP
     } else {
         HomeSessionsFixedHeightSpec.GLASS_DIVIDER_THICKNESS_DP
@@ -90,7 +91,7 @@ internal fun resolveHomeSessionsFixedBodyHeightDp(
     rowCount: Int = HOME_SESSIONS_PAGE_LIMIT
 ): Float = resolveHomeSessionsFixedBodyHeightDp(
     fontScale = fontScale,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = false),
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = false),
     rowCount = rowCount,
 )
 
@@ -249,15 +250,15 @@ internal data class HomeSessionsTabBarColors(
  * - Paper Journal: pure cotton-paper stamp wash + crisp ink-underline slider with zero `GlassProbe` hits.
  */
 internal fun resolveHomeSessionsTabBarColors(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): HomeSessionsTabBarColors {
     val night = tokens.night
-    return if (!tokens.floatingChrome) {
-        val running = tokens.runningAccent
-        val stamp = tokens.accent
-        val ink = tokens.inkPrimary
-        val muted = tokens.inkSecondary
-        val rule = tokens.divider
+    return if (!tokens.capabilities.floatingChrome) {
+        val running = tokens.colors.runningAccent
+        val stamp = tokens.colors.accent
+        val ink = tokens.colors.inkPrimary
+        val muted = tokens.colors.inkSecondary
+        val rule = tokens.colors.divider
         HomeSessionsTabBarColors(
             trackBg = Color.Transparent,
             trackBorder = rule,
@@ -273,14 +274,14 @@ internal fun resolveHomeSessionsTabBarColors(
             unselectedCountInk = muted,
             liveDot = running,
             liveCountInk = running,
-            allButtonBg = tokens.cardBg,
+            allButtonBg = tokens.colors.cardBg,
             allButtonInk = stamp
         )
     } else {
-        val running = tokens.runningAccent
-        val accent = tokens.accent
-        val inkMain = tokens.inkPrimary
-        val inkSub = tokens.inkSecondary
+        val running = tokens.colors.runningAccent
+        val accent = tokens.colors.accent
+        val inkMain = tokens.colors.inkPrimary
+        val inkSub = tokens.colors.inkSecondary
         val seg = resolveTelemetrySegmentColors(
             tokens = tokens,
             accent = accent,
@@ -334,7 +335,7 @@ internal fun resolveHomeSessionsTabBarColors(
     paper: Boolean,
     palette: String
 ): HomeSessionsTabBarColors = resolveHomeSessionsTabBarColors(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,

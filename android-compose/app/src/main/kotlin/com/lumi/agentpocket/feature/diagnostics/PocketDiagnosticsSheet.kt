@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun PocketDiagnosticsSheet(
@@ -34,8 +36,8 @@ internal fun PocketDiagnosticsSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val activeSkinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeSkinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeSkinTokens.night == night && activeSkinTokens.palette == palette) {
         activeSkinTokens
     } else {
@@ -43,10 +45,10 @@ internal fun PocketDiagnosticsSheet(
             surfaceProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val glassEdge = skinTokens.divider
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val glassEdge = skinTokens.colors.divider
     var enabled by remember { mutableStateOf<Boolean?>(null) }
     var events by remember { mutableStateOf(emptyList<PocketDiagnostics.Event>()) }
     var summary by remember { mutableStateOf<AppLogManager.LogSummary?>(null) }
@@ -142,9 +144,9 @@ internal fun PocketDiagnosticsSheet(
     val hasPreview = latestAnrPreview.isNotBlank() || latestCrashPreview.isNotBlank()
     val canClear = (events.isNotEmpty() || totalBytes > 0L) && !busy
     val activeScope = exportState.activeScope
-    val primaryButtonShape = skinTokens.inputShape
-    val secondaryButtonShape = skinTokens.inputShape
-    val secondaryBorderColor = skinTokens.divider
+    val primaryButtonShape = skinTokens.shapes.input
+    val secondaryButtonShape = skinTokens.shapes.input
+    val secondaryBorderColor = skinTokens.colors.divider
     val headerRowCount = if (!loaded) 1 else 4 + (if (notice.isNotEmpty()) 1 else 0) + (if (hasPreview) 1 else 0)
     val totalDiagRows = if (!loaded) 1 else headerRowCount + events.size.coerceAtLeast(1)
     val showRail by remember(listState, totalDiagRows) {
@@ -416,7 +418,7 @@ internal fun PocketDiagnosticsSheet(
                         FastScrollPreview(position = "${idx + 1} / $totalDiagRows", title = if (idx == 0) diagCardTitle else diagNetworkTitle)
                     }
                 },
-                listState = listState, hasHeaderRow = false, paper = !skinTokens.floatingChrome, night = night, palette = palette,
+                listState = listState, hasHeaderRow = false, paper = !skinTokens.capabilities.floatingChrome, night = night, palette = palette,
                 ink = inkMain, secondary = inkSub, accent = accent, modifier = Modifier.fillMaxSize()
             )
         }

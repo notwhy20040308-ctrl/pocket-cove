@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 /**
  * Isolated recomposition scope for smooth frame-paced streaming text reveal.
@@ -50,7 +51,7 @@ internal fun PacedStreamingMessageBody(
     onOpenExternalLink: ((String) -> Unit)? = null,
     isSecondarySession: Boolean = false,
     rhythm: StreamPolicy.Rhythm = StreamPolicy.Rhythm.NATIVE,
-    @Suppress("UNUSED_PARAMETER") paper: Boolean = !LocalPocketSkinTokens.current.floatingChrome,
+    @Suppress("UNUSED_PARAMETER") paper: Boolean = !LocalUiSkinTokens.current.capabilities.floatingChrome,
 ) {
     val renderPolicy = LocalRenderPolicy.current
     val latestMinIntervalMs by rememberUpdatedState(renderPolicy.markdownMinIntervalMs)
@@ -367,8 +368,8 @@ private fun PacedStreamingMessageContent(
             }
         }
         if (showPacing) {
-            val skinTokens = LocalPocketSkinTokens.current
-            val floatingChrome = skinTokens.floatingChrome
+            val skinTokens = LocalUiSkinTokens.current
+            val floatingChrome = skinTokens.capabilities.floatingChrome
             val remaining = (fullTextLength - shownText.length).coerceAtLeast(0)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -389,7 +390,7 @@ private fun PacedStreamingMessageContent(
                         else -> stringResource(R.string.chat_streaming_outputting)
                     },
                     fontSize = 10.sp,
-                    fontFamily = if (floatingChrome) null else skinTokens.metaFont,
+                    fontFamily = if (floatingChrome) null else skinTokens.typography.metaFont,
                     color = if (floatingChrome) inkSub.copy(alpha = 0.78f) else inkSub,
                 )
                 if (remaining > 60) {

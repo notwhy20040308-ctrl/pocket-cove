@@ -32,9 +32,16 @@ internal fun UsageRecapContent(
     onSelectPeriod: (String, String?) -> Unit,
     onOpenSession: (String) -> Unit
 ) {
-    val baseTheme = rememberAdaptiveSheetTokens(night = night, palette = "mint")
+    val baseTheme = rememberUiSkinTokens(night = night, palette = "mint")
     val theme = remember(baseTheme, accent, inkMain, inkSub, glassEdge) {
-        baseTheme.copy(inkMain = inkMain, inkSub = inkSub, accent = accent, edge = glassEdge)
+        baseTheme.copy(
+            colors = baseTheme.colors.copy(
+                inkPrimary = inkMain,
+                inkSecondary = inkSub,
+                accent = accent,
+                divider = glassEdge,
+            ),
+        )
     }
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
     var selectedAgent by remember { mutableStateOf("all") }
@@ -70,11 +77,11 @@ internal fun UsageRecapContent(
                 Text(
                     text = stringResource(R.string.recap_not_enabled_title),
                     fontSize = 13.5.sp,
-                    fontFamily = theme.titleFont,
+                    fontFamily = theme.typography.titleFont,
                     fontWeight = FontWeight.Bold,
-                    color = theme.inkMain
+                    color = theme.colors.inkPrimary
                 )
-                Text(stringResource(R.string.recap_not_enabled_desc), fontSize = 12.sp, color = theme.inkSub, lineHeight = 17.sp)
+                Text(stringResource(R.string.recap_not_enabled_desc), fontSize = 12.sp, color = theme.colors.inkSecondary, lineHeight = 17.sp)
             }
         }
         return
@@ -85,7 +92,7 @@ internal fun UsageRecapContent(
             Text(
                 text = stringResource(R.string.recap_load_failed, error),
                 fontSize = 12.sp,
-                color = theme.warn,
+                color = theme.colors.warn,
                 lineHeight = 17.sp,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp)
             )
@@ -98,11 +105,11 @@ internal fun UsageRecapContent(
             Box(Modifier.fillMaxWidth().padding(vertical = 26.dp), contentAlignment = Alignment.Center) {
                 if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 1.8.dp, color = theme.accent)
-                        Text(stringResource(R.string.recap_loading), fontSize = 12.5.sp, color = theme.inkSub)
+                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 1.8.dp, color = theme.colors.accent)
+                        Text(stringResource(R.string.recap_loading), fontSize = 12.5.sp, color = theme.colors.inkSecondary)
                     }
                 } else {
-                    Text(stringResource(R.string.recap_empty), fontSize = 12.5.sp, color = theme.inkSub)
+                    Text(stringResource(R.string.recap_empty), fontSize = 12.5.sp, color = theme.colors.inkSecondary)
                 }
             }
         }
@@ -110,7 +117,7 @@ internal fun UsageRecapContent(
     }
 
     val slice = remember(recap, selectedAgent) { recap.sliceFor(selectedAgent) }
-    val activeTint = if (selectedAgent == "all") theme.accent else RecapPalette.agentColor(selectedAgent, theme.skinTokens)
+    val activeTint = if (selectedAgent == "all") theme.colors.accent else RecapPalette.agentColor(selectedAgent, theme)
     val breakdownPlatforms = remember(recap, slice, selectedAgent) {
         when {
             slice.platforms.isNotEmpty() -> slice.platforms
@@ -152,7 +159,7 @@ internal fun UsageRecapContent(
     Text(
         text = localizedRecapFooterCaption(recap.generatedAt),
         fontSize = 10.5.sp,
-        color = theme.inkSub.copy(alpha = 0.72f),
+        color = theme.colors.inkSecondary.copy(alpha = 0.72f),
         style = tnum,
         modifier = Modifier.padding(horizontal = 4.dp)
     )

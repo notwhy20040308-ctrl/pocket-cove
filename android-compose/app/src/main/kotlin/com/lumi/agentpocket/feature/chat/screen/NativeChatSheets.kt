@@ -5,6 +5,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /** Native overlays are mounted beside the layout and its theme-owned stream slot. */
 @Composable
@@ -20,8 +23,8 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
     val composer = controller.actions.composer
     val night = state.nightMode
     val palette = state.themePalette
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -189,10 +192,11 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
     openedRichMedia?.let { RichMediaLightboxDialog(it, resources) { openedRichMedia = null } }
     val hostedByPadReaderTab = LocalWindowLayoutClass.current != WindowLayoutClass.Compact && !showRunProgressSheet
     if (!hostedByPadReaderTab) {
+        val reviewSentToast = stringResource(R.string.chat_reader_review_sent_toast)
         readerRequest?.let { readerReq ->
             FileAndDiffReaderSheet(
                 request = readerReq,
-                paper = !skinTokens.floatingChrome,
+                paper = !skinTokens.capabilities.floatingChrome,
                 night = night,
                 palette = palette,
                 onToast = shell::toast,
@@ -200,6 +204,18 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
                     if (continuity.openedReaderRequest.value == readerReq) continuity.openedReaderRequest.value = null
                 },
                 dockInChat = !showRunProgressSheet || dockedProgressDiff,
+                onSubmitReviewFeedback = if (readerReq is ReaderSheetRequest.MessageMarkdownDoc && readerReq.sessionId == session.id) {
+                    { feedback ->
+                        if (composer.send(feedback, snapshot.effectiveSendMode.wireMode)) {
+                            shell.toast(reviewSentToast)
+                            if (continuity.openedReaderRequest.value == readerReq) {
+                                continuity.openedReaderRequest.value = null
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
     }
@@ -209,14 +225,14 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
 private fun ChatRenameDialog(
     session: SessionProjection,
     panels: ChatPanelState,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClose: () -> Unit,
     onRename: (String) -> Unit
 ) {
     val alias = panels.renameDraft ?: session.displayTitle
     val confirm = { onClose(); onRename(alias) }
-    val dialogBg = tokens.modalBg.copy(alpha = tokens.modalBg.alpha.coerceAtLeast(0.95f))
-    val titleRes = if (tokens.floatingChrome) {
+    val dialogBg = tokens.colors.modalBg.copy(alpha = tokens.colors.modalBg.alpha.coerceAtLeast(0.95f))
+    val titleRes = if (tokens.capabilities.floatingChrome) {
         R.string.chat_rename_dialog_title
     } else {
         R.string.chat_paper_rename_title
@@ -224,13 +240,13 @@ private fun ChatRenameDialog(
     LocalizedAlertDialog(
         onDismissRequest = onClose,
         containerColor = dialogBg,
-        titleContentColor = tokens.inkPrimary,
-        textContentColor = tokens.inkPrimary,
-        shape = tokens.dialogShape,
+        titleContentColor = tokens.colors.inkPrimary,
+        textContentColor = tokens.colors.inkPrimary,
+        shape = tokens.shapes.dialog,
         title = {
             Text(
                 text = stringResource(titleRes),
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -239,27 +255,27 @@ private fun ChatRenameDialog(
                 value = alias,
                 onValueChange = { panels.renameDraft = it },
                 singleLine = true,
-                placeholder = { Text(stringResource(R.string.chat_rename_placeholder), color = tokens.inkSecondary) },
-                shape = tokens.inputShape,
+                placeholder = { Text(stringResource(R.string.chat_rename_placeholder), color = tokens.colors.inkSecondary) },
+                shape = tokens.shapes.input,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = tokens.accent,
-                    unfocusedBorderColor = tokens.divider,
-                    focusedContainerColor = tokens.insetBg,
-                    unfocusedContainerColor = tokens.insetBg,
-                    focusedTextColor = tokens.inkPrimary,
-                    unfocusedTextColor = tokens.inkPrimary,
-                    cursorColor = tokens.accent
+                    focusedBorderColor = tokens.colors.accent,
+                    unfocusedBorderColor = tokens.colors.divider,
+                    focusedContainerColor = tokens.colors.insetBg,
+                    unfocusedContainerColor = tokens.colors.insetBg,
+                    focusedTextColor = tokens.colors.inkPrimary,
+                    unfocusedTextColor = tokens.colors.inkPrimary,
+                    cursorColor = tokens.colors.accent
                 )
             )
         },
         confirmButton = {
             TextButton(onClick = confirm) {
-                Text(stringResource(R.string.common_save), color = tokens.sealAccent, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.common_save), color = tokens.colors.sealAccent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onClose) {
-                Text(stringResource(R.string.common_cancel), color = tokens.inkSecondary)
+                Text(stringResource(R.string.common_cancel), color = tokens.colors.inkSecondary)
             }
         }
     )

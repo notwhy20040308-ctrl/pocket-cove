@@ -68,6 +68,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.sign
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure deterministic specification for restrained bubble side-tuck discovery cues (ISS-164 / P-U7):
@@ -372,8 +375,8 @@ internal fun MessageSideTuck(
     hintGate: OneShotTuckHintGate? = null,
     content: @Composable () -> Unit,
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -381,7 +384,7 @@ internal fun MessageSideTuck(
             surfaceProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    val floatingChrome = skinTokens.floatingChrome
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val density = LocalDensity.current
     val side = tucks[node.id]
     val damping = if (floatingChrome) .79f else .95f
@@ -641,14 +644,14 @@ private fun DragPreviewSideEar(
     left: Boolean,
     progress: Float,
     reachedThreshold: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     modifier: Modifier = Modifier,
 ) {
     val night = tokens.night
-    val ink = tokens.inkPrimary
-    val accent = tokens.accent
-    val earModifier = if (!tokens.floatingChrome) {
-        val stripeColor = if (reachedThreshold) accent else tokens.divider
+    val ink = tokens.colors.inkPrimary
+    val accent = tokens.colors.accent
+    val earModifier = if (!tokens.capabilities.floatingChrome) {
+        val stripeColor = if (reachedThreshold) accent else tokens.colors.divider
         modifier
             .width(26.dp)
             .height(34.dp)
@@ -696,26 +699,26 @@ private fun DragPreviewSideEar(
 }
 
 internal fun Modifier.messagePaperTab(left: Boolean, night: Boolean): Modifier {
-    val tokens = PocketSkinRegistry.resolveTokens(skinId = "paper_journal", night = night)
+    val tokens = BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = night)
     val corner = 5.dp
     val shape = if (left) AbsoluteCutCornerShape(topRight = corner) else AbsoluteCutCornerShape(topLeft = corner)
-    return clip(shape).background(tokens.insetBg).drawBehind {
+    return clip(shape).background(tokens.colors.insetBg).drawBehind {
         PaperTextureCache.overlayBrush(night)?.let { drawRect(it) }
-    }.border(.5.dp, tokens.divider, shape)
+    }.border(.5.dp, tokens.colors.divider, shape)
 }
 
 @Composable
 private fun MessageTab(
-    node: PocketModels.TurnNode, skinTokens: PocketSkinTokens,
+    node: PocketModels.TurnNode, skinTokens: UiSkinTokens,
     left: Boolean, modifier: Modifier,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val isUser = node.role == "user"
-    val ink = skinTokens.inkPrimary
+    val ink = skinTokens.colors.inkPrimary
     val shape = if (left) AbsoluteRoundedCornerShape(topRight = 18.dp, bottomRight = 18.dp)
         else AbsoluteRoundedCornerShape(topLeft = 18.dp, bottomLeft = 18.dp)
-    val usePlaqueDistinction = skinTokens.floatingChrome && !skinTokens.supportsLiveBackdrop
-    val surface = if (!skinTokens.floatingChrome) {
+    val usePlaqueDistinction = skinTokens.capabilities.floatingChrome && !skinTokens.capabilities.supportsLiveBackdrop
+    val surface = if (!skinTokens.capabilities.floatingChrome) {
         Modifier.messagePaperTab(left, skinTokens.night)
     } else {
         with(surfaceProvider) {
@@ -723,21 +726,21 @@ private fun MessageTab(
                 tokens = skinTokens,
                 shape = shape,
                 active = usePlaqueDistinction && isUser,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
             )
         }
     }
-    val timeInk = skinTokens.inkSecondary
+    val timeInk = skinTokens.colors.inkSecondary
     val role = stringResource(if (isUser) R.string.chat_role_me else R.string.chat_role_assistant)
     val time = remember(node.createdAt) { PocketModels.shortTime(node.createdAt).substringAfterLast(' ') }
     Row(modifier.height(34.dp).then(surface).padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!left) Text("‹", color = ink, fontSize = 17.sp)
-        Box(Modifier.size(if (skinTokens.floatingChrome) 5.dp else 4.dp).background(
+        Box(Modifier.size(if (skinTokens.capabilities.floatingChrome) 5.dp else 4.dp).background(
             when {
-                !skinTokens.floatingChrome -> skinTokens.sealAccent
+                !skinTokens.capabilities.floatingChrome -> skinTokens.colors.sealAccent
                 !usePlaqueDistinction -> ink
-                isUser -> skinTokens.accent
+                isUser -> skinTokens.colors.accent
                 else -> ink.copy(alpha = 0.62f)
             },
             CircleShape,

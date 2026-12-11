@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun AiStudioSectionTitle(
@@ -57,8 +59,8 @@ internal fun AiStudioTagRulesShortcutCard(
     accent: Color,
     onClick: () -> Unit
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -116,8 +118,8 @@ internal fun aiStudioFieldColors(
     inkSub: Color,
     accent: Color
 ): TextFieldColors {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -127,11 +129,11 @@ internal fun aiStudioFieldColors(
     }
     return OutlinedTextFieldDefaults.colors(
         focusedBorderColor = accent,
-        unfocusedBorderColor = skinTokens.divider,
-        disabledBorderColor = skinTokens.divider.copy(alpha = 0.6f),
-        focusedContainerColor = skinTokens.insetBg,
-        unfocusedContainerColor = skinTokens.insetBg,
-        disabledContainerColor = skinTokens.insetBg.copy(alpha = 0.65f),
+        unfocusedBorderColor = skinTokens.colors.divider,
+        disabledBorderColor = skinTokens.colors.divider.copy(alpha = 0.6f),
+        focusedContainerColor = skinTokens.colors.insetBg,
+        unfocusedContainerColor = skinTokens.colors.insetBg,
+        disabledContainerColor = skinTokens.colors.insetBg.copy(alpha = 0.65f),
         focusedTextColor = inkMain,
         unfocusedTextColor = inkMain,
         disabledTextColor = inkSub,

@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import org.json.JSONObject
 import java.math.BigDecimal
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private val FRIDGE_WARN_FALLBACK = Color(0xFFD9822B)
 private val FRIDGE_CONSUME_DAY = Color(0xFFD66884)
@@ -112,8 +113,8 @@ internal fun FridgeColorSpec.resolveText(night: Boolean, inkMain: Color): Color 
 internal fun FridgeColorSpec.resolveGlow(night: Boolean): Color =
     if (night) lerp(nightColor, Color.White, 0.14f) else dayColor
 
-internal fun Color.fridgeReadableOnTint(tokens: PocketSkinTokens): Color =
-    lerp(this, tokens.inkPrimary, if (tokens.night) 0.36f else 0.08f)
+internal fun Color.fridgeReadableOnTint(tokens: UiSkinTokens): Color =
+    lerp(this, tokens.colors.inkPrimary, if (tokens.night) 0.36f else 0.08f)
 
 internal fun fridgeZoneDotColor(
     location: String,
@@ -176,14 +177,14 @@ internal fun fridgeEventKindLabel(kind: String): String = when (kind) {
     else -> "记录"
 }
 
-internal fun fridgeEventKindColor(kind: String, tokens: PocketSkinTokens): Color = when (kind) {
-    "purchase", "fulfill", "opening_balance" -> tokens.live
+internal fun fridgeEventKindColor(kind: String, tokens: UiSkinTokens): Color = when (kind) {
+    "purchase", "fulfill", "opening_balance" -> tokens.colors.live
     "consume" -> if (tokens.night) FRIDGE_CONSUME_NIGHT else FRIDGE_CONSUME_DAY
-    "discard" -> tokens.danger
-    "wish_add", "wish_edit" -> tokens.runningAccent
-    "adjust" -> tokens.warn
-    "reverse", "wish_remove" -> tokens.accent
-    else -> tokens.accent
+    "discard" -> tokens.colors.danger
+    "wish_add", "wish_edit" -> tokens.colors.runningAccent
+    "adjust" -> tokens.colors.warn
+    "reverse", "wish_remove" -> tokens.colors.accent
+    else -> tokens.colors.accent
 }
 
 internal fun fridgeEventQuantityText(event: JSONObject): String? {

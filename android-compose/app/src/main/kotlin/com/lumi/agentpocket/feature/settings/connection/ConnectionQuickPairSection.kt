@@ -21,10 +21,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun ConnectionQuickPairSection(
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     @Suppress("UNUSED_PARAMETER") editorialStyle: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
     pairingInput: String,
@@ -36,17 +38,17 @@ internal fun ConnectionQuickPairSection(
     onScan: () -> Unit
 ) {
     val context = LocalContext.current
-    val skinTokens = tokens.skinTokens
-    val provider = LocalPocketSurfaceProvider.current
-    val ink = skinTokens.inkPrimary
-    val muted = skinTokens.inkSecondary
-    val accent = skinTokens.accent
+    val skinTokens = tokens
+    val provider = LocalUiSurfaceProvider.current
+    val ink = skinTokens.colors.inkPrimary
+    val muted = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
     val fieldColors = dialogFieldColors(tokens)
-    val fieldShape = skinTokens.inputShape
+    val fieldShape = skinTokens.shapes.input
     val sectionMod = with(provider) {
         Modifier
             .fillMaxWidth()
-            .clip(skinTokens.cardShape)
+            .clip(skinTokens.shapes.card)
             .cardSurface(tokens = skinTokens)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     }
@@ -87,8 +89,8 @@ internal fun ConnectionQuickPairSection(
                 )
             }
         }
-        val scanButtonShape = skinTokens.chipShape
-        val scanButtonInk = skinTokens.onAccent
+        val scanButtonShape = skinTokens.shapes.chip
+        val scanButtonInk = skinTokens.colors.onAccent
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -154,7 +156,7 @@ internal fun ConnectionQuickPairSection(
             colors = fieldColors
         )
         if (pairingError.isNotEmpty()) {
-            Text(pairingError, fontSize = 11.5.sp, color = skinTokens.danger)
+            Text(pairingError, fontSize = 11.5.sp, color = skinTokens.colors.danger)
         } else if (pairingFeedback.isNotEmpty()) {
             Text(pairingFeedback, fontSize = 11.5.sp, color = accent)
         }

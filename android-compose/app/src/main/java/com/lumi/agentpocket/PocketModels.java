@@ -26,6 +26,8 @@ public final class PocketModels {
         String nativeId;
         String displayTitle;
         String preview;
+        String searchSnippet = "";
+        String searchMatchedIn = "";
         String status;
         boolean writable;
         String updatedAt;
@@ -54,6 +56,7 @@ public final class PocketModels {
         int activeSubagentCount = 0;
         boolean hasExplicitActiveSubagentCount = false;
         boolean backgroundActive = false;
+        int backgroundTaskCount = 0;
         boolean hasGoalField = false;
         JSONObject goalJson;
         String goalText = "";
@@ -82,7 +85,30 @@ public final class PocketModels {
                 Integer nextActiveSubagentCount,
                 Integer nextSubagentCount
         ) {
-            boolean targetBg = nextBackgroundActive != null ? nextBackgroundActive : this.backgroundActive;
+            return withStatusUpdate(
+                    nextStatus,
+                    nextCapabilities,
+                    nextBackgroundActive,
+                    nextActiveSubagentCount,
+                    nextSubagentCount,
+                    null
+            );
+        }
+
+        SessionItem withStatusUpdate(
+                String nextStatus,
+                Collection<String> nextCapabilities,
+                Boolean nextBackgroundActive,
+                Integer nextActiveSubagentCount,
+                Integer nextSubagentCount,
+                Integer nextBackgroundTaskCount
+        ) {
+            boolean targetBg = nextBackgroundActive != null
+                    ? nextBackgroundActive
+                    : (nextBackgroundTaskCount != null ? nextBackgroundTaskCount > 0 : this.backgroundActive);
+            int targetBgCount = !targetBg
+                    ? 0
+                    : (nextBackgroundTaskCount != null ? Math.max(0, nextBackgroundTaskCount) : this.backgroundTaskCount);
             int targetActiveSub = nextActiveSubagentCount != null ? Math.max(0, nextActiveSubagentCount) : this.activeSubagentCount;
             boolean targetExplicitActiveSub = nextActiveSubagentCount != null || this.hasExplicitActiveSubagentCount;
             int targetSub = nextSubagentCount != null
@@ -91,7 +117,7 @@ public final class PocketModels {
             boolean statusSame = Objects.equals(this.status, nextStatus);
             boolean capsSame = nextCapabilities == null
                     || (this.capabilities.size() == nextCapabilities.size() && this.capabilities.containsAll(nextCapabilities));
-            boolean bgSame = this.backgroundActive == targetBg;
+            boolean bgSame = this.backgroundActive == targetBg && this.backgroundTaskCount == targetBgCount;
             boolean subSame = this.subagentCount == targetSub
                     && this.activeSubagentCount == targetActiveSub
                     && this.hasExplicitActiveSubagentCount == targetExplicitActiveSub;
@@ -102,6 +128,8 @@ public final class PocketModels {
             copy.nativeId = this.nativeId;
             copy.displayTitle = this.displayTitle;
             copy.preview = this.preview;
+            copy.searchSnippet = this.searchSnippet;
+            copy.searchMatchedIn = this.searchMatchedIn;
             copy.status = nextStatus;
             copy.writable = this.writable;
             copy.updatedAt = this.updatedAt;
@@ -120,8 +148,8 @@ public final class PocketModels {
             copy.accountRef = this.accountRef;
             copy.currentTurnId = "idle".equals(nextStatus) ? "" : this.currentTurnId;
             copy.modelId = this.modelId;
-            copy.runHeadline = "idle".equals(nextStatus) ? "" : this.runHeadline;
-            copy.turnStartedAt = "idle".equals(nextStatus) ? "" : this.turnStartedAt;
+            copy.runHeadline = ("idle".equals(nextStatus) && !targetBg) ? "" : this.runHeadline;
+            copy.turnStartedAt = ("idle".equals(nextStatus) && !targetBg) ? "" : this.turnStartedAt;
             copy.sessionKind = this.sessionKind;
             copy.parentSessionId = this.parentSessionId;
             copy.subagentNickname = this.subagentNickname;
@@ -130,6 +158,7 @@ public final class PocketModels {
             copy.activeSubagentCount = targetActiveSub;
             copy.hasExplicitActiveSubagentCount = targetExplicitActiveSub;
             copy.backgroundActive = targetBg;
+            copy.backgroundTaskCount = targetBgCount;
             copy.hasGoalField = this.hasGoalField;
             copy.goalJson = this.goalJson;
             copy.goalText = this.goalText;
@@ -307,12 +336,18 @@ public final class PocketModels {
         public final String label;
         public final String ext;
         public final String rev;
+        public final String docKind;
 
         public DocumentRef(int refIndex, String label, String ext, String rev) {
+            this(refIndex, label, ext, rev, "");
+        }
+
+        public DocumentRef(int refIndex, String label, String ext, String rev, String docKind) {
             this.refIndex = refIndex;
             this.label = label == null ? "" : label;
             this.ext = ext == null ? "" : ext;
             this.rev = rev == null ? "" : rev;
+            this.docKind = docKind == null ? "" : docKind;
         }
 
         @Override
@@ -323,12 +358,13 @@ public final class PocketModels {
             return refIndex == that.refIndex
                     && Objects.equals(label, that.label)
                     && Objects.equals(ext, that.ext)
-                    && Objects.equals(rev, that.rev);
+                    && Objects.equals(rev, that.rev)
+                    && Objects.equals(docKind, that.docKind);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(refIndex, label, ext, rev);
+            return Objects.hash(refIndex, label, ext, rev, docKind);
         }
     }
 
@@ -412,9 +448,14 @@ public final class PocketModels {
 
     static void parseSessionExtensions(JSONObject session, SessionItem item) {
         JSONObject extensions = session.optJSONObject("extensions");
-        item.backgroundActive = (extensions != null && extensions.has("backgroundActive") && !extensions.isNull("backgroundActive"))
+        int bgCount = (extensions != null && extensions.has("backgroundTaskCount") && !extensions.isNull("backgroundTaskCount"))
+                ? Math.max(0, extensions.optInt("backgroundTaskCount", 0))
+                : Math.max(0, session.optInt("backgroundTaskCount", 0));
+        boolean bgActive = (extensions != null && extensions.has("backgroundActive") && !extensions.isNull("backgroundActive"))
                 ? extensions.optBoolean("backgroundActive", false)
                 : session.optBoolean("backgroundActive", false);
+        item.backgroundTaskCount = bgCount;
+        item.backgroundActive = bgActive || bgCount > 0;
     }
 
     static void parseSessionGoal(JSONObject session, SessionItem item) {
@@ -460,6 +501,13 @@ public final class PocketModels {
         return result;
     }
 
+    static void parseSessionSearchFields(JSONObject s, SessionItem item) {
+        if (s == null || item == null) return;
+        String rawSearchSnippet = s.isNull("searchSnippet") ? "" : s.optString("searchSnippet", "");
+        item.searchSnippet = rawSearchSnippet.trim().isEmpty() ? "" : cleanPreviewSnippet(rawSearchSnippet, 140);
+        item.searchMatchedIn = s.isNull("searchMatchedIn") ? "" : s.optString("searchMatchedIn", "").trim();
+    }
+
     static SessionItem parseSession(JSONObject s, PocketStore store) {
         SessionItem item = new SessionItem();
         item.raw = s;
@@ -473,6 +521,7 @@ public final class PocketModels {
         item.turnCount = s.optInt("turnCount", 0);
         String rawPreview = s.optString("preview", "");
         item.preview = cleanPreviewSnippet(rawPreview, 110);
+        parseSessionSearchFields(s, item);
         item.nodeId = s.isNull("nodeId") ? "" : s.optString("nodeId", "");
         item.instanceId = s.isNull("instanceId") ? "" : s.optString("instanceId", "");
         item.accountRef = s.isNull("accountRef") ? "" : s.optString("accountRef", "");
@@ -782,7 +831,8 @@ public final class PocketModels {
             String ext = optField(obj, "ext");
             String rev = optField(obj, "rev");
             if (rev.isEmpty()) rev = optField(obj, "revision");
-            out.add(new DocumentRef(refIndex, label, ext, rev));
+            String docKind = optField(obj, "docKind");
+            out.add(new DocumentRef(refIndex, label, ext, rev, docKind));
         }
         return out;
     }

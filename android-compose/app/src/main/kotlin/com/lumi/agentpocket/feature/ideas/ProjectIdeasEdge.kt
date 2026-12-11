@@ -417,8 +417,7 @@ private fun EdgeArcCaptureLayer(
             val tabXPx = with(density) { tabX.toPx() }
             val handleTopPx = with(density) { handlePlacement.handleTop.toPx() }
 
-            val scheduledTaskCount = state.scheduledTasks?.tasks?.size ?: 0
-            val hasActiveScheduledTasks = state.scheduledTasks?.tasks?.any { it.state == "active" } == true
+            val scheduledTaskSummary = ScheduleCountSummary.fromSnapshot(state.scheduledTasks)
             EdgeArcHandle(
                 modifier = Modifier
                     .absoluteOffset { IntOffset(tabX.roundToPx(), handlePlacement.handleTop.roundToPx()) }
@@ -440,8 +439,7 @@ private fun EdgeArcCaptureLayer(
                     draftText = pendingDraftText,
                 ),
                 goalModeActive = goalModeActive,
-                scheduledTaskCount = scheduledTaskCount,
-                hasActiveScheduledTasks = hasActiveScheduledTasks,
+                scheduledTaskSummary = scheduledTaskSummary,
                 hitWidthDp = effectiveHitWidthDp,
                 onQuickCapture = {
                     if (captureOpen) captureOpen = false else openQuickCapture()

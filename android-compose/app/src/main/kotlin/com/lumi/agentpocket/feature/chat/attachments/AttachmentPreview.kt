@@ -57,6 +57,8 @@ import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.util.zip.ZipFile
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class SharedAttachment(val name: String, val url: String, val mediaType: String)
 
@@ -102,7 +104,7 @@ internal fun ComposerImagePreviewDialog(
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val loadResult by produceState<Pair<Boolean, Bitmap?>>(
         initialValue = (!attachment.hasHighResSource) to null,
         key1 = attachment.localId,
@@ -126,8 +128,8 @@ internal fun ComposerImagePreviewDialog(
         error = attachment.error
     )
     val statusColor = when (attachment.state) {
-        "error" -> skinTokens.danger
-        "ready" -> skinTokens.live
+        "error" -> skinTokens.colors.danger
+        "ready" -> skinTokens.colors.live
         else -> Color.White.copy(alpha = 0.85f)
     }
 
@@ -200,8 +202,8 @@ internal fun FullScreenImageLightboxDialog(
     onDismiss: () -> Unit,
     bottomActions: (@Composable RowScope.() -> Unit)? = null
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     var scale by remember(gestureKey) { mutableFloatStateOf(1f) }
     var offset by remember(gestureKey) { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
@@ -416,8 +418,8 @@ internal fun FullScreenImageLightboxDialog(
 @Composable
 internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) -> java.io.File, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val scope = rememberCoroutineScope()
     var file by remember(attachment) { mutableStateOf<File?>(PocketAttachmentClient.getCachedAttachment(ctx, attachment.url)) }
     var status by remember(attachment) { mutableStateOf("") }
@@ -492,7 +494,7 @@ internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) 
             loading = isLoadingImage,
             gestureKey = attachment.url,
             statusBadge = status.ifBlank { null },
-            statusBadgeColor = if (savedOk) skinTokens.live else Color.White.copy(alpha = 0.82f),
+            statusBadgeColor = if (savedOk) skinTokens.colors.live else Color.White.copy(alpha = 0.82f),
             emptyMessage = when {
                 ready == null -> stringResource(R.string.attachment_original_load_failed)
                 decoded && fullBitmap == null -> stringResource(R.string.attachment_decode_failed)
@@ -508,7 +510,7 @@ internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) 
                                     tokens = skinTokens,
                                     tone = Color.White,
                                     selected = false,
-                                    shape = skinTokens.chipShape,
+                                    shape = skinTokens.shapes.chip,
                                 )
                                 .clickable { retry++ }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -525,7 +527,7 @@ internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) 
                                     tokens = skinTokens,
                                     tone = Color.White,
                                     selected = !saving,
-                                    shape = skinTokens.chipShape,
+                                    shape = skinTokens.shapes.chip,
                                 )
                                 .clickable(enabled = !saving) { destination.launch(attachment.name) }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -552,7 +554,7 @@ internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
                     loading -> Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = skinTokens.accent)
+                        CircularProgressIndicator(color = skinTokens.colors.accent)
                     }
                     ready == null -> {
                         if (isImage && fallbackThumb != null) {
@@ -598,7 +600,7 @@ internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) 
                 if (status.isNotBlank()) Text(
                     text = status,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (savedOk) skinTokens.live else skinTokens.inkSecondary,
+                    color = if (savedOk) skinTokens.colors.live else skinTokens.colors.inkSecondary,
                 )
             }
         },

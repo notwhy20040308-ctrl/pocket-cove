@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal enum class TimelineStepVisualState {
     COMPLETED,
@@ -161,17 +162,17 @@ internal fun resolveTimelineNodeColors(
     visualState: TimelineStepVisualState,
     ink: Color,
     muted: Color,
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): TimelineNodeColors {
     val night = tokens.night
-    val railColor = if (!tokens.floatingChrome) {
-        tokens.divider.copy(alpha = if (night) 0.85f else 0.90f)
+    val railColor = if (!tokens.capabilities.floatingChrome) {
+        tokens.colors.divider.copy(alpha = if (night) 0.85f else 0.90f)
     } else {
         muted.copy(alpha = if (night) 0.24f else 0.22f)
     }
-    val completedTone = tokens.live
-    val failedTone = tokens.danger
-    val runningTone = tokens.accent
+    val completedTone = tokens.colors.live
+    val failedTone = tokens.colors.danger
+    val runningTone = tokens.colors.accent
 
     return when (visualState) {
         TimelineStepVisualState.COMPLETED -> TimelineNodeColors(
@@ -220,7 +221,7 @@ internal fun resolveTimelineNodeColors(
     visualState = visualState,
     ink = ink,
     muted = muted,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette

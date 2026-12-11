@@ -76,6 +76,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val CHROME_TUCK_CENTER_START_FRACTION = 0.16f
 internal const val CHROME_TUCK_CENTER_END_FRACTION = 0.84f
@@ -268,7 +271,7 @@ internal fun ImmersiveTuckableChromeBar(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val floatingChrome = LocalPocketSkinTokens.current.floatingChrome
+    val floatingChrome = LocalUiSkinTokens.current.capabilities.floatingChrome
     val controller = binding.controller
     val currentSide by rememberUpdatedState(binding.side)
     val currentEnabled by rememberUpdatedState(binding.enabled)
@@ -423,7 +426,7 @@ internal fun BoxScope.ImmersiveChromeEarTab(
     controller: ImmersiveChromeBarController,
     onRestore: () -> Unit,
 ) {
-    val floatingChrome = LocalPocketSkinTokens.current.floatingChrome
+    val floatingChrome = LocalUiSkinTokens.current.capabilities.floatingChrome
     val lastDockedSide = remember { mutableStateOf(ChromeTuckSide.LEFT) }
     if (side != ChromeTuckSide.NONE) {
         lastDockedSide.value = side
@@ -596,8 +599,8 @@ internal fun resolveEarTabGlassMaterialTier(): GlassMaterialTier = GlassMaterial
  * Keeps a jewel-tinted luminous core instead of a flat opaque dark-gray block so the ear tab reads
  * as part of the same `FLOATING_GEM` material family as the adjacent floating jump capsule.
  */
-internal fun resolveEarTabGemCore(tokens: PocketSkinTokens): Color {
-    val accent = tokens.accent
+internal fun resolveEarTabGemCore(tokens: UiSkinTokens): Color {
+    val accent = tokens.colors.accent
     return if (tokens.night) {
         lerp(Color(0xFF0E1B33), accent, 0.24f).copy(alpha = 0.44f)
     } else {
@@ -607,7 +610,7 @@ internal fun resolveEarTabGemCore(tokens: PocketSkinTokens): Color {
 
 internal fun resolveEarTabGemCore(night: Boolean, palette: String): Color =
     resolveEarTabGemCore(
-        PocketSkinRegistry.resolveLegacySkinTokens(
+        BuiltInSkinsBootstrap.resolveSkinTokens(
             editorialSurface = false,
             night = night,
             palette = palette,
@@ -622,10 +625,10 @@ private fun LiquidGlassDewEarSurface(
     contentDesc: String,
     modifier: Modifier = Modifier,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
     val shape = if (isLeft) {
         RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 18.dp, bottomEnd = 18.dp)
     } else {
@@ -717,18 +720,18 @@ private fun PaperBookmarkEarSurface(
     contentDesc: String,
     modifier: Modifier = Modifier,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
         remember(provider, night, palette) { provider.resolveTokens(night = night, palette = palette) }
     }
-    val ink = tokens.inkPrimary
-    val noteBg = tokens.badgeBacking
-    val borderCol = tokens.divider
+    val ink = tokens.colors.inkPrimary
+    val noteBg = tokens.colors.badgeBacking
+    val borderCol = tokens.colors.divider
     val topSheen = if (night) Color(0xFFFFF6E5).copy(alpha = 0.08f) else Color(0xFFFFFDF8).copy(alpha = 0.72f)
-    val sealStripe = tokens.accent.copy(alpha = if (night) 0.86f else 0.82f)
+    val sealStripe = tokens.colors.accent.copy(alpha = if (night) 0.86f else 0.82f)
     val shape = if (isLeft) {
         RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 7.dp, bottomEnd = 7.dp)
     } else {

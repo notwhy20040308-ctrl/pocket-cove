@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Adaptive bottom sheet for configuring SillyTavern-style XML tag rendering rules.
@@ -56,9 +58,9 @@ internal fun XmlTagRulesSheet(
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val tokens = rememberAdaptiveSheetTokens(night = night, palette = palette)
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night = night, palette = palette)
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     var draftRules by remember(rules) { mutableStateOf(rules) }
     var newPattern by remember { mutableStateOf("") }
     var newLabel by remember { mutableStateOf("") }
@@ -112,36 +114,36 @@ internal fun XmlTagRulesSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    if (skinTokens.showEditorialDoubleRules) {
+                    if (skinTokens.capabilities.showEditorialDoubleRules) {
                         Text(
                             text = "XML TAG RENDERING",
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp,
-                            color = tokens.accent
+                            color = tokens.colors.accent
                         )
                     }
                     Text(
                         text = stringResource(R.string.chat_xml_sheet_title),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.inkMain
+                        color = tokens.colors.inkPrimary
                     )
                     Text(
                         text = stringResource(R.string.chat_xml_sheet_subtitle, enabledCount, draftRules.size),
                         fontSize = 11.5.sp,
-                        color = tokens.inkSub
+                        color = tokens.colors.inkSecondary
                     )
                 }
                 AdaptiveSheetCloseButton(
                     night = night,
-                    inkMain = tokens.inkMain,
+                    inkMain = tokens.colors.inkPrimary,
                     onClick = onDismiss
                 )
             }
 
-            HorizontalDivider(thickness = 0.8.dp, color = tokens.edge)
+            HorizontalDivider(thickness = 0.8.dp, color = tokens.colors.divider)
 
             // Scrollable body with .weight(1f, fill = false)
             Column(
@@ -158,9 +160,8 @@ internal fun XmlTagRulesSheet(
                             .fillMaxWidth()
                             .cardSurface(
                                 tokens = skinTokens,
-                                note = false,
-                                accentEdge = skinTokens.accent,
-                                stackedShadow = false,
+                                elevated = false,
+                                accentEdge = skinTokens.colors.accent,
                             )
                     }
                         .padding(12.dp),
@@ -170,7 +171,7 @@ internal fun XmlTagRulesSheet(
                         text = stringResource(R.string.chat_xml_add_card_title),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.inkMain
+                        color = tokens.colors.inkPrimary
                     )
 
                     Row(
@@ -226,7 +227,7 @@ internal fun XmlTagRulesSheet(
                         RuleChip(
                             text = stringResource(if (newIsRegex) R.string.chat_xml_regex_on else R.string.chat_xml_regex_off),
                             selected = newIsRegex,
-                            tint = tokens.accent,
+                            tint = tokens.colors.accent,
                             tokens = tokens,
                             night = night,
                             onClick = {
@@ -235,12 +236,12 @@ internal fun XmlTagRulesSheet(
                             }
                         )
                         Spacer(Modifier.weight(1f))
-                        val addShape = skinTokens.chipShape
+                        val addShape = skinTokens.shapes.chip
                         val addRuleLabel = stringResource(R.string.chat_xml_add_rule)
                         Row(
                             modifier = Modifier
                                 .clip(addShape)
-                                .background(tokens.accent)
+                                .background(tokens.colors.accent)
                                 .clickable { addCustomRule() }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -265,7 +266,7 @@ internal fun XmlTagRulesSheet(
                         Text(
                             text = formError!!,
                             fontSize = 11.5.sp,
-                            color = skinTokens.danger
+                            color = skinTokens.colors.danger
                         )
                     }
                 }
@@ -281,7 +282,7 @@ internal fun XmlTagRulesSheet(
                         Text(
                             text = stringResource(R.string.chat_xml_empty_rules),
                             fontSize = 12.5.sp,
-                            color = tokens.inkSub
+                            color = tokens.colors.inkSecondary
                         )
                     }
                 } else {
@@ -297,7 +298,7 @@ internal fun XmlTagRulesSheet(
                                 HorizontalDivider(
                                     modifier = Modifier.padding(horizontal = 12.dp),
                                     thickness = 0.7.dp,
-                                    color = tokens.edge
+                                    color = tokens.colors.divider
                                 )
                             }
                             XmlTagRuleRow(
@@ -325,19 +326,20 @@ internal fun XmlTagRulesSheet(
             }
 
             // Sticky Footer Actions
-            HorizontalDivider(thickness = 0.8.dp, color = tokens.edge)
+            HorizontalDivider(thickness = 0.8.dp, color = tokens.colors.divider)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val resetShape = skinTokens.chipShape
+                val resetShape = skinTokens.shapes.chip
                 Row(
                     modifier = with(surfaceProvider) {
                         Modifier.controlPillSurface(
                             tokens = skinTokens,
                             shape = resetShape,
                             active = false,
+                            tint = skinTokens.colors.accent,
                         )
                     }
                         .clickable {
@@ -352,23 +354,23 @@ internal fun XmlTagRulesSheet(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = resetDefaultsLabel,
-                        tint = tokens.inkSub,
+                        tint = tokens.colors.inkSecondary,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = resetDefaultsLabel,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = tokens.inkMain
+                        color = tokens.colors.inkPrimary
                     )
                 }
 
-                val saveShape = skinTokens.chipShape
+                val saveShape = skinTokens.shapes.chip
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(saveShape)
-                        .background(tokens.accent)
+                        .background(tokens.colors.accent)
                         .clickable {
                             onSave(draftRules)
                             onDismiss()
@@ -393,16 +395,16 @@ private fun RuleTextFieldBox(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     monospace: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val shape = tokens.inputShape
+    val shape = tokens.shapes.input
     Box(
         modifier = modifier
             .clip(shape)
-            .background(tokens.insetBg, shape)
-            .border(0.9.dp, tokens.edge, shape)
+            .background(tokens.colors.insetBg, shape)
+            .border(0.9.dp, tokens.colors.divider, shape)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -410,7 +412,7 @@ private fun RuleTextFieldBox(
             Text(
                 text = placeholder,
                 fontSize = 12.sp,
-                color = tokens.inkSub.copy(alpha = 0.72f),
+                color = tokens.colors.inkSecondary.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -419,9 +421,9 @@ private fun RuleTextFieldBox(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            cursorBrush = SolidColor(tokens.accent),
+            cursorBrush = SolidColor(tokens.colors.accent),
             textStyle = TextStyle(
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 fontSize = 12.5.sp,
                 fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
             ),

@@ -1,4 +1,5 @@
-import { workbenchProxy, workbenchTarget } from "./workbench-proxy.mjs";
+import { workbenchTarget } from "./workbench-proxy.mjs";
+import { createApmWorkbenchProvider } from "./workbench-provider.mjs";
 import { hubEnablePath, hubStatusPath } from "../../contracts/workbench-hub.mjs";
 import { readProjectTimeline } from "../project-timeline.mjs";
 import { matchSessionPath, projectsPath, requestLimit } from "../../contracts/mobile-routes.mjs";
@@ -7,7 +8,23 @@ import { body } from "../../http/request.mjs";
 import { json } from "../../http/json-response.mjs";
 
 export function projectRoutes(config, context, hub) {
-  const proxy = workbenchProxy(config);
+  const externalProvider = hub.external
+    ? createApmWorkbenchProvider({
+        config,
+        coordination: context?.coordination,
+        projectContext: context?.projectContext,
+      })
+    : null;
+  const workbenchDescriptor = () => {
+    if (externalProvider) {
+      return { provider: externalProvider.id, capabilities: externalProvider.capabilities() };
+    }
+    const enabled = hub.configured();
+    return {
+      provider: enabled ? "local-hub" : "local-workspace",
+      capabilities: { projects: enabled, issues: enabled, ideas: enabled, batches: enabled, missions: false },
+    };
+  };
   async function setupService() {
     const state = await hub.status(context.gatewayId);
     const ready = state.enabled;
@@ -17,7 +34,11 @@ export function projectRoutes(config, context, hub) {
       detailZh:ready ? (state.mode === "local" ? "本机账本已就绪" : "已连接指定的 APM") : off ? "可在手机设置中开启" : "暂时无法读取账本",
       detailEn:ready ? (state.mode === "local" ? "Local ledger is ready" : "Connected to the configured APM") : off ? "Turn on in phone settings" : "Ledger is unavailable"};
   }
-  return { capabilities: () => ({apm:hub.configured()}), setupService, async handle(req, res, url) {
+  return {
+    capabilities: () => ({apm:hub.configured()}),
+    healthFields: () => ({ workbench: workbenchDescriptor() }),
+    setupService,
+    async handle(req, res, url) {
     const expectedMode = req.headers["x-pocket-expected-hub-mode"];
     if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
         expectedMode !== (hub.external ? "external" : "local")) {
@@ -55,7 +76,7 @@ export function projectRoutes(config, context, hub) {
       json(res, 200, { ok: true, ...result });
       return true;
     }
-    if (hub.external) return proxy(req, res, url);
+    if (externalProvider) return externalProvider.handleRoute(req, res, url, context);
     const path = workbenchTarget(req.method, url);
     if (!path) return false;
     const write = req.method !== "GET";

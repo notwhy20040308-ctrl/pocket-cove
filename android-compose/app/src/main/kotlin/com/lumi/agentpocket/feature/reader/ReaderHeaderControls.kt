@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,7 +17,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import com.lumi.agentpocket.ui.components.controls.PocketDropdownMenu
+import com.lumi.agentpocket.ui.components.controls.PocketDropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun ReaderHeaderRow(
@@ -53,255 +60,207 @@ internal fun ReaderHeaderRow(
     tokens: ReaderSheetVisualTokens,
     copyEnabled: Boolean,
     justCopied: Boolean,
-    showWrapToggle: Boolean,
-    wrapLines: Boolean,
-    onToggleWrap: () -> Unit,
     onCopy: () -> Unit,
     onDismiss: (() -> Unit)?,
-    onDockToRightSplit: (() -> Unit)? = null,
+    headings: List<MarkdownHeadingItem> = emptyList(),
+    activeHeadingTitle: String? = null,
+    onJumpToHeading: ((MarkdownHeadingItem) -> Unit)? = null,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val badgeShape: Shape = skinTokens.badgeShape
-    val btnShape: Shape = skinTokens.controlShape
-    val visualBtnSize = 32.dp
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val badgeShape: Shape = skinTokens.shapes.badge
+    val btnShape: Shape = skinTokens.shapes.control
+    val visualBtnSize = 28.dp
     val copyDesc = stringResource(
         if (justCopied) R.string.chat_reader_copied_content_desc else R.string.chat_reader_copy_content_desc
     )
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
+            Text(
+                text = fileName,
+                fontSize = 14.5.sp,
+                lineHeight = 18.sp,
+                fontFamily = skinTokens.typography.titleFont,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (parentDirSubtitle.isNotEmpty()) {
                 Text(
-                    text = fileName,
-                    fontSize = 15.5.sp,
-                    fontFamily = skinTokens.titleFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkPrimary,
+                    text = parentDirSubtitle,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = tokens.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (parentDirSubtitle.isNotEmpty()) {
-                    Text(
-                        text = parentDirSubtitle,
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = tokens.inkSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            }
+        }
+
+        if (loadState is ReaderLoadState.DiffLoaded) {
+            val scope = normalizeDiffScope(loadState.payload.diffScope)
+            if (scope == "snapshot") {
+                ReaderMetaChip(
+                    label = stringResource(R.string.chat_reader_badge_write_snapshot),
+                    shape = badgeShape,
+                    tokens = tokens
+                )
+            } else {
+                ReaderDiffStatsBadge(
+                    added = loadState.payload.added,
+                    removed = loadState.payload.removed,
+                    shape = badgeShape,
+                    tokens = tokens
+                )
+            }
+        } else if (request is ReaderSheetRequest.ToolChildDiff && (request.added != null || request.removed != null)) {
+            ReaderDiffStatsBadge(
+                added = request.added ?: 0,
+                removed = request.removed ?: 0,
+                shape = badgeShape,
+                tokens = tokens
+            )
+        }
+
+        if (headings.size >= 2 && onJumpToHeading != null) {
+            ReaderOutlineJumpButton(
+                headings = headings,
+                activeHeadingTitle = activeHeadingTitle,
+                shape = badgeShape,
+                tokens = tokens,
+                onJumpToHeading = onJumpToHeading
+            )
+        }
+
+        val copySurfaceMod = with(surfaceProvider) {
+            Modifier.controlPillSurface(
+                tokens = skinTokens,
+                shape = btnShape,
+                active = justCopied,
+                tint = tokens.addedAccent,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .semantics { contentDescription = copyDesc }
+                .clickable(enabled = copyEnabled, role = Role.Button, onClick = onCopy)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(visualBtnSize)
+                    .then(copySurfaceMod)
+            ) {
+                val copyTint = when {
+                    justCopied -> tokens.addedAccent
+                    copyEnabled -> tokens.inkPrimary
+                    else -> tokens.inkSecondary.copy(alpha = 0.42f)
+                }
+                if (justCopied) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = copyTint,
+                        modifier = Modifier.size(14.5.dp)
+                    )
+                } else {
+                    ReaderCopyVectorIcon(
+                        tint = copyTint,
+                        modifier = Modifier.size(14.5.dp)
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.width(4.dp))
-
-            // 42dp touch target around crisp 32dp visual copy orb
-            val copySurfaceMod = with(surfaceProvider) {
+        if (onDismiss != null) {
+            val closeDesc = stringResource(R.string.common_close_panel)
+            val closeSurfaceMod = with(surfaceProvider) {
                 Modifier.controlPillSurface(
                     tokens = skinTokens,
                     shape = btnShape,
-                    active = justCopied,
-                    tint = tokens.addedAccent,
+                    active = false,
+                    tint = skinTokens.colors.accent,
                 )
             }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(42.dp)
-                    .semantics { contentDescription = copyDesc }
-                    .clickable(enabled = copyEnabled, role = Role.Button, onClick = onCopy)
+                    .size(34.dp)
+                    .semantics { contentDescription = closeDesc }
+                    .clickable(role = Role.Button, onClick = onDismiss)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(visualBtnSize)
-                        .then(copySurfaceMod)
+                        .then(closeSurfaceMod)
                 ) {
-                    val copyTint = when {
-                        justCopied -> tokens.addedAccent
-                        copyEnabled -> tokens.inkPrimary
-                        else -> tokens.inkSecondary.copy(alpha = 0.42f)
-                    }
-                    if (justCopied) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = copyTint,
-                            modifier = Modifier.size(15.5.dp)
-                        )
-                    } else {
-                        ReaderCopyVectorIcon(
-                            tint = copyTint,
-                            modifier = Modifier.size(15.5.dp)
-                        )
-                    }
-                }
-            }
-
-            if (onDismiss != null) {
-                val closeDesc = stringResource(R.string.common_close_panel)
-                val closeSurfaceMod = with(surfaceProvider) {
-                    Modifier.controlPillSurface(
-                        tokens = skinTokens,
-                        shape = btnShape,
-                        active = false,
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .semantics { contentDescription = closeDesc }
-                        .clickable(role = Role.Button, onClick = onDismiss)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(visualBtnSize)
-                            .then(closeSurfaceMod)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            tint = tokens.inkPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Secondary meta row: badges + wrap/scroll toggle (keeps filename spacious on 360dp)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            when {
-                loadState is ReaderLoadState.DiffLoaded -> {
-                    val scope = normalizeDiffScope(loadState.payload.diffScope)
-                    if (scope == "snapshot") {
-                        ReaderMetaChip(
-                            label = stringResource(R.string.chat_reader_badge_write_snapshot),
-                            shape = badgeShape,
-                            tokens = tokens
-                        )
-                    } else {
-                        ReaderDiffStatsBadge(
-                            added = loadState.payload.added,
-                            removed = loadState.payload.removed,
-                            shape = badgeShape,
-                            tokens = tokens
-                        )
-                        if (scope == "snippet") {
-                            ReaderMetaChip(
-                                label = stringResource(R.string.chat_reader_badge_snippet_diff),
-                                shape = badgeShape,
-                                tokens = tokens
-                            )
-                        }
-                    }
-                }
-                request is ReaderSheetRequest.ToolChildDiff && (request.added != null || request.removed != null) -> {
-                    ReaderDiffStatsBadge(
-                        added = request.added ?: 0,
-                        removed = request.removed ?: 0,
-                        shape = badgeShape,
-                        tokens = tokens
-                    )
-                }
-                request is ReaderSheetRequest.MessageMarkdownDoc || loadState is ReaderLoadState.MarkdownLoaded -> {
-                    ReaderMetaChip(
-                        label = stringResource(R.string.chat_reader_badge_md),
-                        shape = badgeShape,
-                        tokens = tokens,
-                        monospace = true
-                    )
-                    val isCurrentFile = loadState !is ReaderLoadState.MarkdownLoaded ||
-                        normalizeMarkdownSourceKind(loadState.payload.sourceKind) == "current_file"
-                    if (isCurrentFile) {
-                        ReaderMetaChip(
-                            label = stringResource(R.string.chat_reader_badge_current_file),
-                            shape = badgeShape,
-                            tokens = tokens
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            if (onDockToRightSplit != null) {
-                val splitDockMod = with(surfaceProvider) {
-                    Modifier.controlPillSurface(
-                        tokens = skinTokens,
-                        shape = badgeShape,
-                        active = true,
-                        tint = skinTokens.accent,
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = 28.dp)
-                        .clip(badgeShape)
-                        .then(splitDockMod)
-                        .semantics { contentDescription = "右侧分屏" }
-                        .clickable(role = Role.Button, onClick = onDockToRightSplit)
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "右侧分屏",
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.segmentActiveInk,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            if (showWrapToggle) {
-                val toggleLabel = stringResource(
-                    if (wrapLines) R.string.chat_code_wrap_lines else R.string.chat_code_scroll_lines
-                )
-                val toggleMod = with(surfaceProvider) {
-                    Modifier.controlPillSurface(
-                        tokens = skinTokens,
-                        shape = badgeShape,
-                        active = wrapLines,
-                        tint = skinTokens.accent,
-                    )
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = 28.dp)
-                        .then(toggleMod)
-                        .clickable(role = Role.Button, onClick = onToggleWrap)
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = toggleLabel,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (wrapLines) tokens.segmentActiveInk else tokens.inkSecondary,
-                        maxLines = 1,
-                        softWrap = false
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = tokens.inkPrimary,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ReaderCompactActionChip(
+    label: String,
+    active: Boolean,
+    tokens: ReaderSheetVisualTokens,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    contentDesc: String? = null,
+) {
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val shape: Shape = skinTokens.shapes.badge
+    val chipMod = with(surfaceProvider) {
+        Modifier.controlPillSurface(
+            tokens = skinTokens,
+            shape = shape,
+            active = active,
+            tint = skinTokens.colors.accent,
+        )
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = 26.dp)
+            .clip(shape)
+            .then(chipMod)
+            .then(if (contentDesc != null) Modifier.semantics { contentDescription = contentDesc } else Modifier)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+                active -> tokens.segmentActiveInk
+                enabled -> tokens.inkSecondary
+                else -> tokens.inkSecondary.copy(alpha = 0.55f)
+            },
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -347,14 +306,14 @@ private fun ReaderCopyVectorIcon(
 }
 
 @Composable
-private fun ReaderMetaChip(
+internal fun ReaderMetaChip(
     label: String,
     shape: Shape,
     tokens: ReaderSheetVisualTokens,
     monospace: Boolean = false
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val chipMod = with(surfaceProvider) {
         Modifier.codeBlockSurface(tokens = skinTokens, shape = shape)
     }
@@ -364,7 +323,7 @@ private fun ReaderMetaChip(
         Text(
             text = label,
             fontSize = 10.sp,
-            fontFamily = if (monospace) FontFamily.Monospace else skinTokens.metaFont,
+            fontFamily = if (monospace) FontFamily.Monospace else skinTokens.typography.metaFont,
             fontWeight = FontWeight.SemiBold,
             color = tokens.inkSecondary,
             maxLines = 1,
@@ -380,8 +339,8 @@ private fun ReaderDiffStatsBadge(
     shape: Shape,
     tokens: ReaderSheetVisualTokens
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val badgeMod = with(surfaceProvider) {
         Modifier.codeBlockSurface(tokens = skinTokens, shape = shape)
     }
@@ -414,30 +373,114 @@ private fun ReaderDiffStatsBadge(
 }
 
 @Composable
+private fun ReaderOutlineJumpButton(
+    headings: List<MarkdownHeadingItem>,
+    activeHeadingTitle: String?,
+    shape: Shape,
+    tokens: ReaderSheetVisualTokens,
+    onJumpToHeading: (MarkdownHeadingItem) -> Unit
+) {
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    var expanded by remember(headings) { mutableStateOf(false) }
+    val outlineLabel = stringResource(R.string.chat_reader_outline_button)
+    val outlineDesc = stringResource(R.string.chat_reader_outline_desc)
+    val btnMod = with(surfaceProvider) {
+        Modifier.controlPillSurface(
+            tokens = skinTokens,
+            shape = shape,
+            active = expanded,
+            tint = skinTokens.colors.accent,
+        )
+    }
+    Box {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .heightIn(min = 26.dp)
+                .clip(shape)
+                .then(btnMod)
+                .semantics { contentDescription = outlineDesc }
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "$outlineLabel ▾",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (expanded) tokens.segmentActiveInk else tokens.inkSecondary,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        PocketDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            minWidth = 180.dp,
+            maxWidth = 280.dp,
+        ) {
+            headings.forEach { heading ->
+                val isActive = activeHeadingTitle != null && heading.title == activeHeadingTitle
+                val indentDp = when (heading.level) {
+                    1 -> 0.dp
+                    2 -> 10.dp
+                    else -> 20.dp
+                }
+                PocketDropdownMenuItem(
+                    text = heading.title,
+                    selected = isActive,
+                    startIndent = indentDp,
+                    fontSizeSp = if (heading.level == 1) 13f else 12f,
+                    fontWeight = when {
+                        isActive -> FontWeight.Bold
+                        heading.level == 1 -> FontWeight.SemiBold
+                        else -> FontWeight.Normal
+                    },
+                    onClick = {
+                        expanded = false
+                        onJumpToHeading(heading)
+                    },
+                )
+            }
+        }
+    }
+}
+
+internal fun formatCompactBytes(bytes: Int): String = when {
+    bytes >= 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024f * 1024f))
+    bytes >= 1024 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024f)
+    else -> "${bytes} B"
+}
+
+@Composable
 internal fun ReaderViewModeSegmentedBar(
     selectedMode: DocumentViewMode,
     tokens: ReaderSheetVisualTokens,
-    onSelect: (DocumentViewMode) -> Unit
+    onSelect: (DocumentViewMode) -> Unit,
+    showDiffTab: Boolean = false,
+    compact: Boolean = false,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val trackShape: Shape = skinTokens.inputShape
-    val pillShape: Shape = skinTokens.badgeShape
-    val options = listOf(
-        DocumentViewMode.RENDERED to stringResource(R.string.chat_reader_mode_rendered),
-        DocumentViewMode.RAW to stringResource(R.string.chat_reader_mode_raw)
-    )
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val trackShape: Shape = skinTokens.shapes.input
+    val pillShape: Shape = skinTokens.shapes.badge
+    val options = buildList {
+        add(DocumentViewMode.RENDERED to stringResource(R.string.chat_reader_mode_rendered))
+        add(DocumentViewMode.RAW to stringResource(R.string.chat_reader_mode_raw))
+        if (showDiffTab) {
+            add(DocumentViewMode.DIFF to stringResource(R.string.chat_reader_mode_diff))
+        }
+    }
     val trackMod = with(surfaceProvider) {
-        Modifier
-            .fillMaxWidth()
+        (if (compact) Modifier else Modifier.fillMaxWidth())
             .codeBlockSurface(tokens = skinTokens, shape = trackShape)
     }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = trackMod
-            .padding(3.dp)
+            .padding(2.dp)
             .selectableGroup()
     ) {
         options.forEach { (mode, label) ->
@@ -448,7 +491,7 @@ internal fun ReaderViewModeSegmentedBar(
                         tokens = skinTokens,
                         shape = pillShape,
                         active = true,
-                        tint = skinTokens.accent,
+                        tint = skinTokens.colors.accent,
                     )
                 }
             } else {
@@ -456,17 +499,19 @@ internal fun ReaderViewModeSegmentedBar(
             }
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 32.dp)
+                modifier = (if (compact) Modifier else Modifier.weight(1f))
+                    .heightIn(min = if (compact) 26.dp else 32.dp)
                     .then(segMod)
                     .semantics { selected = isSelected }
                     .clickable(role = Role.RadioButton) { onSelect(mode) }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(
+                        horizontal = if (compact) 10.dp else 8.dp,
+                        vertical = if (compact) 3.dp else 5.dp
+                    )
             ) {
                 Text(
                     text = label,
-                    fontSize = 12.sp,
+                    fontSize = if (compact) 11.sp else 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     color = if (isSelected) tokens.segmentActiveInk else tokens.inkSecondary,
                     textAlign = TextAlign.Center,

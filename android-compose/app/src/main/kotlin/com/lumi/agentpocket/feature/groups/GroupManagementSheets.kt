@@ -22,22 +22,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
-internal fun groupColorAccent(token: String, groupId: String, tokens: PocketSkinTokens): Color {
+internal fun groupColorAccent(token: String, groupId: String, tokens: UiSkinTokens): Color {
     val resolved = when (token) {
         "sky", "cream", "mint" -> token
         else -> listOf("sky", "cream", "mint")[Math.floorMod(groupId.hashCode(), 3)]
     }
-    return if (!tokens.floatingChrome) {
-        PocketSkinRegistry.resolveTokens(skinId = tokens.skinId, night = tokens.night, palette = resolved).accent
+    return if (!tokens.capabilities.floatingChrome) {
+        BuiltInSkinsBootstrap.resolveTokens(skinId = tokens.skinId, night = tokens.night, palette = resolved).colors.accent
     } else if (!tokens.night) {
-        PocketSkinRegistry.resolveTokens(skinId = tokens.skinId, night = false, palette = resolved).accent
+        BuiltInSkinsBootstrap.resolveTokens(skinId = tokens.skinId, night = false, palette = resolved).colors.accent
     } else {
         // Night glass palette shares a uniform blue accent; keep 3 distinct luminous accents for group rails/swatches.
         when (resolved) {
@@ -52,21 +53,21 @@ internal fun groupColorAccent(token: String, groupId: String, paper: Boolean, ni
     groupColorAccent(
         token = token,
         groupId = groupId,
-        tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night),
+        tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night),
     )
 
 @Composable
-private fun GroupSheetHeader(title: String, subtitle: String? = null, tokens: AdaptiveSheetTokens) {
+private fun GroupSheetHeader(title: String, subtitle: String? = null, tokens: UiSkinTokens) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = title,
             fontSize = 18.sp,
-            fontFamily = tokens.titleFont,
+            fontFamily = tokens.typography.titleFont,
             fontWeight = FontWeight.Bold,
-            color = tokens.inkMain
+            color = tokens.colors.inkPrimary
         )
         if (!subtitle.isNullOrBlank()) {
-            Text(text = subtitle, fontSize = 12.sp, color = tokens.inkSub, lineHeight = 17.sp)
+            Text(text = subtitle, fontSize = 12.sp, color = tokens.colors.inkSecondary, lineHeight = 17.sp)
         }
     }
 }
@@ -75,17 +76,17 @@ private fun GroupSheetHeader(title: String, subtitle: String? = null, tokens: Ad
 private fun GroupSheetPrimaryButton(
     label: String,
     enabled: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
     val bg = when {
-        destructive -> tokens.danger
-        else -> tokens.accent
+        destructive -> tokens.colors.danger
+        else -> tokens.colors.accent
     }
-    val shape = tokens.controlShape
+    val shape = tokens.shapes.control
     Box(
         modifier = modifier
             .clip(shape)
@@ -98,7 +99,7 @@ private fun GroupSheetPrimaryButton(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = tokens.onAccent,
+            color = tokens.colors.onAccent,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -109,20 +110,20 @@ private fun GroupSheetPrimaryButton(
 private fun GroupSheetSecondaryButton(
     label: String,
     enabled: Boolean = true,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     tint: Color? = null,
     onClick: () -> Unit,
 ) {
-    val ink = tint ?: tokens.inkMain
-    val shape = tokens.controlShape
-    val bg = if (tokens.skinTokens.floatingChrome) tokens.pillIdleBg else tokens.insetBg
+    val ink = tint ?: tokens.colors.inkPrimary
+    val shape = tokens.shapes.control
+    val bg = if (tokens.capabilities.floatingChrome) tokens.colors.pillIdleBg else tokens.colors.insetBg
     Box(
         modifier = modifier
             .clip(shape)
             .background(bg)
-            .border(0.6.dp, tokens.edge, shape)
+            .border(0.6.dp, tokens.colors.divider, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 9.5.dp),
         contentAlignment = Alignment.Center
@@ -140,18 +141,18 @@ private fun GroupSheetSecondaryButton(
 
 @Composable
 private fun GroupInsetSurface(
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = if (tokens.skinTokens.floatingChrome) RoundedCornerShape(14.dp) else tokens.cardShape
+    val shape = if (tokens.capabilities.floatingChrome) RoundedCornerShape(14.dp) else tokens.shapes.card
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(tokens.insetBg)
-            .border(0.6.dp, tokens.edge, shape),
+            .background(tokens.colors.insetBg)
+            .border(0.6.dp, tokens.colors.divider, shape),
         content = content
     )
 }
@@ -162,7 +163,7 @@ internal fun GroupHostsSheet(
     activeHost: HostEntry,
     initialAlias: String,
     initialTailscale: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onSelectHost: (String) -> Unit,
     onRemoveHost: (String) -> Unit,
@@ -179,7 +180,7 @@ internal fun GroupHostsSheet(
 
         GroupInsetSurface(tokens, night) {
             index.hosts.forEachIndexed { idx, entry ->
-                if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                 val isCurrent = entry.hostId == activeHost.hostId
                 Row(
                     modifier = Modifier
@@ -195,9 +196,9 @@ internal fun GroupHostsSheet(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    entry.online -> tokens.live
-                                    isCurrent -> tokens.accent
-                                    else -> tokens.inkSub.copy(alpha = 0.4f)
+                                    entry.online -> tokens.colors.live
+                                    isCurrent -> tokens.colors.accent
+                                    else -> tokens.colors.inkSecondary.copy(alpha = 0.4f)
                                 }
                             )
                     )
@@ -207,7 +208,7 @@ internal fun GroupHostsSheet(
                                 text = entry.alias.ifBlank { stringResource(R.string.groups_host_default) },
                                 fontSize = 14.sp,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                color = tokens.inkMain,
+                                color = tokens.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -216,10 +217,10 @@ internal fun GroupHostsSheet(
                                     text = stringResource(R.string.groups_current),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = tokens.accent,
+                                    color = tokens.colors.accent,
                                     modifier = Modifier
-                                        .clip(tokens.badgeShape)
-                                        .background(tokens.accent.copy(alpha = if (night) 0.22f else 0.12f))
+                                        .clip(tokens.shapes.badge)
+                                        .background(tokens.colors.accent.copy(alpha = if (night) 0.22f else 0.12f))
                                         .padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
@@ -229,7 +230,7 @@ internal fun GroupHostsSheet(
                                 text = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                                     .format(java.util.Date(entry.lastConnectedAt)),
                                 fontSize = 11.sp,
-                                color = tokens.inkSub
+                                color = tokens.colors.inkSecondary
                             )
                         }
                     }
@@ -238,7 +239,7 @@ internal fun GroupHostsSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
                                 contentDescription = stringResource(R.string.groups_remove),
-                                tint = tokens.inkSub,
+                                tint = tokens.colors.inkSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -281,7 +282,7 @@ internal fun GroupHostsSheet(
                 label = stringResource(R.string.groups_scan),
                 tokens = tokens,
                 night = night,
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenScan
             )
@@ -303,7 +304,7 @@ internal fun GroupMoveSheet(
     sessionAgent: String,
     directory: GroupDirectory,
     busy: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onAssign: (String?) -> Unit,
     onCreateAndAssign: (String) -> Unit,
@@ -326,7 +327,7 @@ internal fun GroupMoveSheet(
                         text = sessionTitle,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = tokens.inkMain,
+                        color = tokens.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -338,9 +339,9 @@ internal fun GroupMoveSheet(
         if (directory.groups.isNotEmpty()) {
             GroupInsetSurface(tokens, night) {
                 directory.groups.forEachIndexed { idx, group ->
-                    if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                    if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                     val selected = currentGroupId == group.id
-                    val rail = groupColorAccent(group.colorToken, group.id, tokens.skinTokens)
+                    val rail = groupColorAccent(group.colorToken, group.id, tokens)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -354,7 +355,7 @@ internal fun GroupMoveSheet(
                             text = group.name,
                             fontSize = 14.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = tokens.inkMain,
+                            color = tokens.colors.inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -362,16 +363,16 @@ internal fun GroupMoveSheet(
                         Text(
                             text = "${group.totalCount}",
                             fontSize = 11.5.sp,
-                            color = tokens.inkSub,
+                            color = tokens.colors.inkSecondary,
                             style = TabularNumStyle
                         )
                         if (selected) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.colors.accent, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
                 if (currentGroupId != null) {
-                    HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                    HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -383,7 +384,7 @@ internal fun GroupMoveSheet(
                             text = stringResource(R.string.groups_unassign),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tokens.inkSub
+                            color = tokens.colors.inkSecondary
                         )
                     }
                 }
@@ -424,7 +425,7 @@ internal fun GroupMoveSheet(
 internal fun GroupEditorSheet(
     editingGroup: SessionGroup?,
     busy: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onSave: (name: String, colorToken: String, pinned: Boolean) -> Unit,
     onDelete: (() -> Unit)? = null,
@@ -464,19 +465,19 @@ internal fun GroupEditorSheet(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.groups_color), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.inkSub)
+            Text(stringResource(R.string.groups_color), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.colors.inkSecondary)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 colorChoices.forEach { (tokenKey, label) ->
-                    val swatch = groupColorAccent(tokenKey, tokenKey, tokens.skinTokens)
+                    val swatch = groupColorAccent(tokenKey, tokenKey, tokens)
                     val selected = colorToken == tokenKey
-                    val shape = tokens.chipShape
-                    val idleBg = if (tokens.skinTokens.floatingChrome) tokens.pillIdleBg else tokens.insetBg
+                    val shape = tokens.shapes.chip
+                    val idleBg = if (tokens.capabilities.floatingChrome) tokens.colors.pillIdleBg else tokens.colors.insetBg
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .clip(shape)
                             .background(if (selected) swatch.copy(alpha = if (night) 0.24f else 0.14f) else idleBg)
-                            .border(if (selected) 1.2.dp else 0.6.dp, if (selected) swatch else tokens.edge, shape)
+                            .border(if (selected) 1.2.dp else 0.6.dp, if (selected) swatch else tokens.colors.divider, shape)
                             .clickable(enabled = !busy) { colorToken = tokenKey }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -487,7 +488,7 @@ internal fun GroupEditorSheet(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) tokens.inkMain else tokens.inkSub
+                            color = if (selected) tokens.colors.inkPrimary else tokens.colors.inkSecondary
                         )
                     }
                 }
@@ -503,11 +504,12 @@ internal fun GroupEditorSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(stringResource(R.string.groups_pin_toggle), fontSize = 13.5.sp, color = tokens.inkMain)
-                Switch(
+                Text(stringResource(R.string.groups_pin_toggle), fontSize = 13.5.sp, color = tokens.colors.inkPrimary)
+                PocketSwitch(
                     checked = pinned,
                     onCheckedChange = { if (!busy) pinned = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = tokens.accent)
+                    enabled = !busy,
+                    accentColor = tokens.colors.accent,
                 )
             }
         }
@@ -539,7 +541,7 @@ internal fun GroupEditorSheet(
                         enabled = !busy,
                         tokens = tokens,
                         night = night,
-                        tint = tokens.danger,
+                        tint = tokens.colors.danger,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { confirmDelete = true }
                     )
@@ -549,7 +551,7 @@ internal fun GroupEditorSheet(
                             Text(
                                 text = stringResource(R.string.groups_delete_confirm, editingGroup.name),
                                 fontSize = 12.5.sp,
-                                color = tokens.inkMain,
+                                color = tokens.colors.inkPrimary,
                                 lineHeight = 18.sp
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -584,7 +586,7 @@ internal fun GroupArchiveSheet(
     group: SessionGroup?,
     preview: JSONObject?,
     busy: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -595,7 +597,7 @@ internal fun GroupArchiveSheet(
             subtitle = stringResource(R.string.groups_archive_guard),
             tokens = tokens
         )
-        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.accent)
+        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.colors.accent)
         if (preview != null) {
             val candidates = preview.getJSONArray("candidates")
             if (candidates.length() == 0) {
@@ -603,7 +605,7 @@ internal fun GroupArchiveSheet(
                     Text(
                         text = stringResource(R.string.groups_archive_empty),
                         fontSize = 13.sp,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
@@ -612,12 +614,12 @@ internal fun GroupArchiveSheet(
                     text = stringResource(R.string.deck_archive_prompt, candidates.length()),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkMain
+                    color = tokens.colors.inkPrimary
                 )
                 GroupInsetSurface(tokens, night) {
                     val count = candidates.length()
                     for (i in 0 until count) {
-                        if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                        if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                         val item = candidates.getJSONObject(i)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
@@ -628,7 +630,7 @@ internal fun GroupArchiveSheet(
                             Text(
                                 text = item.optString("title").ifBlank { item.optString("id") },
                                 fontSize = 13.sp,
-                                color = tokens.inkMain,
+                                color = tokens.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
@@ -676,7 +678,7 @@ internal fun GroupSmartPlanSheet(
     plan: JSONObject?,
     directory: GroupDirectory,
     busy: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     palette: String = "mint",
     errorMessage: String = "",
@@ -779,20 +781,20 @@ internal fun GroupSmartPlanSheet(
                     Text(
                         text = stringResource(R.string.groups_smart),
                         fontSize = 18.sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.inkMain
+                        color = tokens.colors.inkPrimary
                     )
                     if (plan != null) {
                         val isAi = planSource == "ai"
-                        val badgeColor = if (isAi) tokens.live else tokens.inkSub
+                        val badgeColor = if (isAi) tokens.colors.live else tokens.colors.inkSecondary
                         Text(
                             text = stringResource(if (isAi) R.string.groups_ai_plan_badge else R.string.groups_rule_plan_badge),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeColor,
                             modifier = Modifier
-                                .clip(tokens.badgeShape)
+                                .clip(tokens.shapes.badge)
                                 .background(badgeColor.copy(alpha = if (night) 0.20f else 0.11f))
                                 .padding(horizontal = 6.dp, vertical = 1.5.dp)
                         )
@@ -802,21 +804,21 @@ internal fun GroupSmartPlanSheet(
                     Text(
                         text = stringResource(R.string.groups_summary, newGroupCount, totalMoves),
                         fontSize = 12.sp,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         lineHeight = 17.sp
                     )
                 }
             }
             if (buckets.size > 1) {
-                val toggleShape = tokens.chipShape
+                val toggleShape = tokens.shapes.chip
                 Text(
                     text = stringResource(if (allCollapsed) R.string.groups_expand_all else R.string.groups_collapse_all),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.accent,
+                    color = tokens.colors.accent,
                     modifier = Modifier
                         .clip(toggleShape)
-                        .background(tokens.accent.copy(alpha = if (night) 0.18f else 0.10f))
+                        .background(tokens.colors.accent.copy(alpha = if (night) 0.18f else 0.10f))
                         .clickable {
                             val nextCollapsed = !allCollapsed
                             buckets.forEach { b ->
@@ -828,7 +830,7 @@ internal fun GroupSmartPlanSheet(
                 )
             }
         }
-        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.accent)
+        if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.colors.accent)
 
         // Real PC AI semantic grouping trigger & live status strip
         if (aiPlanningTarget.isNotBlank()) {
@@ -842,10 +844,10 @@ internal fun GroupSmartPlanSheet(
                         else stringResource(R.string.groups_ai_plan_pending, aiPlanningTarget),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = tokens.inkMain,
+                        color = tokens.colors.inkPrimary,
                         lineHeight = 17.sp
                     )
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.accent)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = tokens.colors.accent)
                 }
             }
         } else if (onAskAiPlan != null && selectedPlanner != null) {
@@ -861,20 +863,20 @@ internal fun GroupSmartPlanSheet(
                             text = stringResource(R.string.groups_ai_plan_title),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = tokens.accent
+                            color = tokens.colors.accent
                         )
                         Text(
                             text = selectedPlanner.title.ifBlank { selectedPlanner.id },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tokens.inkMain,
+                            color = tokens.colors.inkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = stringResource(R.string.groups_ai_prompt_hint),
                             fontSize = 10.sp,
-                            color = tokens.inkSub,
+                            color = tokens.colors.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -884,22 +886,22 @@ internal fun GroupSmartPlanSheet(
                             text = stringResource(R.string.groups_ai_plan_switch),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tokens.inkSub,
+                            color = tokens.colors.inkSecondary,
                             modifier = Modifier
-                                .clip(tokens.badgeShape)
+                                .clip(tokens.shapes.badge)
                                 .clickable(enabled = !busy) { showPlannerPicker = !showPlannerPicker }
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         )
                     }
-                    val actionShape = tokens.chipShape
+                    val actionShape = tokens.shapes.chip
                     Text(
                         text = stringResource(R.string.groups_ai_plan_action),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.onAccent,
+                        color = tokens.colors.onAccent,
                         modifier = Modifier
                             .clip(actionShape)
-                            .background(if (!busy) tokens.accent else tokens.accent.copy(alpha = 0.35f))
+                            .background(if (!busy) tokens.colors.accent else tokens.colors.accent.copy(alpha = 0.35f))
                             .clickable(enabled = !busy) {
                                 showPlannerPicker = false
                                 onAskAiPlan(selectedPlanner)
@@ -909,7 +911,7 @@ internal fun GroupSmartPlanSheet(
                 }
                 if (showPlannerPicker && plannerCandidates.size > 1) {
                     plannerCandidates.take(6).forEach { candidate ->
-                        HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                        HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                         val picked = candidate.id == selectedPlanner.id
                         Row(
                             modifier = Modifier
@@ -927,13 +929,13 @@ internal fun GroupSmartPlanSheet(
                                 text = candidate.title.ifBlank { candidate.id },
                                 fontSize = 12.sp,
                                 fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
-                                color = tokens.inkMain,
+                                color = tokens.colors.inkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             if (picked) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.colors.accent, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -947,7 +949,7 @@ internal fun GroupSmartPlanSheet(
                     Text(
                         text = stringResource(R.string.groups_plan_empty),
                         fontSize = 13.sp,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
@@ -964,7 +966,7 @@ internal fun GroupSmartPlanSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(buckets, key = { _, b -> b.groupName }) { _, bucket ->
-                            val rail = groupColorAccent(bucket.colorToken, bucket.groupName, tokens.skinTokens)
+                            val rail = groupColorAccent(bucket.colorToken, bucket.groupName, tokens)
                             val isCollapsed = collapsedBuckets[bucket.groupName] == true
                             val isFull = fullyExpandedBuckets[bucket.groupName] == true
                             val visibleItems = when {
@@ -990,7 +992,7 @@ internal fun GroupSmartPlanSheet(
                                     Icon(
                                         imageVector = if (isCollapsed) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = tokens.inkSub,
+                                        tint = tokens.colors.inkSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Row(
@@ -1002,20 +1004,20 @@ internal fun GroupSmartPlanSheet(
                                             text = bucket.groupName,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = tokens.inkMain,
+                                            color = tokens.colors.inkPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
                                         val isAiBucket = bucket.audience == "ai"
-                                        val audColor = if (isAiBucket) tokens.inkSub else tokens.live
+                                        val audColor = if (isAiBucket) tokens.colors.inkSecondary else tokens.colors.live
                                         Text(
                                             text = stringResource(if (isAiBucket) R.string.groups_audience_ai else R.string.groups_audience_human),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = audColor,
                                             modifier = Modifier
-                                                .clip(tokens.badgeShape)
+                                                .clip(tokens.shapes.badge)
                                                 .background(audColor.copy(alpha = if (night) 0.18f else 0.10f))
                                                 .padding(horizontal = 5.5.dp, vertical = 1.dp)
                                         )
@@ -1024,10 +1026,10 @@ internal fun GroupSmartPlanSheet(
                                                 text = stringResource(R.string.groups_new_badge),
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = tokens.accent,
+                                                color = tokens.colors.accent,
                                                 modifier = Modifier
-                                                    .clip(tokens.badgeShape)
-                                                    .background(tokens.accent.copy(alpha = if (night) 0.22f else 0.12f))
+                                                    .clip(tokens.shapes.badge)
+                                                    .background(tokens.colors.accent.copy(alpha = if (night) 0.22f else 0.12f))
                                                     .padding(horizontal = 6.dp, vertical = 1.dp)
                                             )
                                         }
@@ -1036,12 +1038,12 @@ internal fun GroupSmartPlanSheet(
                                         text = "${bucket.items.size}",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = tokens.inkSub,
+                                        color = tokens.colors.inkSecondary,
                                         style = TabularNumStyle
                                     )
                                 }
                                 visibleItems.forEach { item ->
-                                    HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                                    HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1052,14 +1054,14 @@ internal fun GroupSmartPlanSheet(
                                             Text(
                                                 text = item.title,
                                                 fontSize = 12.5.sp,
-                                                color = tokens.inkMain,
+                                                color = tokens.colors.inkPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = stringResource(R.string.groups_from_prefix, item.fromName),
                                                 fontSize = 10.5.sp,
-                                                color = tokens.inkSub,
+                                                color = tokens.colors.inkSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -1067,7 +1069,7 @@ internal fun GroupSmartPlanSheet(
                                     }
                                 }
                                 if (!isCollapsed && (hiddenCount > 0 || (isFull && bucket.items.size > SMART_PLAN_PREVIEW_ROWS))) {
-                                    HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+                                    HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1081,7 +1083,7 @@ internal fun GroupSmartPlanSheet(
                                             else stringResource(R.string.deck_more_remaining, hiddenCount),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = tokens.accent
+                                            color = tokens.colors.accent
                                         )
                                     }
                                 }
@@ -1105,9 +1107,9 @@ internal fun GroupSmartPlanSheet(
                             hasHeaderRow = false,
                             night = night,
                             palette = palette,
-                            ink = tokens.inkMain,
-                            secondary = tokens.inkSub,
-                            accent = tokens.accent,
+                            ink = tokens.colors.inkPrimary,
+                            secondary = tokens.colors.inkSecondary,
+                            accent = tokens.colors.accent,
                             modifier = Modifier.matchParentSize()
                         )
                     }
@@ -1119,13 +1121,13 @@ internal fun GroupSmartPlanSheet(
             Text(
                 text = errorMessage,
                 fontSize = 12.sp,
-                color = tokens.danger
+                color = tokens.colors.danger
             )
         }
 
         // Sticky footer actions always reachable without scrolling
         if (plan != null || directory.canUndo) {
-            HorizontalDivider(thickness = 0.5.dp, color = tokens.edge)
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.colors.divider)
         }
         if (plan != null && totalMoves > 0) {
             GroupSheetPrimaryButton(

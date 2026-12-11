@@ -28,7 +28,8 @@ data class SessionDisplayStatus(
     val activeSubagentCount: Int = 0,
     @StringRes val directoryLabelRes: Int = R.string.status_idle,
     @StringRes val topBarLabelRes: Int = R.string.status_idle,
-    val hasCustomTopBarLabel: Boolean = false
+    val hasCustomTopBarLabel: Boolean = false,
+    val backgroundTaskCount: Int = 0
 ) {
     val isPrimaryActive: Boolean
         get() = kind == SessionDisplayKind.RUNNING || kind == SessionDisplayKind.WAITING
@@ -40,11 +41,17 @@ data class SessionDisplayStatus(
         get() = kind != SessionDisplayKind.IDLE
 
     @Composable
-    fun localizedDirectoryLabel(): String = stringResource(directoryLabelRes)
+    fun localizedDirectoryLabel(): String = when {
+        kind == SessionDisplayKind.BACKGROUND_ACTIVE && backgroundTaskCount > 0 ->
+            if (shouldUseEnglishModelLabels()) "$backgroundTaskCount bg tasks" else "后台 $backgroundTaskCount 个任务"
+        else -> stringResource(directoryLabelRes)
+    }
 
     @Composable
     fun localizedTopBarLabel(): String = when {
         kind == SessionDisplayKind.SUBAGENT_ACTIVE -> stringResource(topBarLabelRes, activeSubagentCount)
+        kind == SessionDisplayKind.BACKGROUND_ACTIVE && backgroundTaskCount > 0 ->
+            if (shouldUseEnglishModelLabels()) "Idle · $backgroundTaskCount bg" else "空闲 · $backgroundTaskCount 后台任务"
         hasCustomTopBarLabel -> topBarLabel
         else -> stringResource(topBarLabelRes)
     }
@@ -75,10 +82,13 @@ object SessionDisplayStatusResolver {
     fun resolve(
         status: String?,
         activeSubagentCount: Int = 0,
-        backgroundActive: Boolean = false
+        backgroundActive: Boolean = false,
+        backgroundTaskCount: Int = 0
     ): SessionDisplayStatus {
         val normalized = status?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val safeSubagents = activeSubagentCount.coerceAtLeast(0)
+        val safeBgTasks = backgroundTaskCount.coerceAtLeast(0)
+        val hasBg = backgroundActive || safeBgTasks > 0
         return when {
             normalized == "running" || normalized == "streaming" -> SessionDisplayStatus(
                 kind = SessionDisplayKind.RUNNING,
@@ -104,13 +114,14 @@ object SessionDisplayStatusResolver {
                 directoryLabelRes = R.string.home_status_subagent_dir,
                 topBarLabelRes = R.string.home_status_subagent_topbar
             )
-            (normalized.isEmpty() || normalized == "idle") && backgroundActive -> SessionDisplayStatus(
+            (normalized.isEmpty() || normalized == "idle") && hasBg -> SessionDisplayStatus(
                 kind = SessionDisplayKind.BACKGROUND_ACTIVE,
-                directoryLabel = "后台任务中",
-                topBarLabel = "空闲 · 后台任务",
+                directoryLabel = if (safeBgTasks > 0) "后台 $safeBgTasks 个任务" else "后台任务中",
+                topBarLabel = if (safeBgTasks > 0) "空闲 · $safeBgTasks 后台任务" else "空闲 · 后台任务",
                 activeSubagentCount = 0,
                 directoryLabelRes = R.string.home_status_background_dir,
-                topBarLabelRes = R.string.home_status_background_topbar
+                topBarLabelRes = R.string.home_status_background_topbar,
+                backgroundTaskCount = safeBgTasks
             )
             else -> {
                 val isIdle = normalized.isEmpty() || normalized == "idle"

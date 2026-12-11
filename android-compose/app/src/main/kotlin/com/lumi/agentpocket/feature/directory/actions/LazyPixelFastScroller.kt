@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val PixelFastScrollGutter = 12.dp
 
@@ -24,12 +25,13 @@ internal fun rememberFastScrollOverflow(state: LazyListState): Boolean {
 internal fun LazyPixelFastScroller(
     listState: LazyListState,
     description: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     modifier: Modifier = Modifier,
     onScrubbingChange: (Boolean) -> Unit = {},
     onScrubTargetIndex: (Int) -> Unit = {},
     hitWidth: Dp = PixelFastScrollGutter,
     requireThumbHit: Boolean = false,
+    side: FastScrollerSide = FastScrollerSide.RIGHT,
 ) {
     if (!rememberFastScrollOverflow(listState)) return
 
@@ -39,13 +41,14 @@ internal fun LazyPixelFastScroller(
     PixelFastScroller(
         scrollKey = listState,
         description = description,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         night = tokens.night,
-        secondary = tokens.inkSecondary,
-        accent = tokens.accent,
+        secondary = tokens.colors.inkSecondary,
+        accent = tokens.colors.accent,
         modifier = modifier,
         hitWidth = hitWidth,
         requireThumbHit = requireThumbHit,
+        side = side,
         onScrubbingChange = onScrubbingChange,
         position = {
             visualFraction(

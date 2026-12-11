@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AiStudioModelSection(
@@ -32,16 +34,16 @@ internal fun AiStudioModelSection(
     thinkingChoices: List<String>,
     editable: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens
+    tokens: UiSkinTokens
 ) {
     var modelId by modelIdState
     var thinkingLevel by thinkingLevelState
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val edge = skinTokens.divider
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val edge = skinTokens.colors.divider
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AiStudioSectionTitle(
@@ -134,17 +136,17 @@ private fun AiStudioChoiceChip(
     label: String,
     selected: Boolean,
     enabled: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val selectedInk = if (skinTokens.night && skinTokens.floatingChrome) skinTokens.onAccent else skinTokens.accent
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val selectedInk = if (skinTokens.night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else skinTokens.colors.accent
     val chipMod = with(surfaceProvider) {
         Modifier
-            .clip(skinTokens.chipShape)
+            .clip(skinTokens.shapes.chip)
             .chipSurface(
                 tokens = skinTokens,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
                 selected = selected,
             )
     }
@@ -159,9 +161,9 @@ private fun AiStudioChoiceChip(
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = when {
-                !enabled && !selected -> skinTokens.inkSecondary.copy(alpha = 0.5f)
+                !enabled && !selected -> skinTokens.colors.inkSecondary.copy(alpha = 0.5f)
                 selected -> selectedInk
-                else -> skinTokens.inkPrimary
+                else -> skinTokens.colors.inkPrimary
             },
             maxLines = 1
         )

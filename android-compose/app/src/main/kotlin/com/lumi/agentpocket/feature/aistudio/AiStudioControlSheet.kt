@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 /**
  * AI Studio System Instructions & Run Settings bottom sheet.
@@ -65,17 +66,17 @@ fun AiStudioControlSheet(
     onOpenTagRules: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val provider = LocalPocketSurfaceProvider.current
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
-    val primaryCtaColor = if (skinTokens.showEditorialDoubleRules) skinTokens.sealAccent else accent
-    val pillShape: Shape = skinTokens.chipShape
-    val fieldShape: Shape = skinTokens.inputShape
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val provider = LocalUiSurfaceProvider.current
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val primaryCtaColor = if (skinTokens.capabilities.showEditorialDoubleRules) skinTokens.colors.sealAccent else accent
+    val pillShape: Shape = skinTokens.shapes.chip
+    val fieldShape: Shape = skinTokens.shapes.input
     val fieldColors = aiStudioFieldColors(
-        paper = !skinTokens.floatingChrome,
+        paper = !skinTokens.capabilities.floatingChrome,
         night = night,
         inkMain = inkMain,
         inkSub = inkSub,
@@ -86,7 +87,7 @@ fun AiStudioControlSheet(
         onDismissRequest = onDismiss,
         night = night,
         palette = palette,
-        cornerRadius = skinTokens.sheetTopCorner
+        cornerRadius = skinTokens.shapes.sheetTopCorner
     ) {
         if (config == null) {
             AiStudioEmptyConfigBody(
@@ -168,20 +169,20 @@ fun AiStudioControlSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    if (skinTokens.showEditorialDoubleRules) {
+                    if (skinTokens.capabilities.showEditorialDoubleRules) {
                         Text(
                             text = "AI STUDIO · RUN SETTINGS",
                             fontSize = 9.5.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
-                            color = skinTokens.sealAccent
+                            color = skinTokens.colors.sealAccent
                         )
                     }
                     Text(
                         text = stringResource(R.string.aistudio_sheet_title),
                         fontSize = 18.sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         color = inkMain
                     )
@@ -193,7 +194,7 @@ fun AiStudioControlSheet(
                             modifier = Modifier
                                 .size(6.5.dp)
                                 .clip(CircleShape)
-                                .background(if (config.writable) skinTokens.live else skinTokens.warn)
+                                .background(if (config.writable) skinTokens.colors.live else skinTokens.colors.warn)
                         )
                         val statusPrefix = stringResource(
                             if (config.writable) R.string.aistudio_online_writable else R.string.aistudio_offline_readonly
@@ -207,13 +208,13 @@ fun AiStudioControlSheet(
                                 }
                             },
                             fontSize = 11.sp,
-                            color = if (config.writable) inkSub else skinTokens.warn,
+                            color = if (config.writable) inkSub else skinTokens.colors.warn,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                val refreshShape = skinTokens.controlShape
+                val refreshShape = skinTokens.shapes.control
                 val refreshCd = stringResource(R.string.aistudio_refresh_cd)
                 Box(
                     contentAlignment = Alignment.Center,
@@ -224,6 +225,7 @@ fun AiStudioControlSheet(
                                 tokens = skinTokens,
                                 shape = refreshShape,
                                 active = loading,
+                                tint = skinTokens.colors.accent,
                             )
                             .semantics { contentDescription = refreshCd }
                             .clickable(enabled = !loading && !saving, onClick = onRefresh)
@@ -248,7 +250,7 @@ fun AiStudioControlSheet(
                 AdaptiveSheetCloseButton(night = night, inkMain = inkMain, onClick = onDismiss)
             }
 
-            if (skinTokens.showEditorialDoubleRules) {
+            if (skinTokens.capabilities.showEditorialDoubleRules) {
                 provider.ChromeDivider(skinTokens)
             }
 
@@ -266,9 +268,9 @@ fun AiStudioControlSheet(
                                 .fillMaxWidth()
                                 .tintedBadgeSurface(
                                     tokens = skinTokens,
-                                    tone = skinTokens.warn,
+                                    tone = skinTokens.colors.warn,
                                     selected = false,
-                                    shape = skinTokens.cardShape,
+                                    shape = skinTokens.shapes.card,
                                 )
                                 .padding(horizontal = 12.dp, vertical = 9.dp)
                         }
@@ -277,7 +279,7 @@ fun AiStudioControlSheet(
                             text = stringResource(R.string.aistudio_offline_banner),
                             fontSize = 11.5.sp,
                             lineHeight = 16.5.sp,
-                            color = skinTokens.warn
+                            color = skinTokens.colors.warn
                         )
                     }
                 }

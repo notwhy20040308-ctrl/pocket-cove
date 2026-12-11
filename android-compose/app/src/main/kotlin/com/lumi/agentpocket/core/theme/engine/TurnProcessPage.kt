@@ -43,6 +43,9 @@ import androidx.core.view.WindowCompat
 import com.lumi.agentpocket.core.theme.PocketDialog
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
 import com.lumi.agentpocket.ui.components.layout.PocketMasterDetailLayoutMode
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.sheet.UiSheetPreset
 import com.lumi.agentpocket.ui.components.layout.PocketMasterDetailScaffold
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
@@ -74,10 +77,8 @@ private fun ProvideTurnProcessHostTheme(
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(
-        LocalPocketSurfaceProvider provides hostTheme.surfaceProvider,
-        LocalPocketSkinTokens provides hostTheme.tokens,
-        LocalUiSkinTokens provides hostTheme.uiTokens,
-        LocalUiSurfaceProvider provides hostTheme.uiSurfaceProvider,
+        LocalUiSurfaceProvider provides hostTheme.surfaceProvider,
+        LocalUiSkinTokens provides hostTheme.tokens,
         content = content,
     )
 }
@@ -92,23 +93,18 @@ internal fun TurnProcessPackSurface(
     val tokens = hostTheme.tokens
     val reduceMotion = LocalReduceMotion.current
     val sheetBody: @Composable () -> Unit = { content(false) }
-    when {
-        hostTheme.isEditorialPaper -> JournalBottomSheet(
-            onDismissRequest = onClose,
-            night = state.night,
-            palette = state.palette,
+    PocketBottomSheetHost(
+        onDismiss = onClose,
+        spec = UiBottomSheetSpec(
+            contentColor = tokens.colors.inkPrimary,
             animateEntrance = !reduceMotion,
-        ) { sheetBody() }
-        else -> StableGlassBottomSheet(
-            onDismissRequest = onClose,
-            night = state.night,
-            palette = state.palette,
-            contentColor = tokens.inkPrimary,
-            animateEntrance = !reduceMotion,
-            highLegibility = true,
-            preset = GlassSheetPreset.DENSE_READER,
+            preset = UiSheetPreset.DENSE_READER,
             padMaxWidthDp = 940.dp,
-        ) { sheetBody() }
+        ),
+        tokens = hostTheme.uiTokens,
+        provider = hostTheme.uiSurfaceProvider,
+    ) {
+        sheetBody()
     }
 }
 
@@ -196,7 +192,7 @@ internal fun TurnProcessPage(
 ) {
     val tokens = hostTheme.tokens
     val provider = hostTheme.surfaceProvider
-    val editorial = tokens.showEditorialDoubleRules
+    val editorial = tokens.capabilities.showEditorialDoubleRules
     TurnProcessReader(state, hostTheme = hostTheme, onToast = onToast, onClose = onClose) { fullPage, listState, openDiff ->
         Column(
             modifier = (if (fullPage) Modifier.fillMaxSize().padding(top = 12.dp) else Modifier.fillMaxWidth())
@@ -212,7 +208,7 @@ internal fun TurnProcessPage(
                 eyebrow = if (editorial) "PROCESS LOG" else null,
             )
             if (editorial) {
-                HorizontalDivider(thickness = 1.dp, color = tokens.divider)
+                HorizontalDivider(thickness = 1.dp, color = tokens.colors.divider)
                 val folioCardMod = with(provider) {
                     Modifier
                         .fillMaxWidth()
@@ -220,7 +216,7 @@ internal fun TurnProcessPage(
                         .cardSurface(tokens = tokens)
                         .drawBehind {
                             drawLine(
-                                color = tokens.sealAccent.copy(alpha = 0.65f),
+                                color = tokens.colors.sealAccent.copy(alpha = 0.65f),
                                 start = Offset(10.dp.toPx(), 10.dp.toPx()),
                                 end = Offset(10.dp.toPx(), size.height - 10.dp.toPx()),
                                 strokeWidth = 2.dp.toPx(),

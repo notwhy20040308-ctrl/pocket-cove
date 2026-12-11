@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { constants as fsConstants } from "node:fs";
+import { accessSync, constants as fsConstants, lstatSync } from "node:fs";
 import { lstat, open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,21 @@ const maxHeaderBytes = 4096;
 
 const busy = () => new HttpError(429, "DOCUMENT_BUSY", "文档读取繁忙，请稍后重试");
 const forbidden = () => new HttpError(403, "DOCUMENT_FORBIDDEN", "当前会话未开放该文档预览");
-const notFound = () => new HttpError(404, "DOCUMENT_NOT_FOUND", "文档不存在或已移动");
+const outsideRoot = () => new HttpError(403, "DOCUMENT_OUTSIDE_ROOT", "该文件不在网关允许预览的文档目录范围内");
+const fileMissing = () => new HttpError(404, "DOCUMENT_FILE_MISSING", "文件不存在（可能尚未生成、已删除或只是示例路径）");
 const unavailable = () => new HttpError(503, "DOCUMENT_READER_UNAVAILABLE", "本机文档读取暂不可用");
+
+function regularFileExists(file) {
+  if (typeof file !== "string" || !file || file.includes("\0")) return false;
+  try {
+    const st = lstatSync(file);
+    if (st.isSymbolicLink() || !st.isFile()) return false;
+    accessSync(file, fsConstants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function stripTrailingSep(value, sep) {
   if (typeof value !== "string") return "";
@@ -36,7 +49,7 @@ function isFilesystemRoot(value, sep) {
  * is forbidden, or the opened file descriptor's inode/realpath escapes `realpath(root)`.
  */
 export async function posixReadDocument(
-  { op = "read", file, roots, maxBytes = defaultMaxRead },
+  { op = "read", file, roots, maxBytes = defaultMaxRead, topLevelOnly = false },
   signal,
   { fsOps = { lstat, open, realpath, stat }, pathMod = path } = {},
 ) {
@@ -73,12 +86,15 @@ export async function posixReadDocument(
       if (!parts.length || parts.some((part) => isForbiddenDocumentSegment(part))) {
         throw forbidden();
       }
+      if (topLevelOnly && parts.length !== 1) {
+        throw outsideRoot();
+      }
       matched = { realRoot: entry.realRoot, parts };
       break;
     }
     if (matched) break;
   }
-  if (!matched) throw forbidden();
+  if (!matched) throw outsideRoot();
 
   let handle;
   try {
@@ -90,9 +106,9 @@ export async function posixReadDocument(
       if (isForbiddenDocumentSegment(part)) throw forbidden();
       cur = pathMod.join(cur, part);
       const st = await fsOps.lstat(cur);
-      if (st.isSymbolicLink()) throw forbidden();
+      if (st.isSymbolicLink()) throw outsideRoot();
       if (i < matched.parts.length - 1) {
-        if (!st.isDirectory()) throw notFound();
+        if (!st.isDirectory()) throw fileMissing();
       } else {
         if (!st.isFile() || st.nlink !== 1) throw forbidden();
         leafMeta = st;
@@ -115,13 +131,14 @@ export async function posixReadDocument(
       realRel === ".." ||
       realRel.startsWith(".." + sep) ||
       pathMod.isAbsolute(realRel) ||
+      (topLevelOnly && realRel.split(sep).length !== 1) ||
       realRel.split(sep).some((part) => isForbiddenDocumentSegment(part))
     ) {
-      throw forbidden();
+      throw outsideRoot();
     }
     const verifiedLeaf = await fsOps.lstat(realLeaf);
     if (verifiedLeaf.isSymbolicLink() || verifiedLeaf.ino !== info.ino || verifiedLeaf.dev !== info.dev) {
-      throw forbidden();
+      throw outsideRoot();
     }
 
     const mtimeMs = Math.trunc(info.mtimeMs);
@@ -148,7 +165,7 @@ export async function posixReadDocument(
     };
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") throw notFound();
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") throw fileMissing();
     throw forbidden();
   } finally {
     await handle?.close();
@@ -346,7 +363,13 @@ export function documentStorage({
         pending.signal?.removeEventListener("abort", pending.onAbort);
 
         if (header.ok !== true) {
-          pending.reject(header.code === "NOT_FOUND" ? notFound() : forbidden());
+          if (header.code === "NOT_FOUND") {
+            pending.reject(fileMissing());
+          } else if (header.reason === "outside_roots" || header.reason === "reparse_point") {
+            pending.reject(outsideRoot());
+          } else {
+            pending.reject(forbidden());
+          }
           return;
         }
         if (pending.op === "probe") {
@@ -406,7 +429,7 @@ export function documentStorage({
     idlePool.push(worker);
   }
 
-  async function runWindows({ op = "read", file, roots, maxBytes = defaultMaxRead, ifHandleIdentity }, signal) {
+  async function runWindows({ op = "read", file, roots, maxBytes = defaultMaxRead, ifHandleIdentity, topLevelOnly = false }, signal) {
     await acquire(signal);
     let worker;
     let shouldReuse = false;
@@ -440,12 +463,13 @@ export function documentStorage({
 
         worker.pending = pending;
         const payload = op === "probe"
-          ? { op: "probe", file, roots }
+          ? { op: "probe", file, roots, ...(topLevelOnly ? { topLevelOnly: true } : {}) }
           : {
               op: "read",
               file,
               roots,
               maxBytes,
+              ...(topLevelOnly ? { topLevelOnly: true } : {}),
               ...(typeof ifHandleIdentity === "string" && ifHandleIdentity ? { ifHandleIdentity } : {}),
             };
         try {
@@ -494,6 +518,7 @@ export function documentStorage({
         ? runWindows({ ...request, op: "probe" }, signal)
         : posixFallback({ ...request, op: "probe" }, signal);
     },
+    exists: regularFileExists,
     close,
   };
 }

@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Unit & contract tests for ISS-214:
@@ -202,14 +203,14 @@ class DiagnosticExportUiStateTest {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
                 for (palette in listOf("mint", "sky", "cream")) {
-                    val tokens = resolvePaperSkinTokens(night = night, palette = palette)
-                    tokens.canvasBg
-                    tokens.cardBg
-                    tokens.insetBg
-                    tokens.inkPrimary
-                    tokens.inkSecondary
-                    tokens.divider
-                    tokens.accent
+                    val tokens = resolvePaperUiSkinTokens(night = night, palette = palette)
+                    tokens.colors.canvasBg
+                    tokens.colors.cardBg
+                    tokens.colors.insetBg
+                    tokens.colors.inkPrimary
+                    tokens.colors.inkSecondary
+                    tokens.colors.divider
+                    tokens.colors.accent
                 }
             }
             val s = DiagnosticExportUiState().selectRecentPreset(3).beginSave().first

@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun SwarmMonitorTab(
@@ -149,12 +151,12 @@ internal fun SwarmMonitorTab(
 
     val listState = rememberLazyListState()
     val palette = LocalThemePalette.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val liveColor = skinTokens.live
-    val warnColor = skinTokens.warn
-    val dangerColor = skinTokens.danger
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val liveColor = skinTokens.colors.live
+    val warnColor = skinTokens.colors.warn
+    val dangerColor = skinTokens.colors.danger
     val swarmTitle = stringResource(R.string.hub_page_swarm)
     val showRail by remember(listState) {
         derivedStateOf { listState.showOverflowFastScroller(minItems = 3) }
@@ -169,12 +171,12 @@ internal fun SwarmMonitorTab(
     ) {
         // 1. Top 4-Cell Interactive KPI Summary Bar (clickable 4-state filter toggles)
         item(key = "swarm_overview_4cell", contentType = "overview") {
-            val kpiBarShape = skinTokens.cardShape
+            val kpiBarShape = skinTokens.shapes.card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(kpiBarShape)
-                    .background(skinTokens.insetBg)
+                    .background(skinTokens.colors.insetBg)
                     .border(0.75.dp, glassEdge, kpiBarShape)
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -227,7 +229,7 @@ internal fun SwarmMonitorTab(
         if (attentionEntries.isNotEmpty() || relevantAlerts.isNotEmpty()) {
             item(key = "swarm_attention_banner", contentType = "attention_banner") {
                 val totalCount = attentionEntries.size + relevantAlerts.size
-                val bannerShape = skinTokens.cardShape
+                val bannerShape = skinTokens.shapes.card
                 Surface(
                     shape = bannerShape,
                     color = dangerColor.copy(alpha = if (night) 0.16f else 0.09f),
@@ -367,7 +369,7 @@ internal fun SwarmMonitorTab(
                 "attention" to swarmFilterLabel(R.string.hub_swarm_filter_attention, attentionMissions.size),
                 "ended" to swarmFilterLabel(R.string.hub_swarm_filter_ended, endedMissions.size)
             )
-            val chipShape = skinTokens.chipShape
+            val chipShape = skinTokens.shapes.chip
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(filters, key = { it.first }) { (key, label) ->
                     val selected = missionFilter == key
@@ -541,7 +543,7 @@ internal fun SwarmMonitorTab(
             },
             listState = listState,
             hasHeaderRow = false,
-            paper = !skinTokens.floatingChrome,
+            paper = !skinTokens.capabilities.floatingChrome,
             night = night,
             palette = palette,
             ink = inkMain,
@@ -613,10 +615,10 @@ private fun MissionCard(
     onRequestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
     onInspectAllMembers: (BacklogModels.MissionItem) -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val dangerColor = skinTokens.danger
-    val liveColor = skinTokens.live
-    val warnColor = skinTokens.warn
+    val skinTokens = LocalUiSkinTokens.current
+    val dangerColor = skinTokens.colors.danger
+    val liveColor = skinTokens.colors.live
+    val warnColor = skinTokens.colors.warn
     val stateNorm = mission.state.trim().lowercase(java.util.Locale.ROOT)
     val statusColor = when (stateNorm) {
         "attention" -> dangerColor
@@ -635,10 +637,13 @@ private fun MissionCard(
     val hasCoord = !mission.coordinatorSessionKey.isNullOrBlank()
     val showHeaderLine2 = hasCoord || compactTok.isNotEmpty() || showSettleAll
 
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(night = night, glassShape = skinTokens.cardShape, paperCorner = 6.dp)
+        modifier = with(surfaceProvider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(tokens = skinTokens)
+        }
             .padding(horizontal = 12.dp, vertical = 11.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -687,9 +692,9 @@ private fun MissionCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .heightIn(min = 28.dp)
-                                    .clip(skinTokens.chipShape)
+                                    .clip(skinTokens.shapes.chip)
                                     .background(accent.copy(alpha = if (night) 0.16f else 0.10f))
-                                    .border(0.7.dp, accent.copy(alpha = 0.32f), skinTokens.chipShape)
+                                    .border(0.7.dp, accent.copy(alpha = 0.32f), skinTokens.shapes.chip)
                                     .clickable { onJumpToSession(coordKey) }
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
@@ -749,7 +754,7 @@ private fun MissionCard(
                             fontWeight = FontWeight.SemiBold,
                             color = inkSub,
                             modifier = Modifier
-                                .clip(skinTokens.chipShape)
+                                .clip(skinTokens.shapes.chip)
                                 .clickable(onClick = onDismissReceipt)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -805,17 +810,20 @@ private fun EndedMissionCard(
     onRequestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
     onInspectAllMembers: (BacklogModels.MissionItem) -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val compactTok = BacklogModels.formatCompactTokens(mission.totalTokens)
     val endedCountSuffix = stringResource(R.string.hub_swarm_ended_count_fmt, mission.counts.total)
     val metaSuffix = buildString {
         append(endedCountSuffix)
         if (compactTok.isNotEmpty()) append(" · $compactTok tok")
     }
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(night = night, glassShape = skinTokens.cardShape, paperCorner = 6.dp)
+        modifier = with(surfaceProvider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(tokens = skinTokens)
+        }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -861,9 +869,9 @@ private fun EndedMissionCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .heightIn(min = 28.dp)
-                                    .clip(skinTokens.chipShape)
+                                    .clip(skinTokens.shapes.chip)
                                     .background(accent.copy(alpha = if (night) 0.16f else 0.10f))
-                                    .border(0.7.dp, accent.copy(alpha = 0.32f), skinTokens.chipShape)
+                                    .border(0.7.dp, accent.copy(alpha = 0.32f), skinTokens.shapes.chip)
                                     .clickable { onJumpToSession(coordKey) }
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {

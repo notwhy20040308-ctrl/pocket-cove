@@ -27,7 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 /**
  * Dual-skin Mobile-as-Hub Device Switcher & Management Sheet.
@@ -47,19 +49,19 @@ internal fun DeviceHubSheet(
     hostHub: HostHubController,
     onDismiss: () -> Unit,
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val provider = LocalPocketSurfaceProvider.current
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
-    val cardBg = tokens.cardBg
-    val edge = tokens.edge
-    val dangerColor = skinTokens.danger
-    val liveColor = skinTokens.live
-    val warnColor = skinTokens.warn
-    val opaqueDialogBg = skinTokens.modalBg.copy(
-        alpha = skinTokens.modalBg.alpha.coerceAtLeast(0.96f),
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val provider = LocalUiSurfaceProvider.current
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val cardBg = tokens.colors.cardBg
+    val edge = tokens.colors.divider
+    val dangerColor = skinTokens.colors.danger
+    val liveColor = skinTokens.colors.live
+    val warnColor = skinTokens.colors.warn
+    val opaqueDialogBg = skinTokens.colors.modalBg.copy(
+        alpha = skinTokens.colors.modalBg.alpha.coerceAtLeast(0.96f),
     )
 
     var editingHost by remember { mutableStateOf<HostEntry?>(null) }
@@ -97,7 +99,7 @@ internal fun DeviceHubSheet(
                         color = inkSub
                     )
                 }
-                val addShape = skinTokens.chipShape
+                val addShape = skinTokens.shapes.chip
                 Row(
                     modifier = with(provider) {
                         Modifier
@@ -128,7 +130,7 @@ internal fun DeviceHubSheet(
                 val rtt = if (isActive) activeRttMs else entry.lastRttMs
                 val runningCount = if (isActive) activeRunningCount else entry.runningCount
                 val pendingCount = if (isActive) activePendingCount else entry.pendingCount
-                val cardShape = skinTokens.cardShape
+                val cardShape = skinTokens.shapes.card
                 val borderCol = if (isActive) accent.copy(alpha = 0.72f) else edge
 
                 val onlineLabel = stringResource(if (online) R.string.device_hub_online else R.string.device_hub_offline)
@@ -163,7 +165,7 @@ internal fun DeviceHubSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val badgeShape = skinTokens.badgeShape
+                        val badgeShape = skinTokens.shapes.badge
                         Box(
                             modifier = Modifier
                                 .clip(badgeShape)
@@ -177,7 +179,7 @@ internal fun DeviceHubSheet(
                                 text = entry.displayShortBadge(),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isActive) skinTokens.onAccent else inkMain,
+                                color = if (isActive) skinTokens.colors.onAccent else inkMain,
                                 maxLines = 1
                             )
                         }
@@ -236,11 +238,11 @@ internal fun DeviceHubSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(stringResource(R.string.device_hub_live_watch), fontSize = 11.5.sp, color = inkSub)
-                            Switch(
+                            PocketSwitch(
                                 checked = entry.liveWatch || isActive,
                                 enabled = !isActive,
                                 onCheckedChange = { enabled -> hostHub.onToggleLiveWatch(entry.hostId, enabled) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = accent),
+                                accentColor = accent,
                                 modifier = Modifier.height(26.dp)
                             )
                         }
@@ -255,7 +257,7 @@ internal fun DeviceHubSheet(
                             label = stringResource(R.string.device_hub_action_identity),
                             icon = Icons.Rounded.Edit,
                             tint = inkMain,
-                            shape = skinTokens.chipShape,
+                            shape = skinTokens.shapes.chip,
                             edge = edge,
                             onClick = { editingHost = entry }
                         )
@@ -264,7 +266,7 @@ internal fun DeviceHubSheet(
                                 label = stringResource(R.string.device_hub_action_diag),
                                 icon = Icons.Rounded.Info,
                                 tint = accent,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                                 edge = edge,
                                 onClick = {
                                     onDismiss()
@@ -275,7 +277,7 @@ internal fun DeviceHubSheet(
                                 label = stringResource(R.string.device_hub_action_route),
                                 icon = Icons.Rounded.Settings,
                                 tint = inkMain,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                                 edge = edge,
                                 onClick = {
                                     onDismiss()
@@ -289,7 +291,7 @@ internal fun DeviceHubSheet(
                                 label = stringResource(R.string.device_hub_action_unbind),
                                 icon = Icons.Rounded.Delete,
                                 tint = dangerColor,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                                 edge = dangerColor.copy(alpha = 0.35f),
                                 onClick = { deletingHost = entry }
                             )
@@ -310,7 +312,13 @@ internal fun DeviceHubSheet(
                     modifier = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .surfaceRole(role = UiSurfaceRole.CARD, tokens = skinTokens)
+                            .surfaceRole(
+                                role = UiSurfaceRole.CARD,
+                                tokens = skinTokens,
+                                shape = null,
+                                tint = Color.Unspecified,
+                                active = false,
+                            )
                             .clickable {
                                 onDismiss()
                                 hostHub.onOpenScanPair()
@@ -348,7 +356,7 @@ internal fun DeviceHubSheet(
         val gwLabel = target.gatewayId.ifBlank { stringResource(R.string.device_hub_gw_pending) }.take(12)
         LocalizedAlertDialog(
             onDismissRequest = { editingHost = null },
-            shape = skinTokens.dialogShape,
+            shape = skinTokens.shapes.dialog,
             containerColor = opaqueDialogBg,
             titleContentColor = inkMain,
             textContentColor = inkMain,
@@ -379,7 +387,7 @@ internal fun DeviceHubSheet(
                         Text(stringResource(R.string.device_hub_window_label), fontSize = 12.sp, color = inkSub)
                         listOf(7, 21, 60).forEach { days ->
                             val selected = warmDays == days
-                            val chipShape = skinTokens.chipShape
+                            val chipShape = skinTokens.shapes.chip
                             Box(
                                 modifier = Modifier
                                     .clip(chipShape)
@@ -392,7 +400,7 @@ internal fun DeviceHubSheet(
                                     text = stringResource(R.string.device_hub_window_days, days),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) skinTokens.onAccent else inkMain
+                                    color = if (selected) skinTokens.colors.onAccent else inkMain
                                 )
                             }
                         }
@@ -425,7 +433,7 @@ internal fun DeviceHubSheet(
     deletingHost?.let { target ->
         LocalizedAlertDialog(
             onDismissRequest = { deletingHost = null },
-            shape = skinTokens.dialogShape,
+            shape = skinTokens.shapes.dialog,
             containerColor = opaqueDialogBg,
             titleContentColor = inkMain,
             textContentColor = inkMain,

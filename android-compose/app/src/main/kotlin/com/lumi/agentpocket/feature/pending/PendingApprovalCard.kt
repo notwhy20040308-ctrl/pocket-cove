@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun PendingApprovalCardBody(
@@ -227,7 +228,7 @@ private fun PendingApprovalDetailPreview(
     presentation: PendingApprovalPresentation,
     spec: PendingInteractionSurfaceSpec
 ) {
-    val liveColor = LocalPocketSkinTokens.current.live
+    val liveColor = LocalUiSkinTokens.current.colors.live
     val diffScroll = rememberScrollState()
     PendingDetailBox(spec = spec) {
         Column(

@@ -35,12 +35,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal typealias UnifiedStreamLayers = @Composable (
     needsCanvasBackdrop: Boolean,
     body: @Composable BoxScope.(onScrollInProgressChanged: ((Boolean) -> Unit)?) -> Unit,
     floating: (@Composable BoxScope.() -> Unit)?,
 ) -> Unit
+
+internal fun resolveChatFastScrollerHitWidth(isLandscapePad: Boolean): Dp =
+    if (isLandscapePad) FastScrollHitWidth else 22.dp
 
 @Composable
 internal fun UnifiedMessageStream(
@@ -84,11 +91,12 @@ internal fun UnifiedMessageStream(
     sessionRunning: Boolean = false,
     liveProgressTitle: String = "",
     liveProgressDetail: String = "",
+    edgeHandleLeft: Boolean = false,
     onOpenSubagents: (() -> Unit)? = null,
     onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val nightMode = tokens.night
     val palette = tokens.palette
 
@@ -122,11 +130,11 @@ internal fun UnifiedMessageStream(
     val stickyHost = rememberStickyThoughtsHost(viewport.listState, topContentPadding, bottomContentPadding)
     val printedReply = remember(mapData.sessionId) { mutableStateOf<String?>(null) }
 
-    val messageGutter = if (pureReadingMode) tokens.streamPureReadingGutter else tokens.streamGutter
-    val baseSpacingDp = tokens.streamItemSpacing.value.toInt()
+    val messageGutter = if (pureReadingMode) tokens.metrics.streamPureReadingGutter else tokens.metrics.streamGutter
+    val baseSpacingDp = tokens.metrics.streamItemSpacing.value.toInt()
     val nativeSpacingDp = if (pureReadingMode) (baseSpacingDp - 2).coerceAtLeast(8) else baseSpacingDp
 
-    if (!tokens.floatingChrome) {
+    if (!tokens.capabilities.floatingChrome) {
         UnifiedStreamEdgeTracker(
             viewport = viewport,
             pureReadingMode = pureReadingMode,
@@ -134,7 +142,7 @@ internal fun UnifiedMessageStream(
         )
     }
 
-    val jumpPillTransition = if (tokens.supportsLiveBackdrop && !pureReadingMode && reversedTurns.isNotEmpty()) {
+    val jumpPillTransition = if (tokens.capabilities.supportsLiveBackdrop && !pureReadingMode && reversedTurns.isNotEmpty()) {
         val visible = rememberJumpPillVisible(
             listState = viewport.listState,
             hasHiddenUpdates = viewport.hiddenUpdates,
@@ -213,7 +221,7 @@ internal fun UnifiedMessageStream(
                 topContentPadding = topContentPadding,
                 bottomContentPadding = bottomContentPadding,
                 stickyHost = stickyHost,
-                alignTucksByRole = tokens.alignTucksByRole,
+                alignTucksByRole = tokens.capabilities.alignTucksByRole,
                 olderContent = if (hasOlder) {
                     {
                         Box(
@@ -300,21 +308,21 @@ internal fun UnifiedMessageStream(
         }
     }
     val isLandscapePad = LocalPadWorkbenchBridge.current?.isLandscapePad == true
+    val fastScrollerSide = resolveFastScrollerSide(edgeHandleLeft)
     val floating: (@Composable BoxScope.() -> Unit)? = if (reversedTurns.isNotEmpty()) {
         {
-            if (isLandscapePad) {
-                LazyPixelFastScroller(
-                    listState = viewport.listState,
-                    description = stringResource(R.string.common_fast_scroll),
-                    tokens = tokens,
-                    modifier = Modifier.matchParentSize()
-                        .padding(top = topContentPadding, bottom = bottomContentPadding),
-                    onScrubbingChange = viewport::onScrollbarScrubbingChange,
-                    onScrubTargetIndex = viewport::onJumpTargetHint,
-                    hitWidth = FastScrollHitWidth,
-                    requireThumbHit = false,
-                )
-            }
+            LazyPixelFastScroller(
+                listState = viewport.listState,
+                description = stringResource(R.string.common_fast_scroll),
+                tokens = tokens,
+                modifier = Modifier.matchParentSize()
+                    .padding(top = topContentPadding, bottom = bottomContentPadding),
+                onScrubbingChange = viewport::onScrollbarScrubbingChange,
+                onScrubTargetIndex = viewport::onJumpTargetHint,
+                hitWidth = resolveChatFastScrollerHitWidth(isLandscapePad),
+                requireThumbHit = false,
+                side = fastScrollerSide,
+            )
             StickyThoughtsOverlay(
                 host = stickyHost,
                 nightMode = nightMode,
@@ -349,7 +357,7 @@ internal fun UnifiedMessageStream(
 
 @Composable
 private fun UnifiedStreamJumpOverlay(
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     viewport: StreamViewportController,
     reversedTurns: List<PocketModels.TurnNode>,
     bottomPadding: Dp,
@@ -357,7 +365,7 @@ private fun UnifiedStreamJumpOverlay(
     onOpenOutline: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (tokens.floatingChrome) {
+    if (tokens.capabilities.floatingChrome) {
         CompositionLocalProvider(LocalGlassJumpPillTransition provides jumpPillTransition) {
             FloatingJumpPill(
                 renderer = viewport.renderer,
@@ -367,9 +375,9 @@ private fun UnifiedStreamJumpOverlay(
                 suppressBottomOffsetPill = viewport.suppressBottomPill,
                 nightMode = tokens.night,
                 palette = tokens.palette,
-                accent = tokens.accent,
-                inkMain = tokens.inkPrimary,
-                inkSub = tokens.inkSecondary,
+                accent = tokens.colors.accent,
+                inkMain = tokens.colors.inkPrimary,
+                inkSub = tokens.colors.inkSecondary,
                 bottomPadding = bottomPadding,
                 onJumpPrevUser = viewport::jumpPrevious,
                 onOpenOutline = onOpenOutline,
@@ -397,8 +405,8 @@ private fun UnifiedStreamJumpOverlay(
 
 @Composable
 private fun UnifiedStreamLoadOlder(
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     messageGutter: Dp,
     loadingHistory: Boolean,
     loadingHistoryHint: String,
@@ -406,8 +414,8 @@ private fun UnifiedStreamLoadOlder(
     modifier: Modifier = Modifier,
 ) {
     val loadOlderDesc = stringResource(R.string.chat_load_older_desc)
-    val surfaceMod = if (tokens.floatingChrome) {
-        with(provider) { Modifier.floatingOverlaySurface(tokens = tokens, tint = tokens.accent) }
+    val surfaceMod = if (tokens.capabilities.floatingChrome) {
+        with(provider) { Modifier.floatingOverlaySurface(tokens = tokens, tint = tokens.colors.accent) }
     } else {
         with(provider) { Modifier.cardSurface(tokens = tokens) }
     }
@@ -423,30 +431,30 @@ private fun UnifiedStreamLoadOlder(
     ) {
         if (loadingHistory) {
             CircularProgressIndicator(
-                modifier = Modifier.size(if (tokens.floatingChrome) 14.dp else 13.dp),
+                modifier = Modifier.size(if (tokens.capabilities.floatingChrome) 14.dp else 13.dp),
                 strokeWidth = 1.8.dp,
-                color = tokens.accent,
+                color = tokens.colors.accent,
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = loadingHistoryHint.ifBlank {
                     stringResource(
-                        if (tokens.showEditorialDoubleRules) R.string.chat_paper_loading_older_hint
+                        if (tokens.capabilities.showEditorialDoubleRules) R.string.chat_paper_loading_older_hint
                         else R.string.chat_loading_older_hint,
                     )
                 },
-                color = tokens.inkPrimary,
-                fontSize = if (tokens.floatingChrome) 12.5.sp else 12.sp,
+                color = tokens.colors.inkPrimary,
+                fontSize = if (tokens.capabilities.floatingChrome) 12.5.sp else 12.sp,
                 fontWeight = FontWeight.Medium,
             )
         } else {
             Text(
                 text = stringResource(
-                    if (tokens.showEditorialDoubleRules) R.string.chat_paper_load_older_button
+                    if (tokens.capabilities.showEditorialDoubleRules) R.string.chat_paper_load_older_button
                     else R.string.chat_load_older_button,
                 ),
-                color = tokens.inkPrimary,
-                fontSize = if (tokens.floatingChrome) 12.5.sp else 12.sp,
+                color = tokens.colors.inkPrimary,
+                fontSize = if (tokens.capabilities.floatingChrome) 12.5.sp else 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }

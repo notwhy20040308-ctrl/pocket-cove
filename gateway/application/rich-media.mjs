@@ -10,13 +10,24 @@ const lifetime = 15 * 60_000;
 const missing = () => new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
 const gone = () => new HttpError(410, "MEDIA_GONE", "请刷新这条消息");
 const hash = text => createHash("sha256").update(text).digest("hex");
+function clipRange(range, total) {
+  if (!range) return { start:0, end:total - 1, partial:false };
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match || !(match[1] || match[2])) return;
+  const first = Number(match[1]), last = Number(match[2]);
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)) return;
+  const start = match[1] ? first : Math.max(0, total - last);
+  const end = match[1] && match[2] ? Math.min(last, total - 1) : total - 1;
+  if (start <= end) return { start, end, partial:true };
+}
 const sourceVersion = m => hash(JSON.stringify([m[nativeMediaScope], m.text]));
 const formal = (m, key) => m?.role === "assistant" && m.status === "final" && !m.kind && !m[incompleteMediaSource] &&
   (!requiresNativeMediaScope(key) || Boolean(m[nativeMediaScope])) &&
   !m.delivery && !m.attachments?.length && (!m.meta?.phase || m.meta.phase === "final_answer") &&
   !m.truncated && typeof m.id === "string" && typeof m.text === "string";
 
-export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResultAllowed = () => true, peer, clock = Date.now, storage = imageStorage(), hidden }) {
+export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResultAllowed = () => true,
+    sessionTargetAllowed = () => false, peer, clock = Date.now, storage = imageStorage(), hidden }) {
   const grants = new Map();
   const userAttachments = new Map();
   const messages = new Map();
@@ -90,16 +101,25 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       let grant = state.files.get(item.slot);
       if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
         if (grant) dropGrant(grant);
+        let preview;
+        if (generated && item.mime === "png" && storage.inspect) {
+          deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+          try {
+            const { identity:checked, ...details } = await storage.inspect({ ...request, bytes:item.bytes, identity }, deadline);
+            if (checked !== identity || messages.get(stateKey) !== state) continue;
+            preview = details;
+          } catch { continue; }
+        }
         const day = new Date(clock()).toISOString().slice(0, 10).replaceAll("-", "");
         const attachmentId = generated ? undefined : `att-${day}-${randomUUID()}`;
         grant = { id: randomBytes(16).toString("base64url"), key, messageId: message.id, nativeImageSlot: item.slot,
-          role:message.role, request, identity, until: state.until, tags: new Map(), attachmentId };
+          role:message.role, request, identity, preview, until: state.until, tags: new Map(), attachmentId };
         state.files.set(item.slot, grant);
         grants.set(grant.id, grant);
         if (attachmentId) userAttachments.set(attachmentId, grant.id);
       }
       if (generated) {
-        images.push({kind:"image", label:message.text, start:0, end:message.text.length, mediaId:grant.id,
+        images.push({kind:"image", ...grant.preview, label:message.text, start:0, end:message.text.length, mediaId:grant.id,
           revision:revision([key,message.id,item.slot,identity]), expiresAt:new Date(grant.until).toISOString()});
         continue;
       }
@@ -116,7 +136,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return grant && { key: grant.key, id: grant.id, variant };
   }
 
-  async function project(key, session, message, { workspace, provisional = false, delivery = false, signal } = {}) {
+  async function project(key, session, message, { workspace, provisional = false, delivery = false, signal, documentTarget } = {}) {
     if (typeof message?.text !== "string") return message;
     const mediaSupported = richMessageSource(key);
     const trusted = !delivery && !provisional && readable(key, session);
@@ -129,6 +149,11 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     const text = message.status === "streaming" && Number.isSafeInteger(pending) && pending >= 0
       ? message.text.slice(0, pending) : message.text;
     const { richRefs: ignored, [nativeUserImageSlots]: userImages, [nativeGeneratedImageSlots]: generatedImages, ...base } = message;
+    if (mediaSupported && base.kind === "question" && base.meta?.question) {
+      base.meta = { ...base.meta, question: { items: base.meta.question.items.map(q => ({
+        ...q, prompt: safeDisplay(q.prompt), options: q.options.map(o => ({ ...o, label: safeDisplay(o.label) })),
+      })) } };
+    }
     if (mediaSupported && base.kind === "question_answer" && base.meta?.questionAnswer) {
       const answer = base.meta.questionAnswer;
       base.meta = { ...base.meta, questionAnswer: { ...answer, items: answer.items.map(item => ({
@@ -164,11 +189,16 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     let deadline;
     const probed = new Map();
     const richRefs = [];
-    const prose = mediaSupported ? richNodes : value => [value];
+    const prose = mediaSupported
+      ? value => richNodes(value, true, false, target => sessionTargetAllowed(target) && !hidden?.has(target), documentTarget)
+      : value => [value];
     const nodes = [...referencedNodes(text, references?.refs, prose, hidden)];
-    const paths = [...new Set(nodes.filter(n => n.kind === "image").map(n => n.file))];
+    const paths = [...new Set(nodes.filter(n => n.kind === "image" || n.kind === "video").map(n => n.file))];
     const allowed = paths.length ? rootsFor(key, workspace) : [];
-    const eligible = paths.filter(file => isAllowedFile(allowed, file));
+    const eligible = paths.filter(file => allowed.some(root => {
+      const part = win32.relative(root, file);
+      return part && part !== ".." && !part.startsWith("..\\") && !win32.isAbsolute(part);
+    }));
     let batch;
     if (eligible.length > 1 && storage.inspectFiles) {
       deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
@@ -181,7 +211,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       const ref = { start, end: output.length, label: n.label, kind: n.kind };
       if (n.kind === "session") richRefs.push({ ...ref, sessionId: n.sessionId });
       if (n.kind === "link") richRefs.push({ ...ref, href: n.href });
-      if (n.kind !== "image") continue;
+      if (n.kind !== "image" && n.kind !== "video") continue;
       if (!eligible.includes(n.file)) continue;
       if (!state) {
         state = messages.get(msgKey);
@@ -194,24 +224,26 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       const request = { session: key, roots: allowed, file: n.file };
       deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
       if (deadline.aborted) continue;
-      let identity = batch ? batch.get(n.file) : probed.get(n.file);
-      if (batch && !identity) continue;
-      if (!identity) {
-        try { identity = await storage.probe(request, deadline); }
+      let metadata = batch ? batch.get(n.file) : probed.get(n.file);
+      if (batch && !metadata) continue;
+      if (!metadata) {
+        try { metadata = storage.inspect ? await storage.inspect(request, deadline) : {identity:await storage.probe(request, deadline)}; }
         catch { continue; }
-        probed.set(n.file, identity);
+        probed.set(n.file, metadata);
       }
+      const { identity, ...preview } = metadata;
+      if (n.kind === "video" && !preview.variants?.includes("clip")) continue;
       if (messages.get(msgKey) !== state || state.until <= clock()) continue;
-      const slot = n.file.startsWith("/") ? n.file : n.file.replaceAll("/", "\\").toLowerCase();
+      const slot = n.file.replaceAll("/", "\\").toLowerCase();
       let grant = state.files.get(slot);
       if (grant?.identity !== identity || !grants.has(grant.id)) {
         if (grant) dropGrant(grant);
         grant = { id: randomBytes(16).toString("base64url"), key, messageId: message.id, source,
-          request, identity, tags: new Map(), until: state.until, revision: revision([key, message.id, source, slot, identity]) };
+          request, identity, preview, tags: new Map(), until: state.until, revision: revision([key, message.id, source, slot, identity]) };
         state.files.set(slot, grant);
         grants.set(grant.id, grant);
       }
-      richRefs.push({ ...ref, mediaId: grant.id, revision: grant.revision, expiresAt: new Date(grant.until).toISOString() });
+      richRefs.push({ ...ref, ...preview, mediaId: grant.id, revision: grant.revision, expiresAt: new Date(grant.until).toISOString() });
     }
     return { ...base, text: output, ...(richRefs.length || state ? { richRefs } : {}) };
   }
@@ -315,9 +347,9 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return false;
   }
 
-  async function read({ key, id, variant }, signal, validator) {
+  async function read({ key, id, variant }, signal, validator, {range, ifRange} = {}) {
     const grant = grants.get(id);
-    if (!grant || grant.key !== key) throw missing();
+    if (!grant || grant.key !== key || !(grant.preview?.variants ?? ["thumb", "full"]).includes(variant)) throw missing();
     let reader;
     async function requireSource(preflight = false) {
       if (grants.get(id) !== grant) throw missing();
@@ -342,6 +374,28 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     const evidence = await requireSource(true);
     const request = Buffer.isBuffer(evidence) ? { ...grant.request, bytes:evidence } : grant.request;
     if (grant.until <= clock()) throw gone();
+    if (variant === "clip") {
+      const etag = '"' + revision(["clip", grant.identity]) + '"';
+      const total = grant.preview.sizeBytes;
+      const span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
+      let stream;
+      try {
+        if (span && validator !== etag) {
+          stream = await storage.openClip({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
+        } else {
+          await storage.probe({ ...request, identity:grant.identity }, signal);
+        }
+      } catch (error) {
+        if (signal?.aborted || error.status === 429) throw error;
+        dropGrant(grant);
+        throw gone();
+      }
+      try {
+        await requireSource();
+        if (grant.until <= clock()) throw gone();
+        return { stream, etag, total, span, seconds:Math.floor((grant.until - clock()) / 1000) };
+      } catch (error) { stream?.destroy(); throw error; }
+    }
     let bytes;
     let etag = grant.tags.get(variant);
     try {

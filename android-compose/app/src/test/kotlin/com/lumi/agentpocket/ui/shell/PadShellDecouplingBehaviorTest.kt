@@ -3,6 +3,7 @@ package com.lumi.agentpocket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Pure behavioral tests for Pad shell & dashboard session filtering, hot-session selection,
@@ -124,11 +125,11 @@ class PadShellDecouplingBehaviorTest {
 
     @Test
     fun adaptiveShellPaneColorsResolveFromPaperTokensWithoutHardcodedSkinDependency() {
-        val paperDay = resolvePaperSkinTokens(night = false, palette = "mint")
-        val sheetTokens = paperDay.toAuxiliarySheetTokens()
+        val paperDay = resolvePaperUiSkinTokens(night = false, palette = "mint")
+        val sheetTokens = paperDay
 
-        assertEquals(paperDay.cardBg, shellPaneColor(sheetTokens, night = false, elevated = true))
-        assertEquals(paperDay.insetBg, shellPaneColor(sheetTokens, night = false, elevated = false))
-        assertEquals(paperDay.divider, shellPaneDividerColor(sheetTokens, night = false))
+        assertEquals(paperDay.colors.cardBg, shellPaneColor(sheetTokens, night = false, elevated = true))
+        assertEquals(paperDay.colors.insetBg, shellPaneColor(sheetTokens, night = false, elevated = false))
+        assertEquals(paperDay.colors.divider, shellPaneDividerColor(sheetTokens, night = false))
     }
 }

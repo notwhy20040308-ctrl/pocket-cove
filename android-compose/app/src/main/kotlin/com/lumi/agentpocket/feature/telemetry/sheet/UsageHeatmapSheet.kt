@@ -42,6 +42,10 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.sqrt
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 fun UsageHeatmapGridIcon(tint: Color, size: Dp = 15.dp) {
@@ -88,18 +92,18 @@ fun UsageHeatmapSheet(
     onOpenSession: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val glassEdge = theme.edge
-    val pillShape = skinTokens.chipShape
-    val iconBtnShape = skinTokens.controlShape
-    val badgeShape = skinTokens.badgeShape
-    val warnInk = skinTokens.warn
-    val liveInk = skinTokens.live
+    val provider = LocalUiSurfaceProvider.current
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
+    val glassEdge = theme.colors.divider
+    val pillShape = skinTokens.shapes.chip
+    val iconBtnShape = skinTokens.shapes.control
+    val badgeShape = skinTokens.shapes.badge
+    val warnInk = skinTokens.colors.warn
+    val liveInk = skinTokens.colors.live
     var activeTab by remember { mutableStateOf("heatmap") } // "heatmap" | "recap"
 
     LaunchedEffect(activeTab) {
@@ -149,7 +153,7 @@ fun UsageHeatmapSheet(
         }
     }
     val activeSeries = seriesList.firstOrNull { it.agent == selectedAgent } ?: seriesList.firstOrNull()
-    val agentColor = activeSeries?.let { skinTokens.platformAccent(it.agent) } ?: accent
+    val agentColor = activeSeries?.let { skinTokens.colors.platformAccent(it.agent) } ?: accent
     val cells = remember(snapshot, activeSeries) {
         if (snapshot != null && activeSeries != null) UsageHeatmapModels.buildCalendarGrid(snapshot, activeSeries)
         else emptyList()
@@ -213,8 +217,8 @@ fun UsageHeatmapSheet(
                     Box(
                         modifier = with(provider) {
                             Modifier
-                                .size(if (skinTokens.floatingChrome) 32.dp else 30.dp)
-                                .controlPillSurface(tokens = skinTokens, shape = iconBtnShape, active = false)
+                                .size(if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp)
+                                .controlPillSurface(tokens = skinTokens, shape = iconBtnShape, active = false, tint = skinTokens.colors.accent)
                         }
                             .semantics { contentDescription = refreshCd }
                             .clickable(enabled = !activeLoading) {
@@ -233,7 +237,12 @@ fun UsageHeatmapSheet(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    provider.SheetCloseButton(tokens = skinTokens, onClick = onDismiss)
+                    PocketSheetCloseButton(
+                        onClick = onDismiss,
+                        contentDescription = stringResource(R.string.common_close_panel),
+                        tokens = skinTokens,
+                        provider = provider,
+                    )
                 }
 
                 // Top Segmented Switcher
@@ -241,7 +250,7 @@ fun UsageHeatmapSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(pillShape)
-                        .background(skinTokens.insetBg)
+                        .background(skinTokens.colors.insetBg)
                         .border(0.8.dp, glassEdge, pillShape)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -324,7 +333,7 @@ fun UsageHeatmapSheet(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(seriesList, key = { it.agent }) { s ->
                         val active = s.agent == activeSeries?.agent
-                        val tint = skinTokens.platformAccent(s.agent)
+                        val tint = skinTokens.colors.platformAccent(s.agent)
                         Box(
                             modifier = with(provider) {
                                 Modifier.controlPillSurface(
@@ -372,7 +381,13 @@ fun UsageHeatmapSheet(
                     modifier = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .cardSurface(tokens = skinTokens, note = true, accentEdge = warnInk, stackedShadow = false)
+                            .cardSurfaceWithNote(
+                                tokens = skinTokens,
+                                elevated = false,
+                                accentEdge = warnInk,
+                                shape = skinTokens.shapes.card,
+                                note = true,
+                            )
                     }
                 ) {
                     Text(
@@ -402,7 +417,7 @@ fun UsageHeatmapSheet(
                     modifier = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .groupedContainerSurface(tokens = skinTokens)
+                            .groupedContainerSurface(tokens = skinTokens, cornerDp = Dp.Unspecified)
                     }
                 ) {
                     Column(
@@ -485,10 +500,10 @@ fun UsageHeatmapSheet(
 
                             // Natural-day calendar rows (7 columns per row)
                             val rows = cells.chunked(7)
-                            val zeroFill = if (skinTokens.floatingChrome) {
+                            val zeroFill = if (skinTokens.capabilities.floatingChrome) {
                                 inkMain.copy(alpha = if (night) 0.11f else 0.08f)
                             } else {
-                                skinTokens.insetBg
+                                skinTokens.colors.insetBg
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 rows.forEach { week ->
@@ -517,7 +532,7 @@ fun UsageHeatmapSheet(
                             }
 
                             // Legend clearly separating Missing vs Explicit 0 vs Intensity tiers
-                            val swatchCorner = if (skinTokens.floatingChrome) 3.dp else 2.dp
+                            val swatchCorner = if (skinTokens.capabilities.floatingChrome) 3.dp else 2.dp
                             val swatchShape = RoundedCornerShape(swatchCorner)
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -591,7 +606,7 @@ fun UsageHeatmapSheet(
                 ScrollStateFastScroller(
                     scrollState = scrollState,
                     description = stringResource(R.string.common_fast_scroll_named, heatmapTitle),
-                    paper = !skinTokens.floatingChrome,
+                    paper = !skinTokens.capabilities.floatingChrome,
                     night = night,
                     secondary = inkSub,
                     accent = accent,
@@ -609,14 +624,14 @@ private fun HeatmapDayTile(
     selected: Boolean,
     agentColor: Color,
     zeroFill: Color,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val night = skinTokens.night
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val cornerDp = if (skinTokens.floatingChrome) 10.dp else 6.dp
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val cornerDp = if (skinTokens.capabilities.floatingChrome) 10.dp else 6.dp
     val shape = RoundedCornerShape(cornerDp)
     val fill = when (cell.state) {
         HeatmapCellState.MISSING -> Color.Transparent
@@ -627,7 +642,7 @@ private fun HeatmapDayTile(
         HeatmapCellState.LEVEL_4 -> agentColor.copy(alpha = if (night) 0.94f else 0.90f)
     }
     val textCol = when {
-        cell.state == HeatmapCellState.LEVEL_4 || cell.state == HeatmapCellState.LEVEL_3 -> skinTokens.onAccent
+        cell.state == HeatmapCellState.LEVEL_4 || cell.state == HeatmapCellState.LEVEL_3 -> skinTokens.colors.onAccent
         cell.state == HeatmapCellState.MISSING -> inkSub.copy(alpha = 0.50f)
         else -> inkMain.copy(alpha = 0.88f)
     }
@@ -708,8 +723,8 @@ private fun DayDetailCard(
     cell: HeatmapDayCell,
     series: UsageHeatmapSeries,
     agentColor: Color,
-    skinTokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    skinTokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     inkMain: Color,
     inkSub: Color
 ) {
@@ -718,7 +733,7 @@ private fun DayDetailCard(
         modifier = with(provider) {
             Modifier
                 .fillMaxWidth()
-                .cardSurface(tokens = skinTokens, note = false, accentEdge = null, stackedShadow = false)
+                .cardSurface(tokens = skinTokens, elevated = false, accentEdge = null)
         }
     ) {
         Column(

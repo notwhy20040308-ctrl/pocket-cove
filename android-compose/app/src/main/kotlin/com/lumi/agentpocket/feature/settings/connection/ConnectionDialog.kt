@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 @Composable
 internal fun ConnectionDialog(
@@ -159,16 +160,16 @@ internal fun ConnectionDialog(
 
     val night = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val palette = LocalThemePalette.current
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val provider = LocalPocketSurfaceProvider.current
-    val ink = skinTokens.inkPrimary
-    val muted = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val danger = skinTokens.danger
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val provider = LocalUiSurfaceProvider.current
+    val ink = skinTokens.colors.inkPrimary
+    val muted = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val danger = skinTokens.colors.danger
     val fieldColors = dialogFieldColors(tokens)
-    val fieldShape = skinTokens.inputShape
-    val sectionShape = skinTokens.cardShape
+    val fieldShape = skinTokens.shapes.input
+    val sectionShape = skinTokens.shapes.card
     val mode = draft.mode
     val configured = saved.hasEndpoint
     val showFields = mode != "auto" || advanced || !configured
@@ -201,7 +202,8 @@ internal fun ConnectionDialog(
         val certDialogMod = with(provider) {
             Modifier.dialogBackdropSurface(
                 tokens = skinTokens,
-                shape = skinTokens.dialogShape,
+                shape = skinTokens.shapes.dialog,
+                hasWindowBlur = false,
             )
         }
         LocalizedAlertDialog(
@@ -215,11 +217,11 @@ internal fun ConnectionDialog(
             tonalElevation = 0.dp,
             titleContentColor = ink,
             textContentColor = ink,
-            shape = skinTokens.dialogShape,
+            shape = skinTokens.shapes.dialog,
             title = {
                 Text(
                     text = stringResource(R.string.dialog_conn_mtls_pass_title),
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.SemiBold
                 )
             },
@@ -283,7 +285,7 @@ internal fun ConnectionDialog(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ConnectionQuickPairSection(
-            tokens, !skinTokens.floatingChrome, night, pairingInput, pairingError, pairingFeedback,
+            tokens, !skinTokens.capabilities.floatingChrome, night, pairingInput, pairingError, pairingFeedback,
             onInputChange = {
                 pairingInput = it
                 pairingError = ""
@@ -319,7 +321,7 @@ internal fun ConnectionDialog(
                             .heightIn(min = 44.dp)
                             .controlPillSurface(
                                 tokens = skinTokens,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                                 active = selected,
                                 tint = accent,
                             )
@@ -552,7 +554,8 @@ internal fun ConnectionDialog(
     val dialogBackdropMod = with(provider) {
         Modifier.dialogBackdropSurface(
             tokens = skinTokens,
-            shape = skinTokens.dialogShape,
+            shape = skinTokens.shapes.dialog,
+            hasWindowBlur = false,
         )
     }
     LocalizedAlertDialog(
@@ -562,11 +565,11 @@ internal fun ConnectionDialog(
         tonalElevation = 0.dp,
         titleContentColor = ink,
         textContentColor = ink,
-        shape = skinTokens.dialogShape,
+        shape = skinTokens.shapes.dialog,
         title = {
             Text(
                 text = stringResource(R.string.settings_dest_connection),
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.SemiBold
             )
         },

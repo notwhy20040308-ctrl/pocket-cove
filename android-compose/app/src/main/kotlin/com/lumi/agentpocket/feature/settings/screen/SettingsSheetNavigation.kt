@@ -1,5 +1,7 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+
 /**
  * Pure geometry, scrim, drag-dismiss, and X/Y navigation state machine for the unified
  * Settings Bottom Sheet (ISS-200 / P-1G3 / P-1G7 Option A).
@@ -23,23 +25,23 @@ internal object SettingsSheetSpec {
     const val DRAG_DISMISS_VELOCITY_PX_PER_SEC: Float = 1200f
     const val DRAG_SNAP_BACK_VELOCITY_PX_PER_SEC: Float = -900f
 
-    fun topCornerDp(tokens: PocketSkinTokens): Float = tokens.sheetTopCorner.value
+    fun topCornerDp(tokens: UiSkinTokens): Float = tokens.shapes.sheetTopCorner.value
 
     fun topCornerDp(paper: Boolean): Float =
-        topCornerDp(PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = false))
+        topCornerDp(BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = false))
 
-    fun maxScrimAlpha(tokens: PocketSkinTokens): Float = when {
-        !tokens.floatingChrome && tokens.night -> 0.60f
-        !tokens.floatingChrome -> 0.34f
+    fun maxScrimAlpha(tokens: UiSkinTokens): Float = when {
+        !tokens.capabilities.floatingChrome && tokens.night -> 0.60f
+        !tokens.capabilities.floatingChrome -> 0.34f
         tokens.night -> 0.54f
         else -> 0.28f
     }
 
     fun maxScrimAlpha(night: Boolean, paper: Boolean): Float =
-        maxScrimAlpha(PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night))
+        maxScrimAlpha(BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night))
 
     fun scrimAlpha(
-        tokens: PocketSkinTokens,
+        tokens: UiSkinTokens,
         offsetPx: Float,
         sheetHeightPx: Float,
         entered: Boolean
@@ -59,7 +61,7 @@ internal object SettingsSheetSpec {
         sheetHeightPx: Float,
         entered: Boolean
     ): Float = scrimAlpha(
-        tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night),
+        tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night),
         offsetPx = offsetPx,
         sheetHeightPx = sheetHeightPx,
         entered = entered

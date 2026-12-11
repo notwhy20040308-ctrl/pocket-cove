@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun PendingQuestionGroupCardBody(
@@ -47,7 +48,7 @@ internal fun PendingQuestionGroupCardBody(
 ) {
     val questions = card.question?.items.orEmpty()
     if (questions.isEmpty()) return
-    val liveColor = LocalPocketSkinTokens.current.live
+    val liveColor = LocalUiSkinTokens.current.colors.live
     var activeIdx by remember(card.interactionId, card.revision) { mutableIntStateOf(0) }
     val safeIdx = activeIdx.coerceIn(0, questions.lastIndex)
     val question = questions[safeIdx]

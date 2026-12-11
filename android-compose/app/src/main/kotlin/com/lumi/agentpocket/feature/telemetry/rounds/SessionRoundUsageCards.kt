@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -41,7 +43,7 @@ internal fun RoundUsageCard(
     expanded: Boolean,
     highlighted: Boolean,
     isOddTurn: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     windowTurn: CurrentWindowTurnItem? = null,
     turnSwatchColor: Color? = null,
@@ -50,27 +52,27 @@ internal fun RoundUsageCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = if (theme.skinTokens.night == night) {
-        theme.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = if (theme.night == night) {
+        theme
     } else {
-        remember(provider, night, theme.skinTokens.palette) {
-            provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+        remember(provider, night, theme.palette) {
+            provider.resolveTokens(night = night, palette = theme.palette)
         }
     }
-    val barPalette = remember(skinTokens, theme.accent) {
-        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.accent)
+    val barPalette = remember(skinTokens, theme.colors.accent) {
+        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.colors.accent)
     }
     val shares = remember(round) { extractRoundCategoryShares(round) }
     val partialFmt: (String) -> String = { v -> context.getString(R.string.chat_round_partial_value, v) }
     fun metric(name: String) = round.metrics[name]?.display(partialFmt) ?: "—"
     val highlightMod = if (highlighted) {
-        Modifier.border(1.2.dp, theme.accent.copy(alpha = if (night) 0.65f else 0.55f), skinTokens.cardShape)
+        Modifier.border(1.2.dp, theme.colors.accent.copy(alpha = if (night) 0.65f else 0.55f), skinTokens.shapes.card)
     } else Modifier
-    val pillShape = skinTokens.badgeShape
-    val barShape = if (skinTokens.floatingChrome) CircleShape else RoundedCornerShape(2.dp)
+    val pillShape = skinTokens.shapes.badge
+    val barShape = if (skinTokens.capabilities.floatingChrome) CircleShape else RoundedCornerShape(2.dp)
     val resolvedTitle = round.title.ifBlank { stringResource(R.string.chat_round_no_title) }
-    val dotColor = turnSwatchColor ?: theme.inkSub.copy(alpha = 0.55f)
+    val dotColor = turnSwatchColor ?: theme.colors.inkSecondary.copy(alpha = 0.55f)
     val reduceMotion = LocalReduceMotion.current
 
     HubGroupCard(night = night, theme = theme, modifier = highlightMod) {
@@ -93,7 +95,7 @@ internal fun RoundUsageCard(
                 Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotColor))
                 Text(
                     text = stringResource(R.string.chat_round_round_number, round.ordinal),
-                    color = if (highlighted) theme.accent else theme.inkSub,
+                    color = if (highlighted) theme.colors.accent else theme.colors.inkSecondary,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     style = TabularNumStyle,
@@ -102,7 +104,7 @@ internal fun RoundUsageCard(
                 )
                 Text(
                     text = resolvedTitle,
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -116,12 +118,12 @@ internal fun RoundUsageCard(
                         Box(
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(theme.insetBg)
+                                .background(theme.colors.insetBg)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.chat_round_pending_short),
-                                color = theme.inkSub,
+                                color = theme.colors.inkSecondary,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -140,7 +142,7 @@ internal fun RoundUsageCard(
                         } ?: displayTokens
                         Text(
                             text = shareLabel,
-                            color = theme.inkMain,
+                            color = theme.colors.inkPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             style = TabularNumStyle,
@@ -156,7 +158,7 @@ internal fun RoundUsageCard(
                     )
                     Text(
                         text = archivedTotal,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         style = TabularNumStyle,
@@ -168,7 +170,7 @@ internal fun RoundUsageCard(
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = theme.inkSub,
+                    tint = theme.colors.inkSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -213,7 +215,7 @@ internal fun RoundUsageCard(
                     HorizontalDivider(color = hubDividerColor(night, theme), thickness = 0.6.dp)
                     Text(
                         text = resolvedTitle,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -258,12 +260,12 @@ internal fun RoundUsageCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(pillShape)
-                                        .background(theme.insetBg)
+                                        .background(theme.colors.insetBg)
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = chip,
-                                        color = theme.inkSub,
+                                        color = theme.colors.inkSecondary,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Medium,
                                         style = TabularNumStyle,
@@ -289,7 +291,7 @@ internal fun RoundUsageCard(
                                     Box(Modifier.size(6.dp).clip(CircleShape).background(catDot))
                                     Text(
                                         text = stringResource(label),
-                                        color = theme.inkSub,
+                                        color = theme.colors.inkSecondary,
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp,
                                         maxLines = 1,
@@ -298,7 +300,7 @@ internal fun RoundUsageCard(
                                 }
                                 Text(
                                     text = metric(metricKey),
-                                    color = theme.inkMain,
+                                    color = theme.colors.inkPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     style = TabularNumStyle,
@@ -320,8 +322,8 @@ internal fun RoundUsageCard(
                             R.string.chat_round_chars to "finalChars"
                         )) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(stringResource(label), color = theme.inkSub, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
-                                Text(metric(metricKey), color = theme.inkMain, fontSize = 11.5.sp, style = TabularNumStyle)
+                                Text(stringResource(label), color = theme.colors.inkSecondary, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                                Text(metric(metricKey), color = theme.colors.inkPrimary, fontSize = 11.5.sp, style = TabularNumStyle)
                             }
                         }
                     }

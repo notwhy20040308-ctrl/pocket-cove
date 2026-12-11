@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun IssuesAndBatchesTab(
@@ -35,7 +37,7 @@ internal fun IssuesAndBatchesTab(
     filter: String,
     onFilterChange: (String) -> Unit,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     issueCard: @Composable (BacklogModels.IssueItem, HubGroupPosition) -> Unit
 ) {
     var sortModeKey by rememberSaveable { mutableStateOf(HubIssueSortMode.RECENT.name) }
@@ -106,7 +108,7 @@ internal fun IssuesAndBatchesTab(
     ) {
         item("filters") {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                HubFilterRow(filters, filter, onFilterChange, night, theme.inkMain, theme.accent, theme.edge, counts)
+                HubFilterRow(filters, filter, onFilterChange, night, theme.colors.inkPrimary, theme.colors.accent, theme.colors.divider, counts)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -167,12 +169,12 @@ internal fun IssuesAndBatchesTab(
             previewAt = { idx -> fastScrollPreviews.getOrNull(idx) },
             listState = listState,
             hasHeaderRow = false,
-            paper = !theme.skinTokens.floatingChrome,
+            paper = !theme.capabilities.floatingChrome,
             night = night,
             palette = palette,
-            ink = theme.inkMain,
-            secondary = theme.inkSub,
-            accent = theme.accent,
+            ink = theme.colors.inkPrimary,
+            secondary = theme.colors.inkSecondary,
+            accent = theme.colors.accent,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -183,13 +185,13 @@ internal fun IssuesAndBatchesTab(
 private fun HubIssueSortTogglePill(
     sortMode: HubIssueSortMode,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onToggle: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     val active = sortMode == HubIssueSortMode.NUMBER_DESC
-    val fgColor = if (active) skinTokens.accent else skinTokens.inkSecondary
+    val fgColor = if (active) skinTokens.colors.accent else skinTokens.colors.inkSecondary
     val sortLabel = when (sortMode) {
         HubIssueSortMode.RECENT -> stringResource(R.string.hub_sort_recent_short)
         HubIssueSortMode.NUMBER_DESC -> stringResource(R.string.hub_sort_number_short)
@@ -203,9 +205,9 @@ private fun HubIssueSortTogglePill(
             .heightIn(min = 26.dp)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = active,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
             )
             .semantics {
                 contentDescription = desc
@@ -255,7 +257,7 @@ internal fun IssueCard(
     sessions: List<PocketModels.SessionItem>,
     store: PocketStore,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onPreview: (SharedAttachment) -> Unit,
     onJump: (String) -> Unit,
     onUpdateStatus: (String, String) -> Unit = { _, _ -> },
@@ -282,9 +284,9 @@ internal fun IssueCard(
     }
     val hasDetails = cleanDesc.isNotBlank() || refs.isNotEmpty() || !issue.evidenceRef.isNullOrBlank() || metaLabels.isNotEmpty()
     val isP0 = issue.severityRank() == 0 && issue.isActiveWork()
-    val liveColor = theme.live
-    val dangerColor = theme.danger
-    val warnColor = theme.warn
+    val liveColor = theme.colors.live
+    val dangerColor = theme.colors.danger
+    val warnColor = theme.colors.warn
 
     val dot = when {
         acceptance != null -> hubAcceptanceInk(night)
@@ -292,14 +294,14 @@ internal fun IssueCard(
         isP0 -> dangerColor
         issue.severityRank() == 1 && issue.isActiveWork() -> warnColor
         factState == HubIssueFactState.COMPLETED -> liveColor.copy(alpha = 0.78f)
-        else -> theme.inkSub.copy(alpha = 0.52f)
+        else -> theme.colors.inkSecondary.copy(alpha = 0.52f)
     }
     val statusColor = when {
         acceptance != null -> hubAcceptanceInk(night)
         factState == HubIssueFactState.ADVANCING -> liveColor
         isP0 -> dangerColor
         factState == HubIssueFactState.COMPLETED -> liveColor.copy(alpha = if (night) 0.90f else 0.85f)
-        else -> theme.inkSub
+        else -> theme.colors.inkSecondary
     }
     val statusAccented = acceptance != null || factState == HubIssueFactState.ADVANCING || factState == HubIssueFactState.COMPLETED || isP0
 
@@ -316,9 +318,9 @@ internal fun IssueCard(
     val primaryLabel = actionPlan.primary.localizedLabel()
     val badgeMenuItems = actionPlan.badgeAction.menu.map { spec ->
         val tint = when {
-            spec.accented -> theme.accent
+            spec.accented -> theme.colors.accent
             spec.liveTone -> liveColor
-            spec.muted -> theme.inkSub
+            spec.muted -> theme.colors.inkSecondary
             else -> null
         }
         HubOverflowMenuItem(
@@ -340,9 +342,9 @@ internal fun IssueCard(
     }
     val overflowItems = actionPlan.overflow.map { spec ->
         val tint = when {
-            spec.accented -> theme.accent
+            spec.accented -> theme.colors.accent
             spec.liveTone -> liveColor
-            spec.muted -> theme.inkSub
+            spec.muted -> theme.colors.inkSecondary
             else -> null
         }
         HubOverflowMenuItem(
@@ -383,7 +385,7 @@ internal fun IssueCard(
                 text = listOf(issue.id, time).filter { it.isNotBlank() }.joinToString(" · "),
                 maxLines = 1,
                 softWrap = false,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 lineHeight = 15.sp,
                 fontSize = 11.sp
             )
@@ -396,7 +398,7 @@ internal fun IssueCard(
                 val primaryColor = when (actionPlan.primary.kind) {
                     HubCardPrimaryKind.JUMP_SESSION -> liveColor
                     HubCardPrimaryKind.HANDOFF_COORDINATOR,
-                    HubCardPrimaryKind.UPDATE_STATUS -> theme.accent
+                    HubCardPrimaryKind.UPDATE_STATUS -> theme.colors.accent
                 }
                 HubActionChip(primaryLabel, primaryColor, night, primary = true) {
                     when (actionPlan.primary.kind) {
@@ -411,7 +413,7 @@ internal fun IssueCard(
         }
     ) {
         HubBody(cleanDesc, theme)
-        if (refs.isNotEmpty()) HubAttachmentStrip(refs, store, night, theme.inkSub, theme.accent, theme.edge, onPreview)
+        if (refs.isNotEmpty()) HubAttachmentStrip(refs, store, night, theme.colors.inkSecondary, theme.colors.accent, theme.colors.divider, onPreview)
         else issue.evidenceRef?.let { HubBody(it, theme) }
         HubMetadata(metaLabels, theme, night)
     }
@@ -424,6 +426,7 @@ internal fun QuickCaptureIssueSheet(
     store: PocketStore,
     night: Boolean,
     palette: String,
+    availableProjects: List<Pair<String, String>> = emptyList(),
     onUpdateDraft: (BacklogModels.IssueDraft) -> Unit,
     onClearDraft: () -> Unit,
     onAttachmentUploaded: (PendingAttachmentItem) -> Unit,
@@ -432,9 +435,9 @@ internal fun QuickCaptureIssueSheet(
     onSubmit: (project: String, title: String, desc: String, severity: String, module: String, evidenceRef: String?, notifyCoordinator: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val dangerColor = theme.danger
-    val warnColor = theme.warn
+    val theme = rememberUiSkinTokens(night, palette)
+    val dangerColor = theme.colors.danger
+    val warnColor = theme.colors.warn
 
     // Keep text fields strictly in synchronous local Compose state to prevent
     // async StateFlow recomposition races from jumping Chinese IME cursors (ISS-033).
@@ -514,7 +517,7 @@ internal fun QuickCaptureIssueSheet(
     val severityOptions = listOf(
         HubMetaMenuOption("p0", stringResource(R.string.hub_severity_p0), selected = severity == "p0", tint = dangerColor),
         HubMetaMenuOption("p1", stringResource(R.string.hub_severity_p1), selected = severity == "p1", tint = warnColor),
-        HubMetaMenuOption("p2", stringResource(R.string.hub_severity_p2), selected = severity == "p2", tint = theme.accent)
+        HubMetaMenuOption("p2", stringResource(R.string.hub_severity_p2), selected = severity == "p2", tint = theme.colors.accent)
     )
     val severityPillLabel = when (severity) {
         "p0" -> "P0"
@@ -523,21 +526,19 @@ internal fun QuickCaptureIssueSheet(
     }
     val severityPillColor = when (severity) {
         "p0" -> dangerColor
-        "p2" -> theme.accent
+        "p2" -> theme.colors.accent
         else -> warnColor
     }
-    val projectChoices = listOf(
-        "agent-pocket" to "AgentPocket",
-        "AIProjectManager" to "APM",
-        "cyberlife-pi" to "CyberLife"
-    )
+    val projectChoices = remember(availableProjects, project) {
+        resolveHubProjectChoices(availableProjects, project)
+    }
     val projectPillLabel = projectChoices.firstOrNull { it.first.equals(project, ignoreCase = true) }?.second
         ?: ProjectCoordinatorStore.projectDisplayName(project)
     val modulePresets = listOf("android/ui", "android/chat", "gateway/codex", "gateway/antigravity", "relay", "apm")
     val clearModuleLabel = stringResource(R.string.hub_module_clear)
     val moduleMenuOptions = buildList {
         if (module.isNotBlank()) {
-            add(HubMetaMenuOption("", clearModuleLabel, selected = false, tint = theme.inkSub))
+            add(HubMetaMenuOption("", clearModuleLabel, selected = false, tint = theme.colors.inkSecondary))
         }
         modulePresets.forEach { preset ->
             add(HubMetaMenuOption(preset, preset, selected = module.equals(preset, ignoreCase = true), monospace = true))
@@ -623,7 +624,7 @@ internal fun QuickCaptureIssueSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = true,
                         options = projectChoices.map { (key, lbl) ->
                             HubMetaMenuOption(key, lbl, selected = project.equals(key, ignoreCase = true))
@@ -638,7 +639,7 @@ internal fun QuickCaptureIssueSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = module.isNotBlank(),
                         monospace = module.isNotBlank(),
                         options = moduleMenuOptions,
@@ -654,7 +655,7 @@ internal fun QuickCaptureIssueSheet(
                         checked = notifyCoordinator,
                         theme = theme,
                         night = night,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         onToggle = {
                             val next = !notifyCoordinator
                             notifyCoordinator = next

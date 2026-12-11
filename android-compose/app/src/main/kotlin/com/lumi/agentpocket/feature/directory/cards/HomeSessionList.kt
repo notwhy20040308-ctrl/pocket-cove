@@ -69,6 +69,7 @@ internal fun HomeSessionList(
     secondary: Color,
     accent: Color,
     visibleRowLimit: Int = HOME_SESSIONS_PAGE_LIMIT,
+    fastScrollerSide: FastScrollerSide = LocalFastScrollerSide.current,
     row: @Composable (Int, SessionProjection) -> Unit
 ) {
     val ids = remember(sessions) { sessions.map { it.id } }
@@ -84,6 +85,8 @@ internal fun HomeSessionList(
     }
     val nestedScrollConnection = rememberHomeSessionTabsNestedScrollConnection(enabled = internalScrollEnabled)
     val showRail = internalScrollEnabled && state.showFastScroller(ids.size)
+    val placement = resolveFastScrollerPlacement(fastScrollerSide)
+    val railGutter = if (showRail) 10.dp else 0.dp
     Box(
         Modifier
             .fillMaxSize()
@@ -92,7 +95,10 @@ internal fun HomeSessionList(
         LazyColumn(
             state = state,
             userScrollEnabled = internalScrollEnabled,
-            modifier = Modifier.fillMaxSize().padding(end = if (showRail) 10.dp else 0.dp)
+            modifier = Modifier.fillMaxSize().padding(
+                start = placement.startEdgePadding(railGutter),
+                end = placement.endEdgePadding(railGutter),
+            )
         ) {
             itemsIndexed(sessions, key = { _, session -> session.id }) { index, session ->
                 Column { row(index, session) }
@@ -120,6 +126,7 @@ internal fun HomeSessionList(
                 ink = ink,
                 secondary = secondary,
                 accent = accent,
+                side = fastScrollerSide,
                 modifier = Modifier.fillMaxSize()
             )
         }

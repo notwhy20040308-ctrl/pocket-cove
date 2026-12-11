@@ -488,6 +488,14 @@ internal class SessionStreamEventProcessor(
                 payload.optBoolean("backgroundActive")
             else -> null
         }
+        val incomingBackgroundTaskCount: Int? = when {
+            incomingExtensions != null && incomingExtensions.has("backgroundTaskCount") && !incomingExtensions.isNull("backgroundTaskCount") ->
+                incomingExtensions.optInt("backgroundTaskCount").coerceAtLeast(0)
+            payload.has("backgroundTaskCount") && !payload.isNull("backgroundTaskCount") ->
+                payload.optInt("backgroundTaskCount").coerceAtLeast(0)
+            incomingBackgroundActive == false -> 0
+            else -> null
+        }
         val incomingActiveSubagents: Int? = when {
             incomingExtensions != null && incomingExtensions.has("activeSubagentCount") && !incomingExtensions.isNull("activeSubagentCount") ->
                 incomingExtensions.optInt("activeSubagentCount").coerceAtLeast(0)
@@ -520,6 +528,7 @@ internal class SessionStreamEventProcessor(
                 authoritativeQueuedFromStatus = authoritativeQueuedFromStatus,
                 incomingCapabilities = incomingCapabilities,
                 incomingBackgroundActive = incomingBackgroundActive,
+                incomingBackgroundTaskCount = incomingBackgroundTaskCount,
                 incomingActiveSubagents = incomingActiveSubagents,
                 incomingTotalSubagents = incomingTotalSubagents,
                 loadCachedRunProgress = { progressCache.loadCachedRunProgress(sid) },
@@ -839,8 +848,9 @@ internal class SessionStreamEventProcessor(
             } else {
                 current.liveSteerAvailable
             }
-            val effectiveRunProgress = if (progressActive || currentActive) parsed else null
-            val effectiveArchived = if (!progressActive && !currentActive && parsed.hasRichContent) parsed else current.lastCompletedRunProgress
+            val hasBackgroundTasks = RunProgressModels.hasActiveBackgroundTasks(parsed)
+            val effectiveRunProgress = if (progressActive || currentActive || hasBackgroundTasks) parsed else null
+            val effectiveArchived = if (!progressActive && !currentActive && !hasBackgroundTasks && parsed.hasRichContent) parsed else current.lastCompletedRunProgress
             val compatSteps = if (effectiveRunProgress != null && effectiveRunProgress.steps.isNotEmpty()) {
                 effectiveRunProgress.steps.map { WorkbenchModels.PlanStepItem(it.id, it.title, it.status) }
             } else if (effectiveRunProgress == null) emptyList() else current.planSteps
@@ -941,6 +951,7 @@ internal class SessionStreamEventProcessor(
             authoritativeQueuedFromStatus: List<QueuedOperationItem>? = null,
             incomingCapabilities: LinkedHashSet<String>? = null,
             incomingBackgroundActive: Boolean? = null,
+            incomingBackgroundTaskCount: Int? = null,
             incomingActiveSubagents: Int? = null,
             incomingTotalSubagents: Int? = null,
             loadCachedRunProgress: () -> RunProgressModels.RunProgressSnapshot? = { null },
@@ -990,14 +1001,20 @@ internal class SessionStreamEventProcessor(
                     candidate.copy(status = status)
                 } else null
             } else null
+            val resolvedBackgroundActive = incomingBackgroundActive
+                ?: incomingBackgroundTaskCount?.let { it > 0 }
+                ?: current.activeSession?.backgroundActive
+                ?: false
+            val backgroundStillActive = !active && resolvedBackgroundActive &&
+                RunProgressModels.hasActiveBackgroundTasks(current.runProgress, current.liveTools)
             val effectiveRunProgress = when {
                 active -> current.runProgress ?: restoredOnResume
-                isUnknown -> current.runProgress
+                isUnknown || backgroundStillActive -> current.runProgress
                 else -> null
             }
             val effectiveTools = when {
                 active -> current.liveTools.ifEmpty { effectiveRunProgress?.activities.orEmpty() }
-                isUnknown -> current.liveTools
+                isUnknown || backgroundStillActive -> current.liveTools
                 else -> emptyList()
             }
             val effectiveSteps = when {
@@ -1038,6 +1055,7 @@ internal class SessionStreamEventProcessor(
                         s.status != status ||
                             incomingCapabilities != null ||
                             (incomingBackgroundActive != null && s.backgroundActive != incomingBackgroundActive) ||
+                            (incomingBackgroundTaskCount != null && s.backgroundTaskCount != incomingBackgroundTaskCount) ||
                             (incomingActiveSubagents != null && s.activeSubagentCount != incomingActiveSubagents) ||
                             (incomingTotalSubagents != null && s.subagentCount != incomingTotalSubagents)
                         )
@@ -1050,7 +1068,8 @@ internal class SessionStreamEventProcessor(
                             incomingCapabilities,
                             incomingBackgroundActive,
                             incomingActiveSubagents,
-                            incomingTotalSubagents
+                            incomingTotalSubagents,
+                            incomingBackgroundTaskCount
                         )
                     } else s
                 }
@@ -1062,7 +1081,8 @@ internal class SessionStreamEventProcessor(
                         incomingCapabilities,
                         incomingBackgroundActive,
                         incomingActiveSubagents,
-                        incomingTotalSubagents
+                        incomingTotalSubagents,
+                        incomingBackgroundTaskCount
                     )
                 } else a
             }

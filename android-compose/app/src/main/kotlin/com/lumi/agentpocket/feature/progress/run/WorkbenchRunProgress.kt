@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure semantic-color budget resolver for the live tool progress bar header (ISS-239):
@@ -58,29 +60,29 @@ internal data class RunProgressHeaderColorSpec(
 internal fun resolveRunProgressHeaderColorSpec(
     @Suppress("UNUSED_PARAMETER") active: Boolean,
     needsAttention: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
 ): RunProgressHeaderColorSpec {
-    val editorial = !tokens.floatingChrome
+    val editorial = !tokens.capabilities.floatingChrome
     val night = tokens.night
     val pauseTint = if (editorial) {
-        tokens.inkPrimary
+        tokens.colors.inkPrimary
     } else {
-        tokens.inkPrimary.copy(alpha = if (night) 0.86f else 0.80f)
+        tokens.colors.inkPrimary.copy(alpha = if (night) 0.86f else 0.80f)
     }
     val pauseBg = if (editorial) {
-        tokens.insetBg
+        tokens.colors.insetBg
     } else {
         resolveGlassMaterialSpec(GlassMaterialTier.INLAY_CONTROL, night, tokens.palette).inlayFill
     }
     return RunProgressHeaderColorSpec(
         showStatusDot = needsAttention,
-        statusDotColor = if (needsAttention) tokens.warn else Color.Transparent,
+        statusDotColor = if (needsAttention) tokens.colors.warn else Color.Transparent,
         pauseEditTint = pauseTint,
         pauseEditBackground = pauseBg,
-        pauseEditBorderColor = if (editorial) tokens.divider else Color.Transparent,
+        pauseEditBorderColor = if (editorial) tokens.colors.divider else Color.Transparent,
         pauseEditBorderWidthDp = if (editorial) 0.75f else 0f,
-        stopBackground = tokens.danger,
-        stopGlyphColor = tokens.onAccent,
+        stopBackground = tokens.colors.danger,
+        stopGlyphColor = tokens.colors.onAccent,
     )
 }
 
@@ -93,7 +95,7 @@ internal fun resolveRunProgressHeaderColorSpec(
 ): RunProgressHeaderColorSpec = resolveRunProgressHeaderColorSpec(
     active = active,
     needsAttention = needsAttention,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,
@@ -124,23 +126,24 @@ fun StreamingProgressBar(
     showCompactElapsed: Boolean = true,
 ) {
     val active = chatStatus in setOf("running", "waiting", "streaming", "in_progress")
+    val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
     val hasCursorNotice = streamCursorNotice.requiresAttention
     val showApproval = compact && runProgress?.pendingApproval != null
-    if (!active && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
+    if (!active && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
 
     var expanded by remember { mutableStateOf(false) }
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val glassEdge = skinTokens.divider
-    val warnColor = skinTokens.warn
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val glassEdge = skinTokens.colors.divider
+    val warnColor = skinTokens.colors.warn
 
-    // Local lightweight 1s ticker while active (zero network cost)
+    // Local lightweight 1s ticker while active or background tasks are running (zero network cost)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val tick = active && (!compact || showCompactElapsed)
+    val tick = (active || hasBackgroundTasks) && (!compact || showCompactElapsed)
     LaunchedEffect(tick, runProgress?.turnStartedAt, runProgress?.lastEventAt) {
         if (!tick) return@LaunchedEffect
         while (true) {
@@ -212,7 +215,7 @@ fun StreamingProgressBar(
                 .floatingOverlaySurface(
                     tokens = skinTokens,
                     tint = dotTint,
-                    shape = skinTokens.cardShape,
+                    shape = skinTokens.shapes.card,
                 )
         }
         Row(
@@ -251,7 +254,7 @@ fun StreamingProgressBar(
         return
     }
 
-    val editorial = !skinTokens.floatingChrome
+    val editorial = !skinTokens.capabilities.floatingChrome
     val phaseTint = accent
     val headerToggleDesc = stringResource(R.string.chat_progress_toggle_desc)
     val fullscreenDesc = stringResource(R.string.chat_progress_fullscreen_desc)
@@ -259,7 +262,7 @@ fun StreamingProgressBar(
         if (expanded) R.string.chat_progress_collapse_desc else R.string.chat_progress_expand_desc
     )
     val headerColors = resolveRunProgressHeaderColorSpec(
-        active = active,
+        active = active || hasBackgroundTasks,
         needsAttention = needsAttention,
         tokens = skinTokens
     )
@@ -271,7 +274,7 @@ fun StreamingProgressBar(
             .floatingOverlaySurface(
                 tokens = skinTokens,
                 tint = capsuleTint,
-                shape = skinTokens.cardShape,
+                shape = skinTokens.shapes.card,
             )
     }
 
@@ -337,9 +340,9 @@ fun StreamingProgressBar(
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
-                if (onPauseAndEdit != null) {
+                if (active && onPauseAndEdit != null) {
                     Spacer(Modifier.width(6.dp))
-                    val pauseShape = skinTokens.controlShape
+                    val pauseShape = skinTokens.shapes.control
                     val pauseAndEditDesc = stringResource(R.string.chat_recall_interrupt_reedit_desc)
                     Box(
                         contentAlignment = Alignment.Center,
@@ -364,14 +367,14 @@ fun StreamingProgressBar(
                         ComposerPauseEditIcon(tint = headerColors.pauseEditTint)
                     }
                 }
-                if (onStopTurn != null) {
+                if (active && onStopTurn != null) {
                     Spacer(Modifier.width(5.dp))
                     val stopTurnDesc = stringResource(R.string.chat_recall_stop_turn_desc)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(28.dp)
-                            .clip(skinTokens.controlShape)
+                            .clip(skinTokens.shapes.control)
                             .background(headerColors.stopBackground)
                             .semantics { contentDescription = stopTurnDesc }
                             .clickable(role = Role.Button, onClick = onStopTurn)
@@ -385,7 +388,7 @@ fun StreamingProgressBar(
                     }
                 }
                 if (hasExpandableContent) {
-                    val headerBtnShape = skinTokens.controlShape
+                    val headerBtnShape = skinTokens.shapes.control
                     if (expanded) {
                         Spacer(Modifier.width(6.dp))
                         Box(
@@ -405,7 +408,7 @@ fun StreamingProgressBar(
                         Modifier
                             .size(28.dp)
                             .clip(headerBtnShape)
-                            .toolbarIconSurface(tokens = skinTokens, active = false)
+                            .toolbarButtonSurface(tokens = skinTokens, active = false)
                     }
                     Box(
                         contentAlignment = Alignment.Center,
@@ -420,7 +423,7 @@ fun StreamingProgressBar(
 
             // State 2 Inline Expanded Preview (height-capped + scrollable + natural 2-line wrapping)
             AnimatedVisibility(visible = expanded && hasExpandableContent) {
-                val inlinePillShape = skinTokens.chipShape
+                val inlinePillShape = skinTokens.shapes.chip
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -440,11 +443,12 @@ fun StreamingProgressBar(
                         val approvalBannerMod = with(surfaceProvider) {
                             Modifier
                                 .fillMaxWidth()
-                                .cardSurface(
+                                .cardSurfaceWithNote(
                                     tokens = skinTokens,
-                                    note = true,
+                                    elevated = false,
                                     accentEdge = warnColor,
-                                    stackedShadow = false,
+                                    shape = skinTokens.shapes.card,
+                                    note = true,
                                 )
                         }
                         Box(
@@ -479,9 +483,8 @@ fun StreamingProgressBar(
                                 .fillMaxWidth()
                                 .cardSurface(
                                     tokens = skinTokens,
-                                    note = false,
+                                    elevated = false,
                                     accentEdge = accent,
-                                    stackedShadow = false,
                                 )
                         }
                         Box(
@@ -496,7 +499,7 @@ fun StreamingProgressBar(
                                 Text(
                                     text = goal.title,
                                     fontSize = 11.5.sp,
-                                    fontFamily = skinTokens.titleFont,
+                                    fontFamily = skinTokens.typography.titleFont,
                                     fontWeight = FontWeight.SemiBold,
                                     color = inkMain,
                                     maxLines = 2,
@@ -528,7 +531,7 @@ fun StreamingProgressBar(
                                     Text(
                                         text = phaseLabel,
                                         fontSize = 9.5.sp,
-                                        fontFamily = skinTokens.metaFont,
+                                        fontFamily = skinTokens.typography.metaFont,
                                         fontWeight = FontWeight.Bold,
                                         color = phaseTint
                                     )
@@ -544,7 +547,7 @@ fun StreamingProgressBar(
                                     Text(
                                         text = waitLabel,
                                         fontSize = 9.5.sp,
-                                        fontFamily = skinTokens.metaFont,
+                                        fontFamily = skinTokens.typography.metaFont,
                                         fontWeight = FontWeight.Bold,
                                         color = warnColor,
                                     )
@@ -607,7 +610,7 @@ fun StreamingProgressBar(
                                 .fillMaxWidth()
                                 .controlPillSurface(
                                     tokens = skinTokens,
-                                    shape = skinTokens.chipShape,
+                                    shape = skinTokens.shapes.chip,
                                     active = false,
                                     tint = accent,
                                 )

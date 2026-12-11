@@ -32,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * LazyColumn-native timeline emitter so large expanded groups in [RunProgressDetailSheet]
@@ -65,7 +68,7 @@ internal fun LazyListScope.progressToolTimelineItems(
     muted = muted,
     cardBg = cardBg,
     borderColor = borderColor,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette
@@ -87,7 +90,7 @@ internal fun LazyListScope.progressToolTimelineItems(
     muted: Color,
     cardBg: Color,
     borderColor: Color,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onOpenFileDiff: ((String, ToolActivityChild) -> Unit)?,
     knownTotalSteps: Int? = totalSteps,
     hasAbsoluteOrdinals: Boolean = true,
@@ -96,11 +99,11 @@ internal fun LazyListScope.progressToolTimelineItems(
 ) {
     val night = tokens.night
     val palette = tokens.palette
-    val editorial = !tokens.floatingChrome
+    val editorial = !tokens.capabilities.floatingChrome
     val cornerRadius = if (editorial) 6.dp else 18.dp
     val topShape = RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
     val bottomShape = RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
-    val dividerColor = if (editorial) tokens.divider.copy(alpha = 0.72f) else borderColor.copy(alpha = 0.65f)
+    val dividerColor = if (editorial) tokens.colors.divider.copy(alpha = 0.72f) else borderColor.copy(alpha = 0.65f)
 
     item(key = "timeline_section_header") {
         Column(
@@ -283,8 +286,8 @@ internal fun SubagentLinkRow(
     palette: String
 ) {
     val open = LocalOpenSessionReference.current ?: return
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -370,8 +373,8 @@ internal fun ToolActivityRow(
     val detail = controller.detail
     val error = controller.error
     val reduceMotion = LocalReduceMotion.current
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {

@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.min
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Overflow-safe saturating addition for non-negative token counts.
@@ -219,16 +221,16 @@ internal data class RoundContextBarPalette(
  * - Consecutive turns alternate with a subtle tone shift bound to epoch-local ordinal.
  */
 internal fun resolveRoundContextBarPalette(
-    tokens: PocketSkinTokens,
-    accent: Color = tokens.accent
+    tokens: UiSkinTokens,
+    accent: Color = tokens.colors.accent
 ): RoundContextBarPalette {
     val night = tokens.night
     val shiftTarget = if (night) Color(0xFFF6F2EA) else Color(0xFF141821)
-    if (!tokens.floatingChrome) {
+    if (!tokens.capabilities.floatingChrome) {
         val shiftAmt = 0.14f
         val userBase = if (night) Color(0xFF6B93C4) else Color(0xFF2F5586)
         val writeBase = if (night) Color(0xFFC99652) else Color(0xFFA46920)
-        val outputBase = tokens.live
+        val outputBase = tokens.colors.live
         return RoundContextBarPalette(
             userEven = userBase,
             userOdd = lerp(userBase, shiftTarget, shiftAmt),
@@ -236,10 +238,10 @@ internal fun resolveRoundContextBarPalette(
             writeOdd = lerp(writeBase, shiftTarget, shiftAmt),
             outputEven = outputBase,
             outputOdd = lerp(outputBase, shiftTarget, shiftAmt),
-            trackBg = tokens.insetBg,
-            emptySliceBg = tokens.divider.copy(alpha = if (night) 0.55f else 0.45f),
-            gapColor = tokens.cardBg,
-            selectionRing = tokens.inkPrimary
+            trackBg = tokens.colors.insetBg,
+            emptySliceBg = tokens.colors.divider.copy(alpha = if (night) 0.55f else 0.45f),
+            gapColor = tokens.colors.cardBg,
+            selectionRing = tokens.colors.inkPrimary
         )
     }
     val shiftAmt = 0.15f
@@ -265,8 +267,8 @@ internal fun resolveRoundContextBarPalette(
     night: Boolean,
     accent: Color = Color.Unspecified
 ): RoundContextBarPalette {
-    val tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
-    val resolvedAccent = if (accent == Color.Unspecified) tokens.accent else accent
+    val tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
+    val resolvedAccent = if (accent == Color.Unspecified) tokens.colors.accent else accent
     return resolveRoundContextBarPalette(tokens = tokens, accent = resolvedAccent)
 }
 
@@ -491,7 +493,7 @@ internal fun RoundContext2DBarCard(
     rounds: List<UsageRound>,
     selectedRoundKey: String?,
     onSelectRound: (String?) -> Unit,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -517,16 +519,16 @@ internal fun RoundContext2DBarCard(
     }
     if (slices.isEmpty()) return
 
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = if (theme.skinTokens.night == night) {
-        theme.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = if (theme.night == night) {
+        theme
     } else {
-        remember(provider, night, theme.skinTokens.palette) {
-            provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+        remember(provider, night, theme.palette) {
+            provider.resolveTokens(night = night, palette = theme.palette)
         }
     }
-    val barPalette = remember(skinTokens, theme.accent) {
-        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.accent)
+    val barPalette = remember(skinTokens, theme.colors.accent) {
+        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.colors.accent)
     }
     val selectedSlice = remember(slices, selectedRoundKey) {
         selectedRoundKey?.let { key -> slices.firstOrNull { it.roundKey == key } }
@@ -559,8 +561,8 @@ internal fun RoundContext2DBarCard(
     }
     val caretPath = remember { Path() }
 
-    val barShape = RoundedCornerShape(if (skinTokens.floatingChrome) 9.dp else 6.dp)
-    val chipShape = skinTokens.chipShape
+    val barShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 9.dp else 6.dp)
+    val chipShape = skinTokens.shapes.chip
     val barDesc = stringResource(R.string.chat_round_growth_bar_desc)
 
     HubGroupCard(night = night, theme = theme, modifier = modifier) {
@@ -579,7 +581,7 @@ internal fun RoundContext2DBarCard(
                     text = stringResource(R.string.chat_round_growth_title),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -588,7 +590,7 @@ internal fun RoundContext2DBarCard(
                 Box(
                     modifier = Modifier
                         .clip(chipShape)
-                        .background(theme.insetBg)
+                        .background(theme.colors.insetBg)
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -599,7 +601,7 @@ internal fun RoundContext2DBarCard(
                         ),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false
@@ -622,12 +624,12 @@ internal fun RoundContext2DBarCard(
                             stringResource(R.string.chat_round_epoch_earlier, group.epochIndex - 1)
                         }
                         val pillBg = if (isActiveEpoch) {
-                            theme.accent.copy(alpha = if (night) 0.18f else 0.12f)
+                            theme.colors.accent.copy(alpha = if (night) 0.18f else 0.12f)
                         } else {
-                            theme.insetBg
+                            theme.colors.insetBg
                         }
                         val pillBorder = if (isActiveEpoch) {
-                            theme.accent.copy(alpha = if (night) 0.55f else 0.45f)
+                            theme.colors.accent.copy(alpha = if (night) 0.55f else 0.45f)
                         } else {
                             hubContainerBorderColor(night, theme)
                         }
@@ -656,7 +658,7 @@ internal fun RoundContext2DBarCard(
                                     text = epochLabel,
                                     fontSize = 10.5.sp,
                                     fontWeight = if (isActiveEpoch) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isActiveEpoch) theme.accent else theme.inkSub,
+                                    color = if (isActiveEpoch) theme.colors.accent else theme.colors.inkSecondary,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -795,8 +797,8 @@ internal fun RoundContext2DBarCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(if (skinTokens.floatingChrome) 8.dp else 5.dp))
-                    .background(if (selectedSlice != null) theme.accent.copy(alpha = if (night) 0.14f else 0.09f) else theme.insetBg)
+                    .clip(RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 8.dp else 5.dp))
+                    .background(if (selectedSlice != null) theme.colors.accent.copy(alpha = if (night) 0.14f else 0.09f) else theme.colors.insetBg)
                     .padding(horizontal = 8.dp, vertical = 4.5.dp)
             ) {
                 Text(
@@ -804,7 +806,7 @@ internal fun RoundContext2DBarCard(
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = if (selectedSlice != null) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selectedSlice != null) theme.inkMain else theme.inkSub,
+                    color = if (selectedSlice != null) theme.colors.inkPrimary else theme.colors.inkSecondary,
                     style = TabularNumStyle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -817,9 +819,9 @@ internal fun RoundContext2DBarCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                RoundLegendDot(barPalette.userEven, stringResource(R.string.chat_round_legend_user), theme.inkSub)
-                RoundLegendDot(barPalette.writeEven, stringResource(R.string.chat_round_legend_write), theme.inkSub)
-                RoundLegendDot(barPalette.outputEven, stringResource(R.string.chat_round_legend_output), theme.inkSub)
+                RoundLegendDot(barPalette.userEven, stringResource(R.string.chat_round_legend_user), theme.colors.inkSecondary)
+                RoundLegendDot(barPalette.writeEven, stringResource(R.string.chat_round_legend_write), theme.colors.inkSecondary)
+                RoundLegendDot(barPalette.outputEven, stringResource(R.string.chat_round_legend_output), theme.colors.inkSecondary)
             }
         }
     }
@@ -857,21 +859,21 @@ private data class MiniBarSegment(val fraction: Float, val color: Color)
 internal fun RoundTurnMiniStackedBar(
     round: UsageRound,
     isOddTurn: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier
 ) {
     val shares = remember(round) { extractRoundCategoryShares(round) }
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = if (theme.skinTokens.night == night) {
-        theme.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = if (theme.night == night) {
+        theme
     } else {
-        remember(provider, night, theme.skinTokens.palette) {
-            provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+        remember(provider, night, theme.palette) {
+            provider.resolveTokens(night = night, palette = theme.palette)
         }
     }
-    val palette = remember(skinTokens, theme.accent) {
-        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.accent)
+    val palette = remember(skinTokens, theme.colors.accent) {
+        resolveRoundContextBarPalette(tokens = skinTokens, accent = theme.colors.accent)
     }
     val segments = remember(shares, isOddTurn, palette) {
         buildList(3) {
@@ -883,7 +885,7 @@ internal fun RoundTurnMiniStackedBar(
     val density = LocalDensity.current
     val gapPx = remember(density) { with(density) { 1.25.dp.toPx() } }
     val desc = stringResource(R.string.chat_round_mini_bar_desc, round.ordinal)
-    val barShape = if (skinTokens.floatingChrome) CircleShape else RoundedCornerShape(3.dp)
+    val barShape = if (skinTokens.capabilities.floatingChrome) CircleShape else RoundedCornerShape(3.dp)
 
     Canvas(
         modifier = modifier

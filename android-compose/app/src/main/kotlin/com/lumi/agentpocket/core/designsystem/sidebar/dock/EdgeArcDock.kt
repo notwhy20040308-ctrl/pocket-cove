@@ -220,7 +220,7 @@ internal fun EdgeArcDockOverlay(
 
     val showHubPill = (renderState.active || exiting) && effectivePillAlpha > 0.01f
     val showDualPeerPills = renderState.dualEntriesAvailable || renderState.goalModeActive
-    val showTriplePeerPills = showDualPeerPills && renderState.scheduledTaskCount > 0
+    val showTriplePeerPills = showDualPeerPills && renderState.scheduledTaskSummary.hasAny
     val triplePillLayouts = remember(
         showTriplePeerPills,
         renderState.leftSide,
@@ -373,7 +373,9 @@ internal fun EdgeArcDockOverlay(
                     label = "edgeTripleHubPillScale",
                 )
                 val goalLabel = stringResource(R.string.goal_edge_arc_view_goal)
-                val scheduledLabel = stringResource(R.string.session_tasks_edge_arc_pill, renderState.scheduledTaskCount)
+                val scheduledLabel = renderState.scheduledTaskSummary.localizedText(
+                    renderState.scheduledTaskSummary.edgeArcPillLabelRes(),
+                )
                 val hubLabel = stringResource(R.string.goal_edge_arc_open_hub)
                 val pillWidthDp = with(density) { upperGoalLayout.width.toDp() }
                 val pillHeightDp = with(density) { upperGoalLayout.height.toDp() }

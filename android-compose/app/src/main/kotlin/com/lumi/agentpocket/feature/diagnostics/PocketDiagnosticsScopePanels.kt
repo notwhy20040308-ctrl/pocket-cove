@@ -35,6 +35,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun localizedExportScopeHint(scope: DiagnosticExportScope): String = when (scope) {
@@ -79,13 +82,13 @@ internal fun DiagnosticsExportActionButtons(
     onShareClick: () -> Unit,
     onCopyClick: () -> Unit,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     Button(
         onClick = onSaveClick,
         enabled = !busy,
         modifier = Modifier.fillMaxWidth().height(44.dp),
         shape = primaryButtonShape,
-        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = skinTokens.onAccent),
+        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = skinTokens.colors.onAccent),
     ) {
         Text(
             text = localizedExportPrimaryActionLabel(activeScope, busy),
@@ -125,26 +128,26 @@ internal fun DiagnosticsExportActionButtons(
 
 /**
  * Unified skin-agnostic diagnostic export scope selector (ISS-214 / P-2OD).
- * Elevated controls delegate directly to [PocketSurfaceProvider.chipSurface]; recessed tracks and
- * numeric stepper wells use [PocketSkinTokens.insetBg] + [PocketSkinTokens.divider].
+ * Elevated controls delegate directly to [UiSurfaceProvider.chipSurface]; recessed tracks and
+ * numeric stepper wells use [UiSkinTokens.insetBg] + [UiSkinTokens.divider].
  */
 @Composable
 internal fun DiagnosticExportScopePanel(
     state: DiagnosticExportUiState,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     enabled: Boolean,
     onStateChange: (DiagnosticExportUiState) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    val trackShape = skinTokens.chipShape
+    val trackShape = skinTokens.shapes.chip
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(trackShape)
-                .background(skinTokens.insetBg, trackShape)
-                .border(0.75.dp, skinTokens.divider, trackShape)
+                .background(skinTokens.colors.insetBg, trackShape)
+                .border(0.75.dp, skinTokens.colors.divider, trackShape)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -169,7 +172,7 @@ internal fun DiagnosticExportScopePanel(
 
         Text(
             text = localizedExportScopeHint(state.activeScope),
-            color = skinTokens.inkSecondary,
+            color = skinTokens.colors.inkSecondary,
             fontSize = 11.5.sp,
             lineHeight = 16.sp,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
@@ -180,14 +183,14 @@ internal fun DiagnosticExportScopePanel(
 @Composable
 internal fun RowScope.DiagnosticModeSegments(
     state: DiagnosticExportUiState,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     enabled: Boolean,
     focusManager: FocusManager,
     onStateChange: (DiagnosticExportUiState) -> Unit,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val selectedInk = if (skinTokens.night && skinTokens.floatingChrome) skinTokens.onAccent else accent
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val selectedInk = if (skinTokens.night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent
 
     listOf(
         DiagnosticExportMode.RECENT to stringResource(R.string.diag_scope_recent),
@@ -198,7 +201,7 @@ internal fun RowScope.DiagnosticModeSegments(
             Modifier
                 .weight(1f)
                 .height(32.dp)
-                .clip(skinTokens.chipShape)
+                .clip(skinTokens.shapes.chip)
                 .then(
                     if (selected) {
                         Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
@@ -222,7 +225,7 @@ internal fun RowScope.DiagnosticModeSegments(
                 text = label,
                 fontSize = 12.5.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) selectedInk else skinTokens.inkSecondary,
+                color = if (selected) selectedInk else skinTokens.colors.inkSecondary,
                 maxLines = 1,
             )
         }
@@ -319,16 +322,16 @@ internal fun DiagnosticRecentCountStepperControls(
 @Composable
 internal fun DiagnosticRecentScopeRow(
     state: DiagnosticExportUiState,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     enabled: Boolean,
     focusManager: FocusManager,
     onStateChange: (DiagnosticExportUiState) -> Unit,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val selectedInk = if (skinTokens.night && skinTokens.floatingChrome) skinTokens.onAccent else accent
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val selectedInk = if (skinTokens.night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -340,7 +343,7 @@ internal fun DiagnosticRecentScopeRow(
             val chipMod = with(surfaceProvider) {
                 Modifier
                     .defaultMinSize(minWidth = 36.dp, minHeight = 32.dp)
-                    .clip(skinTokens.chipShape)
+                    .clip(skinTokens.shapes.chip)
                     .chipSurface(tokens = skinTokens, tint = accent, selected = selected)
             }
             Box(
@@ -367,14 +370,14 @@ internal fun DiagnosticRecentScopeRow(
 
         Spacer(Modifier.weight(1f))
 
-        val stepperShape = skinTokens.inputShape
+        val stepperShape = skinTokens.shapes.input
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .height(32.dp)
                 .clip(stepperShape)
-                .background(skinTokens.insetBg, stepperShape)
-                .border(0.75.dp, skinTokens.divider, stepperShape),
+                .background(skinTokens.colors.insetBg, stepperShape)
+                .border(0.75.dp, skinTokens.colors.divider, stepperShape),
         ) {
             DiagnosticRecentCountStepperControls(state, inkMain, inkSub, accent, enabled, focusManager, onStateChange)
         }

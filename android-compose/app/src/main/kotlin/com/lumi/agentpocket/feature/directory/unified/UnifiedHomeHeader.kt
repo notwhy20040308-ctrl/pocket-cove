@@ -56,6 +56,10 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun BoxScope.UnifiedHomeTopChromeOverlay(
@@ -76,14 +80,14 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
     onOpenUsageHeatmap: (String) -> Unit,
     onRefresh: () -> Unit,
     search: HomeDirectorySearch,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
-    val containerSurface = if (tokens.floatingChrome) {
+    val containerSurface = if (tokens.capabilities.floatingChrome) {
         Modifier
     } else {
         with(provider) {
-            Modifier.topChromeSurface(tokens = tokens, edgeLevel = { 0 })
+            Modifier.chromeBarSurface(tokens = tokens, topBar = true, focused = false, edgeLevel = { 0 })
         }
     }
     Column(
@@ -151,7 +155,7 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
             )
         }
 
-        if (tokens.showEditorialDoubleRules) {
+        if (tokens.capabilities.showEditorialDoubleRules) {
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 provider.ChromeDivider(tokens = tokens)
             }
@@ -173,14 +177,14 @@ internal fun UnifiedHomeHeader(
     onToggleSearch: () -> Unit = {},
     searchActive: Boolean = false,
     offlineDemoMode: Boolean = false,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val dotCol = when {
-        offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.accent
-        offline -> tokens.warn
-        rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> tokens.warn
-        else -> tokens.connectedAccent
+        offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.colors.accent
+        offline -> tokens.colors.warn
+        rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> tokens.colors.warn
+        else -> tokens.colors.connectedAccent
     }
     val tinyStatus = HomeHeaderMetrics.localizedTinyStatus(
         fixtureScenario = fixtureScenario,
@@ -208,10 +212,10 @@ internal fun UnifiedHomeHeader(
         null
     }
 
-    val startPad = if (tokens.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 16.dp
-    val endPad = if (tokens.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 14.dp
-    val topPad = if (tokens.floatingChrome) HomeHeaderMetrics.HEADER_TOP_PADDING_DP.dp else 10.dp
-    val bottomPad = if (tokens.floatingChrome) HomeHeaderMetrics.HEADER_BOTTOM_PADDING_DP.dp else 9.dp
+    val startPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 16.dp
+    val endPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_HORIZONTAL_PADDING_DP.dp else 14.dp
+    val topPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_TOP_PADDING_DP.dp else 10.dp
+    val bottomPad = if (tokens.capabilities.floatingChrome) HomeHeaderMetrics.HEADER_BOTTOM_PADDING_DP.dp else 9.dp
 
     Row(
         modifier = Modifier
@@ -220,11 +224,11 @@ internal fun UnifiedHomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MastheadIdentityWithHost(tokens.night, tokens.palette, Modifier.weight(1f)) {
-            if (tokens.floatingChrome) {
+            if (tokens.capabilities.floatingChrome) {
                 val plateMod = with(provider) {
                     Modifier
                         .height(HomeHeaderMetrics.mastheadHeight)
-                        .floatingOverlaySurface(tokens = tokens, tint = tokens.accent)
+                        .floatingOverlaySurface(tokens = tokens, tint = tokens.colors.accent)
                 }
                     .semantics { contentDescription = linkStatusDesc }
                     .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
@@ -238,10 +242,10 @@ internal fun UnifiedHomeHeader(
                         Text(
                             text = stringResource(R.string.app_name),
                             fontSize = 14.sp,
-                            fontFamily = tokens.titleFont,
+                            fontFamily = tokens.typography.titleFont,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp,
-                            color = tokens.inkPrimary,
+                            color = tokens.colors.inkPrimary,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -251,8 +255,8 @@ internal fun UnifiedHomeHeader(
                             Spacer(Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(tokens.badgeShape)
-                                    .background(tokens.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
+                                    .clip(tokens.shapes.badge)
+                                    .background(tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -260,10 +264,10 @@ internal fun UnifiedHomeHeader(
                                     text = slotBadgeText,
                                     style = TextStyle(
                                         fontSize = 10.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum",
-                                        color = tokens.accent,
+                                        color = tokens.colors.accent,
                                     ),
                                     maxLines = 1,
                                     softWrap = false,
@@ -276,21 +280,21 @@ internal fun UnifiedHomeHeader(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(if (otherPending > 0) tokens.warn else tokens.accent),
+                                    .background(if (otherPending > 0) tokens.colors.warn else tokens.colors.accent),
                             )
                         }
                         val showCompactTinyStatus = tinyStatus.isNotEmpty() && (!showHostSlot || offlineDemoMode)
                         if (showCompactTinyStatus) {
                             val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
                             val statusInk = when {
-                                isDegraded -> tokens.warn
-                                offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.accent
-                                else -> tokens.inkSecondary
+                                isDegraded -> tokens.colors.warn
+                                offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> tokens.colors.accent
+                                else -> tokens.colors.inkSecondary
                             }
                             Spacer(Modifier.width(5.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(tokens.badgeShape)
+                                    .clip(tokens.shapes.badge)
                                     .background(statusInk.copy(alpha = if (tokens.night) 0.20f else 0.12f))
                                     .padding(horizontal = 5.5.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center,
@@ -299,7 +303,7 @@ internal fun UnifiedHomeHeader(
                                     text = tinyStatus,
                                     style = TextStyle(
                                         fontSize = 10.sp,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",
                                         color = statusInk,
@@ -331,27 +335,27 @@ internal fun UnifiedHomeHeader(
                         Text(
                             text = "$dateStamp · $statusWord",
                             fontSize = 10.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.6.sp,
-                            color = if (offline) tokens.warn else tokens.inkSecondary,
+                            color = if (offline) tokens.colors.warn else tokens.colors.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (showHostSlot) {
                             Box(
                                 modifier = Modifier
-                                    .clip(tokens.badgeShape)
-                                    .background(tokens.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
+                                    .clip(tokens.shapes.badge)
+                                    .background(tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f))
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = slotBadgeText,
                                     fontSize = 9.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
-                                    color = tokens.accent,
+                                    color = tokens.colors.accent,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -362,7 +366,7 @@ internal fun UnifiedHomeHeader(
                                 modifier = Modifier
                                     .size(5.5.dp)
                                     .clip(CircleShape)
-                                    .background(if (otherPending > 0) tokens.warn else tokens.accent),
+                                    .background(if (otherPending > 0) tokens.colors.warn else tokens.colors.accent),
                             )
                         }
                     }
@@ -370,10 +374,10 @@ internal fun UnifiedHomeHeader(
                     Text(
                         text = stringResource(R.string.app_name),
                         fontSize = 21.sp,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp,
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -383,7 +387,7 @@ internal fun UnifiedHomeHeader(
 
         Spacer(Modifier.width(6.dp))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(if (tokens.floatingChrome) 4.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tokens.capabilities.floatingChrome) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             UnifiedHeaderActionButton(
@@ -396,7 +400,7 @@ internal fun UnifiedHomeHeader(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = if (searchActive) tokens.accent else tokens.inkPrimary,
+                    tint = if (searchActive) tokens.colors.accent else tokens.colors.inkPrimary,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -409,7 +413,7 @@ internal fun UnifiedHomeHeader(
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    tint = tokens.sealAccent,
+                    tint = tokens.colors.sealAccent,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -419,7 +423,7 @@ internal fun UnifiedHomeHeader(
                 tokens = tokens,
                 provider = provider,
             ) {
-                DayNightLineIcon(nightMode = tokens.night, tint = tokens.inkPrimary, size = 15.5.dp)
+                DayNightLineIcon(nightMode = tokens.night, tint = tokens.colors.inkPrimary, size = 15.5.dp)
             }
             Box {
                 UnifiedHeaderActionButton(
@@ -431,7 +435,7 @@ internal fun UnifiedHomeHeader(
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = tokens.inkSecondary,
+                        tint = tokens.colors.inkSecondary,
                         modifier = Modifier.size(15.5.dp),
                     )
                 }
@@ -442,8 +446,8 @@ internal fun UnifiedHomeHeader(
                             .offset(x = (-1).dp, y = 1.dp)
                             .size(7.5.dp)
                             .clip(CircleShape)
-                            .background(if (tokens.floatingChrome) tokens.live else tokens.sealAccent)
-                            .border(1.1.dp, tokens.cardBg, CircleShape),
+                            .background(if (tokens.capabilities.floatingChrome) tokens.colors.live else tokens.colors.sealAccent)
+                            .border(1.1.dp, tokens.colors.cardBg, CircleShape),
                     )
                 }
             }
@@ -463,13 +467,13 @@ internal fun UnifiedSubrouteHeader(
     onRefresh: () -> Unit,
     onToggleSearch: () -> Unit = {},
     searchActive: Boolean = false,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val activePlatform = route.takeIf { it.startsWith("platform:") }?.removePrefix("platform:")
     val activeTint = activePlatform?.let {
         RecapPalette.agentColor(it, tokens)
-    } ?: tokens.accent
+    } ?: tokens.colors.accent
     var moreExpanded by remember(route) { mutableStateOf(false) }
 
     val title = when (route) {
@@ -506,12 +510,12 @@ internal fun UnifiedSubrouteHeader(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = null,
-                tint = tokens.inkPrimary,
+                tint = tokens.colors.inkPrimary,
                 modifier = Modifier.size(17.dp),
             )
         }
 
-        if (tokens.floatingChrome) {
+        if (tokens.capabilities.floatingChrome) {
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
@@ -519,7 +523,7 @@ internal fun UnifiedSubrouteHeader(
                 val titlePlateMod = with(provider) {
                     Modifier
                         .height(HomeHeaderMetrics.mastheadHeight)
-                        .topChromeSurface(tokens = tokens, edgeLevel = { 0 })
+                        .chromeBarSurface(tokens = tokens, topBar = true, focused = false, edgeLevel = { 0 })
                 }
                 Box(modifier = titlePlateMod, contentAlignment = Alignment.CenterStart) {
                     Row(
@@ -532,10 +536,10 @@ internal fun UnifiedSubrouteHeader(
                             Text(
                                 text = title,
                                 fontSize = 14.5.sp,
-                                fontFamily = tokens.titleFont,
+                                fontFamily = tokens.typography.titleFont,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.2).sp,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -544,14 +548,14 @@ internal fun UnifiedSubrouteHeader(
                             GlassPrismEmblem(
                                 tint = activeTint,
                                 night = tokens.night,
-                                paper = !tokens.floatingChrome,
+                                paper = !tokens.capabilities.floatingChrome,
                             )
                             Text(
                                 text = "$sessionCount",
                                 fontSize = 14.5.sp,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.Bold,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 style = TabularNumStyle,
                                 maxLines = 1,
                                 softWrap = false,
@@ -561,20 +565,20 @@ internal fun UnifiedSubrouteHeader(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(12.dp)
-                                        .background(tokens.inkSecondary.copy(alpha = 0.28f)),
+                                        .background(tokens.colors.inkSecondary.copy(alpha = 0.28f)),
                                 )
                                 Box(
                                     modifier = Modifier
                                         .size(6.5.dp)
                                         .clip(CircleShape)
-                                        .background(tokens.runningAccent),
+                                        .background(tokens.colors.runningAccent),
                                 )
                                 Text(
                                     text = "$runningCount",
                                     fontSize = 13.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = tokens.runningAccent,
+                                    color = tokens.colors.runningAccent,
                                     style = TabularNumStyle,
                                     maxLines = 1,
                                     softWrap = false,
@@ -585,10 +589,10 @@ internal fun UnifiedSubrouteHeader(
                             Text(
                                 text = title,
                                 fontSize = 14.5.sp,
-                                fontFamily = tokens.titleFont,
+                                fontFamily = tokens.typography.titleFont,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.2).sp,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -605,10 +609,10 @@ internal fun UnifiedSubrouteHeader(
                 Text(
                     text = title,
                     fontSize = 15.5.sp,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.2).sp,
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -616,8 +620,8 @@ internal fun UnifiedSubrouteHeader(
                 Text(
                     text = subtitle,
                     fontSize = 10.5.sp,
-                    fontFamily = tokens.metaFont,
-                    color = tokens.inkSecondary,
+                    fontFamily = tokens.typography.metaFont,
+                    color = tokens.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -634,7 +638,7 @@ internal fun UnifiedSubrouteHeader(
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    tint = tokens.sealAccent,
+                    tint = tokens.colors.sealAccent,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -650,7 +654,7 @@ internal fun UnifiedSubrouteHeader(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = if (searchActive) tokens.accent else tokens.inkPrimary,
+                tint = if (searchActive) tokens.colors.accent else tokens.colors.inkPrimary,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -666,9 +670,9 @@ internal fun UnifiedSubrouteHeader(
                     Canvas(Modifier.size(14.5.dp)) {
                         val r = 1.55.dp.toPx()
                         val cy = size.height * 0.5f
-                        drawCircle(tokens.inkPrimary, r, Offset(size.width * 0.20f, cy))
-                        drawCircle(tokens.inkPrimary, r, Offset(size.width * 0.50f, cy))
-                        drawCircle(tokens.inkPrimary, r, Offset(size.width * 0.80f, cy))
+                        drawCircle(tokens.colors.inkPrimary, r, Offset(size.width * 0.20f, cy))
+                        drawCircle(tokens.colors.inkPrimary, r, Offset(size.width * 0.50f, cy))
+                        drawCircle(tokens.colors.inkPrimary, r, Offset(size.width * 0.80f, cy))
                     }
                 }
                 AdaptiveDropdownMenu(
@@ -676,7 +680,7 @@ internal fun UnifiedSubrouteHeader(
                     onDismissRequest = { moreExpanded = false },
                     night = tokens.night,
                     palette = tokens.palette,
-                    paper = !tokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                 ) {
                     AdaptiveDropdownMenuItem(
                         label = stringResource(R.string.home_cd_usage_heatmap),
@@ -708,7 +712,7 @@ internal fun UnifiedSubrouteHeader(
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = null,
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -721,8 +725,8 @@ internal fun UnifiedRecentGroupingBar(
     grouping: RecentGrouping,
     onSelect: (RecentGrouping) -> Unit,
     modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     Row(
         modifier = modifier
@@ -733,12 +737,12 @@ internal fun UnifiedRecentGroupingBar(
     ) {
         RecentGrouping.entries.forEach { mode ->
             val active = grouping == mode
-            val tint = if (active) tokens.accent else tokens.inkSecondary
+            val tint = if (active) tokens.colors.accent else tokens.colors.inkSecondary
             val label = stringResource(mode.labelRes)
             val chipMod = with(provider) {
                 Modifier
-                    .clip(tokens.chipShape)
-                    .chipSurface(tokens = tokens, tint = tokens.accent, selected = active)
+                    .clip(tokens.shapes.chip)
+                    .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = active)
                     .semantics {
                         contentDescription = label
                         selected = active
@@ -755,7 +759,7 @@ internal fun UnifiedRecentGroupingBar(
                     Text(
                         text = label,
                         fontSize = 12.sp,
-                        fontFamily = if (active) tokens.titleFont else tokens.bodyFont,
+                        fontFamily = if (active) tokens.typography.titleFont else tokens.typography.bodyFont,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = tint,
                         maxLines = 1,
@@ -773,24 +777,24 @@ internal fun UnifiedHeaderActionButton(
     desc: String,
     onClick: () -> Unit,
     active: Boolean = false,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val btnMod = with(provider) {
-        if (tokens.floatingChrome) {
+        if (tokens.capabilities.floatingChrome) {
             Modifier
                 .size(HomeHeaderMetrics.orbButtonSize)
                 .floatingOverlaySurface(
                     tokens = tokens,
-                    tint = tokens.accent,
-                    shape = tokens.controlShape,
+                    tint = tokens.colors.accent,
+                    shape = tokens.shapes.control,
                 )
                 .then(
                     if (active) {
                         Modifier.background(
-                            tokens.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f),
-                            tokens.controlShape,
+                            tokens.colors.accent.copy(alpha = if (tokens.night) 0.24f else 0.14f),
+                            tokens.shapes.control,
                         )
                     } else {
                         Modifier
@@ -801,8 +805,8 @@ internal fun UnifiedHeaderActionButton(
         } else {
             Modifier
                 .size(HomeHeaderMetrics.orbButtonSize)
-                .clip(tokens.controlShape)
-                .toolbarIconSurface(tokens = tokens, active = active)
+                .clip(tokens.shapes.control)
+                .toolbarButtonSurface(tokens = tokens, active = active)
                 .semantics { contentDescription = desc }
                 .clickable(onClick = onClick)
         }

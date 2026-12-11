@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.lumi.agentpocket.R
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure JVM-testable domain models, JSON parser, copy formatter, and dual-skin surface tokens
@@ -190,19 +191,19 @@ internal data class QuestionAnswerSurfaceSpec(
 )
 
 internal fun resolveQuestionAnswerSurfaceSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): QuestionAnswerSurfaceSpec {
     val night = tokens.night
     val palette = tokens.palette
-    return if (!tokens.floatingChrome) {
-        val cardFill = tokens.cardBg
-        val cardBase = tokens.cardBg
-        val insetFill = tokens.insetBg
-        val ink = tokens.inkPrimary
-        val inkMuted = tokens.inkSecondary
-        val rule = tokens.divider
-        val stamp = tokens.accent
-        val seal = tokens.sealAccent
+    return if (!tokens.capabilities.floatingChrome) {
+        val cardFill = tokens.colors.cardBg
+        val cardBase = tokens.colors.cardBg
+        val insetFill = tokens.colors.insetBg
+        val ink = tokens.colors.inkPrimary
+        val inkMuted = tokens.colors.inkSecondary
+        val rule = tokens.colors.divider
+        val stamp = tokens.colors.accent
+        val seal = tokens.colors.sealAccent
         val selectedFill = stamp.copy(alpha = if (night) 0.14f else 0.08f).compositeOver(cardBase)
         val countBg = stamp.copy(alpha = if (night) 0.14f else 0.08f).compositeOver(cardFill)
         val indexBg = stamp.copy(alpha = if (night) 0.15f else 0.09f).compositeOver(cardFill)
@@ -259,9 +260,9 @@ internal fun resolveQuestionAnswerSurfaceSpec(
             skippedPillInk = safeSkippedInk
         )
     } else {
-        val ink = tokens.inkPrimary
-        val accent = tokens.accent
-        val danger = tokens.danger
+        val ink = tokens.colors.inkPrimary
+        val accent = tokens.colors.accent
+        val danger = tokens.colors.danger
         val backdropAnchor = if (night) {
             Color(0xFF0A1222)
         } else {
@@ -378,7 +379,7 @@ internal fun resolveQuestionAnswerSurfaceSpec(
     night: Boolean,
     palette: String
 ): QuestionAnswerSurfaceSpec = resolveQuestionAnswerSurfaceSpec(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,

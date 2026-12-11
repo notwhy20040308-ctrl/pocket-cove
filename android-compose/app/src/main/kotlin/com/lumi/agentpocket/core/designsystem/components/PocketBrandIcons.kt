@@ -19,14 +19,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val LocalPlatformDescriptors = compositionLocalOf<Map<String, PlatformDescriptor>> { emptyMap() }
 
 @Composable
-internal fun platformDisplayAccent(id: String, tokens: PocketSkinTokens): Color {
+internal fun platformDisplayAccent(id: String, tokens: UiSkinTokens): Color {
     val accent = LocalPlatformDescriptors.current[id]?.accentColor?.removePrefix("#")
     return accent?.takeIf { it.length == 6 }?.toIntOrNull(16)
-        ?.let { Color(it or 0xFF000000.toInt()) } ?: tokens.platformAccent(id)
+        ?.let { Color(it or 0xFF000000.toInt()) } ?: tokens.colors.platformAccent(id)
 }
 
 /**

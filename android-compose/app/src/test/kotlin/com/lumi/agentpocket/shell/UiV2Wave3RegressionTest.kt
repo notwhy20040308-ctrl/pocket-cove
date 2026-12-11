@@ -12,6 +12,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Pure runtime behavioral regression tests for UI v2.2 state slices, skin tokens, and shell routing.
@@ -88,14 +90,14 @@ class UiV2Wave3RegressionTest {
 
     @Test
     fun skinTokensPreserveGlassAndPaperMessageLayoutParity() {
-        val glass = resolveGlassSkinTokens(night = false, palette = "mint")
-        val paper = resolvePaperSkinTokens(night = false, palette = "mint")
-        assertFalse("Glass skin keeps boxed AI bubbles", glass.userBubbleUnboxedAi)
-        assertFalse("Glass skin does not align tucks by role", glass.alignTucksByRole)
-        assertTrue("Paper skin uses unboxed AI reading layout", paper.userBubbleUnboxedAi)
-        assertTrue("Paper skin aligns tucks by role", paper.alignTucksByRole)
-        assertTrue(glass.floatingChrome)
-        assertFalse(paper.floatingChrome)
+        val glass = resolveGlassUiSkinTokens(night = false, palette = "mint")
+        val paper = resolvePaperUiSkinTokens(night = false, palette = "mint")
+        assertFalse("Glass skin keeps boxed AI bubbles", glass.capabilities.unboxedAssistantMessages)
+        assertFalse("Glass skin does not align tucks by role", glass.capabilities.alignTucksByRole)
+        assertTrue("Paper skin uses unboxed AI reading layout", paper.capabilities.unboxedAssistantMessages)
+        assertTrue("Paper skin aligns tucks by role", paper.capabilities.alignTucksByRole)
+        assertTrue(glass.capabilities.floatingChrome)
+        assertFalse(paper.capabilities.floatingChrome)
     }
 
     @Test
@@ -104,12 +106,12 @@ class UiV2Wave3RegressionTest {
         val hits = mutableListOf<String>()
         GlassProbe.testTrace = GlassTrace { hits.add(it) }
         try {
-            val provider = PocketSkinRegistry.resolve("paper_journal")
+            val provider = BuiltInSkinsBootstrap.resolveProvider("paper_journal")
             assertEquals("paper_journal", provider.skinId)
             val tokens = provider.resolveTokens(night = false, palette = "mint")
-            assertFalse(tokens.floatingChrome)
-            assertFalse(tokens.supportsLiveBackdrop)
-            assertTrue("Resolving PaperSurfaceProvider must record 0 GlassProbe hits, got $hits", hits.isEmpty())
+            assertFalse(tokens.capabilities.floatingChrome)
+            assertFalse(tokens.capabilities.supportsLiveBackdrop)
+            assertTrue("Resolving PaperUiSurfaceProvider must record 0 GlassProbe hits, got $hits", hits.isEmpty())
         } finally {
             GlassProbe.testTrace = prev
         }
@@ -134,9 +136,9 @@ class UiV2Wave3RegressionTest {
 
     @Test
     fun pocketPackNativeToPackToNativeHotSwitchPreservesStateAndRevertsCleanly() {
-        val prevPackId = PocketSkinRegistry.resolve("liquid_glass").skinId
-        val paperId = PocketSkinRegistry.resolve("paper_journal").skinId
-        val fallbackId = PocketSkinRegistry.resolve("unknown_future_skin").skinId
+        val prevPackId = BuiltInSkinsBootstrap.resolveProvider("liquid_glass").skinId
+        val paperId = BuiltInSkinsBootstrap.resolveProvider("paper_journal").skinId
+        val fallbackId = BuiltInSkinsBootstrap.resolveProvider("unknown_future_skin").skinId
         assertEquals("liquid_glass", prevPackId)
         assertEquals("paper_journal", paperId)
         assertEquals("liquid_glass", fallbackId)

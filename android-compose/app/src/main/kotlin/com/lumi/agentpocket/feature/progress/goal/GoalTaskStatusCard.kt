@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure state projection for the unified collapsible `/goal` long-task card (IDEA-030).
@@ -161,6 +163,7 @@ internal fun resolveGoalTaskCardState(
 
     val hasCursorNotice = streamCursorNotice.requiresAttention
     val hasPendingApproval = runProgress?.pendingApproval != null
+    val hasIdleBackgroundTasks = !isRunning && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
     val goalStatusRaw = effectiveGoal?.status?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
     val waitingOnSubagents = !isRunning && activeSubagentCount > 0
 
@@ -198,7 +201,7 @@ internal fun resolveGoalTaskCardState(
         activeSubagentCount = activeSubagentCount,
         totalSubagentCount = totalSubagentCount,
         suppressSeparateGoalStrip = true,
-        suppressStreamingProgressBar = !hasCursorNotice && !hasPendingApproval,
+        suppressStreamingProgressBar = !hasCursorNotice && !hasPendingApproval && !hasIdleBackgroundTasks,
         phaseRaw = runProgress?.phase,
         goalStatusRaw = goalStatusRaw,
         waitingOnSubagents = waitingOnSubagents,
@@ -236,14 +239,14 @@ internal data class GoalTaskCardVisualSpec(
  *   0 `surfaceVariant`, 0 emoji.
  */
 internal fun resolveGoalTaskCardVisualSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): GoalTaskCardVisualSpec {
     val night = tokens.night
-    if (!tokens.floatingChrome) {
-        val seal = tokens.sealAccent
-        val ink = tokens.inkPrimary
-        val inkMuted = tokens.inkSecondary
-        val inset = tokens.insetBg
+    if (!tokens.capabilities.floatingChrome) {
+        val seal = tokens.colors.sealAccent
+        val ink = tokens.colors.inkPrimary
+        val inkMuted = tokens.colors.inkSecondary
+        val inset = tokens.colors.insetBg
         val noteBg = if (night) Color(0xFF332C24) else Color(0xFFF0E4CD)
         val noteEdge = if (night) Color(0xFF745A3E) else Color(0xFFC5A675)
         return GoalTaskCardVisualSpec(
@@ -258,19 +261,19 @@ internal fun resolveGoalTaskCardVisualSpec(
             secondaryColor = inkMuted,
             badgeBg = inset,
             badgeInk = ink,
-            progressTrack = tokens.divider,
+            progressTrack = tokens.colors.divider,
             progressFill = seal,
             actionBg = inset,
             actionInk = ink,
-            stopBg = tokens.danger,
-            stopInk = tokens.onAccent,
-            dividerColor = tokens.divider
+            stopBg = tokens.colors.danger,
+            stopInk = tokens.colors.onAccent,
+            dividerColor = tokens.colors.divider
         )
     }
     val palette = tokens.palette
     val amber = if (night) Color(0xFFFFC46B) else Color(0xFFE88B2B)
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
     val glassBase = resolveComposerFloatingSurfaceCore(night = night, palette = palette, tint = amber)
     val inlayFill = resolveGlassMaterialSpec(GlassMaterialTier.INLAY_CONTROL, night, palette).inlayFill
     return GoalTaskCardVisualSpec(
@@ -289,8 +292,8 @@ internal fun resolveGoalTaskCardVisualSpec(
         progressFill = amber,
         actionBg = inlayFill,
         actionInk = inkMain,
-        stopBg = tokens.danger,
-        stopInk = tokens.onAccent,
+        stopBg = tokens.colors.danger,
+        stopInk = tokens.colors.onAccent,
         dividerColor = inkMain.copy(alpha = if (night) 0.10f else 0.08f)
     )
 }
@@ -300,7 +303,7 @@ internal fun resolveGoalTaskCardVisualSpec(
     night: Boolean,
     palette: String
 ): GoalTaskCardVisualSpec = resolveGoalTaskCardVisualSpec(
-    PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night, palette = palette)
+    BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night, palette = palette)
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -331,32 +334,32 @@ internal fun GoalTaskStatusCard(
             expanded = true
         }
     }
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = rememberAdaptiveSheetTokens(night = night, palette = palette).skinTokens
-    val beaconColor = if (skinTokens.floatingChrome) skinTokens.warn else skinTokens.sealAccent
-    val beaconHaloColor = if (skinTokens.floatingChrome) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = rememberUiSkinTokens(night = night, palette = palette)
+    val beaconColor = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.warn else skinTokens.colors.sealAccent
+    val beaconHaloColor = if (skinTokens.capabilities.floatingChrome) {
         beaconColor.copy(alpha = if (night) 0.17f else 0.12f)
     } else {
         Color.Transparent
     }
-    val titleColor = skinTokens.inkPrimary
-    val secondaryColor = skinTokens.inkSecondary
-    val badgeInk = if (skinTokens.floatingChrome) beaconColor else skinTokens.inkPrimary
-    val badgeBg = if (skinTokens.floatingChrome) {
+    val titleColor = skinTokens.colors.inkPrimary
+    val secondaryColor = skinTokens.colors.inkSecondary
+    val badgeInk = if (skinTokens.capabilities.floatingChrome) beaconColor else skinTokens.colors.inkPrimary
+    val badgeBg = if (skinTokens.capabilities.floatingChrome) {
         beaconColor.copy(alpha = if (night) 0.16f else 0.12f)
     } else {
-        skinTokens.insetBg
+        skinTokens.colors.insetBg
     }
-    val progressTrack = skinTokens.divider
+    val progressTrack = skinTokens.colors.divider
     val progressFill = beaconColor
-    val stopBg = skinTokens.danger
-    val stopInk = skinTokens.onAccent
-    val dividerColor = skinTokens.divider
+    val stopBg = skinTokens.colors.danger
+    val stopInk = skinTokens.colors.onAccent
+    val dividerColor = skinTokens.colors.divider
 
     val reduceMotion = LocalReduceMotion.current
     val motion = rememberVisibleDecorativeMotion(
         reduceMotion = reduceMotion,
-        active = skinTokens.floatingChrome && (cardState.isRunning || cardState.submitting || cardState.waitingOnSubagents),
+        active = skinTokens.capabilities.floatingChrome && (cardState.isRunning || cardState.submitting || cardState.waitingOnSubagents),
     )
     val pulse = rememberDecorativePhase(
         enabled = motion.enabled,
@@ -365,7 +368,7 @@ internal fun GoalTaskStatusCard(
     )
     val staticPulse = remember { mutableFloatStateOf(0.92f) }
 
-    val surfaceShape = if (compact && !expanded) skinTokens.islandShape else skinTokens.cardShape
+    val surfaceShape = if (compact && !expanded) skinTokens.shapes.island else skinTokens.shapes.card
     val surfaceMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
@@ -411,7 +414,7 @@ internal fun GoalTaskStatusCard(
     val toggleDesc = stringResource(
         if (expanded) R.string.chat_goal_card_toggle_collapse else R.string.chat_goal_card_toggle_expand
     )
-    val pillShape = skinTokens.chipShape
+    val pillShape = skinTokens.shapes.chip
 
     Box(
         modifier = modifier.then(surfaceMod)
@@ -419,7 +422,7 @@ internal fun GoalTaskStatusCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (!skinTokens.floatingChrome) Modifier.padding(start = 3.dp) else Modifier)
+                .then(if (!skinTokens.capabilities.floatingChrome) Modifier.padding(start = 3.dp) else Modifier)
         ) {
             // Collapsed 44dp optical pill header (always visible)
             Row(
@@ -452,7 +455,7 @@ internal fun GoalTaskStatusCard(
                         text = collapsedTitle,
                         fontSize = 12.5.sp,
                         lineHeight = 16.sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.SemiBold,
                         color = titleColor,
                         maxLines = 1,
@@ -482,7 +485,7 @@ internal fun GoalTaskStatusCard(
                         Text(
                             text = "${cardState.doneSteps}/${cardState.totalSteps}",
                             fontSize = 10.5.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             color = badgeInk,
                             style = TextStyle(fontFeatureSettings = "tnum"),
@@ -512,7 +515,7 @@ internal fun GoalTaskStatusCard(
                         Text(
                             text = stringResource(R.string.chat_goal_card_badge_subagents, cardState.activeSubagentCount),
                             fontSize = 10.sp,
-                            fontFamily = skinTokens.metaFont,
+                            fontFamily = skinTokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeInk,
                             style = TextStyle(fontFeatureSettings = "tnum"),
@@ -592,7 +595,7 @@ internal fun GoalTaskStatusCard(
                                     Text(
                                         text = localizedRunPhaseLabel(cardState.phaseRaw).ifBlank { phase },
                                         fontSize = 10.5.sp,
-                                        fontFamily = skinTokens.metaFont,
+                                        fontFamily = skinTokens.typography.metaFont,
                                         fontWeight = FontWeight.SemiBold,
                                         color = badgeInk,
                                         maxLines = 1,
@@ -788,15 +791,15 @@ private fun GoalCardElapsedTimeText(
 @Composable
 private fun GoalCardActionChip(
     label: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ink: Color,
     active: Boolean = false,
-    tint: Color = tokens.accent,
+    tint: Color = tokens.colors.accent,
     solidBg: Color = Color.Unspecified,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val pillShape = tokens.chipShape
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val pillShape = tokens.shapes.chip
     val chipMod = if (solidBg != Color.Unspecified) {
         Modifier
             .heightIn(min = 32.dp)

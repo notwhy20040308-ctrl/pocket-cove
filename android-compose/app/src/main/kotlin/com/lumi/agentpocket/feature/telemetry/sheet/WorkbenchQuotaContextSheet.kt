@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure Session-Level Telemetry & Model Settings Bottom Sheet.
@@ -96,12 +99,12 @@ internal fun SessionTelemetryInspectorContent(
     val alerts = selectFreshestSessionAlerts(telemetry, ctx)
     val activeChanges = state.runProgress?.changes ?: state.lastCompletedRunProgress?.changes
 
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val warnInk = theme.warn
-    val dangerInk = theme.danger
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
+    val warnInk = theme.colors.warn
+    val dangerInk = theme.colors.danger
 
     var selectedTab by rememberSaveable(session.id) { mutableIntStateOf(0) } // 0=Overview, 1=Buckets, 2=Calls
     val descriptor = LocalPlatformDescriptors.current[session.agent]
@@ -328,7 +331,7 @@ internal fun SessionTelemetryInspectorContent(
                                         R.string.common_fast_scroll_named,
                                         stringResource(R.string.chat_telemetry_tab_overview)
                                     ),
-                                    paper = !skinTokens.floatingChrome,
+                                    paper = !skinTokens.capabilities.floatingChrome,
                                     night = night,
                                     secondary = inkSub,
                                     accent = accent,
@@ -378,15 +381,15 @@ private fun DockedTelemetryInspectorHeader(
     showMetaInfo: Boolean,
     refreshing: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onToggleMetaInfo: () -> Unit,
     onRefresh: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = LocalPocketSkinTokens.current
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val metaInfoDesc = stringResource(R.string.chat_telemetry_meta_info_desc)
 
     Row(
@@ -399,7 +402,7 @@ private fun DockedTelemetryInspectorHeader(
                     text = stringResource(R.string.chat_topbar_session_status),
                     fontSize = 18.sp,
                     lineHeight = 25.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = inkMain
                 )
@@ -411,8 +414,8 @@ private fun DockedTelemetryInspectorHeader(
             Text(subTitle, fontSize = 11.5.sp, color = inkSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
-        val headerBtnSize = if (skinTokens.floatingChrome) 32.dp else 30.dp
-        val headerBtnShape = skinTokens.controlShape
+        val headerBtnSize = if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp
+        val headerBtnShape = skinTokens.shapes.control
         if (activeCtx != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -461,7 +464,7 @@ internal fun QuickModelThinkingSheet(
 ) {
     val session = state.activeSession ?: return
     val ms = state.modelSettings
-    val theme = rememberAdaptiveSheetTokens(night, palette)
+    val theme = rememberUiSkinTokens(night, palette)
 
     val initialDraft = remember(session.id) { ms?.let { SessionCapabilities.resolveDraftModelSelection(it) } }
     var draftModelId by remember(session.id) { mutableStateOf(initialDraft?.first.orEmpty()) }

@@ -72,11 +72,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private const val UNIFIED_COMPOSER_MIN_HIT_DP = 44
 
 /**
- * Single-copy chat composer driven purely by [LocalPocketSkinTokens] and [LocalPocketSurfaceProvider].
+ * Single-copy chat composer driven purely by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  * Unifies capability/submit arbitration, floating/folio chrome containers, accessories, and toolbar actions.
  */
 @Composable
@@ -113,8 +117,8 @@ internal fun BoxScope.UnifiedChatComposer(
     edgeLevel: () -> Int = { 0 },
     maxContentWidth: Dp = Dp.Unspecified,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val padBridge = LocalPadWorkbenchBridge.current
     val typingProbe = rememberPerformanceScreenProbe(chatPerformancePane(padBridge), state.activeSession?.id)
     val sendProbe = rememberPerformanceScreenProbe(chatPerformancePane(padBridge), state.activeSession?.id)
@@ -135,8 +139,8 @@ internal fun BoxScope.UnifiedChatComposer(
     // instead of hiding it into the narrow side rail.
     val progressInShell = false
     val night = tokens.night
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
     val controls = state.sendControls
 
     // Stable State<Boolean> handle that survives state.activeDraft revisions; never read `.value`
@@ -206,6 +210,9 @@ internal fun BoxScope.UnifiedChatComposer(
     val onOpenSubagentsStable: () -> Unit = remember(continuity) {
         { continuity.showSubagentsSheet.value = true }
     }
+    val onOpenSessionInfoStable: () -> Unit = remember(continuity) {
+        { continuity.chatPanels.sessionInfo = true }
+    }
 
     val widthCapModifier = when {
         isLandscapePad && !isPadSplit -> Modifier.widthIn(max = 760.dp)
@@ -230,6 +237,8 @@ internal fun BoxScope.UnifiedChatComposer(
                 sessionId = session.id,
                 sessionAgent = session.agent,
                 sessionWritable = session.writable,
+                sessionBackgroundActive = session.backgroundActive,
+                sessionBackgroundTaskCount = session.backgroundTaskCount,
                 continuity = continuity,
                 canInPlaceEdit = canInPlaceEdit,
                 activeBanner = activeBanner,
@@ -271,13 +280,14 @@ internal fun BoxScope.UnifiedChatComposer(
                 triggerPauseAndEdit = triggerPauseAndEdit,
                 onOpenFullProgress = onOpenRunProgressStable,
                 onOpenSubagents = onOpenSubagentsStable,
+                onOpenSessionInfo = onOpenSessionInfoStable,
             )
 
             UnifiedComposerSlashSlotHost(
                 state = state,
                 session = session,
                 continuity = continuity,
-                paper = !tokens.floatingChrome,
+                paper = !tokens.capabilities.floatingChrome,
                 onUpdateDraft = onUpdateDraft,
                 onSlashModel = onSlashModel,
                 sendMode = sendMode,
@@ -328,7 +338,7 @@ internal fun BoxScope.UnifiedChatComposer(
         }
 
         val composerContainer: @Composable () -> Unit = {
-            if (tokens.floatingChrome) {
+            if (tokens.capabilities.floatingChrome) {
                 Box(
                     contentAlignment = Alignment.BottomCenter,
                     modifier = Modifier
@@ -337,7 +347,7 @@ internal fun BoxScope.UnifiedChatComposer(
                         .imePadding()
                         .onSizeChanged { onHeightChange(it.height) }
                         .padding(
-                            horizontal = tokens.chromeHorizontalMargin,
+                            horizontal = tokens.metrics.chromeHorizontalMargin,
                             vertical = if (isLandscapePad) 4.dp else 8.dp,
                         ),
                 ) {
@@ -354,7 +364,7 @@ internal fun BoxScope.UnifiedChatComposer(
                     contentAlignment = Alignment.BottomCenter,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .let { mod -> with(provider) { mod.composerChromeSurface(tokens, false, edgeLevel) } }
+                        .let { mod -> with(provider) { mod.chromeBarSurface(tokens = tokens, topBar = false, focused = false, edgeLevel = edgeLevel) } }
                         .onSizeChanged { onHeightChange(it.height) },
                 ) {
                     Column(
@@ -400,6 +410,8 @@ private fun UnifiedComposerAccessories(
     sessionId: String,
     sessionAgent: String,
     sessionWritable: Boolean,
+    sessionBackgroundActive: Boolean,
+    sessionBackgroundTaskCount: Int,
     continuity: ChatContinuity,
     canInPlaceEdit: Boolean,
     activeBanner: ComposerBanner?,
@@ -425,8 +437,8 @@ private fun UnifiedComposerAccessories(
     isLandscapePad: Boolean,
     isPadSplit: Boolean,
     progressInShell: Boolean,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     onRetryAttachment: (String) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onStop: () -> Unit,
@@ -441,11 +453,12 @@ private fun UnifiedComposerAccessories(
     triggerPauseAndEdit: () -> Unit,
     onOpenFullProgress: () -> Unit,
     onOpenSubagents: () -> Unit,
+    onOpenSessionInfo: () -> Unit,
 ) {
     val night = tokens.night
     val palette = tokens.palette
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
     val accessoryWidthMod = if (isLandscapePad && !isPadSplit) {
         Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(bottom = 6.dp)
     } else {
@@ -468,7 +481,7 @@ private fun UnifiedComposerAccessories(
             sessionId = sessionId,
             night = night,
             palette = palette,
-            paper = !tokens.floatingChrome,
+            paper = !tokens.capabilities.floatingChrome,
             onToast = onToast,
         )
 
@@ -491,7 +504,7 @@ private fun UnifiedComposerAccessories(
                 sessionId = sessionId,
                 cardState = goalCardState,
                 turnStartedAt = sessionGoal?.startedAt?.ifBlank { null } ?: runProgress?.turnStartedAt,
-                paper = !tokens.floatingChrome,
+                paper = !tokens.capabilities.floatingChrome,
                 night = night,
                 palette = palette,
                 onOpenFullProgress = onOpenFullProgress,
@@ -505,6 +518,27 @@ private fun UnifiedComposerAccessories(
                 showElapsed = !progressInShell,
             )
         }
+        PocketChatDivSlot(
+            slotId = POCKET_DIV_SLOT_CHAT_COMPOSER_ABOVE,
+            sessionId = sessionId,
+            platform = sessionAgent,
+            chatStatus = chatStatus,
+            sessionWritable = sessionWritable,
+            backgroundActive = sessionBackgroundActive,
+            backgroundTaskCount = sessionBackgroundTaskCount,
+            runProgress = runProgress,
+            subagents = subagents,
+            tokens = tokens,
+            onOpenProgress = onOpenFullProgress,
+            onOpenSubagents = onOpenSubagents,
+            onOpenSessionInfo = onOpenSessionInfo,
+            onRefreshStatus = onRefreshSession,
+            onToast = onToast,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+        )
+
         val progressNeedsAttention = streamCursorNotice.requiresAttention ||
             runProgress?.pendingApproval != null
         if ((!progressInShell && !goalCardState.suppressStreamingProgressBar) ||
@@ -542,8 +576,8 @@ private fun UnifiedComposerAccessories(
                             with(provider) {
                                 mod.floatingOverlaySurface(
                                     tokens = tokens,
-                                    tint = tokens.warn,
-                                    shape = tokens.inputShape,
+                                    tint = tokens.colors.warn,
+                                    shape = tokens.shapes.input,
                                 )
                             }
                         }
@@ -552,9 +586,9 @@ private fun UnifiedComposerAccessories(
                     Text(
                         text = conflictMsg,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.warn,
+                        color = tokens.colors.warn,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(6.dp))
@@ -562,7 +596,7 @@ private fun UnifiedComposerAccessories(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .heightIn(min = UNIFIED_COMPOSER_MIN_HIT_DP.dp)
-                            .clip(tokens.chipShape)
+                            .clip(tokens.shapes.chip)
                             .clickable {
                                 onClearSteerConflict()
                                 onRefreshSession()
@@ -572,7 +606,7 @@ private fun UnifiedComposerAccessories(
                         Text(
                             text = stringResource(R.string.chat_refresh_status),
                             fontSize = 11.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             color = accent,
                         )
@@ -603,10 +637,10 @@ private fun UnifiedComposerAccessories(
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
-            val hintMod = if (tokens.floatingChrome) {
+            val hintMod = if (tokens.capabilities.floatingChrome) {
                 Modifier
                     .padding(bottom = 6.dp)
-                    .let { mod -> with(provider) { mod.floatingOverlaySurface(tokens, tokens.warn) } }
+                    .let { mod -> with(provider) { mod.floatingOverlaySurface(tokens, tokens.colors.warn) } }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             } else {
                 Modifier
@@ -622,12 +656,12 @@ private fun UnifiedComposerAccessories(
                     modifier = Modifier
                         .size(5.5.dp)
                         .clip(CircleShape)
-                        .background(tokens.warn.copy(alpha = 0.90f)),
+                        .background(tokens.colors.warn.copy(alpha = 0.90f)),
                 )
                 Text(
                     text = controls.steerReason,
                     fontSize = 11.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     color = inkSub,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -793,8 +827,8 @@ private fun UnifiedComposerInputBar(
     canWrite: Boolean,
     canPauseRunningNow: Boolean,
     isLandscapePad: Boolean,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     inkMain: androidx.compose.ui.graphics.Color,
     inkSub: androidx.compose.ui.graphics.Color,
     edgeLevel: () -> Int,
@@ -922,8 +956,8 @@ private fun UnifiedComposerInputBar(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .then(
-                    if (tokens.floatingChrome) {
-                        with(provider) { Modifier.composerChromeSurface(tokens, composerFocused, edgeLevel) }
+                    if (tokens.capabilities.floatingChrome) {
+                        with(provider) { Modifier.chromeBarSurface(tokens = tokens, topBar = false, focused = composerFocused, edgeLevel = edgeLevel) }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     } else {
                         Modifier.padding(vertical = 2.dp)
@@ -940,8 +974,8 @@ private fun UnifiedComposerInputBar(
                 modifier = Modifier
                     .weight(1f)
                     .then(
-                        if (!tokens.floatingChrome) {
-                            with(provider) { Modifier.composerInputSurface(tokens, composerFocused) }
+                        if (!tokens.capabilities.floatingChrome) {
+                            with(provider) { Modifier.inputFieldSurface(tokens, composerFocused) }
                         } else {
                             Modifier
                         },
@@ -976,8 +1010,8 @@ private fun UnifiedComposerInputBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (tokens.floatingChrome) {
-                        with(provider) { Modifier.composerChromeSurface(tokens, composerFocused, edgeLevel) }
+                    if (tokens.capabilities.floatingChrome) {
+                        with(provider) { Modifier.chromeBarSurface(tokens = tokens, topBar = false, focused = composerFocused, edgeLevel = edgeLevel) }
                     } else {
                         Modifier
                     },
@@ -987,8 +1021,8 @@ private fun UnifiedComposerInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (!tokens.floatingChrome) {
-                            with(provider) { Modifier.composerInputSurface(tokens, composerFocused) }
+                        if (!tokens.capabilities.floatingChrome) {
+                            with(provider) { Modifier.inputFieldSurface(tokens, composerFocused) }
                         } else {
                             Modifier
                         },
@@ -1019,8 +1053,8 @@ private fun UnifiedComposerInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (tokens.floatingChrome) ComposerToolbarMetrics.TOOLBAR_HORIZONTAL_PADDING_DP.dp else 0.dp,
-                        vertical = if (tokens.floatingChrome) ComposerToolbarMetrics.TOOLBAR_VERTICAL_PADDING_DP.dp else 4.dp,
+                        horizontal = if (tokens.capabilities.floatingChrome) ComposerToolbarMetrics.TOOLBAR_HORIZONTAL_PADDING_DP.dp else 0.dp,
+                        vertical = if (tokens.capabilities.floatingChrome) ComposerToolbarMetrics.TOOLBAR_VERTICAL_PADDING_DP.dp else 4.dp,
                     ),
             ) {
                 Row(
@@ -1046,8 +1080,8 @@ private fun UnifiedComposerInputBar(
 private fun UnifiedComposerSlashButton(
     slashState: ComposerSlashStateHolder,
     desc: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     inkMain: androidx.compose.ui.graphics.Color,
     inkSub: androidx.compose.ui.graphics.Color,
     isLandscapePad: Boolean,
@@ -1073,7 +1107,7 @@ private fun UnifiedComposerSlashButton(
             fontSize = if (isLandscapePad) 15.sp else 17.sp,
             lineHeight = 17.sp,
             color = when {
-                paletteVisible -> tokens.onAccent
+                paletteVisible -> tokens.colors.onAccent
                 !triggerEnabled -> inkSub.copy(alpha = 0.40f)
                 else -> inkMain
             },
@@ -1100,8 +1134,8 @@ private fun UnifiedComposerSendStopAction(
     sendProbe: PerformanceScreenProbe,
     interruptTurnDesc: String,
     sendBtnDesc: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     inkSub: androidx.compose.ui.graphics.Color,
     onStop: () -> Unit,
     submitMeasured: (String, WorkbenchModels.SendActionKind) -> Boolean,
@@ -1135,7 +1169,7 @@ private fun UnifiedComposerSendStopAction(
                 modifier = Modifier
                     .size(ComposerToolbarMetrics.STOP_GLYPH_SIZE_DP.dp)
                     .clip(RoundedCornerShape(2.5.dp))
-                    .background(tokens.onAccent),
+                    .background(tokens.colors.onAccent),
             )
         }
     }
@@ -1161,7 +1195,7 @@ private fun UnifiedComposerSendStopAction(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Send,
                 contentDescription = null,
-                tint = if (sendEnabled) tokens.onAccent else inkSub.copy(alpha = 0.44f),
+                tint = if (sendEnabled) tokens.colors.onAccent else inkSub.copy(alpha = 0.44f),
                 modifier = Modifier.size(if (isLandscapePad) 16.dp else ComposerToolbarMetrics.SEND_ICON_SIZE_DP.dp),
             )
         }
@@ -1178,20 +1212,18 @@ private fun UnifiedComposerTextFieldLeaf(
     canWrite: Boolean,
     readOnlyOrOfflinePlaceholder: String,
     inputFieldDesc: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     inkMain: androidx.compose.ui.graphics.Color,
     inkSub: androidx.compose.ui.graphics.Color,
     isLandscapePad: Boolean,
     onFocusChanged: (Boolean) -> Unit,
 ) {
-    val typingActivitySignal = LocalTypingActivitySignal.current
     val editorValue = continuity.editorValue(activeDraftState.value)
     SideEffect { typingProbe.applied(editorValue.text, "composer.text") }
     val latestOnUpdateDraft = rememberUpdatedState(onUpdateDraft)
     val latestOnFocusChanged = rememberUpdatedState(onFocusChanged)
-    val editInput: (TextFieldValue) -> Unit = remember(continuity, typingProbe, typingActivitySignal, activeDraftState) {
+    val editInput: (TextFieldValue) -> Unit = remember(continuity, typingProbe, activeDraftState) {
         { nextValue ->
-            typingActivitySignal?.invoke()
             val draft = activeDraftState.value
             if (nextValue.text != continuity.editorValue(draft).text) {
                 typingProbe.begin("composer.type", nextValue.text)
@@ -1206,28 +1238,25 @@ private fun UnifiedComposerTextFieldLeaf(
     val resolvedKeyboardActions = remember(slashState) {
         KeyboardActions(onGo = { slashState.latestSubmit() })
     }
-    val resolvedTextStyle = remember(inkMain, tokens.bodyFont, isLandscapePad) {
+    val resolvedTextStyle = remember(inkMain, tokens.typography.bodyFont, isLandscapePad) {
         TextStyle(
             color = inkMain,
-            fontFamily = tokens.bodyFont,
+            fontFamily = tokens.typography.bodyFont,
             fontSize = if (isLandscapePad) 14.sp else 15.sp,
             lineHeight = if (isLandscapePad) 19.sp else 21.sp,
         )
     }
-    val resolvedCursorBrush = remember(tokens.sealAccent) { SolidColor(tokens.sealAccent) }
+    val resolvedCursorBrush = remember(tokens.colors.sealAccent) { SolidColor(tokens.colors.sealAccent) }
     val typingDrawModifier = remember(typingProbe) { Modifier.performanceDraw(typingProbe) }
     val semanticsModifier = remember(inputFieldDesc) {
         Modifier.semantics { contentDescription = inputFieldDesc }
     }
-    val focusModifier = remember(typingActivitySignal) {
+    val focusModifier = remember {
         Modifier.onFocusChanged { focusState ->
-            if (focusState.isFocused) {
-                typingActivitySignal?.invoke()
-            }
             latestOnFocusChanged.value(focusState.isFocused)
         }
     }
-    val decorationPaddingModifier = remember(isLandscapePad, tokens.floatingChrome) {
+    val decorationPaddingModifier = remember(isLandscapePad, tokens.capabilities.floatingChrome) {
         if (isLandscapePad) {
             Modifier
                 .fillMaxWidth()
@@ -1237,12 +1266,12 @@ private fun UnifiedComposerTextFieldLeaf(
             Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = if (tokens.floatingChrome) 16.dp else 12.dp,
-                    end = if (tokens.floatingChrome) 16.dp else 12.dp,
-                    top = if (tokens.floatingChrome) 9.dp else 10.dp,
-                    bottom = if (tokens.floatingChrome) 3.dp else 10.dp,
+                    start = if (tokens.capabilities.floatingChrome) 16.dp else 12.dp,
+                    end = if (tokens.capabilities.floatingChrome) 16.dp else 12.dp,
+                    top = if (tokens.capabilities.floatingChrome) 9.dp else 10.dp,
+                    bottom = if (tokens.capabilities.floatingChrome) 3.dp else 10.dp,
                 )
-                .heightIn(min = if (tokens.floatingChrome) 26.dp else 24.dp)
+                .heightIn(min = if (tokens.capabilities.floatingChrome) 26.dp else 24.dp)
         }
     }
     BasicTextField(
@@ -1270,7 +1299,7 @@ private fun UnifiedComposerTextFieldLeaf(
                     Text(
                         text = readOnlyOrOfflinePlaceholder,
                         fontSize = if (isLandscapePad) 13.sp else 13.5.sp,
-                        fontFamily = tokens.bodyFont,
+                        fontFamily = tokens.typography.bodyFont,
                         color = inkSub,
                         maxLines = if (isLandscapePad) 1 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
@@ -1286,8 +1315,8 @@ private fun UnifiedComposerTextFieldLeaf(
 private fun UnifiedComposerToolButton(
     tooltipText: String,
     desc: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     clickEnabled: Boolean,
     active: Boolean,
     danger: Boolean,
@@ -1300,7 +1329,7 @@ private fun UnifiedComposerToolButton(
     val visualSize = if (compact) 32.dp else ComposerToolbarMetrics.ICON_BUTTON_SIZE_DP.dp
     ComposerMicroTooltipAnchor(
         tooltipText = tooltipText,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         night = tokens.night,
         palette = tokens.palette,
         clickEnabled = clickEnabled,
@@ -1313,10 +1342,10 @@ private fun UnifiedComposerToolButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(visualSize)
-                .clip(tokens.controlShape)
+                .clip(tokens.shapes.control)
                 .let { mod ->
                     with(provider) {
-                        mod.toolbarIconSurface(
+                        mod.toolbarButtonSurface(
                             tokens = tokens,
                             active = active,
                             danger = danger,
@@ -1333,7 +1362,7 @@ private fun UnifiedSendModeSelector(
     controls: WorkbenchModels.SendControlMatrix,
     selected: WorkbenchModels.SendActionKind,
     hasAttachments: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onSelect: (WorkbenchModels.SendActionKind) -> Unit,
 ) {
     SendModeChoices(
@@ -1341,7 +1370,7 @@ private fun UnifiedSendModeSelector(
         selected = selected,
         hasAttachments = hasAttachments,
         night = tokens.night,
-        accent = tokens.accent,
+        accent = tokens.colors.accent,
         palette = tokens.palette,
         floating = false,
         onSelect = onSelect,

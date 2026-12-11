@@ -129,7 +129,7 @@ class NativeThemeEngineTest {
             for (night in listOf(false, true)) {
                 androidx.compose.ui.Modifier.subagentLinkSurface(paper = true, night = night, palette = "mint")
             }
-            JournalChatSurfaces.message(CircleShape, false, false, Color.Blue, false)
+            androidx.compose.ui.Modifier.journalEntry(false, false, false)
             androidx.compose.ui.Modifier.journalCard(false)
             androidx.compose.ui.Modifier.journalCard(true, note = true, accentEdge = Color.Red)
             androidx.compose.ui.Modifier.journalStickyNote(false, Color.Red, highlighted = false)
@@ -138,10 +138,10 @@ class NativeThemeEngineTest {
             androidx.compose.ui.Modifier.journalStamp(false, Color.Blue, selected = true)
             androidx.compose.ui.Modifier.journalIconButton(false)
             assertTrue("Paper stationery modifiers must never trip GlassProbe", hits.isEmpty())
-            GlassChatSurfaces.message(CircleShape, false, false, Color.Blue, false)
+            androidx.compose.ui.Modifier.chatBubbleGlass(CircleShape, false, false, Color.Blue, false)
             assertEquals(1, hits.size)
             assertTrue(hits.single().contains("chatBubbleGlass"))
-            assertTrue(hits.single().contains("ChatSurfaces.kt:"))
+            assertTrue(hits.single().contains("NativeThemeEngineTest.kt:"))
         } finally {
             GlassProbe.testTrace = null
         }

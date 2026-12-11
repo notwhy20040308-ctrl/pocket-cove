@@ -21,6 +21,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun SecondaryChatHost(
@@ -227,8 +232,8 @@ private fun PadSecondaryInspector(
     val chrome = vm.chromeSettingsSlice.collectAsStateWithLifecycle().value
     val night = chrome.nightMode
     val palette = chrome.themePalette
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -236,12 +241,18 @@ private fun PadSecondaryInspector(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val ink = tokens.inkPrimary
+    val ink = tokens.colors.inkPrimary
     val maxContentHeight = LocalConfiguration.current.screenHeightDp.dp * 0.66f
-    provider.AdaptiveBottomSheet(
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = ink,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        contentColor = ink,
+        provider = provider,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -252,9 +263,14 @@ private fun PadSecondaryInspector(
                 text = stringResource(tab.labelRes()),
                 color = ink,
                 style = MaterialTheme.typography.titleMedium,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
             )
-            provider.SheetCloseButton(tokens = tokens, onClick = onDismiss)
+            PocketSheetCloseButton(
+                onClick = onDismiss,
+                contentDescription = stringResource(R.string.common_close_panel),
+                tokens = tokens,
+                provider = provider,
+            )
         }
         androidx.compose.foundation.layout.Box(Modifier.heightIn(max = maxContentHeight)) {
             PadDockInspectorTabContent(tab, vm, skin, chatHost)

@@ -1,3 +1,6 @@
+const uuidLike = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const conversationLinkPrefix = "conversation://";
+
 export function splitSessionKey(key, { ignorePlatformCase = false } = {}) {
   if (typeof key !== "string") return undefined;
   const colon = key.indexOf(":");
@@ -7,4 +10,14 @@ export function splitSessionKey(key, { ignorePlatformCase = false } = {}) {
   const id = key.slice(colon + 1);
   if (!/^[a-z][a-z0-9_-]{0,31}$/.test(platform) || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/.test(id)) return undefined;
   return { platform, id };
+}
+
+export function conversationLinkSessionKey(href) {
+  if (typeof href !== "string" || !href.toLowerCase().startsWith(conversationLinkPrefix)) return;
+  const target = href.slice(conversationLinkPrefix.length);
+  if (/\s/.test(target)) return;
+  if (uuidLike.test(target)) return "antigravity:" + target.toLowerCase();
+  const parsed = splitSessionKey(target, { ignorePlatformCase: true });
+  if (!parsed || parsed.id.includes("..")) return;
+  return parsed.platform + ":" + (uuidLike.test(parsed.id) ? parsed.id.toLowerCase() : parsed.id);
 }

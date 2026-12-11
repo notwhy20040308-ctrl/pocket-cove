@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.lumi.agentpocket.skin.paper.PaperMaterialSource
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 internal data class EdgeArcGoalPillVisualSpec(
     val paper: Boolean,
@@ -79,7 +80,7 @@ internal fun resolveEdgeArcGoalPillVisualSpec(
         }
     }
     val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
-    val inkMain = resolveGlassSkinTokens(night = night, palette = palette).inkPrimary
+    val inkMain = resolveGlassUiSkinTokens(night = night, palette = palette).colors.inkPrimary
     val goalAmber = if (night) Color(0xFFFFC46B) else Color(0xFFD97B1E)
     val amberInk = if (night) Color(0xFF1A1205) else Color.White
     return if (goalModeActive) {
@@ -243,7 +244,7 @@ internal fun resolveEdgeArcScheduledPillVisualSpec(
         }
     }
     val spec = resolveEdgeArcGlassSpec(night = night, palette = palette)
-    val inkMain = resolveGlassSkinTokens(night = night, palette = palette).inkPrimary
+    val inkMain = resolveGlassUiSkinTokens(night = night, palette = palette).colors.inkPrimary
     val armedInk = if (night) Color(0xFF041C1A) else Color.White
     return if (armed) {
         EdgeArcGoalPillVisualSpec(

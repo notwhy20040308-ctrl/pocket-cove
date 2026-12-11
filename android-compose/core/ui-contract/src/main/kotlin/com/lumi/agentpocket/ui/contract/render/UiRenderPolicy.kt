@@ -28,6 +28,10 @@ public data class UiRenderPolicy(
     val highDetailStaticTexture: Boolean,
     val tabletDownscaleOptical: Boolean = false,
     val allowDownsampledOpticalBackdrop: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val supportsLiveBackdrop: Boolean = backdropMode != UiBackdropMode.NONE,
+    val backdropCaptureEnabled: Boolean = false,
+    val backdropBlurRadiusDp: Float = DEFAULT_BACKDROP_BLUR_RADIUS_DP,
 ) {
     public val markdownMinIntervalMs: Long
         get() = when {
@@ -36,6 +40,7 @@ public data class UiRenderPolicy(
         }
 }
 
+public const val DEFAULT_BACKDROP_BLUR_RADIUS_DP: Float = 16f
 public const val TABLET_SMALLEST_WIDTH_DP: Int = 600
 public const val ANDROID_S_API: Int = 31
 public const val ANDROID_TIRAMISU_API: Int = 33
@@ -50,6 +55,7 @@ public fun resolveUiRenderPolicy(
     sdkInt: Int,
     smallestScreenWidthDp: Int = 390,
     reduceMotion: Boolean = false,
+    downsampledBackdropEnabled: Boolean = true,
 ): UiRenderPolicy {
     val isTablet = smallestScreenWidthDp >= TABLET_SMALLEST_WIDTH_DP
     val isCompactHighApi = sdkInt >= ANDROID_TIRAMISU_API && !isTablet
@@ -70,12 +76,24 @@ public fun resolveUiRenderPolicy(
             highDetailStaticTexture = tier == UiRenderTier.QUALITY_FIRST,
             tabletDownscaleOptical = false,
             allowDownsampledOpticalBackdrop = false,
+            reduceMotion = reduceMotion,
+            supportsLiveBackdrop = false,
+            backdropCaptureEnabled = false,
+            backdropBlurRadiusDp = DEFAULT_BACKDROP_BLUR_RADIUS_DP,
         )
     }
 
     val hardwareOptical = sdkInt >= ANDROID_TIRAMISU_API
     val supportsDownsampledBlur = sdkInt >= ANDROID_S_API
     val balancedOptical = hardwareOptical && !isTablet
+    val allowCapture = tier != UiRenderTier.BATTERY_SAVER &&
+        supportsDownsampledBlur &&
+        downsampledBackdropEnabled
+    val captureBlurRadiusDp = when {
+        !allowCapture -> DEFAULT_BACKDROP_BLUR_RADIUS_DP
+        tier == UiRenderTier.QUALITY_FIRST -> 18f
+        else -> 14f
+    }
     return when (tier) {
         UiRenderTier.SMOOTH_FIRST -> UiRenderPolicy(
             tier = tier,
@@ -88,6 +106,10 @@ public fun resolveUiRenderPolicy(
             highDetailStaticTexture = false,
             tabletDownscaleOptical = false,
             allowDownsampledOpticalBackdrop = false,
+            reduceMotion = reduceMotion,
+            supportsLiveBackdrop = true,
+            backdropCaptureEnabled = allowCapture,
+            backdropBlurRadiusDp = captureBlurRadiusDp,
         )
         UiRenderTier.BALANCED -> UiRenderPolicy(
             tier = tier,
@@ -99,7 +121,11 @@ public fun resolveUiRenderPolicy(
             prefer60Hz = false,
             highDetailStaticTexture = !balancedOptical,
             tabletDownscaleOptical = false,
-            allowDownsampledOpticalBackdrop = supportsDownsampledBlur && !balancedOptical,
+            allowDownsampledOpticalBackdrop = supportsDownsampledBlur && downsampledBackdropEnabled && !balancedOptical,
+            reduceMotion = reduceMotion,
+            supportsLiveBackdrop = true,
+            backdropCaptureEnabled = allowCapture,
+            backdropBlurRadiusDp = captureBlurRadiusDp,
         )
         UiRenderTier.QUALITY_FIRST -> UiRenderPolicy(
             tier = tier,
@@ -111,7 +137,11 @@ public fun resolveUiRenderPolicy(
             prefer60Hz = false,
             highDetailStaticTexture = true,
             tabletDownscaleOptical = false,
-            allowDownsampledOpticalBackdrop = supportsDownsampledBlur && !hardwareOptical,
+            allowDownsampledOpticalBackdrop = supportsDownsampledBlur && downsampledBackdropEnabled && !hardwareOptical,
+            reduceMotion = reduceMotion,
+            supportsLiveBackdrop = true,
+            backdropCaptureEnabled = allowCapture,
+            backdropBlurRadiusDp = captureBlurRadiusDp,
         )
         UiRenderTier.BATTERY_SAVER -> UiRenderPolicy(
             tier = tier,
@@ -124,6 +154,10 @@ public fun resolveUiRenderPolicy(
             highDetailStaticTexture = false,
             tabletDownscaleOptical = false,
             allowDownsampledOpticalBackdrop = false,
+            reduceMotion = reduceMotion,
+            supportsLiveBackdrop = true,
+            backdropCaptureEnabled = false,
+            backdropBlurRadiusDp = DEFAULT_BACKDROP_BLUR_RADIUS_DP,
         )
     }
 }

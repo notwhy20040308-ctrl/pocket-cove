@@ -32,32 +32,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.EngineeringHubController
+import com.lumi.agentpocket.skin.glass.GlassSkinManifest
+import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 private fun PreviewGlassHost(
     night: Boolean,
     palette: String,
-    content: @Composable (PocketSkinTokens, PocketSurfaceProvider) -> Unit,
+    content: @Composable (UiSkinTokens, UiSurfaceProvider) -> Unit,
 ) {
-    val provider = GlassSurfaceProvider
-    val tokens = remember(night, palette) { provider.resolveTokens(night = night, palette = palette) }
+    val provider = remember { BuiltInSkinsBootstrap.resolveProvider(GlassSkinManifest.SKIN_ID) }
+    val tokens = remember(provider, night, palette) { provider.resolveTokens(night = night, palette = palette) }
     val renderPolicy = remember {
         resolvePocketRenderPolicy(
             tier = RenderPerformanceTier.QUALITY_FIRST,
             supportsLiveBackdrop = true,
         )
     }
-    val uiSkinTokens = remember(tokens) { tokens.toUiSkinTokens() }
-    val uiSurfaceProvider = rememberUiSurfaceProviderAdapter(provider)
+    val uiRenderPolicy = remember(renderPolicy) { renderPolicy.toUiRenderPolicy() }
     CompositionLocalProvider(
         LocalRenderPolicy provides renderPolicy,
+        LocalUiRenderPolicy provides uiRenderPolicy,
         LocalGlassRenderMode provides renderPolicy.glassRenderMode,
-        LocalPocketSurfaceProvider provides provider,
-        LocalPocketSkinTokens provides tokens,
-        LocalUiSurfaceProvider provides uiSurfaceProvider,
-        LocalUiSkinTokens provides uiSkinTokens,
+        LocalUiSurfaceProvider provides provider,
+        LocalUiSkinTokens provides tokens,
         LocalThemePalette provides palette,
         LocalEngineeringHubController provides EngineeringHubController(enabled = true),
     ) {
@@ -306,7 +308,7 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                     ) {
                         Text(
                             text = "不要堆色块和假糊，做成通透立体有切面折射的真液态玻璃。",
-                            color = if (night) Color.White else tokens.inkPrimary,
+                            color = if (night) Color.White else tokens.colors.inkPrimary,
                             fontSize = 15.sp,
                         )
                     }
@@ -323,13 +325,13 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "液态玻璃光学验收基线",
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = "1. 卡片本体保持高透晶面与弯月切边吸光，不再是 78% 乳白或灰黑实心色卡。\n2. 顶栏、跳楼胶囊与输入框统一真实景深折射 + 45°/225° 晶棱高光，零黑底叠块。\n3. 去掉主页上下蓝色雾幕，底栏与卡片之间保持清透层次。",
-                                color = tokens.inkPrimary.copy(alpha = 0.88f),
+                                color = tokens.colors.inkPrimary.copy(alpha = 0.88f),
                                 fontSize = 14.sp,
                                 lineHeight = 22.sp,
                             )
@@ -344,8 +346,8 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                                     .padding(14.dp),
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(title, color = tokens.inkSecondary, fontSize = 13.sp)
-                                    Text(num, color = tokens.inkPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(title, color = tokens.colors.inkSecondary, fontSize = 13.sp)
+                                    Text(num, color = tokens.colors.inkPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -359,19 +361,19 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 14.dp, vertical = 22.dp)
                         .fillMaxWidth()
-                        .then(with(provider) { Modifier.topChromeSurface(tokens = tokens, edgeLevel = { 0 }) })
+                        .then(with(provider) { Modifier.chromeBarSurface(tokens = tokens, topBar = true, focused = false, edgeLevel = { 0 }) })
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = "AgentPocket 主统筹 · 接班窗口",
-                            color = tokens.inkPrimary,
+                            color = tokens.colors.inkPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = "✦ Gemini 4 Neon · 高   ·   83%",
-                            color = tokens.inkSecondary,
+                            color = tokens.colors.inkSecondary,
                             fontSize = 12.sp,
                         )
                     }
@@ -388,19 +390,19 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.End)
-                            .then(with(provider) { Modifier.floatingOverlaySurface(tokens = tokens, tint = tokens.accent) })
+                            .then(with(provider) { Modifier.floatingOverlaySurface(tokens = tokens, tint = tokens.colors.accent) })
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Text("↑   ≡   ↓   ⬇", color = tokens.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("↑   ≡   ↓   ⬇", color = tokens.colors.inkPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(with(provider) { Modifier.composerChromeSurface(tokens = tokens, focused = false, edgeLevel = { 0 }) })
+                            .then(with(provider) { Modifier.chromeBarSurface(tokens = tokens, topBar = false, focused = false, edgeLevel = { 0 }) })
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("输入消息或指令…", color = tokens.inkSecondary, fontSize = 15.sp)
+                        Text("输入消息或指令…", color = tokens.colors.inkSecondary, fontSize = 15.sp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -411,26 +413,26 @@ private fun PreviewChatGlassShowcase(night: Boolean, palette: String) {
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .then(with(provider) { Modifier.toolbarIconSurface(tokens, active = false, danger = false) }),
+                                        .then(with(provider) { Modifier.toolbarButtonSurface(tokens, active = false, danger = false) }),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.inkPrimary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.colors.inkPrimary, modifier = Modifier.size(18.dp))
                                 }
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .then(with(provider) { Modifier.toolbarIconSurface(tokens, active = false, danger = false) }),
+                                        .then(with(provider) { Modifier.toolbarButtonSurface(tokens, active = false, danger = false) }),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("/", color = tokens.inkPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("/", color = tokens.colors.inkPrimary, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .then(with(provider) { Modifier.toolbarIconSurface(tokens, active = true, danger = false) }),
+                                    .then(with(provider) { Modifier.toolbarButtonSurface(tokens, active = true, danger = false) }),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))

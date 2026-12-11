@@ -14,25 +14,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 // The host owns the hub return route and picker. Skins supply the composer slot.
 internal val LocalHandoffDraftSlot = compositionLocalOf<@Composable (String) -> Unit> { {} }
 
 internal data class HandoffColors(val fill: Color, val ink: Color, val action: Color)
 
-internal fun handoffColors(tokens: PocketSkinTokens): HandoffColors = HandoffColors(
-    fill = if (tokens.floatingChrome) {
-        tokens.modalBg.copy(alpha = if (tokens.night) 0.92f else 0.88f)
+internal fun handoffColors(tokens: UiSkinTokens): HandoffColors = HandoffColors(
+    fill = if (tokens.capabilities.floatingChrome) {
+        tokens.colors.modalBg.copy(alpha = if (tokens.night) 0.92f else 0.88f)
     } else {
-        tokens.cardBg
+        tokens.colors.cardBg
     },
-    ink = tokens.inkPrimary,
-    action = if (tokens.floatingChrome) tokens.inkPrimary.copy(alpha = 0.86f) else tokens.accent
+    ink = tokens.colors.inkPrimary,
+    action = if (tokens.capabilities.floatingChrome) tokens.colors.inkPrimary.copy(alpha = 0.86f) else tokens.colors.accent
 )
 
 internal fun handoffColors(paper: Boolean, night: Boolean, palette: String): HandoffColors =
     handoffColors(
-        PocketSkinRegistry.resolveLegacySkinTokens(
+        BuiltInSkinsBootstrap.resolveSkinTokens(
             editorialSurface = paper,
             night = night,
             palette = palette,
@@ -48,8 +51,8 @@ internal fun HandoffDraftAccessory(
 ) {
     val pending = state.handoffDrafts[sessionId] ?: return
     if (state.activeSession?.id != sessionId) return
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val colors = handoffColors(tokens)
     val enabled = sessionId !in state.sendingOperations && state.activeDraft.pendingOperationId == null
     var picking by rememberSaveable(pending.origin.hubKey, sessionId) { mutableStateOf(false) }
@@ -57,7 +60,7 @@ internal fun HandoffDraftAccessory(
         Modifier.floatingOverlaySurface(
             tokens = tokens,
             tint = Color.Unspecified,
-            shape = tokens.cardShape,
+            shape = tokens.shapes.card,
         )
     }
 

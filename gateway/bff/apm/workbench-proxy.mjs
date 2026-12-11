@@ -48,7 +48,12 @@ function publicReceipt(value, allowMessage) {
 
 function upstreamFailure(response, parsed) {
   const detail = plainObject(parsed.detail) ? parsed.detail : {};
-  const code = [parsed.code, parsed.error, detail.code, detail.error].find(machineCode);
+  const headerCode = [
+    response.headers?.get("x-workbench-error-code"),
+    response.headers?.get("x-apm-error-code"),
+    response.headers?.get("x-pocket-error-code"),
+  ].find(machineCode);
+  const code = [parsed.code, parsed.error, detail.code, detail.error, headerCode].find(machineCode);
   const serverError = response.status >= 500;
   const businessMessage = parsed.message ?? detail.message;
   const result = failure(response.status, code ?? (serverError ? "APM_INTERNAL_ERROR" : "APM_REQUEST_FAILED"),
@@ -97,18 +102,23 @@ function queryFor(searchParams, names) {
   return params.size ? "?" + params : "";
 }
 
-function missionList(searchParams) {
+function missionList(searchParams, { forceUpstreamIncludeNative } = {}) {
   const query = new URLSearchParams(queryFor(searchParams, missionQuery));
+  if (forceUpstreamIncludeNative !== undefined && !query.has("include_native")) {
+    query.set("include_native", String(forceUpstreamIncludeNative));
+  } else if (forceUpstreamIncludeNative !== undefined && !["false", "0"].includes((query.get("include_native") ?? "").toLowerCase())) {
+    query.set("include_native", String(forceUpstreamIncludeNative));
+  }
   // The deployed APM also accepts the older spelling of the native-member filter.
   if (query.has("include_native")) query.set("include_native_subagents", query.get("include_native"));
   return missions + (query.size ? "?" + query : "");
 }
 
-export function workbenchTarget(method, { pathname, search, searchParams }) {
+export function workbenchTarget(method, { pathname, search, searchParams }, options) {
   const match = matchWorkbenchRoute(method, pathname + search);
   if (!match?.proxy) return;
   if (match.area === "missions") {
-    return match.kind === "collection" ? missionList(searchParams) : missions + "/" + match.item + "/" + match.action;
+    return match.kind === "collection" ? missionList(searchParams, options) : missions + "/" + match.item + "/" + match.action;
   }
   if (match.kind === "collection") return "/api/" + match.area + search;
   if (match.kind === "item") return "/api/" + match.area + "/" + match.item;
@@ -126,10 +136,10 @@ async function requestBody(req) {
   return Buffer.concat(chunks, size);
 }
 
-export function workbenchProxy(config) {
+export function workbenchProxy(config, options = {}) {
   const projects = ledgerProjects(config.apmProjectRefs ?? config.apmIdeaProjectRefs);
-  return async (req, res, url) => {
-    const path = workbenchTarget(req.method, url);
+  return async (req, res, url, routeContext = {}) => {
+    const path = workbenchTarget(req.method, url, options);
     if (!path) return false;
     if (req.method !== "GET" && config.holdSessionWrites) {
       throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
@@ -167,7 +177,8 @@ export function workbenchProxy(config) {
       try {
         response = await fetch(connection.origin + upstreamPath, {
           method: req.method, body: payload, signal, redirect: "error",
-          headers: { ...connection.headers, ...(payload !== undefined && { "content-type": "application/json" }),
+          headers: { ...connection.headers, "x-workbench-client": "mobile",
+            ...(payload !== undefined && { "content-type": "application/json" }),
             ...(missionWrite && { "x-pocket-mobile": "1" }) },
         });
         const parsed = await readWorkbenchResponse(response);
@@ -212,7 +223,14 @@ export function workbenchProxy(config) {
       const valid = value.ok === true && Array.isArray(value.missions) && Array.isArray(value.alerts) &&
         value.summary && typeof value.summary === "object" && !Array.isArray(value.summary) &&
         Number.isSafeInteger(value.next_cursor) && value.next_cursor >= 0;
-      forward(valid ? result : invalidResponse(result.status));
+      if (!valid) {
+        forward(invalidResponse(result.status));
+      } else if (typeof options.mergeMissions === "function") {
+        const merged = await options.mergeMissions(value, url.searchParams, routeContext);
+        forward({ ...result, body: merged });
+      } else {
+        forward(result);
+      }
     } else {
       forward(result);
     }

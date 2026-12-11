@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal enum class ComposerPermissionPlatform {
     CODEX,
@@ -223,28 +226,28 @@ internal fun resolveComposerPermissionPillSpec(
  */
 internal fun resolvePermissionPostureTint(
     posture: PermissionPostureTone,
-    tokens: PocketSkinTokens
-): Color = if (tokens.floatingChrome) {
+    tokens: UiSkinTokens
+): Color = if (tokens.capabilities.floatingChrome) {
     when (posture) {
-        PermissionPostureTone.FULL_HIGH_RISK -> tokens.danger
+        PermissionPostureTone.FULL_HIGH_RISK -> tokens.colors.danger
         PermissionPostureTone.FULL_AUTO -> if (tokens.night) Color(0xFFF2A650) else Color(0xFFE58D2E)
         PermissionPostureTone.BALANCED -> if (tokens.night) Color(0xFF4EF6B8) else Color(0xFF14B88A)
         PermissionPostureTone.ASK_OR_APPROVAL -> if (tokens.night) Color(0xFF3294FF) else Color(0xFF2684F0)
         PermissionPostureTone.READONLY_LOCKED,
-        PermissionPostureTone.DEFAULT -> tokens.inkPrimary.copy(alpha = 0.84f)
+        PermissionPostureTone.DEFAULT -> tokens.colors.inkPrimary.copy(alpha = 0.84f)
     }
 } else {
     when (posture) {
-        PermissionPostureTone.FULL_HIGH_RISK -> tokens.danger
-        PermissionPostureTone.FULL_AUTO -> tokens.warn
-        PermissionPostureTone.BALANCED -> tokens.live
-        PermissionPostureTone.ASK_OR_APPROVAL -> PocketSkinRegistry.resolveTokens(
+        PermissionPostureTone.FULL_HIGH_RISK -> tokens.colors.danger
+        PermissionPostureTone.FULL_AUTO -> tokens.colors.warn
+        PermissionPostureTone.BALANCED -> tokens.colors.live
+        PermissionPostureTone.ASK_OR_APPROVAL -> BuiltInSkinsBootstrap.resolveTokens(
             skinId = tokens.skinId,
             night = tokens.night,
             palette = "sky"
-        ).accent
+        ).colors.accent
         PermissionPostureTone.READONLY_LOCKED,
-        PermissionPostureTone.DEFAULT -> tokens.inkSecondary
+        PermissionPostureTone.DEFAULT -> tokens.colors.inkSecondary
     }
 }
 
@@ -255,7 +258,7 @@ internal fun resolvePermissionPostureTint(
     palette: String
 ): Color = resolvePermissionPostureTint(
     posture = posture,
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette
@@ -402,8 +405,8 @@ internal fun ChatHeaderPermissionShieldButton(
         else R.string.chat_composer_perm_desc_codex,
         label
     )
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -416,7 +419,7 @@ internal fun ChatHeaderPermissionShieldButton(
         tokens = skinTokens
     )
     val buttonWidth = ChatTopBarMetrics.SECOND_ROW_PERMISSION_BUTTON_WIDTH_DP.dp
-    val clipShape = skinTokens.badgeShape
+    val clipShape = skinTokens.shapes.badge
 
     Box(
         contentAlignment = Alignment.Center,

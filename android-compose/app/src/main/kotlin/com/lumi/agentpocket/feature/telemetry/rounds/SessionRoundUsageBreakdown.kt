@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class RoundListEntry(val key: String, val round: UsageRound? = null, val epoch: RoundEpoch? = null)
 
@@ -167,10 +168,10 @@ internal fun CurrentWindowOverviewCard(
     palette: CurrentWindowBreakdownPalette,
     selectedKey: String?,
     onSelectSegment: (String) -> Unit,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean
 ) {
-    val barShape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 7.dp else 5.dp)
+    val barShape = RoundedCornerShape(if (theme.capabilities.floatingChrome) 7.dp else 5.dp)
     val totalStr = WorkbenchModels.formatTokensCompact(breakdown.currentOccupiedTokens)
     val headlineStr = when {
         breakdown.contextWindowTokens != null && breakdown.windowUsedPercent != null -> stringResource(
@@ -187,8 +188,8 @@ internal fun CurrentWindowOverviewCard(
         windowTokens = breakdown.contextWindowTokens
     )
     val usedRatio = barMetrics?.usedRatio ?: 1f
-    val trackBorder = if (!theme.skinTokens.floatingChrome) theme.edge else theme.inkSub.copy(alpha = if (night) 0.24f else 0.18f)
-    val hatchColor = if (!theme.skinTokens.floatingChrome) theme.edge.copy(alpha = 0.45f) else theme.inkSub.copy(alpha = if (night) 0.12f else 0.09f)
+    val trackBorder = if (!theme.capabilities.floatingChrome) theme.colors.divider else theme.colors.inkSecondary.copy(alpha = if (night) 0.24f else 0.18f)
+    val hatchColor = if (!theme.capabilities.floatingChrome) theme.colors.divider.copy(alpha = 0.45f) else theme.colors.inkSecondary.copy(alpha = if (night) 0.12f else 0.09f)
 
     HubGroupCard(night = night, theme = theme) {
         Column(
@@ -210,7 +211,7 @@ internal fun CurrentWindowOverviewCard(
                         ),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -219,7 +220,7 @@ internal fun CurrentWindowOverviewCard(
                         text = headlineStr,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false
@@ -231,7 +232,7 @@ internal fun CurrentWindowOverviewCard(
                         else R.string.chat_round_subagent_scope_note
                     ),
                     fontSize = 10.5.sp,
-                    color = theme.inkSub,
+                    color = theme.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -355,21 +356,21 @@ internal fun CurrentWindowOverviewCard(
                     LegendDotChip(
                         color = palette.baseColor,
                         text = "${stringResource(R.string.chat_round_base_short)} ${String.format(Locale.US, "%.0f%%", breakdown.basePercentOfWindow)}",
-                        inkColor = theme.inkSub
+                        inkColor = theme.colors.inkSecondary
                     )
                 }
                 if (breakdown.activeTurns.isNotEmpty()) {
                     LegendDotChip(
                         color = palette.turnColor(0),
                         text = stringResource(R.string.chat_round_turns_legend, breakdown.activeTurns.size),
-                        inkColor = theme.inkSub
+                        inkColor = theme.colors.inkSecondary
                     )
                 }
                 if (breakdown.unattributedBufferTokens > 0L) {
                     LegendDotChip(
                         color = palette.bufferColor,
                         text = "${stringResource(R.string.chat_round_buffer_short)} ${String.format(Locale.US, "%.0f%%", breakdown.unattributedBufferPercentOfWindow)}",
-                        inkColor = theme.inkSub
+                        inkColor = theme.colors.inkSecondary
                     )
                 }
                 if (barMetrics != null && barMetrics.remainingTokens > 0L) {
@@ -391,7 +392,7 @@ internal fun CurrentWindowOverviewCard(
                                 String.format(Locale.US, "%.0f%%", barMetrics.remainingPercent)
                             ),
                             fontSize = 10.5.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             style = TabularNumStyle,
                             maxLines = 1,
                             softWrap = false

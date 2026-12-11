@@ -4,10 +4,15 @@
     <string name="session_tasks_stale">Scheduled tasks · Last known status</string>
     <string name="session_tasks_stale_tag">Last known</string>
     <string name="session_tasks_sheet_subtitle">Background schedules attached to this session run automatically on cadence.</string>
-    <string name="session_tasks_top_badge_desc">Scheduled tasks (%1$d)</string>
+    <string name="session_tasks_header_active_only">%1$d active</string>
+    <string name="session_tasks_header_active_of_total">%1$d/%2$d active</string>
+    <string name="session_tasks_top_badge_desc">Scheduled tasks (%1$d active)</string>
+    <string name="session_tasks_top_badge_desc_partial">Scheduled tasks (%1$d of %2$d active)</string>
     <string name="session_tasks_edge_arc_pill">Tasks · %1$d</string>
+    <string name="session_tasks_edge_arc_pill_partial">Tasks %1$d/%2$d</string>
     <string name="session_tasks_edge_arc_action">View scheduled tasks</string>
     <string name="session_tasks_handle_suffix">, %1$d active scheduled tasks</string>
+    <string name="session_tasks_handle_suffix_partial">, %1$d of %2$d scheduled tasks active</string>
     <string name="session_task_active">Active</string>
     <string name="session_task_paused">Paused</string>
     <string name="session_task_recorded">Creation recorded</string>

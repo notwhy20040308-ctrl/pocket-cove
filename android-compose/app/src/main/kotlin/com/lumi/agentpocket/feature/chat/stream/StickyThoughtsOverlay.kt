@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal object StickyThoughtsDefaults {
     const val MIN_CARD_HEIGHT_DP = 320f
@@ -671,11 +673,11 @@ internal data class StickyThoughtsGlassSpec(
 internal fun resolveStickyThoughtsGlassTier(): GlassMaterialTier = GlassMaterialTier.FLOATING_GEM
 
 internal fun resolveStickyThoughtsGlassCore(night: Boolean, palette: String): Color {
-    val glassTokens = PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
+    val glassTokens = BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
     return if (night) {
-        glassTokens.insetBg.copy(alpha = 0.82f)
+        glassTokens.colors.insetBg.copy(alpha = 0.82f)
     } else {
-        glassTokens.cardBg.copy(alpha = 0.78f)
+        glassTokens.colors.cardBg.copy(alpha = 0.78f)
     }
 }
 
@@ -683,8 +685,8 @@ internal fun resolveStickyThoughtsGlassSpec(
     night: Boolean,
     palette: String,
 ): StickyThoughtsGlassSpec {
-    val glassTokens = PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
-    val accent = glassTokens.accent
+    val glassTokens = BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
+    val accent = glassTokens.colors.accent
     return StickyThoughtsGlassSpec(
         tier = resolveStickyThoughtsGlassTier(),
         surfaceCore = resolveStickyThoughtsGlassCore(night = night, palette = palette),
@@ -702,11 +704,11 @@ private fun StickyThoughtsFloatingRibbon(
     onCollapse: () -> Unit,
     onOpenProcess: (() -> Unit)? = null,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
     val cleanTitle = state.title.removePrefix("✦").trimStart()
     val processDesc = stringResource(R.string.chat_paper_turn_process_title)
 
@@ -718,7 +720,7 @@ private fun StickyThoughtsFloatingRibbon(
                     mod.floatingOverlaySurface(
                         tokens = skinTokens,
                         tint = accent,
-                        shape = skinTokens.chipShape,
+                        shape = skinTokens.shapes.chip,
                     )
                 }
             }
@@ -768,7 +770,7 @@ private fun StickyThoughtsFloatingRibbon(
                             tokens = skinTokens,
                             tone = accent,
                             selected = false,
-                            shape = skinTokens.badgeShape,
+                            shape = skinTokens.shapes.badge,
                         )
                     }
                         .semantics { contentDescription = processDesc }
@@ -788,7 +790,7 @@ private fun StickyThoughtsFloatingRibbon(
                         tokens = skinTokens,
                         tone = accent,
                         selected = false,
-                        shape = skinTokens.badgeShape,
+                        shape = skinTokens.shapes.badge,
                     )
                 }
                     .padding(start = 7.dp, end = 4.5.dp, top = 2.5.dp, bottom = 2.5.dp),

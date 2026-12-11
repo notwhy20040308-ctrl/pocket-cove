@@ -58,6 +58,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -95,15 +99,15 @@ internal fun UnifiedMessageBubble(
     isSecondarySession: Boolean = false,
     isFoldedProcessChild: Boolean = false,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val night = tokens.night
     val palette = tokens.palette
     val haptic = LocalHapticFeedback.current
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val seal = tokens.sealAccent
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val seal = tokens.colors.sealAccent
 
     val content = rememberStreamMessage(node, platformRenderer)
     val isUser = content.isUser
@@ -115,7 +119,7 @@ internal fun UnifiedMessageBubble(
     val canViewProcess = node.canViewProcess() && !isFoldedProcessChild
     val processInMetadata = padBridge?.isLandscapePad == true && canViewProcess && !pureReadingMode
     val showFusedProcess = fusedProcessCount > 0 &&
-        !(policy.process == StreamPolicy.Process.DETAIL && canViewProcess) && (tokens.floatingChrome || !isUser)
+        !(policy.process == StreamPolicy.Process.DETAIL && canViewProcess) && (tokens.capabilities.floatingChrome || !isUser)
     val row = StreamRowPresentation(
         policy = policy,
         isUser = isUser,
@@ -124,20 +128,20 @@ internal fun UnifiedMessageBubble(
         requiredMetadata = node.hostNotice() != null,
     )
     val nativeForm = row.form == StreamPolicy.Form.NATIVE
-    val onAccentSurface = isUser && tokens.floatingChrome && (nativeForm || row.isConversation)
+    val onAccentSurface = isUser && tokens.capabilities.floatingChrome && (nativeForm || row.isConversation)
     val messageInk = if (onAccentSurface) glassUserMessageInk(night) else inkMain
     val qaRecord = content.questionAnswer
     val presentation = content.platform
     val metaLabel = streamMessageMetadata(node)
 
-    val unboxedAi = tokens.userBubbleUnboxedAi
+    val unboxedAi = tokens.capabilities.unboxedAssistantMessages
     val nativeMetadata = when {
         qaRecord != null -> StreamRowEdge.Bottom
-        tokens.userMetadataInsideCard -> StreamRowEdge.Top
+        tokens.capabilities.userMetadataInsideCard -> StreamRowEdge.Top
         isUser -> StreamRowEdge.Bottom
         else -> StreamRowEdge.Top
     }
-    val metadataInsideCard = tokens.userMetadataInsideCard &&
+    val metadataInsideCard = tokens.capabilities.userMetadataInsideCard &&
         isUser &&
         qaRecord == null &&
         nativeForm &&
@@ -147,14 +151,14 @@ internal fun UnifiedMessageBubble(
     val showAgentAttribution = !isUser && agent.isNotBlank() && padBridge?.isLandscapePad != true
     val hasMetadata = if (processInMetadata || showPlatformBadgeInMargin || (marginWidth > 0.dp && !isUser && showFusedProcess)) {
         true
-    } else if (tokens.userMetadataInsideCard) {
+    } else if (tokens.capabilities.userMetadataInsideCard) {
         qaRecord == null || metaLabel.isNotEmpty() || presentation.badges.isNotEmpty()
     } else {
         metaLabel.isNotEmpty() || presentation.badges.isNotEmpty() || showAgentAttribution
     }
 
-    val bubbleShape = remember(isUser, tokens.floatingChrome, row.isConversation) {
-        if (!tokens.floatingChrome) {
+    val bubbleShape = remember(isUser, tokens.capabilities.floatingChrome, row.isConversation) {
+        if (!tokens.capabilities.floatingChrome) {
             if (row.isConversation) {
                 if (isUser) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)
                 else RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp)
@@ -175,7 +179,7 @@ internal fun UnifiedMessageBubble(
         val processLabel = stringResource(R.string.chat_paper_turn_process_title)
         ComposerMicroTooltipAnchor(
             tooltipText = processLabel,
-            paper = !tokens.floatingChrome,
+            paper = !tokens.capabilities.floatingChrome,
             night = night,
             palette = palette,
             clickEnabled = true,
@@ -184,14 +188,14 @@ internal fun UnifiedMessageBubble(
                 .testTag("stream-process-$sessionId:${node.id}")
                 .clip(CircleShape)
                 .background(
-                    if (tokens.floatingChrome) inkMain.copy(alpha = if (night) 0.10f else 0.06f)
+                    if (tokens.capabilities.floatingChrome) inkMain.copy(alpha = if (night) 0.10f else 0.06f)
                     else seal.copy(alpha = 0.10f)
                 )
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             PadInspectorTabGlyph(
                 tab = PadInspectorTab.PROGRESS,
-                tint = if (tokens.floatingChrome) inkMain.copy(alpha = 0.85f) else seal,
+                tint = if (tokens.capabilities.floatingChrome) inkMain.copy(alpha = 0.85f) else seal,
                 size = 13.dp,
             )
         }
@@ -220,12 +224,12 @@ internal fun UnifiedMessageBubble(
                 if (metaLabel.isNotEmpty()) {
                     Text(
                         text = metaLabel,
-                        fontSize = if (tokens.userMetadataInsideCard) 10.sp else 10.5.sp,
-                        fontFamily = tokens.metaFont,
+                        fontSize = if (tokens.capabilities.userMetadataInsideCard) 10.sp else 10.5.sp,
+                        fontFamily = tokens.typography.metaFont,
                         color = when {
-                            node.status == "failed" -> tokens.danger
-                            node.status == "uncertain" -> tokens.warn
-                            tokens.floatingChrome -> inkSub.copy(alpha = 0.75f)
+                            node.status == "failed" -> tokens.colors.danger
+                            node.status == "uncertain" -> tokens.colors.warn
+                            tokens.capabilities.floatingChrome -> inkSub.copy(alpha = 0.75f)
                             else -> inkSub
                         },
                         maxLines = 1,
@@ -251,28 +255,28 @@ internal fun UnifiedMessageBubble(
             modifier = when {
                 metadataInsideCard -> Modifier
                 qaRecord != null -> Modifier.padding(top = 4.dp, end = 2.dp)
-                tokens.userMetadataInsideCard && isUser -> Modifier.padding(vertical = 4.dp)
-                tokens.userMetadataInsideCard && !isUser -> Modifier.fillMaxWidth().padding(bottom = 7.dp)
+                tokens.capabilities.userMetadataInsideCard && isUser -> Modifier.padding(vertical = 4.dp)
+                tokens.capabilities.userMetadataInsideCard && !isUser -> Modifier.fillMaxWidth().padding(bottom = 7.dp)
                 isUser -> Modifier.padding(top = 3.5.dp, end = 4.dp)
                 else -> Modifier.padding(start = 4.dp, bottom = 5.dp)
             },
             wrap = processInMetadata || policy.metadata != StreamPolicy.Metadata.NATIVE || row.menuEdge != null,
-            gap = if (isUser && !tokens.userMetadataInsideCard) 5.dp else 6.dp,
-            paperRule = tokens.divider.copy(alpha = 0.7f)
-                .takeIf { tokens.showEditorialDoubleRules && !isUser && nativeForm },
+            gap = if (isUser && !tokens.capabilities.userMetadataInsideCard) 5.dp else 6.dp,
+            paperRule = tokens.colors.divider.copy(alpha = 0.7f)
+                .takeIf { tokens.capabilities.showEditorialDoubleRules && !isUser && nativeForm },
         ) {
-            if (tokens.userMetadataInsideCard && isUser && qaRecord == null) {
+            if (tokens.capabilities.userMetadataInsideCard && isUser && qaRecord == null) {
                 Text(
                     text = stringResource(R.string.chat_paper_user_note_header),
                     fontSize = 9.5.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
                     color = seal,
                 )
             }
             if (showAgentAttribution) {
-                val arrivalStamp = if (tokens.showEditorialDoubleRules && isBottomTail && !userScrolledAway) {
+                val arrivalStamp = if (tokens.capabilities.showEditorialDoubleRules && isBottomTail && !userScrolledAway) {
                     Modifier.paperStateInk(sessionId to node.id, node.status, accent) { before, after ->
                         val firstFinal = printsFinalReply(before, after) && printedReply.value != node.id
                         if (firstFinal) printedReply.value = node.id
@@ -282,7 +286,7 @@ internal fun UnifiedMessageBubble(
                     Modifier
                 }
                 Box(modifier = arrivalStamp) {
-                    PocketRoleTile(agent, if (tokens.floatingChrome) 17.dp else 18.dp, night)
+                    PocketRoleTile(agent, if (tokens.capabilities.floatingChrome) 17.dp else 18.dp, night)
                 }
                 val normalizedAgent = agent.trim().lowercase()
                 val agentDisplayLabel = when {
@@ -292,10 +296,10 @@ internal fun UnifiedMessageBubble(
                 }
                 Text(
                     text = agentDisplayLabel,
-                    fontSize = if (tokens.floatingChrome) 11.5.sp else 12.sp,
-                    fontFamily = tokens.titleFont,
-                    fontWeight = if (tokens.floatingChrome) FontWeight.SemiBold else FontWeight.Bold,
-                    color = if (tokens.floatingChrome) inkMain.copy(alpha = 0.78f) else inkMain,
+                    fontSize = if (tokens.capabilities.floatingChrome) 11.5.sp else 12.sp,
+                    fontFamily = tokens.typography.titleFont,
+                    fontWeight = if (tokens.capabilities.floatingChrome) FontWeight.SemiBold else FontWeight.Bold,
+                    color = if (tokens.capabilities.floatingChrome) inkMain.copy(alpha = 0.78f) else inkMain,
                     maxLines = 1,
                 )
             }
@@ -304,22 +308,22 @@ internal fun UnifiedMessageBubble(
                     UnifiedMetaBadge(badge = badge, tokens = tokens, inkSub = inkSub)
                 }
             }
-            val badgesBeforeTime = if (tokens.userMetadataInsideCard) qaRecord != null else isUser
+            val badgesBeforeTime = if (tokens.capabilities.userMetadataInsideCard) qaRecord != null else isUser
             if (badgesBeforeTime) badges()
             if (metaLabel.isNotEmpty()) {
                 Text(
                     text = metaLabel,
                     fontSize = when {
-                        tokens.userMetadataInsideCard && isUser -> 9.5.sp
+                        tokens.capabilities.userMetadataInsideCard && isUser -> 9.5.sp
                         isUser -> 10.sp
-                        tokens.userMetadataInsideCard -> 10.sp
+                        tokens.capabilities.userMetadataInsideCard -> 10.sp
                         else -> 10.5.sp
                     },
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     color = when {
-                        node.status == "failed" -> tokens.danger
-                        node.status == "uncertain" -> tokens.warn
-                        tokens.floatingChrome -> inkSub.copy(alpha = if (isUser) 0.72f else 0.75f)
+                        node.status == "failed" -> tokens.colors.danger
+                        node.status == "uncertain" -> tokens.colors.warn
+                        tokens.capabilities.floatingChrome -> inkSub.copy(alpha = if (isUser) 0.72f else 0.75f)
                         else -> inkSub
                     },
                     maxLines = if (isUser) Int.MAX_VALUE else 1,
@@ -343,13 +347,13 @@ internal fun UnifiedMessageBubble(
         }
     }
 
-    val nativeDetail = !tokens.floatingChrome && !isUser
+    val nativeDetail = !tokens.capabilities.floatingChrome && !isUser
     val process: @Composable () -> Unit = {
-        if (!tokens.floatingChrome) {
+        if (!tokens.capabilities.floatingChrome) {
             Box(
                 modifier = Modifier
                     .padding(top = if (row.processEdge(nativeDetail = nativeDetail) == StreamRowEdge.Top) 0.dp else 8.dp)
-                    .clip(tokens.badgeShape)
+                    .clip(tokens.shapes.badge)
                     .then(with(provider) { Modifier.chipSurface(tokens = tokens, tint = seal, selected = false) })
                     .testTag("stream-process-$sessionId:${node.id}")
                     .clickable(role = Role.Button) { onViewProcess(node) }
@@ -358,7 +362,7 @@ internal fun UnifiedMessageBubble(
                 Text(
                     text = stringResource(R.string.chat_paper_process_chevron),
                     fontSize = 10.5.sp,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     fontWeight = FontWeight.SemiBold,
                     color = seal,
                 )
@@ -393,7 +397,7 @@ internal fun UnifiedMessageBubble(
         marginalNote = metadata.takeIf { inMargin },
         alignment = row.alignment(if (isUser) Alignment.End else Alignment.Start),
     ) {
-            if (tokens.showEditorialDateDividers) {
+            if (tokens.capabilities.showEditorialDateDividers) {
                 val date = remember(node.timestampMs, older?.timestampMs) {
                     val day = journalDay(node.timestampMs)
                     day?.takeIf { it != older?.let { turn -> journalDay(turn.timestampMs) } }
@@ -406,22 +410,22 @@ internal fun UnifiedMessageBubble(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.7.dp, color = tokens.divider)
+                        HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.7.dp, color = tokens.colors.divider)
                         Text(
                             text = "${date.year} · ${date.monthValue.toString().padStart(2, '0')} · ${date.dayOfMonth.toString().padStart(2, '0')}",
                             fontSize = 10.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 1.2.sp,
                             color = inkSub,
                         )
-                        HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.7.dp, color = tokens.divider)
+                        HorizontalDivider(modifier = Modifier.weight(1f), thickness = 0.7.dp, color = tokens.colors.divider)
                     }
                 }
             }
 
             val subagentLink = remember(node.raw) { node.raw?.let { SubagentLink.fromActivity(it) } }
-            if (!tokens.floatingChrome && !isUser && subagentLink != null) {
+            if (!tokens.capabilities.floatingChrome && !isUser && subagentLink != null) {
                 SubagentLinkRow(subagentLink, inkMain, inkSub, true, night, palette)
             }
 
@@ -443,7 +447,7 @@ internal fun UnifiedMessageBubble(
                     record = qaRecord,
                     night = night,
                     palette = palette,
-                    paper = !tokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                     highlighted = isHighlighted,
                     onClick = { onTurnTap(node) },
                     onLongClick = {
@@ -451,7 +455,7 @@ internal fun UnifiedMessageBubble(
                         onTurnTap(node)
                     },
                     modifier = row.width(
-                        if (isUser) Modifier.widthIn(min = 212.dp, max = responsiveUserMaxWidth ?: if (tokens.floatingChrome) 316.dp else 318.dp)
+                        if (isUser) Modifier.widthIn(min = 212.dp, max = responsiveUserMaxWidth ?: if (tokens.capabilities.floatingChrome) 316.dp else 318.dp)
                         else Modifier.fillMaxWidth(),
                     ),
                 )
@@ -466,7 +470,7 @@ internal fun UnifiedMessageBubble(
                 )
                 // Keep floating-chrome ContinuousRoundedRectangle outlines on a decorative layer so tall bubbles
                 // never clip descendant hit tests (ISS-250).
-                val separateSurface = tokens.floatingChrome
+                val separateSurface = tokens.capabilities.floatingChrome
                 val lumenAccent = if (onAccentSurface) {
                     remember(night, accent) { resolveGlassUserBubbleMaterial(night, accent).bottom }
                 } else {
@@ -477,18 +481,18 @@ internal fun UnifiedMessageBubble(
                     shape = bubbleShape,
                     night = night,
                     accent = lumenAccent,
-                    enabled = allowBubbleLumen && tokens.supportsLiveBackdrop && (row.isConversation || nativeForm),
-                    paper = !tokens.floatingChrome,
+                    enabled = allowBubbleLumen && tokens.capabilities.supportsLiveBackdrop && (row.isConversation || nativeForm),
+                    paper = !tokens.capabilities.floatingChrome,
                     bodyGlowScale = if (onAccentSurface) GLASS_USER_NIGHT_TOUCH_SCALE else 1f,
                 )
                 val bubbleInteraction = remember { MutableInteractionSource() }
                 val nativeWidth = when {
-                    isUser && !tokens.floatingChrome -> Modifier.widthIn(min = 128.dp, max = responsiveUserMaxWidth ?: 312.dp)
+                    isUser && !tokens.capabilities.floatingChrome -> Modifier.widthIn(min = 128.dp, max = responsiveUserMaxWidth ?: 312.dp)
                     isUser -> Modifier.widthIn(max = responsiveUserMaxWidth ?: 296.dp)
                     else -> Modifier.fillMaxWidth()
                 }
             val nativePadding = when {
-                isUser && !tokens.floatingChrome -> PaddingValues(start = 13.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
+                isUser && !tokens.capabilities.floatingChrome -> PaddingValues(start = 13.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
                 isUser -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                 unboxedAi -> PaddingValues(2.dp)
                 else -> PaddingValues(horizontal = 15.dp, vertical = 12.dp)
@@ -501,7 +505,7 @@ internal fun UnifiedMessageBubble(
                     .then(if (onAccentSurface) Modifier else lumen.light)
                     .combinedClickable(
                         interactionSource = bubbleInteraction,
-                        indication = if (!tokens.floatingChrome) LocalIndication.current else null,
+                        indication = if (!tokens.capabilities.floatingChrome) LocalIndication.current else null,
                         onClick = { onTurnTap(node) },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -515,13 +519,13 @@ internal fun UnifiedMessageBubble(
                 }
                 Column(
                     modifier = Modifier.padding(row.padding(nativePadding)),
-                    verticalArrangement = if (!tokens.floatingChrome) Arrangement.spacedBy(if (isUser) 5.dp else 6.dp) else Arrangement.Top,
+                    verticalArrangement = if (!tokens.capabilities.floatingChrome) Arrangement.spacedBy(if (isUser) 5.dp else 6.dp) else Arrangement.Top,
                 ) {
                     if (metadataInsideCard && (!pureReadingMode || row.requiredMetadata)) {
                         metadata()
                     }
-                    if ((tokens.floatingChrome || isUser) && subagentLink != null) {
-                        SubagentLinkRow(subagentLink, inkMain, inkSub, !tokens.floatingChrome, night, palette)
+                    if ((tokens.capabilities.floatingChrome || isUser) && subagentLink != null) {
+                        SubagentLinkRow(subagentLink, inkMain, inkSub, !tokens.capabilities.floatingChrome, night, palette)
                     }
                     if (showFusedProcess && !processInMetadata && !inMargin) {
                         TurnProcessToggleBar(
@@ -532,7 +536,7 @@ internal fun UnifiedMessageBubble(
                             palette = palette,
                             compact = false,
                         )
-                        if (tokens.floatingChrome) Spacer(Modifier.height(6.dp))
+                        if (tokens.capabilities.floatingChrome) Spacer(Modifier.height(6.dp))
                     }
                     node.attachments.forEach { att ->
                         AttachmentBubbleItem(
@@ -543,7 +547,7 @@ internal fun UnifiedMessageBubble(
                             palette = palette,
                             onAccentSurface = onAccentSurface && night,
                         )
-                        if (tokens.floatingChrome) Spacer(Modifier.height(6.dp))
+                        if (tokens.capabilities.floatingChrome) Spacer(Modifier.height(6.dp))
                     }
                     StreamProcessContent(
                         node = node,
@@ -590,7 +594,7 @@ internal fun UnifiedMessageBubble(
                                         }
                                         if (docReq != null) {
                                             onOpenMarkdownDoc?.invoke(docReq)
-                                        } else if (!isLocalMarkdownHref(href)) {
+                                        } else if (!isInAppMarkdownHref(href)) {
                                             onOpenExternalLink?.invoke(href)
                                         }
                                     }
@@ -616,14 +620,14 @@ internal fun UnifiedMessageBubble(
                                     onOpenExternalLink = handleMessageLink,
                                     isSecondarySession = isSecondarySession,
                                     rhythm = policy.rhythm,
-                                    paper = !tokens.floatingChrome,
+                                    paper = !tokens.capabilities.floatingChrome,
                                 )
                             }
                         }
                     }
                     val richImages = remember(node.id, node.richRefs) { resolveRichImageRefs(node) }
-                    if (richImages.isNotEmpty() && (tokens.floatingChrome || !isUser)) {
-                        if (tokens.floatingChrome && node.fullText.isNotBlank()) Spacer(Modifier.height(8.dp))
+                    if (richImages.isNotEmpty() && (tokens.capabilities.floatingChrome || !isUser)) {
+                        if (tokens.capabilities.floatingChrome && node.fullText.isNotBlank()) Spacer(Modifier.height(8.dp))
                         RichMediaImageGallery(
                             sessionId = sessionId,
                             messageId = node.id,
@@ -632,6 +636,19 @@ internal fun UnifiedMessageBubble(
                             nightMode = night,
                             palette = palette,
                             onOpenLightbox = onRichMediaTap,
+                        )
+                    }
+                    if (node.documentRefs.isNotEmpty() && onOpenMarkdownDoc != null) {
+                        if (tokens.capabilities.floatingChrome && (node.fullText.isNotBlank() || richImages.isNotEmpty())) {
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        DocumentRefChipsRow(
+                            sessionId = sessionId,
+                            messageId = node.id,
+                            documentRefs = node.documentRefs,
+                            nightMode = night,
+                            onAccentSurface = onAccentSurface,
+                            onOpenMarkdownDoc = onOpenMarkdownDoc,
                         )
                     }
                 }
@@ -663,8 +680,8 @@ internal fun UnifiedMessageBubble(
                     with(provider) {
                         Box(
                             modifier = Modifier
-                                .clip(tokens.chipShape)
-                                .chipSurface(tokens = tokens, tint = tokens.accent, selected = true)
+                                .clip(tokens.shapes.chip)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = true)
                                 .clickable(role = Role.Button) { onRetryFailedSend(node.operationId) }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
@@ -672,7 +689,7 @@ internal fun UnifiedMessageBubble(
                                 text = stringResource(R.string.chat_send_failed_retry),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                             )
                         }
                     }
@@ -681,8 +698,8 @@ internal fun UnifiedMessageBubble(
                     with(provider) {
                         Box(
                             modifier = Modifier
-                                .clip(tokens.chipShape)
-                                .chipSurface(tokens = tokens, tint = tokens.danger, selected = false)
+                                .clip(tokens.shapes.chip)
+                                .chipSurface(tokens = tokens, tint = tokens.colors.danger, selected = false)
                                 .clickable(role = Role.Button) { onDismissFailedSend(node.operationId) }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
@@ -690,7 +707,7 @@ internal fun UnifiedMessageBubble(
                                 text = stringResource(R.string.chat_send_failed_clear),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = tokens.danger,
+                                color = tokens.colors.danger,
                             )
                         }
                     }
@@ -784,16 +801,16 @@ private fun ReplyWithMargin(
 
 @Composable
 private fun resolveUnifiedBubbleSurface(
-    provider: PocketSurfaceProvider,
-    tokens: PocketSkinTokens,
+    provider: UiSurfaceProvider,
+    tokens: UiSkinTokens,
     form: StreamPolicy.Form,
     shape: Shape,
     isUser: Boolean,
     highlighted: Boolean,
 ): Modifier {
-    val accent = tokens.sealAccent
-    val rule = if (tokens.showEditorialDoubleRules) tokens.divider else tokens.inkPrimary.copy(alpha = 0.19f)
-    val glow = if (tokens.showEditorialDoubleRules) tokens.insetBg else accent.copy(alpha = 0.13f)
+    val accent = tokens.colors.sealAccent
+    val rule = if (tokens.capabilities.showEditorialDoubleRules) tokens.colors.divider else tokens.colors.inkPrimary.copy(alpha = 0.19f)
+    val glow = if (tokens.capabilities.showEditorialDoubleRules) tokens.colors.insetBg else accent.copy(alpha = 0.13f)
     val focus = if (highlighted) {
         Modifier.border(0.75.dp, accent.copy(alpha = 0.7f), shape)
     } else {
@@ -809,8 +826,8 @@ private fun resolveUnifiedBubbleSurface(
             )
         }
         StreamPolicy.Form.BUBBLES -> when {
-            !tokens.floatingChrome -> Modifier
-                .background(if (isUser) tokens.insetBg else tokens.cardBg, shape)
+            !tokens.capabilities.floatingChrome -> Modifier
+                .background(if (isUser) tokens.colors.insetBg else tokens.colors.cardBg, shape)
                 .border(0.5.dp, rule, shape)
                 .then(focus)
             else -> with(provider) {
@@ -824,7 +841,7 @@ private fun resolveUnifiedBubbleSurface(
         }
         StreamPolicy.Form.TERMINAL -> {
             val terminalShape = RoundedCornerShape(4.dp)
-            val stock = if (tokens.showEditorialDoubleRules) tokens.insetBg else tokens.inkPrimary.copy(alpha = 0.055f)
+            val stock = if (tokens.capabilities.showEditorialDoubleRules) tokens.colors.insetBg else tokens.colors.inkPrimary.copy(alpha = 0.055f)
             Modifier.background(stock, terminalShape)
                 .border(0.5.dp, if (highlighted) accent else rule, terminalShape)
         }
@@ -851,39 +868,39 @@ private fun resolveUnifiedBubbleSurface(
 @Composable
 private fun UnifiedMetaBadge(
     badge: MessageMetaBadge,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     inkSub: Color,
 ) {
     val col = when (badge.tone) {
-        MessageMetaBadge.BadgeTone.ACCENT -> tokens.accent
-        MessageMetaBadge.BadgeTone.WARN -> tokens.warn
-        MessageMetaBadge.BadgeTone.LIVE -> tokens.live
-        MessageMetaBadge.BadgeTone.DANGER -> tokens.danger
+        MessageMetaBadge.BadgeTone.ACCENT -> tokens.colors.accent
+        MessageMetaBadge.BadgeTone.WARN -> tokens.colors.warn
+        MessageMetaBadge.BadgeTone.LIVE -> tokens.colors.live
+        MessageMetaBadge.BadgeTone.DANGER -> tokens.colors.danger
         MessageMetaBadge.BadgeTone.NEUTRAL -> inkSub
     }
-    val fill = if (tokens.floatingChrome) {
+    val fill = if (tokens.capabilities.floatingChrome) {
         col.copy(alpha = if (tokens.night) 0.085f else 0.075f)
-            .compositeOver(tokens.cardBg.copy(alpha = if (tokens.night) 0.84f else 0.76f))
+            .compositeOver(tokens.colors.cardBg.copy(alpha = if (tokens.night) 0.84f else 0.76f))
     } else {
         col.copy(alpha = if (tokens.night) 0.07f else 0.045f)
-            .compositeOver(tokens.cardBg.copy(alpha = 0.90f))
+            .compositeOver(tokens.colors.cardBg.copy(alpha = 0.90f))
     }
-    val borderAlpha = if (tokens.showEditorialDoubleRules) 0.55f else if (tokens.night) 0.34f else 0.24f
+    val borderAlpha = if (tokens.capabilities.showEditorialDoubleRules) 0.55f else if (tokens.night) 0.34f else 0.24f
     Box(
         modifier = Modifier
-            .clip(tokens.badgeShape)
+            .clip(tokens.shapes.badge)
             .background(fill)
-            .border(0.65.dp, col.copy(alpha = borderAlpha), tokens.badgeShape)
+            .border(0.65.dp, col.copy(alpha = borderAlpha), tokens.shapes.badge)
             .padding(
-                horizontal = if (tokens.showEditorialDoubleRules) 5.dp else 6.5.dp,
-                vertical = if (tokens.showEditorialDoubleRules) 1.dp else 1.5.dp,
+                horizontal = if (tokens.capabilities.showEditorialDoubleRules) 5.dp else 6.5.dp,
+                vertical = if (tokens.capabilities.showEditorialDoubleRules) 1.dp else 1.5.dp,
             ),
     ) {
         Text(
             text = badge.localizedLabel(),
-            fontSize = if (tokens.showEditorialDoubleRules) 9.sp else 9.5.sp,
-            fontFamily = tokens.metaFont,
-            fontWeight = if (tokens.showEditorialDoubleRules) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = if (tokens.capabilities.showEditorialDoubleRules) 9.sp else 9.5.sp,
+            fontFamily = tokens.typography.metaFont,
+            fontWeight = if (tokens.capabilities.showEditorialDoubleRules) FontWeight.Bold else FontWeight.SemiBold,
             color = ContrastGuard.badgeInk(col, fill, tokens.night),
             maxLines = 1,
         )

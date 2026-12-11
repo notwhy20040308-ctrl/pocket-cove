@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Restrained single-line coordinator strip rendered ONLY on the Project Hub Overview root.
@@ -38,16 +40,16 @@ internal fun HubCoordinatorStrip(
     resolved: ResolvedProjectCoordinator?,
     isCoordinatorRunning: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     val dotColor = when {
-        resolved == null -> skinTokens.accent
-        isCoordinatorRunning -> skinTokens.live
-        resolved.isLiveInSessions -> skinTokens.accent
-        else -> skinTokens.inkSecondary.copy(alpha = 0.60f)
+        resolved == null -> skinTokens.colors.accent
+        isCoordinatorRunning -> skinTokens.colors.live
+        resolved.isLiveInSessions -> skinTokens.colors.accent
+        else -> skinTokens.colors.inkSecondary.copy(alpha = 0.60f)
     }
     val desc = if (resolved != null) {
         stringResource(R.string.hub_coord_cd_bound, resolved.displayTitle)
@@ -59,13 +61,12 @@ internal fun HubCoordinatorStrip(
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
-                accentEdge = if (resolved != null && skinTokens.floatingChrome) {
-                    skinTokens.accent.copy(alpha = if (night) 0.28f else 0.22f)
+                elevated = false,
+                accentEdge = if (resolved != null && skinTokens.capabilities.floatingChrome) {
+                    skinTokens.colors.accent.copy(alpha = if (night) 0.28f else 0.22f)
                 } else {
                     null
                 },
-                stackedShadow = false,
             )
             .semantics { contentDescription = desc }
             .clickable(onClick = onClick)
@@ -88,16 +89,16 @@ internal fun HubCoordinatorStrip(
                 text = stringResource(R.string.hub_coord_label),
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 maxLines = 1,
                 softWrap = false
             )
             Text(
                 text = "·",
                 fontSize = 11.5.sp,
-                color = theme.inkSub.copy(alpha = 0.55f),
+                color = theme.colors.inkSecondary.copy(alpha = 0.55f),
                 maxLines = 1,
                 softWrap = false
             )
@@ -106,7 +107,7 @@ internal fun HubCoordinatorStrip(
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -116,7 +117,7 @@ internal fun HubCoordinatorStrip(
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.accent,
+                color = theme.colors.accent,
                 maxLines = 1,
                 softWrap = false
             )
@@ -126,7 +127,7 @@ internal fun HubCoordinatorStrip(
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -136,7 +137,7 @@ internal fun HubCoordinatorStrip(
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.accent,
+                color = theme.colors.accent,
                 maxLines = 1,
                 softWrap = false
             )
@@ -161,9 +162,9 @@ internal fun HubCoordinatorPickerSheet(
     onClearBinding: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
     var query by remember(projectId) { mutableStateOf("") }
     val candidates = remember(sessions, projectId, currentBoundSessionId, query) {
         ProjectCoordinatorStore.rankCoordinatorCandidates(
@@ -174,8 +175,8 @@ internal fun HubCoordinatorPickerSheet(
         )
     }
     val projectLabel = remember(projectId) { ProjectCoordinatorStore.projectDisplayName(projectId) }
-    val searchShape = skinTokens.chipShape
-    val searchBg = skinTokens.insetBg
+    val searchShape = skinTokens.shapes.chip
+    val searchBg = skinTokens.colors.insetBg
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
@@ -195,7 +196,7 @@ internal fun HubCoordinatorPickerSheet(
                 theme = theme,
                 night = night,
                 badgeText = projectLabel,
-                badgeColor = theme.accent,
+                badgeColor = theme.colors.accent,
                 onDismiss = onDismiss
             )
 
@@ -205,9 +206,9 @@ internal fun HubCoordinatorPickerSheet(
                         .fillMaxWidth()
                         .tintedBadgeSurface(
                             tokens = skinTokens,
-                            tone = skinTokens.accent,
+                            tone = skinTokens.colors.accent,
                             selected = false,
-                            shape = skinTokens.inputShape,
+                            shape = skinTokens.shapes.input,
                         )
                         .padding(horizontal = 11.dp, vertical = 7.dp)
                 }
@@ -216,7 +217,7 @@ internal fun HubCoordinatorPickerSheet(
                         text = stringResource(R.string.hub_coord_picker_handoff_hint, pendingItemLabel),
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -231,13 +232,13 @@ internal fun HubCoordinatorPickerSheet(
                     .fillMaxWidth()
                     .clip(searchShape)
                     .background(searchBg)
-                    .border(0.8.dp, theme.edge, searchShape)
+                    .border(0.8.dp, theme.colors.divider, searchShape)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = theme.inkSub,
+                    tint = theme.colors.inkSecondary,
                     modifier = Modifier.size(16.dp)
                 )
                 HubComposerTextField(
@@ -254,7 +255,7 @@ internal fun HubCoordinatorPickerSheet(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.hub_coord_picker_cd_clear_search),
-                        tint = theme.inkSub,
+                        tint = theme.colors.inkSecondary,
                         modifier = Modifier
                             .size(16.dp)
                             .clip(CircleShape)
@@ -302,9 +303,9 @@ internal fun HubCoordinatorPickerSheet(
                         .padding(bottom = 12.dp)
                         .controlPillSurface(
                             tokens = skinTokens,
-                            shape = skinTokens.chipShape,
+                            shape = skinTokens.shapes.chip,
                             active = false,
-                            tint = skinTokens.accent,
+                            tint = skinTokens.colors.accent,
                         )
                         .clickable(onClick = onClearBinding)
                         .padding(vertical = 9.dp)
@@ -317,7 +318,7 @@ internal fun HubCoordinatorPickerSheet(
                         text = stringResource(R.string.hub_coord_picker_clear_binding),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = theme.inkSub
+                        color = theme.colors.inkSecondary
                     )
                 }
             }
@@ -330,7 +331,7 @@ private fun CoordinatorCandidateRow(
     candidate: CoordinatorCandidate,
     position: HubGroupPosition,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onClick: () -> Unit
 ) {
     val session = candidate.session
@@ -342,13 +343,13 @@ private fun CoordinatorCandidateRow(
         "aistudio" -> "AI Studio"
         else -> agentKey.ifBlank { stringResource(R.string.hub_coord_agent_fallback) }
     }
-    val skinTokens = theme.skinTokens
-    val agentColor = skinTokens.platformAccent(agentKey)
+    val skinTokens = theme
+    val agentColor = skinTokens.colors.platformAccent(agentKey)
     val rowBg = if (candidate.isBound) {
-        if (skinTokens.floatingChrome) {
-            skinTokens.accent.copy(alpha = if (night) 0.14f else 0.08f)
+        if (skinTokens.capabilities.floatingChrome) {
+            skinTokens.colors.accent.copy(alpha = if (night) 0.14f else 0.08f)
         } else {
-            skinTokens.insetBg.copy(alpha = if (night) 0.56f else 0.70f)
+            skinTokens.colors.insetBg.copy(alpha = if (night) 0.56f else 0.70f)
         }
     } else {
         Color.Transparent
@@ -379,7 +380,7 @@ private fun CoordinatorCandidateRow(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (candidate.isActive) skinTokens.live else agentColor)
+                .background(if (candidate.isActive) skinTokens.colors.live else agentColor)
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -394,20 +395,20 @@ private fun CoordinatorCandidateRow(
                     fontSize = 13.5.sp,
                     lineHeight = 18.sp,
                     fontWeight = if (candidate.isBound) FontWeight.SemiBold else FontWeight.Medium,
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (candidate.isSameProject && !candidate.isBound) {
-                    HubTagPill(stringResource(R.string.hub_coord_same_project), theme.accent, night)
+                    HubTagPill(stringResource(R.string.hub_coord_same_project), theme.colors.accent, night)
                 }
             }
             Text(
                 text = metaParts.joinToString(" · "),
                 fontSize = 11.sp,
                 lineHeight = 14.5.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -416,7 +417,7 @@ private fun CoordinatorCandidateRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = stringResource(R.string.hub_coord_cd_selected),
-                tint = theme.accent,
+                tint = theme.colors.accent,
                 modifier = Modifier.size(18.dp)
             )
         }

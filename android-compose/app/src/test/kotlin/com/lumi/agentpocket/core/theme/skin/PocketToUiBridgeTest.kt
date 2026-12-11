@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.material.engine.V3MaterialTheme
 import com.lumi.agentpocket.skin.glass.GlassSkinPlugin
 import com.lumi.agentpocket.skin.glass.GlassUiSurfaceProvider
 import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
@@ -25,28 +26,28 @@ import org.junit.Test
 
 class PocketToUiBridgeTest {
     @Test
-    fun glassAndPaperTokensPreserveConnectedAccentAndCapabilitiesAcrossBridge() {
-        val glass = resolveGlassSkinTokens(night = true, palette = "mint", sdkInt = 31)
-        val uiGlass = glass.toUiSkinTokens()
+    fun glassAndPaperUiTokensPreserveConnectedAccentScrimAndCapabilities() {
+        val uiGlass = resolveGlassUiSkinTokens(night = true, palette = "mint", sdkInt = 31)
         assertEquals("liquid_glass", uiGlass.skinId)
-        assertEquals(glass.connectedAccent, uiGlass.colors.connectedAccent)
+        assertTrue(uiGlass.capabilities.floatingChrome)
         assertTrue(uiGlass.capabilities.supportsLiveBackdrop)
-        assertEquals(glass.connectedAccent, uiGlass.toPocketSkinTokens().connectedAccent)
+        assertEquals(Color.Black, uiGlass.colors.scrimColor)
+        assertEquals(0.18f, uiGlass.colors.softTint(uiGlass.colors.accent).alpha, 0.001f)
+        assertEquals(0.24f, uiGlass.colors.softTint(uiGlass.colors.accent, strong = true).alpha, 0.001f)
 
-        val paper = resolvePaperSkinTokens(night = false, palette = "mint")
-        val uiPaper = paper.toUiSkinTokens()
+        val uiPaper = resolvePaperUiSkinTokens(night = false, palette = "mint")
         assertEquals("paper_journal", uiPaper.skinId)
-        assertEquals(paper.connectedAccent, uiPaper.colors.connectedAccent)
+        assertFalse(uiPaper.capabilities.floatingChrome)
         assertFalse(uiPaper.capabilities.supportsLiveBackdrop)
-        assertFalse(uiPaper.toPocketSkinTokens().floatingChrome)
-        assertFalse(uiPaper.toPocketSkinTokens().supportsLiveBackdrop)
+        assertEquals(Color(0xFF14110E), uiPaper.colors.scrimColor)
     }
 
     @Test
-    fun pocketSkinRegistryInitAutoRegistersBuiltInSkinsIntoUiSkinRegistry() {
-        val appIds = PocketSkinRegistry.registeredIds()
-        assertTrue("liquid_glass" in appIds)
-        assertTrue("paper_journal" in appIds)
+    fun builtInSkinsBootstrapRegistersBuiltInSkinsIntoUiSkinRegistry() {
+        BuiltInSkinsBootstrap.ensureRegistered()
+        val registeredIds = UiSkinRegistry.registeredIds()
+        assertTrue("liquid_glass" in registeredIds)
+        assertTrue("paper_journal" in registeredIds)
 
         assertTrue(UiSkinRegistry.isRegistered("liquid_glass"))
         assertTrue(UiSkinRegistry.isRegistered("paper_journal"))
@@ -54,21 +55,25 @@ class PocketToUiBridgeTest {
         assertSame(PaperSkinPlugin, UiSkinRegistry.resolve("paper_journal"))
         assertSame(GlassUiSurfaceProvider, UiSkinRegistry.resolveProvider("liquid_glass"))
         assertSame(PaperUiSurfaceProvider, UiSkinRegistry.resolveProvider("paper_journal"))
+        if (UiSkinRegistry.isRegistered("brushed_metal")) {
+            assertEquals("brushed_metal", UiSkinRegistry.resolve("brushed_metal")?.meta?.id)
+            assertEquals("brushed_metal", UiSkinRegistry.resolveProvider("brushed_metal").skinId)
+        }
     }
 
     @Test
-    fun bridgeConversionMatchesSkinPluginsAcrossPalettesAndSdkLevels() {
+    fun bootstrapTokenResolutionMatchesSkinPluginsAcrossPalettes() {
+        BuiltInSkinsBootstrap.ensureRegistered()
         for (night in listOf(false, true)) {
             for (palette in listOf("mint", "sky", "cream")) {
-                for (sdkInt in listOf(31, 33)) {
-                    val pluginGlass = resolveGlassUiSkinTokens(night = night, palette = palette, sdkInt = sdkInt)
-                    val appGlass = resolveGlassSkinTokens(night = night, palette = palette, sdkInt = sdkInt)
-                    assertEquals(pluginGlass, appGlass.toUiSkinTokens())
-                }
-
-                val pluginPaper = resolvePaperUiSkinTokens(night = night, palette = palette)
-                val appPaper = resolvePaperSkinTokens(night = night, palette = palette)
-                assertEquals(pluginPaper, appPaper.toUiSkinTokens())
+                assertEquals(
+                    resolveGlassUiSkinTokens(night = night, palette = palette),
+                    BuiltInSkinsBootstrap.resolveTokens("liquid_glass", night = night, palette = palette),
+                )
+                assertEquals(
+                    resolvePaperUiSkinTokens(night = night, palette = palette),
+                    BuiltInSkinsBootstrap.resolveTokens("paper_journal", night = night, palette = palette),
+                )
             }
         }
     }
@@ -112,7 +117,6 @@ class PocketToUiBridgeTest {
             assertEquals(customId, resolvedTokens.skinId)
             assertEquals(customAccent, resolvedTokens.colors.accent)
             assertEquals(customConnected, resolvedTokens.colors.connectedAccent)
-            assertEquals(customConnected, resolvedTokens.toPocketSkinTokens().connectedAccent)
         } finally {
             UiSkinRegistry.unregister(customId)
         }
@@ -158,12 +162,84 @@ class PocketToUiBridgeTest {
     }
 
     @Test
-    fun surfaceProviderAdapterPreservesActiveSkinIdentity() {
-        val glassAdapter = PocketSurfaceToUiAdapter(GlassSurfaceProvider)
-        val paperAdapter = PocketSurfaceToUiAdapter(PaperSurfaceProvider)
-        assertEquals("liquid_glass", glassAdapter.skinId)
-        assertTrue(glassAdapter.supportsLiveBackdrop)
-        assertEquals("paper_journal", paperAdapter.skinId)
-        assertFalse(paperAdapter.supportsLiveBackdrop)
+    fun uiSkinRegistryIsSingleAuthoritativeSourceAcrossAllFourSkinFamilies() {
+        BuiltInSkinsBootstrap.ensureRegistered()
+        val v3SkinId = "v3:slice3-test"
+        val v3Plugin = V3DynamicSkinPlugin(skinId = v3SkinId, theme = V3MaterialTheme.BUILTIN_DEFAULT)
+        try {
+            UiSkinRegistry.register(v3Plugin)
+
+            assertSame(GlassUiSurfaceProvider, UiSkinRegistry.resolveProvider("liquid_glass"))
+            assertSame(PaperUiSurfaceProvider, UiSkinRegistry.resolveProvider("paper_journal"))
+            assertSame(v3Plugin.surfaceProvider, UiSkinRegistry.resolveProvider(v3SkinId))
+
+            val families = buildList {
+                add(Triple("liquid_glass", GlassUiSurfaceProvider, true))
+                add(Triple("paper_journal", PaperUiSurfaceProvider, false))
+                if (UiSkinRegistry.isRegistered("brushed_metal")) {
+                    add(Triple("brushed_metal", UiSkinRegistry.resolveProvider("brushed_metal"), false))
+                }
+                add(Triple(v3SkinId, v3Plugin.surfaceProvider, false))
+            }
+            for ((skinId, expectedUiProvider, expectedBackdrop) in families) {
+                val resolved = BuiltInSkinsBootstrap.resolveProvider(skinId)
+                assertSame(expectedUiProvider, resolved)
+                assertEquals(skinId, resolved.skinId)
+                assertEquals(expectedBackdrop, resolved.supportsLiveBackdrop)
+            }
+
+            // Paper resolution records strictly 0 GlassProbe hits
+            val hits = mutableListOf<String>()
+            val prev = GlassProbe.testTrace
+            try {
+                GlassProbe.testTrace = GlassTrace { hits.add(it) }
+                val paperProvider = UiSkinRegistry.resolveProvider("paper_journal")
+                assertSame(PaperUiSurfaceProvider, paperProvider)
+                paperProvider.resolveTokens(night = false, palette = "mint")
+                paperProvider.resolveTokens(night = true, palette = "sky")
+                assertTrue("Paper provider must emit 0 GlassProbe hits, got $hits", hits.isEmpty())
+            } finally {
+                GlassProbe.testTrace = prev
+            }
+        } finally {
+            UiSkinRegistry.unregister(v3SkinId)
+        }
+    }
+
+    @Test
+    fun performanceProfileBridgesBackdropCaptureBudgetIntoUiRenderPolicy() {
+        val enabledProfile = PocketPerformanceHost.resolveProfile(
+            tier = RenderPerformanceTier.QUALITY_FIRST,
+            supportsLiveBackdrop = true,
+            downsampledBackdropEnabled = true,
+            sdkInt = 34,
+        )
+        val enabledUi = enabledProfile.toUiRenderPolicy(reduceMotion = false)
+        assertTrue(enabledUi.supportsLiveBackdrop)
+        assertTrue(enabledUi.backdropCaptureEnabled)
+        assertEquals(18f, enabledUi.backdropBlurRadiusDp, 0.001f)
+        assertFalse(enabledUi.reduceMotion)
+
+        val disabledCaptureProfile = PocketPerformanceHost.resolveProfile(
+            tier = RenderPerformanceTier.BALANCED,
+            supportsLiveBackdrop = true,
+            downsampledBackdropEnabled = false,
+            sdkInt = 34,
+        )
+        val disabledUi = disabledCaptureProfile.toUiRenderPolicy(reduceMotion = true)
+        assertTrue(disabledUi.supportsLiveBackdrop)
+        assertFalse(disabledUi.backdropCaptureEnabled)
+        assertTrue(disabledUi.reduceMotion)
+
+        val paperProfile = PocketPerformanceHost.resolveProfile(
+            tier = RenderPerformanceTier.QUALITY_FIRST,
+            supportsLiveBackdrop = false,
+            downsampledBackdropEnabled = true,
+            sdkInt = 34,
+        )
+        val paperUi = paperProfile.toUiRenderPolicy()
+        assertFalse(paperUi.supportsLiveBackdrop)
+        assertFalse(paperUi.backdropCaptureEnabled)
+        assertEquals(UiBackdropMode.NONE, paperUi.backdropMode)
     }
 }

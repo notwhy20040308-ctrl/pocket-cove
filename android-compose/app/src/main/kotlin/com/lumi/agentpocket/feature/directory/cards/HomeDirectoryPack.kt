@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.port.HomePresentation
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 private const val SEARCH_RESULTS_STATE_KEY = "search-results"
 
@@ -141,7 +143,7 @@ internal fun HomeDirectoryResults(
     }
     val groups = remember(matches) { mapOf("" to matches) }
     val focus = LocalFocusManager.current
-    val tokens = rememberAdaptiveSheetTokens(state.nightMode, state.themePalette)
+    val tokens = rememberUiSkinTokens(state.nightMode, state.themePalette)
     savedLists.SaveableStateProvider(SEARCH_RESULTS_STATE_KEY) {
         Box(modifier = Modifier.fillMaxSize()) {
             key(route, query.trim()) {
@@ -162,8 +164,8 @@ internal fun HomeDirectoryResults(
                         {
                             Text(
                                 text = stringResource(R.string.home_search_results_count, matches.size),
-                                color = tokens.inkSub,
-                                fontFamily = tokens.metaFont,
+                                color = tokens.colors.inkSecondary,
+                                fontFamily = tokens.typography.metaFont,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 style = TabularNumStyle,
@@ -250,7 +252,7 @@ private fun HomeSessionIndex(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
     val visible = remember(sessions) { sessions.take(HOME_SESSIONS_PAGE_LIMIT) }
     val hasRunningRows = remember(visible) {
         HomeHeadlessPresenter.filterRunningSessions(visible).isNotEmpty()
@@ -264,8 +266,8 @@ private fun HomeSessionIndex(
             }
         }
     }
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val material = with(surfaceProvider) {
         Modifier.cardSurface(tokens = skinTokens)
     }
@@ -278,12 +280,12 @@ private fun HomeSessionIndex(
             Box(Modifier.weight(1f)) {
                 if (onGroups != null) {
                     TextButton(onClick = onGroups) {
-                        Text(stringResource(groupsLabel), color = tokens.accent)
+                        Text(stringResource(groupsLabel), color = tokens.colors.accent)
                     }
                 } else {
                     Text(
                         text = stringResource(R.string.home_paper_subroute_recent_title),
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 6.dp)
@@ -291,13 +293,13 @@ private fun HomeSessionIndex(
                 }
             }
             TextButton(onClick = onShowMore) {
-                Text(stringResource(R.string.home_sessions_all_count, sessions.size), color = tokens.accent)
+                Text(stringResource(R.string.home_sessions_all_count, sessions.size), color = tokens.colors.accent)
             }
         }
         visible.forEach { session ->
             key(session.id) {
                 HorizontalDivider(
-                    color = tokens.edge,
+                    color = tokens.colors.divider,
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )

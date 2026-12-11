@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class FileAndDiffReaderTest {
 
@@ -371,11 +372,11 @@ class FileAndDiffReaderTest {
             for (night in listOf(false, true)) {
                 for (palette in listOf("mint", "sky", "cream", "night")) {
                     val paperTokens = resolveReaderSheetTokens(paper = true, night = night, palette = palette)
-                    val skin = resolvePaperSkinTokens(night = night, palette = palette)
-                    assertEquals(skin.cardBg, paperTokens.viewportBg)
+                    val skin = resolvePaperUiSkinTokens(night = night, palette = palette)
+                    assertEquals(skin.colors.cardBg, paperTokens.viewportBg)
                     assertEquals(Color.Unspecified, paperTokens.glassSheetContainer)
-                    assertEquals(skin.live, paperTokens.addedAccent)
-                    assertEquals(skin.danger, paperTokens.removedAccent)
+                    assertEquals(skin.colors.live, paperTokens.addedAccent)
+                    assertEquals(skin.colors.danger, paperTokens.removedAccent)
                     assertTrue("Paper addedBg must stay distinct from removedBg", paperTokens.addedBg != paperTokens.removedBg)
                     assertTrue("Paper addedBg must remain opaque over cardBg", paperTokens.addedBg.alpha >= 0.99f)
                     assertTrue("Paper removedBg must remain opaque over cardBg", paperTokens.removedBg.alpha >= 0.99f)
@@ -386,11 +387,23 @@ class FileAndDiffReaderTest {
             GlassProbe.testTrace = prev
         }
 
-        // 2. Verify Liquid Glass diff tints & opaque frosted sheet container
+        // 2. Verify Liquid Glass diff tints & delegated frosted sheet container (no opaque wall override)
         val glassNight = resolveReaderSheetTokens(paper = false, night = true, palette = "mint")
         val glassDay = resolveReaderSheetTokens(paper = false, night = false, palette = "mint")
-        assertTrue("Liquid Glass sheet container must stay opaque enough to block bleed-through", glassNight.glassSheetContainer.alpha >= 0.94f)
-        assertTrue("Liquid Glass sheet container must stay opaque enough to block bleed-through", glassDay.glassSheetContainer.alpha >= 0.94f)
+        assertEquals(
+            "Liquid Glass reader sheet must delegate backdrop frost to AdaptiveBottomSheet (Color.Unspecified)",
+            Color.Unspecified,
+            glassNight.glassSheetContainer
+        )
+        assertEquals(
+            "Liquid Glass reader sheet must delegate backdrop frost to AdaptiveBottomSheet (Color.Unspecified)",
+            Color.Unspecified,
+            glassDay.glassSheetContainer
+        )
+        val dayDenseSpec = resolveGlassSheetOpticalSpec(GlassSheetPreset.DENSE_READER, night = false, palette = "mint")
+        assertTrue("Day DENSE_READER sheet veil must stay translucent so blurred backdrop shows through", dayDenseSpec.veilMidAlpha <= 0.70f)
+        val dayLightSpec = resolveGlassSheetOpticalSpec(GlassSheetPreset.LIGHT_ACTION, night = false, palette = "mint")
+        assertTrue("Day LIGHT_ACTION sheet veil must stay airy and translucent", dayLightSpec.veilMidAlpha <= 0.60f)
         assertTrue("Glass night addedBg must stay distinct from removedBg", glassNight.addedBg != glassNight.removedBg)
         assertTrue("Glass day addedBg must stay distinct from removedBg", glassDay.addedBg != glassDay.removedBg)
         assertTrue("Glass night addedBg must stay distinct from card viewportBg", glassNight.addedBg != glassNight.viewportBg.copy(alpha = 1f))
@@ -577,5 +590,119 @@ class FileAndDiffReaderTest {
         assertNull("Eldest entry should be evicted when byte budget exceeded", cache.getEntry(k2))
         assertNotNull(cache.getEntry(k3))
         assertTrue(cache.totalBytes() <= 1_000)
+    }
+
+    @Test
+    fun classifyReaderExceptionAndPresentationSurfaceExactGatewayErrorsAndRetry() {
+        // 1. DOCUMENT_FILE_MISSING
+        val missingErr = PocketHttp.ApiError(
+            404,
+            JSONObject()
+                .put("code", "DOCUMENT_FILE_MISSING")
+                .put("message", "File does not exist: D:/workspace/plan.md")
+        )
+        val missingClass = classifyReaderException(missingErr)
+        assertEquals(ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED, missingClass.reason)
+        assertEquals("DOCUMENT_FILE_MISSING", missingClass.errorCode)
+        assertTrue(missingClass.detail.contains("D:/workspace/plan.md"))
+        val missingUi = resolveReaderErrorPresentation(
+            reason = missingClass.reason,
+            errorCode = missingClass.errorCode,
+            detail = missingClass.detail,
+            isDiff = false
+        )
+        assertEquals("文档文件不存在", missingUi.title)
+        assertTrue(missingUi.detail.contains("D:/workspace/plan.md"))
+        assertTrue("Retry must be offered for DOCUMENT_FILE_MISSING", missingUi.showRetry)
+
+        // 2. DOCUMENT_OUTSIDE_ROOT
+        val outsideErr = PocketHttp.ApiError(
+            403,
+            JSONObject()
+                .put("code", "DOCUMENT_OUTSIDE_ROOT")
+                .put("message", "Document path is outside gateway allowed roots")
+        )
+        val outsideClass = classifyReaderException(outsideErr)
+        assertEquals(ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED, outsideClass.reason)
+        assertEquals("DOCUMENT_OUTSIDE_ROOT", outsideClass.errorCode)
+        val outsideUi = resolveReaderErrorPresentation(
+            reason = outsideClass.reason,
+            errorCode = outsideClass.errorCode,
+            detail = outsideClass.detail,
+            isDiff = false
+        )
+        assertEquals("文档目录未对网关开放", outsideUi.title)
+        assertEquals("Document path is outside gateway allowed roots", outsideUi.detail)
+        assertTrue(outsideUi.showRetry)
+
+        // 3. DOCUMENT_NOT_FOUND (via legacy "error" JSON key)
+        val notFoundErr = PocketHttp.ApiError(
+            404,
+            JSONObject()
+                .put("error", "DOCUMENT_NOT_FOUND")
+                .put("message", "Ref index 2 not found on message m-9")
+        )
+        val notFoundClass = classifyReaderException(notFoundErr)
+        assertEquals(ReaderUnavailableReason.NOT_FOUND_OR_UNSUPPORTED, notFoundClass.reason)
+        assertEquals("DOCUMENT_NOT_FOUND", notFoundClass.errorCode)
+        val notFoundUi = resolveReaderErrorPresentation(
+            reason = notFoundClass.reason,
+            errorCode = notFoundClass.errorCode,
+            detail = notFoundClass.detail,
+            isDiff = false
+        )
+        assertEquals("当前消息中未找到该文档引用", notFoundUi.title)
+        assertEquals("Ref index 2 not found on message m-9", notFoundUi.detail)
+        assertTrue(notFoundUi.showRetry)
+
+        // 4. DOCUMENT_UNSUPPORTED_TYPE
+        val unsupportedErr = PocketHttp.ApiError(
+            400,
+            JSONObject()
+                .put("code", "DOCUMENT_UNSUPPORTED_TYPE")
+                .put("message", "Only .md files can be previewed")
+        )
+        val unsupportedClass = classifyReaderException(unsupportedErr)
+        val unsupportedUi = resolveReaderErrorPresentation(
+            reason = unsupportedClass.reason,
+            errorCode = unsupportedClass.errorCode,
+            detail = unsupportedClass.detail,
+            isDiff = false
+        )
+        assertEquals("仅支持预览 Markdown / HTML 文档", unsupportedUi.title)
+        assertEquals("Only .md files can be previewed", unsupportedUi.detail)
+
+        // 5. DOCUMENT_FORBIDDEN / UNAUTHORIZED
+        val forbiddenErr = PocketHttp.ApiError(
+            403,
+            JSONObject()
+                .put("code", "DOCUMENT_FORBIDDEN")
+                .put("message", "Access denied for session")
+        )
+        val forbiddenClass = classifyReaderException(forbiddenErr)
+        assertEquals(ReaderUnavailableReason.UNAUTHORIZED, forbiddenClass.reason)
+        val forbiddenUi = resolveReaderErrorPresentation(
+            reason = forbiddenClass.reason,
+            errorCode = forbiddenClass.errorCode,
+            detail = forbiddenClass.detail,
+            isDiff = false
+        )
+        assertEquals("无权读取该文档", forbiddenUi.title)
+        assertEquals("Access denied for session", forbiddenUi.detail)
+        assertFalse(forbiddenUi.showRetry)
+
+        // 6. Network timeout
+        val timeoutClass = classifyReaderException(java.net.SocketTimeoutException("Read timed out after 5500ms"))
+        assertEquals(ReaderUnavailableReason.NETWORK_OR_SERVER, timeoutClass.reason)
+        assertEquals("NETWORK_TIMEOUT", timeoutClass.errorCode)
+        val timeoutUi = resolveReaderErrorPresentation(
+            reason = timeoutClass.reason,
+            errorCode = timeoutClass.errorCode,
+            detail = timeoutClass.detail,
+            isDiff = false
+        )
+        assertEquals("无法连接网关读取文档", timeoutUi.title)
+        assertTrue(timeoutUi.detail.contains("Read timed out"))
+        assertTrue(timeoutUi.showRetry)
     }
 }

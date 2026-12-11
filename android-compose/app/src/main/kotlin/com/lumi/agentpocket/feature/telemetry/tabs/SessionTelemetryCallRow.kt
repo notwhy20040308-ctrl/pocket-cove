@@ -30,20 +30,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CompactExpandableStepRow(
     step: SessionTelemetryModels.TelemetryStepItem,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     var expanded by rememberSaveable(step.stepId) { mutableStateOf(false) }
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val dividerCol = hubDividerColor(night, theme)
-    fun metricInk(tint: Color) = telemetryMetricInk(tint, theme.cardBg.copy(alpha = 1f), inkMain)
+    fun metricInk(tint: Color) = telemetryMetricInk(tint, theme.colors.cardBg.copy(alpha = 1f), inkMain)
     val fallbackTotalTps = step.totalTokPerSec ?: step.durationMs?.takeIf { it >= 500L && step.outputTokens >= 50L }?.let { ms ->
         (step.outputTokens * 1000.0) / ms.toDouble()
     }
@@ -55,8 +56,8 @@ internal fun CompactExpandableStepRow(
     val indexTint = inkSub
     val purposeTag = localizedStepPurposeBadgeLabel(step.purpose)
     val statusTag = localizedStepStatusBadgeLabel(step.status)
-    val badgeShape = theme.badgeShape
-    val detailShape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 12.dp else 6.dp)
+    val badgeShape = theme.shapes.badge
+    val detailShape = RoundedCornerShape(if (theme.capabilities.floatingChrome) 12.dp else 6.dp)
     val expandedTint = if (expanded) inkSub.copy(alpha = if (night) 0.08f else 0.045f) else Color.Transparent
 
     Column(
@@ -105,14 +106,14 @@ internal fun CompactExpandableStepRow(
                 }
                 if (statusTag.isNotEmpty()) {
                     val sTint = when (step.status.lowercase(Locale.ROOT)) {
-                        "error" -> theme.danger
+                        "error" -> theme.colors.danger
                         "running" -> accent
-                        else -> theme.warn
+                        else -> theme.colors.warn
                     }
                     StepMicroTag(label = statusTag, tint = metricInk(sTint), night = night, shape = badgeShape)
                 }
                 step.anomaly?.let { an ->
-                    val aTint = if (an.severity == "danger") theme.danger else theme.warn
+                    val aTint = if (an.severity == "danger") theme.colors.danger else theme.colors.warn
                     val aText = if (an.count > 1) {
                         stringResource(R.string.telemetry_step_anomaly_count, an.count)
                     } else {
@@ -180,7 +181,7 @@ internal fun CompactExpandableStepRow(
                     softWrap = false
                 )
                 if (speed != null) {
-                    val sCol = metricInk(tierColor(speedTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger))
+                    val sCol = metricInk(tierColor(speedTier, accent, inkMain, inkSub, live = theme.colors.live, warn = theme.colors.warn, danger = theme.colors.danger))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = String.format(Locale.US, "%.1f", speed.value),
@@ -246,7 +247,7 @@ internal fun CompactExpandableStepRow(
                 )
                 val hitText = step.cacheHitPct?.let { "${it.roundToInt()}%" } ?: "—"
                 val hitColor = if (step.cacheHitPct != null) {
-                    metricInk(tierColor(cacheTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger))
+                    metricInk(tierColor(cacheTier, accent, inkMain, inkSub, live = theme.colors.live, warn = theme.colors.warn, danger = theme.colors.danger))
                 } else {
                     inkSub
                 }
@@ -301,7 +302,7 @@ internal fun CompactExpandableStepRow(
                     .fillMaxWidth()
                     .padding(top = 2.dp)
                     .clip(detailShape)
-                    .background(theme.insetBg)
+                    .background(theme.colors.insetBg)
                     .border(0.6.dp, dividerCol, detailShape)
                     .padding(horizontal = 11.dp, vertical = 9.dp)
             ) {
@@ -372,7 +373,7 @@ internal fun CompactExpandableStepRow(
                 }
 
                 step.anomaly?.let { an ->
-                    val col = if (an.severity == "danger") theme.danger else theme.warn
+                    val col = if (an.severity == "danger") theme.colors.danger else theme.colors.warn
                     Text(
                         text = stringResource(
                             R.string.telemetry_step_anomaly_detail,

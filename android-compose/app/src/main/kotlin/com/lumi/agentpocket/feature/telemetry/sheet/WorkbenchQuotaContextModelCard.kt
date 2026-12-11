@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun QuickModelThinkingSheetHeader(
@@ -28,7 +30,7 @@ internal fun QuickModelThinkingSheetHeader(
     ms: SessionCapabilities.ModelSettingsState?,
     loading: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -37,9 +39,9 @@ internal fun QuickModelThinkingSheetHeader(
             Text(
                 text = stringResource(R.string.chat_model_sheet_title),
                 fontSize = 18.sp,
-                fontFamily = theme.titleFont,
+                fontFamily = theme.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 maxLines = 1
             )
             val subtitle = remember(agent, ms?.writable) {
@@ -48,7 +50,7 @@ internal fun QuickModelThinkingSheetHeader(
             Text(
                 text = subtitle,
                 fontSize = 11.5.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -59,7 +61,7 @@ internal fun QuickModelThinkingSheetHeader(
             onClick = onRefresh
         )
         Spacer(Modifier.width(6.dp))
-        AdaptiveSheetCloseButton(night = night, inkMain = theme.inkMain, onClick = onDismiss)
+        AdaptiveSheetCloseButton(night = night, inkMain = theme.colors.inkPrimary, onClick = onDismiss)
     }
 }
 
@@ -76,18 +78,18 @@ internal fun ModelThinkingSelectorCardContent(
     onSelectThinking: (String) -> Unit,
     onApply: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val provider = LocalUiSurfaceProvider.current
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val glassEdge = hubContainerBorderColor(night, theme)
-    val chipShape = theme.chipShape
-    val warnInk = theme.warn
-    val dangerInk = theme.danger
-    val liveInk = theme.live
-    val onAccentInk = theme.onAccent
+    val chipShape = theme.shapes.chip
+    val warnInk = theme.colors.warn
+    val dangerInk = theme.colors.danger
+    val liveInk = theme.colors.live
+    val onAccentInk = theme.colors.onAccent
     val agent = state.activeSession?.agent.orEmpty()
 
     HubGroupCard(night = night, theme = theme) {
@@ -110,7 +112,7 @@ internal fun ModelThinkingSelectorCardContent(
                         }
                     )
                     val statusCol = if (ms.writable) liveInk else inkSub
-                    val statusBadgeShape = theme.badgeShape
+                    val statusBadgeShape = theme.shapes.badge
                     Surface(
                         shape = statusBadgeShape,
                         color = statusCol.copy(alpha = if (night) 0.18f else 0.11f)
@@ -133,7 +135,13 @@ internal fun ModelThinkingSelectorCardContent(
                     modifier = with(provider) {
                         Modifier
                             .fillMaxWidth()
-                            .cardSurface(tokens = skinTokens, note = true, accentEdge = warnInk, stackedShadow = false)
+                            .cardSurfaceWithNote(
+                                tokens = skinTokens,
+                                elevated = false,
+                                accentEdge = warnInk,
+                                shape = skinTokens.shapes.card,
+                                note = true,
+                            )
                     }
                 ) {
                     Text(
@@ -152,7 +160,13 @@ internal fun ModelThinkingSelectorCardContent(
                         modifier = with(provider) {
                             Modifier
                                 .fillMaxWidth()
-                                .cardSurface(tokens = skinTokens, note = true, accentEdge = warnInk, stackedShadow = false)
+                                .cardSurfaceWithNote(
+                                    tokens = skinTokens,
+                                    elevated = false,
+                                    accentEdge = warnInk,
+                                    shape = skinTokens.shapes.card,
+                                    note = true,
+                                )
                         }
                     ) {
                         Column(
@@ -207,7 +221,7 @@ internal fun ModelThinkingSelectorCardContent(
                         Box(
                             modifier = Modifier
                                 .clip(chipShape)
-                                .background(if (selected) accent else theme.insetBg)
+                                .background(if (selected) accent else theme.colors.insetBg)
                                 .border(0.85.dp, if (selected) Color.Transparent else glassEdge, chipShape)
                                 .clickable(enabled = ms.writable && pickVariant != null) {
                                     pickVariant?.let { onSelectModel(it.optionId, "") }
@@ -238,7 +252,7 @@ internal fun ModelThinkingSelectorCardContent(
                                 Box(
                                     modifier = Modifier
                                         .clip(chipShape)
-                                        .background(if (selected) accent else theme.insetBg)
+                                        .background(if (selected) accent else theme.colors.insetBg)
                                         .border(0.85.dp, if (selected) Color.Transparent else glassEdge, chipShape)
                                         .clickable(enabled = ms.writable) { onSelectModel(v.optionId, "") }
                                         .padding(horizontal = 11.dp, vertical = 5.dp)
@@ -274,7 +288,7 @@ internal fun ModelThinkingSelectorCardContent(
                             modifier = Modifier
                                 .semantics { contentDescription = "model_opt:${opt.id}" }
                                 .clip(chipShape)
-                                .background(if (selected) accent else theme.insetBg)
+                                .background(if (selected) accent else theme.colors.insetBg)
                                 .border(0.85.dp, if (selected) Color.Transparent else glassEdge, chipShape)
                                 .clickable(enabled = ms.writable) {
                                     onSelectModel(opt.id, SessionCapabilities.resolveThinkingForModel(opt, draftThinking))
@@ -307,7 +321,7 @@ internal fun ModelThinkingSelectorCardContent(
                                     modifier = Modifier
                                         .semantics { contentDescription = "thinking_opt:${tOpt.value}" }
                                         .clip(chipShape)
-                                        .background(if (selected) accent else theme.insetBg)
+                                        .background(if (selected) accent else theme.colors.insetBg)
                                         .border(0.85.dp, if (selected) Color.Transparent else glassEdge, chipShape)
                                         .clickable(enabled = ms.writable) { onSelectThinking(tOpt.value) }
                                         .padding(horizontal = 11.dp, vertical = 5.dp)

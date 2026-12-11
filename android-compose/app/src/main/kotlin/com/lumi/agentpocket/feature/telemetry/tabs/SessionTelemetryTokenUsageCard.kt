@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class TelemetryTokenColors(
     val cachedDot: Color,
@@ -45,22 +46,22 @@ internal data class TelemetryTokenColors(
  * - Uses flat stationery stock in Paper Journal mode with strictly 0 GlassProbe hits.
  */
 internal fun resolveTelemetryTokenColors(
-    tokens: PocketSkinTokens,
-    accent: Color = tokens.accent,
-    cardBg: Color = tokens.cardBg,
-    insetBg: Color = tokens.insetBg,
-    border: Color = tokens.divider,
-    inkMain: Color = tokens.inkPrimary,
-    inkSub: Color = tokens.inkSecondary
+    tokens: UiSkinTokens,
+    accent: Color = tokens.colors.accent,
+    cardBg: Color = tokens.colors.cardBg,
+    insetBg: Color = tokens.colors.insetBg,
+    border: Color = tokens.colors.divider,
+    inkMain: Color = tokens.colors.inkPrimary,
+    inkSub: Color = tokens.colors.inkSecondary
 ): TelemetryTokenColors {
     val night = tokens.night
-    val floating = tokens.floatingChrome
+    val floating = tokens.capabilities.floatingChrome
     val cardSurface = cardBg.copy(alpha = 1f)
     val secondaryBg = insetBg
     val secondarySurface = secondaryBg.compositeOver(cardSurface)
     val primaryBg = when {
-        !floating && night -> accent.copy(alpha = 0.11f).compositeOver(tokens.badgeBacking)
-        !floating -> accent.copy(alpha = 0.055f).compositeOver(tokens.cardBg)
+        !floating && night -> accent.copy(alpha = 0.11f).compositeOver(tokens.colors.badgeBacking)
+        !floating -> accent.copy(alpha = 0.055f).compositeOver(tokens.colors.cardBg)
         night -> accent.copy(alpha = 0.11f).compositeOver(secondarySurface).copy(alpha = 0.92f)
         else -> accent.copy(alpha = 0.075f).compositeOver(Color.White).copy(alpha = 0.90f)
     }
@@ -100,7 +101,7 @@ internal fun resolveTelemetryTokenColors(
     inkMain: Color,
     inkSub: Color
 ): TelemetryTokenColors = resolveTelemetryTokenColors(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night),
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night),
     accent = accent,
     cardBg = cardBg,
     insetBg = insetBg,
@@ -123,7 +124,7 @@ internal fun resolveTelemetryTokenColors(
 internal fun TelemetryTokenBreakdownGrid(
     tokens: TelemetryTokenBreakdown,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     compact: Boolean = false,
     totalInputSubtitle: String = "",
     outputSubtitle: String = "",
@@ -131,21 +132,21 @@ internal fun TelemetryTokenBreakdownGrid(
     modifier: Modifier = Modifier
 ) {
     val borderCol = hubContainerBorderColor(night, theme)
-    val skinTokens = theme.skinTokens
+    val skinTokens = theme
     val colors = remember(skinTokens, theme, borderCol) {
         resolveTelemetryTokenColors(
             tokens = skinTokens,
-            accent = theme.accent,
-            cardBg = theme.cardBg,
-            insetBg = theme.insetBg,
+            accent = theme.colors.accent,
+            cardBg = theme.colors.cardBg,
+            insetBg = theme.colors.insetBg,
             border = borderCol,
-            inkMain = theme.inkMain,
-            inkSub = theme.inkSub
+            inkMain = theme.colors.inkPrimary,
+            inkSub = theme.colors.inkSecondary
         )
     }
-    val barShape = if (skinTokens.floatingChrome) CircleShape else RoundedCornerShape(3.dp)
-    val secondaryShape = RoundedCornerShape(if (skinTokens.floatingChrome) 10.dp else 5.dp)
-    val primaryShape = RoundedCornerShape(if (skinTokens.floatingChrome) 12.dp else 6.dp)
+    val barShape = if (skinTokens.capabilities.floatingChrome) CircleShape else RoundedCornerShape(3.dp)
+    val secondaryShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 10.dp else 5.dp)
+    val primaryShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 12.dp else 6.dp)
 
     val cachedTok = tokens.cachedInputTokens
     val uncachedTok = tokens.uncachedInputTokens
@@ -171,7 +172,7 @@ internal fun TelemetryTokenBreakdownGrid(
                     .fillMaxWidth()
                     .height(if (compact) 4.5.dp else 6.5.dp)
                     .clip(barShape)
-                    .background(theme.inkSub.copy(alpha = 0.12f)),
+                    .background(theme.colors.inkSecondary.copy(alpha = 0.12f)),
                 horizontalArrangement = Arrangement.spacedBy(1.5.dp)
             ) {
                 if (cacheW > 0f) Box(Modifier.weight(cacheW).fillMaxHeight().background(colors.cachedDot))
@@ -394,13 +395,13 @@ private fun PrimaryTokenTile(
 internal fun SessionTelemetryTokenUsageCard(
     activeCtx: WorkbenchModels.SessionContextSnapshot,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     pillShape: androidx.compose.ui.graphics.Shape,
     dividerCol: Color
 ) {
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val totals = activeCtx.totals
     val breakdown = remember(totals) { TelemetryTokenBreakdown.fromTotals(totals) }
     val cacheLatest = activeCtx.cache?.latestPct ?: activeCtx.effectiveCacheHitPct()
@@ -454,7 +455,7 @@ internal fun SessionTelemetryTokenUsageCard(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = pillShape,
-                            color = theme.insetBg,
+                            color = theme.colors.insetBg,
                             modifier = Modifier.border(0.7.dp, hubContainerBorderColor(night, theme), pillShape)
                         ) {
                             Text(

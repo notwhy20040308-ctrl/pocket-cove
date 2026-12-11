@@ -10,27 +10,29 @@ import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
- * Host-resolved skin material, colors, and surface providers injected into [TurnProcessPage]
- * so the process page itself never branches on fixed skin IDs or
- * queries [PocketSkinRegistry] directly.
+ * Host-resolved skin material, colors, and surface provider injected into [TurnProcessPage]
+ * so the process page itself never branches on fixed skin IDs or queries skin registries directly.
  */
 @Immutable
 internal data class TurnProcessHostTheme(
-    val tokens: PocketSkinTokens,
-    val surfaceProvider: PocketSurfaceProvider,
-    val uiTokens: UiSkinTokens,
-    val uiSurfaceProvider: UiSurfaceProvider,
+    val tokens: UiSkinTokens,
+    val surfaceProvider: UiSurfaceProvider,
 ) {
+    val uiTokens: UiSkinTokens
+        get() = tokens
+
+    val uiSurfaceProvider: UiSurfaceProvider
+        get() = surfaceProvider
+
     val isEditorialPaper: Boolean
-        get() = !tokens.floatingChrome
+        get() = !tokens.capabilities.floatingChrome
 }
 
 internal fun resolveTurnProcessHostTheme(
-    surfaceProvider: PocketSurfaceProvider,
+    surfaceProvider: UiSurfaceProvider,
     night: Boolean,
     palette: String,
-    baseTokens: PocketSkinTokens? = null,
-    uiSurfaceProvider: UiSurfaceProvider? = null,
+    baseTokens: UiSkinTokens? = null,
     inkOverride: Color? = null,
     mutedOverride: Color? = null,
     accentOverride: Color? = null,
@@ -38,26 +40,20 @@ internal fun resolveTurnProcessHostTheme(
     val resolvedTokens = baseTokens
         ?.takeIf { it.skinId == surfaceProvider.skinId && it.night == night && it.palette == palette }
         ?: surfaceProvider.resolveTokens(night = night, palette = palette)
-    val baseUiTokens = resolvedTokens.toUiSkinTokens()
-    val effectiveUiTokens = if (inkOverride == null && mutedOverride == null && accentOverride == null) {
-        baseUiTokens
+    val effectiveTokens = if (inkOverride == null && mutedOverride == null && accentOverride == null) {
+        resolvedTokens
     } else {
-        baseUiTokens.copy(
-            colors = baseUiTokens.colors.copy(
-                inkPrimary = inkOverride ?: baseUiTokens.colors.inkPrimary,
-                inkSecondary = mutedOverride ?: baseUiTokens.colors.inkSecondary,
-                accent = accentOverride ?: baseUiTokens.colors.accent,
+        resolvedTokens.copy(
+            colors = resolvedTokens.colors.copy(
+                inkPrimary = inkOverride ?: resolvedTokens.colors.inkPrimary,
+                inkSecondary = mutedOverride ?: resolvedTokens.colors.inkSecondary,
+                accent = accentOverride ?: resolvedTokens.colors.accent,
             ),
         )
     }
-    val effectiveUiProvider = uiSurfaceProvider
-        ?.takeIf { it.skinId == surfaceProvider.skinId }
-        ?: PocketSurfaceToUiAdapter(surfaceProvider)
     return TurnProcessHostTheme(
-        tokens = resolvedTokens,
+        tokens = effectiveTokens,
         surfaceProvider = surfaceProvider,
-        uiTokens = effectiveUiTokens,
-        uiSurfaceProvider = effectiveUiProvider,
     )
 }
 
@@ -65,26 +61,17 @@ internal fun resolveTurnProcessHostTheme(
 internal fun rememberTurnProcessHostTheme(
     night: Boolean,
     palette: String,
-    surfaceProvider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    surfaceProvider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
     inkOverride: Color? = null,
     mutedOverride: Color? = null,
     accentOverride: Color? = null,
 ): TurnProcessHostTheme {
-    val activeTokens = LocalPocketSkinTokens.current
-    val activeUiProvider = LocalUiSurfaceProvider.current
-    val activeUiTokens = LocalUiSkinTokens.current
-    val uiAdapter = if (activeUiProvider.skinId == surfaceProvider.skinId) {
-        activeUiProvider
-    } else {
-        rememberUiSurfaceProviderAdapter(surfaceProvider)
-    }
+    val activeTokens = LocalUiSkinTokens.current
     return remember(
         surfaceProvider,
         night,
         palette,
         activeTokens,
-        activeUiTokens,
-        uiAdapter,
         inkOverride,
         mutedOverride,
         accentOverride,
@@ -92,27 +79,14 @@ internal fun rememberTurnProcessHostTheme(
         val matchingActiveTokens = activeTokens.takeIf {
             it.skinId == surfaceProvider.skinId && it.night == night && it.palette == palette
         }
-        val base = resolveTurnProcessHostTheme(
+        resolveTurnProcessHostTheme(
             surfaceProvider = surfaceProvider,
             night = night,
             palette = palette,
             baseTokens = matchingActiveTokens,
-            uiSurfaceProvider = uiAdapter,
             inkOverride = inkOverride,
             mutedOverride = mutedOverride,
             accentOverride = accentOverride,
         )
-        if (matchingActiveTokens != null &&
-            activeUiTokens.skinId == surfaceProvider.skinId &&
-            activeUiTokens.night == night &&
-            activeUiTokens.palette == palette &&
-            inkOverride == null &&
-            mutedOverride == null &&
-            accentOverride == null
-        ) {
-            base.copy(uiTokens = activeUiTokens)
-        } else {
-            base
-        }
     }
 }

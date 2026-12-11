@@ -27,6 +27,8 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun BrowserPreviewCard(view: BrowserViewport, load: (String, String?) -> BrowserFrame?, night: Boolean, palette: String) {
@@ -67,8 +69,8 @@ private fun ActiveBrowserPreview(view: BrowserViewport, load: (String, String?) 
             activeFrame.decodeFullBitmap()?.asImageBitmap()
         }
     }
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val tokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -76,39 +78,39 @@ private fun ActiveBrowserPreview(view: BrowserViewport, load: (String, String?) 
             surfaceProvider.resolveTokens(night = night, palette = palette)
         }
     }
-    val shape = if (tokens.floatingChrome) RoundedCornerShape(12.dp) else tokens.badgeShape
+    val shape = if (tokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else tokens.shapes.badge
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val description = stringResource(R.string.browser_preview)
     val action = stringResource(browserActionLabel(view.action))
     val subtitle = listOf(view.domain, action, if (view.snapshot) stringResource(R.string.browser_snapshot) else "")
         .filter { it.isNotBlank() }.joinToString(" · ")
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).background(tokens.insetBg)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).background(tokens.colors.insetBg)
         .clickable(onClickLabel = description) { expanded = true }.padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Image(thumbBitmap, description, Modifier.size(72.dp, 44.dp).clip(shape), contentScale = ContentScale.Fit)
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            Text(view.title, color = tokens.inkPrimary, style = MaterialTheme.typography.labelLarge,
+            Text(view.title, color = tokens.colors.inkPrimary, style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = tokens.inkSecondary, style = MaterialTheme.typography.labelSmall,
+            Text(subtitle, color = tokens.colors.inkSecondary, style = MaterialTheme.typography.labelSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, stringResource(R.string.common_refresh), tint = tokens.inkPrimary) }
+        IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, stringResource(R.string.common_refresh), tint = tokens.colors.inkPrimary) }
     }
     if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val dialogBg = if (tokens.canvasBg.alpha >= 0.99f) tokens.canvasBg else tokens.insetBg.copy(alpha = 1f)
+        val dialogBg = if (tokens.colors.canvasBg.alpha >= 0.99f) tokens.colors.canvasBg else tokens.colors.insetBg.copy(alpha = 1f)
         Column(Modifier.fillMaxSize().background(dialogBg)
             .safeDrawingPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { expanded = false }) { Icon(Icons.Default.Close, stringResource(R.string.common_close), tint = tokens.inkPrimary) }
-                Text(view.title, Modifier.weight(1f), color = tokens.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, stringResource(R.string.common_refresh), tint = tokens.inkPrimary) }
+                IconButton(onClick = { expanded = false }) { Icon(Icons.Default.Close, stringResource(R.string.common_close), tint = tokens.colors.inkPrimary) }
+                Text(view.title, Modifier.weight(1f), color = tokens.colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { refresh++ }) { Icon(Icons.Default.Refresh, stringResource(R.string.common_refresh), tint = tokens.colors.inkPrimary) }
             }
             Image(fullBitmap ?: thumbBitmap, description, Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
-            Text(subtitle, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = tokens.inkSecondary)
+            Text(subtitle, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = tokens.colors.inkSecondary)
             if (view.timeline.size > 1) {
                 val time = remember { java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(java.time.ZoneId.systemDefault()) }
                 Text(view.timeline.takeLast(3).joinToString("   ") { time.format(it.at) + " " + ctx.getString(browserActionLabel(it.action)) },
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = tokens.inkSecondary, style = MaterialTheme.typography.labelSmall)
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = tokens.colors.inkSecondary, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

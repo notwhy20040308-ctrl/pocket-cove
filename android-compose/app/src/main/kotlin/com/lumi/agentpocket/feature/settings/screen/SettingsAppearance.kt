@@ -34,6 +34,7 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppLanguage
 import com.lumi.agentpocket.ui.contract.registry.UiPaletteOption
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 @Composable
 internal fun SettingsAppearanceQuickSwitch(
@@ -43,9 +44,9 @@ internal fun SettingsAppearanceQuickSwitch(
     onSelectPalette: (String) -> Unit
 ) {
     val night = state.nightMode
-    val provider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night, state.themePalette)
-    val skinTokens = tokens.skinTokens
+    val provider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night, state.themePalette)
+    val skinTokens = tokens
 
     val glassLiveRev = LocalGlassLiveRevision.current
     val skinMeta = remember(state.activeSkinId, glassLiveRev) {
@@ -68,22 +69,22 @@ internal fun SettingsAppearanceQuickSwitch(
             skinMeta.palettesFor(effectiveNight)
         } else {
             listOf(
-                UiPaletteOption("mint", mintFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "mint").accent),
-                UiPaletteOption("sky", skyFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "sky").accent),
-                UiPaletteOption("cream", creamFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "cream").accent),
+                UiPaletteOption("mint", mintFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "mint").colors.accent),
+                UiPaletteOption("sky", skyFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "sky").colors.accent),
+                UiPaletteOption("cream", creamFallbackLabel, provider.resolveTokens(night = effectiveNight, palette = "cream").colors.accent),
             )
         }
     }
     val showPalettes = skinMeta?.supportsPaletteSwitching(effectiveNight) ?: (modePalettes.size > 1)
 
-    val trackBg = tokens.inkMain.copy(alpha = if (night) 0.08f else 0.05f)
-    val trackBorder = tokens.inkMain.copy(alpha = if (night) 0.14f else 0.09f)
+    val trackBg = tokens.colors.inkPrimary.copy(alpha = if (night) 0.08f else 0.05f)
+    val trackBorder = tokens.colors.inkPrimary.copy(alpha = if (night) 0.14f else 0.09f)
 
     Column(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ThemeSkinGallery(state.availableSkins, state.activeSkinId, night, state.themePalette, !skinTokens.floatingChrome, onSelectSkin)
+        ThemeSkinGallery(state.availableSkins, state.activeSkinId, night, state.themePalette, !skinTokens.capabilities.floatingChrome, onSelectSkin)
 
         if (supportsBothModes) {
             val lightLabel = stringResource(R.string.chat_menu_quick_light)
@@ -93,9 +94,9 @@ internal fun SettingsAppearanceQuickSwitch(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(skinTokens.chipShape)
+                    .clip(skinTokens.shapes.chip)
                     .background(trackBg)
-                    .border(0.6.dp, trackBorder, skinTokens.chipShape)
+                    .border(0.6.dp, trackBorder, skinTokens.shapes.chip)
                     .padding(2.5.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -109,10 +110,10 @@ internal fun SettingsAppearanceQuickSwitch(
                     val itemMod = with(provider) {
                         Modifier
                             .weight(1f)
-                            .clip(skinTokens.chipShape)
+                            .clip(skinTokens.shapes.chip)
                             .then(
                                 if (selected) {
-                                    Modifier.chipSurface(tokens = skinTokens, tint = tokens.accent, selected = true)
+                                    Modifier.chipSurface(tokens = skinTokens, tint = tokens.colors.accent, selected = true)
                                 } else {
                                     Modifier
                                 }
@@ -132,9 +133,9 @@ internal fun SettingsAppearanceQuickSwitch(
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) {
-                                if (night && skinTokens.floatingChrome) skinTokens.onAccent else tokens.accent
+                                if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else tokens.colors.accent
                             } else {
-                                tokens.inkMain.copy(alpha = 0.78f)
+                                tokens.colors.inkPrimary.copy(alpha = 0.78f)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -158,7 +159,7 @@ internal fun SettingsAppearanceQuickSwitch(
                     val chipMod = with(provider) {
                         Modifier
                             .then(if (scrollable) Modifier else Modifier.weight(1f))
-                            .clip(skinTokens.chipShape)
+                            .clip(skinTokens.shapes.chip)
                             .chipSurface(tokens = skinTokens, tint = option.swatchColor, selected = selected)
                             .semantics { contentDescription = option.label }
                             .selectable(selected = selected, role = Role.RadioButton) {
@@ -177,7 +178,7 @@ internal fun SettingsAppearanceQuickSwitch(
                                 .background(option.swatchColor, CircleShape)
                                 .border(
                                     width = if (selected) 1.dp else 0.6.dp,
-                                    color = tokens.inkMain.copy(alpha = if (selected) 0.45f else 0.18f),
+                                    color = tokens.colors.inkPrimary.copy(alpha = if (selected) 0.45f else 0.18f),
                                     shape = CircleShape,
                                 )
                         )
@@ -186,9 +187,9 @@ internal fun SettingsAppearanceQuickSwitch(
                             fontSize = 11.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (selected) {
-                                if (night && skinTokens.floatingChrome) skinTokens.onAccent else tokens.inkMain
+                                if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else tokens.colors.inkPrimary
                             } else {
-                                tokens.inkMain.copy(alpha = 0.80f)
+                                tokens.colors.inkPrimary.copy(alpha = 0.80f)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

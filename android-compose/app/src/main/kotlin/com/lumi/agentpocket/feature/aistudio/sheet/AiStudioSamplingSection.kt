@@ -8,10 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
+import com.lumi.agentpocket.ui.components.controls.PocketSlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -28,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.runtime.MutableState
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun AiStudioSamplingSection(
@@ -37,19 +38,19 @@ internal fun AiStudioSamplingSection(
     parsedMaxOutput: Int?,
     editable: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     fieldShape: Shape,
     fieldColors: TextFieldColors
 ) {
     var temperature by temperatureState
     var topP by topPState
     var maxOutputText by maxOutputTextState
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val edge = skinTokens.divider
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val edge = skinTokens.colors.divider
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AiStudioSectionTitle(
@@ -155,7 +156,7 @@ private fun AiStudioSliderRow(
     accent: Color,
     inkMain: Color,
     inkSub: Color,
-    edge: Color,
+    @Suppress("UNUSED_PARAMETER") edge: Color,
     onValueChange: (Float) -> Unit
 ) {
     val sliderVal = (value ?: defaultValue).coerceIn(valueRange.start, valueRange.endInclusive)
@@ -181,7 +182,7 @@ private fun AiStudioSliderRow(
                 color = if (value != null) accent else inkSub
             )
         }
-        Slider(
+        PocketSlider(
             value = sliderVal,
             onValueChange = { raw ->
                 val snapped = ((raw * 20f).roundToInt() / 20f)
@@ -191,11 +192,7 @@ private fun AiStudioSliderRow(
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = edge
-            ),
+            accentColor = accent,
             modifier = Modifier.fillMaxWidth()
         )
     }

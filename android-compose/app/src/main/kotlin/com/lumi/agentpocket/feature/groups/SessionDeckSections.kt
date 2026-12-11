@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun GroupsDeckBodyItems(
@@ -44,7 +45,7 @@ internal fun GroupsDeckBodyItems(
     deck: DeckActions,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     chrome: DeckChromeTokens,
     aiDrawerOpen: Boolean,
@@ -57,8 +58,8 @@ internal fun GroupsDeckBodyItems(
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val liveDotColor = chrome.liveDotColor
     val liveInkColor = chrome.liveInkColor
     val dividerThickness = chrome.dividerThickness
@@ -106,8 +107,8 @@ internal fun GroupsDeckBodyItems(
             key = if (defaultExpandRunning) "quick_pins_full" else "quick_pins",
             title = stringResource(R.string.groups_pinned_section),
             rows = pins,
-            railColor = skinTokens.accent,
-            countTint = tokens.inkSub,
+            railColor = skinTokens.colors.accent,
+            countTint = tokens.colors.inkSecondary,
             showLiveDot = false,
             showPinIcon = true,
             defaultExpanded = false,
@@ -170,12 +171,12 @@ internal fun GroupsDeckBodyItems(
                 text = stringResource(R.string.groups_ai_background_section),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.inkSub
+                color = tokens.colors.inkSecondary
             )
             Text(
                 text = stringResource(R.string.groups_ai_background_summary, aiGroups.size, aiTotalSessions),
                 fontSize = 11.sp,
-                color = tokens.inkSub.copy(alpha = 0.8f),
+                color = tokens.colors.inkSecondary.copy(alpha = 0.8f),
                 style = TabularNumStyle
             )
             if (aiRunningCount > 0) {
@@ -192,7 +193,7 @@ internal fun GroupsDeckBodyItems(
             Icon(
                 imageVector = if (aiDrawerOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = tokens.inkSub,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -240,7 +241,7 @@ internal fun GroupsDeckBodyItems(
                 text = "${stringResource(R.string.deck_inbox)} · ${inbox.size}",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.inkSub,
+                color = tokens.colors.inkSecondary,
                 style = TabularNumStyle
             )
             if (inboxRunningCount > 0) {
@@ -257,7 +258,7 @@ internal fun GroupsDeckBodyItems(
             Icon(
                 imageVector = if (inboxOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = tokens.inkSub,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -297,7 +298,7 @@ internal fun GroupsDeckBodyItems(
                         Text(
                             text = stringResource(if (showAllInbox) R.string.deck_fold else R.string.deck_more_remaining, inbox.size - 4),
                             fontSize = 11.5.sp,
-                            color = tokens.accent
+                            color = tokens.colors.accent
                         )
                     }
                 }
@@ -320,15 +321,15 @@ private fun QuickDiscoveryFolio(
     groupNames: Map<String, String>,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     dividerThickness: Dp,
     dividerColor: Color,
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     var expanded by rememberSaveable(key) { mutableStateOf(defaultExpanded) }
     var showAll by rememberSaveable("${key}_all") { mutableStateOf(false) }
 
@@ -357,9 +358,9 @@ private fun QuickDiscoveryFolio(
                 }
                 Text(
                     text = title,
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     fontSize = 13.5.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -379,7 +380,7 @@ private fun QuickDiscoveryFolio(
             Icon(
                 imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = tokens.inkSub,
+                tint = tokens.colors.inkSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -419,7 +420,7 @@ private fun QuickDiscoveryFolio(
                         else stringResource(R.string.deck_more_remaining, rows.size - 5),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent
+                        color = tokens.colors.accent
                     )
                 }
             }

@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * Behavioral contract tests for chat top bar overflow menu dismiss policy, port dispatch,
@@ -173,7 +175,7 @@ class ChatTopBarMenuPolishTest {
 
         for (paper in listOf(false, true)) {
             for (night in listOf(false, true)) {
-                val ink = if (paper) resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary else resolveGlassSkinTokens(night = night, palette = "sky").inkPrimary
+                val ink = if (paper) resolvePaperUiSkinTokens(night = night, palette = "mint").colors.inkPrimary else resolveGlassUiSkinTokens(night = night, palette = "sky").colors.inkPrimary
 
                 for ((counts, expectedStatus) in activeCases) {
                     val spec = SubagentRatioDisplay.resolveTextSpec(
@@ -263,7 +265,7 @@ class ChatTopBarMenuPolishTest {
                 for (night in listOf(false, true)) {
                     for (palette in listOf("mint", "sky", "cream")) {
                         val tint = resolvePermissionPostureTint(spec.posture, paper, night, palette)
-                        val green = if (paper) resolvePaperSkinTokens(night = night, palette = palette).live else if (night) SessionDisplayStatusResolver.RunningDark else SessionDisplayStatusResolver.RunningLight
+                        val green = if (paper) resolvePaperUiSkinTokens(night = night, palette = palette).colors.live else if (night) SessionDisplayStatusResolver.RunningDark else SessionDisplayStatusResolver.RunningLight
                         assertFalse(
                             "High-privilege header icon must NEVER be green (paper=$paper, night=$night, $palette)",
                             tint == green

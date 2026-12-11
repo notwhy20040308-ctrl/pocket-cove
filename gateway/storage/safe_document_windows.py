@@ -12,8 +12,8 @@ import re
 import sys
 import threading
 
-ALLOWED_EXTENSIONS = {".md", ".markdown"}
-MAX_READ_LIMIT = 256 * 1024
+ALLOWED_EXTENSIONS = {".md", ".markdown", ".html", ".htm"}
+MAX_READ_LIMIT = 512 * 1024 + 8192
 DEFAULT_IDLE_SEC = 25.0
 FORBIDDEN_NAMES = {
     ".git",
@@ -233,11 +233,15 @@ def read_verified_document(request):
     if root is None or drive_type(file_path.anchor) != 3:
         raise AccessRejected("FORBIDDEN", "outside_roots")
 
+    rel = file_path.relative_to(root)
+    if request.get("topLevelOnly") is True and len(rel.parts) != 1:
+        raise AccessRejected("FORBIDDEN", "outside_roots")
+
     max_read = int(request.get("maxBytes", 131072 + 8192))
     if max_read < 1 or max_read > MAX_READ_LIMIT:
         max_read = 131072 + 8192
 
-    canonical = root / file_path.relative_to(root)
+    canonical = root / rel
     with ExitStack() as stack:
         for parent in reversed(canonical.parents):
             if parent == PureWindowsPath(canonical.anchor):

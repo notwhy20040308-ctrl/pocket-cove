@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,8 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class ScheduledTasksVisualSpec(
     val paper: Boolean,
@@ -56,13 +58,13 @@ internal data class ScheduledTasksVisualSpec(
  * warm amber / vermilion palette across both Liquid Glass and Paper Journal skins.
  */
 internal fun resolveScheduledTasksVisualSpec(
-    tokens: PocketSkinTokens
-): ScheduledTasksVisualSpec = if (!tokens.floatingChrome) {
+    tokens: UiSkinTokens
+): ScheduledTasksVisualSpec = if (!tokens.capabilities.floatingChrome) {
     val teal = if (tokens.night) Color(0xFF66C7D4) else Color(0xFF1F6B75)
     ScheduledTasksVisualSpec(
         paper = true,
         accent = teal,
-        badgeFill = tokens.cardBg,
+        badgeFill = tokens.colors.cardBg,
         badgeBorder = teal.copy(alpha = if (tokens.night) 0.68f else 0.58f),
         badgeBorderWidthDp = 0.85f,
         labelColor = teal,
@@ -85,7 +87,7 @@ internal fun resolveScheduledTasksVisualSpec(
     paper: Boolean,
     night: Boolean
 ): ScheduledTasksVisualSpec = resolveScheduledTasksVisualSpec(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
 )
 
 /**
@@ -141,8 +143,15 @@ internal fun ScheduledClockIcon(
 }
 
 @Composable
+internal fun ScheduleCountSummary.localizedText(@StringRes resId: Int): String = when {
+    !hasAny -> ""
+    hasInactive -> stringResource(resId, active, total)
+    else -> stringResource(resId, active)
+}
+
+@Composable
 internal fun ScheduledTasksTopBadge(
-    count: Int,
+    summary: ScheduleCountSummary,
     stale: Boolean,
     @Suppress("UNUSED_PARAMETER") paper: Boolean,
     night: Boolean,
@@ -150,9 +159,9 @@ internal fun ScheduledTasksTopBadge(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (count <= 0) return
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    if (!summary.hasAny) return
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -161,9 +170,22 @@ internal fun ScheduledTasksTopBadge(
         }
     }
     val spec = remember(skinTokens) { resolveScheduledTasksVisualSpec(tokens = skinTokens) }
-    val shape = skinTokens.badgeShape
-    val desc = stringResource(R.string.session_tasks_top_badge_desc, count)
+    val shape = skinTokens.shapes.badge
+    val desc = summary.localizedText(summary.topBadgeDescriptionRes())
     val contentAlpha = if (stale) 0.68f else 1f
+    val activeTone = summary.hasActive
+    val badgeFill = if (activeTone) {
+        spec.badgeFill.copy(alpha = spec.badgeFill.alpha * contentAlpha)
+    } else {
+        skinTokens.colors.inkSecondary.copy(alpha = (if (skinTokens.night) 0.14f else 0.08f) * contentAlpha)
+    }
+    val badgeBorder = if (activeTone) {
+        spec.badgeBorder.copy(alpha = spec.badgeBorder.alpha * contentAlpha)
+    } else {
+        skinTokens.colors.inkSecondary.copy(alpha = (if (skinTokens.night) 0.30f else 0.22f) * contentAlpha)
+    }
+    val iconColor = (if (activeTone) spec.accent else skinTokens.colors.inkSecondary).copy(alpha = contentAlpha)
+    val textColor = (if (activeTone) spec.labelColor else skinTokens.colors.inkSecondary).copy(alpha = contentAlpha)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -171,24 +193,24 @@ internal fun ScheduledTasksTopBadge(
         modifier = modifier
             .heightIn(min = pillHeight)
             .clip(shape)
-            .background(spec.badgeFill.copy(alpha = spec.badgeFill.alpha * contentAlpha))
-            .border(spec.badgeBorderWidthDp.dp, spec.badgeBorder.copy(alpha = spec.badgeBorder.alpha * contentAlpha), shape)
+            .background(badgeFill)
+            .border(spec.badgeBorderWidthDp.dp, badgeBorder, shape)
             .semantics { contentDescription = desc }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (skinTokens.floatingChrome) 6.dp else 5.dp)
+            .padding(horizontal = if (skinTokens.capabilities.floatingChrome) 6.dp else 5.dp)
     ) {
         ScheduledClockIcon(
-            tint = spec.accent.copy(alpha = contentAlpha),
+            tint = iconColor,
             sizeDp = 12.5.dp,
             strokeWidthDp = 1.25.dp
         )
         Text(
-            text = count.toString(),
+            text = summary.compactBadgeText(),
             fontSize = 10.5.sp,
             lineHeight = 14.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            color = spec.labelColor.copy(alpha = contentAlpha),
+            color = textColor,
             maxLines = 1,
             softWrap = false
         )
@@ -223,19 +245,26 @@ internal fun SessionScheduledTasksSheet(
     palette: String,
     onDismiss: () -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val visual = remember(skinTokens) {
         resolveScheduledTasksVisualSpec(tokens = skinTokens)
     }
-    val badgeShape = skinTokens.badgeShape
+    val badgeShape = skinTokens.shapes.badge
+    val summary = snapshot.countSummary
+    val headerBadgeFill = if (summary.hasActive) {
+        visual.accent.copy(alpha = if (night) 0.20f else 0.13f)
+    } else {
+        tokens.colors.inkSecondary.copy(alpha = if (night) 0.16f else 0.10f)
+    }
+    val headerBadgeInk = if (summary.hasActive) visual.labelColor else tokens.colors.inkSecondary
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
         night = night,
         palette = palette,
-        cornerRadius = skinTokens.sheetTopCorner,
+        cornerRadius = skinTokens.shapes.sheetTopCorner,
         peekFraction = 0.68f,
         fullBleedTop = true
     ) {
@@ -253,9 +282,9 @@ internal fun SessionScheduledTasksSheet(
                 Box(
                     modifier = Modifier
                         .size(26.dp)
-                        .clip(skinTokens.controlShape)
+                        .clip(skinTokens.shapes.control)
                         .background(visual.accent.copy(alpha = if (night) 0.18f else 0.12f))
-                        .border(0.75.dp, visual.accent.copy(alpha = 0.34f), skinTokens.controlShape),
+                        .border(0.75.dp, visual.accent.copy(alpha = 0.34f), skinTokens.shapes.control),
                     contentAlignment = Alignment.Center
                 ) {
                     ScheduledClockIcon(tint = visual.accent, sizeDp = 14.dp, strokeWidthDp = 1.35.dp)
@@ -264,39 +293,44 @@ internal fun SessionScheduledTasksSheet(
                     text = stringResource(R.string.session_tasks_title),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.inkMain
+                    color = tokens.colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Box(
                     modifier = Modifier
                         .clip(badgeShape)
-                        .background(visual.accent.copy(alpha = if (night) 0.20f else 0.13f))
+                        .background(headerBadgeFill)
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = snapshot.tasks.size.toString(),
+                        text = summary.localizedText(summary.headerBadgeLabelRes()),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
-                        color = visual.labelColor
+                        color = headerBadgeInk,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
                 if (snapshot.stale) {
                     Box(
                         modifier = Modifier
                             .clip(badgeShape)
-                            .background(tokens.inkSub.copy(alpha = if (night) 0.16f else 0.10f))
+                            .background(tokens.colors.inkSecondary.copy(alpha = if (night) 0.16f else 0.10f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.session_tasks_stale_tag),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = tokens.inkSub
+                            color = tokens.colors.inkSecondary
                         )
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                AdaptiveSheetCloseButton(night = night, inkMain = tokens.inkMain, onClick = onDismiss)
+                AdaptiveSheetCloseButton(night = night, inkMain = tokens.colors.inkPrimary, onClick = onDismiss)
             }
 
             Text(
@@ -304,7 +338,7 @@ internal fun SessionScheduledTasksSheet(
                     if (snapshot.stale) R.string.session_tasks_stale else R.string.session_tasks_sheet_subtitle
                 ),
                 fontSize = 12.sp,
-                color = tokens.inkSub
+                color = tokens.colors.inkSecondary
             )
 
             Column(
@@ -315,20 +349,13 @@ internal fun SessionScheduledTasksSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 snapshot.tasks.forEach { task ->
-                    val isActive = task.state == "active"
-                    val stateLabel = stringResource(
-                        when (task.state) {
-                            "active" -> R.string.session_task_active
-                            "paused" -> R.string.session_task_paused
-                            "recorded" -> R.string.session_task_recorded
-                            else -> R.string.session_task_unknown
-                        }
-                    )
-                    val stateTint = if (isActive) visual.labelColor else tokens.inkSub
+                    val isActive = task.isActive
+                    val stateLabel = stringResource(ScheduleCountSummary.stateLabelRes(task.state))
+                    val stateTint = if (isActive) visual.labelColor else tokens.colors.inkSecondary
                     val stateFill = if (isActive) {
                         visual.accent.copy(alpha = if (night) 0.18f else 0.11f)
                     } else {
-                        tokens.inkSub.copy(alpha = if (night) 0.14f else 0.08f)
+                        tokens.colors.inkSecondary.copy(alpha = if (night) 0.14f else 0.08f)
                     }
                     val cadence = task.cadence?.let {
                         val quantity = when (it.unit) {
@@ -348,11 +375,12 @@ internal fun SessionScheduledTasksSheet(
                     val itemMod = with(surfaceProvider) {
                         Modifier
                             .fillMaxWidth()
-                            .cardSurface(
+                            .cardSurfaceWithNote(
                                 tokens = skinTokens,
-                                note = true,
+                                elevated = false,
                                 accentEdge = if (isActive) visual.accent else null,
-                                stackedShadow = false,
+                                shape = skinTokens.shapes.card,
+                                note = true,
                             )
                     }.padding(horizontal = 13.dp, vertical = 11.dp)
 
@@ -367,7 +395,7 @@ internal fun SessionScheduledTasksSheet(
                         ) {
                             Text(
                                 text = task.name,
-                                color = tokens.inkMain,
+                                color = tokens.colors.inkPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -391,9 +419,9 @@ internal fun SessionScheduledTasksSheet(
                         if (metaLine.isNotEmpty()) {
                             Text(
                                 text = metaLine,
-                                color = tokens.inkSub,
+                                color = tokens.colors.inkSecondary,
                                 fontSize = 12.5.sp,
-                                fontFamily = skinTokens.metaFont
+                                fontFamily = skinTokens.typography.metaFont
                             )
                         }
                     }

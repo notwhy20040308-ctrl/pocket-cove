@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure JVM-testable UI models, state projectors, draft-edit helpers, and dual-skin surface
@@ -65,14 +66,14 @@ internal data class PendingInteractionSurfaceSpec(
 )
 
 internal fun resolvePendingInteractionSurfaceSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): PendingInteractionSurfaceSpec {
     val night = tokens.night
     val palette = tokens.palette
-    return if (!tokens.floatingChrome) {
-        val noteFill = lerp(tokens.cardBg, tokens.warn, if (night) 0.10f else 0.08f)
-        val noteSelected = lerp(noteFill, tokens.accent, if (night) 0.14f else 0.10f)
-        val noteEdge = lerp(tokens.divider, tokens.warn, 0.18f)
+    return if (!tokens.capabilities.floatingChrome) {
+        val noteFill = lerp(tokens.colors.cardBg, tokens.colors.warn, if (night) 0.10f else 0.08f)
+        val noteSelected = lerp(noteFill, tokens.colors.accent, if (night) 0.14f else 0.10f)
+        val noteEdge = lerp(tokens.colors.divider, tokens.colors.warn, 0.18f)
         PendingInteractionSurfaceSpec(
             paper = true,
             surfaceKind = PendingSurfaceKind.PAPER_STATIONERY,
@@ -84,30 +85,30 @@ internal fun resolvePendingInteractionSurfaceSpec(
             cardGlassTier = null,
             homeBannerGlassTier = null,
             optionGlassTier = null,
-            inkPrimary = tokens.inkPrimary,
-            inkSecondary = tokens.inkSecondary,
-            accent = tokens.accent,
-            sealAccent = tokens.sealAccent,
-            danger = tokens.danger,
-            warn = tokens.warn,
-            cardFill = tokens.cardBg,
-            cardBorder = tokens.sealAccent.copy(alpha = if (night) 0.56f else 0.48f),
+            inkPrimary = tokens.colors.inkPrimary,
+            inkSecondary = tokens.colors.inkSecondary,
+            accent = tokens.colors.accent,
+            sealAccent = tokens.colors.sealAccent,
+            danger = tokens.colors.danger,
+            warn = tokens.colors.warn,
+            cardFill = tokens.colors.cardBg,
+            cardBorder = tokens.colors.sealAccent.copy(alpha = if (night) 0.56f else 0.48f),
             optionFill = noteFill,
             optionSelectedFill = noteSelected,
             optionBorder = noteEdge.copy(alpha = if (night) 0.72f else 0.80f),
-            optionSelectedBorder = tokens.accent,
-            inputFill = tokens.insetBg,
-            inputFocusedBorder = tokens.accent,
-            primaryButtonFill = tokens.sealAccent,
-            primaryButtonContent = tokens.onAccent,
-            disabledButtonFill = tokens.insetBg,
-            disabledButtonContent = tokens.inkSecondary.copy(alpha = 0.65f),
+            optionSelectedBorder = tokens.colors.accent,
+            inputFill = tokens.colors.insetBg,
+            inputFocusedBorder = tokens.colors.accent,
+            primaryButtonFill = tokens.colors.sealAccent,
+            primaryButtonContent = tokens.colors.onAccent,
+            disabledButtonFill = tokens.colors.insetBg,
+            disabledButtonContent = tokens.colors.inkSecondary.copy(alpha = 0.65f),
             usesSerifTitle = true
         )
     } else {
-        val ink = tokens.inkPrimary
-        val sub = tokens.inkSecondary
-        val accent = tokens.accent
+        val ink = tokens.colors.inkPrimary
+        val sub = tokens.colors.inkSecondary
+        val accent = tokens.colors.accent
         val inlaySpec = resolveGlassMaterialSpec(
             tier = GlassMaterialTier.INLAY_CONTROL,
             night = night,
@@ -144,8 +145,8 @@ internal fun resolvePendingInteractionSurfaceSpec(
             inkSecondary = sub,
             accent = accent,
             sealAccent = accent,
-            danger = tokens.danger,
-            warn = tokens.warn,
+            danger = tokens.colors.danger,
+            warn = tokens.colors.warn,
             cardFill = cardCore,
             cardBorder = cardBorder,
             optionFill = inlaySpec.inlayFill,
@@ -168,7 +169,7 @@ internal fun resolvePendingInteractionSurfaceSpec(
     night: Boolean,
     palette: String
 ): PendingInteractionSurfaceSpec = resolvePendingInteractionSurfaceSpec(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,

@@ -62,6 +62,9 @@ import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,8 +108,8 @@ internal fun PocketSettingsSheet(
 ) {
     val night = state.nightMode
     val palette = state.themePalette
-    val currentSkinTokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val currentSkinTokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val skinTokens = if (currentSkinTokens.night == night && currentSkinTokens.palette == palette) {
         currentSkinTokens
     } else {
@@ -114,13 +117,13 @@ internal fun PocketSettingsSheet(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val glassEdge = skinTokens.divider
-    val liveColor = skinTokens.live
-    val warnColor = skinTokens.warn
-    val chipShape = skinTokens.chipShape
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val glassEdge = skinTokens.colors.divider
+    val liveColor = skinTokens.colors.live
+    val warnColor = skinTokens.colors.warn
+    val chipShape = skinTokens.shapes.chip
     val renderPolicy = LocalRenderPolicy.current
     val context = LocalContext.current
     val displayPrefs by AppDisplayPrefsStore.stateFlow.collectAsState()
@@ -143,11 +146,11 @@ internal fun PocketSettingsSheet(
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .padding(start = 18.dp, end = if (showRail) 26.dp else 18.dp)
-                .padding(top = skinTokens.sheetTopPaddingDp, bottom = 26.dp),
+                .padding(top = skinTokens.metrics.sheetTopPadding, bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SettingsCardGroup(night = night, glassEdge = glassEdge) {
-                if (skinTokens.showEditorialDoubleRules) {
+                if (skinTokens.capabilities.showEditorialDoubleRules) {
                     SettingsSectionEyebrow(
                         text = stringResource(R.string.settings_paper_section_hub_version),
                         inkSub = inkSub,
@@ -462,7 +465,7 @@ internal fun PocketSettingsSheet(
             }
 
             SettingsCardGroup(night = night, glassEdge = glassEdge) {
-                if (skinTokens.showEditorialDoubleRules) {
+                if (skinTokens.capabilities.showEditorialDoubleRules) {
                     SettingsSectionEyebrow(
                         text = stringResource(R.string.settings_paper_section_reading_ui),
                         inkSub = inkSub,
@@ -480,7 +483,7 @@ internal fun PocketSettingsSheet(
                         ) {
                             Text(
                                 text = stringResource(
-                                    if (skinTokens.showEditorialDoubleRules) R.string.settings_stream_pace_paper
+                                    if (skinTokens.capabilities.showEditorialDoubleRules) R.string.settings_stream_pace_paper
                                     else R.string.settings_stream_pace_glass
                                 ),
                                 fontSize = 14.sp,
@@ -523,7 +526,7 @@ internal fun PocketSettingsSheet(
                                         text = localizedStreamPaceLabel(preset),
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                                        color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                                         maxLines = 1
                                     )
                                 }
@@ -534,7 +537,7 @@ internal fun PocketSettingsSheet(
             }
 
             SettingsCardGroup(night = night, glassEdge = glassEdge) {
-                if (skinTokens.showEditorialDoubleRules) {
+                if (skinTokens.capabilities.showEditorialDoubleRules) {
                     SettingsSectionEyebrow(
                         text = stringResource(R.string.settings_paper_section_alerts_dev),
                         inkSub = inkSub,
@@ -594,7 +597,7 @@ internal fun PocketSettingsSheet(
                                         text = label,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) skinTokens.onAccent else inkMain
+                                        color = if (selected) skinTokens.colors.onAccent else inkMain
                                     )
                                 }
                             }
@@ -628,7 +631,7 @@ internal fun PocketSettingsSheet(
                                         text = label,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) skinTokens.onAccent else inkMain
+                                        color = if (selected) skinTokens.colors.onAccent else inkMain
                                     )
                                 }
                             }
@@ -705,9 +708,9 @@ internal fun PocketSettingsSheet(
                                             Text(
                                                 text = "${tier.mb} MB",
                                                 fontSize = 11.5.sp,
-                                                fontFamily = skinTokens.metaFont,
+                                                fontFamily = skinTokens.typography.metaFont,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                                                color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                                 maxLines = 1
                                             )
@@ -757,7 +760,7 @@ internal fun PocketSettingsSheet(
                             Text(
                                 text = localizedSessionCacheRetentionLabel(activeRetention),
                                 fontSize = 11.5.sp,
-                                fontFamily = skinTokens.metaFont,
+                                fontFamily = skinTokens.typography.metaFont,
                                 color = inkSub,
                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
                             )
@@ -783,9 +786,9 @@ internal fun PocketSettingsSheet(
                                     Text(
                                         text = localizedSessionCacheRetentionLabel(tier),
                                         fontSize = 11.5.sp,
-                                        fontFamily = skinTokens.metaFont,
+                                        fontFamily = skinTokens.typography.metaFont,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                                        color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                         maxLines = 1
                                     )
@@ -843,7 +846,7 @@ internal fun PocketSettingsSheet(
                 R.string.common_fast_scroll_named,
                 stringResource(R.string.common_settings)
             ),
-            paper = !skinTokens.floatingChrome,
+            paper = !skinTokens.capabilities.floatingChrome,
             night = night,
             secondary = inkSub,
             accent = accent,
@@ -864,14 +867,14 @@ private fun localizedRenderTierLabel(tier: RenderPerformanceTier): String = when
 private fun RenderPerformanceTierRow(
     selectedTier: RenderPerformanceTier,
     renderPolicy: PocketRenderPolicy,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     night: Boolean,
     accent: Color,
     inkMain: Color,
     inkSub: Color,
     onSelectTier: (RenderPerformanceTier) -> Unit,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val options = listOf(
         RenderPerformanceTier.SMOOTH_FIRST,
         RenderPerformanceTier.BALANCED,
@@ -879,7 +882,7 @@ private fun RenderPerformanceTierRow(
         RenderPerformanceTier.BATTERY_SAVER,
     )
     val activeStatusText = when {
-        !skinTokens.supportsLiveBackdrop || renderPolicy.glassRenderMode == PocketGlassRenderMode.ZERO_GLASS -> stringResource(
+        !skinTokens.capabilities.supportsLiveBackdrop || renderPolicy.glassRenderMode == PocketGlassRenderMode.ZERO_GLASS -> stringResource(
             if (renderPolicy.prefer60Hz) R.string.settings_render_tier_active_paper_60hz
             else R.string.settings_render_tier_active_paper,
             renderPolicy.markdownMaxUpdatesPerSec,
@@ -927,7 +930,7 @@ private fun RenderPerformanceTierRow(
                     localizedRenderTierLabel(selectedTier)
                 },
                 fontSize = 11.5.sp,
-                fontFamily = skinTokens.metaFont,
+                fontFamily = skinTokens.typography.metaFont,
                 fontWeight = if (selectedTier == RenderPerformanceTier.BALANCED) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selectedTier == RenderPerformanceTier.BALANCED) accent else inkSub,
                 maxLines = 1,
@@ -949,14 +952,14 @@ private fun RenderPerformanceTierRow(
                     Modifier
                         .weight(1f)
                         .heightIn(min = 40.dp)
-                        .clip(skinTokens.chipShape)
+                        .clip(skinTokens.shapes.chip)
                         .then(
                             if (selected) {
                                 Modifier.chipSurface(tokens = skinTokens, tint = accent, selected = true)
                             } else {
                                 Modifier
                                     .background(inlayBg)
-                                    .border(0.5.dp, inlayEdge, skinTokens.chipShape)
+                                    .border(0.5.dp, inlayEdge, skinTokens.shapes.chip)
                             }
                         )
                         .semantics { contentDescription = optionDesc }
@@ -977,7 +980,7 @@ private fun RenderPerformanceTierRow(
                             text = label,
                             fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent) else inkMain,
+                            color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -986,10 +989,10 @@ private fun RenderPerformanceTierRow(
                                 text = stringResource(R.string.settings_render_tier_recommended),
                                 fontSize = 8.5.sp,
                                 lineHeight = 10.sp,
-                                fontFamily = skinTokens.metaFont,
+                                fontFamily = skinTokens.typography.metaFont,
                                 fontWeight = FontWeight.Medium,
                                 color = if (selected) {
-                                    (if (night && skinTokens.floatingChrome) skinTokens.onAccent else accent).copy(alpha = 0.85f)
+                                    (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent).copy(alpha = 0.85f)
                                 } else {
                                     accent.copy(alpha = 0.82f)
                                 },
@@ -1005,7 +1008,7 @@ private fun RenderPerformanceTierRow(
             text = activeStatusText,
             fontSize = 11.5.sp,
             lineHeight = 15.sp,
-            fontFamily = skinTokens.metaFont,
+            fontFamily = skinTokens.typography.metaFont,
             color = inkSub,
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
@@ -1026,15 +1029,15 @@ private fun SettingsConnectionQuickRow(
     online: Boolean,
     reconnecting: Boolean,
     night: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     onOpenConnection: () -> Unit,
     onForceReconnect: (() -> Unit)?,
 ) {
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val statusColor = if (online) skinTokens.live else skinTokens.warn
-    val chipShape = skinTokens.chipShape
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val statusColor = if (online) skinTokens.colors.live else skinTokens.colors.warn
+    val chipShape = skinTokens.shapes.chip
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1112,14 +1115,14 @@ private fun SettingsConnectionQuickRow(
 private fun SettingsSectionEyebrow(
     text: String,
     inkSub: Color,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
 ) {
     Text(
         text = text,
         fontSize = 11.5.sp,
-        fontFamily = skinTokens.metaFont,
+        fontFamily = skinTokens.typography.metaFont,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = if (skinTokens.showEditorialDoubleRules) 0.8.sp else 0.4.sp,
+        letterSpacing = if (skinTokens.capabilities.showEditorialDoubleRules) 0.8.sp else 0.4.sp,
         color = inkSub,
         modifier = Modifier.padding(start = 14.dp, top = 11.dp, bottom = 2.dp),
     )

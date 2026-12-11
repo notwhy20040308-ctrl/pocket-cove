@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -27,6 +26,8 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.components.chrome.PocketFloatingIsland
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Landscape Pad top bar row (ISS-352):
@@ -39,7 +40,7 @@ internal fun UnifiedPadChatTopBarContent(
     state: ChatProjection,
     session: SessionProjection,
     continuity: ChatContinuity,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     isPadSplitPane: Boolean,
     padBridge: PadWorkbenchBridgeActions?,
     hasModelSettings: Boolean,
@@ -49,7 +50,7 @@ internal fun UnifiedPadChatTopBarContent(
     onOpenModelPanel: () -> Unit,
     trailingActions: @Composable () -> Unit,
 ) {
-    val compactIsland = !isPadSplitPane && tokens.floatingChrome
+    val compactIsland = !isPadSplitPane && tokens.capabilities.floatingChrome
     Row(
         modifier = if (compactIsland) Modifier else Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -73,8 +74,8 @@ internal fun UnifiedPadChatTopBarContent(
                 PocketRoleTile(session.agent, 18.dp, tokens.night)
                 Text(
                     text = localizedChatTopBarTitle(session),
-                    color = tokens.inkPrimary,
-                    fontFamily = tokens.titleFont,
+                    color = tokens.colors.inkPrimary,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.5.sp,
                     maxLines = 1,
@@ -124,27 +125,11 @@ internal fun UnifiedPadChatTopBarContent(
 internal fun UnifiedPadThreeIslandTopDock(
     sessionId: String,
     padBridge: PadWorkbenchBridgeActions,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     trailingActions: @Composable () -> Unit,
     centerContent: @Composable ColumnScope.() -> Unit,
 ) {
-    val activeUiProvider = LocalUiSurfaceProvider.current
-    val activeUiTokens = LocalUiSkinTokens.current
-    val bridgedProvider = if (activeUiProvider.skinId == provider.skinId) {
-        activeUiProvider
-    } else {
-        rememberUiSurfaceProviderAdapter(provider)
-    }
-    val bridgedTokens = if (activeUiTokens.skinId == tokens.skinId &&
-        activeUiTokens.night == tokens.night &&
-        activeUiTokens.palette == tokens.palette
-    ) {
-        activeUiTokens
-    } else {
-        remember(tokens) { tokens.toUiSkinTokens() }
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -161,8 +146,8 @@ internal fun UnifiedPadThreeIslandTopDock(
             contentAlignment = Alignment.Center,
         ) {
             CompositionLocalProvider(
-                LocalUiSurfaceProvider provides bridgedProvider,
-                LocalUiSkinTokens provides bridgedTokens,
+                LocalUiSurfaceProvider provides provider,
+                LocalUiSkinTokens provides tokens,
             ) {
                 PocketFloatingIsland(
                     modifier = Modifier.heightIn(min = PAD_BOTTOM_DOCK_ISLAND_HEIGHT_DP.dp),

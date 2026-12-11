@@ -673,7 +673,24 @@
     <!-- P3: On-Demand Diff & Markdown Reader Sheet -->
     <string name="chat_reader_mode_rendered">渲染</string>
     <string name="chat_reader_mode_raw">原文</string>
+    <string name="chat_reader_mode_diff">变更</string>
     <string name="chat_reader_badge_md">MD</string>
+    <string name="chat_reader_open_doc_desc">打开 Markdown 文档 %1$s</string>
+    <string name="chat_reader_outline_button">目录</string>
+    <string name="chat_reader_outline_desc">跳转到文档章节目录</string>
+    <string name="chat_reader_badge_delta_sync">增量同步</string>
+    <string name="chat_reader_badge_delta_saved">增量 · 省 %1$s</string>
+    <string name="chat_reader_diff_vs_reviewed">对比已审阅版本</string>
+    <string name="chat_reader_diff_vs_previous">对比上一版本</string>
+    <string name="chat_reader_diff_no_changes">相对基准版本无行级变更</string>
+    <string name="chat_reader_diff_loading">正在比对版本变更…</string>
+    <string name="chat_reader_diff_unavailable">暂未能加载基准版本进行变更对比</string>
+    <string name="chat_reader_review_approve">通过此方案</string>
+    <string name="chat_reader_review_comment">写审阅意见</string>
+    <string name="chat_reader_review_comment_placeholder">输入修改意见或审阅反馈…</string>
+    <string name="chat_reader_review_send">发送</string>
+    <string name="chat_reader_review_sent_toast">已发送审阅反馈</string>
+    <string name="chat_reader_review_section_tag">章节：%1$s</string>
     <string name="chat_reader_loading">正在加载内容…</string>
     <string name="chat_reader_truncated_footnote">已按上限截断，完整内容请于桌面查看</string>
     <string name="chat_reader_empty_diff">该文件暂无可展示的行级变更</string>
@@ -690,6 +707,15 @@
     <string name="chat_reader_badge_snippet_diff">片段差异</string>
     <string name="chat_reader_badge_write_snapshot">写入快照</string>
     <string name="chat_reader_badge_current_file">当前文件</string>
+    <string name="chat_reader_html_render_failed_title">HTML 沙盒渲染已中断</string>
+    <string name="chat_reader_html_render_failed_detail">独立沙盒渲染进程异常退出或加载失败，可一键切换查看源码或重试渲染。</string>
+    <string name="chat_reader_html_switch_to_raw">查看源码</string>
+    <string name="chat_reader_html_viewport_mobile">适配手机</string>
+    <string name="chat_reader_html_viewport_desktop">桌面全景</string>
+    <string name="chat_reader_html_fullscreen">全屏</string>
+    <string name="chat_reader_html_exit_fullscreen">退出全屏</string>
+    <string name="chat_reader_html_review_toggle">审阅</string>
+    <string name="chat_reader_html_text_zoom_desc">切换报告字号缩放</string>
 
     <!-- P-1OD / P-1OF: Goal Mode Status Strip & Edge Handle Beacon -->
     <string name="chat_goal_mode_active_title">目标模式运行中</string>
@@ -1336,4 +1362,13 @@
     <string name="settings_palette_paper_night_sky">夜靛蓝</string>
     <string name="settings_palette_paper_night_cream">夜朱砂</string>
     <string name="chat_tool_child_file_write">写入 %1$s</string>
+    <string name="chat_outline_match_count">%1$d 条结果</string>
+    <string name="chat_outline_searching">正在搜索历史消息…</string>
+    <string name="chat_outline_search_unavailable">暂时无法搜索历史消息</string>
+    <string name="chat_outline_search_failed">历史消息搜索失败</string>
+    <string name="chat_outline_search_retry">重试历史搜索</string>
+    <string name="chat_outline_search_truncated">搜索结果可能不完整，试试更具体的关键词</string>
+    <string name="chat_outline_search_user">我</string>
+    <string name="chat_outline_search_assistant">助手</string>
+    <string name="chat_outline_search_locating">正在定位消息…</string>
 </resources>

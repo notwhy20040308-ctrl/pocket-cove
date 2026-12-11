@@ -130,7 +130,6 @@ class NativeTurnLifecycleInteractionTest {
                                     key(currentPaper) {
                                         CompositionLocalProvider(
                                             LocalPaperJournal provides currentPaper,
-                                            LocalChatSurfaces provides if (currentPaper) JournalChatSurfaces else GlassChatSurfaces,
                                             LocalReduceMotion provides true
                                         ) {
                                             AgentPocketTheme(false) {

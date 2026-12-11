@@ -13,6 +13,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class HomeSessionsPagerTest {
 
@@ -348,7 +349,7 @@ class HomeSessionsPagerTest {
 
                 // Paper Journal over pure cotton card stock
                 val paperColors = resolveHomeSessionsTabBarColors(night = night, paper = true, palette = palette)
-                val cardBg = resolvePaperSkinTokens(night = night, palette = palette).cardBg
+                val cardBg = resolvePaperUiSkinTokens(night = night, palette = palette).colors.cardBg
                 val activeWash = compositeOver(paperColors.pillBg, cardBg)
                 assertTrue("Paper $palette night=$night selected ink >= 7.0", contrastRatio(paperColors.selectedInk, activeWash) >= 7.0)
                 assertTrue("Paper $palette night=$night unselected ink >= 4.5", contrastRatio(paperColors.unselectedInk, cardBg) >= 4.5)
@@ -424,7 +425,7 @@ class HomeSessionsPagerTest {
                     resolveHomeSessionsTabBarColors(night = night, paper = true, palette = palette)
                     resolveHomeSessionsFixedBodyHeightDp(fontScale = 1.0f, paper = true)
                     Modifier.journalCard(night = night, cornerRadius = 5.dp)
-                        .journalStamp(night = night, tint = resolvePaperSkinTokens(night = night, palette = palette).accent, selected = true)
+                        .journalStamp(night = night, tint = resolvePaperUiSkinTokens(night = night, palette = palette).colors.accent, selected = true)
                 }
             }
             buildHomeSessionsTabsProjection(

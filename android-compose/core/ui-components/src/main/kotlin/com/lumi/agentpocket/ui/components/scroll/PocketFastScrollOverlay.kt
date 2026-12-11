@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -59,6 +60,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollPreview
+import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollSide
+import com.lumi.agentpocket.ui.contract.scroll.resolveUiFastScrollPlacement
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
@@ -162,9 +165,10 @@ private fun resolveFastScrollerHaloAlpha(tokens: UiSkinTokens, isDragging: Boole
 }
 
 /**
- * Skin-agnostic right-edge draggable fast-scroll overlay for a caller-owned [LazyListState].
- * Preserves linear scrubbing, tactile thumb expansion (6dp -> 11dp), haptic ticks, and a
- * floating position preview rendered exclusively via [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
+ * Skin-agnostic edge draggable fast-scroll overlay for a caller-owned [LazyListState].
+ * Supports docking on either horizontal edge via [side] while preserving linear scrubbing,
+ * tactile thumb expansion (6dp -> 11dp), haptic ticks, and an inward-popping position preview
+ * rendered exclusively via [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  */
 @Composable
 public fun PocketLazyListFastScroller(
@@ -176,12 +180,14 @@ public fun PocketLazyListFastScroller(
     onScrubbingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     hitWidth: Dp = 26.dp,
+    side: UiFastScrollSide = UiFastScrollSide.RIGHT,
 ) {
     val tokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val latestOnScrubbingChange by rememberUpdatedState(onScrubbingChange)
+    val placement = resolveUiFastScrollPlacement(side)
 
     var trackHeightPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -255,13 +261,19 @@ public fun PocketLazyListFastScroller(
         val bubbleY = (thumbOffsetPx + (thumbHeightPx - bubbleHeightPx) / 2f)
             .coerceIn(4f, (trackHeightPx - bubbleHeightPx - 4f).coerceAtLeast(4f))
 
+        val bubblePivot = TransformOrigin(placement.bubbleScalePivotX, 0.5f)
         AnimatedVisibility(
             visible = showBubble,
-            enter = fadeIn(tween(100)) + scaleIn(tween(110), initialScale = 0.92f),
-            exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.94f),
+            enter = fadeIn(tween(100)) + scaleIn(tween(110), initialScale = 0.92f, transformOrigin = bubblePivot),
+            exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.94f, transformOrigin = bubblePivot),
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset { IntOffset(x = (-(hitWidth + 4.dp).toPx()).roundToInt(), y = bubbleY.roundToInt()) },
+                .align(placement.bubbleAlignment)
+                .offset {
+                    IntOffset(
+                        x = placement.bubbleOffsetXPx(hitWidthPx = hitWidth.toPx(), gapPx = 4.dp.toPx()).roundToInt(),
+                        y = bubbleY.roundToInt(),
+                    )
+                },
         ) {
             previewAt(activeRowIndex)?.let { preview ->
                 val bubbleShape = tokens.shapes.card
@@ -331,13 +343,13 @@ public fun PocketLazyListFastScroller(
 
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(placement.railBoxAlignment)
                 .width(hitWidth)
                 .fillMaxHeight()
                 .padding(vertical = 8.dp)
                 .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
                 .semantics { contentDescription = description }
-                .pointerInput(listState, rowCount, hasHeaderRow) {
+                .pointerInput(listState, rowCount, hasHeaderRow, side) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
@@ -362,8 +374,11 @@ public fun PocketLazyListFastScroller(
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp)
+                    .align(placement.railLineAlignment)
+                    .padding(
+                        start = placement.startEdgePadding(4.dp),
+                        end = placement.endEdgePadding(4.dp),
+                    )
                     .width(3.dp)
                     .fillMaxHeight()
                     .clip(railShape)
@@ -372,8 +387,7 @@ public fun PocketLazyListFastScroller(
             if (thumbHaloAlpha > 0.01f) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 0.dp)
+                        .align(placement.thumbAlignment)
                         .offset { IntOffset(x = 0, y = (thumbOffsetPx - 4.dp.toPx()).roundToInt()) }
                         .width(18.dp)
                         .height(thumbHeightDp + 8.dp)
@@ -381,11 +395,15 @@ public fun PocketLazyListFastScroller(
                         .background(tokens.colors.accent.copy(alpha = thumbHaloAlpha)),
                 )
             }
+            val thumbEdgeInset = if (isDragging) 1.5.dp else 2.5.dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = if (isDragging) 1.5.dp else 2.5.dp)
+                    .align(placement.thumbAlignment)
+                    .padding(
+                        start = placement.startEdgePadding(thumbEdgeInset),
+                        end = placement.endEdgePadding(thumbEdgeInset),
+                    )
                     .offset { IntOffset(x = 0, y = thumbOffsetPx.roundToInt()) }
                     .width(thumbWidthDp)
                     .height(thumbHeightDp)
@@ -407,7 +425,7 @@ public fun PocketLazyListFastScroller(
 }
 
 /**
- * Skin-agnostic right-edge draggable fast-scroll overlay for [ScrollState] containers.
+ * Skin-agnostic edge draggable fast-scroll overlay for [ScrollState] containers.
  * Only renders when `scrollState.maxValue >= minOverflowPx`.
  */
 @Composable
@@ -418,6 +436,7 @@ public fun PocketScrollStateFastScroller(
     onScrubbingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     hitWidth: Dp = 26.dp,
+    side: UiFastScrollSide = UiFastScrollSide.RIGHT,
 ) {
     val visible by remember(scrollState, minOverflowPx) {
         derivedStateOf { PocketScrollStateFastScrollMath.shouldShow(scrollState.maxValue, minOverflowPx) }
@@ -439,12 +458,13 @@ public fun PocketScrollStateFastScroller(
         modifier = modifier,
         onScrubbingChange = onScrubbingChange,
         hitWidth = hitWidth,
+        side = side,
     )
 }
 
 /**
- * Skin-agnostic pixel-level fast-scroll rail supporting conflated asynchronous scrub updates
- * and optional thumb-hit gating.
+ * Skin-agnostic pixel-level fast-scroll rail supporting conflated asynchronous scrub updates,
+ * left/right edge docking via [side], and optional thumb-hit gating.
  */
 @Composable
 public fun PocketPixelFastScroller(
@@ -456,6 +476,7 @@ public fun PocketPixelFastScroller(
     onScrubbingChange: (Boolean) -> Unit = {},
     hitWidth: Dp = 26.dp,
     requireThumbHit: Boolean = false,
+    side: UiFastScrollSide = UiFastScrollSide.RIGHT,
 ) {
     val tokens = LocalUiSkinTokens.current
     val density = LocalDensity.current
@@ -463,6 +484,7 @@ public fun PocketPixelFastScroller(
     val latestPosition by rememberUpdatedState(position)
     val latestOpenScrub by rememberUpdatedState(openScrub)
     val latestOnScrubbingChange by rememberUpdatedState(onScrubbingChange)
+    val placement = resolveUiFastScrollPlacement(side)
 
     var trackHeightPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -494,13 +516,13 @@ public fun PocketPixelFastScroller(
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(placement.railBoxAlignment)
                 .width(hitWidth)
                 .fillMaxHeight()
                 .padding(vertical = 8.dp)
                 .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
                 .semantics { contentDescription = description }
-                .pointerInput(scrollKey, thumbHeightPx, requireThumbHit) {
+                .pointerInput(scrollKey, thumbHeightPx, requireThumbHit, side) {
                     coroutineScope {
                         var previousDrag: Job? = null
                         var dragGeneration = 0
@@ -565,8 +587,11 @@ public fun PocketPixelFastScroller(
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 4.dp)
+                    .align(placement.railLineAlignment)
+                    .padding(
+                        start = placement.startEdgePadding(4.dp),
+                        end = placement.endEdgePadding(4.dp),
+                    )
                     .width(3.dp)
                     .fillMaxHeight()
                     .clip(railShape)
@@ -575,8 +600,7 @@ public fun PocketPixelFastScroller(
             if (thumbHaloAlpha > 0.01f) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(end = 0.dp)
+                        .align(placement.thumbAlignment)
                         .offset { IntOffset(x = 0, y = (currentThumbOffsetPx() - 4.dp.toPx()).roundToInt()) }
                         .width(18.dp)
                         .height(thumbHeightDp + 8.dp)
@@ -584,11 +608,15 @@ public fun PocketPixelFastScroller(
                         .background(tokens.colors.accent.copy(alpha = thumbHaloAlpha)),
                 )
             }
+            val thumbEdgeInset = if (isDragging) 1.5.dp else 2.5.dp
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = if (isDragging) 1.5.dp else 2.5.dp)
+                    .align(placement.thumbAlignment)
+                    .padding(
+                        start = placement.startEdgePadding(thumbEdgeInset),
+                        end = placement.endEdgePadding(thumbEdgeInset),
+                    )
                     .offset { IntOffset(x = 0, y = currentThumbOffsetPx().roundToInt()) }
                     .width(thumbWidthDp)
                     .height(thumbHeightDp)

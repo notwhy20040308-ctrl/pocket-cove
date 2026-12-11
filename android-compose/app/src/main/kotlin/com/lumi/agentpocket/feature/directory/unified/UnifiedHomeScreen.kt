@@ -46,6 +46,9 @@ import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,8 +79,8 @@ internal fun UnifiedHomeScreen(
     onSubrouteChanged: (Boolean) -> Unit = {},
     bottomNav: @Composable (Modifier) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
 
     var route by rememberSaveable { mutableStateOf("home") }
     val savedLists = rememberSaveableStateHolder()
@@ -177,7 +180,7 @@ internal fun UnifiedHomeScreen(
     val headerPadTopDp = if (headerHeightPx > 0) {
         with(density) { headerHeightPx.toDp() }
     } else {
-        effectiveStatusTopDp + if (route == "recent") 108.dp else if (tokens.floatingChrome) {
+        effectiveStatusTopDp + if (route == "recent") 108.dp else if (tokens.capabilities.floatingChrome) {
             (
                 HomeHeaderMetrics.HEADER_TOP_PADDING_DP +
                     HomeHeaderMetrics.MASTHEAD_HEIGHT_DP +
@@ -225,8 +228,8 @@ internal fun UnifiedHomeScreen(
                                 sessions = sessions,
                                 savedLists = savedLists,
                                 route = route,
-                                paper = !tokens.floatingChrome,
-                                topPadding = headerPadTopDp + if (tokens.floatingChrome) 4.dp else 8.dp,
+                                paper = !tokens.capabilities.floatingChrome,
+                                topPadding = headerPadTopDp + if (tokens.capabilities.floatingChrome) 4.dp else 8.dp,
                                 onOpenSession = onOpenSession,
                                 onRequestArchiveSession = onRequestArchiveSession,
                             )
@@ -301,10 +304,10 @@ internal fun UnifiedHomeScreen(
                                             contentPadding = PaddingValues(
                                                 start = 16.dp,
                                                 end = 16.dp,
-                                                top = headerPadTopDp + if (tokens.floatingChrome) 4.dp else 10.dp,
+                                                top = headerPadTopDp + if (tokens.capabilities.floatingChrome) 4.dp else 10.dp,
                                                 bottom = navBottomDp + 104.dp,
                                             ),
-                                            verticalArrangement = Arrangement.spacedBy(tokens.homeSectionSpacing),
+                                            verticalArrangement = Arrangement.spacedBy(tokens.metrics.homeSectionSpacing),
                                         ) {
                                             if (state.offlineDemoMode) {
                                                 item(key = "offline_demo_pill") {
@@ -322,7 +325,7 @@ internal fun UnifiedHomeScreen(
                                                         sessions = sessions,
                                                         night = night,
                                                         palette = palette,
-                                                        paper = !tokens.floatingChrome,
+                                                        paper = !tokens.capabilities.floatingChrome,
                                                         onOpenSession = onOpenSession,
                                                     )
                                                 }
@@ -340,9 +343,16 @@ internal fun UnifiedHomeScreen(
                                             }
                                             if (homeDivBlock != null) {
                                                 item(key = "v3_divkit_home_${homeDivBlock.id}_${homeDivBlock.version}") {
+                                                    val divTokens = remember(tokens, activeV3Theme, night) {
+                                                        if (V3CatalogRuntime.isV3SkinId(tokens.skinId)) {
+                                                            activeV3Theme.tokensFor(night)
+                                                        } else {
+                                                            tokens.toDesignTokensV3()
+                                                        }
+                                                    }
                                                     V3DivBlockHost(
                                                         block = homeDivBlock,
-                                                        tokens = activeV3Theme.tokensFor(night),
+                                                        tokens = divTokens,
                                                         modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
@@ -355,7 +365,7 @@ internal fun UnifiedHomeScreen(
                                                                 presentation = presentation,
                                                                 state = state,
                                                                 sessions = sessions,
-                                                                paper = !tokens.floatingChrome,
+                                                                paper = !tokens.capabilities.floatingChrome,
                                                                 offline = offline,
                                                                 loading = loading,
                                                                 selectedTabIndex = homeSessionsTab,
@@ -372,7 +382,7 @@ internal fun UnifiedHomeScreen(
                                                                     targetState = sessionsPhase,
                                                                     transitionSpec = {
                                                                         brandStarburstSurfaceTransition(
-                                                                            paper = !tokens.floatingChrome,
+                                                                            paper = !tokens.capabilities.floatingChrome,
                                                                             reduceMotion = reduceMotion,
                                                                         )
                                                                     },
@@ -382,12 +392,12 @@ internal fun UnifiedHomeScreen(
                                                                         HomeSessionsSurfacePhase.LOADING -> BrandStarburstLoader(
                                                                             label = state.statusLine.takeIf { it.isNotBlank() }
                                                                                 ?: stringResource(
-                                                                                    if (tokens.showEditorialDoubleRules) R.string.home_paper_syncing_sessions
+                                                                                    if (tokens.capabilities.showEditorialDoubleRules) R.string.home_paper_syncing_sessions
                                                                                     else R.string.home_syncing_sessions,
                                                                                 ),
                                                                             night = night,
                                                                             palette = palette,
-                                                                            paper = !tokens.floatingChrome,
+                                                                            paper = !tokens.capabilities.floatingChrome,
                                                                             reduceMotion = reduceMotion,
                                                                         )
 
@@ -400,21 +410,21 @@ internal fun UnifiedHomeScreen(
                                                                                 title = stringResource(
                                                                                     when {
                                                                                         offline -> R.string.home_empty_offline_title
-                                                                                        tokens.showEditorialDoubleRules -> R.string.home_paper_empty_title
+                                                                                        tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_title
                                                                                         else -> R.string.home_empty_no_sessions_title
                                                                                     },
                                                                                 ),
                                                                                 subtitle = stringResource(
                                                                                     when {
-                                                                                        offline && tokens.showEditorialDoubleRules -> R.string.home_paper_empty_offline_subtitle
+                                                                                        offline && tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_offline_subtitle
                                                                                         offline -> R.string.home_empty_offline_subtitle
-                                                                                        tokens.showEditorialDoubleRules -> R.string.home_paper_empty_subtitle
+                                                                                        tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_subtitle
                                                                                         else -> R.string.home_empty_no_sessions_subtitle
                                                                                     },
                                                                                 ),
                                                                                 night = night,
                                                                                 palette = palette,
-                                                                                paper = !tokens.floatingChrome,
+                                                                                paper = !tokens.capabilities.floatingChrome,
                                                                                 reduceMotion = reduceMotion,
                                                                             )
                                                                             UnifiedOfflineDemoEmptyActions(
@@ -465,8 +475,8 @@ internal fun UnifiedHomeScreen(
 
                                                     HomeLayoutSection.PROJECT_HUB -> item(key = "home_project_hub") {
                                                         Box(modifier = Modifier.fillMaxWidth().testTag(section.testTag)) {
-                                                            when (tokens.quotaLayout) {
-                                                                QuotaPresentation.BENTO_RINGS -> HomeProjectHubBentoCard(
+                                                            when (tokens.capabilities.quotaLayout) {
+                                                                QuotaLayoutMode.BENTO_RINGS -> HomeProjectHubBentoCard(
                                                                     summary = state.projectHub,
                                                                     night = night,
                                                                     palette = palette,
@@ -475,7 +485,7 @@ internal fun UnifiedHomeScreen(
                                                                     onOpenTab = onOpenProjectHub,
                                                                 )
 
-                                                                QuotaPresentation.EDITORIAL_LEDGER -> JournalProjectFolderSection(
+                                                                QuotaLayoutMode.EDITORIAL_LEDGER -> JournalProjectFolderSection(
                                                                     summary = state.projectHub,
                                                                     night = night,
                                                                     palette = palette,
@@ -526,10 +536,9 @@ internal fun UnifiedHomeScreen(
         },
         overlay = {
             provider.TopScrollEdge(
+                tokens = tokens,
                 statusTopDp = statusTopDp,
                 compact = false,
-                night = night,
-                palette = palette,
                 applyStatusFadeMask = applyStatusFadeMask,
             )
 
@@ -556,12 +565,11 @@ internal fun UnifiedHomeScreen(
             )
 
             if (!navigationCovered) {
-                if (!tokens.floatingChrome) {
+                if (!tokens.capabilities.floatingChrome) {
                     provider.BottomScrollEdge(
+                        tokens = tokens,
                         baseHeightDp = navBottomDp + 64.dp,
                         compact = false,
-                        night = night,
-                        palette = palette,
                     )
                 }
                 bottomNav(Modifier.align(Alignment.BottomCenter))

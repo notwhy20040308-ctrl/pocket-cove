@@ -5,6 +5,7 @@ internal interface ChatResources {
     fun browserFrame(sessionId: String, etag: String?): BrowserFrame? = null
     /** Read recorded events for a completed, visible reply in this resource's host session. */
     suspend fun visibleTurnTools(messageId: String): TurnProcessDetail? = null
+    suspend fun searchHistory(query: String): ChatRemoteSearchState? = null
     fun camera(): String
     fun saveCamera(value: String)
     fun thumbnail(url: String): android.graphics.Bitmap?

@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Pure two-layer navigation stack for Project Hub:
@@ -240,10 +242,10 @@ private fun ProjectHubHost(
     val effectiveMissions = remember(hub) { hub.effectiveMissions() }
     val night = state.nightMode
     val palette = state.themePalette
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val inkMain = skinTokens.inkPrimary
-    val accent = skinTokens.accent
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val inkMain = skinTokens.colors.inkPrimary
+    val accent = skinTokens.colors.accent
     val pages = externalPages ?: rememberSaveableStateHolder()
     val visitStore = externalVisitStore ?: remember { ProjectHubKeepAliveSessionStore() }
     val host = rememberHubHostSession(
@@ -308,7 +310,7 @@ private fun ProjectHubHost(
 @Composable
 private fun ProjectHubInWindowSheetContainer(
     visible: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     night: Boolean,
     palette: String,
     inkMain: Color,
@@ -346,8 +348,8 @@ private fun ProjectHubInWindowSheetContainer(
         readSheetHeightPx = { sheetHeightPx }, onDismiss = { latestOnDismiss() }
     )
     val sheetNestedScroll: NestedScrollConnection = dragController.nestedScroll
-    val maxScrimAlpha = if (skinTokens.floatingChrome) (if (night) 0.56f else 0.30f) else (if (night) 0.54f else 0.28f)
-    val scrimColor = skinTokens.scrimColor
+    val maxScrimAlpha = if (skinTokens.capabilities.floatingChrome) (if (night) 0.56f else 0.30f) else (if (night) 0.54f else 0.28f)
+    val scrimColor = skinTokens.colors.scrimColor
 
     Box(
         modifier = Modifier.fillMaxSize().then(
@@ -389,8 +391,8 @@ private fun ProjectHubInWindowSheetContainer(
                 )
         ) {
             ProjectHubSheetSurface(
-                visible = visible, paper = !skinTokens.floatingChrome, night = night, palette = palette,
-                paperPageColor = skinTokens.canvasBg,
+                visible = visible, paper = !skinTokens.capabilities.floatingChrome, night = night, palette = palette,
+                paperPageColor = skinTokens.colors.canvasBg,
                 inkMain = inkMain, accent = accent, dragController = dragController, content = content
             )
         }
@@ -416,11 +418,11 @@ internal fun HubHeaderCtaPill(
     ctaShape: Shape,
     onClick: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val solidSeal = !skinTokens.floatingChrome
+    val skinTokens = LocalUiSkinTokens.current
+    val solidSeal = !skinTokens.capabilities.floatingChrome
     val bg = if (solidSeal) ctaColor else ctaColor.copy(alpha = if (night) 0.22f else 0.12f)
     val borderColor = if (solidSeal) ctaColor else ctaColor.copy(alpha = if (night) 0.44f else 0.30f)
-    val contentColor = if (solidSeal) skinTokens.onAccent else ctaColor
+    val contentColor = if (solidSeal) skinTokens.colors.onAccent else ctaColor
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -433,7 +435,7 @@ internal fun HubHeaderCtaPill(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (hasDraft) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(skinTokens.warn))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(skinTokens.colors.warn))
             } else {
                 Icon(Icons.Rounded.Add, contentDescription = null, tint = contentColor, modifier = Modifier.size(13.5.dp))
             }

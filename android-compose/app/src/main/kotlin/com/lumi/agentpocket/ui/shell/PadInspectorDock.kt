@@ -57,6 +57,9 @@ import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val PAD_INSPECTOR_COLLAPSED_WIDTH_DP: Int = 0
 private val PAD_INSPECTOR_ACTIVE_STATES = setOf("running", "streaming", "in_progress")
@@ -134,13 +137,13 @@ internal fun PadInspectorDock(
 ) {
     if (!expanded) return
 
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val builtinIds = remember { PadInspectorTab.entries.map { it.id }.toSet() }
     val customTabs = PadInspectorRegistry.registeredTabs().filter { it.id !in builtinIds }
     val stateHolder = rememberSaveableStateHolder()
     val dividerColor = padShellDividerColor(tokens = tokens)
     val effectiveWidth = widthDp.coerceAtLeast(360).dp
-    val islandShape = if (tokens.floatingChrome) tokens.islandShape else tokens.cardShape
+    val islandShape = if (tokens.capabilities.floatingChrome) tokens.shapes.island else tokens.shapes.card
 
     Box(
         modifier = modifier
@@ -196,7 +199,7 @@ internal fun PadInspectorDock(
             }
 
             if (auxiliaryDock != null && auxiliaryDock.hasPanel) {
-                val surfaceProvider = LocalPocketSurfaceProvider.current
+                val surfaceProvider = LocalUiSurfaceProvider.current
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -211,7 +214,7 @@ internal fun PadInspectorDock(
                         },
                 ) {
                     auxiliaryDock.Body(
-                        tokens = tokens.toAuxiliarySheetTokens(),
+                        tokens = tokens,
                         night = tokens.night,
                     )
                 }
@@ -233,8 +236,8 @@ private fun PadInspectorTabHeaderStrip(
     onSelectCustomTab: (String) -> Unit,
     onCollapse: () -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val badgesFlow = remember(runProgressSlice) {
         runProgressSlice.map { derivePadInspectorBadges(it) }.distinctUntilChanged()
     }
@@ -271,13 +274,13 @@ private fun PadInspectorTabHeaderStrip(
                 val tabModifier = with(surfaceProvider) {
                     Modifier.chipSurface(
                         tokens = tokens,
-                        tint = tokens.accent,
+                        tint = tokens.colors.accent,
                         selected = isSelected,
                     )
                 }
                 ComposerMicroTooltipAnchor(
                     tooltipText = label,
-                    paper = !tokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                     night = tokens.night,
                     palette = tokens.palette,
                     clickEnabled = true,
@@ -298,7 +301,7 @@ private fun PadInspectorTabHeaderStrip(
                         Box(contentAlignment = Alignment.TopEnd) {
                             PadInspectorTabGlyph(
                                 tab = tab,
-                                tint = if (isSelected) tokens.accent else tokens.inkSecondary,
+                                tint = if (isSelected) tokens.colors.accent else tokens.colors.inkSecondary,
                                 size = 16.dp,
                                 active = tab == PadInspectorTab.SUBAGENTS && badges.activeSubagentCount > 0,
                             )
@@ -312,13 +315,13 @@ private fun PadInspectorTabHeaderStrip(
                             }
                         }
                         if (badgeCount > 0) {
-                            val badgeTone = dotColor ?: tokens.accent
+                            val badgeTone = dotColor ?: tokens.colors.accent
                             val badgeModifier = with(surfaceProvider) {
                                 Modifier.tintedBadgeSurface(
                                     tokens = tokens,
                                     tone = badgeTone,
                                     selected = isSelected,
-                                    shape = tokens.badgeShape,
+                                    shape = tokens.shapes.badge,
                                 )
                             }
                             Box(
@@ -342,7 +345,7 @@ private fun PadInspectorTabHeaderStrip(
                 val tabModifier = with(surfaceProvider) {
                     Modifier.chipSurface(
                         tokens = tokens,
-                        tint = tokens.accent,
+                        tint = tokens.colors.accent,
                         selected = isSelected,
                     )
                 }
@@ -362,12 +365,12 @@ private fun PadInspectorTabHeaderStrip(
                     Icon(
                         imageVector = Icons.Rounded.Build,
                         contentDescription = null,
-                        tint = if (isSelected) tokens.accent else tokens.inkSecondary,
+                        tint = if (isSelected) tokens.colors.accent else tokens.colors.inkSecondary,
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
                         text = descriptor.id,
-                        color = if (isSelected) tokens.inkPrimary else tokens.inkSecondary,
+                        color = if (isSelected) tokens.colors.inkPrimary else tokens.colors.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
@@ -444,7 +447,7 @@ private fun PadInspectorWidthToggleGlyph(
 
 @Composable
 private fun PadInspectorRailButton(
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     active: Boolean,
     contentDesc: String,
     badgeDotColor: Color? = null,
@@ -453,17 +456,17 @@ private fun PadInspectorRailButton(
     onClick: () -> Unit,
     icon: @Composable (Color) -> Unit,
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val surfaceMod = with(surfaceProvider) {
-        Modifier.toolbarIconSurface(tokens = tokens, active = active)
+        Modifier.toolbarButtonSurface(tokens = tokens, active = active)
     }
-    val tint = if (active) tokens.onAccent else tokens.inkPrimary
+    val tint = if (active) tokens.colors.onAccent else tokens.colors.inkPrimary
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(buttonSize)
-            .clip(tokens.controlShape)
+            .clip(tokens.shapes.control)
             .then(surfaceMod)
             .semantics {
                 contentDescription = contentDesc
@@ -479,12 +482,12 @@ private fun PadInspectorRailButton(
                     .align(Alignment.TopEnd)
                     .padding(top = 1.dp, end = 1.dp)
                     .clip(CircleShape)
-                    .background(badgeDotColor ?: tokens.accent)
+                    .background(badgeDotColor ?: tokens.colors.accent)
                     .padding(horizontal = 3.dp),
             ) {
                 Text(
                     text = badgeCount.coerceAtMost(9).toString(),
-                    color = tokens.onAccent,
+                    color = tokens.colors.onAccent,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     style = TabularNumStyle,
@@ -499,7 +502,7 @@ private fun PadInspectorRailButton(
                     .size(6.dp)
                     .clip(CircleShape)
                     .background(badgeDotColor)
-                    .border(1.dp, tokens.cardBg, CircleShape),
+                    .border(1.dp, tokens.colors.cardBg, CircleShape),
             )
         }
     }
@@ -508,13 +511,13 @@ private fun PadInspectorRailButton(
 private fun tabBadgeDotColor(
     tab: PadInspectorTab,
     badges: PadInspectorBadges,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
 ): Color? = when (tab) {
     PadInspectorTab.GOAL -> if (badges.hasActiveGoal) {
-        if (badges.goalIsRunning) tokens.runningAccent else tokens.accent
+        if (badges.goalIsRunning) tokens.colors.runningAccent else tokens.colors.accent
     } else null
-    PadInspectorTab.PROGRESS -> if (badges.runningToolCount > 0) tokens.runningAccent else null
-    PadInspectorTab.SUBAGENTS -> if (badges.activeSubagentCount > 0) tokens.accent else null
+    PadInspectorTab.PROGRESS -> if (badges.runningToolCount > 0) tokens.colors.runningAccent else null
+    PadInspectorTab.SUBAGENTS -> if (badges.activeSubagentCount > 0) tokens.colors.accent else null
     PadInspectorTab.READER,
     PadInspectorTab.TELEMETRY,
     PadInspectorTab.OUTLINE -> null
@@ -538,14 +541,14 @@ internal fun PadInspectorTabGlyph(
     modifier: Modifier = Modifier,
 ) {
     if (tab == PadInspectorTab.SUBAGENTS) {
-        val tokens = LocalPocketSkinTokens.current
+        val tokens = LocalUiSkinTokens.current
         val aspect = SubagentRatioDisplay.CLUSTER_VIEWBOX_HEIGHT / SubagentRatioDisplay.CLUSTER_VIEWBOX_WIDTH
         SubagentClusterIcon(
             tint = tint,
             active = active,
             hierarchy = SubagentIconHierarchy.PRIMARY,
             night = tokens.night,
-            paper = !tokens.floatingChrome,
+            paper = !tokens.capabilities.floatingChrome,
             modifier = modifier.size(width = size * 1.15f, height = size * 1.15f * aspect),
         )
         return
@@ -599,10 +602,10 @@ internal fun PadInspectorTabGlyph(
 
 @Composable
 internal fun Modifier.padFloatingGlassIsland(
-    tokens: PocketSkinTokens,
-    shape: androidx.compose.ui.graphics.Shape = if (tokens.floatingChrome) tokens.islandShape else tokens.cardShape,
+    tokens: UiSkinTokens,
+    shape: androidx.compose.ui.graphics.Shape = if (tokens.capabilities.floatingChrome) tokens.shapes.island else tokens.shapes.card,
 ): Modifier {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     return with(provider) {
         this@padFloatingGlassIsland.sheetBackdropSurface(
             tokens = tokens,
@@ -613,27 +616,15 @@ internal fun Modifier.padFloatingGlassIsland(
 }
 
 internal fun padShellPaneBackground(
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     elevated: Boolean = false,
-): Color = if (elevated) tokens.cardBg else tokens.insetBg
+): Color = if (elevated) tokens.colors.cardBg else tokens.colors.insetBg
 
-internal fun padShellDividerColor(tokens: PocketSkinTokens): Color = tokens.divider
-
-internal fun PocketSkinTokens.toAuxiliarySheetTokens(): AdaptiveSheetTokens = AdaptiveSheetTokens(
-    paper = !floatingChrome,
-    inkMain = inkPrimary,
-    inkSub = inkSecondary,
-    accent = accent,
-    edge = divider,
-    cardBg = cardBg,
-    insetBg = insetBg,
-    pillIdleBg = pillIdleBg,
-    skinTokens = this,
-)
+internal fun padShellDividerColor(tokens: UiSkinTokens): Color = tokens.colors.divider
 
 @Composable
 internal fun PadInspectorEmptyPlaceholder(modifier: Modifier = Modifier) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -642,9 +633,9 @@ internal fun PadInspectorEmptyPlaceholder(modifier: Modifier = Modifier) {
     ) {
         Text(
             text = stringResource(R.string.pad_shell_dock_empty_tab),
-            color = tokens.inkSecondary,
+            color = tokens.colors.inkSecondary,
             fontSize = 13.sp,
-            fontFamily = tokens.bodyFont,
+            fontFamily = tokens.typography.bodyFont,
         )
     }
 }

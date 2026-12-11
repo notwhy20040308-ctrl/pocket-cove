@@ -67,7 +67,6 @@ class LegacyApprovalTurnInteractionTest {
         try {
             compose.setContent {
                 CompositionLocalProvider(
-                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true
                 ) {
@@ -87,7 +86,9 @@ class LegacyApprovalTurnInteractionTest {
                                         hostTheme = rememberTurnProcessHostTheme(
                                             night = state.night,
                                             palette = state.palette,
-                                            surfaceProvider = if (paper) PaperSurfaceProvider else GlassSurfaceProvider,
+                                            surfaceProvider = BuiltInSkinsBootstrap.resolveProvider(
+                                                if (paper) "paper_journal" else "liquid_glass",
+                                            ),
                                         ),
                                         onClose = close,
                                     )

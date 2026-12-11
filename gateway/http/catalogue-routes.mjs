@@ -33,7 +33,7 @@ export function catalogueRoutes({ gatewayId, coordination, accountReaders, telem
     }
     const pin = matchSessionPath(path);
     if (!runtime && req.method === "GET" && pin?.action === "pin") {
-      json(res, 200, { ok: true, ...await coordination.readPin(pin.key) }, { validator: true });
+      json(res, 200, { ok: true, ...await coordination.readPin(pin.key, true) }, { validator: true });
       return true;
     }
     if (!runtime && req.method === "PATCH" && pin?.action === "pin") {
@@ -60,8 +60,21 @@ export function catalogueRoutes({ gatewayId, coordination, accountReaders, telem
         includeExec: url.searchParams.get("includeExec") === "true",
         parentSessionId: url.searchParams.get("parentSessionId") ?? undefined };
       const filter = url.searchParams.get("projectId");
-      const page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
-        : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs });
+      let page;
+      if (q) {
+        const closed = new AbortController();
+        const abort = () => closed.abort();
+        res.once("close", abort);
+        try {
+          page = executionOnly
+            ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs, signal: closed.signal })
+            : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs, signal: closed.signal });
+        } finally { res.off("close", abort); }
+        if (res.destroyed) return true;
+      } else {
+        page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
+          : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs });
+      }
       json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...page }, { validator: true });
       return true;
     }

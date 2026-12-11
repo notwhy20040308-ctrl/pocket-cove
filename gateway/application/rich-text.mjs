@@ -1,3 +1,4 @@
+import { conversationLinkPrefix, conversationLinkSessionKey } from "../contracts/session-key.mjs";
 import { proseLines } from "../shared/markdown-lines.mjs";
 
 // Offsets below are JavaScript string indexes, as used by Android String (UTF-16).
@@ -38,6 +39,12 @@ function safeLabel(label, fallback) {
     !/[<>[\]`]/.test(label) ? label : fallback;
 }
 
+function escapedMarker(line, index) {
+  let at = index;
+  while (at > 0 && line[at - 1] === "\\") at--;
+  return (index - at) % 2 !== 0;
+}
+
 function isSensitiveDirSegment(part) {
   const lower = part.toLowerCase();
   return sensitiveDirNames.has(lower) || sensitiveDirPattern.test(lower);
@@ -65,20 +72,11 @@ function parseLocalTarget(raw) {
   let value;
   try { value = decodeURIComponent(raw.replace(/\\([()])/g, "$1")); } catch { return; }
   if (/^file:/i.test(value)) {
-    if (/[?#]/.test(value)) return;
-    if (/^file:\/\/\/[a-z]:\//i.test(value)) value = value.slice(8);
-    else if (/^file:\/\/\/[^/]/i.test(value)) value = value.slice(7);
-    else return;
+    if (!/^file:\/\/\/[a-z]:\//i.test(value) || /[?#]/.test(value)) return;
+    value = value.slice(8);
   }
-  if (control.test(value) || /[%<>|"?*]/.test(value)) return;
-  let rawRest;
-  if (/^[a-z]:[\\/]/i.test(value)) {
-    rawRest = value.slice(3);
-  } else if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) {
-    rawRest = value.slice(1);
-  } else {
-    return;
-  }
+  if (!/^[a-z]:[\\/]/i.test(value) || control.test(value) || /[%<>|"?*]/.test(value)) return;
+  const rawRest = value.slice(3);
   const hasTrailingSep = /[\\/]$/.test(rawRest);
   const body = hasTrailingSep ? rawRest.slice(0, -1) : rawRest;
   if (!body) {
@@ -115,7 +113,7 @@ function reference(raw, caption, enabled) {
   const fallback = safeLabel(target?.segments.at(-1), "本地文件");
   // Plain local file links lose their destination in the mobile projection.
   // Keep the author's caption and a recognizable suffix without granting file access.
-  if (caption && file && /\.[a-z0-9]{1,10}$/i.test(file) && !/\.(?:png|jpe?g|webp|md|markdown)$/i.test(file) &&
+  if (caption && file && /\.[a-z0-9]{1,10}$/i.test(file) && !/\.(?:png|jpe?g|webp|mp4|md|markdown|html?)$/i.test(file) &&
       !target.segments.some(isSensitiveDirSegment)) {
     const suffix = safeLabel(target.segments.slice(-2).join("/"));
     const label = safeLabel(caption);
@@ -124,7 +122,7 @@ function reference(raw, caption, enabled) {
     }
   }
   return { label: safeLabel(caption, fallback),
-    ...(enabled && file && /\.(?:png|jpe?g|webp)$/i.test(file) && { kind: "image", file }) };
+    ...(enabled && file && /\.(?:png|jpe?g|webp|mp4)$/i.test(file) && { kind: /\.mp4$/i.test(file) ? "video" : "image", file }) };
 }
 
 // Scan a bare local target while respecting balanced ASCII () and fullwidth （）
@@ -152,7 +150,7 @@ function scanBareDelimiter(rest) {
 
 // Keep ordinary Markdown intact. For an ambiguous local target, consume the
 // remainder of the line instead of exposing the suffix or opening a guessed file.
-function lineNodes(line, enabled, streaming, openLine) {
+function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedLine = false, documentTarget = undefined) {
   const nodes = [];
   let pos = 0;
   const scan = new RegExp(starts);
@@ -180,17 +178,31 @@ function lineNodes(line, enabled, streaming, openLine) {
       }
       if (depth && openLine) return nodes;
       const raw = line.slice(end + 2, depth ? tail : tail - 1).replace(/^<(.+)>$/, "$1");
-      if (localStart.test(raw) || /^https:\/\//i.test(raw) || (marker === "![" && /^\/(?!\/)/.test(raw))) {
+      const sessionId = marker === "[" && !depth ? conversationLinkSessionKey(raw) : undefined;
+      const docRef = marker === "[" && !depth && enabled && !protectedLine && !escapedMarker(line, i)
+        ? documentTarget?.(raw, line.slice(pos, end))
+        : undefined;
+      if (docRef && Number.isSafeInteger(docRef.refIndex) && docRef.refIndex >= 0 && docRef.refIndex <= 63) {
+        nodes.push(`[${safeLabel(docRef.label, "文档")}](pocket-doc://ref/${docRef.refIndex})`);
+      } else if (localStart.test(raw) || /^https:\/\//i.test(raw)) {
         nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
-        pos = tail;
+      } else if (sessionId && (protectedLine || escapedMarker(line, i))) {
+        nodes.push(line.slice(i, tail));
+      } else if (sessionId) {
+        nodes.push({ label: safeLabel(line.slice(pos, end), "会话"),
+          ...(enabled && sessionTarget(sessionId) && { kind: "link", href: conversationLinkPrefix + sessionId }) });
       } else {
         nodes.push(safeLabel(line.slice(pos, end), "链接"));
-        pos = tail;
       }
+      pos = tail;
       continue;
     }
     if (marker.startsWith("`")) {
-      const close = line.indexOf(marker, pos);
+      const closing = /`+/g;
+      closing.lastIndex = pos;
+      let run;
+      while ((run = closing.exec(line)) && run[0] !== marker) {}
+      const close = run?.index ?? -1;
       if (openLine && close < 0) return nodes;
       const content = line.slice(pos, close < 0 ? line.length : close);
       if (localStart.test(content)) {
@@ -216,8 +228,8 @@ function lineNodes(line, enabled, streaming, openLine) {
     const delimiter = scanBareDelimiter(rest);
     const delimited = delimiter.trimEnd();
     const first = delimited.split(/\s/, 1)[0];
-    const imageMatch = /^(?:[^\r\n]*?\.(?:png|jpe?g|webp))(?=$|[\s),.;!?])/i.exec(delimited)?.[0];
-    let raw = /\.(?:png|jpe?g|webp)(?:[),.;!?]*$)/i.test(first) || /[\\/]$/.test(first)
+    const imageMatch = /^(?:[^\r\n]*?\.(?:png|jpe?g|webp|mp4))(?=$|[\s),.;!?])/i.exec(delimited)?.[0];
+    let raw = /\.(?:png|jpe?g|webp|mp4)(?:[),.;!?]*$)/i.test(first) || /[\\/]$/.test(first)
       ? first
       : imageMatch ?? delimited;
     raw = raw.replace(/[.,;!?]+$/, "");
@@ -234,22 +246,25 @@ function lineNodes(line, enabled, streaming, openLine) {
   return nodes;
 }
 
-export function richNodes(text, enabled = true, streaming = false) {
+export function richNodes(text, enabled = true, streaming = false, sessionTarget = () => true, documentTarget = undefined) {
   const out = [];
   for (const {line, start, protectedLine: code, last} of proseLines(text)) {
     const openLine = streaming && last;
     if (start) out.push("\n");
     if (code) {
-      if (localStart.test(line)) out.push(...lineNodes(line, false, streaming, openLine));
+      if (localStart.test(line)) out.push(...lineNodes(line, false, streaming, openLine, sessionTarget, true));
       else out.push(openLine ? settledTail(line) : line);
-    } else out.push(...lineNodes(line, enabled, streaming, openLine));
+    } else out.push(...lineNodes(line, enabled, streaming, openLine, sessionTarget, false, documentTarget));
   }
   return out;
 }
 
 export function safeDisplay(text) {
-  return typeof text !== "string" || !localStart.test(text) ? text :
-    richNodes(text, false).map(n => typeof n === "string" ? n : n.label).join("");
+  if (typeof text !== "string") return text;
+  const lower = text.toLowerCase();
+  if (!localStart.test(text) &&
+      !(text.includes("](") && (lower.includes(conversationLinkPrefix) || lower.includes("pocket-doc://")))) return text;
+  return richNodes(text, false).map(n => typeof n === "string" ? n : n.label).join("");
 }
 
 // Only scrub human-readable copies. Identifiers, command parameters, workspace

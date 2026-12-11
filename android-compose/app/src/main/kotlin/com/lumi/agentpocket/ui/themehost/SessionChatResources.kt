@@ -54,6 +54,16 @@ internal class SessionChatResources(
 
     override suspend fun visibleTurnTools(messageId: String): TurnProcessDetail = traceReads.read(messageId)
 
+    override suspend fun searchHistory(query: String): ChatRemoteSearchState? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            when {
+                WorkbenchFixtures.isOfflineDemoSessionId(parentSessionId) ->
+                    WorkbenchFixtures.offlineDemoSearchMessages(parentSessionId, query, context = ctx)
+                parentSessionId.startsWith("fixture:") -> null
+                else -> readSessionMessageSearch(ctx, store, parentSessionId, query)
+            }
+        }
+
     override fun camera(): String = store.get("map_cam:$parentSessionId", "")
     override fun saveCamera(value: String) = store.put("map_cam:$parentSessionId", value)
     override fun thumbnail(url: String): android.graphics.Bitmap? {

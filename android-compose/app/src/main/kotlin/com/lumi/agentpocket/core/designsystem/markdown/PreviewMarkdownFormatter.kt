@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 private val linkLabel = Regex("""\[([^\[\]]+)]\(""")
 
@@ -109,9 +110,9 @@ private fun Char?.isAsciiWord() = this != null && (this in 'a'..'z' || this in '
 
 @Composable
 internal fun rememberPreviewMarkdown(preview: String, night: Boolean, primaryInk: Color): AnnotatedString {
-    val tokens = LocalPocketSkinTokens.current
-    val strong = if (!tokens.floatingChrome) tokens.inkPrimary else primaryInk
-    val code = if (!tokens.floatingChrome) tokens.sealAccent else primaryInk
-    val bg = if (!tokens.floatingChrome) tokens.insetBg else primaryInk.copy(alpha = if (night) 0.16f else 0.085f)
+    val tokens = LocalUiSkinTokens.current
+    val strong = if (!tokens.capabilities.floatingChrome) tokens.colors.inkPrimary else primaryInk
+    val code = if (!tokens.capabilities.floatingChrome) tokens.colors.sealAccent else primaryInk
+    val bg = if (!tokens.capabilities.floatingChrome) tokens.colors.insetBg else primaryInk.copy(alpha = if (night) 0.16f else 0.085f)
     return remember(preview, strong, code, bg) { formatPreviewMarkdown(preview, strong, code, bg) }
 }

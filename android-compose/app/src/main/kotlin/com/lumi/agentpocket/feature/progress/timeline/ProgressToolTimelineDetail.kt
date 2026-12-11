@@ -31,6 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun ToolActivityRowHeader(
@@ -121,8 +124,8 @@ internal fun ToolActivityDetailContent(
     onRetryStream: ((String) -> Unit)? = null,
     onRetryOutputUpgrade: (() -> Unit)? = null,
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -134,7 +137,7 @@ internal fun ToolActivityDetailContent(
         error -> Text(
             stringResource(if (open) R.string.chat_tool_detail_load_failed else R.string.chat_tool_preview_load_failed),
             Modifier.clickable(onClick = onRetry).padding(vertical = 5.dp),
-            color = skinTokens.danger,
+            color = skinTokens.colors.danger,
             fontSize = 12.sp
         )
         content == null -> {
@@ -154,7 +157,7 @@ internal fun ToolActivityDetailContent(
                                 onRetryOutputUpgrade?.invoke()
                             }
                             .padding(vertical = 5.dp),
-                        color = skinTokens.danger,
+                        color = skinTokens.colors.danger,
                         fontSize = 12.sp,
                     )
                 }
@@ -226,14 +229,14 @@ private fun ToolExecutionSection(
     onLoadNext: ((String, Long) -> Unit)?,
     onRetryStream: ((String) -> Unit)?,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val boxShape = RoundedCornerShape(8.dp)
-    val chipShape = tokens.chipShape
-    val boxBg = tokens.insetBg
-    val boxBorder = tokens.divider.copy(alpha = 0.72f)
-    val ink = tokens.inkPrimary
-    val muted = tokens.inkSecondary
-    val accent = tokens.accent
+    val chipShape = tokens.shapes.chip
+    val boxBg = tokens.colors.insetBg
+    val boxBorder = tokens.colors.divider.copy(alpha = 0.72f)
+    val ink = tokens.colors.inkPrimary
+    val muted = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -264,19 +267,19 @@ private fun ToolExecutionSection(
                     if (execution.inputTruncated) {
                         Text(
                             text = stringResource(R.string.chat_tool_exec_input_truncated),
-                            color = tokens.warn,
+                            color = tokens.colors.warn,
                             fontSize = 10.sp,
                         )
                     }
                     if (execution.inputRedacted) {
                         Text(
                             text = stringResource(R.string.chat_tool_exec_input_redacted),
-                            color = tokens.warn,
+                            color = tokens.colors.warn,
                             fontSize = 10.sp,
                         )
                     }
                     execution.exitCode?.let { code ->
-                        val exitColor = if (code == 0) tokens.live else tokens.danger
+                        val exitColor = if (code == 0) tokens.colors.live else tokens.colors.danger
                         Text(
                             text = stringResource(R.string.chat_tool_child_exit_code, code),
                             color = exitColor,
@@ -405,7 +408,7 @@ private fun ToolExecutionSection(
             if (activeStreamHasError) {
                 Text(
                     text = stringResource(R.string.chat_tool_detail_load_failed),
-                    color = tokens.danger,
+                    color = tokens.colors.danger,
                     fontSize = 11.5.sp,
                     modifier = Modifier
                         .clickable(enabled = onRetryStream != null, role = Role.Button) {
@@ -426,7 +429,7 @@ private fun ToolExecutionSection(
         if (activeStreamHasError) {
             Text(
                 text = stringResource(R.string.chat_tool_detail_load_failed),
-                color = tokens.danger,
+                color = tokens.colors.danger,
                 fontSize = 11.sp,
                 modifier = Modifier
                     .clickable(enabled = onRetryStream != null, role = Role.Button) {
@@ -480,14 +483,14 @@ private fun ToolExecutionSection(
                 if (activeBuffer.redacted) {
                     Text(
                         text = stringResource(R.string.chat_tool_exec_redacted),
-                        color = tokens.warn,
+                        color = tokens.colors.warn,
                         fontSize = 10.sp,
                     )
                 }
                 if (execution.truncated) {
                     Text(
                         text = stringResource(R.string.chat_tool_exec_truncated),
-                        color = tokens.warn,
+                        color = tokens.colors.warn,
                         fontSize = 10.sp,
                     )
                 }
@@ -551,13 +554,13 @@ private fun ToolActivityChildRow(
     child: ToolActivityChild,
     ink: Color,
     muted: Color,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     onOpenFileDiff: ((String, ToolActivityChild) -> Unit)?,
 ) {
-    val editorial = !skinTokens.floatingChrome
+    val editorial = !skinTokens.capabilities.floatingChrome
     val childLabel = formatToolActivityChildLabel(child)
     val childStatus = formatToolActivityChildStatus(child)
-    val childFailColor = skinTokens.danger
+    val childFailColor = skinTokens.colors.danger
     val canOpenDiff = onOpenFileDiff != null && child.isDiffInspectable()
     val openDiffDesc = if (canOpenDiff) {
         stringResource(
@@ -568,7 +571,7 @@ private fun ToolActivityChildRow(
         null
     }
     val diffRowBg = if (editorial) {
-        skinTokens.insetBg
+        skinTokens.colors.insetBg
     } else {
         resolveGlassMaterialSpec(
             tier = GlassMaterialTier.INLAY_CONTROL,
@@ -576,7 +579,7 @@ private fun ToolActivityChildRow(
             palette = skinTokens.palette
         ).inlayFill
     }
-    val diffRowBorder = skinTokens.divider.copy(alpha = if (editorial) 0.72f else 0.65f)
+    val diffRowBorder = skinTokens.colors.divider.copy(alpha = if (editorial) 0.72f else 0.65f)
     val diffRowShape = RoundedCornerShape(if (editorial) 5.dp else 8.dp)
     Row(
         modifier = Modifier

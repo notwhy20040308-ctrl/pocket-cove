@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.math.PI
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * ISS-209: Dedicated verification suite for subagent screen adaptation:
@@ -476,7 +477,7 @@ class SubagentScreenAdaptationTest {
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             for (night in listOf(false, true)) {
-                val ink = resolvePaperSkinTokens(night = night, palette = "mint").inkPrimary
+                val ink = resolvePaperUiSkinTokens(night = night, palette = "mint").colors.inkPrimary
                 for (running in listOf(false, true)) {
                     val counts = SubagentCounts(active = 0, total = 0)
                     SubagentRatioDisplay.resolveSurfaceSpec(

@@ -212,9 +212,9 @@ internal fun GoalInspectorContent(
     embeddedInDock: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val editorial = !skinTokens.floatingChrome
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val editorial = !skinTokens.capabilities.floatingChrome
     val visual = remember(skinTokens, theme) {
         resolveGoalInspectorVisualSpec(tokens = skinTokens, theme = theme)
     }
@@ -258,7 +258,7 @@ internal fun GoalInspectorContent(
     )
     val titleText = cardState.goalTitle.ifBlank { stringResource(R.string.goal_inspector_title) }
     val closeDesc = stringResource(R.string.goal_inspector_close_desc)
-    val headerMarkColor = if (isGoalActive) visual.accentColor else theme.inkSub
+    val headerMarkColor = if (isGoalActive) visual.accentColor else theme.colors.inkSecondary
     val scrollState = rememberScrollState()
     val showRail by remember(scrollState) {
         derivedStateOf {
@@ -323,9 +323,9 @@ internal fun GoalInspectorContent(
                     Text(
                         text = sheetTitle,
                         fontSize = 16.sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
-                        color = theme.inkMain
+                        color = theme.colors.inkPrimary
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -346,13 +346,13 @@ internal fun GoalInspectorContent(
                                 text = statusText,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isGoalActive) visual.badgeInk else theme.inkSub,
+                                color = if (isGoalActive) visual.badgeInk else theme.colors.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
                         if (isGoalActive && !turnStartedAt.isNullOrBlank()) {
-                            GoalInspectorElapsedBadge(turnStartedAt, pillShape, visual.insetBg, theme.inkSub)
+                            GoalInspectorElapsedBadge(turnStartedAt, pillShape, visual.insetBg, theme.colors.inkSecondary)
                         }
                     }
                 }
@@ -368,7 +368,7 @@ internal fun GoalInspectorContent(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = null,
-                            tint = theme.inkSub,
+                            tint = theme.colors.inkSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -436,7 +436,7 @@ internal fun GoalInspectorContent(
                                 text = stringResource(R.string.goal_inspector_action_stop_and_edit),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -510,7 +510,7 @@ internal fun GoalInspectorContent(
                                 text = stringResource(R.string.goal_inspector_action_back_chat),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isGoalActive) visual.badgeInk else theme.inkMain,
+                                color = if (isGoalActive) visual.badgeInk else theme.colors.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -528,7 +528,7 @@ internal fun GoalInspectorContent(
                 ),
                 paper = editorial,
                 night = night,
-                secondary = theme.inkSub,
+                secondary = theme.colors.inkSecondary,
                 accent = visual.accentColor,
                 modifier = Modifier.matchParentSize()
             )
@@ -538,13 +538,13 @@ internal fun GoalInspectorContent(
     if (showClearConfirmDialog && onClearGoal != null) {
         LocalizedAlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
-            containerColor = theme.cardBg,
-            titleContentColor = theme.inkMain,
-            textContentColor = theme.inkSub,
+            containerColor = theme.colors.cardBg,
+            titleContentColor = theme.colors.inkPrimary,
+            textContentColor = theme.colors.inkSecondary,
             title = {
                 Text(
                     text = stringResource(R.string.goal_clear_confirm_title),
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp
                 )
@@ -575,7 +575,7 @@ internal fun GoalInspectorContent(
                 TextButton(onClick = { showClearConfirmDialog = false }) {
                     Text(
                         text = stringResource(R.string.goal_clear_confirm_cancel),
-                        color = theme.inkSub
+                        color = theme.colors.inkSecondary
                     )
                 }
             }

@@ -45,11 +45,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Renders a parsed [RichSegment.TaggedBlock] according to its [TagDisplayMode]:
  * - [TagDisplayMode.COLLAPSE]: default-collapsed disclosure card (`◈ label <tagName>`).
- * - [TagDisplayMode.CALLOUT]: accented callout note card routed via [LocalPocketSurfaceProvider].
+ * - [TagDisplayMode.CALLOUT]: accented callout note card routed via [LocalUiSurfaceProvider].
  * - [TagDisplayMode.HIDE]: renders nothing.
  */
 @Composable
@@ -79,8 +82,8 @@ private fun CollapseTaggedBlockCard(
     night: Boolean,
     stableKey: String = ""
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val stateKey = if (stableKey.isNotBlank()) "tag:$stableKey:${block.tagName}" else "tag:${block.tagName}"
     var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
     val cardCoordsRef = remember(stateKey) { arrayOfNulls<LayoutCoordinates>(1) }
@@ -91,19 +94,18 @@ private fun CollapseTaggedBlockCard(
         label = "tagBlockChevron"
     )
 
-    val accent = skinTokens.accent
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val dividerColor = skinTokens.divider
+    val accent = skinTokens.colors.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val dividerColor = skinTokens.colors.divider
 
     val mod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = false,
                 accentEdge = accent,
-                stackedShadow = false,
             )
     }
 
@@ -195,20 +197,21 @@ private fun CalloutTaggedBlockCard(
     block: RichSegment.TaggedBlock,
     night: Boolean,
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
     val calloutAccent = calloutTintFor(block.tagName, skinTokens)
 
     val cardMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = skinTokens,
-                note = true,
+                elevated = true,
                 accentEdge = calloutAccent,
-                stackedShadow = true,
+                shape = skinTokens.shapes.card,
+                note = true,
             )
     }
 
@@ -250,7 +253,7 @@ private fun CalloutTaggedBlockCard(
                             tokens = skinTokens,
                             tone = calloutAccent,
                             selected = false,
-                            shape = skinTokens.badgeShape,
+                            shape = skinTokens.shapes.badge,
                         )
                         .padding(horizontal = 6.dp, vertical = 1.5.dp)
                 }
@@ -293,19 +296,19 @@ private fun CalloutTaggedBlockCard(
     }
 }
 
-private fun calloutTintFor(tagName: String, tokens: PocketSkinTokens): Color {
+private fun calloutTintFor(tagName: String, tokens: UiSkinTokens): Color {
     val low = tagName.lowercase()
     return when {
-        "status" in low || "state" in low || "summary" in low || "memory" in low -> tokens.accent
-        "tucao" in low || "commentary" in low || "note" in low -> tokens.warn
-        else -> tokens.sealAccent
+        "status" in low || "state" in low || "summary" in low || "memory" in low -> tokens.colors.accent
+        "tucao" in low || "commentary" in low || "note" in low -> tokens.colors.warn
+        else -> tokens.colors.sealAccent
     }
 }
 
 @Composable
 internal fun StreamingPulseDot(
     color: Color,
-    editorialSurface: Boolean = !LocalPocketSkinTokens.current.supportsLiveBackdrop
+    editorialSurface: Boolean = !LocalUiSkinTokens.current.capabilities.supportsLiveBackdrop
 ) {
     val motion = rememberVisibleDecorativeMotion(active = !editorialSurface)
     val pulse = rememberDecorativePhase(

@@ -30,6 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun BoxScope.UnifiedQuickJumpOverlay(
@@ -39,10 +42,10 @@ internal fun BoxScope.UnifiedQuickJumpOverlay(
     quickBounds: MutableMap<String, Rect>,
     onClose: () -> Unit,
     onOpenSession: (SessionProjection) -> Unit,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val scrimColor = if (tokens.floatingChrome) {
+    val provider = LocalUiSurfaceProvider.current
+    val scrimColor = if (tokens.capabilities.floatingChrome) {
         Color.Black.copy(alpha = if (tokens.night) 0.56f else 0.38f)
     } else {
         Color(0xFF14110E).copy(alpha = if (tokens.night) 0.58f else 0.34f)
@@ -53,7 +56,7 @@ internal fun BoxScope.UnifiedQuickJumpOverlay(
             .background(scrimColor)
             .clickable(onClick = onClose),
     )
-    val modalShape = tokens.dialogShape
+    val modalShape = tokens.shapes.dialog
     val panelSurface = with(provider) {
         Modifier
             .align(Alignment.BottomCenter)
@@ -62,8 +65,8 @@ internal fun BoxScope.UnifiedQuickJumpOverlay(
             .fillMaxWidth()
             .clip(modalShape)
             .then(
-                if (tokens.floatingChrome) {
-                    Modifier.background(tokens.modalBg.copy(alpha = if (tokens.night) 0.94f else 0.95f))
+                if (tokens.capabilities.floatingChrome) {
+                    Modifier.background(tokens.colors.modalBg.copy(alpha = if (tokens.night) 0.94f else 0.95f))
                 } else {
                     Modifier
                 },
@@ -89,29 +92,29 @@ internal fun BoxScope.UnifiedQuickJumpOverlay(
             Text(
                 text = stringResource(R.string.home_quick_jump_title, localizedPlatformName(platform)),
                 fontSize = 15.sp,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 fontWeight = FontWeight.Bold,
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.common_close),
-                    tint = tokens.inkSecondary,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier.size(18.dp),
                 )
             }
         }
         HorizontalDivider(
-            thickness = if (tokens.showEditorialDoubleRules) 0.8.dp else 0.6.dp,
-            color = tokens.divider,
+            thickness = if (tokens.capabilities.showEditorialDoubleRules) 0.8.dp else 0.6.dp,
+            color = tokens.colors.divider,
         )
         latest.forEachIndexed { index, session ->
             if (index > 0) {
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = tokens.divider.copy(alpha = 0.72f),
+                    color = tokens.colors.divider.copy(alpha = 0.72f),
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }

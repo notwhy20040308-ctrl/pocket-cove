@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun TopBarModelSelectorPill(
@@ -45,7 +46,7 @@ internal fun TopBarModelSelectorPill(
     canSwitchModel: Boolean,
     pillHeight: Dp,
     description: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     horizontalPadding: Dp,
     maxWidth: Dp = Dp.Unspecified,
     onClick: () -> Unit,
@@ -55,13 +56,13 @@ internal fun TopBarModelSelectorPill(
         modifier = Modifier
             .heightIn(min = pillHeight)
             .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .semantics { contentDescription = description }
             .clickable(onClick = onClick)
             .padding(horizontal = horizontalPadding),
     ) {
         SculptedStarburstIcon(
-            tint = tokens.inkSecondary,
+            tint = tokens.colors.inkSecondary,
             modifier = Modifier.size(10.dp),
         )
         Spacer(Modifier.width(3.dp))
@@ -70,9 +71,9 @@ internal fun TopBarModelSelectorPill(
             fontSize = modelFontSize,
             lineHeight = 14.sp,
             letterSpacing = (-0.15).sp,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             fontWeight = FontWeight.SemiBold,
-            color = tokens.inkPrimary,
+            color = tokens.colors.inkPrimary,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -84,7 +85,7 @@ internal fun TopBarModelSelectorPill(
                 text = "\u25BE",
                 fontSize = 9.5.sp,
                 lineHeight = 14.sp,
-                color = tokens.inkSecondary.copy(alpha = 0.72f),
+                color = tokens.colors.inkSecondary.copy(alpha = 0.72f),
             )
         }
     }
@@ -94,7 +95,7 @@ internal fun TopBarModelSelectorPill(
 internal fun TopBarSecondaryStatusBadges(
     state: ChatProjection,
     session: SessionProjection,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     subagents: SubagentCounts,
     secondarySessionRunning: Boolean,
     showPermissionShield: Boolean,
@@ -102,7 +103,7 @@ internal fun TopBarSecondaryStatusBadges(
     goalModeActive: Boolean,
     compactGoalBadge: Boolean,
     showScheduledTasksBadge: Boolean,
-    scheduledTaskCount: Int,
+    scheduledTaskSummary: ScheduleCountSummary,
     pillHeight: Dp,
     inlineWithDividers: Boolean,
     onOpenPermissions: (() -> Unit)?,
@@ -111,10 +112,10 @@ internal fun TopBarSecondaryStatusBadges(
     onOpenContextPanel: () -> Unit,
     onOpenScheduledTasks: (() -> Unit)?,
 ) {
-    val paperChrome = !tokens.floatingChrome
+    val paperChrome = !tokens.capabilities.floatingChrome
     val night = tokens.night
     val palette = tokens.palette
-    val inkMain = tokens.inkPrimary
+    val inkMain = tokens.colors.inkPrimary
     val telemetry = state.sessionTelemetry
     val ctx = state.sessionContext
 
@@ -153,12 +154,12 @@ internal fun TopBarSecondaryStatusBadges(
             night = night,
             ink = inkMain,
             paper = paperChrome,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             hierarchy = subagentHierarchy,
             secondarySessionRunning = secondarySessionRunning,
             modifier = Modifier
                 .heightIn(min = pillHeight)
-                .clip(tokens.chipShape)
+                .clip(tokens.shapes.chip)
                 .then(
                     if (subagentSurface.containerFill.alpha > 0f) {
                         Modifier.background(subagentSurface.containerFill)
@@ -171,7 +172,7 @@ internal fun TopBarSecondaryStatusBadges(
                         Modifier.border(
                             width = subagentSurface.borderWidthDp.dp,
                             color = subagentSurface.borderColor,
-                            shape = tokens.chipShape,
+                            shape = tokens.shapes.chip,
                         )
                     } else {
                         Modifier
@@ -196,7 +197,7 @@ internal fun TopBarSecondaryStatusBadges(
     if (showScheduledTasksBadge && onOpenScheduledTasks != null) {
         if (inlineWithDividers) UnifiedTelemetryVerticalRule(tokens = tokens)
         ScheduledTasksTopBadge(
-            count = scheduledTaskCount,
+            summary = scheduledTaskSummary,
             stale = state.scheduledTasks?.stale == true,
             paper = paperChrome,
             night = night,
@@ -253,7 +254,7 @@ internal fun TopBarContextStatusPill(
     compactPadIsland: Boolean,
     pillHeight: Dp,
     description: String,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit,
 ) {
     val horizontalPadding = if (compactPadIsland) {
@@ -271,7 +272,7 @@ internal fun TopBarContextStatusPill(
         modifier = Modifier
             .heightIn(min = pillHeight)
             .widthIn(min = if (ctxHasData) 0.dp else 32.dp)
-            .clip(tokens.chipShape)
+            .clip(tokens.shapes.chip)
             .then(
                 if (stripSurface.contextContainerFill.alpha > 0f) {
                     Modifier.background(stripSurface.contextContainerFill)
@@ -284,7 +285,7 @@ internal fun TopBarContextStatusPill(
                     Modifier.border(
                         width = stripSurface.contextBorderWidthDp.dp,
                         color = stripSurface.contextBorderColor,
-                        shape = tokens.chipShape,
+                        shape = tokens.shapes.chip,
                     )
                 } else {
                     Modifier
@@ -296,13 +297,13 @@ internal fun TopBarContextStatusPill(
     ) {
         if (ctxHasData && ctxPct != null) {
             val sweep = ((ctxPct / 100.0).toFloat().coerceIn(0f, 1f)) * 360f
-            val trackColor = if (tokens.showEditorialDoubleRules) {
-                tokens.divider
+            val trackColor = if (tokens.capabilities.showEditorialDoubleRules) {
+                tokens.colors.divider
             } else {
                 ctxRingColor.copy(alpha = 0.22f)
             }
             Canvas(modifier = Modifier.size(11.5.dp)) {
-                val strokeW = (if (!compactPadIsland && tokens.showEditorialDoubleRules) 1.6.dp else 1.9.dp).toPx()
+                val strokeW = (if (!compactPadIsland && tokens.capabilities.showEditorialDoubleRules) 1.6.dp else 1.9.dp).toPx()
                 if (compactPadIsland) {
                     drawCircle(color = trackColor, style = Stroke(width = strokeW))
                     drawArc(
@@ -342,7 +343,7 @@ internal fun TopBarContextStatusPill(
                 text = ctxLabel,
                 fontSize = 10.5.sp,
                 lineHeight = if (compactPadIsland) 13.sp else 14.sp,
-                fontFamily = tokens.metaFont,
+                fontFamily = tokens.typography.metaFont,
                 fontWeight = FontWeight.SemiBold,
                 color = ctxColor,
                 maxLines = 1,
@@ -353,8 +354,8 @@ internal fun TopBarContextStatusPill(
             Text(
                 text = stringResource(R.string.chat_topbar_session_status),
                 fontSize = 10.5.sp,
-                fontFamily = tokens.metaFont,
-                color = tokens.inkSecondary,
+                fontFamily = tokens.typography.metaFont,
+                color = tokens.colors.inkSecondary,
                 maxLines = 1,
             )
         } else {
@@ -383,13 +384,13 @@ internal fun TopBarContextStatusPill(
             ctxElevated = ctxElevated,
             hasAnyAlert = hasAnyAlert,
             hasDangerAlert = hasDangerAlert,
-            warnColor = tokens.warn,
-            dangerColor = tokens.danger,
+            warnColor = tokens.colors.warn,
+            dangerColor = tokens.colors.danger,
             compactPadIsland = compactPadIsland,
             visualPolicy = visualPolicy,
         )
         if (alertDot.showDot) {
-            val alertColor = if (alertDot.isDanger) tokens.danger else tokens.warn
+            val alertColor = if (alertDot.isDanger) tokens.colors.danger else tokens.colors.warn
             Box(
                 modifier = Modifier
                     .size(5.dp)

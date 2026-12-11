@@ -1,7 +1,6 @@
 package com.lumi.agentpocket
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.StreamRowEdge.Bottom
@@ -12,7 +11,10 @@ import com.lumi.agentpocket.StreamPolicy.Metadata
 import com.lumi.agentpocket.StreamPolicy.Process
 import com.lumi.agentpocket.StreamPolicy.Rhythm
 import com.lumi.agentpocket.StreamingRenderPacer.PacePreset
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamRowPresentationTest {
@@ -73,31 +75,6 @@ class StreamRowPresentationTest {
         val terminal = row(StreamPolicy(form = Form.TERMINAL), user = true)
         assertEquals(Alignment.Start, terminal.alignment(Alignment.End))
         assertEquals(4.dp, terminal.padding(PaddingValues(12.dp)).calculateTopPadding())
-    }
-
-    @Test
-    fun paperRowSurfacesStayGlassFreeAcrossForms() {
-        val hits = mutableListOf<String>()
-        val previous = GlassProbe.testTrace
-        try {
-            GlassProbe.testTrace = GlassTrace { hits.add(it) }
-            for (form in Form.entries) {
-                for (night in listOf(false, true)) {
-                    val paperTokens = resolvePaperSkinTokens(night = night, palette = "mint")
-                    row(StreamPolicy(form = form), user = true).shapedSurface(
-                        native = JournalChatSurfaces,
-                        shape = RoundedCornerShape(18.dp),
-                        night = night,
-                        accent = paperTokens.sealAccent,
-                        ink = paperTokens.inkPrimary,
-                        highlighted = true,
-                    )
-                }
-            }
-            assertTrue(hits.toString(), hits.isEmpty())
-        } finally {
-            GlassProbe.testTrace = previous
-        }
     }
 
     @Test

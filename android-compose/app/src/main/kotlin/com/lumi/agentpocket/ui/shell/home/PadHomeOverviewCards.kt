@@ -57,6 +57,8 @@ import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun PadHomeBentoRightColumn(
@@ -133,8 +135,8 @@ internal fun PadHomeBentoWidgetDeck(
     remember { HomeBentoBuiltInWidgets.ensureRegistered() }
     val registryRevision by HomeBentoRegistry.revision.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
 
     var layoutState by remember(context) {
         mutableStateOf(HomeBentoLayoutPrefs.load(context))
@@ -181,10 +183,10 @@ internal fun PadHomeBentoWidgetDeck(
                 ) {
                     Text(
                         text = "首页积木编排",
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                         maxLines = 1,
                     )
                     val resetPillMod = with(surfaceProvider) {
@@ -192,6 +194,8 @@ internal fun PadHomeBentoWidgetDeck(
                             role = UiSurfaceRole.INSET,
                             tokens = tokens,
                             shape = CircleShape,
+                            tint = Color.Unspecified,
+                            active = false,
                         )
                     }
                     Row(
@@ -205,15 +209,15 @@ internal fun PadHomeBentoWidgetDeck(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = null,
-                            tint = tokens.inkSecondary,
+                            tint = tokens.colors.inkSecondary,
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
                             text = "恢复默认",
-                            color = tokens.inkSecondary,
+                            color = tokens.colors.inkSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             maxLines = 1,
                         )
                     }
@@ -225,7 +229,7 @@ internal fun PadHomeBentoWidgetDeck(
                     role = UiSurfaceRole.INSET,
                     tokens = tokens,
                     shape = CircleShape,
-                    tint = if (editMode) tokens.accent else Color.Unspecified,
+                    tint = if (editMode) tokens.colors.accent else Color.Unspecified,
                     active = editMode,
                 )
             }
@@ -240,15 +244,15 @@ internal fun PadHomeBentoWidgetDeck(
                 Icon(
                     imageVector = if (editMode) Icons.Rounded.Check else Icons.Rounded.Edit,
                     contentDescription = null,
-                    tint = if (editMode) tokens.accent else tokens.inkSecondary,
+                    tint = if (editMode) tokens.colors.accent else tokens.colors.inkSecondary,
                     modifier = Modifier.size(12.5.dp),
                 )
                 Text(
                     text = if (editMode) "完成" else "编排积木",
-                    color = if (editMode) tokens.accent else tokens.inkSecondary,
+                    color = if (editMode) tokens.colors.accent else tokens.colors.inkSecondary,
                     fontSize = 11.5.sp,
                     fontWeight = if (editMode) FontWeight.SemiBold else FontWeight.Medium,
-                    fontFamily = tokens.metaFont,
+                    fontFamily = tokens.typography.metaFont,
                     maxLines = 1,
                 )
             }
@@ -329,16 +333,16 @@ internal fun PadHomeBentoWidgetDeck(
                 ) {
                     Text(
                         text = "已隐藏全部首页积木",
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 13.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                     )
                     val restoreMod = with(surfaceProvider) {
                         Modifier.surfaceRole(
                             role = UiSurfaceRole.INSET,
                             tokens = tokens,
                             shape = CircleShape,
-                            tint = tokens.accent,
+                            tint = tokens.colors.accent,
                             active = true,
                         )
                     }
@@ -350,10 +354,10 @@ internal fun PadHomeBentoWidgetDeck(
                     ) {
                         Text(
                             text = "恢复默认",
-                            color = tokens.accent,
+                            color = tokens.colors.accent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                         )
                     }
                 }
@@ -421,8 +425,8 @@ private fun PadHomeBentoEditRowCard(
     onMoveDown: () -> Unit,
     onToggleVisibility: () -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val spanLabel = if (descriptor.columnSpan >= 2) "通栏" else "半宽"
     val badgeShape = RoundedCornerShape(8.dp)
 
@@ -445,34 +449,34 @@ private fun PadHomeBentoEditRowCard(
             ) {
                 Text(
                     text = descriptor.title,
-                    color = tokens.inkPrimary,
+                    color = tokens.colors.inkPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
                     modifier = Modifier
                         .clip(badgeShape)
-                        .background(tokens.insetBg)
-                        .border(0.75.dp, tokens.divider, badgeShape)
+                        .background(tokens.colors.insetBg)
+                        .border(0.75.dp, tokens.colors.divider, badgeShape)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = spanLabel,
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 10.5.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
                 if (hidden) {
                     Text(
                         text = "已隐藏",
-                        color = tokens.inkSecondary,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 11.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -487,6 +491,8 @@ private fun PadHomeBentoEditRowCard(
                         role = UiSurfaceRole.INSET,
                         tokens = tokens,
                         shape = CircleShape,
+                        tint = Color.Unspecified,
+                        active = false,
                     )
                 }
                 Box(
@@ -501,7 +507,7 @@ private fun PadHomeBentoEditRowCard(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = null,
-                        tint = tokens.inkPrimary,
+                        tint = tokens.colors.inkPrimary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -511,6 +517,8 @@ private fun PadHomeBentoEditRowCard(
                         role = UiSurfaceRole.INSET,
                         tokens = tokens,
                         shape = CircleShape,
+                        tint = Color.Unspecified,
+                        active = false,
                     )
                 }
                 Box(
@@ -525,7 +533,7 @@ private fun PadHomeBentoEditRowCard(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = tokens.inkPrimary,
+                        tint = tokens.colors.inkPrimary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -535,7 +543,7 @@ private fun PadHomeBentoEditRowCard(
                         role = UiSurfaceRole.INSET,
                         tokens = tokens,
                         shape = CircleShape,
-                        tint = if (!hidden) tokens.accent else Color.Unspecified,
+                        tint = if (!hidden) tokens.colors.accent else Color.Unspecified,
                         active = !hidden,
                     )
                 }
@@ -557,10 +565,10 @@ private fun PadHomeBentoEditRowCard(
                             hidden -> "显示"
                             else -> "隐藏"
                         },
-                        color = if (!hidden) tokens.accent else tokens.inkSecondary,
+                        color = if (!hidden) tokens.colors.accent else tokens.colors.inkSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         maxLines = 1,
                     )
                 }
@@ -575,6 +583,7 @@ internal fun PadHomeScrollColumn(
     topContentPadding: Dp = 0.dp,
     bottomContentPadding: Dp = 0.dp,
     onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
+    fastScrollerSide: FastScrollerSide = LocalFastScrollerSide.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
@@ -595,7 +604,9 @@ internal fun PadHomeScrollColumn(
     val overflows by remember(scrollState) {
         derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE }
     }
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
+    val placement = resolveFastScrollerPlacement(fastScrollerSide)
+    val railGutter = if (overflows) PixelFastScrollGutter else 0.dp
     Box(modifier) {
         Column(
             modifier = Modifier
@@ -604,7 +615,8 @@ internal fun PadHomeScrollColumn(
                 .padding(
                     top = topContentPadding,
                     bottom = bottomContentPadding,
-                    end = if (overflows) PixelFastScrollGutter else 0.dp,
+                    start = placement.startEdgePadding(railGutter),
+                    end = placement.endEdgePadding(railGutter),
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content,
@@ -613,12 +625,13 @@ internal fun PadHomeScrollColumn(
             ScrollStateFastScroller(
                 scrollState = scrollState,
                 description = stringResource(R.string.home_fast_scroll),
-                paper = !tokens.floatingChrome,
+                paper = !tokens.capabilities.floatingChrome,
                 night = tokens.night,
-                secondary = tokens.inkSecondary,
-                accent = tokens.accent,
+                secondary = tokens.colors.inkSecondary,
+                accent = tokens.colors.accent,
                 modifier = Modifier.matchParentSize(),
                 hitWidth = PixelFastScrollGutter,
+                side = fastScrollerSide,
             )
         }
     }
@@ -695,8 +708,8 @@ internal fun PadHomeProjectHubCard(
     onOpenProjectHub: (Int) -> Unit,
     onOpenArchitecture: () -> Unit = {},
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val hubFlow = remember(modalsHubSlice) {
         modalsHubSlice.map { it.projectHub to it.architecture.developerEnabled }.distinctUntilChanged()
     }
@@ -723,27 +736,27 @@ internal fun PadHomeProjectHubCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ProjectPerspectiveIcon(tint = tokens.accent, size = 18.dp)
+                    ProjectPerspectiveIcon(tint = tokens.colors.accent, size = 18.dp)
                     Text(
                         text = stringResource(R.string.pad_shell_home_hub_title),
-                        color = tokens.inkPrimary,
+                        color = tokens.colors.inkPrimary,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.titleFont,
+                        fontFamily = tokens.typography.titleFont,
                     )
                     if (projectHub.loading) {
                         Text(
                             text = stringResource(R.string.pad_shell_home_hub_syncing),
-                            color = tokens.inkSecondary,
+                            color = tokens.colors.inkSecondary,
                             fontSize = 11.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                         )
                     } else if (!projectHub.remoteAvailable) {
                         Text(
                             text = stringResource(R.string.pad_shell_home_hub_offline),
-                            color = tokens.warn,
+                            color = tokens.colors.warn,
                             fontSize = 11.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                         )
                     }
                 }
@@ -756,9 +769,9 @@ internal fun PadHomeProjectHubCard(
                         val archMod = with(surfaceProvider) {
                             Modifier.controlPillSurface(
                                 tokens = tokens,
-                                shape = tokens.chipShape,
+                                shape = tokens.shapes.chip,
                                 active = true,
-                                tint = tokens.accent,
+                                tint = tokens.colors.accent,
                             )
                         }
                         Box(
@@ -771,16 +784,16 @@ internal fun PadHomeProjectHubCard(
                         ) {
                             Text(
                                 text = stringResource(R.string.hub_home_arch),
-                                color = tokens.accent,
+                                color = tokens.colors.accent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 maxLines = 1,
                             )
                         }
                     }
                     val openMod = with(surfaceProvider) {
-                        Modifier.chipSurface(tokens = tokens, tint = tokens.accent, selected = false)
+                        Modifier.chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
                     }
                     Row(
                         modifier = Modifier
@@ -792,15 +805,15 @@ internal fun PadHomeProjectHubCard(
                     ) {
                         Text(
                             text = stringResource(R.string.pad_shell_home_hub_open),
-                            color = tokens.accent,
+                            color = tokens.colors.accent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = tokens.accent,
+                            tint = tokens.colors.accent,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -814,21 +827,21 @@ internal fun PadHomeProjectHubCard(
                 PadHubMetricTile(
                     label = stringResource(R.string.pad_shell_home_hub_issues),
                     value = summary.openIssues,
-                    accent = if (summary.p0Issues > 0) tokens.warn else tokens.accent,
+                    accent = if (summary.p0Issues > 0) tokens.colors.warn else tokens.colors.accent,
                     onClick = { onOpenProjectHub(0) },
                     modifier = Modifier.weight(1f),
                 )
                 PadHubMetricTile(
                     label = stringResource(R.string.pad_shell_home_hub_ideas),
                     value = summary.activeIdeas,
-                    accent = tokens.accent,
+                    accent = tokens.colors.accent,
                     onClick = { onOpenProjectHub(1) },
                     modifier = Modifier.weight(1f),
                 )
                 PadHubMetricTile(
                     label = stringResource(R.string.pad_shell_home_hub_batches),
                     value = summary.activeBatches,
-                    accent = tokens.live,
+                    accent = tokens.colors.live,
                     onClick = { onOpenProjectHub(2) },
                     modifier = Modifier.weight(1f),
                 )
@@ -845,12 +858,12 @@ private fun PadHubMetricTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     Column(
         modifier = modifier
-            .clip(tokens.inputShape)
-            .background(tokens.insetBg)
-            .border(0.75.dp, padShellDividerColor(tokens), tokens.inputShape)
+            .clip(tokens.shapes.input)
+            .background(tokens.colors.insetBg)
+            .border(0.75.dp, padShellDividerColor(tokens), tokens.shapes.input)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -860,15 +873,15 @@ private fun PadHubMetricTile(
             color = accent,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
-            fontFamily = tokens.titleFont,
+            fontFamily = tokens.typography.titleFont,
             style = TabularNumStyle,
             maxLines = 1,
         )
         Text(
             text = label,
-            color = tokens.inkSecondary,
+            color = tokens.colors.inkSecondary,
             fontSize = 11.5.sp,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -882,7 +895,7 @@ internal fun PadHomeCustomWidgetsSection() {
         HomeBentoRegistry.registeredWidgets().filter { it.portContent == null }
     }
     if (widgets.isEmpty()) return
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -890,10 +903,10 @@ internal fun PadHomeCustomWidgetsSection() {
     ) {
         Text(
             text = stringResource(R.string.pad_shell_home_widgets_title),
-            color = tokens.inkSecondary,
+            color = tokens.colors.inkSecondary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.metaFont,
+            fontFamily = tokens.typography.metaFont,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         packHomeBentoRows(widgets, maxColumns = 2).forEach { rowWidgets ->

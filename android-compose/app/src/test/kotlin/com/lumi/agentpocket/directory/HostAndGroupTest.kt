@@ -3,6 +3,8 @@ package com.lumi.agentpocket
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class HostAndGroupTest {
     @Test fun migrationKeepsOriginalDatabaseAndSwitchUsesIndependentCache() {
@@ -18,9 +20,9 @@ class HostAndGroupTest {
     }
 
     @Test fun pairingPreservesIndependentLanAndTailnetAddresses() {
-        val raw = "agentpocket://pair?lan=http://192.168.1.2:8899&tailscale=http://100.66.0.2:8899&key=synthetic-fixture-key"
+        val raw = "agentpocket://pair?lan=http://10.0.0.2:8899&tailscale=http://100.66.0.2:8899&key=synthetic-fixture-key"
         val payload = (parseAgentPocketPairingUri(raw) as PairingParseResult.Valid).payload
-        assertEquals("http://192.168.1.2:8899", payload.lanBase)
+        assertEquals("http://10.0.0.2:8899", payload.lanBase)
         assertEquals("http://100.66.0.2:8899", payload.tailscaleUrl)
         assertTrue(parseAgentPocketPairingUri(raw.replace("http://100", "file://100")) is PairingParseResult.Invalid)
     }
@@ -100,13 +102,13 @@ class HostAndGroupTest {
                 // Every mode (including Liquid Glass night) must keep all 3 group swatch/rail colors visually distinct.
                 assertEquals("3 distinct group accents for paper=$paper night=$night", 3, setOf(sky, cream, mint).size)
                 if (paper) {
-                    assertEquals(resolvePaperSkinTokens(night = night, palette = "sky").accent, sky)
-                    assertEquals(resolvePaperSkinTokens(night = night, palette = "cream").accent, cream)
-                    assertEquals(resolvePaperSkinTokens(night = night, palette = "mint").accent, mint)
+                    assertEquals(resolvePaperUiSkinTokens(night = night, palette = "sky").colors.accent, sky)
+                    assertEquals(resolvePaperUiSkinTokens(night = night, palette = "cream").colors.accent, cream)
+                    assertEquals(resolvePaperUiSkinTokens(night = night, palette = "mint").colors.accent, mint)
                 } else if (!night) {
-                    assertEquals(resolveGlassSkinTokens(night = false, palette = "sky").accent, sky)
-                    assertEquals(resolveGlassSkinTokens(night = false, palette = "cream").accent, cream)
-                    assertEquals(resolveGlassSkinTokens(night = false, palette = "mint").accent, mint)
+                    assertEquals(resolveGlassUiSkinTokens(night = false, palette = "sky").colors.accent, sky)
+                    assertEquals(resolveGlassUiSkinTokens(night = false, palette = "cream").colors.accent, cream)
+                    assertEquals(resolveGlassUiSkinTokens(night = false, palette = "mint").colors.accent, mint)
                 }
                 // Unknown token deterministically maps to one of the 3 palette accents
                 val fallback = groupColorAccent("accent", "custom-group", paper, night)

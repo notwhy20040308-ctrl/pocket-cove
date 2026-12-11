@@ -103,6 +103,20 @@ class SessionPinTest {
         assertEquals(true, committed.directoryProjection().sessions.single().pinned)
     }
 
+    @Test fun nativeWriteReceiptReplacesTheOptimisticPinSourceAndTime() {
+        val cached = projection(cachedRow("lead", "read", "pin"), true)
+            .put("pinSource", "mobile").put("pinnedAt", "2026-11-28T12:00:00.000Z")
+        val receipt = JSONObject().put("sessionId", "lead").put("pinned", false)
+            .put("pinnedAt", JSONObject.NULL).put("pinSource", "native")
+        val confirmed = confirmedSessionPin(cached, receipt)
+        assertEquals("lead", confirmed.getString("id"))
+        assertEquals("cached project", confirmed.getString("projectId"))
+        assertEquals("native", confirmed.getString("pinSource"))
+        assertEquals(JSONObject.NULL, confirmed.get("pinnedAt"))
+        assertFalse(confirmed.getBoolean("pinned"))
+        assertEquals("mobile", cached.getString("pinSource"))
+    }
+
     @Test fun pinsPrecedeRecentWindowAcrossGroupings() {
         val stamp = "2026-11-28T12:00:00.000Z"
         val rows = (1..8).map { session("recent-$it", it.toLong(), false) } +

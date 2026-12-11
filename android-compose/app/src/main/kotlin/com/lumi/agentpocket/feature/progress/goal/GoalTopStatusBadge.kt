@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class GoalTopBadgeVisualSpec(
     val paper: Boolean,
@@ -51,11 +54,11 @@ internal data class GoalTopBadgeVisualSpec(
  * - Paper Journal: vermilion margin ink square stamp (4.dp corners) on warm note stock, zero backdrop/probe.
  */
 internal fun resolveGoalTopBadgeVisualSpec(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): GoalTopBadgeVisualSpec {
     val night = tokens.night
-    if (!tokens.floatingChrome) {
-        val seal = tokens.sealAccent
+    if (!tokens.capabilities.floatingChrome) {
+        val seal = tokens.colors.sealAccent
         val noteFill = if (night) Color(0xFF332C24) else Color(0xFFF0E4CD)
         return GoalTopBadgeVisualSpec(
             paper = true,
@@ -85,7 +88,7 @@ internal fun resolveGoalTopBadgeVisualSpec(
     paper: Boolean,
     night: Boolean
 ): GoalTopBadgeVisualSpec = resolveGoalTopBadgeVisualSpec(
-    PocketSkinRegistry.resolveLegacySkinTokens(editorialSurface = paper, night = night)
+    BuiltInSkinsBootstrap.resolveSkinTokens(editorialSurface = paper, night = night)
 )
 
 /**
@@ -164,8 +167,8 @@ internal fun GoalTopStatusBadge(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val resolvedTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -174,7 +177,7 @@ internal fun GoalTopStatusBadge(
         }
     }
     val spec = remember(resolvedTokens) { resolveGoalTopBadgeVisualSpec(resolvedTokens) }
-    val editorial = !resolvedTokens.floatingChrome
+    val editorial = !resolvedTokens.capabilities.floatingChrome
     val shape = if (editorial) RoundedCornerShape(spec.cornerRadiusDp.dp) else CircleShape
     val desc = stringResource(R.string.goal_top_badge_desc)
 
@@ -202,7 +205,7 @@ internal fun GoalTopStatusBadge(
                 text = stringResource(R.string.goal_top_badge_label),
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp,
-                fontFamily = resolvedTokens.metaFont,
+                fontFamily = resolvedTokens.typography.metaFont,
                 fontWeight = FontWeight.Bold,
                 color = spec.labelColor,
                 maxLines = 1,

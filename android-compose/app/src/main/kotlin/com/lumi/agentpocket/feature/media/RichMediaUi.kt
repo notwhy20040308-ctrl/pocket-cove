@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class OpenedRichMediaImage(
     val sessionId: String,
@@ -49,7 +50,11 @@ internal fun resolveRichImageRefs(node: PocketModels.TurnNode): List<PocketModel
 internal fun resolveSafeRichLinkRefs(richRefs: List<PocketModels.RichMediaRef>): List<PocketModels.RichMediaRef> {
     if (richRefs.isEmpty()) return emptyList()
     return richRefs.filter {
-        it.isLinkRef() && (SafeExternalLink.isAllowedHttpsUrl(it.href) || parseConversationLinkSessionId(it.href) != null)
+        it.isLinkRef() && (
+            SafeExternalLink.isAllowedHttpsUrl(it.href) ||
+                parseConversationLinkSessionId(it.href) != null ||
+                parsePocketDocRefIndex(it.href) != null
+            )
     }
 }
 
@@ -91,7 +96,12 @@ internal fun rewriteMarkdownWithRichLinks(
         } else {
             null
         }
-        if (validHttps == null && conversationHref == null) continue
+        val pocketDocHref = if (validHttps == null && conversationHref == null && parsePocketDocRefIndex(ref.href) != null) {
+            ref.href.trim()
+        } else {
+            null
+        }
+        if (validHttps == null && conversationHref == null && pocketDocHref == null) continue
         val before = text.substring(0, ref.start)
         // Skip if inside an open fenced code block or inline backtick span
         val fenceCount = Regex("""(?m)^\s{0,3}(?:```|~~~)""").findAll(before).count()
@@ -104,21 +114,27 @@ internal fun rewriteMarkdownWithRichLinks(
 
         sb.append(text, cursor, ref.start)
         val rawSpan = text.substring(ref.start, ref.end)
-        val rawDisplay = if (validHttps != null) {
-            SafeExternalLink.formatDisplayLabel(validHttps.originalHref, rawSpan.ifBlank { ref.label })
-        } else {
-            val sid = parseConversationLinkSessionId(conversationHref)
-            val fallbackTitle = rawSpan.ifBlank { ref.label }.trim()
-            if (sid != null) {
-                formatInlineSessionDisplayLabel(sid, fallbackTitle, titleResolver)
-            } else {
-                fallbackTitle.ifEmpty { conversationHref!! }
+        val rawDisplay = when {
+            validHttps != null -> {
+                SafeExternalLink.formatDisplayLabel(validHttps.originalHref, rawSpan.ifBlank { ref.label })
+            }
+            conversationHref != null -> {
+                val sid = parseConversationLinkSessionId(conversationHref)
+                val fallbackTitle = rawSpan.ifBlank { ref.label }.trim()
+                if (sid != null) {
+                    formatInlineSessionDisplayLabel(sid, fallbackTitle, titleResolver)
+                } else {
+                    fallbackTitle.ifEmpty { conversationHref }
+                }
+            }
+            else -> {
+                rawSpan.ifBlank { ref.label }.trim().ifEmpty { pocketDocHref!! }
             }
         }
         val display = rawDisplay
             .replace("[", "\\[")
             .replace("]", "\\]")
-        val safeTarget = (validHttps?.originalHref ?: conversationHref!!).replace(")", "%29")
+        val safeTarget = (validHttps?.originalHref ?: conversationHref ?: pocketDocHref!!).replace(")", "%29")
         sb.append('[').append(display).append("](").append(safeTarget).append(')')
         cursor = ref.end
     }
@@ -155,6 +171,9 @@ internal fun buildPlainTextWithHttpsLinks(
             } else if (parseConversationLinkSessionId(ref.href) != null) {
                 val display = rawLabel.ifBlank { ref.label }.trim().ifEmpty { ref.href.trim() }
                 spans.add(LinkSpan(ref.start, ref.end, display, ref.href.trim(), "conversation_link"))
+            } else if (parsePocketDocRefIndex(ref.href) != null) {
+                val display = rawLabel.ifBlank { ref.label }.trim().ifEmpty { ref.href.trim() }
+                spans.add(LinkSpan(ref.start, ref.end, display, ref.href.trim(), "pocket_doc_link"))
             }
         }
     }
@@ -253,11 +272,11 @@ internal fun RichMediaImageGallery(
     modifier: Modifier = Modifier
 ) {
     if (refs.isEmpty()) return
-    val tokens = rememberAdaptiveSheetTokens(nightMode, palette)
-    val skinTokens = tokens.skinTokens
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
+    val tokens = rememberUiSkinTokens(nightMode, palette)
+    val skinTokens = tokens
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
 
     if (refs.size == 1) {
         RichMediaThumbTile(
@@ -318,7 +337,7 @@ private fun RichMediaThumbTile(
     ref: PocketModels.RichMediaRef,
     resources: ChatResources,
     singleMode: Boolean,
-    skinTokens: PocketSkinTokens,
+    skinTokens: UiSkinTokens,
     nightMode: Boolean,
     inkMain: Color,
     inkSub: Color,
@@ -358,23 +377,23 @@ private fun RichMediaThumbTile(
         loading = false
     }
 
-    val floating = skinTokens.floatingChrome
-    val cardShape = skinTokens.cardShape
+    val floating = skinTokens.capabilities.floatingChrome
+    val cardShape = skinTokens.shapes.card
     val cardBg = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.055f else 0.042f)
     } else {
-        skinTokens.cardBg
+        skinTokens.colors.cardBg
     }
     val cardBorderColor = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.14f else 0.11f)
     } else {
-        skinTokens.divider
+        skinTokens.colors.divider
     }
     val borderWidth = if (floating) 0.5.dp else 0.8.dp
     val placeholderBg = if (floating) {
         inkMain.copy(alpha = if (nightMode) 0.08f else 0.055f)
     } else {
-        skinTokens.insetBg
+        skinTokens.colors.insetBg
     }
 
     val loadedRatio = bmp?.let {

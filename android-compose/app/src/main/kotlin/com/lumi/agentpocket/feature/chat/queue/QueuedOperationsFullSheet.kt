@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun QueuedMessagesFullSheetContent(
@@ -36,7 +38,7 @@ internal fun QueuedMessagesFullSheetContent(
     online: Boolean,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     trayColors: QueuedTrayColors,
     onPromoteQueued: (QueuedOperationItem) -> Unit,
     onEditQueued: (QueuedOperationItem) -> Unit,
@@ -47,12 +49,12 @@ internal fun QueuedMessagesFullSheetContent(
     LaunchedEffect(items.isEmpty()) {
         if (items.isEmpty()) onDismiss()
     }
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val clipboard = LocalClipboardManager.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val primaryAccent = skinTokens.accent
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val primaryAccent = skinTokens.colors.accent
     val (warnAccent, _, dangerAccent, dangerInk) = trayColors
 
     var copiedId by remember { mutableStateOf<String?>(null) }
@@ -81,7 +83,7 @@ internal fun QueuedMessagesFullSheetContent(
         onDismissRequest = onDismiss,
         night = night,
         palette = palette,
-        cornerRadius = skinTokens.sheetTopCorner,
+        cornerRadius = skinTokens.shapes.sheetTopCorner,
         peekFraction = 0.92f,
         fullBleedTop = true
     ) {
@@ -110,8 +112,8 @@ internal fun QueuedMessagesFullSheetContent(
                 )
                 Box(
                     modifier = Modifier
-                        .clip(skinTokens.badgeShape)
-                        .background(skinTokens.softTint(warnAccent, strong = true))
+                        .clip(skinTokens.shapes.badge)
+                        .background(skinTokens.colors.softTint(warnAccent, strong = true))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -131,7 +133,7 @@ internal fun QueuedMessagesFullSheetContent(
                                 tokens = skinTokens,
                                 tone = dangerAccent,
                                 selected = false,
-                                shape = skinTokens.chipShape,
+                                shape = skinTokens.shapes.chip,
                             )
                         }
                             .semantics { contentDescription = cancelAllDesc }
@@ -150,14 +152,14 @@ internal fun QueuedMessagesFullSheetContent(
             }
 
             if (confirmClearAll && cancelableItems.isNotEmpty()) {
-                val barShape = skinTokens.cardShape
+                val barShape = skinTokens.shapes.card
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(barShape)
-                        .background(skinTokens.softTint(dangerAccent))
+                        .background(skinTokens.colors.softTint(dangerAccent))
                         .border(0.8.dp, dangerAccent.copy(alpha = 0.42f), barShape)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
@@ -245,7 +247,7 @@ private fun QueuedFullSheetItemCard(
     isCopied: Boolean,
     online: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     trayColors: QueuedTrayColors,
     primaryAccent: Color,
     onCopy: () -> Unit,
@@ -254,20 +256,21 @@ private fun QueuedFullSheetItemCard(
     onCancelQueuedOnly: (QueuedOperationItem) -> Unit,
     onPollReceipt: (String) -> Unit
 ) {
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
     val warnAccent = trayColors.warnAccent
     val ref = item.displayRef()
     val itemMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = skinTokens,
-                note = true,
+                elevated = false,
                 accentEdge = warnAccent,
-                stackedShadow = false,
+                shape = skinTokens.shapes.card,
+                note = true,
             )
     }.padding(12.dp)
 

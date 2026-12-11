@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class PadRailDockState(
     val onRight: Boolean = false,
@@ -72,9 +74,9 @@ internal fun PadBottomDockLeftIsland(
     onSplit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val islandShape = if (tokens.floatingChrome) tokens.islandShape else RoundedCornerShape(14.dp)
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val islandShape = if (tokens.capabilities.floatingChrome) tokens.shapes.island else RoundedCornerShape(14.dp)
     val islandSurface = with(provider) {
         Modifier.floatingOverlaySurface(
             tokens = tokens,
@@ -132,9 +134,9 @@ internal fun PadBottomDockRightIsland(
     modifier: Modifier = Modifier,
     trailingSlot: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
-    val islandShape = if (tokens.floatingChrome) tokens.islandShape else RoundedCornerShape(14.dp)
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val islandShape = if (tokens.capabilities.floatingChrome) tokens.shapes.island else RoundedCornerShape(14.dp)
     val islandSurface = with(provider) {
         Modifier.floatingOverlaySurface(
             tokens = tokens,
@@ -173,17 +175,17 @@ private fun PadBottomDockActionButton(
     onClick: () -> Unit,
     icon: @Composable (Color) -> Unit,
 ) {
-    val tokens = LocalPocketSkinTokens.current
+    val tokens = LocalUiSkinTokens.current
     val bgColor = if (selected) {
-        tokens.accent.copy(alpha = if (tokens.night) 0.26f else 0.16f)
+        tokens.colors.accent.copy(alpha = if (tokens.night) 0.26f else 0.16f)
     } else {
         Color.Transparent
     }
-    val iconTint = if (selected) tokens.accent else tokens.inkPrimary
+    val iconTint = if (selected) tokens.colors.accent else tokens.colors.inkPrimary
 
     ComposerMicroTooltipAnchor(
         tooltipText = label,
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         night = tokens.night,
         palette = tokens.palette,
         clickEnabled = true,
@@ -207,7 +209,7 @@ private fun PadBottomDockActionButton(
                         .offset(x = (-4).dp, y = 4.dp)
                         .size(5.5.dp)
                         .clip(CircleShape)
-                        .background(tokens.runningAccent),
+                        .background(tokens.colors.runningAccent),
                 )
             }
         }

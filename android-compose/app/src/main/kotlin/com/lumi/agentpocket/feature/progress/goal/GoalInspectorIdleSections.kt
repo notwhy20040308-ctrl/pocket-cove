@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun GoalInspectorIdleSections(
@@ -50,7 +51,7 @@ internal fun GoalInspectorIdleSections(
     onStartGoal: ((String) -> Boolean)?,
     onDismiss: () -> Unit,
     resolvedPastGoals: List<RunProgressModels.RunGoal>,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     paper: Boolean,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
@@ -59,8 +60,8 @@ internal fun GoalInspectorIdleSections(
     pillShape: Shape,
     actionShape: Shape
 ) {
-    val skinTokens = theme.skinTokens
-    val editorial = !skinTokens.floatingChrome
+    val skinTokens = theme
+    val editorial = !skinTokens.capabilities.floatingChrome
     // 2B. Idle / Released Goal Mode: Inline Start New Goal Composer Card
     val normalizedObjective = extractGoalCommandObjective(draftGoalText)
     val submitEnabled = canStartGoal && onStartGoal != null && normalizedObjective != null
@@ -90,15 +91,15 @@ internal fun GoalInspectorIdleSections(
             Text(
                 text = stringResource(R.string.goal_inspector_new_section),
                 fontSize = 12.5.sp,
-                fontFamily = skinTokens.titleFont,
+                fontFamily = skinTokens.typography.titleFont,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkMain
+                color = theme.colors.inkPrimary
             )
             Text(
                 text = stringResource(R.string.goal_inspector_new_hint),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                color = theme.inkSub
+                color = theme.colors.inkSecondary
             )
         }
 
@@ -124,7 +125,7 @@ internal fun GoalInspectorIdleSections(
                     text = stringResource(R.string.goal_inspector_new_placeholder),
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    color = theme.inkSub.copy(alpha = 0.72f)
+                    color = theme.colors.inkSecondary.copy(alpha = 0.72f)
                 )
             }
             BasicTextField(
@@ -132,10 +133,10 @@ internal fun GoalInspectorIdleSections(
                 onValueChange = onDraftGoalTextChange,
                 enabled = canStartGoal,
                 textStyle = TextStyle(
-                    color = theme.inkMain,
+                    color = theme.colors.inkPrimary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    fontFamily = skinTokens.titleFont
+                    fontFamily = skinTokens.typography.titleFont
                 ),
                 cursorBrush = SolidColor(visual.accentColor),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -151,7 +152,7 @@ internal fun GoalInspectorIdleSections(
                 text = disabledHint,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
-                color = theme.inkSub
+                color = theme.colors.inkSecondary
             )
         }
 
@@ -190,7 +191,7 @@ internal fun GoalInspectorIdleSections(
                     text = stringResource(R.string.goal_inspector_action_start),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (submitEnabled) visual.primaryCtaInk else theme.inkSub.copy(alpha = 0.55f),
+                    color = if (submitEnabled) visual.primaryCtaInk else theme.colors.inkSecondary.copy(alpha = 0.55f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -216,7 +217,7 @@ internal fun GoalInspectorIdleSections(
             },
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = theme.inkMain
+            color = theme.colors.inkPrimary
         )
         if (resolvedPastGoals.isNotEmpty()) {
             GoalInspectorPastGoalsList(
@@ -234,7 +235,7 @@ internal fun GoalInspectorIdleSections(
                 text = stringResource(R.string.goal_inspector_past_empty),
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                color = theme.inkSub
+                color = theme.colors.inkSecondary
             )
         }
     }
@@ -245,7 +246,7 @@ internal fun GoalInspectorCollapsiblePastGoalsCard(
     resolvedPastGoals: List<RunProgressModels.RunGoal>,
     pastSectionExpanded: Boolean,
     onTogglePastExpanded: () -> Unit,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     paper: Boolean,
     cardShape: Shape,
@@ -277,12 +278,12 @@ internal fun GoalInspectorCollapsiblePastGoalsCard(
                 text = stringResource(R.string.goal_inspector_past_section_count, resolvedPastGoals.size),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 modifier = Modifier.weight(1f)
             )
             GoalInspectorChevronIcon(
                 expanded = pastSectionExpanded,
-                tint = theme.inkSub
+                tint = theme.colors.inkSecondary
             )
         }
         if (pastSectionExpanded) {
@@ -302,14 +303,14 @@ internal fun GoalInspectorCollapsiblePastGoalsCard(
 @Composable
 internal fun GoalInspectorPastGoalsList(
     pastGoals: List<RunProgressModels.RunGoal>,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     visual: GoalInspectorVisualSpec,
     @Suppress("UNUSED_PARAMETER") paper: Boolean,
     pillShape: Shape,
     onReuseGoal: ((RunProgressModels.RunGoal) -> Unit)?
 ) {
-    val skinTokens = theme.skinTokens
-    val editorial = !skinTokens.floatingChrome
+    val skinTokens = theme
+    val editorial = !skinTokens.capabilities.floatingChrome
     val itemShape: Shape = RoundedCornerShape(if (editorial) 6.dp else 10.dp)
     val completedLabel = stringResource(R.string.goal_inspector_past_completed)
     val reuseLabel = stringResource(R.string.goal_inspector_action_reuse)
@@ -332,16 +333,16 @@ internal fun GoalInspectorPastGoalsList(
                     text = past.title,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    fontFamily = skinTokens.titleFont,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = FontWeight.SemiBold,
-                    color = theme.inkMain
+                    color = theme.colors.inkPrimary
                 )
                 if (past.detail.isNotBlank() && past.detail != past.title) {
                     Text(
                         text = past.detail,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -370,7 +371,7 @@ internal fun GoalInspectorPastGoalsList(
                         Text(
                             text = timestamp,
                             fontSize = 10.5.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             style = TabularNumStyle,
                             maxLines = 1,
                             softWrap = false,
@@ -391,7 +392,7 @@ internal fun GoalInspectorPastGoalsList(
                                 text = reuseLabel,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 maxLines = 1,
                                 softWrap = false
                             )

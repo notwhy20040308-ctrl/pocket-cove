@@ -1,15 +1,15 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.skin.glass.GlassUiSurfaceProvider
+import com.lumi.agentpocket.skin.paper.PaperUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,34 +17,35 @@ class TurnProcessHostThemeAndSingleHeartbeatTest {
     @Test
     fun hostResolvedTurnProcessThemeSupportsAnyInjectedSkinWithoutRegistryBranching() {
         val customAccent = Color(0xFF4F46E5)
-        val customProvider = object : PocketSurfaceProvider by GlassSurfaceProvider {
+        val customUiProvider = object : UiSurfaceProvider by GlassUiSurfaceProvider {
             override val skinId: String = "custom_indigo_host"
             override val supportsLiveBackdrop: Boolean = true
-            override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
-                GlassSurfaceProvider.resolveTokens(night = night, palette = palette).copy(
+            override fun resolveTokens(night: Boolean, palette: String): UiSkinTokens {
+                val base = GlassUiSurfaceProvider.resolveTokens(night = night, palette = palette)
+                return base.copy(
                     skinId = "custom_indigo_host",
-                    accent = customAccent,
+                    colors = base.colors.copy(accent = customAccent),
                 )
+            }
         }
-
         val hostTheme = resolveTurnProcessHostTheme(
-            surfaceProvider = customProvider,
+            surfaceProvider = customUiProvider,
             night = true,
             palette = "mint",
         )
         assertEquals("custom_indigo_host", hostTheme.tokens.skinId)
         assertEquals("custom_indigo_host", hostTheme.uiTokens.skinId)
-        assertEquals("custom_indigo_host", hostTheme.uiSurfaceProvider.skinId)
+        assertSame(customUiProvider, hostTheme.uiSurfaceProvider)
         assertEquals(customAccent, hostTheme.uiTokens.colors.accent)
         assertFalse(hostTheme.isEditorialPaper)
 
         val paperTheme = resolveTurnProcessHostTheme(
-            surfaceProvider = PaperSurfaceProvider,
+            surfaceProvider = BuiltInSkinsBootstrap.resolveProvider("paper_journal"),
             night = false,
             palette = "mint",
         )
         assertEquals("paper_journal", paperTheme.tokens.skinId)
-        assertEquals("paper_journal", paperTheme.uiSurfaceProvider.skinId)
+        assertSame(PaperUiSurfaceProvider, paperTheme.uiSurfaceProvider)
         assertTrue(paperTheme.isEditorialPaper)
     }
 

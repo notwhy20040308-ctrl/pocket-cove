@@ -9,11 +9,20 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -21,9 +30,17 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lumi.agentpocket.ui.components.controls.PocketSurface
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -484,9 +501,11 @@ internal fun ProvideAppLanguageLocals(
 }
 
 /**
- * Material3 AlertDialog wrapper that propagates in-place AppLanguage CompositionLocals into
- * every Dialog sub-window slot so stringResource() and LocalContext.current stay synchronized.
+ * Skin-native modal dialog wrapper backed by [PocketSurface] (`UiSurfaceRole.MODAL`) that
+ * propagates in-place AppLanguage CompositionLocals into every Dialog sub-window slot so
+ * stringResource() and LocalContext.current stay synchronized across all skins.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocalizedAlertDialog(
     onDismissRequest: () -> Unit,
@@ -496,31 +515,111 @@ internal fun LocalizedAlertDialog(
     icon: @Composable (() -> Unit)? = null,
     title: @Composable (() -> Unit)? = null,
     text: @Composable (() -> Unit)? = null,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = AlertDialogDefaults.containerColor,
-    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
-    titleContentColor: Color = AlertDialogDefaults.titleContentColor,
-    textContentColor: Color = AlertDialogDefaults.textContentColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
+    shape: Shape = LocalUiSkinTokens.current.shapes.dialog,
+    containerColor: Color = Color.Unspecified,
+    iconContentColor: Color = Color.Unspecified,
+    titleContentColor: Color = Color.Unspecified,
+    textContentColor: Color = Color.Unspecified,
+    @Suppress("UNUSED_PARAMETER") tonalElevation: Dp = 0.dp,
     properties: DialogProperties = DialogProperties()
 ) {
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        confirmButton = {
-            SyncDialogStatusBar()
-            ProvideAppLanguageLocals(content = confirmButton)
-        },
-        modifier = modifier,
-        dismissButton = dismissButton?.let { slot -> { ProvideAppLanguageLocals(content = slot) } },
-        icon = icon?.let { slot -> { ProvideAppLanguageLocals(content = slot) } },
-        title = title?.let { slot -> { ProvideAppLanguageLocals(content = slot) } },
-        text = text?.let { slot -> { ProvideAppLanguageLocals(content = slot) } },
-        shape = shape,
-        containerColor = containerColor,
-        iconContentColor = iconContentColor,
-        titleContentColor = titleContentColor,
-        textContentColor = textContentColor,
-        tonalElevation = tonalElevation,
-        properties = properties
+    val uiTokens = LocalUiSkinTokens.current
+    val resolvedIconColor = if (iconContentColor != Color.Unspecified) iconContentColor else uiTokens.colors.accent
+    val resolvedTitleColor = if (titleContentColor != Color.Unspecified) titleContentColor else uiTokens.colors.inkPrimary
+    val resolvedTextColor = if (textContentColor != Color.Unspecified) textContentColor else uiTokens.colors.inkPrimary
+    val titleStyle = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontFamily = uiTokens.typography.titleFont,
+        fontWeight = FontWeight.SemiBold,
+        color = resolvedTitleColor,
     )
+    val bodyStyle = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontFamily = uiTokens.typography.bodyFont,
+        color = resolvedTextColor,
+    )
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = properties,
+    ) {
+        SyncDialogStatusBar()
+        ProvideAppLanguageLocals {
+            val dialogContent: @Composable () -> Unit = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (icon != null) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides resolvedIconColor) {
+                                icon()
+                            }
+                        }
+                    }
+                    if (title != null) {
+                        CompositionLocalProvider(
+                            LocalContentColor provides resolvedTitleColor,
+                            LocalTextStyle provides titleStyle,
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                title()
+                            }
+                        }
+                    }
+                    if (text != null) {
+                        CompositionLocalProvider(
+                            LocalContentColor provides resolvedTextColor,
+                            LocalTextStyle provides bodyStyle,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false),
+                            ) {
+                                text()
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            dismissButton?.invoke()
+                            confirmButton()
+                        }
+                    }
+                }
+            }
+            if (containerColor == Color.Transparent) {
+                Box(
+                    modifier = modifier.widthIn(min = 280.dp, max = 560.dp),
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides resolvedTextColor) {
+                        dialogContent()
+                    }
+                }
+            } else {
+                PocketSurface(
+                    role = UiSurfaceRole.MODAL,
+                    shape = shape,
+                    contentColor = resolvedTextColor,
+                    modifier = modifier.widthIn(min = 280.dp, max = 560.dp),
+                ) {
+                    dialogContent()
+                }
+            }
+        }
+    }
 }

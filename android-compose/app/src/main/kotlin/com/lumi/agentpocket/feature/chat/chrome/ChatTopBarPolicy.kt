@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import com.lumi.agentpocket.ui.contract.tokens.UiVisualPolicy
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val CHAT_TOP_BAR_SECOND_ROW_PILL_HEIGHT_DP = 28
 
@@ -251,14 +252,14 @@ internal fun resolveContextBudgetSpec(
     pct: Double?,
     stale: Boolean,
     hasAnyAlert: Boolean = false,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     visualPolicy: UiVisualPolicy = UiVisualPolicy.DEFAULT,
 ): ContextBudgetSpec {
     val tier = resolveContextBudgetTier(pct = pct, stale = stale, hasAnyAlert = hasAnyAlert, visualPolicy = visualPolicy)
-    val neutralInk = if (tokens.floatingChrome) {
-        tokens.inkPrimary.copy(alpha = 0.84f)
+    val neutralInk = if (tokens.capabilities.floatingChrome) {
+        tokens.colors.inkPrimary.copy(alpha = 0.84f)
     } else {
-        tokens.inkSecondary
+        tokens.colors.inkSecondary
     }
     return when (tier) {
         ContextBudgetTier.NEUTRAL,
@@ -271,14 +272,14 @@ internal fun resolveContextBudgetSpec(
         ContextBudgetTier.WARN_TEXT -> ContextBudgetSpec(
             tier = tier,
             elevatedFill = false,
-            textColor = tokens.warn,
-            ringColor = tokens.warn,
+            textColor = tokens.colors.warn,
+            ringColor = tokens.colors.warn,
         )
         ContextBudgetTier.DANGER_ELEVATED -> ContextBudgetSpec(
             tier = tier,
             elevatedFill = true,
-            textColor = tokens.danger,
-            ringColor = tokens.danger,
+            textColor = tokens.colors.danger,
+            ringColor = tokens.colors.danger,
         )
     }
 }
@@ -316,22 +317,22 @@ internal data class ChatTopSummaryStripSurfaceSpec(
 )
 
 internal fun resolveChatTopSummaryStripSurfaceSpec(
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ctxElevated: Boolean,
     ctxColor: Color,
 ): ChatTopSummaryStripSurfaceSpec {
     val night = tokens.night
     val dividerColor = when {
-        !tokens.floatingChrome -> tokens.divider
+        !tokens.capabilities.floatingChrome -> tokens.colors.divider
         night -> Color.White.copy(alpha = 0.14f)
-        else -> tokens.inkPrimary.copy(alpha = 0.11f)
+        else -> tokens.colors.inkPrimary.copy(alpha = 0.11f)
     }
     val contextFill = if (ctxElevated) {
         ctxColor.copy(alpha = if (night) 0.14f else 0.09f)
     } else {
         Color.Transparent
     }
-    val showContextBorder = !tokens.floatingChrome && ctxElevated
+    val showContextBorder = !tokens.capabilities.floatingChrome && ctxElevated
     val contextBorderColor = if (showContextBorder) {
         ctxColor.copy(alpha = if (night) 0.30f else 0.24f)
     } else {
@@ -364,6 +365,6 @@ private fun resolveTopBarCompatSkinTokens(
     useEditorialSkin: Boolean,
     night: Boolean,
     palette: String,
-): PocketSkinTokens = PocketSkinRegistry
-    .resolve(if (useEditorialSkin) "paper_journal" else "liquid_glass")
+): UiSkinTokens = BuiltInSkinsBootstrap
+    .resolveProvider(if (useEditorialSkin) "paper_journal" else "liquid_glass")
     .resolveTokens(night = night, palette = palette)

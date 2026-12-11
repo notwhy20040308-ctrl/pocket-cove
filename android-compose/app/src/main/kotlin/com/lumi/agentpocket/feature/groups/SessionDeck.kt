@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal const val HOME_DECK_GROUPS_MODE_KEY = "home_session_deck_groups_mode"
 internal const val HOME_DECK_TAB_INDEX_KEY = "home_session_deck_tab_index"
@@ -88,7 +90,7 @@ internal fun SessionDeck(
     more: () -> Unit,
 ) {
     val directory = deck.directory
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
 
     val activeTabIndex = deck.sessionsTabIndex
     val selectTab: (Int) -> Unit = remember(deck, onSelectTab) {
@@ -100,7 +102,7 @@ internal fun SessionDeck(
 
     // When no groups are configured, render the unified 3-tab Home card directly
     // with a compact one-tap Smart Organize icon in its header — zero extra glass layers or layout bloat.
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     if (directory.groups.isEmpty()) {
         UnifiedHomeSessionsSection(
             sessions = sessions,
@@ -112,7 +114,7 @@ internal fun SessionDeck(
             selectedTabIndex = activeTabIndex,
             onSelectTab = selectTab,
             onOrganizeGroups = deck.organize,
-            tokens = tokens.skinTokens,
+            tokens = tokens,
             provider = surfaceProvider,
         )
         return
@@ -142,7 +144,7 @@ internal fun SessionDeck(
         handler
     }
 
-    val floatingChrome = tokens.skinTokens.floatingChrome
+    val floatingChrome = tokens.capabilities.floatingChrome
     val colors = remember(night, palette, floatingChrome) {
         resolveHomeSessionsTabBarColors(night = night, paper = !floatingChrome, palette = palette)
     }
@@ -160,7 +162,7 @@ internal fun SessionDeck(
             onSelectTab = selectTab,
             groupsCount = directory.groups.size,
             onSwitchToGroups = { deck.selectGroupsMode(true) },
-            tokens = tokens.skinTokens,
+            tokens = tokens,
             provider = surfaceProvider,
         )
     } else {
@@ -269,7 +271,7 @@ private fun SingleCardGroupsDeck(
     observed: List<SessionProjection>,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     onSwitchToSessions: () -> Unit,
     open: (SessionProjection) -> Unit,
@@ -285,8 +287,8 @@ private fun SingleCardGroupsDeck(
     val deckScrollState = rememberScrollState()
     val fastScrollDesc = stringResource(R.string.groups_fast_scroll)
     val fontScale = LocalDensity.current.fontScale
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val fixedBodyHeight = remember(fontScale, floatingChrome) {
         resolveHomeSessionsFixedBodyHeightDp(
             fontScale = fontScale,
@@ -295,25 +297,25 @@ private fun SingleCardGroupsDeck(
         ).dp
     }
 
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val cardShape = skinTokens.cardShape
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val cardShape = skinTokens.shapes.card
     val surfaceModifier = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
             .cardSurface(tokens = skinTokens)
             .let { mod ->
                 if (floatingChrome) {
-                    mod.glassTouchLumen(shape = cardShape, night = night, accent = tokens.accent)
+                    mod.glassTouchLumen(shape = cardShape, night = night, accent = tokens.colors.accent)
                 } else mod
             }
     }
     val chrome = DeckChromeTokens(
-        trackShape = skinTokens.chipShape,
-        stamp = skinTokens.accent,
-        liveDotColor = if (floatingChrome) colors.liveDot else skinTokens.live,
-        liveInkColor = if (floatingChrome) colors.liveCountInk else skinTokens.live,
+        trackShape = skinTokens.shapes.chip,
+        stamp = skinTokens.colors.accent,
+        liveDotColor = if (floatingChrome) colors.liveDot else skinTokens.colors.live,
+        liveInkColor = if (floatingChrome) colors.liveCountInk else skinTokens.colors.live,
         dividerThickness = if (floatingChrome) 0.55.dp else 0.75.dp,
-        dividerColor = if (floatingChrome) tokens.edge.copy(alpha = if (night) 0.24f else 0.42f) else skinTokens.divider,
+        dividerColor = if (floatingChrome) tokens.colors.divider.copy(alpha = if (night) 0.24f else 0.42f) else skinTokens.colors.divider,
     )
 
     Column(modifier = surfaceModifier.padding(top = if (floatingChrome) 10.dp else 8.dp, bottom = 5.dp)) {
@@ -344,11 +346,17 @@ private fun SingleCardGroupsDeck(
                 .height(fixedBodyHeight)
         ) {
             val deckCanScroll by remember(deckScrollState) { derivedStateOf { deckScrollState.maxValue > 0 } }
+            val fastScrollerSide = LocalFastScrollerSide.current
+            val placement = resolveFastScrollerPlacement(fastScrollerSide)
+            val railGutter = if (deckCanScroll) 14.dp else 0.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(deckScrollState)
-                    .padding(end = if (deckCanScroll) 14.dp else 0.dp)
+                    .padding(
+                        start = placement.startEdgePadding(railGutter),
+                        end = placement.endEdgePadding(railGutter),
+                    )
             ) {
                 GroupsDeckBodyItems(
                     snapshot = snapshot,
@@ -375,8 +383,9 @@ private fun SingleCardGroupsDeck(
                 description = fastScrollDesc,
                 paper = !floatingChrome,
                 night = night,
-                secondary = tokens.inkSub,
-                accent = tokens.accent,
+                secondary = tokens.colors.inkSecondary,
+                accent = tokens.colors.accent,
+                side = fastScrollerSide,
                 modifier = Modifier.matchParentSize()
             )
         }

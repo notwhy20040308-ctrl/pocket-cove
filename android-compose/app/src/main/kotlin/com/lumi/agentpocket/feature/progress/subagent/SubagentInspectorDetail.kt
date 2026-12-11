@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal data class SubagentDetailLoadState(
     val loading: Boolean,
@@ -97,19 +100,21 @@ internal fun SubagentConclusionCard(
     finalConclusion: String?,
     isRunning: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onToast: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .adaptiveThemeCard(
-                night = night,
-                glassShape = RoundedCornerShape(18.dp),
-                paperCorner = 6.dp,
-                tint = if (isRunning) tokens.live else tokens.accent
-            )
+        modifier = with(surfaceProvider) {
+            Modifier
+                .fillMaxWidth()
+                .cardSurface(
+                    tokens = tokens,
+                    elevated = false,
+                    accentEdge = if (isRunning) tokens.colors.live else tokens.colors.accent,
+                )
+        }
             .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -121,7 +126,7 @@ internal fun SubagentConclusionCard(
                     ),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isRunning) tokens.live else tokens.accent,
+                    color = if (isRunning) tokens.colors.live else tokens.colors.accent,
                     modifier = Modifier.weight(1f)
                 )
                 if (!finalConclusion.isNullOrBlank()) {
@@ -129,10 +134,10 @@ internal fun SubagentConclusionCard(
                         text = stringResource(R.string.dialog_subagent_copy_conclusion),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(tokens.accent.copy(alpha = if (night) 0.18f else 0.10f))
+                            .background(tokens.colors.accent.copy(alpha = if (night) 0.18f else 0.10f))
                             .clickable {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("subagent-conclusion", finalConclusion))
@@ -149,15 +154,15 @@ internal fun SubagentConclusionCard(
                         else R.string.dialog_subagent_empty_conclusion
                     ),
                     fontSize = 12.5.sp,
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     lineHeight = 18.sp
                 )
             } else {
-                CompositionLocalProvider(LocalContentColor provides tokens.inkMain) {
+                CompositionLocalProvider(LocalContentColor provides tokens.colors.inkPrimary) {
                     ChatMarkdown(
                         content = finalConclusion,
                         nightMode = night,
-                        accent = tokens.accent,
+                        accent = tokens.colors.accent,
                         stableKey = "sub-final-$subId",
                         isStreaming = false
                     )
@@ -175,12 +180,12 @@ internal fun SubagentTaskBriefCard(
     onExpand: () -> Unit,
     @Suppress("UNUSED_PARAMETER") paper: Boolean,
     night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     onToast: (String) -> Unit,
     expandedContent: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val floating = tokens.skinTokens.floatingChrome
+    val floating = tokens.capabilities.floatingChrome
     val briefCardShape = if (floating) RoundedCornerShape(16.dp) else RoundedCornerShape(8.dp)
     val briefCountLabel = SubagentInspectorModels.formatCompactCharCountLocalized(brief)
     val briefSummary = remember(brief) { SubagentInspectorModels.cleanBriefSummary(brief) }
@@ -189,8 +194,8 @@ internal fun SubagentTaskBriefCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(briefCardShape)
-            .background(tokens.insetBg)
-            .border(0.75.dp, tokens.edge, briefCardShape)
+            .background(tokens.colors.insetBg)
+            .border(0.75.dp, tokens.colors.divider, briefCardShape)
             .padding(13.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +210,7 @@ internal fun SubagentTaskBriefCard(
                     text = stringResource(R.string.dialog_subagent_task_brief),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -213,7 +218,7 @@ internal fun SubagentTaskBriefCard(
                     Text(
                         text = "· $briefCountLabel",
                         fontSize = 10.5.sp,
-                        color = tokens.inkSub.copy(alpha = 0.72f),
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -226,12 +231,12 @@ internal fun SubagentTaskBriefCard(
                         text = stringResource(R.string.common_copy),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier
                             .clip(actionPillShape)
-                            .background(tokens.accent.copy(alpha = if (night) 0.18f else 0.10f))
+                            .background(tokens.colors.accent.copy(alpha = if (night) 0.18f else 0.10f))
                             .clickable {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("subagent-brief", brief))
@@ -245,7 +250,7 @@ internal fun SubagentTaskBriefCard(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .clip(actionPillShape)
-                        .background(tokens.accent.copy(alpha = if (night) 0.14f else 0.08f))
+                        .background(tokens.colors.accent.copy(alpha = if (night) 0.14f else 0.08f))
                         .padding(horizontal = 7.dp, vertical = 2.5.dp)
                 ) {
                     Text(
@@ -254,14 +259,14 @@ internal fun SubagentTaskBriefCard(
                         ),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         maxLines = 1,
                         softWrap = false
                     )
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = tokens.accent,
+                        tint = tokens.colors.accent,
                         modifier = Modifier
                             .size(13.dp)
                             .graphicsLayer { rotationZ = if (briefExpanded) 180f else 0f }
@@ -269,13 +274,13 @@ internal fun SubagentTaskBriefCard(
                 }
             }
             if (briefExpanded) {
-                HorizontalDivider(thickness = 0.6.dp, color = tokens.edge.copy(alpha = 0.45f))
+                HorizontalDivider(thickness = 0.6.dp, color = tokens.colors.divider.copy(alpha = 0.45f))
                 expandedContent()
             } else {
                 Text(
                     text = briefSummary,
                     fontSize = 12.sp,
-                    color = tokens.inkMain.copy(alpha = 0.90f),
+                    color = tokens.colors.inkPrimary.copy(alpha = 0.90f),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 17.5.sp,
@@ -294,15 +299,15 @@ internal fun SubagentProcessStepsCard(
     stepsExpanded: Boolean,
     onToggleExpanded: () -> Unit,
     @Suppress("UNUSED_PARAMETER") paper: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
-    val stepsShape = if (tokens.skinTokens.floatingChrome) RoundedCornerShape(16.dp) else RoundedCornerShape(8.dp)
+    val stepsShape = if (tokens.capabilities.floatingChrome) RoundedCornerShape(16.dp) else RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(stepsShape)
-            .background(tokens.insetBg)
-            .border(0.75.dp, tokens.edge, stepsShape)
+            .background(tokens.colors.insetBg)
+            .border(0.75.dp, tokens.colors.divider, stepsShape)
             .padding(13.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -314,13 +319,13 @@ internal fun SubagentProcessStepsCard(
                     text = stringResource(R.string.dialog_subagent_process_steps, steps.size),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = tokens.inkSub,
+                    tint = tokens.colors.inkSecondary,
                     modifier = Modifier
                         .size(18.dp)
                         .graphicsLayer { rotationZ = if (stepsExpanded) 180f else 0f }
@@ -329,7 +334,7 @@ internal fun SubagentProcessStepsCard(
             AnimatedVisibility(visible = stepsExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     steps.forEachIndexed { idx, step ->
-                        HorizontalDivider(thickness = 0.6.dp, color = tokens.edge.copy(alpha = 0.45f))
+                        HorizontalDivider(thickness = 0.6.dp, color = tokens.colors.divider.copy(alpha = 0.45f))
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = stringResource(
@@ -342,12 +347,12 @@ internal fun SubagentProcessStepsCard(
                                 ),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = tokens.accent
+                                color = tokens.colors.accent
                             )
                             Text(
                                 text = step.text,
                                 fontSize = 12.sp,
-                                color = tokens.inkSub,
+                                color = tokens.colors.inkSecondary,
                                 lineHeight = 17.sp
                             )
                         }
@@ -367,8 +372,8 @@ internal fun SubagentDetailBottomBar(
     onOpenAsChat: () -> Unit,
 ) {
     val openFullChatDesc = stringResource(R.string.dialog_subagent_open_chat_desc)
-    val activeTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val skinTokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {

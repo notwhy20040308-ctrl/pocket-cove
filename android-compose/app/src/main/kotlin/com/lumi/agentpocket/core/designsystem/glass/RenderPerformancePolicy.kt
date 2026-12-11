@@ -4,6 +4,11 @@ import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.lumi.agentpocket.skin.glass.surface.isGlassRenderingEnabled
+import com.lumi.agentpocket.ui.contract.render.DEFAULT_BACKDROP_BLUR_RADIUS_DP
+import com.lumi.agentpocket.ui.contract.render.UiBackdropMode
+import com.lumi.agentpocket.ui.contract.render.UiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.UiRenderTier
 import java.util.Locale
 
 /**
@@ -193,3 +198,49 @@ internal val LocalRenderPolicy = staticCompositionLocalOf {
         supportsLiveBackdrop = true,
     )
 }
+
+internal fun PocketRenderPolicy.toUiRenderPolicy(
+    reduceMotion: Boolean = false,
+    backdropCapture: BackdropCaptureBudget? = null,
+): UiRenderPolicy {
+    val supportsLive = glassRenderMode != PocketGlassRenderMode.ZERO_GLASS
+    val captureEnabled = backdropCapture?.enabled
+        ?: (supportsLive && tier != RenderPerformanceTier.BATTERY_SAVER)
+    val blurRadiusDp = backdropCapture?.blurRadiusDp ?: when {
+        !captureEnabled -> DEFAULT_BACKDROP_BLUR_RADIUS_DP
+        tier == RenderPerformanceTier.QUALITY_FIRST -> 18f
+        else -> 14f
+    }
+    return UiRenderPolicy(
+        tier = when (tier) {
+            RenderPerformanceTier.SMOOTH_FIRST -> UiRenderTier.SMOOTH_FIRST
+            RenderPerformanceTier.BALANCED -> UiRenderTier.BALANCED
+            RenderPerformanceTier.QUALITY_FIRST -> UiRenderTier.QUALITY_FIRST
+            RenderPerformanceTier.BATTERY_SAVER -> UiRenderTier.BATTERY_SAVER
+        },
+        backdropMode = when (glassRenderMode) {
+            PocketGlassRenderMode.FULL_OPTICAL -> UiBackdropMode.FULL_OPTICAL
+            PocketGlassRenderMode.LIGHTWEIGHT_FROST -> UiBackdropMode.LIGHTWEIGHT_FROST
+            PocketGlassRenderMode.ZERO_GLASS -> UiBackdropMode.NONE
+        },
+        allowWindowBlur = allowWindowBlur,
+        allowFullScreenBackdropCapture = allowFullScreenBackdropCapture,
+        markdownMaxUpdatesPerSec = markdownMaxUpdatesPerSec,
+        allowDecorativeAnimations = allowDecorativeAnimations,
+        prefer60Hz = prefer60Hz,
+        highDetailStaticTexture = highDetailStaticTexture,
+        tabletDownscaleOptical = tabletDownscaleOptical,
+        allowDownsampledOpticalBackdrop = allowDownsampledOpticalBackdrop,
+        reduceMotion = reduceMotion,
+        supportsLiveBackdrop = supportsLive,
+        backdropCaptureEnabled = captureEnabled,
+        backdropBlurRadiusDp = blurRadiusDp,
+    )
+}
+
+internal fun PocketPerformanceProfile.toUiRenderPolicy(
+    reduceMotion: Boolean = false,
+): UiRenderPolicy = renderPolicy.toUiRenderPolicy(
+    reduceMotion = reduceMotion,
+    backdropCapture = backdropCapture,
+)

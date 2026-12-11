@@ -5,20 +5,25 @@ const CONTROL = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 // Match host absolute paths / URIs / UNC paths ANYWHERE inside a caption (not only at start).
 const HOST_PATH_ANYWHERE = /(?:(?<![a-z0-9])[a-z](?::|%(?:25)*3a)(?:[/\\]|%(?:25)*(?:2f|5c))|\bfile:(?:\/\/|\/|%2f)|\\\\|(?<![:/])\/\/(?=[\w.-]+[/\\])|(?<![a-z0-9:/\\])(?:\/(?:Users|home|private|tmp|var|etc|opt|root|mnt|Volumes)\/|~\/))/i;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-const MARKDOWN_EXT = /\.(md|markdown)$/i;
-// Sound pre-check covering literal .md/.markdown and percent-encoded variants (%2e, %6d/%4d, %64/%44, %61/%41).
-const MAYBE_MARKDOWN_REF = /(?:\.|%2e)(?:m|%[46]d)(?:d|%[46]4|a|%[46]1)/i;
+const DOCUMENT_EXT = /\.(md|markdown|html|htm)$/i;
+// Sound pre-check covering literal .md/.markdown/.html/.htm and percent-encoded variants.
+const MAYBE_DOCUMENT_REF = /(?:\.|%2e)(?:(?:m|%[46]d)(?:d|%[46]4|a|%[46]1)|(?:h|%[46]8)(?:t|%[57]4)(?:m|%[46]d))/i;
 const SHELL_METACHAR = /[;&|<>$`]/;
 const LEADING_COMMAND = /^(?:cd|cat|type|echo|rm|del|copy|move|mv|cp|git|node|python|py|rg|grep|findstr|dir|ls|curl|open|start)\s+/i;
 
 const TOKEN_SCAN_WIN = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+/gi;
-const TOKEN_SCAN_POSIX = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+|(?<![\w:/\\])(?:~\/|\/(?!\/))[^\s<>"'`)\]}，。；！？）】》」”’]+\.(?:md|markdown)(?:(?::\d+(?::\d+)?)?(?:#[^\s<>"'`)\]}，。；！？）】》」”’]*)?)?/gi;
+const TOKEN_SCAN_POSIX = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+|(?<![\w:/\\])(?:~\/|\/(?!\/))[^\s<>"'`)\]}，。；！？）】》」”’]+\.(?:md|markdown|html|htm)(?:(?::\d+(?::\d+)?)?(?:#[^\s<>"'`)\]}，。；！？）】》」”’]*)?)?/gi;
 
-export function mayContainMarkdownFileRefs(text) {
-  return typeof text === "string" && text.length >= 3 && MAYBE_MARKDOWN_REF.test(text);
+export function documentKindForExt(ext) {
+  const lower = typeof ext === "string" ? ext.trim().toLowerCase() : "";
+  return lower === ".html" || lower === ".htm" ? "html" : "markdown";
 }
 
-function safeLabel(candidate, fallback) {
+export function mayContainMarkdownFileRefs(text) {
+  return typeof text === "string" && text.length >= 3 && MAYBE_DOCUMENT_REF.test(text);
+}
+
+export function safeDocumentLabel(candidate, fallback) {
   const value = typeof candidate === "string" ? candidate.trim() : "";
   if (
     value &&
@@ -32,7 +37,7 @@ function safeLabel(candidate, fallback) {
   return fallback;
 }
 
-function normalizeCandidatePath(rawInput, { platform = process.platform } = {}) {
+export function normalizeMarkdownFileTarget(rawInput, { platform = process.platform } = {}) {
   if (typeof rawInput !== "string") return undefined;
   let value = rawInput.trim();
   if (!value || value.length > 2048 || CONTROL.test(value)) return undefined;
@@ -84,16 +89,17 @@ function normalizeCandidatePath(rawInput, { platform = process.platform } = {}) 
   if (isWin && value.startsWith("/")) return undefined;
   if (!isWin && (/^[a-z]:[\\/]/i.test(value) || value.includes("\\"))) return undefined;
 
-  const extMatch = MARKDOWN_EXT.exec(value);
+  const extMatch = DOCUMENT_EXT.exec(value);
   if (!extMatch) return undefined;
 
   const ext = "." + extMatch[1].toLowerCase();
+  const docKind = documentKindForExt(ext);
   const base = value.split(/[\\/]/).at(-1);
   if (!base || base === "." || base === "..") return undefined;
 
   const canonical = value.replaceAll("\\", "/").replace(/^\.\//, "");
   const dedupeKey = isWin ? canonical.toLowerCase() : canonical;
-  return { rawPath: value, ext, base, dedupeKey };
+  return { rawPath: value, ext, docKind, base, dedupeKey };
 }
 
 export function messageContentRevision(text) {
@@ -116,14 +122,16 @@ export function extractMarkdownFileRefs(text, { platform = process.platform } = 
 
   function addRef(rawTarget, caption) {
     if (refs.length >= MAX_REFS) return;
-    const parsed = normalizeCandidatePath(rawTarget, { platform });
+    const parsed = normalizeMarkdownFileTarget(rawTarget, { platform });
     if (!parsed || seen.has(parsed.dedupeKey)) return;
     seen.add(parsed.dedupeKey);
     refs.push({
       refIndex: refs.length,
       rawPath: parsed.rawPath,
-      label: safeLabel(caption, parsed.base),
+      dedupeKey: parsed.dedupeKey,
+      label: safeDocumentLabel(caption, parsed.base),
       ext: parsed.ext,
+      docKind: parsed.docKind,
     });
   }
 
@@ -150,7 +158,7 @@ export function extractMarkdownFileRefs(text, { platform = process.platform } = 
         }
       }
     }
-    if (fence || !line.length || !MAYBE_MARKDOWN_REF.test(line)) continue;
+    if (fence || !line.length || !MAYBE_DOCUMENT_REF.test(line)) continue;
 
     // Monotonic per-line cursors prevent quadratic re-scanning on unmatched delimiters.
     let cachedMid = -2;

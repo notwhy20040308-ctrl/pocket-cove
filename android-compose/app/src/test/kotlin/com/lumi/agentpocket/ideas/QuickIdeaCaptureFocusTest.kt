@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 /**
  * ISS-229 regression suite for P14 handle-anchored non-modal quick-capture sticky note:
@@ -358,7 +359,7 @@ class QuickIdeaCaptureFocusTest {
             assertEquals(4.5f, paperBead.beadSizeDp, 0.01f)
             assertNull("Paper draft bead must not render glass halo", paperBead.haloColor)
             assertEquals(0f, paperBead.haloRadiusDp, 0.01f)
-            assertEquals(resolvePaperSkinTokens(night = night, palette = "mint").live, paperBead.beadColor)
+            assertEquals(resolvePaperUiSkinTokens(night = night, palette = "mint").colors.live, paperBead.beadColor)
         }
 
         // Reduce motion durations stay shorter than normal motion
@@ -435,9 +436,9 @@ class QuickIdeaCaptureFocusTest {
         )
 
         prefs.saveCaptureDraft("session-1", "agent-pocket", "把手等高非模态便签")
-        prefs.saveCaptureDraft("session-1", "cyberlife-pi", "检查工具协议")
+        prefs.saveCaptureDraft("session-1", "sample-project", "检查工具协议")
         assertEquals("把手等高非模态便签", prefs.captureDraft("session-1", "agent-pocket"))
-        assertEquals("检查工具协议", prefs.captureDraft("session-1", "cyberlife-pi"))
+        assertEquals("检查工具协议", prefs.captureDraft("session-1", "sample-project"))
         assertEquals(initialHostDraft, hostDraft.text)
         assertEquals(0, hostDraftMutations)
 

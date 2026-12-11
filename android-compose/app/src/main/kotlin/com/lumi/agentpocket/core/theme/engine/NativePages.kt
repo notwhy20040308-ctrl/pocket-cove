@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import androidx.compose.runtime.Composable
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 internal interface NativePages {
     @Composable
@@ -8,7 +9,7 @@ internal interface NativePages {
         val hostTheme = rememberTurnProcessHostTheme(
             night = state.night,
             palette = state.palette,
-            surfaceProvider = LocalPocketSurfaceProvider.current,
+            surfaceProvider = LocalUiSurfaceProvider.current,
         )
         TurnProcessPage(
             state = state,

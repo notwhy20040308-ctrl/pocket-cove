@@ -36,8 +36,8 @@ internal fun MastheadIdentityWithHost(
         return
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val tokens = rememberAdaptiveSheetTokens(night, palette)
-        val shape = tokens.chipShape
+        val tokens = rememberUiSkinTokens(night, palette)
+        val shape = tokens.shapes.chip
         val status = stringResource(if (deck.online) R.string.groups_host_online else R.string.groups_host_offline)
         val description = stringResource(R.string.groups_computers) + " · " + deck.host + " · " + status
         val chipWidth = (maxWidth - 110.dp).coerceIn(44.dp, 96.dp)
@@ -46,15 +46,15 @@ internal fun MastheadIdentityWithHost(
             Box(Modifier.widthIn(max = chipWidth).heightIn(min = 36.dp)
                 .clickable(role = Role.Button, onClick = deck.hosts)
                 .semantics { contentDescription = description }, contentAlignment = Alignment.CenterStart) {
-                Row(Modifier.clip(shape).background(tokens.pillIdleBg).border(0.5.dp, tokens.edge, shape)
+                Row(Modifier.clip(shape).background(tokens.colors.pillIdleBg).border(0.5.dp, tokens.colors.divider, shape)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(deck.host, Modifier.weight(1f, fill = false), color = tokens.inkMain, fontSize = 11.sp,
+                    Text(deck.host, Modifier.weight(1f, fill = false), color = tokens.colors.inkPrimary, fontSize = 11.sp,
                         lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Canvas(Modifier.size(7.dp)) {
                         val mid = Offset(size.width * .5f, size.height * .68f)
-                        drawLine(tokens.inkSub, Offset(0f, size.height * .28f), mid, 1.dp.toPx(), StrokeCap.Round)
-                        drawLine(tokens.inkSub, mid, Offset(size.width, size.height * .28f), 1.dp.toPx(), StrokeCap.Round)
+                        drawLine(tokens.colors.inkSecondary, Offset(0f, size.height * .28f), mid, 1.dp.toPx(), StrokeCap.Round)
+                        drawLine(tokens.colors.inkSecondary, mid, Offset(size.width, size.height * .28f), 1.dp.toPx(), StrokeCap.Round)
                     }
                 }
             }

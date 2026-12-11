@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { posix, win32 } from "node:path";
 
 const CONTROL = /[\x00-\x1f\x7f]/;
@@ -15,7 +15,37 @@ const FORBIDDEN_SEGMENTS = new Set([
   "node_modules",
 ]);
 
-const MARKDOWN_EXT = /\.(?:md|markdown)$/i;
+const DOCUMENT_EXT = /\.(md|markdown|html|htm)$/i;
+const HTML_EXT = /\.(html|htm)$/i;
+// Strictly bounded top-level temporary HTML report filename whitelist (IDEA-052).
+const TEMP_REPORT_FILENAME = /^(?:architecture-review-[a-z0-9._-]+|[a-z0-9][a-z0-9._-]*-report-[a-z0-9._-]+)\.html?$/i;
+
+function safeTmpdir() {
+  try {
+    return tmpdir();
+  } catch {
+    return "";
+  }
+}
+
+export function isAllowedTempReportFilename(fileName) {
+  return typeof fileName === "string" && fileName.length > 0 && fileName.length <= 160 && TEMP_REPORT_FILENAME.test(fileName);
+}
+
+export function tempReportRoot(config, opts = {}) {
+  if (config?.tempReportDir === false || config?.tempReportDir === null) return undefined;
+  const rawConfigRoots = config?.documentRoots;
+  if (Array.isArray(rawConfigRoots)) {
+    // Explicit global disable or explicit narrowed documentRoots array disables implicit OS temp fallback unless tempReportDir is explicitly configured.
+    if (!rawConfigRoots.length || typeof config?.tempReportDir !== "string") return undefined;
+  }
+  const candidate = typeof config?.tempReportDir === "string" ? config.tempReportDir : safeTmpdir();
+  const pathOpts = {
+    platform: opts?.platform ?? process.platform,
+    home: opts?.home ?? safeHomedir(),
+  };
+  return isValidAbsolutePath(candidate, pathOpts) ? normalizeDocumentPath(candidate, pathOpts) : undefined;
+}
 
 function safeHomedir() {
   try {
@@ -94,33 +124,56 @@ function dedupeRoots(paths, opts) {
   return [...out.values()];
 }
 
-function registeredWorkspace(config, workspace, opts) {
-  if (!isValidAbsolutePath(workspace, opts)) return undefined;
+function stripWinExtendedDrive(value) {
+  return typeof value === "string" ? value.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "") : value;
+}
+
+function matchedWorkspaceRoots(config, workspace, opts) {
+  const candidateWorkspace = opts.platform === "win32" ? stripWinExtendedDrive(workspace) : workspace;
+  if (!isValidAbsolutePath(candidateWorkspace, opts)) return { workspaceRoot: undefined, pairedRoots: [] };
   const pathMod = opts.platform === "win32" ? win32 : posix;
-  const normalizedWorkspace = normalizeDocumentPath(workspace, opts);
+  const normalizedWorkspace = normalizeDocumentPath(candidateWorkspace, opts);
   const cwdKey = keyOf(normalizedWorkspace, opts);
   const registered = (config.defaultWorkspaces ?? [])
     .filter((base) => isValidAbsolutePath(base, opts))
     .map((base) => normalizeDocumentPath(base, opts));
 
-  // Match exact registered workspace or a subdirectory of one.
-  if (registered.some((base) => isSameOrInside(base, normalizedWorkspace, opts))) {
-    return normalizedWorkspace;
-  }
-
-  // Match a direct worktree child of a registered workspace's worktreeParent.
+  const exact = registered.find((base) => keyOf(base, opts) === cwdKey);
+  const inside = exact ?? registered.find((base) => isSameOrInside(base, normalizedWorkspace, opts));
   const registeredKeys = new Set(registered.map((base) => keyOf(base, opts)));
-  const worktreeMatch = Object.entries(config.toolMediaWorkspaces ?? {}).some(([base, settings]) => {
+
+  // Look up workspace-paired media/artifact roots using the same normalized workspace matching as rich-media-roots.
+  const entry = Object.entries(config.toolMediaWorkspaces ?? {}).find(([base, settings]) => {
     if (!isValidAbsolutePath(base, opts) || !registeredKeys.has(keyOf(base, opts))) return false;
+    if (exact) return cwdKey === keyOf(base, opts);
+    if (isSameOrInside(base, normalizedWorkspace, opts)) return true;
     const parent = settings?.worktreeParent;
     return isValidAbsolutePath(parent, opts) && pathMod.dirname(cwdKey) === keyOf(parent, opts);
   });
-  return worktreeMatch ? normalizedWorkspace : undefined;
+
+  if (!inside && !entry) return { workspaceRoot: undefined, pairedRoots: [] };
+  const extra = entry?.[1]?.roots;
+  const pairedRoots = Array.isArray(extra) ? extra.filter((p) => typeof p === "string") : [];
+  return { workspaceRoot: normalizedWorkspace, pairedRoots };
+}
+
+function ownSessionBrainRoot(config, sessionKey, opts) {
+  if (typeof sessionKey !== "string" || !/^antigravity:[a-zA-Z0-9_-]+$/.test(sessionKey)) {
+    return undefined;
+  }
+  const brain = config?.antigravityBrain;
+  if (!isValidAbsolutePath(brain, opts)) return undefined;
+  const nativeId = sessionKey.slice("antigravity:".length);
+  if (isForbiddenDocumentSegment(nativeId)) return undefined;
+  const pathMod = opts.platform === "win32" ? win32 : posix;
+  const dir = pathMod.join(normalizeDocumentPath(brain, opts), nativeId);
+  return isValidAbsolutePath(dir, opts) ? dir : undefined;
 }
 
 /**
- * Document preview root allowlist — strictly SEPARATE from mediaRoots.
- * Default: the session's registered workspace directory.
+ * Document preview root allowlist — strictly SEPARATE from richMediaRoots.
+ * Default: the session's registered workspace directory, workspace-paired toolMediaWorkspaces roots,
+ * own-session Antigravity brain directory (strictly scoped to that session ID), and extraDocumentRoots.
  * Configurable via `config.documentRoots`:
  *  - `[]`: disabled globally
  *  - `string[]`: narrowed global allowlist (intersected with session workspace)
@@ -144,8 +197,9 @@ export function documentRoots(config, sessionKey, workspace, opts = {}) {
     if (Array.isArray(raw)) {
       if (!raw.length) return [];
       const configured = dedupeRoots(raw, pathOpts);
-      if (!isValidAbsolutePath(workspace, pathOpts)) return dedupeRoots(shared, pathOpts);
-      const ws = normalizeDocumentPath(workspace, pathOpts);
+      const candidateWorkspace = pathOpts.platform === "win32" ? stripWinExtendedDrive(workspace) : workspace;
+      if (!isValidAbsolutePath(candidateWorkspace, pathOpts)) return dedupeRoots(shared, pathOpts);
+      const ws = normalizeDocumentPath(candidateWorkspace, pathOpts);
       const narrowed = [];
       for (const root of configured) {
         if (isSameOrInside(ws, root, pathOpts)) narrowed.push(root);
@@ -159,9 +213,14 @@ export function documentRoots(config, sessionKey, workspace, opts = {}) {
     }
   }
 
-  const ws = registeredWorkspace(config ?? {}, workspace, pathOpts);
-  if (!shared.length) return ws ? [ws] : [];
-  return dedupeRoots(ws ? [ws, ...shared] : shared, pathOpts);
+  const { workspaceRoot, pairedRoots } = matchedWorkspaceRoots(config ?? {}, workspace, pathOpts);
+  const ownBrain = ownSessionBrainRoot(config ?? {}, sessionKey, pathOpts);
+  const combined = [];
+  if (workspaceRoot) combined.push(workspaceRoot);
+  if (pairedRoots.length) combined.push(...pairedRoots);
+  if (ownBrain) combined.push(ownBrain);
+  if (shared.length) combined.push(...shared);
+  return dedupeRoots(combined, pathOpts);
 }
 
 function isStrictlyInsideNormalized(baseKey, candidateKey, sepCode) {
@@ -173,12 +232,15 @@ function isStrictlyInsideNormalized(baseKey, candidateKey, sepCode) {
 }
 
 /**
- * Syntactically resolve a parsed markdown reference path against workspace and documentRoots.
- * Returns `{ file, root, title, displayPath }` or `{ error: "FORBIDDEN"|"UNSUPPORTED_TYPE" }`.
+ * Syntactically resolve a parsed document reference path (`.md` / `.markdown` / `.html` / `.htm`)
+ * against workspace, documentRoots, and optional top-level temporary HTML report allowlist.
+ * Returns `{ file, root, title, displayPath, ext, docKind, isTempReport }`
+ * or `{ error: "FORBIDDEN"|"UNSUPPORTED_TYPE", reason? }`.
  */
 export function resolveAllowedDocumentPath(rawPath, {
   workspace,
   roots = [],
+  tempReportDir,
   platform = process.platform,
   home = safeHomedir(),
 } = {}) {
@@ -186,9 +248,12 @@ export function resolveAllowedDocumentPath(rawPath, {
     return { error: "FORBIDDEN" };
   }
   const trimmed = rawPath.trim();
-  if (!MARKDOWN_EXT.test(trimmed)) {
+  const extMatch = DOCUMENT_EXT.exec(trimmed);
+  if (!extMatch) {
     return { error: "UNSUPPORTED_TYPE" };
   }
+  const ext = "." + extMatch[1].toLowerCase();
+  const docKind = HTML_EXT.test(ext) ? "html" : "markdown";
 
   const pathOpts = { platform, home };
   const isWin = platform === "win32";
@@ -236,12 +301,13 @@ export function resolveAllowedDocumentPath(rawPath, {
     }
   }
 
-  if (!isValidAbsolutePath(candidate, pathOpts) || !MARKDOWN_EXT.test(candidate)) {
+  if (!isValidAbsolutePath(candidate, pathOpts) || !DOCUMENT_EXT.test(candidate)) {
     return { error: "FORBIDDEN" };
   }
 
   const candidateKey = isWin ? candidate.toLowerCase() : candidate;
   let matchedRoot;
+  let isTempReport = false;
   for (const root of roots) {
     if (!isValidAbsolutePath(root, pathOpts)) continue;
     const rootNorm = normalizeDocumentPath(root, pathOpts);
@@ -251,8 +317,31 @@ export function resolveAllowedDocumentPath(rawPath, {
       break;
     }
   }
+
+  // Strictly scoped top-level OS temp HTML report fallback (never allows subdirs, traversal, or arbitrary temp files).
+  if (!matchedRoot && docKind === "html" && isValidAbsolutePath(tempReportDir, pathOpts)) {
+    const hasTraversalSegment = trimmed.split(/[\\/]/).some((part) => part === "..");
+    if (!hasTraversalSegment) {
+      const tempNorm = normalizeDocumentPath(tempReportDir, pathOpts);
+      const tempKey = isWin ? tempNorm.toLowerCase() : tempNorm;
+      if (isStrictlyInsideNormalized(tempKey, candidateKey, sepCode)) {
+        const rel = candidate.slice(tempNorm.length + 1);
+        if (!rel.includes(sep) && !rel.includes("/") && !rel.includes("\\") && isAllowedTempReportFilename(rel)) {
+          matchedRoot = tempNorm;
+          isTempReport = true;
+        }
+      }
+    }
+  }
+
   if (!matchedRoot) {
-    return { error: "FORBIDDEN" };
+    return { error: "FORBIDDEN", reason: "OUTSIDE_ROOT" };
+  }
+
+  const lastSep = candidate.lastIndexOf(sep);
+  const title = lastSep >= 0 ? candidate.slice(lastSep + 1) : candidate;
+  if (isTempReport) {
+    return { file: candidate, root: matchedRoot, title, displayPath: title, ext, docKind, isTempReport: true };
   }
 
   const workspaceKey = normalizedWorkspace ? (isWin ? normalizedWorkspace.toLowerCase() : normalizedWorkspace) : undefined;
@@ -261,7 +350,5 @@ export function resolveAllowedDocumentPath(rawPath, {
       ? normalizedWorkspace
       : matchedRoot;
   const displayPath = candidate.slice(relativeBase.length + 1).replaceAll("\\", "/");
-  const lastSep = candidate.lastIndexOf(sep);
-  const title = lastSep >= 0 ? candidate.slice(lastSep + 1) : candidate;
-  return { file: candidate, root: matchedRoot, title, displayPath };
+  return { file: candidate, root: matchedRoot, title, displayPath, ext, docKind, isTempReport: false };
 }

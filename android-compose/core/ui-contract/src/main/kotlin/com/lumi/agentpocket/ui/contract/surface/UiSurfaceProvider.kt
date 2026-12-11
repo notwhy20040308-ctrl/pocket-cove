@@ -2,20 +2,41 @@ package com.lumi.agentpocket.ui.contract.surface
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
+import com.lumi.agentpocket.ui.contract.host.UiOverlayPortalHost
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.sheet.UiSheetChromeSpec
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
@@ -102,11 +123,78 @@ public interface UiSurfaceProvider {
     }
 
     @Composable
+    public fun Modifier.cardSurfaceWithNote(
+        tokens: UiSkinTokens,
+        elevated: Boolean,
+        accentEdge: Color?,
+        shape: Shape,
+        note: Boolean,
+    ): Modifier = this.cardSurface(
+        tokens = tokens,
+        elevated = elevated,
+        accentEdge = accentEdge ?: if (note) tokens.colors.accent else null,
+        shape = shape,
+    )
+
+    @Composable
     public fun Modifier.chipSurface(
         tokens: UiSkinTokens,
         tint: Color = tokens.colors.accent,
         selected: Boolean = false,
     ): Modifier
+
+    @Composable
+    public fun Modifier.chipSurfaceWithRadius(
+        tokens: UiSkinTokens,
+        tint: Color,
+        selected: Boolean,
+        cornerRadius: Dp,
+    ): Modifier = this.clip(RoundedCornerShape(cornerRadius)).chipSurface(
+        tokens = tokens,
+        tint = tint,
+        selected = selected,
+    )
+
+    @Composable
+    public fun Modifier.chromeBarSurface(
+        tokens: UiSkinTokens,
+        topBar: Boolean,
+        focused: Boolean,
+        edgeLevel: () -> Int,
+    ): Modifier = this.floatingBarSurface(
+        tokens = tokens,
+        focused = focused,
+    )
+
+    @Composable
+    public fun Modifier.messageSurface(
+        tokens: UiSkinTokens,
+        shape: Shape,
+        isUser: Boolean,
+        highlighted: Boolean,
+    ): Modifier = when {
+        isUser -> this.surfaceRole(
+            role = UiSurfaceRole.INSET,
+            tokens = tokens,
+            shape = shape,
+            tint = tokens.colors.accent,
+            active = true,
+        )
+        highlighted -> this.surfaceRole(
+            role = UiSurfaceRole.CARD,
+            tokens = tokens,
+            shape = shape,
+            tint = tokens.colors.accent,
+            active = true,
+        )
+        else -> this.surfaceRole(
+            role = UiSurfaceRole.CARD,
+            tokens = tokens,
+            shape = shape,
+            tint = Color.Unspecified,
+            active = false,
+        )
+    }
 
     @Composable
     public fun Modifier.toolbarButtonSurface(
@@ -132,6 +220,105 @@ public interface UiSurfaceProvider {
                 .background(tokens.colors.canvasBg),
         ) {
             content()
+        }
+    }
+
+    @Composable
+    public fun ViewportBackdropHost(
+        tokens: UiSkinTokens,
+        captureContent: Boolean,
+        provideScreenBackdrop: Boolean,
+        content: @Composable (onScrollInProgressChanged: ((Boolean) -> Unit)?) -> Unit,
+        overlay: @Composable BoxScope.() -> Unit,
+    ) {
+        val backdropProvidedByShell = LocalUiBackdropProvidedByShell.current
+        UiOverlayPortalHost {
+            if (provideScreenBackdrop && !backdropProvidedByShell) {
+                ScreenBackdrop(
+                    tokens = tokens,
+                    captureContent = false,
+                ) {
+                    content(null)
+                }
+            } else {
+                content(null)
+            }
+            overlay()
+        }
+    }
+
+    @Composable
+    public fun TopScrollEdge(
+        tokens: UiSkinTokens,
+        statusTopDp: Dp,
+        compact: Boolean,
+        applyStatusFadeMask: Boolean,
+    ) {
+        if (!applyStatusFadeMask) return
+        val canvas = tokens.colors.canvasBg
+        val feather = remember(canvas) {
+            Brush.verticalGradient(
+                0.00f to canvas,
+                0.72f to canvas,
+                0.88f to canvas.copy(alpha = 0.65f),
+                1.00f to Color.Transparent,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(statusTopDp + if (compact) 18.dp else 26.dp)
+                .background(feather),
+        )
+    }
+
+    @Composable
+    public fun BottomScrollEdge(
+        tokens: UiSkinTokens,
+        baseHeightDp: Dp,
+        compact: Boolean,
+    ) {
+    }
+
+    public fun Modifier.chromeContentFadeMask(
+        statusTopDp: Dp,
+        topEnabled: Boolean,
+        navBottomDp: Dp,
+        bottomEnabled: Boolean,
+        topChromeHeightPx: () -> Int,
+        bottomChromeHeightPx: () -> Int,
+    ): Modifier = this
+
+    @Composable
+    public fun ProvideSkinIndication(
+        tokens: UiSkinTokens,
+        content: @Composable () -> Unit,
+    ) {
+        content()
+    }
+
+    @Composable
+    public fun SheetCloseButton(
+        tokens: UiSkinTokens,
+        contentDescription: String,
+        onClick: () -> Unit,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(tokens.shapes.control)
+                .background(tokens.colors.pillIdleBg)
+                .border(0.85.dp, tokens.colors.divider, tokens.shapes.control)
+                .semantics { this.contentDescription = contentDescription }
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                tint = tokens.colors.inkPrimary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 
@@ -266,6 +453,91 @@ public interface UiSurfaceProvider {
             shape = shape ?: tokens.shapes.dialog,
             hasWindowBlur = false,
         )
+    }
+
+    public fun resolveSheetChromeSpec(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+    ): UiSheetChromeSpec = UiSheetChromeSpec(
+        scrimColor = tokens.colors.scrim.copy(alpha = 1f),
+        maxScrimAlpha = if (tokens.night) 0.58f else 0.32f,
+        defaultTopCorner = tokens.shapes.sheetTopCorner,
+        supportsPadFloatingCard = true,
+        preferOverlayPortal = false,
+    )
+
+    public fun resolveSheetShape(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+        cornerRadius: Dp,
+        isPadFloatingCard: Boolean,
+    ): Shape = if (isPadFloatingCard) {
+        RoundedCornerShape(cornerRadius)
+    } else {
+        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+    }
+
+    @Composable
+    public fun canUseSheetOverlayPortal(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+    ): Boolean = resolveSheetChromeSpec(tokens = tokens, spec = spec).preferOverlayPortal
+
+    @Composable
+    public fun Modifier.sheetSurface(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+        shape: Shape,
+        restingRootPosition: (() -> Offset?)?,
+    ): Modifier = if (spec.containerColor != Color.Unspecified) {
+        this.clip(shape).background(spec.containerColor)
+    } else {
+        this.sheetBackdropSurface(
+            tokens = tokens,
+            shape = shape,
+            hasWindowBlur = false,
+        )
+    }
+
+    @Composable
+    public fun SheetHeaderDecoration(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+        isPadFloatingCard: Boolean,
+        handleModifier: Modifier,
+    ) {
+        if (isPadFloatingCard) {
+            Spacer(Modifier.height(16.dp))
+        } else {
+            val handleInk = if (spec.contentColor != Color.Unspecified) {
+                spec.contentColor
+            } else {
+                tokens.colors.inkPrimary
+            }
+            Box(
+                modifier = handleModifier
+                    .fillMaxWidth()
+                    .height(26.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(handleInk.copy(alpha = if (tokens.night) 0.30f else 0.22f)),
+                )
+            }
+        }
+    }
+
+    @Composable
+    public fun ProvideSheetWindowHostEffects(
+        tokens: UiSkinTokens,
+        spec: UiBottomSheetSpec,
+        content: @Composable () -> Unit,
+    ) {
+        content()
     }
 
     @Composable

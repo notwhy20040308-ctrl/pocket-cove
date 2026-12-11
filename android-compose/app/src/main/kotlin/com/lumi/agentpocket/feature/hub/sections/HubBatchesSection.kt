@@ -13,16 +13,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun BatchProgressRow(
     batch: BacklogModels.BatchTrainItem,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean = false
 ) {
     val isFailed = batch.status == "failed"
-    val barColor = if (isFailed) theme.danger else theme.accent
-    val badgeShape = theme.badgeShape
+    val barColor = if (isFailed) theme.colors.danger else theme.colors.accent
+    val badgeShape = theme.shapes.badge
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -54,7 +55,7 @@ internal fun BatchProgressRow(
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
             fontWeight = FontWeight.Medium,
-            color = theme.inkMain
+            color = theme.colors.inkPrimary
         )
         LinearProgressIndicator(
             progress = { batch.l1ProgressRatio() },
@@ -70,7 +71,7 @@ internal fun BatchProgressRow(
             fontSize = 10.5.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
-            color = theme.inkSub
+            color = theme.colors.inkSecondary
         )
     }
 }

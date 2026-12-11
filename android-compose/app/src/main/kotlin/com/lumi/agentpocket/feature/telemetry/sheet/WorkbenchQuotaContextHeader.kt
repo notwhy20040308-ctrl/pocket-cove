@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private val REROUTE_PAREN_SUFFIX_REGEX = Regex("""\s*\([^)]*\)\s*$""")
 private val REROUTE_EFFORT_SUFFIX_REGEX = Regex("""(?i)(?:[\s._-]+(?:thinking|xhigh|high|medium|med|low|minimal|max|fast|default))+$""")
@@ -69,16 +71,16 @@ internal fun WorkbenchQuotaContextHeader(
     showMetaInfo: Boolean,
     refreshing: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     onToggleMetaInfo: () -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val metaInfoDesc = stringResource(R.string.chat_telemetry_meta_info_desc)
 
     Row(
@@ -103,8 +105,8 @@ internal fun WorkbenchQuotaContextHeader(
         }
 
         // Subtle Metadata Toggle (exact same size & shape as Refresh and Close buttons)
-        val headerBtnSize = if (skinTokens.floatingChrome) 32.dp else 30.dp
-        val headerBtnShape = skinTokens.controlShape
+        val headerBtnSize = if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp
+        val headerBtnShape = skinTokens.shapes.control
         if (activeCtx != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -150,15 +152,15 @@ internal fun WorkbenchQuotaEnvironmentStrip(
     isCodex: Boolean,
     isAntigravity: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     warnInk: Color,
     dangerInk: Color,
     onOpenCodexPermissions: () -> Unit,
     onOpenAntigravityPermissions: () -> Unit
 ) {
-    val inkSub = theme.inkSub
-    val accent = theme.accent
-    val pillShape = theme.chipShape
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
+    val pillShape = theme.shapes.chip
 
     val modeLabel = when (environment?.mode?.lowercase(java.util.Locale.ROOT)) {
         "plan" -> stringResource(R.string.chat_telemetry_mode_plan)
@@ -251,7 +253,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .clip(pillShape)
-                    .background(theme.insetBg)
+                    .background(theme.colors.insetBg)
                     .border(0.75.dp, hubContainerBorderColor(night, theme), pillShape)
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
@@ -277,7 +279,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .clip(pillShape)
-                        .background(theme.insetBg)
+                        .background(theme.colors.insetBg)
                         .border(0.75.dp, hubContainerBorderColor(night, theme), pillShape)
                         .semantics { contentDescription = permDesc }
                         .clickable(role = Role.Button) {
@@ -291,7 +293,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -310,7 +312,7 @@ internal fun WorkbenchQuotaEnvironmentStrip(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(pillShape)
-                        .background(theme.insetBg)
+                        .background(theme.colors.insetBg)
                         .border(0.75.dp, hubContainerBorderColor(night, theme), pillShape)
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
@@ -335,7 +337,7 @@ internal fun WorkbenchQuotaMetaStrip(
     activeCtx: WorkbenchModels.SessionContextSnapshot?,
     telemetryIndexing: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     AnimatedVisibility(
         visible = visible && activeCtx != null,
@@ -357,10 +359,10 @@ internal fun WorkbenchQuotaMetaStrip(
                 if (updatedPart.isNotEmpty()) add(updatedPart)
                 if (indexingPart.isNotEmpty()) add(indexingPart)
             }
-            val metaShape = theme.inputShape
+            val metaShape = theme.shapes.input
             Surface(
                 shape = metaShape,
-                color = theme.insetBg,
+                color = theme.colors.insetBg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(0.75.dp, hubContainerBorderColor(night, theme), metaShape)
@@ -368,7 +370,7 @@ internal fun WorkbenchQuotaMetaStrip(
                 Text(
                     text = parts.joinToString(" · "),
                     fontSize = 11.sp,
-                    color = theme.inkSub,
+                    color = theme.colors.inkSecondary,
                     lineHeight = 16.sp,
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
                 )

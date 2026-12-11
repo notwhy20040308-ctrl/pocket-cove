@@ -38,6 +38,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun TelemetryStepsTabContent(
@@ -50,8 +51,8 @@ internal fun TelemetryStepsTabContent(
     palette: String,
     onLoadMoreSteps: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val inkSub = theme.inkSub
+    val theme = rememberUiSkinTokens(night, palette)
+    val inkSub = theme.colors.inkSecondary
     val page = telemetry?.stepsPage
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -66,7 +67,7 @@ internal fun TelemetryStepsTabContent(
                     Text(
                         text = error ?: stringResource(R.string.telemetry_calls_empty_gateway),
                         fontSize = 12.sp,
-                        color = if (error != null) theme.warn else inkSub,
+                        color = if (error != null) theme.colors.warn else inkSub,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
@@ -100,7 +101,7 @@ private fun CallRangeList(
     overview: WorkbenchModels.SessionContextSnapshot?,
     night: Boolean,
     palette: String,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     loading: Boolean,
     loadingMore: Boolean,
     onLoadMore: () -> Unit
@@ -144,8 +145,8 @@ private fun CallRangeList(
     val rangeOptions = TelemetryCallRange.entries.map { option ->
         TelemetrySegmentOption(key = option.name, label = option.localizedLabel())
     }
-    val shape = theme.chipShape
-    val summaryShape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 11.dp else 6.dp)
+    val shape = theme.shapes.chip
+    val summaryShape = RoundedCornerShape(if (theme.capabilities.floatingChrome) 11.dp else 6.dp)
 
     val hasMoreDetails = partial && !cursor.isNullOrBlank()
     var hideToday by rememberSaveable(today.toEpochDay()) { mutableStateOf(false) }
@@ -203,12 +204,12 @@ private fun CallRangeList(
                                     text = "$selectedSourceText ▾",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = theme.inkMain,
+                                    color = theme.colors.inkPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .clip(shape)
-                                        .background(theme.inkMain.copy(alpha = if (night) 0.08f else 0.06f))
+                                        .background(theme.colors.inkPrimary.copy(alpha = if (night) 0.08f else 0.06f))
                                         .border(0.75.dp, hubContainerBorderColor(night, theme), shape)
                                         .clickable(role = Role.Button) { showSources = true }
                                         .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -222,8 +223,8 @@ private fun CallRangeList(
                                     choices.forEach { choice ->
                                         AdaptiveDropdownMenuItem(
                                             label = choice.localizedLabel(),
-                                            tint = theme.inkMain,
-                                            trailing = if (choice == selected) ({ Text("✓", color = theme.inkMain) }) else null,
+                                            tint = theme.colors.inkPrimary,
+                                            trailing = if (choice == selected) ({ Text("✓", color = theme.colors.inkPrimary) }) else null,
                                             onClick = {
                                                 origin = choice.origin
                                                 childId = choice.agentId
@@ -253,7 +254,7 @@ private fun CallRangeList(
                     ) {
                         Text(
                             text = stringResource(R.string.telemetry_calls_section_title),
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -265,7 +266,7 @@ private fun CallRangeList(
                         }
                         Text(
                             text = detailCaption,
-                            color = theme.inkSub.copy(alpha = 0.86f),
+                            color = theme.colors.inkSecondary.copy(alpha = 0.86f),
                             fontSize = 10.5.sp,
                             style = TabularNumStyle
                         )
@@ -282,7 +283,7 @@ private fun CallRangeList(
                         stringResource(R.string.telemetry_calls_none_in_range)
                     },
                     modifier = Modifier.padding(vertical = 10.dp),
-                    color = theme.inkSub,
+                    color = theme.colors.inkSecondary,
                     fontSize = 12.sp
                 )
             }
@@ -301,13 +302,13 @@ private fun CallRangeList(
                             .padding(vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(group.localizedLabel(today), color = theme.inkMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(group.localizedLabel(today), color = theme.colors.inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         val arrow = if (query.isNotBlank()) "" else if (expanded) "  ▴" else "  ▾"
-                        Text(stringResource(R.string.telemetry_count_times, group.steps.size) + arrow, color = theme.inkSub, fontSize = 12.sp, style = TabularNumStyle)
+                        Text(stringResource(R.string.telemetry_count_times, group.steps.size) + arrow, color = theme.colors.inkSecondary, fontSize = 12.sp, style = TabularNumStyle)
                     }
                 }
                 if (expanded) items(group.steps, key = { "step:${it.stepId}" }) { step ->
-                    Column(Modifier.fillMaxWidth().background(theme.cardBg.copy(alpha = 1f))) {
+                    Column(Modifier.fillMaxWidth().background(theme.colors.cardBg.copy(alpha = 1f))) {
                         key(range, selected?.origin, selected?.agentId) {
                             CompactExpandableStepRow(step, night, theme)
                         }
@@ -322,14 +323,14 @@ private fun CallRangeList(
                         .fillMaxWidth()
                         .padding(top = 8.dp)
                         .clip(summaryShape)
-                        .background(theme.insetBg)
+                        .background(theme.colors.insetBg)
                         .border(0.7.dp, hubContainerBorderColor(night, theme), summaryShape)
                         .clickable(role = Role.Button, enabled = !loading && !loadingMore, onClick = onLoadMore)
                         .padding(vertical = 10.dp, horizontal = 14.dp)
                 ) {
                     Text(
                         text = stringResource(if (loadingMore) R.string.telemetry_calls_loading_older else R.string.telemetry_calls_load_older),
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -346,12 +347,12 @@ private fun CallRangeList(
                 previewAt = { position -> fastScrollRows.getOrNull(position) },
                 listState = listState,
                 hasHeaderRow = true,
-                paper = !theme.skinTokens.floatingChrome,
+                paper = !theme.capabilities.floatingChrome,
                 night = night,
                 palette = palette,
-                ink = theme.inkMain,
-                secondary = theme.inkSub,
-                accent = theme.accent,
+                ink = theme.colors.inkPrimary,
+                secondary = theme.colors.inkSecondary,
+                accent = theme.colors.accent,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 6.dp, bottom = 52.dp)
@@ -372,10 +373,10 @@ private fun CallRangeSummaryCard(
     summary: ResolvedRangeSummary,
     sourceFilterActive: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     val dividerCol = hubDividerColor(night, theme)
-    val cardSurface = theme.cardBg.copy(alpha = 1f)
+    val cardSurface = theme.colors.cardBg.copy(alpha = 1f)
     HubGroupCard(night = night, theme = theme) {
         AnimatedContent(
             targetState = summary,
@@ -387,12 +388,12 @@ private fun CallRangeSummaryCard(
             val hitText = current.averageHitPct?.let { "${it.roundToInt()}%" } ?: "—"
             val hitColor = if (current.averageHitPct != null) {
                 telemetryMetricInk(
-                    tierColor(cacheTier, theme.accent, theme.inkMain, theme.inkSub, live = theme.live, warn = theme.warn, danger = theme.danger),
+                    tierColor(cacheTier, theme.colors.accent, theme.colors.inkPrimary, theme.colors.inkSecondary, live = theme.colors.live, warn = theme.colors.warn, danger = theme.colors.danger),
                     cardSurface,
-                    theme.inkMain
+                    theme.colors.inkPrimary
                 )
             } else {
-                theme.inkSub
+                theme.colors.inkSecondary
             }
             val durationText = SessionTelemetryModels.formatSummaryDuration(current.durationMs).ifBlank { "—" }
             val statusCaption = when {
@@ -422,7 +423,7 @@ private fun CallRangeSummaryCard(
                             text = stringResource(if (current.isPartial) R.string.telemetry_calls_loaded_label else R.string.telemetry_calls_count_label),
                             fontSize = 10.sp,
                             lineHeight = 13.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -432,7 +433,7 @@ private fun CallRangeSummaryCard(
                                 fontSize = 17.sp,
                                 lineHeight = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = theme.inkMain,
+                                color = theme.colors.inkPrimary,
                                 style = TabularNumStyle,
                                 maxLines = 1,
                                 softWrap = false,
@@ -443,7 +444,7 @@ private fun CallRangeSummaryCard(
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = theme.inkSub,
+                                color = theme.colors.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.alignByBaseline()
@@ -459,7 +460,7 @@ private fun CallRangeSummaryCard(
                             text = stringResource(R.string.telemetry_calls_cache_hit_label),
                             fontSize = 10.sp,
                             lineHeight = 13.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -484,7 +485,7 @@ private fun CallRangeSummaryCard(
                             text = stringResource(R.string.telemetry_calls_total_duration_label),
                             fontSize = 10.sp,
                             lineHeight = 13.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -493,7 +494,7 @@ private fun CallRangeSummaryCard(
                             fontSize = 16.sp,
                             lineHeight = 20.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (current.durationMs != null) theme.inkMain else theme.inkSub,
+                            color = if (current.durationMs != null) theme.colors.inkPrimary else theme.colors.inkSecondary,
                             style = TabularNumStyle,
                             maxLines = 1,
                             softWrap = false
@@ -516,7 +517,7 @@ private fun CallRangeSummaryCard(
                 if (statusCaption.isNotEmpty()) {
                     Text(
                         text = statusCaption,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         fontSize = 10.sp,
                         lineHeight = 13.sp
                     )

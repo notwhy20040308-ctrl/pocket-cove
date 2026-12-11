@@ -25,10 +25,10 @@ internal fun EditIssueSheet(
     onSubmit: (title: String, desc: String, severity: String, module: String, status: String?, evidenceRef: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val dangerColor = theme.danger
-    val warnColor = theme.warn
-    val liveColor = theme.live
+    val theme = rememberUiSkinTokens(night, palette)
+    val dangerColor = theme.colors.danger
+    val warnColor = theme.colors.warn
+    val liveColor = theme.colors.live
 
     val normalizedStatus = remember(issue.id, issue.status) { issue.status.trim().lowercase(Locale.ROOT) }
     val (stageStep, _) = remember(issue) { BacklogModels.issueStageStep(issue) }
@@ -73,7 +73,7 @@ internal fun EditIssueSheet(
     val severityOptions = listOf(
         HubMetaMenuOption("p0", stringResource(R.string.hub_severity_p0), selected = severity == "p0", tint = dangerColor),
         HubMetaMenuOption("p1", stringResource(R.string.hub_severity_p1), selected = severity == "p1", tint = warnColor),
-        HubMetaMenuOption("p2", stringResource(R.string.hub_severity_p2), selected = severity == "p2", tint = theme.accent)
+        HubMetaMenuOption("p2", stringResource(R.string.hub_severity_p2), selected = severity == "p2", tint = theme.colors.accent)
     )
     val severityPillLabel = when (severity) {
         "p0" -> "P0"
@@ -82,7 +82,7 @@ internal fun EditIssueSheet(
     }
     val severityPillColor = when (severity) {
         "p0" -> dangerColor
-        "p2" -> theme.accent
+        "p2" -> theme.colors.accent
         else -> warnColor
     }
     val unassignedLabel = stringResource(R.string.hub_status_unassigned)
@@ -90,8 +90,8 @@ internal fun EditIssueSheet(
     val completedLabel = stringResource(R.string.hub_status_completed)
     // Only factual human-owned statuses; never offer a manual fake advancing toggle.
     val statusOptions = listOf(
-        HubMetaMenuOption("open", unassignedLabel, selected = status == "open", tint = theme.accent),
-        HubMetaMenuOption("wontfix", shelvedLabel, selected = status == "wontfix", tint = theme.inkSub),
+        HubMetaMenuOption("open", unassignedLabel, selected = status == "open", tint = theme.colors.accent),
+        HubMetaMenuOption("wontfix", shelvedLabel, selected = status == "wontfix", tint = theme.colors.inkSecondary),
         HubMetaMenuOption("closed", completedLabel, selected = status == "closed", tint = liveColor)
     )
     val statusPillLabel = when (status) {
@@ -101,14 +101,14 @@ internal fun EditIssueSheet(
     }
     val statusPillColor = when (status) {
         "closed" -> liveColor
-        "open" -> theme.accent
-        else -> theme.inkSub
+        "open" -> theme.colors.accent
+        else -> theme.colors.inkSecondary
     }
     val modulePresets = listOf("android/ui", "android/chat", "gateway/codex", "gateway/antigravity", "relay", "apm")
     val clearModuleLabel = stringResource(R.string.hub_module_clear)
     val moduleMenuOptions = buildList {
         if (module.isNotBlank()) {
-            add(HubMetaMenuOption("", clearModuleLabel, selected = false, tint = theme.inkSub))
+            add(HubMetaMenuOption("", clearModuleLabel, selected = false, tint = theme.colors.inkSecondary))
         }
         modulePresets.forEach { preset ->
             add(HubMetaMenuOption(preset, preset, selected = module.equals(preset, ignoreCase = true), monospace = true))
@@ -187,7 +187,7 @@ internal fun EditIssueSheet(
                     theme = theme,
                     night = night,
                     badgeText = issue.id,
-                    badgeColor = theme.inkSub,
+                    badgeColor = theme.colors.inkSecondary,
                     badgeMonospace = true,
                     onDismiss = onDismiss
                 )
@@ -227,7 +227,7 @@ internal fun EditIssueSheet(
                         theme = theme,
                         night = night,
                         palette = palette,
-                        accentColor = theme.accent,
+                        accentColor = theme.colors.accent,
                         active = module.isNotBlank(),
                         monospace = module.isNotBlank(),
                         options = moduleMenuOptions,
@@ -255,7 +255,7 @@ internal fun EditIssueSheet(
                             night = night
                         )
                         issue.batchId?.takeIf { it.isNotBlank() }?.let { batchId ->
-                            HubTagPill(batchId, theme.inkSub, night, monospace = true)
+                            HubTagPill(batchId, theme.colors.inkSecondary, night, monospace = true)
                         }
                     }
                 }

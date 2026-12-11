@@ -36,6 +36,9 @@ import com.lumi.agentpocket.ui.components.controls.PocketSectionCard
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import androidx.compose.ui.graphics.Color
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal object HomeBentoBuiltInWidgets {
     const val ID_PLATFORM_QUOTA: String = "platform_quota"
@@ -138,8 +141,8 @@ internal fun PadHomeProjectHubWidget(ctx: HomeBentoWidgetContext) {
 
 @Composable
 internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
-    val tokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val quickFlow = remember(ctx.modalsHubSlice) {
         ctx.modalsHubSlice
             .map { it.fridgeQueueCount to it.architecture.developerEnabled }
@@ -246,10 +249,10 @@ internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
         ) {
             Text(
                 text = "快捷入口",
-                color = tokens.inkPrimary,
+                color = tokens.colors.inkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.titleFont,
+                fontFamily = tokens.typography.titleFont,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -264,6 +267,8 @@ internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
                                 role = UiSurfaceRole.INSET,
                                 tokens = tokens,
                                 shape = tileShape,
+                                tint = Color.Unspecified,
+                                active = false,
                             )
                         }
                         Row(
@@ -275,13 +280,13 @@ internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            item.icon(tokens.accent)
+                            item.icon(tokens.colors.accent)
                             Text(
                                 text = item.label,
-                                color = tokens.inkPrimary,
+                                color = tokens.colors.inkPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                fontFamily = tokens.metaFont,
+                                fontFamily = tokens.typography.metaFont,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -291,15 +296,15 @@ internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(tokens.accent)
+                                        .background(tokens.colors.accent)
                                         .padding(horizontal = 5.dp, vertical = 1.dp),
                                 ) {
                                     Text(
                                         text = item.badge,
-                                        color = tokens.onAccent,
+                                        color = tokens.colors.onAccent,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = tokens.metaFont,
+                                        fontFamily = tokens.typography.metaFont,
                                         maxLines = 1,
                                     )
                                 }

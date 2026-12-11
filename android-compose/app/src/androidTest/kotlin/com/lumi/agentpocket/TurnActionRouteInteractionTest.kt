@@ -85,7 +85,6 @@ class TurnActionRouteInteractionTest {
                             compose.setContent {
                                 CompositionLocalProvider(
                                     LocalPaperJournal provides paper,
-                                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                                     LocalReduceMotion provides true
                                 ) {
                                     AgentPocketTheme(false) {

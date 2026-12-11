@@ -8,7 +8,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -60,20 +62,36 @@ public object V3DivBlockParser {
      * Converts the single canonical [UiDesignTokensV3] table into DivKit [Variable] instances
      * so every DivKit JSON building block live-reacts to theme & shader parameter changes.
      */
-    public fun toDivVariables(tokens: UiDesignTokensV3): List<Variable> = listOf(
-        Variable.ColorVariable("token_canvas_bg", tokens.canvasBg.toArgb()),
-        Variable.ColorVariable("token_surface_bg", tokens.surfaceBg.toArgb()),
-        Variable.ColorVariable("token_inset_bg", tokens.insetBg.toArgb()),
-        Variable.ColorVariable("token_ink_primary", tokens.inkPrimary.toArgb()),
-        Variable.ColorVariable("token_ink_secondary", tokens.inkSecondary.toArgb()),
-        Variable.ColorVariable("token_accent", tokens.accent.toArgb()),
-        Variable.ColorVariable("token_divider", tokens.divider.toArgb()),
-        Variable.ColorVariable("token_scrim", tokens.scrim.toArgb()),
-        Variable.DoubleVariable("token_corner_radius", tokens.cornerRadiusDp.toDouble()),
-        Variable.DoubleVariable("token_sheen_gain", tokens.material.sheenGain.toDouble()),
-        Variable.DoubleVariable("token_rim_intensity", tokens.material.rimIntensity.toDouble()),
-        Variable.DoubleVariable("token_rim_width_dp", tokens.material.rimWidthDp.toDouble()),
-    )
+    public fun toDivVariables(
+        tokens: UiDesignTokensV3,
+        extraVariables: Map<String, Any> = emptyMap(),
+    ): List<Variable> {
+        val base = ArrayList<Variable>(12 + extraVariables.size)
+        base.add(Variable.ColorVariable("token_canvas_bg", tokens.canvasBg.toArgb()))
+        base.add(Variable.ColorVariable("token_surface_bg", tokens.surfaceBg.toArgb()))
+        base.add(Variable.ColorVariable("token_inset_bg", tokens.insetBg.toArgb()))
+        base.add(Variable.ColorVariable("token_ink_primary", tokens.inkPrimary.toArgb()))
+        base.add(Variable.ColorVariable("token_ink_secondary", tokens.inkSecondary.toArgb()))
+        base.add(Variable.ColorVariable("token_accent", tokens.accent.toArgb()))
+        base.add(Variable.ColorVariable("token_divider", tokens.divider.toArgb()))
+        base.add(Variable.ColorVariable("token_scrim", tokens.scrim.toArgb()))
+        base.add(Variable.DoubleVariable("token_corner_radius", tokens.cornerRadiusDp.toDouble()))
+        base.add(Variable.DoubleVariable("token_sheen_gain", tokens.material.sheenGain.toDouble()))
+        base.add(Variable.DoubleVariable("token_rim_intensity", tokens.material.rimIntensity.toDouble()))
+        base.add(Variable.DoubleVariable("token_rim_width_dp", tokens.material.rimWidthDp.toDouble()))
+        for ((name, value) in extraVariables) {
+            if (name.isBlank()) continue
+            when (value) {
+                is String -> base.add(Variable.StringVariable(name, value))
+                is Boolean -> base.add(Variable.BooleanVariable(name, value))
+                is Int -> base.add(Variable.IntegerVariable(name, value.toLong()))
+                is Long -> base.add(Variable.IntegerVariable(name, value))
+                is Float -> if (value.isFinite()) base.add(Variable.DoubleVariable(name, value.toDouble()))
+                is Double -> if (value.isFinite()) base.add(Variable.DoubleVariable(name, value))
+            }
+        }
+        return base
+    }
 }
 
 /**
@@ -101,6 +119,7 @@ public fun V3DivBlockHost(
     block: V3BlockDescriptor,
     tokens: UiDesignTokensV3,
     modifier: Modifier = Modifier,
+    extraVariables: Map<String, Any> = emptyMap(),
     imageLoader: DivImageLoader = NoOpDivImageLoader,
     nativeSlotFactory: V3NativeSlotFactory? = null,
     onAction: (Uri) -> Boolean = { false },
@@ -108,6 +127,7 @@ public fun V3DivBlockHost(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnAction by rememberUpdatedState(onAction)
 
     val divData = remember(block.id, block.version, block.divCardJson, block.templatesJson) {
         V3DivBlockParser.parseOrNull(block, onParseError)
@@ -121,7 +141,7 @@ public fun V3DivBlockHost(
             .actionHandler(object : DivActionHandler() {
                 override fun handleAction(action: DivAction, view: DivViewFacade, resolver: ExpressionResolver): Boolean {
                     val uri = action.url?.evaluate(resolver)
-                    if (uri != null && onAction(uri)) return true
+                    if (uri != null && latestOnAction(uri)) return true
                     return super.handleAction(action, view, resolver)
                 }
             })
@@ -156,8 +176,8 @@ public fun V3DivBlockHost(
 
     val tag = remember(block.id, block.version) { DivDataTag("${block.slot}:${block.id}@${block.version}") }
 
-    DisposableEffect(variableController, tokens) {
-        val vars = V3DivBlockParser.toDivVariables(tokens)
+    DisposableEffect(variableController, tokens, extraVariables) {
+        val vars = V3DivBlockParser.toDivVariables(tokens, extraVariables)
         variableController.putOrUpdate(*vars.toTypedArray())
         onDispose {}
     }
@@ -166,7 +186,7 @@ public fun V3DivBlockHost(
         modifier = modifier,
         factory = { Div2View(divContext) },
         update = { divView ->
-            val vars = V3DivBlockParser.toDivVariables(tokens)
+            val vars = V3DivBlockParser.toDivVariables(tokens, extraVariables)
             variableController.putOrUpdate(*vars.toTypedArray())
             divView.setData(divData, tag)
         },

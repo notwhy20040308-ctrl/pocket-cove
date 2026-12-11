@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
 
 class CollapsibleUserMessageTest {
     @Test fun shortTextAndExactly240CharactersStayExpanded() {
@@ -66,7 +67,7 @@ class CollapsibleUserMessageTest {
         assertTrue(onGlass.text.contains("验收标准"))
         assertTrue("Inline code span must keep white ink on blue Glass bubble", onGlass.spanStyles.any { it.item.color == Color.White })
 
-        val paperInk = resolvePaperSkinTokens(night = false, palette = "mint").inkPrimary
+        val paperInk = resolvePaperUiSkinTokens(night = false, palette = "mint").colors.inkPrimary
         val onPaper = formatCollapsedUserMessagePreview(dispatch, ink = paperInk, onAccentSurface = false)
         assertFalse(onPaper.text.contains("`"))
         assertTrue(onPaper.spanStyles.any { it.item.color == paperInk })

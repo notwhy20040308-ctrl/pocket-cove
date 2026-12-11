@@ -1,3 +1,4 @@
+import { reviewTime } from "../../contracts/review-file.mjs";
 import { openLog } from "../history/log-feed.mjs";
 import { childDetailLimit, codexExec, nativeToolChildDiff, nativeToolChildren } from "../history/tool-children.mjs";
 
@@ -70,6 +71,7 @@ function toolInterval(id, result, end, resultAt, threadId, diffChildId, workspac
             const rows = nativeToolChildren(receipt);
             if (rows.length) {
               const diff = diffChildId ? nativeToolChildDiff(receipt, diffChildId, workspace) : undefined;
+              if (diff && Number.isSafeInteger(item.completed_at_ms)) Object.defineProperty(diff, reviewTime, { value: item.completed_at_ms });
               nested.set(receipt.id, { rows, diff, start: item.started_at_ms, end: item.completed_at_ms });
               // Retain the earliest receipts in rollout order.
               if (nested.size > childDetailLimit + 1) nested.delete(nested.keys().next().value);

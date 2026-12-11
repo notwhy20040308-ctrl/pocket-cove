@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private const val DEFAULT_VISIBLE_RELEASES = 5
 
@@ -31,7 +32,7 @@ internal fun SettingsAppUpdatePage(
     onInstall: () -> Unit,
     onOpenPermissionSettings: () -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
+    val tokens = rememberUiSkinTokens(night, palette)
     val context = LocalContext.current
     val release = update.availableRelease
     val changelogEntries = remember(context) { loadBundledReleaseChangelog(context) }
@@ -44,31 +45,31 @@ internal fun SettingsAppUpdatePage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.dialog_update_current_version, update.currentVersionName), Modifier.weight(1f),
-                color = tokens.inkMain, fontWeight = FontWeight.SemiBold
+                color = tokens.colors.inkPrimary, fontWeight = FontWeight.SemiBold
             )
             TextButton(enabled = !update.checking && !update.downloading, onClick = onCheck) {
                 Text(
                     stringResource(if (update.checking) R.string.dialog_update_checking else R.string.dialog_update_check),
-                    color = tokens.accent
+                    color = tokens.colors.accent
                 )
             }
         }
         if (release != null) {
-            SettingsCardGroup(night, tokens.edge) {
+            SettingsCardGroup(night, tokens.colors.divider) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         stringResource(R.string.dialog_update_available, release.versionName),
-                        color = tokens.inkMain,
+                        color = tokens.colors.inkPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     val bytes = AppUpdater.formatBytes(update.delta?.bytes ?: release.bytes)
                     Text(
                         stringResource(R.string.dialog_update_download_info, bytes),
                         fontSize = 12.sp,
-                        color = tokens.inkSub
+                        color = tokens.colors.inkSecondary
                     )
                     if (release.notes.isNotBlank()) {
-                        Text(release.notes, fontSize = 12.5.sp, color = tokens.inkMain, lineHeight = 19.sp)
+                        Text(release.notes, fontSize = 12.5.sp, color = tokens.colors.inkPrimary, lineHeight = 19.sp)
                     }
                 }
             }
@@ -77,18 +78,18 @@ internal fun SettingsAppUpdatePage(
             LinearProgressIndicator(
                 progress = { (update.downloadedBytes.toFloat() / update.totalBytes).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
-                color = tokens.accent
+                color = tokens.colors.accent
             )
             Text(
                 "${AppUpdater.formatBytes(update.downloadedBytes)} / ${AppUpdater.formatBytes(update.totalBytes)}",
-                color = tokens.inkSub, fontSize = 12.sp
+                color = tokens.colors.inkSecondary, fontSize = 12.sp
             )
         }
         val status = update.errorMessage.ifBlank { update.statusMessage }
-        if (status.isNotBlank()) Text(status, color = tokens.inkSub, fontSize = 12.sp)
+        if (status.isNotBlank()) Text(status, color = tokens.colors.inkSecondary, fontSize = 12.sp)
         if (update.needsInstallPermission) {
             TextButton(onClick = onOpenPermissionSettings) {
-                Text(stringResource(R.string.dialog_update_allow_install), color = tokens.accent)
+                Text(stringResource(R.string.dialog_update_allow_install), color = tokens.colors.accent)
             }
         }
         if (release != null) {
@@ -97,8 +98,8 @@ internal fun SettingsAppUpdatePage(
                 enabled = !update.downloading,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = tokens.accent,
-                    contentColor = tokens.onAccent
+                    containerColor = tokens.colors.accent,
+                    contentColor = tokens.colors.onAccent
                 )
             ) {
                 Text(
@@ -117,23 +118,23 @@ internal fun SettingsAppUpdatePage(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 stringResource(R.string.dialog_update_history_title),
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 stringResource(R.string.dialog_update_history_subtitle),
-                color = tokens.inkSub,
+                color = tokens.colors.inkSecondary,
                 fontSize = 12.sp
             )
         }
 
         if (changelogEntries.isEmpty()) {
-            SettingsCardGroup(night, tokens.edge) {
+            SettingsCardGroup(night, tokens.colors.divider) {
                 Text(
                     stringResource(R.string.dialog_update_history_empty),
                     modifier = Modifier.padding(14.dp),
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 12.5.sp
                 )
             }
@@ -143,14 +144,14 @@ internal fun SettingsAppUpdatePage(
             } else {
                 changelogEntries.take(DEFAULT_VISIBLE_RELEASES)
             }
-            SettingsCardGroup(night, tokens.edge) {
+            SettingsCardGroup(night, tokens.colors.divider) {
                 visibleEntries.forEachIndexed { index, entry ->
                     val isInstalled = (update.currentVersionCode > 0L && entry.versionCode == update.currentVersionCode) ||
                         (update.currentVersionCode <= 0L && entry.versionName == update.currentVersionName)
                     if (index > 0) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 14.dp),
-                            color = tokens.edge.copy(alpha = 0.55f)
+                            color = tokens.colors.divider.copy(alpha = 0.55f)
                         )
                     }
                     ReleaseChangelogEntryBlock(
@@ -172,7 +173,7 @@ internal fun SettingsAppUpdatePage(
                         } else {
                             stringResource(R.string.dialog_update_history_show_more, hiddenCount)
                         },
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 12.5.sp
                     )
                 }
@@ -185,7 +186,7 @@ internal fun SettingsAppUpdatePage(
 private fun ReleaseChangelogEntryBlock(
     entry: ReleaseChangelogEntry,
     isInstalled: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -198,25 +199,25 @@ private fun ReleaseChangelogEntryBlock(
         ) {
             Text(
                 text = "v${entry.versionName}",
-                color = tokens.inkMain,
+                color = tokens.colors.inkPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = stringResource(R.string.dialog_update_history_build_code, entry.versionCode),
-                color = tokens.inkSub,
+                color = tokens.colors.inkSecondary,
                 fontSize = 11.5.sp
             )
             if (isInstalled) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(tokens.accent.copy(alpha = 0.16f))
+                        .background(tokens.colors.accent.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.dialog_update_history_current_badge),
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -226,14 +227,14 @@ private fun ReleaseChangelogEntryBlock(
             if (entry.date.isNotBlank()) {
                 Text(
                     text = entry.date,
-                    color = tokens.inkSub,
+                    color = tokens.colors.inkSecondary,
                     fontSize = 11.5.sp
                 )
             }
         }
         Text(
             text = entry.title,
-            color = tokens.inkMain,
+            color = tokens.colors.inkPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium
         )
@@ -243,10 +244,10 @@ private fun ReleaseChangelogEntryBlock(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text("•", color = tokens.accent, fontSize = 12.5.sp, lineHeight = 18.sp)
+                    Text("•", color = tokens.colors.accent, fontSize = 12.5.sp, lineHeight = 18.sp)
                     Text(
                         text = bullet,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         modifier = Modifier.weight(1f)

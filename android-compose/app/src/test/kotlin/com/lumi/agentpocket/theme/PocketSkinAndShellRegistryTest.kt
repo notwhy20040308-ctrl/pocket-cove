@@ -1,11 +1,15 @@
 package com.lumi.agentpocket
 
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
+import com.lumi.agentpocket.skin.glass.GlassUiSurfaceProvider
+import com.lumi.agentpocket.skin.paper.PaperUiSurfaceProvider
+import com.lumi.agentpocket.skin.paper.resolvePaperUiSkinTokens
+import com.lumi.agentpocket.ui.contract.registry.UiSkinMeta
+import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
+import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
+import com.lumi.agentpocket.ui.contract.surface.FallbackUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,98 +20,43 @@ import org.junit.Test
 class PocketSkinAndShellRegistryTest {
 
     @Test
-    fun pocketSkinRegistrySupportsCustomSkinRegistrationAndCleanUnregister() {
-        assertSame(GlassSurfaceProvider, PocketSkinRegistry.resolve("liquid_glass"))
-        assertSame(PaperSurfaceProvider, PocketSkinRegistry.resolve("paper_journal"))
-        assertSame(GlassSurfaceProvider, PocketSkinRegistry.resolve("unknown_skin"))
-        assertTrue("liquid_glass" in PocketSkinRegistry.registeredIds())
-        assertTrue("paper_journal" in PocketSkinRegistry.registeredIds())
+    fun uiSkinRegistrySupportsCustomSkinRegistrationAndCleanUnregister() {
+        BuiltInSkinsBootstrap.ensureRegistered()
+        val defaultGlass = UiSkinRegistry.resolveProvider("liquid_glass")
+        val defaultPaper = UiSkinRegistry.resolveProvider("paper_journal")
+        assertSame(GlassUiSurfaceProvider, defaultGlass)
+        assertSame(PaperUiSurfaceProvider, defaultPaper)
+        assertSame(defaultGlass, UiSkinRegistry.resolveProvider("unknown_skin"))
+        assertTrue("liquid_glass" in UiSkinRegistry.registeredIds())
+        assertTrue("paper_journal" in UiSkinRegistry.registeredIds())
 
-        val fakeEInkProvider = object : PocketSurfaceProvider {
+        val fakeEInkProvider = object : UiSurfaceProvider by FallbackUiSurfaceProvider {
             override val skinId: String = "e_ink"
             override val supportsLiveBackdrop: Boolean = false
-            override fun resolveTokens(night: Boolean, palette: String): PocketSkinTokens =
-                resolvePaperSkinTokens(night = night, palette = palette).copy(skinId = "e_ink")
-            @Composable
-            override fun ScreenBackdrop(
-                night: Boolean,
-                palette: String,
-                captureContent: Boolean,
-                content: @Composable () -> Unit,
-            ) = content()
-            @Composable
-            override fun TopScrollEdge(
-                statusTopDp: Dp,
-                compact: Boolean,
-                night: Boolean,
-                palette: String,
-                applyStatusFadeMask: Boolean,
-            ) = Unit
-            @Composable
-            override fun BottomScrollEdge(
-                baseHeightDp: Dp,
-                compact: Boolean,
-                night: Boolean,
-                palette: String,
-            ) = Unit
-            override fun Modifier.statusFadeMask(statusTopDp: Dp, enabled: Boolean): Modifier = this
-            @Composable
-            override fun Modifier.topChromeSurface(tokens: PocketSkinTokens, edgeLevel: () -> Int): Modifier = this
-            @Composable
-            override fun Modifier.composerChromeSurface(
-                tokens: PocketSkinTokens,
-                focused: Boolean,
-                edgeLevel: () -> Int,
-            ): Modifier = this
-            @Composable
-            override fun Modifier.composerInputSurface(tokens: PocketSkinTokens, focused: Boolean): Modifier = this
-            @Composable
-            override fun ChromeDivider(tokens: PocketSkinTokens) = Unit
-            @Composable
-            override fun Modifier.toolbarIconSurface(
-                tokens: PocketSkinTokens,
-                active: Boolean,
-                danger: Boolean,
-            ): Modifier = this
-            @Composable
-            override fun Modifier.cardSurface(
-                tokens: PocketSkinTokens,
-                note: Boolean,
-                accentEdge: Color?,
-                stackedShadow: Boolean,
-            ): Modifier = this
-            @Composable
-            override fun Modifier.chipSurface(tokens: PocketSkinTokens, tint: Color, selected: Boolean): Modifier = this
-            @Composable
-            override fun Modifier.messageSurface(
-                tokens: PocketSkinTokens,
-                shape: Shape,
-                isUser: Boolean,
-                highlighted: Boolean,
-            ): Modifier = this
-            @Composable
-            override fun Modifier.floatingOverlaySurface(tokens: PocketSkinTokens, tint: Color): Modifier = this
-            @Composable
-            override fun BottomSheet(
-                onDismiss: () -> Unit,
-                tokens: PocketSkinTokens,
-                preset: GlassSheetPreset,
-                fullBleedTop: Boolean,
-                content: @Composable ColumnScope.() -> Unit,
-            ) = Unit
+            override fun resolveTokens(night: Boolean, palette: String): UiSkinTokens =
+                resolvePaperUiSkinTokens(night = night, palette = palette).copy(skinId = "e_ink")
+        }
+        val fakeEInkPlugin = object : UiSkinPlugin {
+            override val meta: UiSkinMeta = UiSkinMeta(
+                id = "e_ink",
+                title = "E-Ink",
+                subtitle = "Monochrome paper",
+                supportsLiveBackdrop = false,
+            )
+            override val surfaceProvider: UiSurfaceProvider = fakeEInkProvider
         }
 
         try {
-            PocketSkinRegistry.register(PocketSkinDescriptor(id = "e_ink", provider = fakeEInkProvider))
-            assertSame(fakeEInkProvider, PocketSkinRegistry.resolve("e_ink"))
-            assertTrue("e_ink" in PocketSkinRegistry.registeredIds())
-            assertEquals("e_ink", PocketSkinRegistry.resolve("e_ink").resolveTokens(false, "mint").skinId)
+            UiSkinRegistry.register(fakeEInkPlugin)
+            assertSame(fakeEInkProvider, UiSkinRegistry.resolveProvider("e_ink"))
+            assertTrue("e_ink" in UiSkinRegistry.registeredIds())
+            assertEquals("e_ink", UiSkinRegistry.resolveProvider("e_ink").resolveTokens(false, "mint").skinId)
         } finally {
-            PocketSkinRegistry.unregister("e_ink")
+            UiSkinRegistry.unregister("e_ink")
         }
 
-        assertFalse("e_ink" in PocketSkinRegistry.registeredIds())
-        assertSame(GlassSurfaceProvider, PocketSkinRegistry.resolve("e_ink"))
+        assertFalse("e_ink" in UiSkinRegistry.registeredIds())
+        assertSame(defaultGlass, UiSkinRegistry.resolveProvider("e_ink"))
     }
 
     @Test

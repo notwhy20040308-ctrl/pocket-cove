@@ -26,6 +26,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun FridgeIngredientTile(
@@ -33,12 +37,12 @@ internal fun FridgeIngredientTile(
     showZoneTag: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val night = tokens.night
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
     val name = item.optString("name")
     val category = PocketStore.fact(item, "category").trim()
     val (qtyText, _) = formatFridgeQuantityDisplay(item, isWish = false)
@@ -53,22 +57,23 @@ internal fun FridgeIngredientTile(
     val toneText = colorSpec.resolveText(night, inkMain)
     val toneGlow = colorSpec.resolveGlow(night)
     val stripeColor = when {
-        depleted -> tokens.divider
-        urgentTag != null -> tokens.warn
+        depleted -> tokens.colors.divider
+        urgentTag != null -> tokens.colors.warn
         else -> tone
     }
 
     val cardMod = with(provider) {
         modifier
-            .cardSurface(
+            .cardSurfaceWithNote(
                 tokens = tokens,
-                note = urgentTag != null,
+                elevated = false,
                 accentEdge = when {
-                    urgentTag != null -> tokens.warn
+                    urgentTag != null -> tokens.colors.warn
                     !depleted -> tone
                     else -> null
                 },
-                stackedShadow = false,
+                shape = tokens.shapes.card,
+                note = urgentTag != null,
             )
             .clickable(onClick = onClick)
     }
@@ -91,7 +96,7 @@ internal fun FridgeIngredientTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(tokens.cardShape)
+                .clip(tokens.shapes.card)
                 .then(if (washBrush != null) Modifier.background(washBrush) else Modifier),
         ) {
             Box(
@@ -128,7 +133,7 @@ internal fun FridgeIngredientTile(
                     Text(
                         text = category.ifEmpty { colorSpec.label },
                         fontSize = 10.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.Bold,
                         color = if (depleted) inkSub.copy(alpha = 0.65f) else toneText,
                         maxLines = 1,
@@ -139,34 +144,34 @@ internal fun FridgeIngredientTile(
                         pending -> {
                             val badgeMod = with(provider) {
                                 Modifier
-                                    .clip(tokens.badgeShape)
-                                    .chipSurface(tokens = tokens, tint = tokens.warn, selected = true)
+                                    .clip(tokens.shapes.badge)
+                                    .chipSurface(tokens = tokens, tint = tokens.colors.warn, selected = true)
                                     .padding(horizontal = 5.5.dp, vertical = 1.5.dp)
                             }
                             Box(modifier = badgeMod) {
                                 Text(
                                     text = "待同步",
                                     fontSize = 9.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
-                                    color = tokens.warn.fridgeReadableOnTint(tokens),
+                                    color = tokens.colors.warn.fridgeReadableOnTint(tokens),
                                 )
                             }
                         }
                         urgentTag != null -> {
                             val badgeMod = with(provider) {
                                 Modifier
-                                    .clip(tokens.badgeShape)
-                                    .chipSurface(tokens = tokens, tint = tokens.warn, selected = true)
+                                    .clip(tokens.shapes.badge)
+                                    .chipSurface(tokens = tokens, tint = tokens.colors.warn, selected = true)
                                     .padding(horizontal = 5.5.dp, vertical = 1.5.dp)
                             }
                             Box(modifier = badgeMod) {
                                 Text(
                                     text = urgentTag,
                                     fontSize = 9.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     fontWeight = FontWeight.Bold,
-                                    color = tokens.warn.fridgeReadableOnTint(tokens),
+                                    color = tokens.colors.warn.fridgeReadableOnTint(tokens),
                                 )
                             }
                         }
@@ -176,7 +181,7 @@ internal fun FridgeIngredientTile(
                                 Text(
                                     text = loc,
                                     fontSize = 9.5.sp,
-                                    fontFamily = tokens.metaFont,
+                                    fontFamily = tokens.typography.metaFont,
                                     color = inkSub,
                                 )
                             }
@@ -188,7 +193,7 @@ internal fun FridgeIngredientTile(
                     text = name,
                     fontSize = 14.5.sp,
                     lineHeight = 19.sp,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = if (depleted) inkSub else inkMain,
                     maxLines = 2,
@@ -201,10 +206,10 @@ internal fun FridgeIngredientTile(
                 ) {
                     val qtyBadgeMod = with(provider) {
                         Modifier
-                            .clip(tokens.badgeShape)
+                            .clip(tokens.shapes.badge)
                             .chipSurface(
                                 tokens = tokens,
-                                tint = if (depleted) tokens.divider else tone,
+                                tint = if (depleted) tokens.colors.divider else tone,
                                 selected = !depleted,
                             )
                             .padding(horizontal = 8.dp, vertical = 2.5.dp)
@@ -213,7 +218,7 @@ internal fun FridgeIngredientTile(
                         Text(
                             text = qtyText,
                             fontSize = 11.5.sp,
-                            fontFamily = tokens.metaFont,
+                            fontFamily = tokens.typography.metaFont,
                             fontWeight = FontWeight.Bold,
                             color = if (depleted) inkSub.copy(alpha = 0.72f) else toneText,
                             maxLines = 1,

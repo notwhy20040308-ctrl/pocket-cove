@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.components.data.PocketNeutralProgressBar
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Redesigned Session Overview tab:
@@ -46,12 +47,12 @@ internal fun SessionTelemetryKpiCard(
     palette: String
 ) {
     val visualPolicy = UiVisualPolicy.DEFAULT
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val inkMain = theme.inkMain
-    val inkSub = theme.inkSub
-    val accent = theme.accent
+    val theme = rememberUiSkinTokens(night, palette)
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val accent = theme.colors.accent
     val dividerCol = hubDividerColor(night, theme)
-    val pillShape = theme.chipShape
+    val pillShape = theme.shapes.chip
     val activeCtx = selectFreshestSessionContext(telemetry?.overview, ctx)
 
     if (activeCtx == null || activeCtx.status == WorkbenchModels.ObservationStatus.UNSUPPORTED) {
@@ -81,8 +82,8 @@ internal fun SessionTelemetryKpiCard(
                 inkMain
             } else {
                 when {
-                    occ >= CONTEXT_DANGER_THRESHOLD_PCT -> theme.danger
-                    occ >= CONTEXT_WARN_THRESHOLD_PCT -> theme.warn
+                    occ >= CONTEXT_DANGER_THRESHOLD_PCT -> theme.colors.danger
+                    occ >= CONTEXT_WARN_THRESHOLD_PCT -> theme.colors.warn
                     else -> accent
                 }
             }
@@ -294,7 +295,7 @@ internal fun SessionTelemetryKpiCard(
                                 value = SessionTelemetryModels.formatSpeedTps(mainSpeed),
                                 subtitle = sub,
                                 dotColor = null,
-                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(sTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger, monochrome = false), theme.cardBg.copy(alpha = 1f), inkMain),
+                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(sTier, accent, inkMain, inkSub, live = theme.colors.live, warn = theme.colors.warn, danger = theme.colors.danger, monochrome = false), theme.colors.cardBg.copy(alpha = 1f), inkMain),
                                 night = night,
                                 theme = theme,
                                 modifier = Modifier.weight(1f)
@@ -328,7 +329,7 @@ internal fun SessionTelemetryKpiCard(
                                 value = SessionTelemetryModels.formatDurationMs(mainTtft),
                                 subtitle = sub,
                                 dotColor = null,
-                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(tTier, accent, inkMain, inkSub, live = theme.live, warn = theme.warn, danger = theme.danger, monochrome = false), theme.cardBg.copy(alpha = 1f), inkMain),
+                                valueColor = if (visualPolicy.monochromeTelemetryMetrics) inkMain else telemetryMetricInk(tierColor(tTier, accent, inkMain, inkSub, live = theme.colors.live, warn = theme.colors.warn, danger = theme.colors.danger, monochrome = false), theme.colors.cardBg.copy(alpha = 1f), inkMain),
                                 night = night,
                                 theme = theme,
                                 modifier = Modifier.weight(1f)
@@ -417,7 +418,7 @@ internal fun SessionTelemetryKpiCard(
                             CallBreakdownChip(
                                 label = stringResource(R.string.telemetry_calls_compaction),
                                 value = valText,
-                                tint = if (compactions > 0) theme.warn else inkSub,
+                                tint = if (compactions > 0) theme.colors.warn else inkSub,
                                 night = night,
                                 theme = theme
                             )
@@ -437,7 +438,7 @@ internal fun SessionTelemetryKpiCard(
                             CallBreakdownChip(
                                 label = stringResource(R.string.telemetry_calls_failed),
                                 value = stringResource(R.string.telemetry_count_times, failCount),
-                                tint = theme.danger,
+                                tint = theme.colors.danger,
                                 night = night,
                                 theme = theme
                             )
@@ -523,24 +524,24 @@ private fun CallBreakdownChip(
     value: String,
     @Suppress("UNUSED_PARAMETER") tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
-    val chipShape = theme.chipShape
+    val chipShape = theme.shapes.chip
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .clip(chipShape)
-            .background(theme.insetBg)
+            .background(theme.colors.insetBg)
             .border(0.7.dp, hubContainerBorderColor(night, theme), chipShape)
             .padding(horizontal = 9.5.dp, vertical = 5.dp)
     ) {
-        Text(text = label, fontSize = 11.sp, color = theme.inkSub, maxLines = 1, softWrap = false)
+        Text(text = label, fontSize = 11.sp, color = theme.colors.inkSecondary, maxLines = 1, softWrap = false)
         Text(
             text = value,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = theme.inkMain,
+            color = theme.colors.inkPrimary,
             style = TabularNumStyle,
             maxLines = 1,
             softWrap = false

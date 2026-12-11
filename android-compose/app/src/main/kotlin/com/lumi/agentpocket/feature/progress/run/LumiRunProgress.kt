@@ -29,17 +29,17 @@ internal fun LumiProgressInlineBlock(
     palette: String,
     onClick: () -> Unit
 ) {
-    val sheet = rememberAdaptiveSheetTokens(night, palette)
-    val skin = sheet.skinTokens
-    val editorial = !skin.floatingChrome
-    val inkMain = sheet.inkMain
-    val inkSub = sheet.inkSub
-    val accent = sheet.accent
-    val glassEdge = sheet.edge
+    val sheet = rememberUiSkinTokens(night, palette)
+    val skin = sheet
+    val editorial = !skin.capabilities.floatingChrome
+    val inkMain = sheet.colors.inkPrimary
+    val inkSub = sheet.colors.inkSecondary
+    val accent = sheet.colors.accent
+    val glassEdge = sheet.colors.divider
     val stageShape = if (editorial) RoundedCornerShape(6.dp) else CircleShape
     val timerShape = RoundedCornerShape(if (editorial) 6.dp else 9.dp)
-    val liveInk = skin.live
-    val dangerInk = skin.danger
+    val liveInk = skin.colors.live
+    val dangerInk = skin.colors.danger
 
     Column(
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -87,7 +87,7 @@ internal fun LumiProgressInlineBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(timerShape)
-                    .background(sheet.cardBg)
+                    .background(sheet.colors.cardBg)
                     .border(0.65.dp, glassEdge, timerShape)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -119,14 +119,14 @@ internal fun LumiProgressDetailBlock(
     glassEdge: Color,
     palette: String = "mint"
 ) {
-    val sheet = rememberAdaptiveSheetTokens(night, palette)
-    val skin = sheet.skinTokens
-    val editorial = !skin.floatingChrome
+    val sheet = rememberUiSkinTokens(night, palette)
+    val skin = sheet
+    val editorial = !skin.capabilities.floatingChrome
     val cardShape = RoundedCornerShape(if (editorial) 8.dp else 18.dp)
     val pillShape = if (editorial) RoundedCornerShape(6.dp) else CircleShape
-    val cardBg = sheet.cardBg
-    val liveInk = skin.live
-    val dangerInk = skin.danger
+    val cardBg = sheet.colors.cardBg
+    val liveInk = skin.colors.live
+    val dangerInk = skin.colors.danger
 
     if (lumi.pipeline.isEmpty() && lumi.upcomingTimers.isEmpty()) return
 

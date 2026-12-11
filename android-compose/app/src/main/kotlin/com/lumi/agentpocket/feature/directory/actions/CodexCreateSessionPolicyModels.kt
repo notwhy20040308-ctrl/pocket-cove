@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.lumi.agentpocket.R
 import org.json.JSONObject
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Per-session Codex approval policy options for `POST /api/agents/sessions`.
@@ -201,29 +202,29 @@ internal data class CodexPolicySectionStyleSpec(
 )
 
 internal fun resolveCodexPolicySectionStyle(
-    tokens: PocketSkinTokens
+    tokens: UiSkinTokens
 ): CodexPolicySectionStyleSpec {
     val night = tokens.night
-    val accent = tokens.accent
-    val ink = tokens.inkPrimary
-    return if (!tokens.floatingChrome) {
+    val accent = tokens.colors.accent
+    val ink = tokens.colors.inkPrimary
+    return if (!tokens.capabilities.floatingChrome) {
         CodexPolicySectionStyleSpec(
             paper = true,
-            containerFill = tokens.cardBg,
-            containerBorder = tokens.divider,
+            containerFill = tokens.colors.cardBg,
+            containerBorder = tokens.colors.divider,
             headerInk = ink,
-            subInk = tokens.inkSecondary,
+            subInk = tokens.colors.inkSecondary,
             accentInk = accent,
-            warnInk = tokens.warn,
-            chipIdleFill = tokens.cardBg,
+            warnInk = tokens.colors.warn,
+            chipIdleFill = tokens.colors.cardBg,
             chipSelectedFill = accent.copy(alpha = if (night) 0.09f else 0.055f),
-            chipIdleBorder = tokens.divider,
+            chipIdleBorder = tokens.colors.divider,
             chipSelectedBorder = accent,
             chipIdleInk = ink,
             chipSelectedInk = accent
         )
     } else {
-        val sub = tokens.inkSecondary
+        val sub = tokens.colors.inkSecondary
         val well = if (night) Color.White.copy(alpha = 0.085f) else ink.copy(alpha = 0.075f)
         CodexPolicySectionStyleSpec(
             paper = false,
@@ -232,7 +233,7 @@ internal fun resolveCodexPolicySectionStyle(
             headerInk = ink,
             subInk = sub,
             accentInk = accent,
-            warnInk = tokens.warn,
+            warnInk = tokens.colors.warn,
             chipIdleFill = if (night) Color.White.copy(alpha = 0.06f) else ink.copy(alpha = 0.055f),
             chipSelectedFill = accent.copy(alpha = if (night) 0.22f else 0.14f),
             chipIdleBorder = if (night) Color.White.copy(alpha = 0.12f) else ink.copy(alpha = 0.10f),
@@ -248,7 +249,7 @@ internal fun resolveCodexPolicySectionStyle(
     night: Boolean,
     palette: String
 ): CodexPolicySectionStyleSpec = resolveCodexPolicySectionStyle(
-    tokens = PocketSkinRegistry.resolveLegacySkinTokens(
+    tokens = BuiltInSkinsBootstrap.resolveSkinTokens(
         editorialSurface = paper,
         night = night,
         palette = palette,

@@ -32,16 +32,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import kotlin.math.roundToInt
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 
 @Composable
 internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, night: Boolean, palette: String) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val inkMain = skinTokens.inkPrimary
-    val inkSub = skinTokens.inkSecondary
-    val accent = skinTokens.accent
-    val dividerColor = skinTokens.divider
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val inkMain = skinTokens.colors.inkPrimary
+    val inkSub = skinTokens.colors.inkSecondary
+    val accent = skinTokens.colors.accent
+    val dividerColor = skinTokens.colors.divider
     val validAccounts = accounts.filter {
         it.status != WorkbenchModels.ObservationStatus.UNAVAILABLE ||
             it.isSignedOut ||
@@ -88,9 +89,8 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = true,
                 accentEdge = accent,
-                stackedShadow = true,
             )
     }
     Box(modifier = quotaCardMod) {
@@ -108,7 +108,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (primaryStale || primarySignedOut) skinTokens.warn else skinTokens.live)
+                        .background(if (primaryStale || primarySignedOut) skinTokens.colors.warn else skinTokens.colors.live)
                 )
                 Text(
                     text = primaryBadge,
@@ -123,7 +123,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                         text = stringResource(R.string.home_card_quota_status_signed_out),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = skinTokens.warn,
+                        color = skinTokens.colors.warn,
                         maxLines = 1,
                         modifier = Modifier.weight(1f)
                     )
@@ -137,9 +137,9 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                             val col = quotaBarColor(
                                 remainingPercent = rem,
                                 stale = primaryStale,
-                                warnColor = skinTokens.warn,
-                                dangerColor = skinTokens.danger,
-                                liveColor = skinTokens.live,
+                                warnColor = skinTokens.colors.warn,
+                                dangerColor = skinTokens.colors.danger,
+                                liveColor = skinTokens.colors.live,
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -153,7 +153,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                             Text(
                                 text = primaryObserved,
                                 fontSize = 10.5.sp,
-                                color = skinTokens.warn,
+                                color = skinTokens.colors.warn,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -199,7 +199,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                         } else {
                             account.status.localizedLabel()
                         }
-                        val statusTone = if (stale || account.isSignedOut) skinTokens.warn else skinTokens.live
+                        val statusTone = if (stale || account.isSignedOut) skinTokens.colors.warn else skinTokens.colors.live
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = localizedQuotaAccountBadge(account).ifBlank { account.accountAlias ?: accountFallback },
@@ -214,7 +214,8 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                                     Modifier.tintedBadgeSurface(
                                         tokens = skinTokens,
                                         tone = statusTone,
-                                        shape = skinTokens.badgeShape,
+                                        selected = false,
+                                        shape = skinTokens.shapes.badge,
                                     )
                                 }
                             ) {
@@ -229,8 +230,8 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                         }
                         account.quotaPools.forEach { pool ->
                             Surface(
-                                shape = skinTokens.inputShape,
-                                color = skinTokens.insetBg,
+                                shape = skinTokens.shapes.input,
+                                color = skinTokens.colors.insetBg,
                                 border = BorderStroke(0.75.dp, dividerColor)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,9 +244,9 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                                             quotaBarColor(
                                                 remainingPercent = rem,
                                                 stale = stale,
-                                                warnColor = skinTokens.warn,
-                                                dangerColor = skinTokens.danger,
-                                                liveColor = skinTokens.live,
+                                                warnColor = skinTokens.colors.warn,
+                                                dangerColor = skinTokens.colors.danger,
+                                                liveColor = skinTokens.colors.live,
                                             )
                                         } else {
                                             accent
@@ -276,7 +277,7 @@ internal fun AccountPanel(accounts: List<WorkbenchModels.AccountQuotaOverview>, 
                                                     progress = { (rem / 100.0).toFloat().coerceIn(0f, 1f) },
                                                     color = col,
                                                     trackColor = inkSub.copy(alpha = 0.16f),
-                                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(skinTokens.badgeShape)
+                                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(skinTokens.shapes.badge)
                                                 )
                                             }
                                         }

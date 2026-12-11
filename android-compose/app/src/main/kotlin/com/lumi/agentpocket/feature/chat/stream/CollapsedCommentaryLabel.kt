@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.components.controls.PocketExpandToggle
 import java.util.WeakHashMap
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal class TurnProcessUiState {
     private var overrides by mutableStateOf(emptyMap<StreamPolicy.Process, Map<String, Boolean>>())
@@ -72,7 +75,7 @@ internal data class ProcessControlPaint(
     val sparkInk: Color,
 )
 
-private fun AdaptiveSheetTokens.processControlPaint(
+private fun UiSkinTokens.processControlPaint(
     start: Color,
     end: Color,
     border: Color,
@@ -80,17 +83,17 @@ private fun AdaptiveSheetTokens.processControlPaint(
 ): ProcessControlPaint {
     val fills = listOf(start, end)
     // Leave headroom for glyph rasterization down to the smaller pill size.
-    val actionInk = ContrastGuard.surfaceInk(accent, inkMain, fills, minRatio = 8.0)
+    val actionInk = ContrastGuard.surfaceInk(colors.accent, colors.inkPrimary, fills, minRatio = 8.0)
     return ProcessControlPaint(
         start, end, border, actionInk,
-        titleInk = if (accentTitle) actionInk else ContrastGuard.surfaceInk(inkMain, inkMain, fills, minRatio = 8.0),
-        detailInk = ContrastGuard.surfaceInk(inkSub, inkMain, fills, minRatio = 5.0),
-        sparkInk = ContrastGuard.surfaceInk(accent, inkMain, fills, minRatio = 5.0),
+        titleInk = if (accentTitle) actionInk else ContrastGuard.surfaceInk(colors.inkPrimary, colors.inkPrimary, fills, minRatio = 8.0),
+        detailInk = ContrastGuard.surfaceInk(colors.inkSecondary, colors.inkPrimary, fills, minRatio = 5.0),
+        sparkInk = ContrastGuard.surfaceInk(colors.accent, colors.inkPrimary, fills, minRatio = 5.0),
     )
 }
 
-internal fun processTogglePaint(tokens: AdaptiveSheetTokens, night: Boolean, expanded: Boolean): ProcessControlPaint {
-    with(tokens) {
+internal fun processTogglePaint(tokens: UiSkinTokens, night: Boolean, expanded: Boolean): ProcessControlPaint {
+    with(tokens.colors) {
         if (insetBg.alpha >= 0.99f) {
             val stock = if (expanded) {
                 // Warm opaque note stock retained strictly for legacy StreamProcessOpticsTest compatibility;
@@ -99,32 +102,32 @@ internal fun processTogglePaint(tokens: AdaptiveSheetTokens, night: Boolean, exp
             } else {
                 insetBg
             }
-            val edgeInk = if (expanded) accent.copy(alpha = 0.42f) else edge.copy(alpha = 0.65f)
-            return processControlPaint(stock, stock, edgeInk, accentTitle = expanded)
+            val edgeInk = if (expanded) accent.copy(alpha = 0.42f) else divider.copy(alpha = 0.65f)
+            return tokens.processControlPaint(stock, stock, edgeInk, accentTitle = expanded)
         }
         val core = cardBg.copy(alpha = 0.85f)
         val startWash = accent.copy(alpha = if (expanded) {
             if (night) 0.17f else 0.11f
         } else if (night) 0.13f else 0.08f)
         val endWash = if (expanded) accent.copy(alpha = if (night) 0.065f else 0.035f)
-        else inkMain.copy(alpha = if (night) 0.055f else 0.035f)
+        else inkPrimary.copy(alpha = if (night) 0.055f else 0.035f)
         val edgeInk = if (expanded) accent.copy(alpha = if (night) 0.36f else 0.28f)
-        else edge.copy(alpha = if (night) 0.35f else 0.55f)
-        return processControlPaint(
+        else divider.copy(alpha = if (night) 0.35f else 0.55f)
+        return tokens.processControlPaint(
             startWash.compositeOver(core), endWash.compositeOver(core), edgeInk,
             accentTitle = expanded,
         )
     }
 }
 
-internal fun processPillPaint(tokens: AdaptiveSheetTokens, night: Boolean): ProcessControlPaint {
-    val fill = if (tokens.insetBg.alpha >= 0.99f) {
-        tokens.insetBg
+internal fun processPillPaint(tokens: UiSkinTokens, night: Boolean): ProcessControlPaint {
+    val fill = if (tokens.colors.insetBg.alpha >= 0.99f) {
+        tokens.colors.insetBg
     } else {
-        tokens.cardBg.copy(alpha = 0.85f)
+        tokens.colors.cardBg.copy(alpha = 0.85f)
     }
     return tokens.processControlPaint(
-        fill, fill, tokens.edge.copy(alpha = if (night) 0.35f else 0.55f),
+        fill, fill, tokens.colors.divider.copy(alpha = if (night) 0.35f else 0.55f),
         accentTitle = true,
     )
 }
@@ -156,7 +159,7 @@ internal fun TurnProcessToggleBar(
     if (process == StreamPolicy.Process.DETAIL) return
     val expanded = viewport?.isProcessExpanded(mainId) ?: (mainId in uiState.expandedTurnProcessKeys)
     val reduceMotion = LocalReduceMotion.current
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val toggleDesc = stringResource(
         if (expanded) R.string.chat_process_collapse_desc else R.string.chat_process_expand_desc,
         processCount
@@ -171,7 +174,7 @@ internal fun TurnProcessToggleBar(
         titleTestTag = ProcessControlTags.ToggleTitle,
         countTestTag = ProcessControlTags.ToggleCount,
         arrowTestTag = ProcessControlTags.ToggleArrow,
-        leadingIcon = { RefractionSparkIcon(tint = skinTokens.accent) },
+        leadingIcon = { RefractionSparkIcon(tint = skinTokens.colors.accent) },
         onToggle = {
             if (viewport != null) viewport.toggleProcess(mainId)
             else uiState.setExpanded(mainId, !expanded)
@@ -191,10 +194,10 @@ internal fun ExpandedProcessTopPill(
     horizontalPadding: Dp,
     onCollapse: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val divider = skinTokens.divider
-    val pillShape = skinTokens.chipShape
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val divider = skinTokens.colors.divider
+    val pillShape = skinTokens.shapes.chip
 
     Row(
         modifier = Modifier
@@ -212,7 +215,7 @@ internal fun ExpandedProcessTopPill(
                     tokens = skinTokens,
                     shape = pillShape,
                     active = false,
-                    tint = skinTokens.accent,
+                    tint = skinTokens.colors.accent,
                 )
             }
                 .semantics { contentDescription = collapseExpandedDesc }
@@ -221,10 +224,10 @@ internal fun ExpandedProcessTopPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            RefractionSparkIcon(tint = skinTokens.accent, size = 9.5.dp)
+            RefractionSparkIcon(tint = skinTokens.colors.accent, size = 9.5.dp)
             Text(
                 text = stringResource(R.string.chat_process_expanded_count, count),
-                color = skinTokens.inkSecondary,
+                color = skinTokens.colors.inkSecondary,
                 modifier = Modifier.testTag(ProcessControlTags.PillCount),
                 fontSize = 11.sp,
                 style = TabularNumStyle,
@@ -232,7 +235,7 @@ internal fun ExpandedProcessTopPill(
             )
             Text(
                 text = stringResource(R.string.common_collapse),
-                color = skinTokens.accent,
+                color = skinTokens.colors.accent,
                 modifier = Modifier.testTag(ProcessControlTags.PillTitle),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -241,7 +244,7 @@ internal fun ExpandedProcessTopPill(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
                 modifier = Modifier.size(16.dp).testTag(ProcessControlTags.PillArrow).rotate(180f)
             )
         }

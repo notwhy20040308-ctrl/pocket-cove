@@ -88,7 +88,6 @@ class StreamSemanticFreezeInteractionTest {
             compose.setContent {
                 CompositionLocalProvider(
                     LocalChatPlatformRegistry provides registry,
-                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true,
                 ) {

@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
+import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
+import com.lumi.agentpocket.ui.contract.host.LocalUiTopStatusInsetConsumed
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun UnifiedChatScreen(
@@ -66,9 +70,10 @@ internal fun UnifiedChatScreen(
     topBarContent: @Composable (edgeLevel: () -> Int, onMeasuredHeight: (Int) -> Unit) -> Unit,
     composerContent: @Composable (edgeLevel: () -> Int, onMeasuredHeight: (Int) -> Unit) -> Unit,
     outlineSheetContent: @Composable (onDismiss: () -> Unit) -> Unit = {},
+    overlaySheetsContent: @Composable () -> Unit = {},
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val night = tokens.night
     val palette = tokens.palette
 
@@ -105,7 +110,7 @@ internal fun UnifiedChatScreen(
     val reduceMotion = LocalReduceMotion.current
 
     // Track scroll-edge shadows strictly for docked (non-floating) chrome skins (zero overhead in floating mode).
-    val edgesState = if (!tokens.floatingChrome) {
+    val edgesState = if (!tokens.capabilities.floatingChrome) {
         remember(session.id, state.chatOpenNonce) { mutableStateOf(JournalEdgeLevels()) }
     } else {
         null
@@ -119,7 +124,7 @@ internal fun UnifiedChatScreen(
     var composerMeasuredHeightPx by remember { mutableIntStateOf(0) }
     var composerOuterHeightPx by remember { mutableIntStateOf(0) }
 
-    val statusTopDp = if (LocalTopStatusInsetConsumed.current) {
+    val statusTopDp = if (LocalUiTopStatusInsetConsumed.current) {
         0.dp
     } else {
         WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -140,7 +145,7 @@ internal fun UnifiedChatScreen(
     val topBarPadDp = if (effectiveTopHeightPx > 0) {
         with(density) { effectiveTopHeightPx.toDp() }
     } else {
-        effectiveStatusTopDp + if (tokens.floatingChrome) 96.dp else 86.dp
+        effectiveStatusTopDp + if (tokens.capabilities.floatingChrome) 96.dp else 86.dp
     }
     // Avoid subscribing UnifiedChatScreen's outer composition scope to every IME animation frame once
     // the composer has reported its measured height (which already incorporates imePadding()).
@@ -148,7 +153,7 @@ internal fun UnifiedChatScreen(
         with(density) { effectiveComposerHeightPx.toDp() }
     } else {
         val imeBottomDp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        maxOf(navBottomDp, imeBottomDp) + if (tokens.floatingChrome) 116.dp else 106.dp
+        maxOf(navBottomDp, imeBottomDp) + if (tokens.capabilities.floatingChrome) 116.dp else 106.dp
     }
 
     val paddingAnimSpec = if (reduceMotion) {
@@ -160,10 +165,10 @@ internal fun UnifiedChatScreen(
     // consumers (ProjectIdeasEdge & UnifiedMessageStream) instead of the full UnifiedChatScreen tree.
     val animatedTopPaddingState = animateDpAsState(
         targetValue = when {
-            pureReadingMode -> effectiveStatusTopDp + if (tokens.floatingChrome) 14.dp else 12.dp
-            chromeState.isTopTucked -> effectiveStatusTopDp + if (tokens.floatingChrome) 12.dp else 8.dp
+            pureReadingMode -> effectiveStatusTopDp + if (tokens.capabilities.floatingChrome) 14.dp else 12.dp
+            chromeState.isTopTucked -> effectiveStatusTopDp + if (tokens.capabilities.floatingChrome) 12.dp else 8.dp
             inChatSearch.open && !state.useMapMode -> topBarPadDp + 64.dp
-            else -> topBarPadDp + if (tokens.floatingChrome) 6.dp else 10.dp
+            else -> topBarPadDp + if (tokens.capabilities.floatingChrome) 6.dp else 10.dp
         },
         animationSpec = paddingAnimSpec,
         label = "unifiedStreamTopPad",
@@ -178,11 +183,11 @@ internal fun UnifiedChatScreen(
         label = "unifiedStreamBottomMode",
     )
     val collapsedBottomPadDp = if (pureReadingMode) navBottomDp + 24.dp else navBottomDp + 12.dp
-    val expandedBottomPadDp = composerPadDp + if (tokens.floatingChrome) 10.dp else 12.dp
+    val expandedBottomPadDp = composerPadDp + if (tokens.capabilities.floatingChrome) 10.dp else 12.dp
 
     val topEdgeCompact = pureReadingMode || chromeState.isTopTucked
     val bottomEdgeCompact = pureReadingMode || chromeState.isBottomTucked
-    val backdropProvidedByShell = LocalBackdropProvidedByShell.current
+    val backdropProvidedByShell = LocalUiBackdropProvidedByShell.current
 
     val topEdgeLevel: () -> Int = remember(pureReadingMode, chromeState.isTopTucked, edgesState) {
         { if (pureReadingMode || chromeState.isTopTucked) 0 else edgesState?.value?.top ?: 0 }
@@ -194,7 +199,7 @@ internal fun UnifiedChatScreen(
     val onComposerMeasuredHeight: (Int) -> Unit = remember { { measuredPx -> composerMeasuredHeightPx = measuredPx } }
 
     val layerCOverlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
-        provider.LocalIndicationOverride(tokens) {
+        provider.ProvideSkinIndication(tokens) {
             Box(modifier = Modifier.fillMaxSize()) {
                 val topChromeBinding = ImmersiveChromeBarBinding(
                     side = chromeState.topSide,
@@ -211,10 +216,9 @@ internal fun UnifiedChatScreen(
 
                 if (!state.useMapMode) {
                     provider.TopScrollEdge(
+                        tokens = tokens,
                         statusTopDp = statusTopDp,
                         compact = topEdgeCompact,
-                        night = night,
-                        palette = palette,
                         applyStatusFadeMask = applyStatusFadeMask,
                     )
                 }
@@ -262,7 +266,7 @@ internal fun UnifiedChatScreen(
                                 loadedMessageIds = inChatSearch.loadedMessageIds,
                                 hasOlderMessages = state.hasOlderMessages,
                                 offlineDemoMode = state.offlineDemoMode,
-                                paper = !tokens.floatingChrome,
+                                paper = !tokens.capabilities.floatingChrome,
                                 night = night,
                                 palette = palette,
                                 onQueryChange = inChatSearch.onQueryChange,
@@ -277,18 +281,18 @@ internal fun UnifiedChatScreen(
                     }
                 }
 
-                val topInsetConsumed = LocalTopStatusInsetConsumed.current
+                val topInsetConsumed = LocalUiTopStatusInsetConsumed.current
                 AnimatedVisibility(
                     visible = pureReadingMode,
-                    enter = if (tokens.floatingChrome) fadeIn() else paperBookmarkEnter(fromTop = true),
-                    exit = if (tokens.floatingChrome) fadeOut() else paperBookmarkExit(toTop = true),
+                    enter = if (tokens.capabilities.floatingChrome) fadeIn() else paperBookmarkEnter(fromTop = true),
+                    exit = if (tokens.capabilities.floatingChrome) fadeOut() else paperBookmarkExit(toTop = true),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .then(if (topInsetConsumed) Modifier else Modifier.statusBarsPadding())
                         .padding(top = 8.dp, end = 12.dp),
                 ) {
                     val exitPureDesc = stringResource(R.string.chat_exit_pure_reading_desc)
-                    val exitTint = tokens.sealAccent
+                    val exitTint = tokens.colors.sealAccent
                     Box(
                         modifier = Modifier
                             .semantics { contentDescription = exitPureDesc }
@@ -301,7 +305,7 @@ internal fun UnifiedChatScreen(
                                 },
                             )
                             .then(
-                                if (tokens.floatingChrome) {
+                                if (tokens.capabilities.floatingChrome) {
                                     Modifier.clickable { orchestrator.setPureReadingMode(false) }
                                 } else {
                                     Modifier.paperStampClick(exitTint, bookmark = true) {
@@ -316,19 +320,19 @@ internal fun UnifiedChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (tokens.floatingChrome) {
+                            if (tokens.capabilities.floatingChrome) {
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(tokens.accent),
+                                        .background(tokens.colors.accent),
                                 )
                             }
                             Text(
                                 text = stringResource(R.string.chat_exit_pure_reading),
                                 fontSize = 11.5.sp,
-                                fontWeight = if (tokens.floatingChrome) FontWeight.SemiBold else FontWeight.Bold,
-                                color = tokens.inkPrimary.copy(alpha = if (tokens.floatingChrome) 0.88f else 1f),
+                                fontWeight = if (tokens.capabilities.floatingChrome) FontWeight.SemiBold else FontWeight.Bold,
+                                color = tokens.colors.inkPrimary.copy(alpha = if (tokens.capabilities.floatingChrome) 0.88f else 1f),
                             )
                         }
                     }
@@ -336,10 +340,9 @@ internal fun UnifiedChatScreen(
 
                 if (!state.useMapMode) {
                     provider.BottomScrollEdge(
+                        tokens = tokens,
                         baseHeightDp = if (bottomEdgeCompact) navBottomDp else composerPadDp,
                         compact = bottomEdgeCompact,
-                        night = night,
-                        palette = palette,
                     )
                 }
 
@@ -362,7 +365,7 @@ internal fun UnifiedChatScreen(
                     slot = ChromeTuckSlot.TOP,
                     side = chromeState.topSide,
                     visible = !pureReadingMode && !state.useMapMode,
-                    paper = !tokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                     night = night,
                     palette = palette,
                     controller = topChromeController,
@@ -372,7 +375,7 @@ internal fun UnifiedChatScreen(
                     slot = ChromeTuckSlot.BOTTOM,
                     side = chromeState.bottomSide,
                     visible = !pureReadingMode && !state.useMapMode,
-                    paper = !tokens.floatingChrome,
+                    paper = !tokens.capabilities.floatingChrome,
                     night = night,
                     palette = palette,
                     controller = bottomChromeController,
@@ -402,6 +405,7 @@ internal fun UnifiedChatScreen(
     }
 
     val latestLayerCOverlay = androidx.compose.runtime.rememberUpdatedState(layerCOverlay)
+    val latestOverlaySheets = androidx.compose.runtime.rememberUpdatedState(overlaySheetsContent)
     val topEdgeCompactState = androidx.compose.runtime.rememberUpdatedState(topEdgeCompact)
     val bottomEdgeCompactState = androidx.compose.runtime.rememberUpdatedState(bottomEdgeCompact)
     val fallbackTopChromeHeightPx = with(density) { (effectiveStatusTopDp + 96.dp).roundToPx() }
@@ -472,6 +476,7 @@ internal fun UnifiedChatScreen(
                             }
                         }
                         latestLayerCOverlay.value.invoke(this)
+                        latestOverlaySheets.value()
                     },
                 )
             }
@@ -541,6 +546,7 @@ internal fun UnifiedChatScreen(
                 sessionRunning = snapshot.sessionRunning,
                 liveProgressTitle = snapshot.subagentLiveTitle,
                 liveProgressDetail = snapshot.subagentLiveDetail,
+                edgeHandleLeft = state.edgeHandleLeft,
                 onOpenSubagents = openSubagentDashboard,
             )
         }
@@ -620,6 +626,7 @@ private fun UnifiedMessageStreamPaddingHost(
     sessionRunning: Boolean,
     liveProgressTitle: String,
     liveProgressDetail: String,
+    edgeHandleLeft: Boolean,
     onOpenSubagents: () -> Unit,
 ) {
     val topContentPadding = animatedTopPaddingState.value
@@ -670,6 +677,7 @@ private fun UnifiedMessageStreamPaddingHost(
         sessionRunning = sessionRunning,
         liveProgressTitle = liveProgressTitle,
         liveProgressDetail = liveProgressDetail,
+        edgeHandleLeft = edgeHandleLeft,
         onOpenSubagents = onOpenSubagents,
     )
 }

@@ -6,11 +6,11 @@
 
 ## 1. Liquid Glass（液态玻璃）
 
-液态玻璃以物理折射、真实背景模糊与定向光源为核心，统一由 `io.github.kyant0:backdrop` 硬件管线与 Android 12+（API 31+）`RenderEffect` / `FLAG_BLUR_BEHIND` 驱动。
+液态玻璃以实时同帧背景模糊、物理边缘高光与可读性硬门禁为核心，全版本（Android 12 API 31 至 Android 16）统一收敛为 `dev.chrisbanes.haze:1.7.2` 实时模糊管线，并由 [AppliedGlassWindowBlur.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/AppliedGlassWindowBlur.kt) 与 `check_structure.py` 强制守护窗口级模糊真伪。
 
-### 1.1 Kyant 光学着色器层级
+### 1.1 光学层级与表面原语
 
-主源：[LiquidGlass.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/LiquidGlass.kt)（`resolveLiquidGlassOpticalSpec` 与 `resolveGlassMaterialSpec`）。
+主源：[UnifiedGlassSurface.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/UnifiedGlassSurface.kt)（`UnifiedGlassLevel` / `Modifier.unifiedGlassSurface`）与 [LiquidGlass.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/LiquidGlass.kt)（`GlassMaterialTier` / `resolveGlassMaterialSpec` / `Modifier.liquidGlassTier`）。
 
 | 风格 (`LiquidGlassStyle`) | 表面层级 (`GlassSurfaceTier`) | 夜间模糊 (`dp`) | 日间模糊 (`dp`) | 折射高度 (`dp`) | 折射幅度 (`dp`) | 色散 (`chromaticAberration`) | 典型载体 |
 | --- | --- | ---: | ---: | ---: | ---: | :---: | --- |
@@ -26,48 +26,48 @@
 
 ### 1.2 统一底部弹出页材质（`GlassSheetPreset`）
 
-主源：[StableGlassSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/StableGlassSheet.kt)（`GlassSheetPreset` / `resolveGlassSheetOpticalSpec` / `StableGlassBottomSheet`）、[AdaptiveThemeBottomSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/AdaptiveThemeBottomSheet.kt)、[PocketSettingsSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt)。
+主源：[StableGlassSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/StableGlassSheet.kt)（`GlassSheetPreset` / `StableGlassBottomSheet` / `Modifier.dialogGlassSheetSurface`）、[AppliedGlassWindowBlur.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/AppliedGlassWindowBlur.kt)、[AdaptiveThemeBottomSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/AdaptiveThemeBottomSheet.kt)、[PocketSettingsSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt)。
 
 | 预设 (`GlassSheetPreset`) | 窗内模糊 (`dp`) | Dialog 背后模糊 (`dp`) | 饱和度增益 (`vibrancy`) | 夜间罩层透明度 (顶/中/底) | 日间罩层透明度 (顶/中/底) | 适用页面 |
 | --- | ---: | ---: | ---: | :---: | :---: | --- |
-| `LIGHT_ACTION` | `16.0` | `16.0` | 1.24 / 1.18 | `0.66 / 0.62 / 0.68` | `0.72 / 0.69 / 0.74` | 短动作选择器：`添加附件` ([ArchipelagoChatSheets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoChatSheets.kt))、快速切换模型 ([WorkbenchQuotaContextSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchQuotaContextSheet.kt)) |
-| `DENSE_READER` | `24.0` | `24.0` | 1.28 / 1.20 | `0.88 / 0.86 / 0.89` | `0.91 / 0.89 / 0.92` | 信息密集页：`会话状态`、`子代理看板`、`本轮过程`、`目标`、`大纲`、`设置`、`项目与中枢`（OEM 关闭跨窗模糊时自动按回退层提密） |
+| `LIGHT_ACTION` | `16.0` | `16.0` | 1.24 / 1.18 | `0.66 / 0.62 / 0.68` | `0.72 / 0.69 / 0.74` | 短动作选择器：`添加附件` ([UnifiedSheets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedSheets.kt))、快速切换模型 ([WorkbenchQuotaContextSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextSheet.kt)) |
+| `DENSE_READER` | `24.0` | `24.0` | 1.28 / 1.20 | `0.88 / 0.86 / 0.89` | `0.91 / 0.89 / 0.92` | 信息密集页：`会话状态`、`子代理看板`、`本轮过程`、`目标`、`大纲`、`设置`、`项目与中枢`（无真实背景模糊时统一走日间 99%–99.5% / 夜间 97% 防透字底材，ISS-390） |
 
 统一渲染管线：
-- **窗内实时采样路径（显式 opt-in）**：根层 `Box` 浮层（如大纲页）可显式传入 `frostedBackdrop`，通过 `frostedSheetSurface` 在四分之一分辨率缓存图层上链式执行 `BlurEffect + ColorMatrix(vibrancySaturation)`，拖拽关闭时复用 `CompositingStrategy.Offscreen` 保持 120Hz 零卡顿；默认保持 `frostedBackdrop = null` 以避免从嵌套 `Column` 内唤起弹页时错挂进父列。
-- **跨窗 Dialog 路径**：Android 12+ 一律开启 `WindowManager.LayoutParams.FLAG_BLUR_BEHIND` 并按预设设置 `blurBehindRadius`，杜绝任何底部弹页出现 0dp 透明透字；表层绘制一致的三段渐变雾面、右上主题微光与 `liquidGlassSheetOverlay` 顶部弧形天光斜角。
-- **禁止不透明黑底嵌套**：弹页内部选项行使用半透明玻璃行（如 `GlassAttachActionRow`），禁止直接套用带实心黑底的默认 Material3 `ListItem`。
+- **窗内实时采样路径**：通过 `LocalPocketHazeState` 共享同帧 Haze 实时模糊；未挂载实时模糊源时绝不沿用半透明罩层。
+- **跨窗 Dialog 与实证模糊判定（ISS-390）**：[AppliedGlassWindowBlur.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/AppliedGlassWindowBlur.kt) 根据窗口 `FLAG_BLUR_BEHIND` 实际安装回执与系统 `isCrossWindowBlurEnabled` 实时状态判定模糊真伪，禁止任何弹窗假报 `hasWindowBlur = true`；凡未获实证模糊的通用玻璃弹窗与工程中枢统一使用高密底材（日间 99%–99.5% / 夜间 97%），杜绝底层文字透字重影。
+- **禁止不透明黑底嵌套**：弹页内部选项行使用半透明玻璃行，禁止直接套用带实心黑底的默认 Material3 `ListItem`。
 
 ### 1.3 动态发光源（Dynamic Light Sources）
 
-1. **指尖触碰微光 (`GlassTouchLumen`)**：[GlassTouchLumen.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/GlassTouchLumen.kt)
+1. **指尖触碰微光 (`GlassTouchLumen`)**：[GlassTouchLumen.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/GlassTouchLumen.kt)
    - 在 `PointerEventPass.Initial` 只读监听手指局部坐标（绝不消费事件，完整保留点击、长按、链接、选字与滚动），按下 `110ms` 亮起，抬起 `320ms` 柔缓衰减。
    - **局部径向柔光**（半径 `112dp`）：暖白核心（夜间 `0.14` / 日间 `0.20`，严格低于 `0.24` 易读上限）过渡至主题色光晕（夜间 `0.08` / 日间 `0.10`）。
-   - **局部描边高光**（半径 `84dp`，线宽 `1.1dp`）：沿 `ContinuousRoundedRectangle` 轮廓直接 `drawOutline`，不增加 `clip(shape)`，保障长气泡点击穿透安全。
-   - 接入点：聊天气泡（[ArchipelagoMessageBubble.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoMessageBubble.kt)，替代默认灰色水波纹）、聊天跳转胶囊（[ArchipelagoStreamWidgets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoStreamWidgets.kt)）、首页平台配额卡（[HomePlatformQuotaCards.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/directory/HomePlatformQuotaCards.kt)）、首页会话卡（[HomeRecentSessionsCard.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/directory/HomeRecentSessionsCard.kt)）与目录分组卡（[WorkbenchSessionDirectory.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchSessionDirectory.kt)）。
-2. **侧边手柄周界流光**：[EdgeArcDock.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/EdgeArcDock.kt) 与 [SidebarHandle.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/SidebarHandle.kt)（6.8s 舒缓极光流转与目标态 4.2s 脉冲，支持系统减弱动态效果静态回退）。
+   - **局部描边高光**（半径 `84dp`，线宽 `1.1dp`）：沿轮廓直接 `drawOutline`，不增加 `clip(shape)`，保障长气泡点击穿透安全。
+   - 接入点：统一聊天气泡（[UnifiedMessageBubble.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedMessageBubble.kt)）、聊天跳转胶囊（[ArchipelagoStreamWidgets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoStreamWidgets.kt)）、首页平台配额卡（[HomePlatformQuotaCards.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomePlatformQuotaCards.kt)）、首页会话分区（[UnifiedHomeSessions.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeSessions.kt)）与目录状态入口（[WorkbenchSessionDirectory.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/state/WorkbenchSessionDirectory.kt)）。
+2. **侧边手柄周界流光**：[EdgeArcGoalVisuals.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/visuals/EdgeArcGoalVisuals.kt) 与 [SidebarHandle.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/SidebarHandle.kt)（6.8s 舒缓极光流转与目标态 4.2s 脉冲，支持系统减弱动态效果静态回退），双皮肤浮标见 [EdgeArcDock.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcDock.kt)、[EdgeArcGlassPill.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcGlassPill.kt) 与 [EdgeArcPaperPill.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/dock/EdgeArcPaperPill.kt)。
 
 ### 1.4 悬浮铬件（Floating Chrome）
 
-- **首页顶栏 4 珠韵律**：[WorkbenchHomeHeader.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/directory/WorkbenchHomeHeader.kt) —— 左侧 `40dp` 品牌状态胶囊（`DOCK`），右侧精简为 4 枚 `33dp` 玻璃珠：**搜索 / 新建会话 / 昼夜切换 / 设置**（移除冗余铃铛入口，通知开关统一归位设置页）。
-- **底部导航 Dock**：[MainActivity.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt) 通过 `LocalContentBackdrop` 折射实景列表与流体弹簧滑块。
-- **聊天悬浮跳转胶囊 (`↑ | ☰ | ↓`)**：[ArchipelagoStreamWidgets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoStreamWidgets.kt) + [ArchipelagoMessageStream.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoMessageStream.kt) + [JumpOutlineAction.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/JumpOutlineAction.kt)。通过 `rememberCombinedBackdrop(bgBackdrop, streamBackdrop)` 直接折射实时滚动消息流，采用与首页同款 `FLOATING_ISLAND`（`DOCK` / `LARGE_PANEL`）物理玻璃并叠加 `GlassTouchLumen`；两条内部分隔线柔化为 `0.5dp` 细丝（夜间 `0.14` / 日间 `0.12`），绿色未读圆点（`5.5dp`）内收至胶囊弧面内部（`offset(-9.dp, 8.dp)`）。
+- **首页顶栏 4 珠韵律**：[WorkbenchHomeHeader.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/WorkbenchHomeHeader.kt) —— 左侧 `40dp` 品牌状态胶囊，右侧精简为 4 枚 `33dp` 玻璃珠：**搜索 / 新建会话 / 昼夜切换 / 设置**（移除冗余铃铛入口，通知开关统一归位设置页）。
+- **底部导航 Dock**：[MainActivity.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt) 通过 `LocalPocketHazeState` 折射实景列表与流体弹簧滑块。
+- **聊天悬浮跳转胶囊 (`↑ | ☰ | ↓`)**：[ArchipelagoStreamWidgets.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoStreamWidgets.kt) + [UnifiedMessageStream.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedMessageStream.kt) + [JumpOutlineAction.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/reader/architecture/JumpOutlineAction.kt)。直接通过 Haze 实时模糊采样滚动消息流并叠加 `GlassTouchLumen`；两条内部分隔线柔化为 `0.5dp` 细丝，绿色未读圆点（`5.5dp`）内收至胶囊弧面内部。
 
 ### 1.5 复合长列表滚动条与顶部系统状态栏清晰度规范
 
-- **复合界面滚动条选型**：主源 [ListFastScroller.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/ListFastScroller.kt)。
-  - **异构复合 `LazyColumn`（顶部摘要卡 + 底部长列表）**：严禁外层 `verticalScroll` 套内层 `LazyColumn`；统一使用单根 `LazyColumn` 平铺发射各区 `item` 与长列表 `items`（需要跨 `item` 拼成连续圆角卡片时 `verticalArrangement = Arrangement.spacedBy(0.dp)`，由独立卡片自行控制 `padding(bottom = 12.dp)`），右侧挂载 `ListFastScroller` + `showOverflowFastScroller`，并通过分区索引表 `previewAt` 在拖拽气泡中实时显示所在分区或 `#序号 + 标题`（参考：[RunProgressDetailSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/progress/RunProgressDetailSheet.kt)、[TurnProcessPage.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/TurnProcessPage.kt)、[SubagentInspectorSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/SubagentInspectorSheet.kt)、[SessionRoundUsageTab.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/telemetry/SessionRoundUsageTab.kt)）。
-  - **多卡纵向堆叠 `verticalScroll(ScrollState)`**：统一挂载 `ScrollStateFastScroller`（参考：[PocketSettingsSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PocketSettingsSheet.kt)、[GoalInspectorSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/progress/GoalInspectorSheet.kt)、[SessionInfoSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/SessionInfoSheet.kt)、[UsageHeatmapSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/UsageHeatmapSheet.kt)）。
-  - **防遮挡与自动显隐**：内容未溢出时完全隐藏且不占宽；溢出显现时内容区右侧自动让出 `10–12dp` 安全边距，避免滑块压住右对齐耗时与状态标签。双皮肤均零 `GlassProbe` / 零 `surfaceVariant`。
-- **顶部纯透明系统状态栏与全屏沉浸切换（零黑带、零染色罩层、零透字发糊）**：主源 [MainActivity.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt)、[FullscreenPreference.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/FullscreenPreference.kt) 与 [ProgressiveScrollEdge.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/ProgressiveScrollEdge.kt)。
-  - 窗口层关闭系统强制对比度蒙层（`window.isStatusBarContrastEnforced = false`），`ProgressiveScrollEdgeTop` 保持完全纯透明（`peakVeilAlpha = 0`、`blurRadiusDp = 0`），并支持通过设置页（双皮肤）及聊天右上角 `•••` 菜单一键切换「全屏模式（隐藏系统状态栏）」（滑动呼出瞬态系统栏，全屏时自动绕过顶部 `DstIn` 淡出）；
-  - 非全屏时仅在滚动正文层（Layer B：[ArchipelagoChatScreen.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoChatScreen.kt)、[PlatformWorkbenchScreen.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/PlatformWorkbenchScreen.kt)）挂载 `statusBarContentFadeMask`（`0dp` 额外裁切 + `8dp` 紧凑羽化），滚动正文在状态栏边缘前柔滑淡出，不与时间/信号图标叠字。
+- **复合界面滚动条选型与边缘互斥（ISS-391）**：主源 [ListFastScroller.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/ListFastScroller.kt) 与 `PocketFastScrollOverlay`（`:core:ui-components`）。
+  - **异构复合 `LazyColumn`（顶部摘要卡 + 底部长列表）**：严禁外层 `verticalScroll` 套内层 `LazyColumn`；统一使用单根 `LazyColumn` 平铺发射各区 `item` 与长列表 `items`，挂载 `ListFastScroller` + `showOverflowFastScroller`（参考：[RunProgressDetailSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/run/RunProgressDetailSheet.kt)、[TurnProcessPage.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/engine/TurnProcessPage.kt)、[SubagentInspectorSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/subagent/SubagentInspectorSheet.kt)、[SessionRoundUsageTab.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/rounds/SessionRoundUsageTab.kt)）。
+  - **多卡纵向堆叠 `verticalScroll(ScrollState)`**：统一挂载 `ScrollStateFastScroller`（参考：[PocketSettingsSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt)、[GoalInspectorSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/goal/GoalInspectorSheet.kt)、[SessionInfoSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/SessionInfoSheet.kt)、[UsageHeatmapSheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/UsageHeatmapSheet.kt)）。
+  - **侧边把手互斥与防遮挡**：首页与聊天长列表挂载的边缘快速拖动滚动条通过 `UiFastScrollSide` 严格自动停靠在 `EdgeArcHandle` 对侧，消除贴边手势冲突；内容未溢出时完全隐藏且不占宽，多皮肤均零 `GlassProbe` / 零 `surfaceVariant`。
+- **顶部纯透明系统状态栏与全屏沉浸切换（零黑带、零染色罩层、零透字发糊）**：主源 [MainActivity.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt)、[FullscreenPreference.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/prefs/FullscreenPreference.kt) 与 [ProgressiveScrollEdge.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/glass/ProgressiveScrollEdge.kt)。
+  - 窗口层关闭系统强制对比度蒙层（`window.isStatusBarContrastEnforced = false`），`ProgressiveScrollEdgeTop` 保持完全纯透明（`peakVeilAlpha = 0`、`blurRadiusDp = 0`），并支持通过设置页及聊天右上角 `•••` 菜单一键切换「全屏模式（隐藏系统状态栏）」（滑动呼出瞬态系统栏，全屏时自动绕过顶部 `DstIn` 淡出）；
+  - 非全屏时仅在滚动正文层挂载 `statusBarContentFadeMask`（`0dp` 额外裁切 + `8dp` 紧凑羽化），滚动正文在状态栏边缘前柔滑淡出，不与时间/信号图标叠字。
 
 ---
 
 ## 2. Paper Journal（纸质手账）
 
-主源：[PaperJournal.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/PaperJournal.kt)、[PaperStationerySheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/PaperStationerySheet.kt)、[JournalDirectoryMasthead.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalDirectoryMasthead.kt)、[PaperSettingsPage.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/sheet/PaperSettingsPage.kt)。
+主源：[PaperJournal.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/components/PaperJournal.kt)、[PaperStationerySheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/engine/PaperStationerySheet.kt)、[JournalDirectoryMasthead.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalDirectoryMasthead.kt)。
 
 - **纸张与墨色层级**：以 `JournalPaper.page` / `card` / `inset` 构成暖白宣纸与夜读黑纸基底，辅以极细分隔线（`JournalPaper.rule`）和印刷体衬线标题。
 - **印泥克制色阶**：朱砂印章（`JournalPaper.margin`）、松烟绿（`JournalPaper.pine`）、主题印泥（`JournalPaper.stamp`）按语义分配；正文列表项与行内代码保持沉稳墨色，高饱和印泥严格留给主行动点与危险操作。
@@ -103,4 +103,5 @@
 | 皮肤耦合棘轮 | [SkinCouplingRatchetTest.kt](../android-compose/app/src/test/kotlin/com/lumi/agentpocket/SkinCouplingRatchetTest.kt) | `LocalPaperJournal.current` 全局上限 `<= 10`，`feature/` 层严格为 `0` |
 | 语义色彩预算 | [ChatColorBudgetTest.kt](../android-compose/app/src/test/kotlin/com/lumi/agentpocket/ChatColorBudgetTest.kt) | 聊天顶栏色彩节制、上下文阈值、Paper 零 `GlassProbe` |
 | 国际化与硬编码文案棘轮 | [I18nRatchetTest.kt](../android-compose/app/src/test/kotlin/com/lumi/agentpocket/I18nRatchetTest.kt) | 新增 UI 文本强制走字符串资源，零中文硬编码回流 |
+| 结构与防透字零容忍门禁 | [check_structure.py](../android-compose/tools/check_structure.py) | ADR-0001 单契约边界、禁止假报 `hasWindowBlur`、禁用未登记皮肤硬编码与 Material3 越界 |
 | 文档链接与符号一致性 | [check_ui_docs.py](../scripts/check_ui_docs.py) · [doc_drift_check.py](../scripts/doc_drift_check.py) | 本地相对链接、锚点、Kotlin 符号与代码-文档漂移校验 |

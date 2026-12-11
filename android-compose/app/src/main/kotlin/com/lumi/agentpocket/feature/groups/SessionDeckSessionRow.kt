@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun DeckSessionRow(
@@ -38,21 +39,21 @@ internal fun DeckSessionRow(
     lead: Boolean,
     night: Boolean,
     palette: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     colors: HomeSessionsTabBarColors,
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
 ) {
-    val skinTokens = tokens.skinTokens
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = tokens
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val displayStatus = SessionDisplayStatusResolver.resolve(
         status = row.status,
         activeSubagentCount = maxOf(row.activeSubagentCount, facts?.children ?: 0),
         backgroundActive = row.backgroundActive
     )
     val isRunning = displayStatus.kind == SessionDisplayKind.RUNNING || facts?.active == true
-    val statusAccent = SessionDisplayStatusResolver.accentColor(displayStatus, night, tokens.inkSub)
-    val liveInk = if (floatingChrome) colors.liveCountInk else skinTokens.live
+    val statusAccent = SessionDisplayStatusResolver.accentColor(displayStatus, night, tokens.colors.inkSecondary)
+    val liveInk = if (floatingChrome) colors.liveCountInk else skinTokens.colors.live
     val sub = remember(row.runHeadline, row.summary, row.preview, facts, isRunning) {
         val factProgress = facts?.progress.orEmpty()
         val factPreview = facts?.preview.orEmpty()
@@ -71,8 +72,8 @@ internal fun DeckSessionRow(
     }
     val edgeColor = when {
         isRunning -> liveInk
-        facts?.pending == true || displayStatus.kind == SessionDisplayKind.WAITING -> skinTokens.warn
-        else -> skinTokens.platformAccent(row.agent).copy(alpha = 0.65f)
+        facts?.pending == true || displayStatus.kind == SessionDisplayKind.WAITING -> skinTokens.colors.warn
+        else -> skinTokens.colors.platformAccent(row.agent).copy(alpha = 0.65f)
     }
 
     val rowModifier = Modifier
@@ -90,8 +91,8 @@ internal fun DeckSessionRow(
         .then(
             if (indent) {
                 Modifier.padding(start = 18.dp).drawBehind {
-                    drawLine(tokens.edge, Offset(0f, 0f), Offset(0f, size.height * .55f), 1f)
-                    drawLine(tokens.edge, Offset(0f, size.height * .55f), Offset(8.dp.toPx(), size.height * .55f), 1f)
+                    drawLine(tokens.colors.divider, Offset(0f, 0f), Offset(0f, size.height * .55f), 1f)
+                    drawLine(tokens.colors.divider, Offset(0f, size.height * .55f), Offset(8.dp.toPx(), size.height * .55f), 1f)
                 }
             } else Modifier
         )
@@ -116,7 +117,7 @@ internal fun DeckSessionRow(
                         .size(6.5.dp)
                         .clip(CircleShape)
                         .background(if (isRunning) liveInk else statusAccent)
-                        .border(1.dp, if (!floatingChrome) skinTokens.cardBg else if (night) Color(0xFF141822) else Color.White, CircleShape)
+                        .border(1.dp, if (!floatingChrome) skinTokens.colors.cardBg else if (night) Color(0xFF141822) else Color.White, CircleShape)
                 )
             }
         }
@@ -131,10 +132,10 @@ internal fun DeckSessionRow(
                         text = stringResource(R.string.deck_lead),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.accent,
+                        color = tokens.colors.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(3.dp))
-                            .background(tokens.accent.copy(alpha = if (night) 0.20f else 0.12f))
+                            .background(tokens.colors.accent.copy(alpha = if (night) 0.20f else 0.12f))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                         maxLines = 1,
                         softWrap = false
@@ -144,23 +145,23 @@ internal fun DeckSessionRow(
                     text = row.displayTitle,
                     fontSize = 13.5.sp,
                     fontWeight = if (lead) FontWeight.Bold else FontWeight.SemiBold,
-                    color = tokens.inkMain,
+                    color = tokens.colors.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (facts?.pinned == true || row.pinned) {
-                    SessionPinIcon(tokens.inkSub.copy(alpha = 0.62f), description = null, size = 11.dp)
+                    SessionPinIcon(tokens.colors.inkSecondary.copy(alpha = 0.62f), description = null, size = 11.dp)
                 }
                 if (!tagBadge.isNullOrBlank()) {
                     Text(
                         text = tagBadge,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = tokens.inkSub,
+                        color = tokens.colors.inkSecondary,
                         modifier = Modifier
-                            .clip(skinTokens.badgeShape)
-                            .background(if (floatingChrome) tokens.pillIdleBg else tokens.insetBg)
+                            .clip(skinTokens.shapes.badge)
+                            .background(if (floatingChrome) tokens.colors.pillIdleBg else tokens.colors.insetBg)
                             .widthIn(max = 84.dp)
                             .padding(horizontal = 5.5.dp, vertical = 1.dp),
                         maxLines = 1,
@@ -171,10 +172,10 @@ internal fun DeckSessionRow(
                         text = stringResource(R.string.deck_pending),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = skinTokens.warn,
+                        color = skinTokens.colors.warn,
                         modifier = Modifier
                             .clip(RoundedCornerShape(3.dp))
-                            .background(skinTokens.warn.copy(alpha = if (night) 0.20f else 0.12f))
+                            .background(skinTokens.colors.warn.copy(alpha = if (night) 0.20f else 0.12f))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                         maxLines = 1,
                         softWrap = false
@@ -187,10 +188,10 @@ internal fun DeckSessionRow(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = if (sub.isNotBlank()) rememberPreviewMarkdown(sub, night, tokens.inkMain)
+                    text = if (sub.isNotBlank()) rememberPreviewMarkdown(sub, night, tokens.colors.inkPrimary)
                     else AnnotatedString(localizedPlatformName(row.agent)),
                     fontSize = 11.sp,
-                    color = if (isRunning) liveInk else tokens.inkSub,
+                    color = if (isRunning) liveInk else tokens.colors.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -199,8 +200,8 @@ internal fun DeckSessionRow(
                     Text(
                         text = rightTimeText,
                         fontSize = 10.sp,
-                        fontFamily = skinTokens.metaFont,
-                        color = tokens.inkSub.copy(alpha = 0.78f),
+                        fontFamily = skinTokens.typography.metaFont,
+                        color = tokens.colors.inkSecondary.copy(alpha = 0.78f),
                         style = TabularNumStyle,
                         maxLines = 1,
                         softWrap = false

@@ -41,6 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.components.sheet.PocketBottomSheetHost
+import com.lumi.agentpocket.ui.components.sheet.PocketSheetCloseButton
+import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,8 +68,8 @@ internal fun FullScreenDraftEditorSheet(
     onSendAction: (WorkbenchModels.SendActionKind) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -71,24 +77,29 @@ internal fun FullScreenDraftEditorSheet(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val divider = tokens.divider
-    val chipShape = tokens.chipShape
-    val cardShape = tokens.cardShape
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val divider = tokens.colors.divider
+    val chipShape = tokens.shapes.chip
+    val cardShape = tokens.shapes.card
     val anyUploading = pendingAttachments.any { it.state == "uploading" }
     val hasReadyAtt = pendingAttachments.any { it.state == "ready" }
     val canSubmitPayload = !sending && !anyUploading && (draft.text.isNotBlank() || hasReadyAtt)
     val canSendNow = canSubmitPayload && controls.canSend(sendMode, pendingAttachments.isNotEmpty())
     val lines = if (draft.text.isEmpty()) 0 else draft.text.count { it == '\n' } + 1
 
-    provider.AdaptiveBottomSheet(
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = if (tokens.capabilities.floatingChrome) 26.dp else tokens.shapes.sheetTopCorner,
+            contentColor = inkMain,
+            fullBleedTop = true,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        cornerRadius = if (tokens.floatingChrome) 26.dp else tokens.sheetTopCorner,
-        contentColor = inkMain,
-        fullBleedTop = true,
+        provider = provider,
     ) {
         val statusHint = when {
             sendMode == WorkbenchModels.SendActionKind.STEER && !controls.canSteer && controls.canSelectSteer -> controls.steerReason
@@ -106,11 +117,11 @@ internal fun FullScreenDraftEditorSheet(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(
-                        if (tokens.showEditorialDoubleRules) R.string.chat_draft_paper_title
+                        if (tokens.capabilities.showEditorialDoubleRules) R.string.chat_draft_paper_title
                         else R.string.chat_composer_expand_editor
                     ),
                     fontSize = 16.5.sp,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = inkMain
                 )
@@ -118,14 +129,14 @@ internal fun FullScreenDraftEditorSheet(
                 Box(
                     modifier = Modifier
                         .clip(chipShape)
-                        .background(tokens.insetBg)
+                        .background(tokens.colors.insetBg)
                         .border(0.75.dp, divider, chipShape)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.chat_draft_stats_autosave, draft.text.length, lines),
                         fontSize = 10.5.sp,
-                        fontFamily = tokens.metaFont,
+                        fontFamily = tokens.typography.metaFont,
                         fontWeight = FontWeight.Medium,
                         color = inkSub
                     )
@@ -149,7 +160,12 @@ internal fun FullScreenDraftEditorSheet(
                     }
                     Spacer(Modifier.width(6.dp))
                 }
-                provider.SheetCloseButton(tokens = tokens, onClick = onDismiss)
+                PocketSheetCloseButton(
+                    onClick = onDismiss,
+                    contentDescription = stringResource(R.string.common_close_panel),
+                    tokens = tokens,
+                    provider = provider,
+                )
             }
 
             Spacer(Modifier.height(7.dp))
@@ -171,7 +187,7 @@ internal fun FullScreenDraftEditorSheet(
                         val chipMod = with(provider) {
                             Modifier.chipSurface(
                                 tokens = tokens,
-                                tint = if (isError) tokens.danger else accent,
+                                tint = if (isError) tokens.colors.danger else accent,
                                 selected = isError,
                             )
                         }
@@ -226,7 +242,7 @@ internal fun FullScreenDraftEditorSheet(
                                         },
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isError) tokens.danger else if (att.state == "ready") tokens.live else inkSub
+                                        color = if (isError) tokens.colors.danger else if (att.state == "ready") tokens.colors.live else inkSub
                                     )
                                 }
                                 if (isError) {
@@ -235,7 +251,7 @@ internal fun FullScreenDraftEditorSheet(
                                         stringResource(R.string.common_retry),
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = tokens.danger,
+                                        color = tokens.colors.danger,
                                         modifier = Modifier
                                             .semantics { contentDescription = retryUploadDesc }
                                             .clickable { onRetryAttachment(att.localId) }
@@ -272,7 +288,7 @@ internal fun FullScreenDraftEditorSheet(
                     editorScroll.scrollTo(editorScroll.maxValue)
                 }
             }
-            val editorialRules = tokens.showEditorialDoubleRules
+            val editorialRules = tokens.capabilities.showEditorialDoubleRules
             val editorSurfaceMod = with(provider) {
                 Modifier
                     .fillMaxWidth()
@@ -280,9 +296,8 @@ internal fun FullScreenDraftEditorSheet(
                     .heightIn(min = 120.dp)
                     .cardSurface(
                         tokens = tokens,
-                        note = false,
-                        accentEdge = if (tokens.floatingChrome) accent else null,
-                        stackedShadow = false,
+                        elevated = false,
+                        accentEdge = if (tokens.capabilities.floatingChrome) accent else null,
                     )
             }
             Box(
@@ -292,7 +307,7 @@ internal fun FullScreenDraftEditorSheet(
                             Modifier.drawBehind {
                                 val mx = 14.dp.toPx()
                                 drawLine(
-                                    tokens.sealAccent.copy(alpha = 0.28f),
+                                    tokens.colors.sealAccent.copy(alpha = 0.28f),
                                     Offset(mx, 0f),
                                     Offset(mx, size.height),
                                     1.dp.toPx()
@@ -359,7 +374,7 @@ internal fun FullScreenDraftEditorSheet(
                 Text(
                     text = statusHint,
                     fontSize = 11.sp,
-                    color = tokens.warn,
+                    color = tokens.colors.warn,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 5.dp, start = 4.dp, end = 4.dp)
@@ -457,12 +472,12 @@ internal fun FullScreenDraftEditorSheet(
                                 if (canSendNow) {
                                     Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.84f)))
                                 } else {
-                                    Brush.linearGradient(listOf(tokens.pillIdleBg, tokens.insetBg))
+                                    Brush.linearGradient(listOf(tokens.colors.pillIdleBg, tokens.colors.insetBg))
                                 }
                             )
                             .border(
                                 0.9.dp,
-                                if (canSendNow) tokens.onAccent.copy(alpha = 0.36f) else divider,
+                                if (canSendNow) tokens.colors.onAccent.copy(alpha = 0.36f) else divider,
                                 chipShape
                             )
                             .clickable(enabled = canSendNow) { onSendAction(sendMode) }
@@ -475,14 +490,14 @@ internal fun FullScreenDraftEditorSheet(
                             Icon(
                                 Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = null,
-                                tint = if (canSendNow) tokens.onAccent else inkSub.copy(alpha = 0.55f),
+                                tint = if (canSendNow) tokens.colors.onAccent else inkSub.copy(alpha = 0.55f),
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = stringResource(if (sending) R.string.chat_composer_sending else R.string.common_send),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (canSendNow) tokens.onAccent else inkSub.copy(alpha = 0.55f)
+                                color = if (canSendNow) tokens.colors.onAccent else inkSub.copy(alpha = 0.55f)
                             )
                         }
                     }
@@ -496,17 +511,17 @@ internal fun FullScreenDraftEditorSheet(
 private fun DraftEditorActionPill(
     label: String,
     enabled: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
+    val provider = LocalUiSurfaceProvider.current
     val pillMod = with(provider) {
         Modifier.controlPillSurface(
             tokens = tokens,
-            shape = tokens.chipShape,
+            shape = tokens.shapes.chip,
             active = false,
-            tint = tokens.accent,
+            tint = tokens.colors.accent,
         )
     }
     Row(
@@ -521,7 +536,7 @@ private fun DraftEditorActionPill(
             text = label,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (enabled) tokens.inkPrimary else tokens.inkPrimary.copy(alpha = 0.42f)
+            color = if (enabled) tokens.colors.inkPrimary else tokens.colors.inkPrimary.copy(alpha = 0.42f)
         )
     }
 }
@@ -538,8 +553,8 @@ fun FixtureScenarioSheet(
     onSelect: (WorkbenchModels.FixtureScenario) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val tokens = if (activeTokens.night == night && activeTokens.palette == palette) {
         activeTokens
     } else {
@@ -547,16 +562,22 @@ fun FixtureScenarioSheet(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val inkMain = tokens.inkPrimary
-    val inkSub = tokens.inkSecondary
-    val accent = tokens.accent
-    val divider = tokens.divider
-    val cardShape = tokens.cardShape
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
+    val divider = tokens.colors.divider
+    val cardShape = tokens.shapes.card
 
-    provider.AdaptiveBottomSheet(
+    PocketBottomSheetHost(
         onDismiss = onDismiss,
+        spec = UiBottomSheetSpec(
+            cornerRadius = tokens.shapes.sheetTopCorner,
+            contentColor = inkMain,
+            animateEntrance = !LocalReduceMotion.current,
+            windowBlur = provider.supportsLiveBackdrop,
+        ),
         tokens = tokens,
-        contentColor = inkMain,
+        provider = provider,
     ) {
         Column(
             modifier = Modifier
@@ -570,12 +591,17 @@ fun FixtureScenarioSheet(
                 Text(
                     text = stringResource(R.string.chat_fixture_title),
                     fontSize = 17.5.sp,
-                    fontFamily = tokens.titleFont,
+                    fontFamily = tokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = inkMain,
                     modifier = Modifier.weight(1f)
                 )
-                provider.SheetCloseButton(tokens = tokens, onClick = onDismiss)
+                PocketSheetCloseButton(
+                    onClick = onDismiss,
+                    contentDescription = stringResource(R.string.common_close_panel),
+                    tokens = tokens,
+                    provider = provider,
+                )
             }
             Text(stringResource(R.string.chat_fixture_subtitle), fontSize = 12.sp, color = inkSub)
             Spacer(Modifier.height(2.dp))
@@ -583,7 +609,7 @@ fun FixtureScenarioSheet(
                 val selected = current == sc
                 Surface(
                     shape = cardShape,
-                    color = if (selected) tokens.softTint(accent) else tokens.cardBg,
+                    color = if (selected) tokens.colors.softTint(accent) else tokens.colors.cardBg,
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(if (selected) 1.2.dp else 0.85.dp, if (selected) accent else divider, cardShape)

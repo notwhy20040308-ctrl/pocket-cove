@@ -1,36 +1,11 @@
-import { readFile, stat } from "node:fs/promises";
-import { join, normalize, resolve } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { safePath } from "../shared/desktop.mjs";
 import { codexRolloutReader } from "./rollout-source.mjs";
+import { pinnedThreadSection } from "./thread-pins.mjs";
 
 export function codexDatabaseSource(config) {
-  let db, columns, desktopPins;
-  const stateFile = join(config.codexHome, ".codex-global-state.json");
-  const homePath = path => process.platform === "win32" ? normalize(path).toLowerCase() : normalize(path);
-  const home = homePath(resolve(config.codexHome));
-
-  async function legacyPins(hasNativeColumn) {
-    try {
-      const info = await stat(stateFile);
-      const stamp = info.mtimeMs + ":" + info.size + ":" + hasNativeColumn;
-      if (desktopPins?.stamp === stamp) return desktopPins.ids;
-      const state = JSON.parse(await readFile(stateFile, "utf8"));
-      const migrated = new Set();
-      for (const [key, hosts] of Object.entries(state)) {
-        if (!hasNativeColumn || !key.startsWith("electron-owner-value:app-server-migrated-pinned-thread-ids-by-host:")) continue;
-        for (const [host, ids] of Object.entries(hosts ?? {})) {
-          if (host.startsWith("local:") && homePath(host.slice(6)) === home && Array.isArray(ids)) {
-            for (const id of ids) migrated.add(id);
-          }
-        }
-      }
-      const legacy = state["pinned-thread-ids"];
-      const ids = Array.isArray(legacy) ? legacy.filter(id => typeof id === "string" && !migrated.has(id)) : [];
-      desktopPins = { stamp, ids };
-      return ids;
-    } catch { return []; }
-  }
+  let db, columns;
   const readers = new Map();
   function read() {
     if (!db) {
@@ -42,13 +17,9 @@ export function codexDatabaseSource(config) {
 
   return {
     read,
-    async pinnedIds() {
-      const hasNativeColumn = this.threadColumns().has("is_pinned");
-      const ids = new Set(await legacyPins(hasNativeColumn));
-      if (hasNativeColumn) {
-        for (const { id } of read().prepare("SELECT id FROM threads WHERE is_pinned=1 AND archived=0").iterate()) ids.add(id);
-      }
-      return ids;
+    pinnedIds() {
+      return read().prepare("SELECT id FROM threads WHERE thread_section_id=? AND archived=0")
+        .all(pinnedThreadSection).map(({ id }) => id);
     },
     threadColumns() {
       return columns ??= new Set(read().prepare("PRAGMA table_info(threads)").all().map(column => column.name));

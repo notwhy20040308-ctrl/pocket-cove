@@ -259,7 +259,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
   }
 
   async function pinnedIds(stored) {
-    const views = await summarySnapshot();
+    const views = await summarySnapshot(0);
     const ids = new Set(stored);
     for (const { summaries } of views) for (const [id, summary] of Object.entries(summaries ?? {})) {
       if (summary?.annotations?.pinned === true) ids.add(id);
@@ -271,9 +271,30 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
     return ids;
   }
 
+  async function setPinned(id, pinned) {
+    const connection = await endpoint(id);
+    const before = (await trajectories(connection, false))?.[id];
+    if (!before || before.annotations?.archived === true) {
+      throw new HttpError(503, "ANTIGRAVITY_PIN_OWNER_UNAVAILABLE", "请在 Antigravity 桌面打开目标会话");
+    }
+    if ((before.annotations?.pinned === true) === pinned) return;
+    const annotations = { pinned };
+    if (pinned && before.annotations?.conversationGroupId) annotations.conversationGroupId = "";
+    try {
+      await nativeRequest(connection, "UpdateConversationAnnotations", {
+        cascadeIds: [id], annotations, mergeAnnotations: true,
+      }, 2200);
+      const after = (await trajectories(connection, false))?.[id];
+      if (after && (after.annotations?.pinned === true) === pinned) return;
+      throw new HttpError(502, "ANTIGRAVITY_PIN_UNCONFIRMED", "Antigravity 置顶结果待核对，请刷新后重试");
+    } finally {
+      invalidateSummary();
+    }
+  }
+
   return {
     sessions, has, hasRegistered, registerSession, executableReady, endpoints, owner, endpoint,
-    validate, nativeRequest, trajectories, readSummaries, summarySnapshot, pinnedIds, queuedInputs,
+    validate, nativeRequest, trajectories, readSummaries, summarySnapshot, pinnedIds, setPinned, queuedInputs,
     invalidateSummary,
     lastViewCount: () => lastViewCount,
     registeredIds: () => [...sessions],

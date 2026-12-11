@@ -45,10 +45,10 @@ internal fun ThemeSkinGallery(
     @Suppress("UNUSED_PARAMETER") paperHost: Boolean,
     onSelectSkin: (String) -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
-    val shape = skinTokens.inputShape
-    val previewShape = RoundedCornerShape(if (skinTokens.floatingChrome) 8.dp else 4.dp)
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
+    val shape = skinTokens.shapes.input
+    val previewShape = RoundedCornerShape(if (skinTokens.capabilities.floatingChrome) 8.dp else 4.dp)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -57,8 +57,8 @@ internal fun ThemeSkinGallery(
             val selected = skin.id == activeSkinId
             Column(
                 modifier = Modifier.weight(1f).clip(shape)
-                    .background(tokens.insetBg)
-                    .border(if (selected) 1.5.dp else 0.75.dp, if (selected) tokens.accent else tokens.edge, shape)
+                    .background(tokens.colors.insetBg)
+                    .border(if (selected) 1.5.dp else 0.75.dp, if (selected) tokens.colors.accent else tokens.colors.divider, shape)
                     .selectable(selected = selected, role = Role.RadioButton) { onSelectSkin(skin.id) }
                     .padding(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,8 +81,8 @@ internal fun ThemeSkinGallery(
                     else -> skin.title
                 }
                 Text(
-                    skinTitle, color = tokens.inkMain, fontSize = 12.sp,
-                    fontFamily = skinTokens.titleFont,
+                    skinTitle, color = tokens.colors.inkPrimary, fontSize = 12.sp,
+                    fontFamily = skinTokens.typography.titleFont,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -94,9 +94,9 @@ internal fun ThemeSkinGallery(
 @Composable
 private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
     val previewTokens = remember(night, palette) {
-        PocketSkinRegistry.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
+        BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = night, palette = palette)
     }
-    val accent = previewTokens.accent
+    val accent = previewTokens.colors.accent
     val bgTop = if (night) {
         if (palette == SNOWGLOBE_PALETTE_ID) Color(0xFF061329) else Color(0xFF0A1020)
     } else when (palette) {
@@ -113,7 +113,7 @@ private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
         Color(0xFFF9FBFF)
     }
     val glassSurf = if (night) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.78f)
-    val lineCol = previewTokens.inkPrimary.copy(alpha = if (night) 0.42f else 0.35f)
+    val lineCol = previewTokens.colors.inkPrimary.copy(alpha = if (night) 0.42f else 0.35f)
 
     Box(
         modifier = Modifier
@@ -172,20 +172,20 @@ private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
 @Composable
 private fun PaperJournalMiniPreview(night: Boolean, palette: String) {
     val previewTokens = remember(night, palette) {
-        PocketSkinRegistry.resolveTokens(skinId = "paper_journal", night = night, palette = palette)
+        BuiltInSkinsBootstrap.resolveTokens(skinId = "paper_journal", night = night, palette = palette)
     }
-    val page = previewTokens.canvasBg
-    val note = lerp(previewTokens.cardBg, previewTokens.warn, if (night) 0.10f else 0.08f)
-    val noteEdge = previewTokens.divider
-    val tape = lerp(previewTokens.badgeBacking, previewTokens.warn, 0.24f).copy(alpha = 0.68f)
-    val seal = previewTokens.sealAccent
-    val stamp = previewTokens.accent
-    val inkLine = previewTokens.inkPrimary.copy(alpha = 0.68f)
-    val rule = previewTokens.divider
-    val ruleStrong = lerp(previewTokens.divider, previewTokens.inkPrimary, 0.22f)
-    val noteShadow = previewTokens.inkPrimary.copy(alpha = if (night) 0.34f else 0.12f)
-    val cardFill = previewTokens.cardBg
-    val folderTabIdle = previewTokens.badgeBacking
+    val page = previewTokens.colors.canvasBg
+    val note = lerp(previewTokens.colors.cardBg, previewTokens.colors.warn, if (night) 0.10f else 0.08f)
+    val noteEdge = previewTokens.colors.divider
+    val tape = lerp(previewTokens.colors.badgeBacking, previewTokens.colors.warn, 0.24f).copy(alpha = 0.68f)
+    val seal = previewTokens.colors.sealAccent
+    val stamp = previewTokens.colors.accent
+    val inkLine = previewTokens.colors.inkPrimary.copy(alpha = 0.68f)
+    val rule = previewTokens.colors.divider
+    val ruleStrong = lerp(previewTokens.colors.divider, previewTokens.colors.inkPrimary, 0.22f)
+    val noteShadow = previewTokens.colors.inkPrimary.copy(alpha = if (night) 0.34f else 0.12f)
+    val cardFill = previewTokens.colors.cardBg
+    val folderTabIdle = previewTokens.colors.badgeBacking
 
     Box(
         modifier = Modifier

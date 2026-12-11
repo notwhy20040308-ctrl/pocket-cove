@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = Path("skills/agentpocket-ui-craft")
 INVENTORY = Path("docs/interaction-inventory.md")
 INTERACTION_MAP = Path("docs/interaction-code-map.json")
+KOTLIN_ROOT = Path("android-compose")
 KOTLIN = Path("android-compose/app/src/main/kotlin/com/lumi/agentpocket")
 # The original seven published ranges. New IDs are checked for uniqueness and counted automatically.
 BASELINE = {"H": 8, "S": 7, "R": 15, "C": 14, "P": 16, "F": 8, "T": 12}
@@ -251,9 +252,11 @@ def check(root):
             *sorted((skill / "references").glob("*.md"))]
     counts, errors = check_inventory(markdown_lines(root / INVENTORY))
     base = root / KOTLIN
+    kotlin_root = root / KOTLIN_ROOT
     filenames = defaultdict(list)
-    for path in base.rglob("*.kt"):
-        filenames[path.name].append(path)
+    for path in kotlin_root.rglob("*.kt"):
+        if "src" in path.parts and "main" in path.parts:
+            filenames[path.name].append(path)
     links = files = symbols = 0
     for doc in docs:
         for number, line in markdown_lines(doc):
@@ -287,7 +290,7 @@ def check(root):
             directory = base
             for filename, symbol in source_refs(line):
                 path = Path(filename)
-                if path.is_relative_to(KOTLIN):
+                if path.is_relative_to(KOTLIN_ROOT):
                     target = root / path
                     directory = target.parent
                 elif path.parts[0] in {"core", "feature", "ui"}:
@@ -301,7 +304,7 @@ def check(root):
                     target = matches[0]
                 else:
                     target = directory / path
-                if not target.is_file() or not target.resolve().is_relative_to(base):
+                if not target.is_file() or not target.resolve().is_relative_to(kotlin_root):
                     errors.append(f"{location}: missing Kotlin file {filename}")
                     continue
                 if symbol:

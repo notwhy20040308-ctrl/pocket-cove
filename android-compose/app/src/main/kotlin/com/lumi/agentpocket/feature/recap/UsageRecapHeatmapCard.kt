@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Interactive Activity Heatmap / 24h Rhythm card inside a unified four-state HubGroupCard:
@@ -51,11 +52,11 @@ internal fun UsageRecapHeatmapCard(
     peakHourRequests: Long,
     tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     val showDailyMatrix = period != "day" && dailySeries.size > 1
     val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
-    val headingFont = theme.titleFont
+    val headingFont = theme.typography.titleFont
 
     HubGroupCard(night = night, theme = theme) {
         if (showDailyMatrix) {
@@ -91,7 +92,7 @@ private fun RecapDailyHeatMatrixContent(
     peakHourRequests: Long,
     tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     headingFont: FontFamily,
     tnum: TextStyle
 ) {
@@ -125,7 +126,7 @@ private fun RecapDailyHeatMatrixContent(
                 fontSize = 13.5.sp,
                 fontFamily = headingFont,
                 fontWeight = FontWeight.Bold,
-                color = theme.inkMain
+                color = theme.colors.inkPrimary
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -146,7 +147,7 @@ private fun RecapDailyHeatMatrixContent(
                     text = day,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
-                    color = theme.inkSub.copy(alpha = 0.78f),
+                    color = theme.colors.inkSecondary.copy(alpha = 0.78f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
                 )
@@ -187,13 +188,13 @@ private fun RecapDailyHeatMatrixContent(
             Text(
                 text = "${cells.first().shortDate} ~ ${cells.last().shortDate}",
                 fontSize = 10.sp,
-                color = theme.inkSub,
+                color = theme.colors.inkSecondary,
                 style = tnum,
                 maxLines = 1
             )
             Spacer(Modifier.weight(1f))
-            Text(stringResource(R.string.heatmap_legend_less), fontSize = 10.sp, color = theme.inkSub)
-            val swatchShape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 3.dp else 2.5.dp)
+            Text(stringResource(R.string.heatmap_legend_less), fontSize = 10.sp, color = theme.colors.inkSecondary)
+            val swatchShape = RoundedCornerShape(if (theme.capabilities.floatingChrome) 3.dp else 2.5.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 listOf(
                     RecapHeatTier.ZERO,
@@ -206,11 +207,11 @@ private fun RecapDailyHeatMatrixContent(
                         Modifier
                             .size(9.5.dp)
                             .clip(swatchShape)
-                            .background(heatTileFill(tier, tint, night, theme.skinTokens))
+                            .background(heatTileFill(tier, tint, night, theme))
                     )
                 }
             }
-            Text(stringResource(R.string.heatmap_legend_more), fontSize = 10.sp, color = theme.inkSub)
+            Text(stringResource(R.string.heatmap_legend_more), fontSize = 10.sp, color = theme.colors.inkSecondary)
         }
     }
 
@@ -225,7 +226,7 @@ private fun RecapDailyHeatMatrixContent(
                 Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (selectedCell.requests > 0L) tint else theme.inkSub.copy(alpha = 0.4f))
+                    .background(if (selectedCell.requests > 0L) tint else theme.colors.inkSecondary.copy(alpha = 0.4f))
             )
             val parsedDow = remember(selectedCell.date) {
                 runCatching { java.time.LocalDate.parse(selectedCell.date).dayOfWeek }.getOrNull()
@@ -240,7 +241,7 @@ private fun RecapDailyHeatMatrixContent(
                 text = dateTitle,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = theme.inkMain,
+                color = theme.colors.inkPrimary,
                 style = tnum,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -250,7 +251,7 @@ private fun RecapDailyHeatMatrixContent(
                 text = stringResource(R.string.heatmap_cell_count, selectedCell.requests),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (selectedCell.requests > 0L) tint else theme.inkSub,
+                color = if (selectedCell.requests > 0L) tint else theme.colors.inkSecondary,
                 style = tnum,
                 maxLines = 1,
                 softWrap = false
@@ -259,7 +260,7 @@ private fun RecapDailyHeatMatrixContent(
                 Text(
                     text = selectedCell.sharePct,
                     fontSize = 11.sp,
-                    color = theme.inkSub,
+                    color = theme.colors.inkSecondary,
                     style = tnum,
                     maxLines = 1,
                     softWrap = false
@@ -275,19 +276,19 @@ private fun RecapHeatDayTile(
     selected: Boolean,
     tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     tnum: TextStyle,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(if (theme.skinTokens.floatingChrome) 8.dp else 5.dp)
-    val fill = heatTileFill(cell.tier, tint, night, theme.skinTokens)
+    val shape = RoundedCornerShape(if (theme.capabilities.floatingChrome) 8.dp else 5.dp)
+    val fill = heatTileFill(cell.tier, tint, night, theme)
     val textColor = when {
         cell.tier == RecapHeatTier.HIGH || cell.tier == RecapHeatTier.PEAK -> Color.White
-        cell.tier == RecapHeatTier.ZERO -> theme.inkSub.copy(alpha = 0.72f)
-        else -> theme.inkMain
+        cell.tier == RecapHeatTier.ZERO -> theme.colors.inkSecondary.copy(alpha = 0.72f)
+        else -> theme.colors.inkPrimary
     }
-    val selectedBorder = if (theme.skinTokens.floatingChrome && night) Color.White else theme.inkMain
+    val selectedBorder = if (theme.capabilities.floatingChrome && night) Color.White else theme.colors.inkPrimary
 
     val cellCd = stringResource(R.string.recap_cell_cd, cell.date, cell.requests)
     Box(
@@ -298,7 +299,7 @@ private fun RecapHeatDayTile(
             .background(fill)
             .then(
                 if (selected) Modifier.border(1.4.dp, selectedBorder, shape)
-                else if (!theme.skinTokens.floatingChrome && cell.tier == RecapHeatTier.ZERO) Modifier.border(0.6.dp, theme.edge, shape)
+                else if (!theme.capabilities.floatingChrome && cell.tier == RecapHeatTier.ZERO) Modifier.border(0.6.dp, theme.colors.divider, shape)
                 else Modifier
             )
             .semantics { contentDescription = cellCd }
@@ -322,7 +323,7 @@ private fun RecapHourlyRhythmContent(
     peakHourRequests: Long,
     tint: Color,
     night: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     headingFont: FontFamily,
     tnum: TextStyle
 ) {
@@ -331,7 +332,7 @@ private fun RecapHourlyRhythmContent(
     var inspectedHour by remember(buckets) { mutableStateOf<Int?>(null) }
     val activeBucket = inspectedHour?.let { buckets.getOrNull(it) }
     val mutedTrack = when {
-        !theme.skinTokens.floatingChrome -> theme.insetBg
+        !theme.capabilities.floatingChrome -> theme.colors.insetBg
         night -> Color.White.copy(alpha = 0.11f)
         else -> Color.Black.copy(alpha = 0.07f)
     }
@@ -350,7 +351,7 @@ private fun RecapHourlyRhythmContent(
                 fontSize = 13.5.sp,
                 fontFamily = headingFont,
                 fontWeight = FontWeight.Bold,
-                color = theme.inkMain
+                color = theme.colors.inkPrimary
             )
             Spacer(Modifier.weight(1f))
             val badgeText = if (activeBucket != null) {
@@ -372,7 +373,7 @@ private fun RecapHourlyRhythmContent(
         }
 
         // Interactive 24-bar rhythm chart
-        val barShape = if (theme.skinTokens.floatingChrome) {
+        val barShape = if (theme.capabilities.floatingChrome) {
             RoundedCornerShape(3.dp)
         } else {
             RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
@@ -419,15 +420,15 @@ private fun RecapHourlyRhythmContent(
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("00:00", "06:00", "12:00", "18:00", "23:00").forEach { tick ->
-                Text(tick, fontSize = 10.sp, color = theme.inkSub, style = tnum, maxLines = 1)
+                Text(tick, fontSize = 10.sp, color = theme.colors.inkSecondary, style = tnum, maxLines = 1)
             }
         }
     }
 }
 
-private fun heatTileFill(tier: RecapHeatTier, tint: Color, night: Boolean, tokens: PocketSkinTokens): Color = when (tier) {
+private fun heatTileFill(tier: RecapHeatTier, tint: Color, night: Boolean, tokens: UiSkinTokens): Color = when (tier) {
     RecapHeatTier.ZERO -> when {
-        !tokens.floatingChrome -> tokens.insetBg
+        !tokens.capabilities.floatingChrome -> tokens.colors.insetBg
         night -> Color.White.copy(alpha = 0.08f)
         else -> Color.Black.copy(alpha = 0.06f)
     }

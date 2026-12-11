@@ -16,11 +16,31 @@ import com.lumi.agentpocket.ui.components.scroll.PocketScrollStateFastScrollMath
 import com.lumi.agentpocket.ui.components.scroll.PocketScrollStateFastScroller
 import com.lumi.agentpocket.ui.components.scroll.shouldShowPocketFastScroller
 import com.lumi.agentpocket.ui.components.scroll.shouldShowPocketOverflowFastScroller
+import com.lumi.agentpocket.ui.contract.scroll.LocalUiFastScrollSide
+import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollGutterBounds
+import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollPlacement
 import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollPreview
+import com.lumi.agentpocket.ui.contract.scroll.UiFastScrollSide
+import com.lumi.agentpocket.ui.contract.scroll.resolveUiFastScrollPlacement
+import com.lumi.agentpocket.ui.contract.scroll.resolveUiFastScrollSide
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal val FastScrollHitWidth: Dp = PocketFastScrollHitWidth
+
+internal typealias FastScrollerSide = UiFastScrollSide
+internal typealias FastScrollerPlacement = UiFastScrollPlacement
+internal typealias FastScrollerGutterBounds = UiFastScrollGutterBounds
+internal val LocalFastScrollerSide = LocalUiFastScrollSide
+
+internal fun resolveFastScrollerSide(edgeHandleLeft: Boolean): FastScrollerSide =
+    resolveUiFastScrollSide(edgeHandleLeft)
+
+internal fun resolveFastScrollerPlacement(side: FastScrollerSide): FastScrollerPlacement =
+    resolveUiFastScrollPlacement(side)
+
+internal fun resolveFastScrollerPlacementForEdgeHandle(edgeHandleLeft: Boolean): FastScrollerPlacement =
+    resolveUiFastScrollPlacement(resolveUiFastScrollSide(edgeHandleLeft))
 
 internal fun LazyListState.showFastScroller(rowCount: Int): Boolean =
     shouldShowPocketFastScroller(rowCount)
@@ -115,12 +135,9 @@ private fun ProvideAdaptedFastScrollSkin(
 ) {
     val activeUiTokens = LocalUiSkinTokens.current
     val activeUiProvider = LocalUiSurfaceProvider.current
-    val activePocketTokens = LocalPocketSkinTokens.current
-    val activePocketProvider = LocalPocketSurfaceProvider.current
     val effectivePalette = palette ?: activeUiTokens.palette
 
-    val matchesActiveSkin = activeUiTokens.skinId == activePocketProvider.skinId &&
-        activeUiProvider.skinId == activePocketProvider.skinId &&
+    val matchesActiveSkin = activeUiTokens.skinId == activeUiProvider.skinId &&
         activeUiTokens.night == night &&
         activeUiTokens.palette == effectivePalette &&
         (ink == null || activeUiTokens.colors.inkPrimary == ink) &&
@@ -131,25 +148,15 @@ private fun ProvideAdaptedFastScrollSkin(
         return
     }
 
-    val needsTokenResolve = activePocketTokens.skinId != activePocketProvider.skinId ||
-        activePocketTokens.night != night ||
-        activePocketTokens.palette != effectivePalette
-    val basePocketTokens = if (needsTokenResolve) {
-        remember(activePocketProvider, night, effectivePalette) {
-            activePocketProvider.resolveTokens(night = night, palette = effectivePalette)
+    val needsTokenResolve = activeUiTokens.skinId != activeUiProvider.skinId ||
+        activeUiTokens.night != night ||
+        activeUiTokens.palette != effectivePalette
+    val baseUiTokens = if (needsTokenResolve) {
+        remember(activeUiProvider, night, effectivePalette) {
+            activeUiProvider.resolveTokens(night = night, palette = effectivePalette)
         }
     } else {
-        activePocketTokens
-    }
-    val baseUiTokens = if (needsTokenResolve || activeUiTokens.skinId != basePocketTokens.skinId) {
-        remember(basePocketTokens) { basePocketTokens.toUiSkinTokens() }
-    } else {
         activeUiTokens
-    }
-    val uiProvider = if (activeUiProvider.skinId != activePocketProvider.skinId) {
-        rememberUiSurfaceProviderAdapter(activePocketProvider)
-    } else {
-        activeUiProvider
     }
 
     val adaptedUiTokens = remember(baseUiTokens, ink, secondary, accent) {
@@ -163,9 +170,8 @@ private fun ProvideAdaptedFastScrollSkin(
     }
 
     CompositionLocalProvider(
-        LocalPocketSkinTokens provides basePocketTokens,
         LocalUiSkinTokens provides adaptedUiTokens,
-        LocalUiSurfaceProvider provides uiProvider,
+        LocalUiSurfaceProvider provides activeUiProvider,
         content = content,
     )
 }
@@ -189,6 +195,7 @@ internal fun ListFastScroller(
     accent: Color,
     onScrubbingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
+    side: FastScrollerSide = FastScrollerSide.RIGHT,
 ) {
     ProvideAdaptedFastScrollSkin(
         night = night,
@@ -206,6 +213,7 @@ internal fun ListFastScroller(
             onScrubbingChange = onScrubbingChange,
             modifier = modifier,
             hitWidth = FastScrollHitWidth,
+            side = side,
         )
     }
 }
@@ -225,6 +233,7 @@ internal fun ScrollStateFastScroller(
     onScrubbingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     hitWidth: Dp = FastScrollHitWidth,
+    side: FastScrollerSide = FastScrollerSide.RIGHT,
 ) {
     ProvideAdaptedFastScrollSkin(
         night = night,
@@ -240,6 +249,7 @@ internal fun ScrollStateFastScroller(
             onScrubbingChange = onScrubbingChange,
             modifier = modifier,
             hitWidth = hitWidth,
+            side = side,
         )
     }
 }
@@ -261,6 +271,7 @@ internal fun PixelFastScroller(
     onScrubbingChange: (Boolean) -> Unit = {},
     hitWidth: Dp = FastScrollHitWidth,
     requireThumbHit: Boolean = false,
+    side: FastScrollerSide = FastScrollerSide.RIGHT,
 ) {
     ProvideAdaptedFastScrollSkin(
         night = night,
@@ -278,6 +289,7 @@ internal fun PixelFastScroller(
             onScrubbingChange = onScrubbingChange,
             hitWidth = hitWidth,
             requireThumbHit = requireThumbHit,
+            side = side,
         )
     }
 }

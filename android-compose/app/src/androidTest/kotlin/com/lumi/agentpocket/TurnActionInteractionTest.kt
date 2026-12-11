@@ -167,7 +167,6 @@ class TurnActionInteractionTest {
                 val state = live.value.chatProjection()
                 CompositionLocalProvider(
                     LocalPaperJournal provides paper,
-                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalReduceMotion provides true
                 ) {
                     AgentPocketTheme(false) {

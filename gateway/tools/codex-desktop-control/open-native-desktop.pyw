@@ -175,12 +175,74 @@ def await_bridge(launcher, timeout, started=None):
         time.sleep(1)
 
 
+def bridge_outdated(launcher):
+    try:
+        broker = Path(launcher["CFG"].get("broker", ""))
+        if not broker.is_file() or "pinVersion" not in broker.read_text(encoding="utf-8", errors="ignore"):
+            return False
+        ready = launcher["rjson"](ROOT / "bridge-ready.json")
+        token = (ROOT / "bridge.auth").read_text(encoding="utf-8").strip()
+        status = launcher["call"](ready["port"], "/status", {"X-Pocket-Probe": token})
+        return status.get("initialized") is True and not status.get("pinVersion")
+    except (OSError, ValueError, KeyError, URLError):
+        return False
+
+
+def codex_is_idle(launcher):
+    try:
+        rows = launcher["gateway_request"]("/api/agents/sessions?agent=codex&limit=64").get("sessions", [])
+        if any(row.get("status") in ("running", "waiting", "queued") for row in rows):
+            return False
+        pending = launcher["gateway_request"]("/api/pending-interactions?status=pending&limit=100").get("items", [])
+        return not any(str(item.get("sessionId", "")).startswith("codex:") for item in pending)
+    except (OSError, ValueError, KeyError, URLError, ConnectionError):
+        return False
+
+
+def close_codex_for_upgrade(pids, launcher):
+    old_ready = {}
+    try:
+        old_ready = launcher["rjson"](ROOT / "bridge-ready.json")
+    except (OSError, ValueError):
+        old_ready = {}
+    launcher["close_window"](pids)
+    wait_for_desktop_exit(pids, 4)
+    remaining = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
+    if remaining and codex_is_idle(launcher):
+        KERNEL.TerminateProcess.argtypes = (w.HANDLE, w.UINT)
+        for pid in sorted(remaining):
+            handle = KERNEL.OpenProcess(0x00101001, False, pid)
+            if not handle:
+                continue
+            try:
+                if is_codex(pid):
+                    KERNEL.TerminateProcess(handle, 0)
+            finally:
+                KERNEL.CloseHandle(handle)
+        wait_for_desktop_exit(remaining, 10)
+    remaining = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
+    if not remaining:
+        KERNEL.TerminateProcess.argtypes = (w.HANDLE, w.UINT)
+        for key in ("pid", "nativePid"):
+            stale = old_ready.get(key)
+            if isinstance(stale, int) and stale > 0:
+                handle = KERNEL.OpenProcess(0x00100001, False, stale)
+                if handle:
+                    try:
+                        KERNEL.TerminateProcess(handle, 0)
+                    finally:
+                        KERNEL.CloseHandle(handle)
+    return remaining
+
+
 def open_pocket(launcher, gateway_only):
     health = ensure_gateway(launcher)
     if gateway_only:
         report("gateway_ready", gateway_only=True, version=health["version"])
         return
     pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
+    if pids and health.get("codexNativeControl") is True and bridge_outdated(launcher) and codex_is_idle(launcher):
+        pids = close_codex_for_upgrade(pids, launcher)
     if pids and health.get("codexDesktopBridge", {}).get("state") != "detached":
         decision = recover_hung(pids, launcher)
         if decision == "kept":

@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import org.json.JSONObject
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * First-class representation of a queued/waiting message shown in the dedicated
@@ -355,14 +356,14 @@ internal data class QueuedTrayColors(
     val dangerInk: Color
 )
 
-internal fun resolveQueuedTrayColors(tokens: AdaptiveSheetTokens, night: Boolean): QueuedTrayColors {
-    val skin = tokens.skinTokens
-    val warnAccent = skin.warn
-    val dangerAccent = skin.danger
+internal fun resolveQueuedTrayColors(tokens: UiSkinTokens, night: Boolean): QueuedTrayColors {
+    val skin = tokens
+    val warnAccent = skin.colors.warn
+    val dangerAccent = skin.colors.danger
     return QueuedTrayColors(
         warnAccent = warnAccent,
-        promoteInk = if (skin.floatingChrome && night) Color(0xFF93C5FD) else skin.accent,
+        promoteInk = if (skin.capabilities.floatingChrome && night) Color(0xFF93C5FD) else skin.colors.accent,
         dangerAccent = dangerAccent,
-        dangerInk = if (skin.floatingChrome && night) Color(0xFFFF8A92) else dangerAccent
+        dangerInk = if (skin.capabilities.floatingChrome && night) Color(0xFFFF8A92) else dangerAccent
     )
 }

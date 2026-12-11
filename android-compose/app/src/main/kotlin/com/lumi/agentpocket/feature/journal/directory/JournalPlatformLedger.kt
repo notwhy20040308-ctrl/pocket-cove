@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun JournalPlatformLedgerSection(
@@ -50,8 +54,8 @@ internal fun JournalPlatformLedgerSection(
     loading: Boolean = false,
     sectionTitle: String? = null,
     heatmapLabel: String? = null,
-    tokens: PocketSkinTokens = LocalPocketSkinTokens.current,
-    provider: PocketSurfaceProvider = LocalPocketSurfaceProvider.current,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+    provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     val activeTokens = remember(tokens, provider, night, palette) {
         if (tokens.night == night && tokens.palette == palette) {
@@ -60,9 +64,9 @@ internal fun JournalPlatformLedgerSection(
             provider.resolveTokens(night = night, palette = palette)
         }
     }
-    val ink = activeTokens.inkPrimary
-    val inkMuted = activeTokens.inkSecondary
-    val rule = activeTokens.divider
+    val ink = activeTokens.colors.inkPrimary
+    val inkMuted = activeTokens.colors.inkSecondary
+    val rule = activeTokens.colors.divider
 
     // Keep reset countdowns fresh once per minute while Home ledger is visible
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -89,7 +93,7 @@ internal fun JournalPlatformLedgerSection(
                 Text(
                     text = "QUOTA LEDGER",
                     fontSize = 9.5.sp,
-                    fontFamily = activeTokens.metaFont,
+                    fontFamily = activeTokens.typography.metaFont,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
                     color = inkMuted,
@@ -97,7 +101,7 @@ internal fun JournalPlatformLedgerSection(
                 Text(
                     text = sectionTitle ?: stringResource(R.string.home_section_platforms_quota),
                     fontSize = 17.sp,
-                    fontFamily = activeTokens.titleFont,
+                    fontFamily = activeTokens.typography.titleFont,
                     fontWeight = FontWeight.Bold,
                     color = ink,
                 )
@@ -105,8 +109,8 @@ internal fun JournalPlatformLedgerSection(
             Box(
                 modifier = with(provider) {
                     Modifier
-                        .clip(activeTokens.chipShape)
-                        .chipSurface(tokens = activeTokens, tint = activeTokens.accent, selected = false)
+                        .clip(activeTokens.shapes.chip)
+                        .chipSurface(tokens = activeTokens, tint = activeTokens.colors.accent, selected = false)
                         .clickable(onClick = onOpenHeatmap)
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 },
@@ -115,7 +119,7 @@ internal fun JournalPlatformLedgerSection(
                     text = heatmapLabel ?: stringResource(R.string.home_heatmap_28d),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = activeTokens.accent,
+                    color = activeTokens.colors.accent,
                 )
             }
         }
@@ -208,7 +212,7 @@ internal fun JournalPlatformLedgerSection(
                         model = rowModel,
                         nowMs = nowMs,
                         pColor = pColor,
-                        runningTint = activeTokens.sealAccent,
+                        runningTint = activeTokens.colors.sealAccent,
                         ink = ink,
                         inkMuted = inkMuted,
                         night = night,
@@ -453,7 +457,7 @@ private fun JournalPlatformHeaderRow(
 private fun JournalSinglePoolSingleWindowBody(
     pool: JournalPoolProjection,
     nowMs: Long,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ink: Color,
     inkMuted: Color,
     night: Boolean
@@ -514,7 +518,7 @@ private fun JournalSinglePoolSingleWindowBody(
 private fun JournalSinglePoolDualWindowBody(
     pool: JournalPoolProjection,
     nowMs: Long,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ink: Color,
     inkMuted: Color,
     night: Boolean
@@ -613,7 +617,7 @@ private fun JournalSinglePoolDualWindowBody(
 private fun JournalMultiPoolLedgerGrid(
     pools: List<JournalPoolProjection>,
     nowMs: Long,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ink: Color,
     inkMuted: Color,
     rule: Color,
@@ -678,7 +682,7 @@ private fun JournalMultiPoolLedgerGrid(
 private fun JournalPoolLedgerCell(
     pool: JournalPoolProjection,
     nowMs: Long,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     ink: Color,
     inkMuted: Color,
     night: Boolean,
@@ -828,13 +832,13 @@ private fun JournalDualRailProgressBar(
     secondaryFraction: Float?,
     secondaryColor: Color?,
     night: Boolean,
-    tokens: PocketSkinTokens,
+    tokens: UiSkinTokens,
     modifier: Modifier = Modifier
 ) {
     val dual = secondaryFraction != null && secondaryColor != null
-    val track = if (night) tokens.insetBg else Color(0xFFE4D8C1)
-    val border = tokens.divider.copy(alpha = if (night) 0.55f else 0.45f)
-    val separator = tokens.cardBg
+    val track = if (night) tokens.colors.insetBg else Color(0xFFE4D8C1)
+    val border = tokens.colors.divider.copy(alpha = if (night) 0.55f else 0.45f)
+    val separator = tokens.colors.cardBg
     val shape = RoundedCornerShape(JournalQuotaBarSpec.CORNER_RADIUS_DP.dp)
     val totalHeight = if (dual) {
         JournalQuotaBarSpec.DUAL_TOTAL_HEIGHT_DP.dp

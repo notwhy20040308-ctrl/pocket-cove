@@ -30,9 +30,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
- * Single-copy chat top chrome driven purely by [LocalPocketSkinTokens] and [LocalPocketSurfaceProvider].
+ * Single-copy chat top chrome driven purely by [LocalUiSkinTokens] and [LocalUiSurfaceProvider].
  * Supports both floating island chrome (including the Landscape Pad three-island dock) and
  * edge-to-edge editorial folio chrome, with optional [maxContentWidth] centering for wide tablet panes.
  */
@@ -73,8 +77,8 @@ internal fun BoxScope.UnifiedChatTopBar(
     edgeLevel: () -> Int = { 0 },
     maxContentWidth: Dp = Dp.Unspecified,
 ) {
-    val tokens = LocalPocketSkinTokens.current
-    val provider = LocalPocketSurfaceProvider.current
+    val tokens = LocalUiSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
     val padBridge = LocalPadWorkbenchBridge.current
     val isLandscapePad = padBridge?.isLandscapePad == true
     val isPadSplitPane = isLandscapePad && padBridge?.isSplitActive == true
@@ -117,7 +121,7 @@ internal fun BoxScope.UnifiedChatTopBar(
         }
     }
 
-    if (!tokens.floatingChrome && !isLandscapePad && statusTopDp > 0.dp) {
+    if (!tokens.capabilities.floatingChrome && !isLandscapePad && statusTopDp > 0.dp) {
         UnifiedTopBarEdgeScrim(
             statusTopDp = statusTopDp,
             pureReadingMode = pureReadingMode,
@@ -279,8 +283,8 @@ private fun BoxScope.UnifiedTopBarEdgeScrim(
 @Composable
 private fun UnifiedTopBarSurfaceHost(
     sessionId: String,
-    tokens: PocketSkinTokens,
-    provider: PocketSurfaceProvider,
+    tokens: UiSkinTokens,
+    provider: UiSurfaceProvider,
     isLandscapePad: Boolean,
     isPadSplitPane: Boolean,
     padBridge: PadWorkbenchBridgeActions?,
@@ -290,7 +294,7 @@ private fun UnifiedTopBarSurfaceHost(
     trailingActions: @Composable () -> Unit,
     headerBody: @Composable ColumnScope.() -> Unit,
 ) {
-    if (tokens.floatingChrome) {
+    if (tokens.capabilities.floatingChrome) {
         val compactPadTrio = isLandscapePad && !isPadSplitPane && padBridge != null
         Box(
             contentAlignment = Alignment.TopCenter,
@@ -299,7 +303,7 @@ private fun UnifiedTopBarSurfaceHost(
                 .onSizeChanged { onHeightChange(it.height) }
                 .then(if (isLandscapePad) Modifier else Modifier.statusBarsPadding())
                 .padding(
-                    horizontal = tokens.chromeHorizontalMargin,
+                    horizontal = tokens.metrics.chromeHorizontalMargin,
                     vertical = 6.dp,
                 ),
         ) {
@@ -317,7 +321,7 @@ private fun UnifiedTopBarSurfaceHost(
                     modifier = Modifier
                         .then(widthCapModifier)
                         .fillMaxWidth()
-                        .let { mod -> with(provider) { mod.topChromeSurface(tokens, edgeLevel) } }
+                        .let { mod -> with(provider) { mod.chromeBarSurface(tokens = tokens, topBar = true, focused = false, edgeLevel = edgeLevel) } }
                         .padding(
                             start = ChatTopBarMetrics.GLASS_INNER_HORIZONTAL_PADDING_DP.dp,
                             end = ChatTopBarMetrics.GLASS_INNER_HORIZONTAL_PADDING_DP.dp,
@@ -334,7 +338,7 @@ private fun UnifiedTopBarSurfaceHost(
             modifier = Modifier
                 .fillMaxWidth()
                 .onSizeChanged { onHeightChange(it.height) }
-                .let { mod -> with(provider) { mod.topChromeSurface(tokens, edgeLevel) } }
+                .let { mod -> with(provider) { mod.chromeBarSurface(tokens = tokens, topBar = true, focused = false, edgeLevel = edgeLevel) } }
                 .then(if (isLandscapePad) Modifier else Modifier.statusBarsPadding()),
         ) {
             Column(

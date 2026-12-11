@@ -673,7 +673,24 @@
     <!-- P3: On-Demand Diff & Markdown Reader Sheet -->
     <string name="chat_reader_mode_rendered">Rendered</string>
     <string name="chat_reader_mode_raw">Raw</string>
+    <string name="chat_reader_mode_diff">Changes</string>
     <string name="chat_reader_badge_md">MD</string>
+    <string name="chat_reader_open_doc_desc">Open Markdown document %1$s</string>
+    <string name="chat_reader_outline_button">Outline</string>
+    <string name="chat_reader_outline_desc">Jump to document heading</string>
+    <string name="chat_reader_badge_delta_sync">Delta sync</string>
+    <string name="chat_reader_badge_delta_saved">Delta · saved %1$s</string>
+    <string name="chat_reader_diff_vs_reviewed">Comparing against reviewed version</string>
+    <string name="chat_reader_diff_vs_previous">Comparing against previous version</string>
+    <string name="chat_reader_diff_no_changes">No line changes since base version</string>
+    <string name="chat_reader_diff_loading">Computing changes…</string>
+    <string name="chat_reader_diff_unavailable">Could not load base version to compute diff</string>
+    <string name="chat_reader_review_approve">Approve plan</string>
+    <string name="chat_reader_review_comment">Add review note</string>
+    <string name="chat_reader_review_comment_placeholder">Enter concise review feedback…</string>
+    <string name="chat_reader_review_send">Send</string>
+    <string name="chat_reader_review_sent_toast">Review feedback sent</string>
+    <string name="chat_reader_review_section_tag">Section: %1$s</string>
     <string name="chat_reader_loading">Loading content…</string>
     <string name="chat_reader_truncated_footnote">Truncated to size limit; view full file on desktop</string>
     <string name="chat_reader_empty_diff">No line diff available for this file</string>
@@ -690,6 +707,15 @@
     <string name="chat_reader_badge_snippet_diff">Snippet diff</string>
     <string name="chat_reader_badge_write_snapshot">Write snapshot</string>
     <string name="chat_reader_badge_current_file">Current file</string>
+    <string name="chat_reader_html_render_failed_title">HTML sandbox render interrupted</string>
+    <string name="chat_reader_html_render_failed_detail">The isolated WebView renderer stopped or failed to load this report. You can inspect the raw HTML source or retry rendering.</string>
+    <string name="chat_reader_html_switch_to_raw">View source</string>
+    <string name="chat_reader_html_viewport_mobile">Mobile fit</string>
+    <string name="chat_reader_html_viewport_desktop">Desktop</string>
+    <string name="chat_reader_html_fullscreen">Fullscreen</string>
+    <string name="chat_reader_html_exit_fullscreen">Exit fullscreen</string>
+    <string name="chat_reader_html_review_toggle">Review</string>
+    <string name="chat_reader_html_text_zoom_desc">Cycle report font size</string>
 
     <!-- P-1OD / P-1OF: Goal Mode Status Strip & Edge Handle Beacon -->
     <string name="chat_goal_mode_active_title">Goal mode active</string>
@@ -1336,4 +1362,13 @@
     <string name="settings_palette_paper_night_sky">Indigo Ink</string>
     <string name="settings_palette_paper_night_cream">Cinnabar Ink</string>
     <string name="chat_tool_child_file_write">Write %1$s</string>
+    <string name="chat_outline_match_count">%1$d results</string>
+    <string name="chat_outline_searching">Searching message history…</string>
+    <string name="chat_outline_search_unavailable">Message history search is unavailable</string>
+    <string name="chat_outline_search_failed">Couldn’t search message history</string>
+    <string name="chat_outline_search_retry">Retry history search</string>
+    <string name="chat_outline_search_truncated">Partial results. Try a more specific search</string>
+    <string name="chat_outline_search_user">You</string>
+    <string name="chat_outline_search_assistant">Assistant</string>
+    <string name="chat_outline_search_locating">Finding message…</string>
 </resources>

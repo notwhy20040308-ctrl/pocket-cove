@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 private val GOAL_SLASH_PREFIX = Regex("^/goal(?:\\s+|$)", RegexOption.IGNORE_CASE)
 private val PAST_GOAL_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
@@ -107,38 +108,38 @@ internal data class GoalInspectorVisualSpec(
  *   strictly zero backdrop / zero surfaceVariant / zero emoji.
  */
 internal fun resolveGoalInspectorVisualSpec(
-    tokens: PocketSkinTokens,
-    theme: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
+    theme: UiSkinTokens,
 ): GoalInspectorVisualSpec {
-    val accent = tokens.sealAccent
+    val accent = tokens.colors.sealAccent
     return GoalInspectorVisualSpec(
-        paper = !tokens.floatingChrome,
+        paper = !tokens.capabilities.floatingChrome,
         accentColor = accent,
-        badgeBg = tokens.softTint(accent),
+        badgeBg = tokens.colors.softTint(accent),
         badgeInk = accent,
-        cardBg = tokens.cardBg,
-        cardBorder = tokens.divider,
-        insetBg = tokens.insetBg,
-        dividerColor = tokens.divider,
-        doneColor = tokens.live,
+        cardBg = tokens.colors.cardBg,
+        cardBorder = tokens.colors.divider,
+        insetBg = tokens.colors.insetBg,
+        dividerColor = tokens.colors.divider,
+        doneColor = tokens.colors.live,
         activeColor = accent,
-        dangerColor = tokens.danger,
-        stopBg = tokens.danger,
-        stopInk = tokens.onAccent,
+        dangerColor = tokens.colors.danger,
+        stopBg = tokens.colors.danger,
+        stopInk = tokens.colors.onAccent,
         primaryCtaBg = accent,
-        primaryCtaInk = tokens.onAccent,
-        cornerRadiusDp = if (tokens.floatingChrome) 16f else 6f,
-        noteBg = tokens.badgeBacking,
+        primaryCtaInk = tokens.colors.onAccent,
+        cornerRadiusDp = if (tokens.capabilities.floatingChrome) 16f else 6f,
+        noteBg = tokens.colors.badgeBacking,
     )
 }
 
 internal fun resolveGoalInspectorVisualSpec(
     paper: Boolean,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ): GoalInspectorVisualSpec {
     val useEditorialSkin = paper
-    val provider = PocketSkinRegistry.resolve(if (useEditorialSkin) "paper_journal" else "liquid_glass")
-    val tokens = provider.resolveTokens(night = night, palette = theme.skinTokens.palette)
+    val provider = BuiltInSkinsBootstrap.resolveProvider(if (useEditorialSkin) "paper_journal" else "liquid_glass")
+    val tokens = provider.resolveTokens(night = night, palette = theme.palette)
     return resolveGoalInspectorVisualSpec(tokens = tokens, theme = theme)
 }

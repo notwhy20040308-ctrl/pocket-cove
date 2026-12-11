@@ -2,25 +2,36 @@
 """Executable architecture, dependency-edge & decoupling gate for android-compose/."""
 import argparse
 import collections
+import json
 import pathlib
 import re
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+TOOLS_DIR = pathlib.Path(__file__).resolve().parent
+RATCHETS_FILE = TOOLS_DIR / "structure_ratchets.json"
+ROOT = TOOLS_DIR.parent
 sys.path.insert(0, str(ROOT.parent))
 from scripts.release_changelog import load_release_changelog
 
-STRICT_MODULES = [
-    ROOT / "core" / "protocol-kmp",
-    ROOT / "benchmarks",
-    ROOT / "core" / "ui-contract",
-    ROOT / "core" / "ui-components",
-    ROOT / "core" / "material-engine",
-    ROOT / "skins" / "skin-glass",
-    ROOT / "skins" / "skin-paper",
-]
+STRICT_MODULE_RELS = (
+    ("core", "protocol-kmp"),
+    ("benchmarks",),
+    ("core", "ui-contract"),
+    ("core", "ui-components"),
+    ("core", "material-engine"),
+    ("skins", "skin-glass"),
+    ("skins", "skin-paper"),
+)
+STRICT_MODULES = [ROOT.joinpath(*parts) for parts in STRICT_MODULE_RELS]
 CHANGELOG_ASSET = ROOT / "app/src/main/assets/release-changelog.json"
+
+
+def set_root(new_root: pathlib.Path) -> None:
+    global ROOT, STRICT_MODULES, CHANGELOG_ASSET
+    ROOT = new_root.resolve()
+    STRICT_MODULES = [ROOT.joinpath(*parts) for parts in STRICT_MODULE_RELS]
+    CHANGELOG_ASSET = ROOT / "app/src/main/assets/release-changelog.json"
 RETIRED_MODULES = (
     "core/block-host",
 )
@@ -323,6 +334,69 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "ui/shell/pad/PadSplitDragHandle.kt",
     "ui/shell/pad/PadSplitWorkspace.kt",
     "ui/shell/home/HomeBentoBuiltInWidgets.kt",
+    # Phase 2 — Airtight theme hard-gate zero-leak core entry
+    "core/update/AppUpdateUi.kt",
+)
+
+SKIN_DEFINITION_DIRS: tuple[str, ...] = (
+    "core/theme/skin/",
+    "core/theme/engine/",
+    "core/designsystem/glass/",
+    "core/designsystem/paper/",
+)
+
+# Zero-tolerance controls across all non-skin :app files.
+ZERO_CEILING_MATERIAL3_CONTROLS: tuple[str, ...] = (
+    "Switch",
+    "Slider",
+    "AlertDialog",
+)
+
+# Zero-tolerance controls across :app `feature/` files.
+FEATURE_ZERO_CEILING_MATERIAL3_CONTROLS: tuple[str, ...] = (
+    "DropdownMenu",
+)
+
+RAW_MATERIAL3_PATTERNS: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    ("Switch", re.compile(r"(?<!\.)\bSwitch\s*\("), "Use PocketSwitch from :core:ui-components"),
+    ("Slider", re.compile(r"(?<!\.)\bSlider\s*\("), "Use PocketSlider from :core:ui-components"),
+    ("AlertDialog", re.compile(r"(?<!\.)\bAlertDialog\s*\("), "Use LocalizedAlertDialog or PocketSurface(role = UiSurfaceRole.MODAL)"),
+    ("DropdownMenu", re.compile(r"(?<!\.)\bDropdownMenu\s*\("), "Use PocketDropdownMenu from :core:ui-components or AdaptiveDropdownMenu"),
+    ("OutlinedTextField", re.compile(r"(?<!\.)\bOutlinedTextField\s*\("), "Use PocketTextField from :core:ui-components"),
+    ("Surface", re.compile(r"(?<!\.)\bSurface\s*\("), "Use PocketSurface(role = UiSurfaceRole.*) from :core:ui-components"),
+    ("Button", re.compile(r"(?<!\.)\bButton\s*\("), "Use PocketButton(tone = PocketButtonTone.PRIMARY) from :core:ui-components"),
+    ("OutlinedButton", re.compile(r"(?<!\.)\bOutlinedButton\s*\("), "Use PocketButton(tone = PocketButtonTone.SECONDARY) from :core:ui-components"),
+    ("FilledTonalButton", re.compile(r"(?<!\.)\bFilledTonalButton\s*\("), "Use PocketButton(tone = PocketButtonTone.SECONDARY) from :core:ui-components"),
+    ("TextButton", re.compile(r"(?<!\.)\bTextButton\s*\("), "Use PocketButton(tone = PocketButtonTone.GHOST) from :core:ui-components"),
+    ("HorizontalDivider", re.compile(r"(?<!\.)\bHorizontalDivider\s*\("), "Use LocalUiSurfaceProvider.current.ChromeDivider(LocalUiSkinTokens.current)"),
+    ("LinearProgressIndicator", re.compile(r"(?<!\.)\bLinearProgressIndicator\s*\("), "Use PocketNeutralProgressBar from :core:ui-components"),
+    ("MaterialTheme.colorScheme", re.compile(r"\bMaterialTheme\.colorScheme\b"), "Use LocalUiSkinTokens.current.colors.*"),
+    ("MaterialTheme.typography", re.compile(r"\bMaterialTheme\.typography\b"), "Use LocalUiSkinTokens.current.typography.*"),
+)
+
+FEATURE_UI_HEX_COLOR_RE = re.compile(r"\bColor\s*\(\s*0x[0-9A-Fa-f_]+")
+CORE_SKIN_LEAK_RE = re.compile(
+    r"\b(?:if|when)\s*\([^)\n]*\bpaper\b|\b(?:theme|tokens|skin|spec)\.paper\b|\bPaperMaterialSource\b|\bGlassMaterialSource\b"
+)
+CORE_ZERO_LEAK_PREFIXES: tuple[str, ...] = (
+    "core/update/",
+)
+FLOATING_CHROME_RE = re.compile(r"\bfloatingChrome\b")
+RETIRED_LEGACY_SKIN_BRIDGE_FILES: tuple[str, ...] = (
+    "core/theme/skin/PocketSurfaceProvider.kt",
+    "core/theme/skin/PocketSkinTokens.kt",
+    "core/theme/skin/PocketSkinRegistry.kt",
+    "core/theme/skin/PocketToUiBridge.kt",
+    "core/theme/sheet/AdaptiveSheetTokens.kt",
+)
+RETIRED_LEGACY_SKIN_BRIDGE_SYMBOLS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("LocalPocketSurfaceProvider", re.compile(r"\bLocalPocketSurfaceProvider\b")),
+    ("LocalPocketSkinTokens", re.compile(r"\bLocalPocketSkinTokens\b")),
+    ("PocketSurfaceProvider", re.compile(r"\bPocketSurfaceProvider\b")),
+    ("PocketSkinTokens", re.compile(r"\bPocketSkinTokens\b")),
+    ("PocketSkinRegistry", re.compile(r"\bPocketSkinRegistry\b")),
+    ("PocketToUiBridge", re.compile(r"\bPocketToUiBridge\b")),
+    ("AdaptiveSheetTokens", re.compile(r"\bAdaptiveSheetTokens\b")),
 )
 
 
@@ -840,11 +914,347 @@ def check_dynamic_platform_and_mobile_routes() -> list[str]:
     return errors
 
 
+def load_structure_ratchets() -> dict:
+    if not RATCHETS_FILE.is_file():
+        raise FileNotFoundError(f"Missing ratchet baseline file: {RATCHETS_FILE}")
+    return json.loads(RATCHETS_FILE.read_text(encoding="utf-8"))
+
+
+def _is_skin_definition_path(rel_posix: str) -> bool:
+    return any(rel_posix.startswith(prefix) for prefix in SKIN_DEFINITION_DIRS)
+
+
+def _iter_app_kotlin_files() -> list[tuple[str, pathlib.Path, str]]:
+    app_pkg_root = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
+    if not app_pkg_root.exists():
+        return []
+    result: list[tuple[str, pathlib.Path, str]] = []
+    for kt in sorted(app_pkg_root.rglob("*.kt")):
+        rel = kt.relative_to(app_pkg_root).as_posix()
+        code = strip_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
+        result.append((rel, kt, code))
+    return result
+
+
+def check_raw_material3_ratchet(
+    app_files: list[tuple[str, pathlib.Path, str]],
+    ratchets: dict,
+) -> tuple[list[str], dict[str, int]]:
+    """Enforce zero-ceiling Material3 bans (Switch/Slider/AlertDialog/feature DropdownMenu) and per-file ratchets."""
+    errors: list[str] = []
+    totals: dict[str, int] = {}
+    m3_ratchets: dict[str, dict[str, int]] = ratchets.get("raw_material3", {})
+
+    for zero_name in ZERO_CEILING_MATERIAL3_CONTROLS:
+        if m3_ratchets.get(zero_name):
+            errors.append(
+                f"Ratchet integrity violation: zero-ceiling control '{zero_name}' must not have legacy allowances in structure_ratchets.json"
+            )
+    for feat_zero_name in FEATURE_ZERO_CEILING_MATERIAL3_CONTROLS:
+        for rel in m3_ratchets.get(feat_zero_name, {}):
+            if rel.startswith("feature/"):
+                errors.append(
+                    f"Ratchet integrity violation: feature/ '{feat_zero_name}' must have ceiling 0 (found {rel} in structure_ratchets.json)"
+                )
+
+    for name, pattern, fix_hint in RAW_MATERIAL3_PATTERNS:
+        allow_map = {} if name in ZERO_CEILING_MATERIAL3_CONTROLS else m3_ratchets.get(name, {})
+        total_calls = 0
+        for rel, _kt, code in app_files:
+            if _is_skin_definition_path(rel):
+                continue
+            count = len(pattern.findall(code))
+            if count == 0:
+                continue
+            total_calls += count
+            if name in ZERO_CEILING_MATERIAL3_CONTROLS:
+                errors.append(
+                    f"Raw Material3 '{name}' forbidden (ceiling=0) in {rel} ({count} hit(s)). Fix: {fix_hint}."
+                )
+                continue
+            if name in FEATURE_ZERO_CEILING_MATERIAL3_CONTROLS and rel.startswith("feature/"):
+                errors.append(
+                    f"Raw Material3 '{name}' forbidden in feature/ (ceiling=0) in {rel} ({count} hit(s)). Fix: {fix_hint}."
+                )
+                continue
+            ceiling = allow_map.get(rel, 0)
+            if count > ceiling:
+                scope_note = "new file has 0 tolerance" if ceiling == 0 else f"legacy ratchet ceiling={ceiling}"
+                errors.append(
+                    f"Raw Material3 '{name}' ratchet exceeded in {rel}: {count} > {ceiling} ({scope_note}). Fix: {fix_hint}."
+                )
+        totals[name] = total_calls
+    return errors, totals
+
+
+def check_feature_ui_hex_color_ratchet(
+    app_files: list[tuple[str, pathlib.Path, str]],
+    ratchets: dict,
+) -> tuple[list[str], int, int]:
+    """Lock hardcoded Color(0x...) in feature/ and ui/ at exact per-file high-water marks (0 tolerance for new files)."""
+    errors: list[str] = []
+    allow_map: dict[str, int] = ratchets.get("feature_ui_hex_colors", {})
+    files_with_hex = 0
+    total_hex = 0
+    for rel, _kt, code in app_files:
+        if not rel.startswith(("feature/", "ui/")):
+            continue
+        count = len(FEATURE_UI_HEX_COLOR_RE.findall(code))
+        if count == 0:
+            continue
+        files_with_hex += 1
+        total_hex += count
+        ceiling = allow_map.get(rel, 0)
+        if count > ceiling:
+            scope_note = "new file has 0 tolerance" if ceiling == 0 else f"legacy ratchet ceiling={ceiling}"
+            errors.append(
+                f"Hardcoded Color(0x...) ratchet exceeded in {rel}: {count} > {ceiling} ({scope_note}). "
+                "Fix: Replace hardcoded hex colors with LocalUiSkinTokens.current.colors.*."
+            )
+    return errors, files_with_hex, total_hex
+
+
+def check_core_skin_leak_ratchet(
+    app_files: list[tuple[str, pathlib.Path, str]],
+    ratchets: dict,
+) -> tuple[list[str], int, int]:
+    """Ratchet if(paper)/PaperMaterialSource/GlassMaterialSource in :app/core/ outside skin implementation dirs."""
+    errors: list[str] = []
+    allow_map: dict[str, int] = ratchets.get("core_skin_leaks", {})
+    for rel in allow_map:
+        if any(rel.startswith(prefix) for prefix in CORE_ZERO_LEAK_PREFIXES):
+            errors.append(
+                f"Ratchet integrity violation: '{rel}' is under a zero-leak core prefix and must stay at ceiling=0."
+            )
+    files_with_leaks = 0
+    total_leaks = 0
+    for rel, _kt, code in app_files:
+        if not rel.startswith("core/") or _is_skin_definition_path(rel):
+            continue
+        count = len(CORE_SKIN_LEAK_RE.findall(code))
+        if count == 0:
+            continue
+        files_with_leaks += 1
+        total_leaks += count
+        if any(rel.startswith(prefix) for prefix in CORE_ZERO_LEAK_PREFIXES):
+            errors.append(
+                f"Core skin leak (if(paper)/PaperMaterialSource/GlassMaterialSource) forbidden (ceiling=0) in {rel} ({count} hit(s)). "
+                "Fix: Use LocalUiSkinTokens / LocalUiSurfaceProvider / PocketSurface / PocketButton."
+            )
+            continue
+        ceiling = allow_map.get(rel, 0)
+        if count > ceiling:
+            scope_note = "new core file has 0 tolerance" if ceiling == 0 else f"legacy ratchet ceiling={ceiling}"
+            errors.append(
+                f"Core skin leak ratchet exceeded in {rel}: {count} > {ceiling} ({scope_note}). "
+                "Fix: Use LocalUiSkinTokens / LocalUiSurfaceProvider / UiSurfaceRole instead of paper/glass branching."
+            )
+    return errors, files_with_leaks, total_leaks
+
+
+def check_floating_chrome_proxy_ratchet(
+    app_files: list[tuple[str, pathlib.Path, str]],
+    ratchets: dict,
+) -> tuple[list[str], int, int]:
+    """Lock floatingChrome proxy-branching in feature/ and ui/ so isPaper bans cannot be bypassed by renaming."""
+    errors: list[str] = []
+    allow_map: dict[str, int] = ratchets.get("feature_ui_floating_chrome", {})
+    files_with_fc = 0
+    total_fc = 0
+    for rel, _kt, code in app_files:
+        if not rel.startswith(("feature/", "ui/")):
+            continue
+        count = len(FLOATING_CHROME_RE.findall(code))
+        if count == 0:
+            continue
+        files_with_fc += 1
+        total_fc += count
+        ceiling = allow_map.get(rel, 0)
+        if count > ceiling:
+            scope_note = "new file has 0 tolerance" if ceiling == 0 else f"legacy ratchet ceiling={ceiling}"
+            errors.append(
+                f"floatingChrome proxy-branching ratchet exceeded in {rel}: {count} > {ceiling} ({scope_note}). "
+                "Fix: Delegate skin differences to LocalUiSurfaceProvider / UiSurfaceRole / :core:ui-components instead of branching on floatingChrome."
+            )
+    return errors, files_with_fc, total_fc
+
+
+def check_legacy_skin_bridge_retired(
+    app_files: list[tuple[str, pathlib.Path, str]],
+) -> tuple[list[str], int]:
+    """Zero-existence hard ban: retired legacy skin bridge files & symbols must never reappear in app/src/main/."""
+    errors: list[str] = []
+    app_pkg_root = ROOT / "app" / "src" / "main" / "kotlin" / "com" / "lumi" / "agentpocket"
+    for rel in RETIRED_LEGACY_SKIN_BRIDGE_FILES:
+        kt = app_pkg_root / rel
+        if kt.exists():
+            errors.append(
+                f"Retired legacy skin bridge file must not exist (ceiling=0): {rel}. "
+                "Fix: Use LocalUiSurfaceProvider / LocalUiSkinTokens / UiSkinRegistry / :core:ui-components directly."
+            )
+    for rel, _kt, code in app_files:
+        for symbol, pattern in RETIRED_LEGACY_SKIN_BRIDGE_SYMBOLS:
+            if pattern.search(code):
+                errors.append(
+                    f"Retired legacy skin bridge symbol '{symbol}' forbidden in {rel} (ceiling=0). "
+                    "Fix: Migrate directly to LocalUiSurfaceProvider / LocalUiSkinTokens / UiSkinRegistry / :core:ui-components."
+                )
+    return errors, len(errors)
+
+
+def _extract_balanced_call_args(code: str, open_paren_idx: int) -> str | None:
+    """Return substring inside `(...)` starting at `open_paren_idx`, or None if unbalanced."""
+    if open_paren_idx < 0 or open_paren_idx >= len(code) or code[open_paren_idx] != "(":
+        return None
+    depth = 0
+    for i in range(open_paren_idx, len(code)):
+        ch = code[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_paren_idx + 1 : i]
+    return None
+
+
+SHEET_BACKDROP_CALL_RE = re.compile(r"\bsheetBackdropSurface\s*\(")
+RAW_SURFACE_CALL_RE = re.compile(r"(?<!\.)\bSurface\s*\(")
+OPAQUE_CANVAS_BG_MOD_RE = re.compile(r"\.\s*background\s*\(\s*[^)\n]*\bcanvasBg\b")
+HAZE_STYLE_CALL_RE = re.compile(r"\b(?:PocketHazeDefaults\.resolveStyle|HazeStyle)\s*\(")
+HAZE_BG_ARG_RE = re.compile(r"\bbackgroundColor\s*=\s*([^,\n]+)")
+OPAQUE_WHITE_TOKEN_RE = re.compile(r"\bColor\.White\b(?!\s*\.\s*copy\s*\(\s*alpha\s*=\s*0(?:\.0+)?f?\s*\))")
+
+
+def check_opaque_sheet_backdrop_gate(
+    app_files: list[tuple[str, pathlib.Path, str]],
+) -> list[str]:
+    """Zero-ceiling hard gate: forbid wrapping sheetBackdropSurface inside opaque Surface(...) or .background(canvasBg)."""
+    errors: list[str] = []
+    for rel, _kt, code in app_files:
+        if _is_skin_definition_path(rel):
+            continue
+        if not SHEET_BACKDROP_CALL_RE.search(code):
+            continue
+        for m in RAW_SURFACE_CALL_RE.finditer(code):
+            args = _extract_balanced_call_args(code, m.end() - 1) or ""
+            color_match = re.search(r"\bcolor\s*=\s*([^,\n]+)", args)
+            color_expr = color_match.group(1).strip() if color_match else "<default opaque Surface>"
+            if color_expr != "Color.Transparent":
+                errors.append(
+                    f"Opaque Sheet Backdrop violation (ceiling=0) in {rel}: "
+                    f"sheetBackdropSurface(...) must not be wrapped by non-transparent Surface(color = {color_expr}). "
+                    "Fix: remove the opaque Surface wrapper and apply sheetBackdropSurface(...) directly on Box/Column."
+                )
+        if OPAQUE_CANVAS_BG_MOD_RE.search(code):
+            errors.append(
+                f"Opaque Sheet Backdrop violation (ceiling=0) in {rel}: "
+                "file using sheetBackdropSurface(...) must not paint .background(...canvasBg...) behind the sheet. "
+                "Fix: delegate 100% of sheet background opacity to sheetBackdropSurface(...)."
+            )
+    return errors
+
+
+def check_opaque_haze_background_gate() -> list[str]:
+    """Zero-ceiling hard gate: forbid opaque Color.White as HazeStyle/PocketHazeDefaults.resolveStyle backgroundColor."""
+    errors: list[str] = []
+    for kt in sorted(ROOT.rglob("*.kt")):
+        rel_posix = kt.relative_to(ROOT).as_posix()
+        if "/build/" in f"/{rel_posix}" or "/src/test/" in f"/{rel_posix}" or "/src/androidTest/" in f"/{rel_posix}":
+            continue
+        code = strip_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
+        if "resolveStyle" not in code and "HazeStyle" not in code:
+            continue
+        for m in HAZE_STYLE_CALL_RE.finditer(code):
+            args = _extract_balanced_call_args(code, m.end() - 1)
+            if not args:
+                continue
+            bg_match = HAZE_BG_ARG_RE.search(args)
+            if bg_match:
+                bg_expr = bg_match.group(1).strip()
+                if OPAQUE_WHITE_TOKEN_RE.search(bg_expr):
+                    errors.append(
+                        f"Opaque HazeStyle white-backing violation (ceiling=0) in {rel_posix}: "
+                        f"passing opaque Color.White as backgroundColor ({bg_expr}) paints a solid white wall behind Haze blur. "
+                        "Fix: pass backgroundColor = Color.Transparent to PocketHazeDefaults.resolveStyle / HazeStyle."
+                    )
+    return errors
+
+
+WINDOW_BLUR_ARG = r"`?hasWindowBlur(?:Behind)?`?"
+WINDOW_BLUR_ASSIGNMENT_RE = re.compile(rf"(?<!\w){WINDOW_BLUR_ARG}\s*(?::\s*Boolean\s*)?=(?!=)")
+WINDOW_BLUR_SURFACE_RE = re.compile(r"\b(?:sheetBackdropSurface|dialogBackdropSurface)\s*\(")
+NAMED_KOTLIN_ARG_RE = re.compile(r"(?:\w+|`[^`]+`)\s*=(?!=)")
+WINDOW_BLUR_BRIDGES = {
+    "core/ui-contract/src/main/kotlin/com/lumi/agentpocket/ui/contract/surface/UiSurfaceProvider.kt",
+}
+
+
+def _top_level_args(args: str) -> list[tuple[int, str]]:
+    depth = start = 0
+    parts: list[tuple[int, str]] = []
+    for pos, char in enumerate(args):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append((start, args[start:pos].strip()))
+            start = pos + 1
+    if args[start:].strip():
+        parts.append((start, args[start:].strip()))
+    return parts
+
+
+def check_window_blur_claims() -> list[str]:
+    """Legacy Boolean parameters may only disable blur or forward across the frozen skin adapters."""
+    errors: list[str] = []
+    for kt in sorted(ROOT.rglob("*.kt")):
+        rel = kt.relative_to(ROOT)
+        if {"build", ".gradle", ".kotlin", ".git"}.intersection(rel.parts):
+            continue
+        source = kt.read_text(encoding="utf-8")
+        if "hasWindowBlur" not in source and not WINDOW_BLUR_SURFACE_RE.search(source):
+            continue
+        code = COMMENT_OR_STRING_RE.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), source)
+        violations: set[int] = set()
+        for m in WINDOW_BLUR_ASSIGNMENT_RE.finditer(code):
+            tail = code[m.end():]
+            if re.match(r"\s*false\s*(?:[,)]|\Z)", tail):
+                continue
+            if rel.as_posix() in WINDOW_BLUR_BRIDGES and re.match(
+                r"\s*hasWindowBlur(?:\s*&&\s*delegate\.supportsLiveBackdrop)?\s*[,)]", tail
+            ):
+                continue
+            violations.add(code.count("\n", 0, m.start()) + 1)
+        for m in WINDOW_BLUR_SURFACE_RE.finditer(code):
+            args = _extract_balanced_call_args(code, m.end() - 1)
+            if args is None:
+                continue
+            parts = _top_level_args(args)
+            if len(parts) < 3:
+                continue
+            pos, value = parts[2]
+            if value == "false" or NAMED_KOTLIN_ARG_RE.match(value) or re.match(rf"{WINDOW_BLUR_ARG}\s*:", value):
+                continue
+            line_pos = m.end() + pos + len(args[pos:]) - len(args[pos:].lstrip())
+            violations.add(code.count("\n", 0, line_pos) + 1)
+        for line in sorted(violations):
+            errors.append(
+                f"{rel.as_posix()}:{line}: Unverified window blur (ceiling=0). "
+                "Use the default unblurred surface or AppliedGlassWindowBlur at the window host."
+            )
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Android UI decoupling, dependency-edge & test-sync gate.")
+    parser.add_argument("--root", type=pathlib.Path, help="Override android-compose root directory (used by negative tests).")
     parser.add_argument("--diff", metavar="BASE_REF", help="Check diff against BASE_REF for fake source-grep tests.")
     parser.add_argument("--zombies", action="store_true", help="List advisory test-only prod candidates.")
     args = parser.parse_args()
+    if args.root is not None:
+        set_root(args.root)
 
     errors = check_gradle_dependencies()
     try:
@@ -861,6 +1271,42 @@ def main() -> int:
     blind_spots = collect_feature_ui_blind_spots()
     errors.extend(check_feature_ui_watermarks(blind_spots))
     errors.extend(report_app_debt(blind_spots))
+
+    ratchets = load_structure_ratchets()
+    app_files = _iter_app_kotlin_files()
+    m3_errors, m3_totals = check_raw_material3_ratchet(app_files, ratchets)
+    hex_errors, hex_files, hex_total = check_feature_ui_hex_color_ratchet(app_files, ratchets)
+    core_errors, core_files, core_total = check_core_skin_leak_ratchet(app_files, ratchets)
+    fc_errors, fc_files, fc_total = check_floating_chrome_proxy_ratchet(app_files, ratchets)
+    legacy_bridge_errors, legacy_bridge_hits = check_legacy_skin_bridge_retired(app_files)
+    sheet_backdrop_errors = check_opaque_sheet_backdrop_gate(app_files)
+    haze_bg_errors = check_opaque_haze_background_gate()
+    window_blur_errors = check_window_blur_claims()
+    errors.extend(m3_errors)
+    errors.extend(hex_errors)
+    errors.extend(core_errors)
+    errors.extend(fc_errors)
+    errors.extend(legacy_bridge_errors)
+    errors.extend(sheet_backdrop_errors)
+    errors.extend(haze_bg_errors)
+    errors.extend(window_blur_errors)
+
+    print("  --- Phase 2 Airtight Theme Hard-Gate Ratchets ---")
+    print(f"  Opaque Sheet Backdrop violations                : {len(sheet_backdrop_errors)} (ceiling = 0)")
+    print(f"  Opaque HazeStyle white-backing violations       : {len(haze_bg_errors)} (ceiling = 0)")
+    print(f"  Unverified window blur violations              : {len(window_blur_errors)} (ceiling = 0)")
+    print(
+        f"  Raw M3 zero-ceiling (Switch/Slider/AlertDialog) : "
+        f"{m3_totals['Switch']}/{m3_totals['Slider']}/{m3_totals['AlertDialog']} (ceiling = 0/0/0)"
+    )
+    print(f"  Raw M3 DropdownMenu (:app non-skin total)       : {m3_totals['DropdownMenu']} (feature/ ceiling = 0)")
+    print(f"  feature/+ui/ hardcoded Color(0x...)             : {hex_files} files / {hex_total} hits (ratchet locked)")
+    print(f"  :app/core/ non-skin paper/glass leaks           : {core_files} files / {core_total} hits (core/update/ = 0)")
+    print(f"  feature/+ui/ floatingChrome proxy refs          : {fc_files} files / {fc_total} hits (ratchet locked)")
+    print(
+        f"  Retired legacy skin bridge violations           : "
+        f"{legacy_bridge_hits} (ceiling = 0)"
+    )
 
     if advisories:
         print(f"\n=== Advisory File Size Notes ({len(advisories)}, non-blocking) ===")

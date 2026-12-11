@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 
 /**
  * Pure JVM unit & invariant tests for M6 (3-tier [PocketGlassRenderMode] + GPU gating + Haze defaults).
@@ -414,12 +415,12 @@ class PocketGlassRenderModeAndPackTaxTest {
         assertEquals(CircleShape, resolveFastGlassShape(ContinuousCapsule, 24.dp, sdkInt = 31))
         assertTrue(resolveFastGlassShape(ContinuousRoundedRectangle(24.dp), 24.dp, sdkInt = 33) is ContinuousRoundedRectangle)
 
-        val api31Tokens = resolveGlassSkinTokens(night = false, palette = "mint", sdkInt = 31)
-        assertTrue(api31Tokens.islandShape is RoundedCornerShape)
-        assertEquals(CircleShape, api31Tokens.chipShape)
-        val api34Tokens = resolveGlassSkinTokens(night = false, palette = "mint", sdkInt = 34)
-        assertTrue(api34Tokens.islandShape is ContinuousRoundedRectangle)
-        assertEquals(ContinuousCapsule, api34Tokens.chipShape)
+        val api31Tokens = resolveGlassUiSkinTokens(night = false, palette = "mint", sdkInt = 31)
+        assertTrue(api31Tokens.shapes.island is RoundedCornerShape)
+        assertEquals(CircleShape, api31Tokens.shapes.chip)
+        val api34Tokens = resolveGlassUiSkinTokens(night = false, palette = "mint", sdkInt = 34)
+        assertTrue(api34Tokens.shapes.island is ContinuousRoundedRectangle)
+        assertEquals(ContinuousCapsule, api34Tokens.shapes.chip)
     }
 
     @Test

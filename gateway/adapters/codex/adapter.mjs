@@ -11,6 +11,8 @@ import { codexHistoryBases } from "./history-base.mjs";
 import { mediaRecords } from "../history/media-record.mjs";
 import { HttpError, clip, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
 import { firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor } from "../history/log-feed.mjs";
+import { createRawLineMatcher, scanJsonlBackwards } from "../history/log-search.mjs";
+import { matchMessageForSearch } from "../../application/session-search.mjs";
 import { cleanTitle } from "../history/session-titles.mjs";
 import { codexActivityDetail, codexActivityDiff } from "../history/activity-detail.mjs";
 import { toolActivity } from "../history/tool-activity.mjs";
@@ -1062,7 +1064,14 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       familySnapshot = undefined;
       return { sessionId: "codex:" + id, archived: false };
     },
-    async pinnedSessions() { return [...await data.pinnedIds()].map(publicSession); },
+    ownsNativePin() {
+      if (!desktop) return false;
+      try { return data.threadColumns().has("thread_section_id"); }
+      catch { return true; }
+    },
+    async pinnedSessions() { return this.ownsNativePin() ? data.pinnedIds().map(publicSession) : []; },
+    canWriteNativePin: desktop?.canWriteNativePin,
+    setPinned: (id, pinned) => desktop.setPinned(id, pinned),
     listSubagents(limit, query) { return this.list(limit, query); },
     async directoryMember(id, query, { overview = false } = {}) {
       if (!overview) return this.describe(id, { directoryQuery: query });
@@ -1151,6 +1160,115 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         }
       }
       return { ...result, session };
+    },
+    async searchMessages(
+      id,
+      query,
+      {
+        limit = 30,
+        sanitize = true,
+        maxSnippetLength = 220,
+        stopAtFirstMatch = false,
+        maxBytes = 128 * 1024 * 1024,
+        timeBudgetMs = 8000,
+        signal,
+      } = {},
+    ) {
+      signal?.throwIfAborted();
+      const row = await get(id);
+      if (!row.file) return undefined;
+      const startedAt = performance.now();
+      const decorate = files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined;
+      const rawLineMayMatch = createRawLineMatcher(query);
+      const matches = [];
+      const seenIds = new Set();
+      let totalMatched = 0;
+      let stoppedEarly = false;
+      let hitCap = false;
+      let remainingBytes = maxBytes;
+
+      function considerMessage(msg) {
+        if (!msg || typeof msg.id !== "string" || seenIds.has(msg.id)) return false;
+        seenIds.add(msg.id);
+        const hit = matchMessageForSearch(msg, query, { sanitize, maxSnippetLength });
+        if (!hit) return false;
+        totalMatched += 1;
+        if (matches.length < limit) matches.push(hit);
+        if (stopAtFirstMatch && matches.length >= limit) {
+          stoppedEarly = true;
+          return true;
+        }
+        return false;
+      }
+
+      if (!row.archived && desktop?.controls(id)) {
+        const snapshot = await desktop.previousReply(id).catch(() => undefined);
+        if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
+          const items = [...snapshot.items].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+          for (const item of items) {
+            const text = await desktopReplyText(row, item, item.turnId).catch(() => item.text);
+            if (!text) continue;
+            const msg = {
+              ...message(item.itemId, "assistant", text, iso(item.at)),
+              turnId: item.turnId,
+              kind: "retained_partial",
+            };
+            if (considerMessage(msg)) break;
+          }
+        }
+      }
+
+      async function scanReader(reader) {
+        if (stoppedEarly) return;
+        const remainingMs = timeBudgetMs - (performance.now() - startedAt);
+        if (remainingMs <= 0 || remainingBytes <= 0) {
+          hitCap = true;
+          return;
+        }
+        const scan = await scanJsonlBackwards(
+          reader,
+          {
+            maxBytes: remainingBytes,
+            maxRecordBytes: Math.max(2 * 1024 * 1024, codexMediaRecordOptions.maxRecordBytes ?? 0),
+            timeBudgetMs: remainingMs,
+            signal,
+          },
+          async (lineBuf, offset) => {
+            const lineStr = lineBuf.toString("utf8");
+            if (!lineStr.includes('"message"') && !lineStr.includes('"item_completed"')) return false;
+            const maybeDesktopAttachment = Boolean(files) && lineStr.includes('"user"') && lineStr.includes("AgentPocket");
+            if (!maybeDesktopAttachment && !rawLineMayMatch(lineStr)) return false;
+            let record;
+            try { record = JSON.parse(lineStr); } catch { return false; }
+            const entry = codexRecord(record, offset, decorate, row.id, reader);
+            let msg = entry?.message;
+            if (!msg && entry?.resolve) {
+              const resolved = await entry.resolve(() => undefined).catch(() => undefined);
+              msg = resolved?.message;
+            }
+            if (msg && considerMessage(msg)) return true;
+            return false;
+          },
+        );
+        remainingBytes = Math.max(0, remainingBytes - scan.bytesScanned);
+        if (scan.stoppedEarly) stoppedEarly = true;
+        if (scan.truncated) hitCap = true;
+      }
+
+      await scanReader(data.rolloutReader(row.file));
+      if (!stoppedEarly && !hitCap) {
+        for (const { reader } of await historyParents(row)) {
+          signal?.throwIfAborted();
+          await scanReader(reader);
+          if (stoppedEarly || hitCap) break;
+        }
+      }
+
+      return {
+        totalMatched,
+        truncated: !stopAtFirstMatch && (hitCap || totalMatched > limit),
+        matches,
+      };
     },
     async validateCursor(id, after) {
       const row = await get(id);

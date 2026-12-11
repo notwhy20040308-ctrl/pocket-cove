@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 @Composable
 internal fun RoundScopeAgentSelector(
@@ -41,7 +42,7 @@ internal fun RoundScopeAgentSelector(
     onSubagentRailOpenChange: (Boolean) -> Unit,
     onOpenAllAgents: () -> Unit,
     controller: SessionRoundUsageQueries,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean
 ) {
     val agents = reading.agents.content?.agents.orEmpty()
@@ -104,7 +105,7 @@ internal fun RoundScopeAgentSelector(
     if (isSubagentScope) {
         val railState = rememberLazyListState()
         val showEndFade by remember { derivedStateOf { railState.canScrollForward } }
-        val fadeBg = theme.skinTokens.canvasBg.takeIf { it.alpha > 0f } ?: theme.cardBg.copy(alpha = 1f)
+        val fadeBg = theme.colors.canvasBg.takeIf { it.alpha > 0f } ?: theme.colors.cardBg.copy(alpha = 1f)
         LazyRow(
             state = railState,
             modifier = Modifier
@@ -127,7 +128,7 @@ internal fun RoundScopeAgentSelector(
             verticalAlignment = Alignment.CenterVertically
         ) {
             item(key = "all-subagents-btn") {
-                val pillShape = theme.chipShape
+                val pillShape = theme.shapes.chip
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -139,13 +140,13 @@ internal fun RoundScopeAgentSelector(
                         modifier = Modifier
                             .heightIn(min = 32.dp)
                             .clip(pillShape)
-                            .background(theme.accent.copy(alpha = if (night) 0.16f else 0.10f))
-                            .border(0.75.dp, theme.accent.copy(alpha = 0.35f), pillShape)
+                            .background(theme.colors.accent.copy(alpha = if (night) 0.16f else 0.10f))
+                            .border(0.75.dp, theme.colors.accent.copy(alpha = 0.35f), pillShape)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.chat_round_all_agents),
-                            color = theme.accent,
+                            color = theme.colors.accent,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -170,13 +171,13 @@ internal fun RoundScopeAgentSelector(
 private fun RoundAgentChip(
     agent: RoundAgent,
     selected: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     onClick: () -> Unit
 ) {
-    val shape = theme.chipShape
-    val bg = if (selected) theme.insetBg else theme.pillIdleBg
-    val borderCol = if (selected) theme.accent.copy(alpha = if (night) 0.52f else 0.44f) else hubContainerBorderColor(night, theme)
+    val shape = theme.shapes.chip
+    val bg = if (selected) theme.colors.insetBg else theme.colors.pillIdleBg
+    val borderCol = if (selected) theme.colors.accent.copy(alpha = if (night) 0.52f else 0.44f) else hubContainerBorderColor(night, theme)
     Box(
         modifier = Modifier
             .heightIn(min = 44.dp)
@@ -197,7 +198,7 @@ private fun RoundAgentChip(
                 text = roundAgentLabel(agent),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (selected) theme.inkMain else theme.inkSub,
+                color = if (selected) theme.colors.inkPrimary else theme.colors.inkSecondary,
                 fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
@@ -209,7 +210,7 @@ private fun RoundAgentChip(
 internal fun AllRoundAgents(
     reading: RoundUsageReading,
     controller: SessionRoundUsageQueries,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     palette: String,
     onBack: () -> Unit,
@@ -221,12 +222,12 @@ internal fun AllRoundAgents(
                 Icons.AutoMirrored.Rounded.ArrowBack,
                 stringResource(R.string.chat_round_agents_back),
                 Modifier.size(19.dp),
-                tint = theme.inkMain
+                tint = theme.colors.inkPrimary
             )
         }
         Text(
             stringResource(R.string.chat_round_all_agents),
-            color = theme.inkMain,
+            color = theme.colors.inkPrimary,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp
         )
@@ -252,7 +253,7 @@ internal fun AllRoundAgents(
                 val selected = agent.agentId == reading.agent.agentId
                 Text(
                     text = roundAgentLabel(agent),
-                    color = if (selected) theme.inkMain else theme.inkSub,
+                    color = if (selected) theme.colors.inkPrimary else theme.colors.inkSecondary,
                     fontSize = 14.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -278,12 +279,12 @@ internal fun AllRoundAgents(
             },
             listState = scroll,
             hasHeaderRow = false,
-            paper = !theme.skinTokens.floatingChrome,
+            paper = !theme.capabilities.floatingChrome,
             night = night,
             palette = palette,
-            ink = theme.inkMain,
-            secondary = theme.inkSub,
-            accent = theme.accent,
+            ink = theme.colors.inkPrimary,
+            secondary = theme.colors.inkSecondary,
+            accent = theme.colors.accent,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -294,7 +295,7 @@ private fun roundAgentLabel(agent: RoundAgent) =
     if (agent.kind == "main") stringResource(R.string.chat_round_main) else agent.label.ifBlank { agent.agentId }
 
 @Composable
-internal fun RoundFeedNotice(feed: RoundUsageFeed, theme: AdaptiveSheetTokens) {
+internal fun RoundFeedNotice(feed: RoundUsageFeed, theme: UiSkinTokens) {
     val label = when (feed.status) {
         RoundPageStatus.Building -> R.string.chat_round_building
         RoundPageStatus.Partial -> R.string.chat_round_partial
@@ -313,19 +314,19 @@ internal fun RoundFeedNotice(feed: RoundUsageFeed, theme: AdaptiveSheetTokens) {
             .joinToString(" · "),
         fontSize = 12.sp,
         lineHeight = 17.sp,
-        color = theme.inkSub,
+        color = theme.colors.inkSecondary,
         modifier = Modifier.padding(horizontal = 2.dp)
     )
 }
 
 @Composable
-internal fun RoundMoreButton(label: Int, loading: Boolean, theme: AdaptiveSheetTokens, onClick: () -> Unit) {
+internal fun RoundMoreButton(label: Int, loading: Boolean, theme: UiSkinTokens, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(if (loading) R.string.chat_round_loading else label), color = theme.inkMain, fontSize = 12.sp)
+        Text(stringResource(if (loading) R.string.chat_round_loading else label), color = theme.colors.inkPrimary, fontSize = 12.sp)
     }
 }
 
 @Composable
-internal fun RoundEmpty(label: Int, theme: AdaptiveSheetTokens) {
-    Text(stringResource(label), color = theme.inkSub, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
+internal fun RoundEmpty(label: Int, theme: UiSkinTokens) {
+    Text(stringResource(label), color = theme.colors.inkSecondary, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
 }

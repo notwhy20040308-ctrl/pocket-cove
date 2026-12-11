@@ -53,6 +53,9 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.port.HomeRecentGroupingKind
 import java.util.Locale
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal val activeStates: Set<String> = HomeHeadlessPresenter.ACTIVE_SESSION_STATES
 
@@ -133,20 +136,20 @@ internal fun WorkbenchHomeHeader(
     onOpenSettings: () -> Unit,
     onToggleSearch: () -> Unit = {},
     searchActive: Boolean = false,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, palette),
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, palette),
     offlineDemoMode: Boolean = false
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val flatChrome = !skinTokens.floatingChrome
-    val inkMain = tokens.inkMain
-    val inkSub = tokens.inkSub
-    val accent = tokens.accent
+    val provider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
+    val flatChrome = !skinTokens.capabilities.floatingChrome
+    val inkMain = tokens.colors.inkPrimary
+    val inkSub = tokens.colors.inkSecondary
+    val accent = tokens.colors.accent
     val dotCol = when {
         offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> accent
-        offline -> skinTokens.warn
-        rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> skinTokens.warn
-        else -> skinTokens.live
+        offline -> skinTokens.colors.warn
+        rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS -> skinTokens.colors.warn
+        else -> skinTokens.colors.live
     }
     val tinyStatus = HomeHeaderMetrics.localizedTinyStatus(fixtureScenario, offline, rttMs, offlineDemoMode)
     val linkStatusDesc = stringResource(R.string.home_cd_link_status)
@@ -186,10 +189,10 @@ internal fun WorkbenchHomeHeader(
                     .floatingOverlaySurface(
                         tokens = skinTokens,
                         tint = Color.Unspecified,
-                        shape = skinTokens.chipShape
+                        shape = skinTokens.shapes.chip
                     )
             }
-                .clip(skinTokens.chipShape)
+                .clip(skinTokens.shapes.chip)
                 .semantics { contentDescription = linkStatusDesc }
                 .combinedClickable(onClick = onMastheadClick, onLongClick = onMastheadLongClick)
             Box(modifier = mastheadMod, contentAlignment = Alignment.CenterStart) {
@@ -200,7 +203,7 @@ internal fun WorkbenchHomeHeader(
                     Box(Modifier.size(7.5.dp).clip(CircleShape).background(dotCol))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = stringResource(if (skinTokens.showEditorialDoubleRules) R.string.home_brand_paper else R.string.app_name),
+                        text = stringResource(if (skinTokens.capabilities.showEditorialDoubleRules) R.string.home_brand_paper else R.string.app_name),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp,
@@ -212,7 +215,7 @@ internal fun WorkbenchHomeHeader(
                     )
                     if (showHostSlot) {
                         Spacer(Modifier.width(6.dp))
-                        val slotShape = skinTokens.badgeShape
+                        val slotShape = skinTokens.shapes.badge
                         Box(
                             modifier = Modifier
                                 .clip(slotShape)
@@ -235,7 +238,7 @@ internal fun WorkbenchHomeHeader(
                     }
                     if (otherAttention > 0) {
                         Spacer(Modifier.width(4.dp))
-                        val alertCol = if (otherPending > 0) skinTokens.warn else accent
+                        val alertCol = if (otherPending > 0) skinTokens.colors.warn else accent
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
@@ -250,7 +253,7 @@ internal fun WorkbenchHomeHeader(
                         )
                     if (showCompactTinyStatus) {
                         val isDegraded = offline || rttMs >= HomeHeaderMetrics.HIGH_LATENCY_THRESHOLD_MS
-                        val warnInk = skinTokens.warn
+                        val warnInk = skinTokens.colors.warn
                         val statusInk = when {
                             isDegraded -> warnInk
                             offlineDemoMode || fixtureScenario != WorkbenchModels.FixtureScenario.LIVE -> accent
@@ -259,7 +262,7 @@ internal fun WorkbenchHomeHeader(
                         Spacer(Modifier.width(5.dp))
                         Box(
                             modifier = Modifier
-                                .clip(skinTokens.badgeShape)
+                                .clip(skinTokens.shapes.badge)
                                 .background(statusInk.copy(alpha = if (night) 0.20f else 0.12f))
                                 .padding(horizontal = 5.5.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
@@ -305,7 +308,7 @@ internal fun WorkbenchHomeHeader(
                         .offset(x = (-1).dp, y = 1.dp)
                         .size(7.5.dp)
                         .clip(CircleShape)
-                        .background(skinTokens.live)
+                        .background(skinTokens.colors.live)
                         .border(1.2.dp, if (night) Color(0xFF0B0D14) else Color.White, CircleShape)
                 )
             }
@@ -322,8 +325,8 @@ internal fun WorkbenchOrbButton(
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val provider = LocalPocketSurfaceProvider.current
-    val activeTokens = LocalPocketSkinTokens.current
+    val provider = LocalUiSurfaceProvider.current
+    val activeTokens = LocalUiSkinTokens.current
     val skinTokens = if (activeTokens.night == night) {
         activeTokens
     } else {
@@ -334,8 +337,8 @@ internal fun WorkbenchOrbButton(
     val btnMod = with(provider) {
         Modifier
             .size(HomeHeaderMetrics.orbButtonSize)
-            .clip(skinTokens.controlShape)
-            .toolbarIconSurface(tokens = skinTokens, active = false)
+            .clip(skinTokens.shapes.control)
+            .toolbarButtonSurface(tokens = skinTokens, active = false)
     }
         .semantics { contentDescription = desc }
         .clickable(onClick = onClick)
@@ -387,7 +390,7 @@ internal fun WorkbenchViewIcon(grouping: RecentGrouping, tint: Color, iconSize: 
 @Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun GlassPrismEmblem(tint: Color, night: Boolean, paper: Boolean) {
-    val floating = LocalPocketSkinTokens.current.floatingChrome
+    val floating = LocalUiSkinTokens.current.capabilities.floatingChrome
     val emblemBgMod = if (!floating) {
         Modifier.background(tint.copy(alpha = if (night) 0.22f else 0.12f))
     } else {

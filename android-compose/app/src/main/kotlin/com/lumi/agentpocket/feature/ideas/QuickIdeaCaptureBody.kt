@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun QuickIdeaCaptureCardBody(
@@ -92,10 +93,10 @@ internal fun QuickIdeaCaptureCardBody(
         }
     }
 
-    val skinTokens = LocalPocketSkinTokens.current
-    val floatingChrome = skinTokens.floatingChrome
+    val skinTokens = LocalUiSkinTokens.current
+    val floatingChrome = skinTokens.capabilities.floatingChrome
     val projectLabel = projects[project] ?: drawerProjectDisplayName(project, project)
-    val pillShape = skinTokens.controlShape
+    val pillShape = skinTokens.shapes.control
     val inlayFill = style.ink.copy(alpha = if (floatingChrome) 0.07f else 0.055f)
     val inlayInk = sidebarReadableColor(style.ink, inlayFill.compositeOver(material.readableSurface))
     val fieldShape = RoundedCornerShape(if (floatingChrome) 15.dp else 8.dp)

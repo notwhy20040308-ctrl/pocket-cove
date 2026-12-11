@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
 internal fun HubDrawerHeader(
@@ -45,9 +46,9 @@ internal fun HubDrawerHeader(
     onClose: () -> Unit,
     onProject: (String) -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val style = material.style
-    val shape = if (skinTokens.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.badgeShape
+    val shape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.shapes.badge
     val inlay = style.ink.copy(alpha = .07f)
     val inlayInk = sidebarReadableColor(style.ink, inlay.compositeOver(material.readableSurface))
     var choosing by remember { mutableStateOf(false) }
@@ -96,9 +97,9 @@ internal fun HubDrawerRail(
     material: SidebarMaterial, tab: HubDrawerTab, searching: Boolean,
     onTab: (HubDrawerTab) -> Unit, onSearch: () -> Unit
 ) {
-    val skinTokens = LocalPocketSkinTokens.current
+    val skinTokens = LocalUiSkinTokens.current
     val style = material.style
-    val shape = if (skinTokens.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.chipShape
+    val shape = if (skinTokens.capabilities.floatingChrome) RoundedCornerShape(12.dp) else skinTokens.shapes.chip
     val selectedFill = style.accent.copy(alpha = .16f)
     val selectedInk = sidebarReadableColor(style.ink, selectedFill.compositeOver(material.readableSurface))
     BoxWithConstraints(Modifier.width(44.dp).fillMaxHeight()) {

@@ -47,6 +47,9 @@ import com.lumi.agentpocket.core.theme.LocalSessionNavigationController
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 import com.lumi.agentpocket.ui.contract.registry.UiPaletteOption
 import androidx.compose.ui.platform.LocalConfiguration
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
  * Shared dual-skin 3-zone chat overflow popover (ISS-245) used by both Liquid Glass
@@ -87,16 +90,16 @@ internal fun ChatOverflowMenu(
     onRenameRequest: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = tokens.skinTokens
+    val tokens = rememberUiSkinTokens(night, palette)
+    val skinTokens = tokens
     val sessionNav = LocalSessionNavigationController.current
     val fullscreenMode = LocalFullscreenModeController.current
     val forceReconnect = LocalForceReconnect.current
     val reconnecting = LocalReconnectInProgress.current
     val isSecondary = session.isSecondarySession()
     val hasUpdate = appUpdate.hasUnreadUpdate || appUpdate.downloading
-    val updateTint = skinTokens.sealAccent
-    val updateDotColor = if (skinTokens.floatingChrome) skinTokens.live else skinTokens.sealAccent
+    val updateTint = skinTokens.colors.sealAccent
+    val updateDotColor = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.live else skinTokens.colors.sealAccent
     val activePalette = when (palette) {
         "sky" -> "sky"
         "cream" -> "cream"
@@ -108,7 +111,7 @@ internal fun ChatOverflowMenu(
         onDismissRequest = { onSessionMenu(false) },
         night = night,
         palette = palette,
-        paper = !skinTokens.floatingChrome,
+        paper = !skinTokens.capabilities.floatingChrome,
         minWidth = ChatTopBarMenuPolicy.OVERFLOW_MENU_MIN_WIDTH_DP.dp,
         maxWidth = ChatTopBarMenuPolicy.OVERFLOW_MENU_MAX_WIDTH_DP.dp
     ) {
@@ -188,7 +191,7 @@ internal fun ChatOverflowMenu(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Row A: Palette live cycle with 3 tactile swatch dots (synced with active Day/Night mode)
-            val activeSkinProvider = LocalPocketSurfaceProvider.current
+            val activeSkinProvider = LocalUiSurfaceProvider.current
             val glassLiveRev = LocalGlassLiveRevision.current
             val skinMeta = remember(activeSkinProvider.skinId, glassLiveRev) {
                 UiSkinRegistry.resolve(activeSkinProvider.skinId)?.meta
@@ -197,7 +200,7 @@ internal fun ChatOverflowMenu(
             val configuration = LocalAppLanguageContext.current?.resources?.configuration ?: LocalConfiguration.current
             val paletteName = skinMeta?.palette(activePalette, night)?.labelFor(configuration.locales[0].language) ?: activePalette
             val paletteLabel = stringResource(
-                if (skinTokens.showEditorialDoubleRules) R.string.chat_paper_menu_cycle_ink else R.string.chat_menu_palette_row,
+                if (skinTokens.capabilities.showEditorialDoubleRules) R.string.chat_paper_menu_cycle_ink else R.string.chat_menu_palette_row,
                 paletteName
             )
             OverflowPaletteLiveRow(
@@ -294,7 +297,7 @@ internal fun ChatOverflowMenu(
                     modifier = Modifier.weight(1f),
                     icon = { tint ->
                         OverflowFullscreenIcon(
-                            tint = if (fullscreenMode.enabled) tokens.accent else tint,
+                            tint = if (fullscreenMode.enabled) tokens.colors.accent else tint,
                             fullscreenActive = fullscreenMode.enabled,
                             size = 14.dp
                         )
@@ -314,7 +317,7 @@ internal fun ChatOverflowMenu(
         if (topologyActions != null) {
             AdaptiveDropdownMenuItem(
                 label = stringResource(R.string.topology_title),
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
                 emphasized = true,
                 leadingIcon = { PadTopologyGraphGlyph(tint = it, size = 16.5.dp) },
                 onClick = {
@@ -357,7 +360,7 @@ internal fun ChatOverflowMenu(
                     if (reconnecting) R.string.conn_reconnect_in_progress
                     else R.string.chat_menu_reconnect_refresh
                 ),
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
                 emphasized = true,
                 enabled = !reconnecting,
                 leadingIcon = { OverflowReconnectIcon(tint = it, size = 15.dp) },
@@ -371,7 +374,7 @@ internal fun ChatOverflowMenu(
         if (sessionNav.backStackDepth > 0) {
             AdaptiveDropdownMenuItem(
                 label = stringResource(R.string.chat_menu_back_to_home),
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
                 emphasized = true,
                 leadingIcon = { OverflowHomeIcon(it) },
                 onClick = {
@@ -401,7 +404,7 @@ internal fun ChatOverflowMenu(
         if (session.chatPlatform.opensRemoteModelControls) {
             AdaptiveDropdownMenuItem(
                 label = stringResource(R.string.chat_menu_ai_studio_controls),
-                tint = tokens.accent,
+                tint = tokens.colors.accent,
                 emphasized = true,
                 leadingIcon = { AdaptiveMenuIcons.Sliders(it) },
                 onClick = {
@@ -434,19 +437,19 @@ internal fun ChatOverflowMenu(
 @Composable
 private fun OverflowQuickTile(
     label: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     icon: @Composable (Color) -> Unit,
     onClick: () -> Unit,
 ) {
-    val isFloating = tokens.skinTokens.floatingChrome
+    val isFloating = tokens.capabilities.floatingChrome
     val shape: Shape = RoundedCornerShape(if (isFloating) 12.dp else 6.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val idleBg = if (emphasized) {
-        tokens.accent.copy(
+        tokens.colors.accent.copy(
             alpha = when {
                 !isFloating && night -> 0.16f
                 !isFloating -> 0.09f
@@ -455,21 +458,21 @@ private fun OverflowQuickTile(
             }
         )
     } else {
-        tokens.insetBg
+        tokens.colors.insetBg
     }
-    val pressedBg = tokens.accent.copy(alpha = if (night) 0.26f else 0.16f)
+    val pressedBg = tokens.colors.accent.copy(alpha = if (night) 0.26f else 0.16f)
     val bg by animateColorAsState(
         targetValue = if (pressed) pressedBg else idleBg,
         animationSpec = tween(durationMillis = if (pressed) 55 else 140),
         label = "overflowQuickTileBg"
     )
     val borderColor = if (emphasized) {
-        tokens.accent.copy(alpha = if (night) 0.34f else 0.24f)
+        tokens.colors.accent.copy(alpha = if (night) 0.34f else 0.24f)
     } else {
-        tokens.edge.copy(alpha = if (isFloating) 0.55f else 0.85f)
+        tokens.colors.divider.copy(alpha = if (isFloating) 0.55f else 0.85f)
     }
-    val contentTint = if (emphasized) tokens.accent else tokens.inkMain
-    val iconTint = if (emphasized) tokens.accent else tokens.inkSub
+    val contentTint = if (emphasized) tokens.colors.accent else tokens.colors.inkPrimary
+    val iconTint = if (emphasized) tokens.colors.accent else tokens.colors.inkSecondary
 
     Column(
         modifier = modifier
@@ -496,7 +499,7 @@ private fun OverflowQuickTile(
             text = label,
             fontSize = 10.5.sp,
             lineHeight = 13.sp,
-            fontFamily = if (emphasized) tokens.titleFont else tokens.bodyFont,
+            fontFamily = if (emphasized) tokens.typography.titleFont else tokens.typography.bodyFont,
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
             color = contentTint,
             maxLines = 1,
@@ -510,20 +513,20 @@ private fun OverflowPaletteLiveRow(
     label: String,
     activePalette: String,
     paletteOptions: List<UiPaletteOption>,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     onClick: () -> Unit,
 ) {
-    val isFloating = tokens.skinTokens.floatingChrome
+    val isFloating = tokens.capabilities.floatingChrome
     val shape: Shape = RoundedCornerShape(if (isFloating) 11.dp else 6.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val bg by animateColorAsState(
-        targetValue = if (pressed) tokens.accent.copy(alpha = if (night) 0.22f else 0.13f) else tokens.insetBg,
+        targetValue = if (pressed) tokens.colors.accent.copy(alpha = if (night) 0.22f else 0.13f) else tokens.colors.insetBg,
         animationSpec = tween(durationMillis = if (pressed) 55 else 140),
         label = "overflowPaletteRowBg"
     )
-    val borderColor = tokens.edge.copy(alpha = if (isFloating) 0.55f else 0.85f)
+    val borderColor = tokens.colors.divider.copy(alpha = if (isFloating) 0.55f else 0.85f)
 
     Row(
         modifier = Modifier
@@ -541,13 +544,13 @@ private fun OverflowPaletteLiveRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        AdaptiveMenuIcons.Palette(tint = tokens.inkSub, size = 14.5.dp)
+        AdaptiveMenuIcons.Palette(tint = tokens.colors.inkSecondary, size = 14.5.dp)
         Text(
             text = label,
             fontSize = 12.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = tokens.inkMain,
+            color = tokens.colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -565,7 +568,7 @@ private fun OverflowPaletteLiveRow(
                         .clip(CircleShape)
                         .then(
                             if (isSelected) {
-                                Modifier.border(1.35.dp, tokens.accent, CircleShape)
+                                Modifier.border(1.35.dp, tokens.colors.accent, CircleShape)
                             } else {
                                 Modifier
                             }
@@ -587,22 +590,22 @@ private fun OverflowPaletteLiveRow(
 @Composable
 private fun OverflowLivePill(
     label: String,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     night: Boolean,
     modifier: Modifier = Modifier,
     icon: @Composable (Color) -> Unit,
     onClick: () -> Unit,
 ) {
-    val isFloating = tokens.skinTokens.floatingChrome
-    val shape: Shape = tokens.chipShape
+    val isFloating = tokens.capabilities.floatingChrome
+    val shape: Shape = tokens.shapes.chip
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val bg by animateColorAsState(
-        targetValue = if (pressed) tokens.accent.copy(alpha = if (night) 0.22f else 0.13f) else tokens.insetBg,
+        targetValue = if (pressed) tokens.colors.accent.copy(alpha = if (night) 0.22f else 0.13f) else tokens.colors.insetBg,
         animationSpec = tween(durationMillis = if (pressed) 55 else 140),
         label = "overflowLivePillBg"
     )
-    val borderColor = tokens.edge.copy(alpha = if (isFloating) 0.55f else 0.85f)
+    val borderColor = tokens.colors.divider.copy(alpha = if (isFloating) 0.55f else 0.85f)
 
     Row(
         modifier = modifier
@@ -619,13 +622,13 @@ private fun OverflowLivePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
     ) {
-        icon(tokens.inkSub)
+        icon(tokens.colors.inkSecondary)
         Text(
             text = label,
             fontSize = 11.5.sp,
             lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = tokens.inkMain,
+            color = tokens.colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -804,19 +807,19 @@ internal fun JournalSubagentRatio(
         secondarySessionRunning = secondarySessionRunning,
     )
     val active = base.tone == SubagentRatioTone.ACTIVE
-    val skinTokens = LocalPocketSkinTokens.current
-    val surfaceProvider = LocalPocketSurfaceProvider.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
     val mutedInk = remember(skinTokens, surfaceProvider, night) {
-        if (!skinTokens.floatingChrome && skinTokens.night == night) {
-            skinTokens.inkSecondary
+        if (!skinTokens.capabilities.floatingChrome && skinTokens.night == night) {
+            skinTokens.colors.inkSecondary
         } else if (!surfaceProvider.supportsLiveBackdrop) {
-            surfaceProvider.resolveTokens(night = night, palette = skinTokens.palette).inkSecondary
+            surfaceProvider.resolveTokens(night = night, palette = skinTokens.palette).colors.inkSecondary
         } else {
-            PocketSkinRegistry.resolveTokens(
+            BuiltInSkinsBootstrap.resolveTokens(
                 skinId = "paper_journal",
                 night = night,
                 palette = skinTokens.palette,
-            ).inkSecondary
+            ).colors.inkSecondary
         }
     }
     val status = if (active) ink.copy(alpha = 1f) else mutedInk

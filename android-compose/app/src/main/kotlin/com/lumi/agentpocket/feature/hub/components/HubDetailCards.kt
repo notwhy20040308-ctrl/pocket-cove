@@ -51,6 +51,8 @@ import com.lumi.agentpocket.R
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 internal enum class HubIssueFactState(val badgeLabel: String, @StringRes val badgeLabelRes: Int) {
     UNASSIGNED("待安排", R.string.hub_status_unassigned),
@@ -498,12 +500,12 @@ internal fun HubFilterRow(
     accent: Color,
     @Suppress("UNUSED_PARAMETER") glassEdge: Color,
     counts: Map<String, Int> = emptyMap(),
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, "mint")
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, "mint")
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val chipShape = skinTokens.chipShape
-    val inkSub = skinTokens.inkSecondary
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
+    val chipShape = skinTokens.shapes.chip
+    val inkSub = skinTokens.colors.inkSecondary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -547,13 +549,13 @@ internal fun HubStatusBadge(
     label: String,
     color: Color,
     accented: Boolean,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean,
     indicator: String? = null,
     onClick: (() -> Unit)? = null,
     menuItems: List<HubOverflowMenuItem> = emptyList()
 ) {
-    val skinTokens = theme.skinTokens
+    val skinTokens = theme
     var menuExpanded by remember { mutableStateOf(false) }
     val hasMenu = menuItems.isNotEmpty()
     val interactive = hasMenu || onClick != null
@@ -562,16 +564,16 @@ internal fun HubStatusBadge(
         onClick != null -> "↗"
         else -> null
     }
-    val shape = skinTokens.badgeShape
+    val shape = skinTokens.shapes.badge
     val bg = if (accented) {
         color.copy(alpha = if (night) 0.20f else 0.12f)
     } else {
-        skinTokens.insetBg
+        skinTokens.colors.insetBg
     }
     val borderMod = when {
         accented -> Modifier.border(0.65.dp, color.copy(alpha = if (night) 0.44f else 0.32f), shape)
         interactive -> Modifier.border(0.65.dp, color.copy(alpha = if (night) 0.36f else 0.24f), shape)
-        else -> Modifier.border(0.6.dp, skinTokens.divider, shape)
+        else -> Modifier.border(0.6.dp, skinTokens.colors.divider, shape)
     }
     val badgeDesc = if (hasMenu) {
         stringResource(R.string.hub_cd_badge_menu, label)
@@ -628,7 +630,7 @@ internal fun HubStatusBadge(
                 onDismissRequest = { menuExpanded = false },
                 night = night,
                 palette = skinTokens.palette,
-                accentOverride = theme.accent,
+                accentOverride = theme.colors.accent,
                 minWidth = 148.dp,
                 maxWidth = 208.dp
             ) {
@@ -655,9 +657,9 @@ internal fun HubDetailCard(
     title: String,
     status: String,
     dot: Color,
-    theme: AdaptiveSheetTokens,
+    theme: UiSkinTokens,
     night: Boolean = false,
-    statusColor: Color = theme.inkSub,
+    statusColor: Color = theme.colors.inkSecondary,
     statusAccented: Boolean = false,
     statusOnClick: (() -> Unit)? = null,
     statusMenuItems: List<HubOverflowMenuItem> = emptyList(),
@@ -678,17 +680,17 @@ internal fun HubDetailCard(
         if (controlledExpanded == null) localExpanded = !expanded
         onExpandedChange(!expanded)
     }
-    val skinTokens = theme.skinTokens
+    val skinTokens = theme
     val haptic = LocalHapticFeedback.current
-    val expandedWash = if (skinTokens.floatingChrome) {
-        skinTokens.accent.copy(alpha = if (night) 0.095f else 0.055f)
+    val expandedWash = if (skinTokens.capabilities.floatingChrome) {
+        skinTokens.colors.accent.copy(alpha = if (night) 0.095f else 0.055f)
     } else {
-        skinTokens.insetBg.copy(alpha = if (night) 0.56f else 0.72f)
+        skinTokens.colors.insetBg.copy(alpha = if (night) 0.56f else 0.72f)
     }
     val rowBg by animateColorAsState(if (expanded) expandedWash else Color.Transparent, tween(200), label = "hub_row_expand_bg")
     val accentRailAlpha by animateFloatAsState(if (expanded) 0.85f else 0f, tween(200), label = "hub_row_expand_rail")
-    val railColor = if (skinTokens.floatingChrome) skinTokens.accent else skinTokens.sealAccent
-    val railInsetDp = if (skinTokens.floatingChrome) 16.dp else 10.dp
+    val railColor = if (skinTokens.capabilities.floatingChrome) skinTokens.colors.accent else skinTokens.colors.sealAccent
+    val railInsetDp = if (skinTokens.capabilities.floatingChrome) 16.dp else 10.dp
     val clickToggleLabel = stringResource(if (expanded) R.string.hub_cd_collapse_details else R.string.hub_cd_expand_details)
     val longClickEditLabel = stringResource(R.string.common_edit)
     val stateDesc = stringResource(if (expanded) R.string.hub_state_expanded else R.string.hub_state_collapsed)
@@ -744,7 +746,7 @@ internal fun HubDetailCard(
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
                         fontWeight = FontWeight.Medium,
-                        color = theme.inkMain
+                        color = theme.colors.inkPrimary
                     )
                     Box(modifier = Modifier.padding(top = 1.dp)) {
                         HubStatusBadge(
@@ -769,7 +771,7 @@ internal fun HubDetailCard(
                 modifier = Modifier.padding(top = 3.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
-                HubDisclosureArrow(expanded, theme.inkSub.copy(alpha = if (expanded) 0.68f else 0.42f), size = 13.dp)
+                HubDisclosureArrow(expanded, theme.colors.inkSecondary.copy(alpha = if (expanded) 0.68f else 0.42f), size = 13.dp)
             }
         }
         if (acceptanceActions != null) {
@@ -811,25 +813,25 @@ internal fun HubDetailCard(
 }
 
 @Composable
-internal fun HubBody(text: String, theme: AdaptiveSheetTokens) {
+internal fun HubBody(text: String, theme: UiSkinTokens) {
     if (text.isNotBlank()) SelectionContainer {
-        Text(text, fontSize = 12.5.sp, lineHeight = 19.5.sp, color = theme.inkMain.copy(alpha = 0.88f))
+        Text(text, fontSize = 12.5.sp, lineHeight = 19.5.sp, color = theme.colors.inkPrimary.copy(alpha = 0.88f))
     }
 }
 
 @Composable
-internal fun HubMetadata(labels: List<String>, theme: AdaptiveSheetTokens, night: Boolean) {
+internal fun HubMetadata(labels: List<String>, theme: UiSkinTokens, night: Boolean) {
     val visible = labels.map { it.trim() }.filter { it.isNotEmpty() }
     if (visible.isEmpty()) return
-    val skinTokens = theme.skinTokens
-    val mutedColor = skinTokens.inkSecondary.copy(alpha = if (night) 0.76f else 0.80f)
-    val sepColor = skinTokens.inkSecondary.copy(alpha = 0.44f)
+    val skinTokens = theme
+    val mutedColor = skinTokens.colors.inkSecondary.copy(alpha = if (night) 0.76f else 0.80f)
+    val sepColor = skinTokens.colors.inkSecondary.copy(alpha = 0.44f)
     val metaText = buildAnnotatedString {
         visible.forEachIndexed { idx, item ->
             if (idx > 0) {
                 withStyle(SpanStyle(color = sepColor)) { append(" · ") }
             }
-            val itemColor = if (item.equals("P0", ignoreCase = true)) skinTokens.danger else mutedColor
+            val itemColor = if (item.equals("P0", ignoreCase = true)) skinTokens.colors.danger else mutedColor
             val itemWeight = if (item.equals("P0", ignoreCase = true)) FontWeight.SemiBold else FontWeight.Normal
             withStyle(SpanStyle(color = itemColor, fontWeight = itemWeight)) {
                 append(item)
@@ -855,7 +857,7 @@ internal fun HubAttachmentStrip(
     glassEdge: Color,
     onPreviewAttachment: (SharedAttachment) -> Unit
 ) {
-    val tokens = rememberAdaptiveSheetTokens(night, "mint")
+    val tokens = rememberUiSkinTokens(night, "mint")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         attRefs.forEach { ref ->
             key(ref.serverId) {
@@ -872,15 +874,15 @@ private fun BacklogAttachmentThumbTile(
     ref: BacklogModels.ParsedAttachmentRef,
     store: PocketStore,
     @Suppress("UNUSED_PARAMETER") night: Boolean,
-    tokens: AdaptiveSheetTokens,
+    tokens: UiSkinTokens,
     inkSub: Color,
     accent: Color,
     glassEdge: Color,
     onClick: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val skinTokens = tokens.skinTokens
-    val tileShape = skinTokens.inputShape
+    val skinTokens = tokens
+    val tileShape = skinTokens.shapes.input
     val thumbUrl = "/api/attachments/${ref.serverId}?thumb=1"
     var bmp by remember(ref.serverId, ref.isImage) {
         mutableStateOf<Bitmap?>(if (ref.isImage) PocketAttachmentClient.getCachedBitmap(thumbUrl, 220) else null)
@@ -895,7 +897,7 @@ private fun BacklogAttachmentThumbTile(
         modifier = Modifier
             .size(width = if (ref.isImage) 64.dp else 92.dp, height = 64.dp)
             .clip(tileShape)
-            .background(skinTokens.insetBg)
+            .background(skinTokens.colors.insetBg)
             .border(0.8.dp, glassEdge, tileShape)
             .clickable(onClick = onClick)
     ) {
@@ -917,9 +919,9 @@ internal fun HubTagPill(
     color: Color,
     night: Boolean,
     monospace: Boolean = false,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, "mint")
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, "mint")
 ) {
-    val shape = tokens.skinTokens.badgeShape
+    val shape = tokens.shapes.badge
     Box(
         modifier = Modifier
             .clip(shape)
@@ -943,12 +945,12 @@ internal fun hubAcceptanceInk(night: Boolean): Color =
     if (night) Color(0xFFFFCD83) else Color(0xFF75420E)
 
 @Composable
-internal fun HubAcceptanceActions(acceptance: HubAcceptance, theme: AdaptiveSheetTokens, night: Boolean, onUpdate: (String) -> Unit) {
+internal fun HubAcceptanceActions(acceptance: HubAcceptance, theme: UiSkinTokens, night: Boolean, onUpdate: (String) -> Unit) {
     val amber = hubAcceptanceInk(night)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HubActionChip(stringResource(R.string.hub_action_approve), amber, night, primary = true, minHeight = 40.dp,
             onColor = if (night) Color(0xFF301B07) else Color.White, tokens = theme) { onUpdate(acceptance.approvedStatus) }
-        HubActionChip(stringResource(R.string.hub_action_reject), theme.inkMain, night, minHeight = 40.dp, tokens = theme) { onUpdate(acceptance.rejectedStatus) }
+        HubActionChip(stringResource(R.string.hub_action_reject), theme.colors.inkPrimary, night, minHeight = 40.dp, tokens = theme) { onUpdate(acceptance.rejectedStatus) }
     }
 }
 
@@ -960,12 +962,12 @@ internal fun HubActionChip(
     primary: Boolean = false,
     minHeight: androidx.compose.ui.unit.Dp = 27.dp,
     onColor: Color = Color.White,
-    tokens: AdaptiveSheetTokens = rememberAdaptiveSheetTokens(night, "mint"),
+    tokens: UiSkinTokens = rememberUiSkinTokens(night, "mint"),
     onClick: () -> Unit
 ) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = tokens.skinTokens
-    val shape = skinTokens.chipShape
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = tokens
+    val shape = skinTokens.shapes.chip
     val chipMod = if (primary) {
         Modifier
             .heightIn(min = minHeight)
@@ -1013,11 +1015,11 @@ internal data class HubOverflowMenuItem(
 internal fun HubCardOverflowMenuButton(
     items: List<HubOverflowMenuItem>,
     night: Boolean,
-    theme: AdaptiveSheetTokens
+    theme: UiSkinTokens
 ) {
     if (items.isEmpty()) return
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val skinTokens = theme.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val skinTokens = theme
     var expanded by remember { mutableStateOf(false) }
     val moreActionsDesc = stringResource(R.string.hub_cd_more_actions)
     val buttonMod = with(surfaceProvider) {
@@ -1026,9 +1028,9 @@ internal fun HubCardOverflowMenuButton(
             .widthIn(min = 34.dp)
             .controlPillSurface(
                 tokens = skinTokens,
-                shape = skinTokens.chipShape,
+                shape = skinTokens.shapes.chip,
                 active = false,
-                tint = skinTokens.accent,
+                tint = skinTokens.colors.accent,
             )
             .semantics { contentDescription = moreActionsDesc }
             .clickable { expanded = true }
@@ -1042,7 +1044,7 @@ internal fun HubCardOverflowMenuButton(
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = null,
-                tint = skinTokens.inkPrimary.copy(alpha = 0.78f),
+                tint = skinTokens.colors.inkPrimary.copy(alpha = 0.78f),
                 modifier = Modifier.size(16.dp).rotate(90f)
             )
         }
@@ -1051,7 +1053,7 @@ internal fun HubCardOverflowMenuButton(
             onDismissRequest = { expanded = false },
             night = night,
             palette = skinTokens.palette,
-            accentOverride = theme.accent,
+            accentOverride = theme.colors.accent,
             minWidth = 156.dp,
             maxWidth = 216.dp
         ) {
@@ -1072,23 +1074,22 @@ internal fun HubCardOverflowMenuButton(
 
 @Composable
 internal fun HubEmptyCard(title: String, subtitle: String, actionLabel: String?, night: Boolean, inkMain: Color, inkSub: Color, accent: Color, onAction: () -> Unit) {
-    val surfaceProvider = LocalPocketSurfaceProvider.current
-    val tokens = rememberAdaptiveSheetTokens(night, "mint")
-    val skinTokens = tokens.skinTokens
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val tokens = rememberUiSkinTokens(night, "mint")
+    val skinTokens = tokens
     val cardMod = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
             .cardSurface(
                 tokens = skinTokens,
-                note = false,
+                elevated = true,
                 accentEdge = null,
-                stackedShadow = true,
             )
             .padding(18.dp)
     }
     Box(modifier = cardMod) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 14.sp, fontFamily = skinTokens.titleFont, fontWeight = FontWeight.Bold, color = inkMain)
+            Text(title, fontSize = 14.sp, fontFamily = skinTokens.typography.titleFont, fontWeight = FontWeight.Bold, color = inkMain)
             Text(subtitle, fontSize = 12.sp, color = inkSub, lineHeight = 18.sp)
             if (actionLabel != null) HubActionChip(actionLabel, accent, night, tokens = tokens, onClick = onAction)
         }

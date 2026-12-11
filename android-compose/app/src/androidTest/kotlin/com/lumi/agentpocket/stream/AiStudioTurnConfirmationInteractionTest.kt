@@ -94,7 +94,6 @@ class AiStudioTurnConfirmationInteractionTest {
                 val projection = remember(input) { input.chatProjection() }
                 CompositionLocalProvider(
                     LocalPaperJournal provides paper,
-                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalReduceMotion provides true
                 ) {
                     AgentPocketTheme(false) { NativeChatScreen(projection, resources, continuity.value, dispatch, paper) }
@@ -226,7 +225,6 @@ class AiStudioTurnConfirmationInteractionTest {
             val projection = remember(input) { input.chatProjection() }
             CompositionLocalProvider(
                 LocalPaperJournal provides paper,
-                LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                 LocalReduceMotion provides true
             ) {
                 AgentPocketTheme(false) { NativeChatScreen(projection, resources, continuity.value, dispatch, paper) }
@@ -331,7 +329,6 @@ class AiStudioTurnConfirmationInteractionTest {
                 ))
                 CompositionLocalProvider(
                     LocalPaperJournal provides paper,
-                    LocalChatSurfaces provides if (paper) JournalChatSurfaces else GlassChatSurfaces,
                     LocalReduceMotion provides true
                 ) {
                     MaterialTheme {

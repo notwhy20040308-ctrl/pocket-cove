@@ -60,10 +60,10 @@ internal fun AntigravityPermissionsSheet(
 ) {
     val androidCtx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val theme = rememberAdaptiveSheetTokens(night, palette)
-    val skinTokens = theme.skinTokens
-    val style = remember(skinTokens.floatingChrome, night, palette) {
-        resolveCodexPolicySectionStyle(paper = !skinTokens.floatingChrome, night = night, palette = palette)
+    val theme = rememberUiSkinTokens(night, palette)
+    val skinTokens = theme
+    val style = remember(skinTokens.capabilities.floatingChrome, night, palette) {
+        resolveCodexPolicySectionStyle(paper = !skinTokens.capabilities.floatingChrome, night = night, palette = palette)
     }
 
     var snapshot by remember { mutableStateOf(AntigravityGlobalPermissionsStore.current()) }
@@ -225,11 +225,11 @@ internal fun AntigravityPermissionsSheet(
         }
     }
 
-    val badgeShape: Shape = skinTokens.badgeShape
-    val calloutShape: Shape = skinTokens.inputShape
-    val actionShape: Shape = skinTokens.controlShape
-    val warnColor = skinTokens.warn
-    val dangerColor = skinTokens.danger
+    val badgeShape: Shape = skinTokens.shapes.badge
+    val calloutShape: Shape = skinTokens.shapes.input
+    val actionShape: Shape = skinTokens.shapes.control
+    val warnColor = skinTokens.colors.warn
+    val dangerColor = skinTokens.colors.danger
     val draftPostureSpec = remember(draftTerminal, draftArtifact, curSnap) {
         resolveComposerPermissionPillSpec(
             platform = ComposerPermissionPlatform.ANTIGRAVITY,
@@ -240,7 +240,7 @@ internal fun AntigravityPermissionsSheet(
     }
     val headerIconTint = resolvePermissionPostureTint(
         posture = draftPostureSpec.posture,
-        paper = !skinTokens.floatingChrome,
+        paper = !skinTokens.capabilities.floatingChrome,
         night = night,
         palette = palette
     )
@@ -277,9 +277,9 @@ internal fun AntigravityPermissionsSheet(
                     Text(
                         text = stringResource(R.string.chat_agy_perm_sheet_title),
                         fontSize = 17.sp,
-                        fontFamily = skinTokens.titleFont,
+                        fontFamily = skinTokens.typography.titleFont,
                         fontWeight = FontWeight.Bold,
-                        color = theme.inkMain,
+                        color = theme.colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -291,7 +291,7 @@ internal fun AntigravityPermissionsSheet(
                         ),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -306,7 +306,7 @@ internal fun AntigravityPermissionsSheet(
                 Spacer(Modifier.width(6.dp))
                 AdaptiveSheetCloseButton(
                     night = night,
-                    inkMain = theme.inkMain,
+                    inkMain = theme.colors.inkPrimary,
                     onClick = onDismiss
                 )
             }
@@ -316,7 +316,7 @@ internal fun AntigravityPermissionsSheet(
                     Text(
                         text = stringResource(R.string.chat_agy_perm_loading),
                         fontSize = 12.5.sp,
-                        color = theme.inkSub,
+                        color = theme.colors.inkSecondary,
                         modifier = Modifier.padding(vertical = 10.dp)
                     )
                 }
@@ -344,7 +344,7 @@ internal fun AntigravityPermissionsSheet(
                                 text = stringResource(R.string.chat_codex_perm_retry),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = theme.accent,
+                                color = theme.colors.accent,
                                 modifier = Modifier
                                     .clip(badgeShape)
                                     .clickable(role = Role.Button) { reload(clearNotice = true) }
@@ -359,7 +359,7 @@ internal fun AntigravityPermissionsSheet(
                         Text(
                             text = stringResource(resolveCodexPermissionReasonMessageRes(curSnap.reason)),
                             fontSize = 11.5.sp,
-                            color = theme.inkSub,
+                            color = theme.colors.inkSecondary,
                             lineHeight = 16.sp
                         )
                     }
@@ -443,7 +443,7 @@ internal fun AntigravityPermissionsSheet(
                                 .fillMaxWidth()
                                 .heightIn(min = 42.dp)
                                 .clip(actionShape)
-                                .background(theme.accent)
+                                .background(theme.colors.accent)
                                 .alpha(if (canApply || saving) 1f else 0.72f)
                                 .clickable(enabled = canApply, role = Role.Button) {
                                     submitPatch(followIde = false)
@@ -478,7 +478,7 @@ internal fun AntigravityPermissionsSheet(
                                 ),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = theme.inkSub,
+                                color = theme.colors.inkSecondary,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier
