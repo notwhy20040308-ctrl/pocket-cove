@@ -34,6 +34,7 @@ async function nativeSource(t, f, owner = agId) {
   await mkdir(dir);
   const db = new DatabaseSync(join(dir, agId + ".db"));
   t.after(() => db.close());
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(`CREATE TABLE trajectory_meta(cascade_id); CREATE TABLE steps(
     idx INTEGER PRIMARY KEY,step_type INTEGER,status INTEGER,metadata BLOB,step_payload BLOB)`);
   db.prepare("INSERT INTO trajectory_meta VALUES (?)").run(owner);

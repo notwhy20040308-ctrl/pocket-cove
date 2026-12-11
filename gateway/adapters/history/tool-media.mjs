@@ -10,7 +10,7 @@ const formats = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 function inputFile(call, args, names) {
   if (!names.includes(call?.name)) return [];
   const path = toolText(args.path ?? args.Path ?? args.AbsolutePath ?? args.filePath ?? args.file_path);
-  if (!path || path.length > 2048 || !/^[A-Za-z]:[/\\]/.test(path) || !formats.has(win32.extname(path).toLowerCase())) return [];
+  if (!path || path.length > 2048 || !(/^[A-Za-z]:[/\\]/.test(path) || /^\/(?!\/)/.test(path)) || !formats.has(win32.extname(path).toLowerCase())) return [];
   return [{ slot:"input-0", role:"input", label:fileLabel(path) ?? "图片", file:path,
     source:digest(JSON.stringify([call.name, args])) }];
 }
