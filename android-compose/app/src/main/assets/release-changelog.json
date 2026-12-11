@@ -2,6 +2,19 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.1.12",
+      "versionCode": 14,
+      "date": "2026-12-11",
+      "title": "Plugin Architecture Decoupling, Unified Brand Config, HTML Sandbox Reader & Bidirectional Pin Sync",
+      "highlights": [
+        "Plugin architecture decoupling across Android & Gateway: ServiceLoader UiSkinPluginProvider SPI, PocketFeatureExtension B0 contract, auto-discovered gateway adapters/BFF modules, and automated OSS boundary gates",
+        "Unified declarative brand configuration (config/brand.json) with Gradle-generated bilingual brand resources and gateway brand-config loader",
+        "Offline zero-network sandboxed HTML report preview (bundled Mermaid & Tailwind) inside the unified file/diff reader, plus bidirectional native session pin sync for Codex and Antigravity",
+        "Deep full-history outline search with centered snippet highlights, Antigravity background task status drawer, Codex restart/notLoaded self-healing, and stale uncertain receipt recovery",
+        "Cross-platform Linux/Windows Node 22 gateway & Android CI parity, plus zero-dependency portable PC Gateway release bundle"
+      ]
+    },
+    {
       "versionName": "0.1.11",
       "versionCode": 13,
       "date": "2026-12-09",
