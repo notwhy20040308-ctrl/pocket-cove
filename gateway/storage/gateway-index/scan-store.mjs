@@ -52,12 +52,30 @@ export function scanStore(db, applyOne, watermark) {
         ...columns.map(k=>p[k] ?? null),JSON.stringify(p),stamp);
     }
   }
+  function retireDuplicateProgress(platform,zone,ready) {
+    if (!ready.heatmap || ready.legacyHeatmapAt) return;
+    const progress=db.prepare("SELECT first_day,last_day,points FROM ingest_heatmap_progress WHERE platform=? AND zone=?").get(platform,zone);
+    if (!progress) return;
+    const {first_day:from,last_day:to}=progress;
+    if (from<(ready.heatmapFrom ?? ready.from ?? "") || to>(ready.heatmapTo ?? ready.to ?? "9999-12-31") ||
+        ready.heatmapGaps?.some(([lo,hi])=>lo<=to && hi>=from)) return;
+    const points=JSON.parse(progress.points).filter(p=>p.date>=from && p.date<=to).sort((a,b)=>a.date.localeCompare(b.date));
+    const rows=db.prepare(`SELECT date,requests,measured_requests measuredRequests,input_tokens inputTokens,
+      cached_tokens cachedInputTokens,output_tokens outputTokens FROM daily_platform_rollup
+      WHERE platform=? AND time_zone=? AND date BETWEEN ? AND ? ORDER BY date`).all(platform,zone,from,to);
+    // Native local-measurement series omit requests. Compare every published measure, including missing vs zero.
+    const keys=points.some(p=>p.requests!==undefined) ? columns : columns.slice(1);
+    if (rows.length===points.length && rows.every((r,i)=>r.date===points[i].date &&
+        keys.every(k=>(points[i][k] ?? null)===r[k]))) {
+      db.prepare("DELETE FROM ingest_heatmap_progress WHERE platform=? AND zone=?").run(platform,zone);
+    }
+  }
   const receipts=new Set(db.prepare("PRAGMA table_info(ingest_public_receipts)").all().map(row=>row.name));
   if (!receipts.has("captured_digest")) db.exec("ALTER TABLE ingest_public_receipts ADD COLUMN captured_digest TEXT");
   const putReceipt=db.prepare(`INSERT INTO ingest_public_receipts(platform,receipt_key,date,payload,captured_digest) VALUES(?,?,?,?,?)
     ON CONFLICT(platform,receipt_key) DO UPDATE SET date=excluded.date,payload=excluded.payload,captured_digest=excluded.captured_digest
     WHERE payload<>excluded.payload OR captured_digest IS NOT excluded.captured_digest`);
-  function commitPages(platform,zone,scan,stamp,saved,release={}) {
+  function commitPages(platform,zone,scan,stamp,saved,protectedDays,release={}) {
     const bySource = new Map();
     let reset = false;
     function add(change) {
@@ -102,6 +120,20 @@ export function scanStore(db, applyOne, watermark) {
       applyOne(source,{events:[...entry.events.values()],remove:[...entry.remove],hide:[...entry.hide],
         summaries:[...entry.summaries.values()],progress:{sequence:(meta?.sequence ?? 0)+1}},dates);
     }
+    const priorDays=saved.fallbackDates ?? (saved.legacyHeatmapAt ? dateRangeList(saved.heatmapFrom,saved.heatmapTo) : []);
+    const adoptsLedger=priorDays.length && scan.ready?.heatmap && !scan.heatmapSnapshot;
+    if (adoptsLedger) {
+      for (const date of priorDays) {
+        if (protectedDays.has(date)) continue;
+        const key=JSON.stringify([platform,date,zone]);
+        if (!dates.has(key)) {
+          // Preserve independent recap evidence when only the heatmap changes ownership.
+          const previous=db.prepare("SELECT input_basis FROM daily_platform_rollup WHERE platform=? AND date=? AND time_zone=?").get(platform,date,zone);
+          const keys=affected(); keys.dates.add(key);
+          project(db,keys,{platform,basis:previous?.input_basis ?? "as_reported"},new Map(),{stamp,keepBuckets:true});
+        }
+      }
+    }
     if (release.releaseNativeBuckets) {
       db.prepare("DELETE FROM ingest_recap_revisions WHERE platform=? AND zone=?").run(platform,zone);
       db.prepare("DELETE FROM ingest_public_receipts WHERE platform=?").run(platform);
@@ -132,7 +164,7 @@ export function scanStore(db, applyOne, watermark) {
       const [,day,dateZone]=JSON.parse(date);
       db.prepare("DELETE FROM ingest_recap_days WHERE platform=? AND zone=? AND date=?").run(platform,dateZone,day);
       const covered=(from,to)=>dateZone===zone && day>=from && day<=to;
-      const keepDaily=!release.releaseNativePoints && covered(saved.heatmapFrom,saved.heatmapTo) && saved.nativePoints ||
+      const keepDaily=dateZone===zone && protectedDays.has(day) || !adoptsLedger && !release.releaseNativePoints && covered(saved.heatmapFrom,saved.heatmapTo) && saved.nativePoints ||
         scan.heatmapSnapshot && covered(scan.heatmapSnapshot.from,scan.heatmapSnapshot.to);
       const keepBuckets=!release.releaseNativeBuckets && covered(saved.recapFrom,saved.recapTo) && saved.nativeBuckets ||
         scan.recapSnapshot && covered(scan.recapSnapshot.from,scan.recapSnapshot.to);
@@ -164,6 +196,7 @@ export function scanStore(db, applyOne, watermark) {
       const ready=JSON.parse(covered?.ready_json ?? "{}");
       if (covered?.zone && covered.zone!==zone || !Number.isSafeInteger(started) || covered?.observed_ms>started) return;
       const days=dateRangeList(from,to).filter(day=>!ready.recap ||
+        ready.recapGaps?.some(([lo,hi])=>lo<=day && day<=hi) ||
         day<(ready.recapFrom ?? ready.from ?? "") || day>(ready.recapTo ?? ready.to ?? "9999-12-31"));
       if (!days.length) return;
       const byDate=new Map(days.map(day=>[day,[]]));
@@ -192,7 +225,7 @@ export function scanStore(db, applyOne, watermark) {
       transaction(db,()=>{
         const prior=state.get(platform);
         const ready=JSON.parse(prior?.ready_json ?? "{}");
-        if (prior?.zone && prior.zone!==zone || ready.nativePoints && !ready.legacyHeatmapAt ||
+        if (prior?.zone && prior.zone!==zone || ready.heatmap && !ready.legacyHeatmapAt ||
             snapshot.started && ready.legacyHeatmapStarted>snapshot.started) return;
         const stamp=Date.now();
         db.prepare("DELETE FROM ingest_heatmap_progress WHERE platform=? AND zone=?").run(platform,zone);
@@ -233,12 +266,24 @@ export function scanStore(db, applyOne, watermark) {
       const releaseNativeBuckets=Boolean(saved.nativeBuckets && !scan.recapSnapshot && ready.recap && ready.nativeBuckets===false);
       if (ready.nativePoints===false) delete ready.nativePoints;
       if (ready.nativeBuckets===false) delete ready.nativeBuckets;
-      if (saved.nativePoints && !scan.heatmapSnapshot && ready.heatmap && !releaseNativePoints) {
+      const protectedDays=new Set();
+      if (!scan.heatmapSnapshot && (ready.heatmap || saved.fallbackDates?.length)) {
+        const previous=saved.fallbackDates ?? (saved.legacyHeatmapAt ? dateRangeList(saved.heatmapFrom,saved.heatmapTo) : []);
+        for (const day of previous) {
+          if (!ready.heatmap || day<(ready.heatmapFrom ?? ready.from ?? "") || day>(ready.heatmapTo ?? ready.to ?? "9999-12-31") ||
+              ready.heatmapGaps?.some(([lo,hi])=>lo<=day && day<=hi)) protectedDays.add(day);
+        }
+        if (protectedDays.size) {
+          ready.fallbackDates=[...protectedDays];
+          ready.fallbackChecked=saved.legacyHeatmapAt ?? saved.fallbackChecked;
+        }
+      }
+      if (saved.nativePoints && !saved.legacyHeatmapAt && !scan.heatmapSnapshot && ready.heatmap && !releaseNativePoints) {
         Object.assign(ready,{nativePoints:true,heatmapFrom:saved.heatmapFrom,heatmapTo:saved.heatmapTo});
       }
       if (scan.recapSnapshot) Object.assign(ready,{nativeBuckets:true,recapFrom:scan.recapSnapshot.from,recapTo:scan.recapSnapshot.to});
       else if (saved.nativeBuckets && ready.recap && !releaseNativeBuckets) Object.assign(ready,{nativeBuckets:true,recapFrom:saved.recapFrom,recapTo:saved.recapTo});
-      if (saved.legacyHeatmapAt && !scan.heatmapSnapshot) Object.assign(ready,{heatmap:true,nativePoints:true,legacyHeatmapAt:saved.legacyHeatmapAt,legacyHeatmapStarted:saved.legacyHeatmapStarted,heatmapFrom:saved.heatmapFrom,heatmapTo:saved.heatmapTo});
+      if (saved.legacyHeatmapAt && !ready.heatmap && !scan.heatmapSnapshot) Object.assign(ready,{heatmap:true,nativePoints:true,legacyHeatmapAt:saved.legacyHeatmapAt,legacyHeatmapStarted:saved.legacyHeatmapStarted,heatmapFrom:saved.heatmapFrom,heatmapTo:saved.heatmapTo});
       const readiness=JSON.stringify(ready);
       if (scan.done && prior && !prior.stale && Date.now()-(prior.checked_ms ?? 0)<60_000 && prior.zone===zone &&
           prior.ready_json===readiness && !scan.reset && !scan.changes?.length && !scan.heatmapSnapshot && !scan.recapSnapshot &&
@@ -251,11 +296,12 @@ export function scanStore(db, applyOne, watermark) {
         if (scan.changes?.length || scan.reset)
           db.prepare("INSERT INTO ingest_pending(platform,payload) VALUES(?,?)").run(platform,JSON.stringify({reset:scan.reset,changes:scan.changes ?? []}));
         const stamp=Date.now();
-        const changed = scan.done && (commitPages(platform,zone,scan,stamp,saved,{releaseNativePoints,releaseNativeBuckets}) || scan.heatmapSnapshot || scan.recapSnapshot || readiness!==prior?.ready_json || prior?.stale);
+        const changed = scan.done && (commitPages(platform,zone,scan,stamp,saved,protectedDays,{releaseNativePoints,releaseNativeBuckets}) || scan.heatmapSnapshot || scan.recapSnapshot || readiness!==prior?.ready_json || prior?.stale);
         db.prepare(`INSERT INTO ingest_state(platform,cursor_json,ready_json,zone,observed_ms,stale) VALUES(?,?,?,?,?,?)
           ON CONFLICT(platform) DO UPDATE SET cursor_json=excluded.cursor_json,ready_json=excluded.ready_json, zone=excluded.zone,
           observed_ms=excluded.observed_ms,stale=excluded.stale`).run(platform,JSON.stringify(scan.cursor ?? null),scan.done ? readiness : prior?.ready_json ?? "{}",
             scan.done ? zone : prior?.zone ?? zone,changed ? stamp : prior?.observed_ms ?? null,scan.done ? 0 : prior?.stale ?? 0);
+        if (scan.done && changed) retireDuplicateProgress(platform,zone,ready);
         if (scan.done && stamp-(prior?.checked_ms ?? 0)>=60_000) db.prepare("UPDATE ingest_state SET checked_ms=? WHERE platform=?").run(stamp,platform);
       });
       resumed.set(platform,scan.cursor);

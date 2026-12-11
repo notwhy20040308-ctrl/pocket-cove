@@ -1,3 +1,5 @@
+import { platformIdentities } from "../../contracts/platform-identities.mjs";
+import { browserBridge } from "./browser-bridge.mjs";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
@@ -297,13 +299,11 @@ export function enumerateSetupAddresses({
   return { addresses, defaultAddress };
 }
 
-const ADAPTER_LABELS = Object.freeze({
-  codex: { zh: "Codex", en: "Codex" },
-  antigravity: { zh: "Antigravity", en: "Antigravity" },
-  aistudio: { zh: "AI Studio", en: "AI Studio" },
-  "ai-studio": { zh: "AI Studio", en: "AI Studio" },
-  apm: { zh: "APM", en: "APM" },
-});
+const ADAPTER_LABELS = new Map([
+  ["apm", { zh: "APM", en: "APM" }],
+  ...platformIdentities.flatMap(({ id, label, setupLabels, setupAliases = [] }) =>
+    [id, ...setupAliases].map(key => [key, setupLabels ?? { zh: label, en: label }])),
+]);
 
 const ADAPTER_DETAIL_RULES = Object.freeze([
   { match: /原生写入就绪/, zh: "索引与原生写入就绪", en: "Index & native write ready" },
@@ -311,15 +311,14 @@ const ADAPTER_DETAIL_RULES = Object.freeze([
   { match: /等待原\s*Codex\s*桌面连接恢复/i, zh: "会话可读 · 等待桌面端", en: "Sessions readable · Waiting for desktop" },
   { match: /本机会话使用投递桥/, zh: "会话可读 · 投递桥就绪", en: "Sessions readable · Bridge active" },
   { match: /投递桥尚未接入/, zh: "会话可读 · 只读模式", en: "Sessions readable · Read-only" },
-  { match: /已连接登记的\s*AI\s*Studio\s*标签页/i, zh: "已连接浏览器标签页", en: "Browser tab connected" },
-  { match: /等待浏览器\s*AI\s*Studio\s*标签页接入/i, zh: "等待浏览器标签页", en: "Waiting for browser tab" },
+  ...platformIdentities.flatMap(identity => identity.setupDetails ?? []),
   { match: /当前未启用/, zh: "未启用", en: "Not enabled" },
   { match: /暂不可用/, zh: "暂不可用", en: "Unavailable" },
 ]);
 
 export function localizeAdapterStatus(item) {
   const id = String(item?.id ?? "").trim();
-  const knownLabel = ADAPTER_LABELS[id.toLowerCase()];
+  const knownLabel = ADAPTER_LABELS.get(id.toLowerCase());
   const rawLabel = typeof item?.label === "string" && item.label.trim() ? item.label.trim() : id;
   const labelZh = knownLabel ? knownLabel.zh : rawLabel;
   const labelEn = knownLabel ? knownLabel.en : (CJK_RE.test(rawLabel) ? (id ? id.toUpperCase() : "Service") : rawLabel);
@@ -846,6 +845,7 @@ export async function applyFirewallAction({
 
 export const defaultSetupProvider = Object.freeze({
   desktopEntry,
+  browserBridge,
   extraFields: SETUP_EXTRA_FIELDS,
   isSafeAddress: isSafeSetupAddress,
   enumerateAddresses: enumerateSetupAddresses,

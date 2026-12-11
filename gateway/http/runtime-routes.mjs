@@ -3,6 +3,8 @@ import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
 import { bearerToken } from "../contracts/runtime-token.mjs";
 import { unsupportedPending } from "../contracts/pending-interactions.mjs";
 import { platformDescriptor } from "../contracts/platform-descriptor.mjs";
+
+import { turnActionCapabilities } from "../contracts/turn-actions.mjs";
 import { isRuntimeSessionPath, matchOperationPath, matchSessionTurnToolsPath } from "../contracts/mobile-routes.mjs";
 
 const runtimePrefix = "/api/runtime/v1";
@@ -64,6 +66,8 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       supportsTelemetry: Boolean(active && telemetry?.supported), supportsModelSwitch: Boolean(active && supportsModelSwitch),
       supportsTurnUsage: Boolean(active && telemetry?.supportsTurnUsage),
       parameterCapabilities: capabilities.parameterCapabilities,
+      turnActions: turnActionCapabilities(capabilities.turnActions, Object.fromEntries(
+        Object.keys(capabilities.turnActions ?? {}).map(key => [key, active && health.ready ? "打开会话核对当前轮次" : "平台当前未连接"]))),
       slashCatalogSchema: 1,
       pendingInteractions: await active?.pendingInteractions?.capabilities?.(options) ?? active?.capabilities.pendingInteractions ?? unsupportedPending,
       attachmentMode, modelSettingsScope, firstMessage: firstMessage ?? null, firstMessageMode: firstMessage ?? null,

@@ -1,5 +1,7 @@
 import { validatePlatformDeclaration, validatePlatformModule } from "../contracts/platform-port.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
+import { platformDescriptor } from "../contracts/platform-descriptor.mjs";
+import { now } from "../shared/common.mjs";
 
 export function createPlatformRegistry(declarations, modules = []) {
   const catalogue = new Map();
@@ -39,7 +41,16 @@ export function createPlatformRegistry(declarations, modules = []) {
     isValidSessionId,
     label: (id) => declaration(id)?.label ?? id,
     localRoutes: () => values().flatMap((module) => module.localRoutes ?? []),
-    accounts: () => values().flatMap((module) => module.account ? [[module.account.ref, module.account.read]] : []),
+    accounts: () => values().flatMap(port => {
+      if (!port.account) return [];
+      const { accountQuota } = platformDescriptor(port, port.account.ref);
+      return [[port.account.ref, async () => {
+        const view = await Promise.resolve().then(() => port.account.read()).catch(() => ({
+          platform: port.id, status: "unavailable", source: "gateway", observedAt: now(),
+        }));
+        return { ...view, ...accountQuota, quotaPools: view.quotaPools ?? [] };
+      }]];
+    }),
     close: () => Promise.all(values().map((module) => module.close())),
   };
 }

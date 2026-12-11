@@ -62,7 +62,11 @@ export function usageHeatmap(registry, {
   }
 
   function refreshAll(indexed) {
-    for (const platform of platforms) if (platform.usage.readHeatmap && (!indexed?.has(platform.id) || indexed.get(platform.id).status==="stale")) refresh(platform);
+    for (const platform of platforms) {
+      if (!platform.usage.readHeatmap) continue;
+      const value=indexed?.get(platform.id);
+      if (!value || (value.status==="stale" && !value.fallbackObservedAt)) refresh(platform);
+    }
   }
 
   function indexedSeries(from,to) {

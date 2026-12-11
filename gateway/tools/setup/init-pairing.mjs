@@ -6,10 +6,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isUsableAppKey } from "../../contracts/app-key.mjs";
 import { assertSupportedNodeVersion } from "../../shared/node-version.mjs";
+import { browserBridge } from "./browser-bridge.mjs";
 import { renderQrUnicode } from "./qr-terminal.mjs";
 import { detectTailscaleEnvironment } from "./tailscale-env.mjs";
 
 export { isUsableAppKey };
+
+const pairingExtension = browserBridge?.pairing;
 
 const VIRTUAL_ADAPTER_RE = /(?:vethernet|wsl|hyper-v|docker|virtualbox|vmware|vbox|loopback|teredo|isatap)/i;
 
@@ -125,6 +128,7 @@ export async function initGatewayConfig({
   ifaces = networkInterfaces(),
   hostLabel = hostname(),
   home = homedir(),
+  ...extensionOptions
 } = {}) {
   const targetPath = resolve(configPath);
   const net = classifyNetworkInterfaces(ifaces);
@@ -190,6 +194,9 @@ export async function initGatewayConfig({
     appKey,
   };
 
+  const enabled = pairingExtension && extensionOptions[pairingExtension.option];
+  if (enabled !== undefined) browserBridge.configure(nextConfig, enabled);
+
   let created = !existing;
   let wroteFile = false;
   if (!printOnly && !preview) {
@@ -248,6 +255,7 @@ export async function initGatewayConfig({
     primaryLanUrl,
     publicUrl: publicUrl.trim(),
     pairingUri,
+    ...pairingExtension?.result(nextConfig, targetPath),
     agents: detectLocalAgents(home),
     firewallCommand: host !== "127.0.0.1" && platform() === "win32"
       ? `netsh advfirewall firewall add rule name="Pocket Cove Gateway ${effectivePort}" dir=in action=allow protocol=TCP localport=${effectivePort}`
@@ -269,11 +277,20 @@ export function parseCliArgs(argv) {
     }
     else if (arg === "--loopback") opts.bindMode = "loopback";
     else if (arg === "--lan") opts.bindMode = "lan";
+    else if (pairingExtension && [pairingExtension.enableFlag, pairingExtension.disableFlag].includes(arg)) {
+      const enabled = arg === pairingExtension.enableFlag;
+      const option = pairingExtension.option;
+      if (opts[option] !== undefined && opts[option] !== enabled) throw new Error("Choose one " + browserBridge.label + " mode");
+      opts[option] = enabled;
+    }
     else if (arg === "--rotate-key") opts.rotateKey = true;
     else if (arg === "--print-only") opts.printOnly = true;
     else if (arg === "--qr-only") { opts.printOnly = true; opts.qrOnly = true; }
     else if (arg === "--json") opts.json = true;
     else if (arg === "--help" || arg === "-h") opts.help = true;
+  }
+  if (pairingExtension && opts[pairingExtension.option] !== undefined && opts.printOnly) {
+    throw new Error(browserBridge.label + " configuration requires write mode");
   }
   return opts;
 }
@@ -283,7 +300,9 @@ async function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {
     console.log(
-      "Usage: node gateway/tools/setup/init-pairing.mjs [--config <path>] [--port 8899] [--bind auto|lan|loopback | --lan | --loopback] [--public-url https://...] [--rotate-key] [--print-only | --qr-only] [--json]"
+      "Usage: node gateway/tools/setup/init-pairing.mjs [--config <path>] [--port 8899] [--bind auto|lan|loopback | --lan | --loopback] [--public-url https://...] [--rotate-key]" +
+      (pairingExtension ? ` [${pairingExtension.enableFlag} | ${pairingExtension.disableFlag}]` : "") +
+      " [--print-only | --qr-only] [--json]"
     );
     return;
   }
@@ -308,6 +327,7 @@ async function main() {
     console.log("Note:        Listening on local network (0.0.0.0) for phone pairing. Use --bind loopback for localhost-only mode.");
   }
   console.log(`Local AI:    Codex=${result.agents.codex ? "detected" : "not found"}, Antigravity=${result.agents.antigravity ? "detected" : "not found"}`);
+  pairingExtension?.print(result, opts[pairingExtension.option]);
   if (result.lanUrls.length > 0) console.log(`LAN URL(s):  ${result.lanUrls.join(", ")}`);
   if (result.tailscaleUrls.length > 0) {
     console.log(`Tailscale:   ${result.tailscaleUrls.join(", ")} (ready — Wi-Fi + 5G dual-route enabled)`);

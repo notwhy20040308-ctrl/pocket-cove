@@ -56,10 +56,12 @@ export function codexProgressMetadata(home, database) {
         const start = dateStamp(row.started);
         const prior = selected.get(row.id);
         if (!prior && !requested.has(row.id) && (!start || !trace.turnStartedAt || start < trace.turnStartedAt)) continue;
-        const status = prior?.status && prior.status !== "running" ? prior.status : edgeStates[row.status] ?? prior?.status;
+        const updated = dateStamp(row.updated);
+        const hasNewerEvent = prior?.updatedAt && (!updated || prior.updatedAt >= updated);
+        const status = prior?.status && (prior.status !== "running" || hasNewerEvent) ? prior.status : edgeStates[row.status] ?? prior?.status;
         selected.set(row.id, { id: row.id, label: words(row.label ?? row.role, 56) ?? prior?.label ?? "子代理",
-          status, startedAt: start ?? prior?.startedAt,
-          updatedAt: dateStamp(row.updated), summary: prior?.summary });
+          status, startedAt: prior?.startedAt ?? start,
+          updatedAt: hasNewerEvent ? prior.updatedAt : updated, summary: prior?.summary });
       }
     } catch { /* Rollout-linked subagents remain usable with old database schemas. */ }
     return [...selected.values()].slice(-12);
@@ -96,8 +98,8 @@ export function permissionMode(sandbox, approval) {
   return displayPermission(values.sandbox, values.approvalPolicy) ?? undefined;
 }
 
-export function codexProgressRecord(record, offset) {
-  if (record?.type !== "turn_context") return codexTrace(record, offset);
+export function codexProgressRecord(record, offset, threadId) {
+  if (record?.type !== "turn_context") return codexTrace(record, offset, threadId);
   const context = record.payload;
   if (!context || typeof context !== "object") return;
   const { sandbox, approvalPolicy } = permissionValues(context.sandbox_policy, context.approval_policy);

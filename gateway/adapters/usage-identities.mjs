@@ -1,11 +1,11 @@
 // Logical receipt identities survive file replacement; offsets belong to source watermarks.
-function key(...parts) {
+export function usageIdentityKey(...parts) {
   if (parts.some(p => typeof p !== "string" || !p.length)) throw new TypeError("missing receipt identity");
   return JSON.stringify(parts);
 }
 
 export function codexUsageKey(sessionId, responseId) {
-  return key("codex", sessionId, responseId);
+  return usageIdentityKey("codex", sessionId, responseId);
 }
 
 export function antigravityUsageKey(trajectoryId, stepIndex, createdAtMs, collisionId) {
@@ -14,5 +14,5 @@ export function antigravityUsageKey(trajectoryId, stepIndex, createdAtMs, collis
   const parts = ["antigravity", trajectoryId, String(stepIndex), String(createdAtMs)];
   // Monitor and native observations share the primary key. Use a discriminator only for proven collisions.
   if (collisionId !== undefined) parts.push(collisionId);
-  return key(...parts);
+  return usageIdentityKey(...parts);
 }

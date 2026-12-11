@@ -2,6 +2,7 @@ import { posix, win32 } from "node:path";
 import { countLines, redactTextForPreview } from "../../shared/document-redaction.mjs";
 import { fileLabel } from "./command-summary.mjs";
 import { shortName, toolText } from "./turn-changes.mjs";
+
 import { reviewFile } from "../../contracts/review-file.mjs";
 
 function attachFile(diff, raw, workspace) {
@@ -10,9 +11,9 @@ function attachFile(diff, raw, workspace) {
   const paths = win32.isAbsolute(workspace) && /^[A-Za-z]:/.test(workspace) ? win32 : posix;
   if (!paths.isAbsolute(workspace) || (!paths.isAbsolute(raw) && /^[A-Za-z]:|^[/\\]/.test(raw))) return diff;
   const file = paths.resolve(workspace, raw);
-  const rel = paths.relative(workspace, file);
+  const rel = paths.relative(workspace,file);
   if (rel && !paths.isAbsolute(rel) && !rel.split(paths.sep).includes("..")) {
-    Object.defineProperty(diff, reviewFile, { value: paths === win32 ? file.toLowerCase() : file });
+    Object.defineProperty(diff, reviewFile, {value: paths === win32 ? file.toLowerCase() : file});
   }
   return diff;
 }
@@ -73,19 +74,6 @@ export function safeDiffPath(rawPath, workspace) {
       const preserved = win32.relative(ws, target).replaceAll("\\", "/");
       if (preserved && preserved.length <= 240 && !SENSITIVE_PATH.test(preserved)) {
         return preserved;
-      }
-    }
-  } else if (
-    typeof workspace === "string" &&
-    workspace.startsWith("/") && !workspace.startsWith("//") && !workspace.includes("\\") &&
-    value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")
-  ) {
-    const ws = posix.normalize(workspace).replace(/\/+$/, "");
-    const target = posix.normalize(value);
-    const rel = posix.relative(ws, target);
-    if (rel && rel !== ".." && !rel.startsWith("../") && !posix.isAbsolute(rel)) {
-      if (rel.length <= 240 && !SENSITIVE_PATH.test(rel)) {
-        return rel;
       }
     }
   } else if (!/^[A-Za-z]:[\\/]/.test(value) && !value.startsWith("/") && !value.startsWith("\\")) {
@@ -208,7 +196,7 @@ export function buildCodexFileChangeDiff(rawPath, change, state, options = {}) {
   return attachFile(codexDiff(rawPath, change, state, options), rawPath, options.workspace);
 }
 
-function codexDiff(rawPath, change, state, { childId, workspace } = {}) {
+function codexDiff(rawPath, change, state, { childId, workspace }) {
   if (state !== "returned" || !change || typeof childId !== "string" || !childId) return undefined;
   const displayPath = safeDiffPath(rawPath, workspace);
   if (!displayPath) return undefined;

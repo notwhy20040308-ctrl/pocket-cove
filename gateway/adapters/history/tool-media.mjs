@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
 import { toolArgs, toolText } from "./turn-changes.mjs";
 
 import { fileLabel } from "./command-summary.mjs";
@@ -10,11 +10,7 @@ const formats = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 function inputFile(call, args, names) {
   if (!names.includes(call?.name)) return [];
   const path = toolText(args.path ?? args.Path ?? args.AbsolutePath ?? args.filePath ?? args.file_path);
-  const isWin = typeof path === "string" && /^[A-Za-z]:[/\\]/.test(path);
-  const isPosix = typeof path === "string" && path.startsWith("/") && !path.startsWith("//") && !path.includes("\\");
-  if (!path || path.length > 2048 || (!isWin && !isPosix)) return [];
-  const ext = (isWin ? win32.extname(path) : posix.extname(path)).toLowerCase();
-  if (!formats.has(ext)) return [];
+  if (!path || path.length > 2048 || !/^[A-Za-z]:[/\\]/.test(path) || !formats.has(win32.extname(path).toLowerCase())) return [];
   return [{ slot:"input-0", role:"input", label:fileLabel(path) ?? "图片", file:path,
     source:digest(JSON.stringify([call.name, args])) }];
 }

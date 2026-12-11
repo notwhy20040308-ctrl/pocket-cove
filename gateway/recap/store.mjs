@@ -25,6 +25,11 @@ const BACKFILL_DAYS = 14;
 const INDEX_RETRY_MS = 60_000;
 const PERIOD_DIR = { day: "daily", week: "weekly", month: "monthly" };
 
+function partialSnapshot(snapshot, gaps, indexing) {
+  if (!gaps?.length) return {...snapshot,indexing:true};
+  return {...snapshot,status:"partial",complete:false,coverageGaps:gaps,...(indexing ? {indexing:true} : {})};
+}
+
 function computeEtag(payload) {
   const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 32);
   return `"${hash}"`;
@@ -132,19 +137,24 @@ export function createUsageRecapService(config, options = {}) {
     if (prevSnapshot) {
       const bounds=period==="day" ? {from:prior,to:prior} : period==="week" ? isoWeekRange(prior) : monthRange(prior);
       const previous=options.indexedUsage.recapPlatforms([...catalog.keys()],bounds.from,bounds.to,timeZone);
-      if (previous) {
+      if (previous && previous.complete!==false) {
         const opts={catalog,timeZone,status:"archived",generatedAt:prevSnapshot.generatedAt};
         prevSnapshot=period==="day" ? buildDailySnapshot({...opts,dateStr:prior,events:previous.events}) :
           buildRollupSnapshot({...opts,period,key:prior,dailySnapshots:[{_rollupBuckets:previous.events}]});
       }
     }
     const common={catalog,timeZone,status,prevSnapshot,generatedAt:new Date(range.observedAt).toISOString()};
-    if (period==="day") return buildDailySnapshot({...common,dateStr:key,events:range.events});
+    function publicPeriod(snapshot) {
+      return range.complete===false ? partialSnapshot(snapshot,range.coverageGaps,range.indexing) : snapshot;
+    }
+    if (period==="day") return publicPeriod(buildDailySnapshot({...common,
+      prevSnapshot:range.complete===false ? null : prevSnapshot,dateStr:key,events:range.events}));
     // Historical daily archives are also the navigation index and previous-day comparison.
     // Materialize missing ones from this same read snapshot, as on the legacy path.
     const storedDays=new Set(await listStoredKeys("day"));
     const today=localDate(nowFn(),timeZone);
-    const missing=dateRangeList(from,to).filter(day=>day<today && !storedDays.has(day));
+    const missing=dateRangeList(from,to).filter(day=>day<today && !storedDays.has(day) &&
+      !range.coverageGaps?.some(gap=>gap.from<=day && day<=gap.to));
     if (missing.length) {
       const rows=new Map(missing.map(day=>[day,[]]));
       for (const event of range.events) rows.get(event.date)?.push(event);
@@ -155,7 +165,8 @@ export function createUsageRecapService(config, options = {}) {
           dateStr:day,events:rows.get(day),prevSnapshot:previous}));
       }
     }
-    return buildRollupSnapshot({...common,period,key,dailySnapshots:[{_rollupBuckets:range.events}]});
+    return publicPeriod(buildRollupSnapshot({...common,prevSnapshot:range.complete===false ? null : prevSnapshot,
+      period,key,dailySnapshots:[{_rollupBuckets:range.events}]}));
   }
   async function loadOrComputeDay(dateStr, { forceRefresh = false, persist = false, archiveStatus = null } = {}) {
     const today = localDate(nowFn(), timeZone);
@@ -165,7 +176,7 @@ export function createUsageRecapService(config, options = {}) {
 
     const indexed=await indexedPeriod("day",dateStr,dateStr,dateStr,targetStatus);
     if (indexed) {
-      if (persist || targetStatus==="archived") {
+      if (indexed.complete!==false && (persist || targetStatus==="archived")) {
         const old=await readJsonSafe(diskPath);
         if (old?.generatedAt!==indexed.generatedAt || old.status!==targetStatus) await writeJsonAtomic(diskPath,indexed);
       }
@@ -182,8 +193,8 @@ export function createUsageRecapService(config, options = {}) {
 
     const prevKey = previousPeriodKey("day", dateStr);
     const prevSnapshot = prevKey ? await readJsonSafe(filePathFor("day", prevKey)) : null;
-    const { events, complete } = await collectDay(dateStr);
-    if (!complete && disk) return { ...disk, indexing: true };
+    const { events, complete, coverageGaps, indexing } = await collectDay(dateStr);
+    if (!complete && disk) return partialSnapshot(disk,coverageGaps,indexing);
     const snap = buildDailySnapshot({
       dateStr,
       timeZone,
@@ -195,7 +206,7 @@ export function createUsageRecapService(config, options = {}) {
     });
 
     if (!complete) {
-      const partial = { ...snap, indexing: true };
+      const partial = partialSnapshot(snap,coverageGaps,indexing);
       liveCache.set(`day:${dateStr}`, { at: nowFn(), snapshot: partial });
       return partial;
     }
@@ -217,7 +228,7 @@ export function createUsageRecapService(config, options = {}) {
 
     const indexed=await indexedPeriod(period,key,range.from,range.to<today ? range.to : today,targetStatus);
     if (indexed) {
-      if (persist || targetStatus==="archived") {
+      if (indexed.complete!==false && (persist || targetStatus==="archived")) {
         const old=await readJsonSafe(diskPath);
         if (old?.generatedAt!==indexed.generatedAt || old.status!==targetStatus) await writeJsonAtomic(diskPath,indexed);
       }
@@ -242,24 +253,26 @@ export function createUsageRecapService(config, options = {}) {
     }
     const backfill = new Map();
     if (missingPast.length > 1 && rangeCollector) {
-      const { events, complete } = await collect(rangeCollector, missingPast[0], missingPast.at(-1));
+      const { events, complete, coverageGaps, indexing } = await collect(rangeCollector, missingPast[0], missingPast.at(-1));
       const byDate = new Map(missingPast.map((d) => [d, []]));
       for (const ev of events) byDate.get(ev.date)?.push(ev);
       for (const d of missingPast) {
         if (controller.signal.aborted) break;
         const prevKey = previousPeriodKey("day", d);
         const prevSnapshot = prevKey ? await readJsonSafe(filePathFor("day", prevKey)) : null;
+        const gaps=coverageGaps?.filter(g=>g.from<=d && g.to>=d);
+        const dayComplete=complete || (coverageGaps?.length && !gaps.length && !indexing);
         const daySnap = buildDailySnapshot({
           dateStr: d,
           timeZone,
-          status: complete ? "archived" : "live",
+          status: dayComplete ? "archived" : "live",
           events: byDate.get(d) ?? [],
           prevSnapshot,
           catalog,
           generatedAt: new Date(nowFn()).toISOString(),
         });
-        if (complete) await writeJsonAtomic(filePathFor("day", d), daySnap);
-        backfill.set(d, complete ? daySnap : { ...daySnap, indexing: true });
+        if (dayComplete) await writeJsonAtomic(filePathFor("day", d), daySnap);
+        backfill.set(d,dayComplete ? daySnap : partialSnapshot(daySnap,gaps,indexing));
       }
     }
     const dailySnaps = [];
@@ -271,8 +284,10 @@ export function createUsageRecapService(config, options = {}) {
       dailySnaps.push(daySnap);
     }
 
-    const complete = dailySnaps.every((snapshot) => !snapshot.indexing);
-    if (!complete && disk) return { ...disk, indexing: true };
+    const complete = dailySnaps.every(snapshot=>!snapshot.indexing && snapshot.complete!==false);
+    const coverageGaps=[...new Map(dailySnaps.flatMap(s=>s.coverageGaps ?? []).map(g=>[JSON.stringify(g),g])).values()];
+    const indexing=dailySnaps.some(s=>s.indexing);
+    if (!complete && disk) return partialSnapshot(disk,coverageGaps,indexing);
     const prevKey = previousPeriodKey(period, key);
     const prevSnapshot = prevKey ? await readJsonSafe(filePathFor(period, prevKey)) : null;
     const snap = buildRollupSnapshot({
@@ -287,7 +302,7 @@ export function createUsageRecapService(config, options = {}) {
     });
 
     if (!complete) {
-      const partial = { ...snap, indexing: true };
+      const partial = partialSnapshot(snap,coverageGaps,indexing);
       liveCache.set(`${period}:${key}`, { at: nowFn(), snapshot: partial });
       return partial;
     }
@@ -311,7 +326,7 @@ export function createUsageRecapService(config, options = {}) {
       archiveStatus: "archived",
     });
 
-    if (daySnap.indexing) return { day: daySnap, indexing: true };
+    if (daySnap.complete===false || daySnap.indexing) return { day:daySnap,indexing:!!daySnap.indexing,complete:false };
 
     const wKey = isoWeekKey(dateStr);
     const weekStatus = weekdayIndex(dateStr) === 7 ? "archived" : "live";
@@ -354,14 +369,15 @@ export function createUsageRecapService(config, options = {}) {
 
       // Single-pass range scan for all missing days when using default collectors
       if (missingDays.length > 0 && rangeCollector) {
-        const { events: rangeEvents, complete } = await collect(rangeCollector, missingDays[0], missingDays.at(-1));
-        if (!complete) return false;
+        const { events: rangeEvents, complete, coverageGaps, indexing } = await collect(rangeCollector, missingDays[0], missingDays.at(-1));
+        if (!complete && (indexing || !coverageGaps?.length)) return false;
         const byDate = new Map(missingDays.map((d) => [d, []]));
         for (const ev of rangeEvents) {
           byDate.get(ev.date)?.push(ev);
         }
         for (const d of missingDays) {
           if (controller.signal.aborted) return;
+          if (coverageGaps?.some(g=>g.from<=d && g.to>=d)) continue;
           const prevKey = previousPeriodKey("day", d);
           const prevSnapshot = prevKey ? await readJsonSafe(filePathFor("day", prevKey)) : null;
           const snap = buildDailySnapshot({
@@ -460,12 +476,12 @@ export function createUsageRecapService(config, options = {}) {
     return Promise.allSettled([runningArchive, runningBackfill]);
   }
 
-  async function read({ period = "day", key = "", refresh = false } = {}) {
-    const safePeriod = ["day", "week", "month"].includes(period) ? period : "day";
+  async function read(query) {
+    const { period: safePeriod, key, refresh } = normalizeRecapQuery(query);
     const today = localDate(nowFn(), timeZone);
-    let resolvedKey = String(key ?? "").trim();
+    let resolvedKey = key;
 
-    if (!resolvedKey || resolvedKey === "latest" || resolvedKey === "today") {
+    if (!resolvedKey) {
       if (safePeriod === "day") resolvedKey = today;
       else if (safePeriod === "week") resolvedKey = isoWeekKey(today);
       else resolvedKey = monthKey(today);
@@ -500,4 +516,10 @@ export function createUsageRecapService(config, options = {}) {
     runDailyArchive,
     backfillMissing,
   };
+}
+
+export function normalizeRecapQuery({ period = "day", key = "", refresh = false } = {}) {
+  const safePeriod = ["day", "week", "month"].includes(period) ? period : "day";
+  const trimmedKey = String(key ?? "").trim();
+  return { period: safePeriod, key: ["latest", "today"].includes(trimmedKey) ? "" : trimmedKey, refresh };
 }

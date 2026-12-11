@@ -4,7 +4,6 @@ import { HttpError } from "../../shared/common.mjs";
 import { safePath } from "../shared/desktop.mjs";
 import { codexRolloutReader } from "./rollout-source.mjs";
 import { compressedHistoryReader } from "./compressed-history.mjs";
-import { statLog } from "../history/log-feed.mjs";
 
 const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const segmentId = new RegExp("^" + uuid + "$", "i");
@@ -54,7 +53,7 @@ function bounded(reader, end, revision) {
     return { ...info, size: options?.bigint ? BigInt(end) : end };
   }
   return {
-    async stat(options) { return limit(await statLog(reader, options), options); },
+    async stat(options) { return limit(await reader.stat(options), options); },
     async open() {
       const fd = await reader.open();
       try { limit(await fd.stat({ bigint: true }), { bigint: true }); }

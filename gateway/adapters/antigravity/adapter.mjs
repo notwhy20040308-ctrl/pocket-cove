@@ -5,7 +5,7 @@ import { emptyTaskSnapshot } from "../../contracts/scheduled-tasks.mjs";
 import { inboundAntigravityActivity, subagentCall } from "../history/subagent-call.mjs";
 import { assignmentMessage, processMessage, stepCaption, subagentAssignments } from "./subagent-dispatch.mjs";
 import { constants } from "node:fs";
-import { access, readdir, stat } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
 import { firstPrompt, logChanges, logPage, logRecentRecords, validateLogCursor } from "../history/log-feed.mjs";
@@ -22,9 +22,11 @@ import { cleared, missing, nativeId, registeredBridge, staleRunning, toolName } 
 import { antigravityAgentApi, antigravityUserBody, pocketAntigravityInput } from "./native.mjs";
 import { antigravityPermissions } from "./permissions.mjs";
 import { antigravitySessionCommands } from "./session-commands.mjs";
+import { historyWatermarks } from "./history-watermarks.mjs";
+import { directoryInventory } from "./directory-inventory.mjs";
 import { antigravityTitles } from "./titles.mjs";
 import { plannerMeta } from "./planner-phase.mjs";
-import { hasCompletedCompact, nativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
+import { hasCompletedCompact, nativeHistory as readNativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
 import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
 import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
@@ -359,6 +361,10 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       companionRevision: () => companionRevision(id),
     })
     : Promise.resolve({ goal: undefined, pastGoals: [] });
+  const useWatermarks=!["legacy","shadow"].includes(config.usageIndexMode);
+  const marks=useWatermarks ? historyWatermarks() : undefined;
+  const nativeHistory=(file,id,options)=>readNativeHistory(file,id,options,marks);
+  const inventory = directoryInventory(config.antigravityBrain,source,native,{enabled:useWatermarks});
   let listing, familyCounts;
   const directoryPreviews = versionedRead();
   const directoryStates = versionedRead();
@@ -736,28 +742,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   async function list(limit, query) {
     if (!listing || Date.now() >= listing.expires) {
       listing = {
-        expires: Date.now() + listingWindowMs, statuses: new Map(), value: (async () => {
-          const dirs = await readdir(config.antigravityBrain, { withFileTypes: true }).catch(error => {
-            if (error.code === "ENOENT") return [];
-            throw error;
-          });
-          const entries = [...new Set([...dirs.filter(entry => entry.isDirectory()).map(entry => entry.name),
-            ...native.registeredIds()])].filter(id => nativeId.test(id));
-          const records = [];
-          for (let i = 0; i < entries.length; i += 32) {
-            const batch = await Promise.all(entries.slice(i, i + 32).map(async name => {
-              const exported = await stat(source.transcript(name)).catch(() => undefined);
-              if (exported?.size) return { id: name, date: exported.mtimeMs };
-              const [database, wal] = await source.nativeStats(name);
-              if (database?.isFile()) return { id: name, date: Math.max(database.mtimeMs, wal?.mtimeMs ?? 0) };
-              if (exported?.isFile()) return { id: name, date: exported.mtimeMs };
-              const creating = native.hasRegistered(name) && await native.sessionInfo(name);
-              return creating ? { id: name, date: Date.parse(creating.lastModifiedTime) || 0 } : null;
-            }));
-            records.push(...batch.filter(Boolean));
-          }
-          return records.sort((a, b) => b.date - a.date);
-        })()
+        expires: Date.now() + listingWindowMs, statuses: new Map(), value: inventory.read()
       };
     }
     try {
@@ -1251,6 +1236,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       return result;
     },
     close() {
+      inventory.close();
       replyRepairs.close();
       titles.close();
     },

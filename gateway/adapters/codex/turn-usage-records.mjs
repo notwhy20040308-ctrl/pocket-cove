@@ -54,9 +54,12 @@ export function readRoundRecord(record, state, store, sequence, sessionId) {
     const owner = itemId(raw.id ?? raw.session_id);
     if (owner && owner !== sessionId) {
       state.foreign = true;
-    } else if (!state.metaSeen) {
-      state.metaSeen = true;
-      state.epochs[0].startedAt = time(raw.timestamp) ?? at ?? null;
+    } else {
+      if (owner === sessionId) delete state.foreign;
+      if (!state.metaSeen) {
+        state.metaSeen = true;
+        state.epochs[0].startedAt = time(raw.timestamp) ?? at ?? null;
+      }
     }
     return;
   }
@@ -69,6 +72,7 @@ export function readRoundRecord(record, state, store, sequence, sessionId) {
 
   const meta = raw.internal_chat_message_metadata_passthrough;
   const explicitTurn = itemId(raw.turn_id ?? meta?.turn_id);
+  if (explicitTurn && store.retired(explicitTurn)) return;
   let turnId = explicitTurn ?? state.turn;
   const prior = explicitTurn && explicitTurn !== state.turn ? store.anchor(explicitTurn) : undefined;
   let epochId = prior?.epochId ?? state.epochId;
@@ -93,7 +97,7 @@ export function readRoundRecord(record, state, store, sequence, sessionId) {
   if (type === "compacted") {
     const key = itemId(raw.compaction_response_id ?? raw.window_id ?? raw.id) ?? String(sequence);
     const next = "compact:" + key;
-    if (state.epochs.some(epoch => epoch.epochId === next)) return;
+    if (store.get("retired-" + next) || state.epochs.some(epoch => epoch.epochId === next)) return;
     if (turnId) fact("boundary:" + key, { kind: "boundary", status: "continued" });
     state.epochId = next;
     state.epochs.push({ epochId: next, startedAt: at ?? null,
@@ -123,11 +127,26 @@ export function readRoundRecord(record, state, store, sequence, sessionId) {
   }
 
   if (type === "event_msg" && raw.type === "thread_rolled_back") {
-    const key = itemId(raw.id) ?? ("rollback:" + (at ?? sequence));
-    if (state.lastRollback === key) return;
-    state.lastRollback = key;
-    store.rollback(count(raw.num_turns ?? raw.turns) ?? 0);
+    const turns = count(raw.num_turns ?? raw.turns);
+    if (!turns) return;
+    const key = "rollback:" + (itemId(raw.id ?? raw.operation_id) ?? at ?? sequence);
+    if (store.get(key)) return;
+    const begin = store.rollback(turns);
+    store.put({ eventId: key, sequence, turnId: null, epochId, kind: "rollback" });
+    if (begin !== undefined) {
+      for (const epoch of state.epochs.filter(epoch => epoch.sequence >= begin)) {
+        store.put({ eventId: "retired-" + epoch.epochId, sequence, turnId: null, kind: "retired" });
+      }
+      state.epochs = state.epochs.filter(epoch => epoch.sequence < begin);
+      state.epochId = state.epochs.at(-1).epochId;
+    }
     delete state.turn;
+    return;
+  }
+
+  if (type === "event_msg" && raw.type === "collab_agent_spawn_end") {
+    const child = itemId(raw.new_agent_id ?? raw.receiver_thread_id);
+    if (child) fact("spawn:" + child, { kind: "spawn", childId: child });
     return;
   }
 

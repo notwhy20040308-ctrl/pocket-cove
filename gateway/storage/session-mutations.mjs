@@ -26,7 +26,8 @@ export function sessionMutations(file) {
   const saveNormalized = db.prepare("INSERT INTO session_mutation_digests VALUES(?,?)");
   const finish = db.prepare("UPDATE session_mutations SET result=? WHERE id=?");
   db.exec("CREATE TABLE IF NOT EXISTS slash_command_operations (id TEXT PRIMARY KEY)");
-  const retainCommand = db.prepare("INSERT INTO slash_command_operations VALUES(?)");
+  // Keep the existing retention table so older gateways also preserve these operation IDs.
+  const retainMutation = db.prepare("INSERT INTO slash_command_operations VALUES(?)");
   const expire = db.prepare("DELETE FROM session_mutations WHERE result IS NOT NULL AND started<? AND id NOT IN (SELECT id FROM slash_command_operations)");
   const pending = new Map();
 
@@ -54,7 +55,7 @@ export function sessionMutations(file) {
       expire.run(at - retention);
       claimed = claim.run(id, fingerprint, at).changes;
       if (claimed) saveNormalized.run(id, normalized);
-      if (claimed && slashCommand) retainCommand.run(id);
+      if (claimed && (slashCommand || scope.endsWith(":goal/clear"))) retainMutation.run(id);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
@@ -111,6 +112,8 @@ export function sessionMutations(file) {
       ...(saved.error.catalogRevision && { catalogRevision: saved.error.catalogRevision }) };
     if (saved.checkpoint) {
       if (saved.value.commandId) return { operationId, receiptState: "uncertain", result: saved.value };
+      if (saved.value.deliveryOperationId) return { operationId, sessionId: saved.value.sessionId,
+        receiptState: pending.has(operationId) ? "accepted" : "uncertain", result: saved.value };
       const { session, initialOperationId } = saved.value;
       const inFlight = pending.has(operationId);
       return {

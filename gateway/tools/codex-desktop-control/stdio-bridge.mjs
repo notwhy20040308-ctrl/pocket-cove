@@ -57,14 +57,24 @@ const goalProtocol = await import("../../adapters/codex/goal-command.mjs").catch
   if (error.code === "ERR_MODULE_NOT_FOUND") return undefined;
   throw error;
 });
+const turnActions = await import("../../adapters/codex/turn-actions.mjs").catch(error => {
+  if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+});
 const commands = await import("./command-packs.mjs").then(({ commandPacks }) => commandPacks(root)).catch(error => {
   if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
 });
-const goalConflicts = new Set(["thread/goal/set", "thread/goal/clear", "thread/resume",
+const goalConflicts = new Set(["thread/goal/set", "thread/goal/clear", "thread/resume", "thread/revert", "thread/rollback",
   "thread/settings/update", "thread/settings/compare-update", "thread/permissions/compare-update",
   "thread/queue/start", "turn/start", "thread/compact/start", "thread/archive"]);
 const noThread = new Set(["model/list", "account/read", "account/rateLimits/read"]);
 const pending = new Map();
+const historyWrites = new Map();
+const desktopThreadWrites = new Map();
+const isThreadWrite = method => typeof method === "string" &&
+  /^(?:thread|turn)\//.test(method) && !/\/(?:read|list|get)$/.test(method);
+let turnQueueAvailable = false;
+let historyRevertAvailable = false;
+let goalClearAvailable = false;
 const gatewaySubmissions = new Map();
 const newPermissionThreads = new Set();
 const modelWrites = new Map();
@@ -173,6 +183,11 @@ function forwardDesktopInput(line, packet) {
   if (callbacks?.desktopReply(packet)) return;
   const threadId = packet?.params?.threadId;
   if (["string", "number"].includes(typeof packet?.id)) {
+    if (threadKey.test(threadId ?? "") && isThreadWrite(packet.method)) {
+      const history = historyWrites.get(threadId);
+      if (history) { history.push({ line, packet }); return; }
+      desktopThreadWrites.set(packet.id, threadId);
+    }
     if (goalConflicts.has(packet.method) && threadKey.test(threadId ?? "")) {
       const locked = modelWrites.get(threadId);
       if (locked) { locked.push({ line, packet }); return; }
@@ -189,6 +204,7 @@ function validThreadConfig(config) {
   if (config === null || typeof config !== "object" || Object.getPrototypeOf(config) !== Object.prototype) return false;
   const keys = Object.keys(config);
   return keys.length > 0 && keys.every(key => {
+    if (key === "model_reasoning_effort") return ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(config[key]);
     if (key !== "model_context_window" && key !== "model_auto_compact_token_limit") return false;
     const value = config[key];
     return Number.isSafeInteger(value) && value >= (key === "model_context_window" ? 4096 : 1024) && value <= 10_000_000;
@@ -196,7 +212,9 @@ function validThreadConfig(config) {
 }
 
 async function createParams(input) {
-  if (!input || Object.keys(input).some(key => !["cwd", "model", "ephemeral", "approvalPolicy", "sandbox", "config"].includes(key))
+  if (!input || Object.keys(input).some(key => !["cwd", "model", "ephemeral", "approvalPolicy", "sandbox", "config", "modelProvider", "historyMode"].includes(key))
+      || (input.historyMode !== undefined && !["paginated", "legacy"].includes(input.historyMode))
+      || (input.modelProvider !== undefined && (typeof input.modelProvider !== "string" || !/^[\w.-]{1,120}$/.test(input.modelProvider)))
       || input.ephemeral !== false || (input.cwd !== undefined && (typeof input.cwd !== "string" || !isAbsolute(input.cwd)))) return;
   const config = JSON.parse((await readFile(configPath, "utf8")).replace(/^\uFEFF/, ""));
   const roots = (config.defaultWorkspaces ?? []).filter(path => typeof path === "string" && isAbsolute(path));
@@ -288,10 +306,17 @@ async function childOutput(line) {
     }
     return;
   }
-  if (Object.hasOwn(value, "result") || Object.hasOwn(value, "error")) desktopSettingsRequests.delete(value.id);
+  if (Object.hasOwn(value, "result") || Object.hasOwn(value, "error")) {
+    desktopSettingsRequests.delete(value.id);
+    desktopThreadWrites.delete(value.id);
+  }
   if (!initialized && (value.result?.userAgent || value.result?.platformFamily) && trace.includes("initialize")) {
     initialized = true;
     activateReady();
+    void detectHistoryProtocol();
+    if (typeof goalProtocol?.confirmedGoalClear === "function") {
+      void recognizesThreadMethod("thread/goal/clear").then(supported => { goalClearAvailable = supported; });
+    }
   }
   if (typeof value.method === "string" && value.id === undefined && nativeNotifications.length < 100)
     nativeNotifications.push(value.method);
@@ -309,6 +334,48 @@ function childRpc(method, params, deadline, queueThread) {
     pending.set(id, { timer, resolve, method, queueThread });
     send({ id, method, params });
   });
+}
+
+async function recognizesThreadMethod(method) {
+  // Required parameters are omitted so these protocol probes cannot select a thread.
+  const reply = await childRpc(method, {}, Date.now() + 4800);
+  return [-32600, -32602].includes(reply?.error?.code) && /missing field .threadId./i.test(reply.error.message ?? "");
+}
+
+async function detectHistoryProtocol() {
+  if (!turnActions) return;
+  [turnQueueAvailable, historyRevertAvailable] = await Promise.all([
+    recognizesThreadMethod("thread/queue/list"), recognizesThreadMethod("thread/revert"),
+  ]);
+  if (turnQueueAvailable) permitted.add("thread/queue/list");
+  if (turnQueueAvailable && historyRevertAvailable) permitted.add("thread/revert");
+}
+
+async function checkHistoryRevert(res, { threadId, beforeTurnId, expectedHeadTurnId }) {
+  const reply = value => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+  if (historyWrites.has(threadId) || modelWrites.has(threadId) ||
+      [...desktopThreadWrites.values()].includes(threadId) ||
+      [...pending.values()].some(request => request.queueThread === threadId && isThreadWrite(request.method))) {
+    reply({ error: { code: "TURN_CHANGED" } });
+    return;
+  }
+  const waiting = [];
+  historyWrites.set(threadId, waiting);
+  const deadline = Date.now() + 4800;
+  const call = async (method, params) => {
+    const packet = await childRpc(method, params, deadline, threadId);
+    if (!packet || packet.error) throw new Error("Native history request failed");
+    return packet.result;
+  };
+  try {
+    reply({ result: await turnActions.revertCodexHistory(call, threadId, expectedHeadTurnId, beforeTurnId,
+      () => waiting.length > 0) });
+  } catch (error) {
+    reply({ error: { code: error.code === "TURN_CHANGED" ? error.code : "ROLLBACK_UNCONFIRMED" } });
+  } finally {
+    historyWrites.delete(threadId);
+    for (const { line, packet } of waiting) forwardDesktopInput(line, packet);
+  }
 }
 
 async function checkModelWrite(res, params) {
@@ -356,19 +423,21 @@ async function checkModelWrite(res, params) {
 }
 
 async function controlGoal(res, method, params, handlers) {
-  const write = method === "thread/goal/create";
+  const create = method === "thread/goal/create";
+  const clear = method === "thread/goal/clear-checked";
+  const write = create || clear;
   const { threadId, objective } = params ?? {};
-  const keys = write ? ["threadId", "objective"] : ["threadId"];
+  const keys = create ? ["threadId", "objective"] : ["threadId"];
   if (!params || typeof params !== "object" || Array.isArray(params) ||
       typeof threadId !== "string" || !threadKey.test(threadId) ||
       Object.keys(params).some(key => !keys.includes(key)) ||
-      (write && !goalProtocol.validGoalObjective(objective))) {
+      (create && !goalProtocol.validGoalObjective(objective))) {
     res.writeHead(422).end();
     return;
   }
   const reply = value => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
   const reject = code => reply({ error: { code } });
-  if (write && (modelWrites.has(threadId) ||
+  if (write && (historyWrites.has(threadId) || modelWrites.has(threadId) ||
       [...desktopSettingsRequests.values()].some(request => request.threadId === threadId) ||
       [...pending.values()].some(request => request.queueThread === threadId && goalConflicts.has(request.method)))) {
     reject("CODEX_GOAL_BUSY");
@@ -393,6 +462,16 @@ async function controlGoal(res, method, params, handlers) {
       canSet = current?.result?.goal === null;
       return current;
     };
+    if (method === "thread/goal/clear-status") {
+      const current = (await readGoal())?.result;
+      reply({ result: { canClear: Boolean(current?.goal && goalProtocol.validGoalSnapshot(current, threadId)) } });
+      return;
+    }
+    if (clear) {
+      reply(await goalProtocol.confirmedGoalClear(threadId, readGoal, () => childRpc(
+        "thread/goal/clear", { threadId, origin: "user" }, deadline)));
+      return;
+    }
     let submitted = false;
     const setGoal = () => {
       if (!write || submitted || !canSet || thread.status.type !== "idle") throw new Error("Goal write unavailable");
@@ -426,11 +505,15 @@ const server = createServer(async (req, res) => {
       canArchive: production && permitted.has("thread/archive") && permitted.has("thread/unarchive"),
       canInterrupt: production && permitted.has("turn/interrupt"), canCheckModelWrite: true,
       canResumeThread: permitted.has("thread/resume"),
+      canReadTurnQueue: permitted.has("thread/queue/list"),
+      canRevertHistory: permitted.has("thread/revert"),
+      ...(permitted.has("thread/revert") && { turnRevertVersion: 1 }),
       ...(permissionView && { permissionSettingsVersion: 1 }),
       canCompact: permitted.has("thread/compact/start"),
       ...(pack && { commandPackAbi: 2, commandPackRevision: pack.id, commandPackError: pack.error,
         ...(pack.definitions && { commandCatalog: pack.definitions }) }),
       ...(goalProtocol && pack?.module.goalCommandVersion === 1 && { goalCommandVersion: 1 }),
+      ...(goalClearAvailable && { goalClearVersion: 1 }),
       canListSkills: permitted.has("skills/list"), canAnswerPending: Boolean(callbacks),
       methods: trace, notifications: nativeNotifications,
     }));
@@ -479,6 +562,11 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (pending.size >= 8) { res.writeHead(422).end(); return; }
+  if (value?.method === "thread/goal/clear-status" || value?.method === "thread/goal/clear-checked") {
+    if (!goalClearAvailable) { res.writeHead(422).end(); return; }
+    await controlGoal(res, value.method, value.params);
+    return;
+  }
   const commandMethod = ["thread/goal/get", "thread/goal/create", "thread/compact/start"].includes(value?.method);
   const versionedQueue = value?.method === "thread/queue/add" && value.expectedCommandPack !== undefined;
   const pack = commandMethod || versionedQueue ? await commands?.snapshot() : undefined;
@@ -523,7 +611,17 @@ const server = createServer(async (req, res) => {
     res.writeHead(value.method === "thread/start" ? 403 : 422).end(); return;
   }
   const creating = production && value.method === "thread/start";
-  if (production && !creating && !noThread.has(value.method)) {
+  const historyRequest = value.method === "thread/queue/list" || value.method === "thread/revert";
+  if (historyRequest) {
+    const { threadId, beforeTurnId, expectedHeadTurnId, limit } = value.params ?? {};
+    const revert = value.method === "thread/revert";
+    const keys = revert ? ["threadId", "beforeTurnId", "expectedHeadTurnId"] : ["threadId", "limit"];
+    if (!threadKey.test(threadId ?? "") || Object.keys(value.params).some(key => !keys.includes(key)) ||
+        (revert ? !threadKey.test(beforeTurnId ?? "") || !threadKey.test(expectedHeadTurnId ?? "") : limit !== 1)) {
+      res.writeHead(422).end(); return;
+    }
+  }
+  if ((production || historyRequest) && !creating && !noThread.has(value.method)) {
     const threadId = value.params?.threadId;
     if (!approved.has(threadId) && !(typeof threadId === "string" && threadKey.test(threadId))) {
       res.writeHead(403).end(); return;
@@ -539,6 +637,13 @@ const server = createServer(async (req, res) => {
         return;
       }
     }
+  }
+  if (value.method === "thread/revert") {
+    await checkHistoryRevert(res, value.params);
+    return;
+  }
+  if (historyWrites.has(value.params?.threadId) && isThreadWrite(value.method)) {
+    res.writeHead(409).end(); return;
   }
   if (goalWrites.has(value.params?.threadId) && goalConflicts.has(value.method)) {
     res.writeHead(409).end(); return;

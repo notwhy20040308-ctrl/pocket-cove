@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS session_summary (
 );
 
 -- 3. 活动层：按日可去重细粒度桶（严格复用 gateway/recap/aggregate.mjs _rollupBuckets 语义！）
--- 维度：(platform, date, hour, model, effort_key, session_key)，完整保留 effort 与 latest_at_ms
+-- 维度：(platform, date, hour, model, effort_key, session_key, time_zone)，完整保留 effort 与 latest_at_ms
 -- 周/月回顾直接由此表喂给既有 buildRollupSnapshot 语义，精确去重独立会话数、thinkingEfforts、模型/小时/项目排名，不另造第二套统计器！
 CREATE TABLE IF NOT EXISTS daily_rollup_buckets (
   platform           TEXT NOT NULL,
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS daily_rollup_buckets (
   latest_at_ms       INTEGER NOT NULL,
   time_zone          TEXT NOT NULL,
   rules_version      INTEGER NOT NULL DEFAULT 1,
-  PRIMARY KEY (platform, date, hour, model, effort_key, session_key)
+  PRIMARY KEY (platform, date, hour, model, effort_key, session_key, time_zone)
 );
 CREATE INDEX IF NOT EXISTS idx_daily_buckets_date_platform ON daily_rollup_buckets(date, platform);
 CREATE INDEX IF NOT EXISTS idx_daily_buckets_session ON daily_rollup_buckets(session_key, date);
@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS staging_daily_buckets (
   latest_at_ms       INTEGER NOT NULL,
   time_zone          TEXT NOT NULL,
   rules_version      INTEGER NOT NULL DEFAULT 1,
-  PRIMARY KEY (job_id, platform, date, hour, model, effort_key, session_key)
+  PRIMARY KEY (job_id, platform, date, hour, model, effort_key, session_key, time_zone)
 );
 
 CREATE TABLE IF NOT EXISTS staging_daily_platform (

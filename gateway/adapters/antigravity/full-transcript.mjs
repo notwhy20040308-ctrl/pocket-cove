@@ -259,7 +259,7 @@ export function transcriptCursor(value) {
 export const repairFingerprint = token => sha(token).slice(0, 16);
 
 function encodeOffsets(values, limit) {
-  // Unsigned deltas encoded as varints keep eight page tokens small on the relay URL.
+  // Unsigned deltas encoded as varints keep eight page tokens small in the mobile request target.
   const bytes = [];
   let last = 0;
   for (const offset of [...new Set(values)].sort((a, b) => a - b).slice(-limit)) {

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { extensionConfig } from "./contracts/extension-config.mjs";
 import { platformConfig, platformDirectory } from "./adapters/index.mjs";
 import { localBase } from "./shared/common.mjs";
 import { parseModelOverrides } from "./contracts/session-parameters.mjs";
@@ -104,6 +105,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     ...platformConfig(cfg, bridge, resolve(file)),
     usageTimeZone: cfg.usageTimeZone,
     usageIndexMode: cfg.usageIndexMode ?? "index",
+    ...extensionConfig(cfg),
     projectPeers: parseProjectPeers(cfg.projectPeers),
     customAliases: parseAliases(cfg.customAliases),
     apmConnectionFile: typeof cfg.apmConnectionFile === "string" && cfg.apmConnectionFile.trim()

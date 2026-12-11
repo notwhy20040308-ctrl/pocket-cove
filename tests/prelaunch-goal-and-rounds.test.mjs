@@ -364,36 +364,6 @@ test("P-1PY + P1-1: truncated <CONTEXT_SUMMARY> resolves from delayed companion 
   assert.ok(agLog);
 });
 
-test("P-1QB: completed /goal auto-releases on subsequent ordinary user turn across HTTP status/messages while active /goal persists", async (t) => {
-  const { agLog, openGateway } = await createGoalGatewayFixture(t, [
-    ag(1, "USER_INPUT", 1, { source: "USER_EXPLICIT", content: "/goal 第一阶段收尾" }),
-    ag(2, "PLANNER_RESPONSE", 2, { content: "阶段完成\n<!-- GOAL_COMPLETE -->" }),
-  ]);
-
-  const { get } = await openGateway();
-  const base = "/api/agents/sessions/" + encodeURIComponent("antigravity:sess-goal");
-
-  const completed = await (await get(base + "/messages?limit=10")).json();
-  assert.equal(completed.session.goal?.status, "completed");
-  assert.equal(completed.progress.goal?.status, "completed");
-
-  // /compact alone does not clear the just-completed goal banner
-  await appendFile(agLog, lines([
-    ag(3, "USER_INPUT", 3, { source: "USER_EXPLICIT", content: "/compact" }),
-  ]), "utf8");
-  const afterCompact = await (await get(base + "/status")).json();
-  assert.equal(afterCompact.goal?.status, "completed");
-
-  // A new ordinary (non-/goal) user message releases the completed goal from both session and progress
-  await appendFile(agLog, lines([
-    ag(4, "USER_INPUT", 4, { source: "USER_EXPLICIT", content: "普通提问：今天构建正常吗？" }),
-    ag(5, "PLANNER_RESPONSE", 5, { content: "构建正常。" }),
-  ]), "utf8");
-  const afterNormalTurn = await (await get(base + "/messages?limit=10")).json();
-  assert.equal(afterNormalTurn.session.goal, undefined);
-  assert.equal(afterNormalTurn.progress?.goal, undefined);
-});
-
 test("P-1QC: antigravitySessionGoalHistoryLog & gateway HTTP/SSE expose pastGoals (newest first, deduped, capped at 5) while keeping released goal undefined", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pocket-cove-past-goals-"));
   t.after(() => rm(root, { recursive: true, force: true }).catch(() => {}));

@@ -1,4 +1,6 @@
-import {hubEnablePath, hubStatusPath} from "./workbench-hub.mjs";
+import { hubEnablePath, hubStatusPath } from "./workbench-hub.mjs";
+import { discoverModules } from "../shared/discover-modules.mjs";
+import { browserRoute } from "./browser-viewport.mjs";
 import { mobilePlatform } from "./platform-identities.mjs";
 
 export const mobileRoutesRevision = "mobile-v2.6";
@@ -48,6 +50,7 @@ export function mediaDownload(target) {
 export function downloadProfile(target) {
   if (apkPath.test(target) || deltaPath.test(target)) return "package";
   if (attachmentDownload(target)) return "attachment";
+  if (browserRoute(target)?.resource === "frame") return "artifact";
   const variant = mediaDownload(target)?.variant;
   return variant ? mediaDownloadProfiles[variant] ?? null : null;
 }
@@ -61,7 +64,20 @@ export const responseHeaders = Object.freeze([
 export const healthPath = "/api/health";
 export const platformsPath = "/api/agents/platforms";
 export const directoryPath = "/api/workbench/directory";
+export const topologyPath = "/api/agents/topology";
 export const sessionsPath = "/api/agents/sessions";
+export const groupsPath = "/api/agents/session-groups";
+const groupCommands = new Set(["batch-assign", "ai-plan", "ai-apply", "undo"]);
+const groupMethods = new Map([["GET", "list"], ["POST", "create"], ["PATCH", "edit"], ["DELETE", "delete"]]);
+export function groupAction(method, target) {
+  if (target === groupsPath) return groupMethods.get(method);
+  if (!target.startsWith(groupsPath + "/")) return;
+  const suffix = target.slice(groupsPath.length + 1);
+  if (method === "POST" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/archive-completed$/.test(suffix)) return "archive-completed";
+  if (method === "GET" && suffix === "ai-plan") return "latest-plan";
+  if (method === "GET" && (suffix === "stream" || suffix === "candidates")) return suffix;
+  if (method === "POST" && groupCommands.has(suffix)) return suffix;
+}
 export const workspacesPath = "/api/agents/workspaces";
 export const timelinePath = "/api/timeline";
 export const missionsPath = "/api/workbench/missions";
@@ -70,7 +86,7 @@ export const architecturePath = "/api/workbench/architecture";
 export const pendingPath = "/api/pending-interactions";
 export const answerLimit = 16 * 1024;
 const pendingId = "pi_[A-Za-z0-9_-]{1,128}";
-const interactionRoute = new RegExp("^" + pendingPath + "/(" + pendingId + ")(/answer)?$");
+const interactionRoute = new RegExp("^" + pendingPath + "/(" + pendingId + ")(?:/(answer|dismiss))?$");
 const receiptRoute = new RegExp("^" + pendingPath + "/operations/([A-Za-z0-9_-]{8,128})$");
 
 export function pendingRoute(method, target) {
@@ -85,7 +101,7 @@ export function pendingRoute(method, target) {
   const op = receiptRoute.exec(path);
   if (method === "GET" && op) return { action: "receipt", id: op[1] };
   const match = interactionRoute.exec(path);
-  if (match && method === (match[2] ? "POST" : "GET")) return { action: match[2] ? "answer" : "detail", id: match[1] };
+  if (match && method === (match[2] ? "POST" : "GET")) return { action: match[2] ?? "detail", id: match[1] };
 }
 
 const signedSessionKey = /^([a-z][a-z0-9_-]{0,31})(?::|%3a)([a-z0-9_.-]{1,128})$/i;
@@ -108,6 +124,7 @@ const sessionActions = new Map(Object.entries({
   "messages/search": { GET: true, runtime: true },
   "slash-commands": { GET: true, runtime: true },
   "slash-commands/execute": { POST: "slashExecute", limit: smallCommandLimit, runtime: true, holdInHandler: true },
+  "goal/clear": { POST: true, limit: smallCommandLimit },
   pin: { GET: true, PATCH: true, limit: smallCommandLimit },
   project: { PATCH: true, limit: smallCommandLimit },
   operations: { GET: true, runtime: true },
@@ -122,9 +139,9 @@ const sessionActions = new Map(Object.entries({
   unarchive: { POST: "archive", limit: smallCommandLimit, runtime: true },
   "model-settings": { GET: true, PATCH: "modelWrite", limit: modelSettingsMaxRequest, runtime: true },
   permissions: { GET: "permissionSettings", PATCH: "permissionSettings", limit: smallCommandLimit },
-  "studio-config": { GET: "studioControls", PATCH: "studioControls" },
+  "studio-config": { GET: "browserControls", PATCH: "browserControls" },
   "turn-actions": { GET: true, POST: true, runtime: true },
-  "turn-action": { POST: "studioControls" },
+  "turn-action": { POST: "browserControls" },
 }));
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -167,7 +184,7 @@ function sessionEndpoint(path) {
   if (policy) return { policy, platform: key[1], id: key[2], action: route.action };
 }
 
-export const streamPath = { test: path => path === pendingPath + "/stream" || sessionEndpoint(path)?.action === "stream" };
+export const streamPath = { test: path => path === pendingPath + "/stream" || path === groupsPath + "/stream" || sessionEndpoint(path)?.action === "stream" };
 const operationPath = /^\/api\/operations\/(by-ref\/)?([^/]+)$/;
 export function matchOperationPath(path, { allowByRef = false } = {}) {
   const match = operationPath.exec(path);
@@ -184,8 +201,15 @@ function operationRead(path) {
   // Match the legacy and RuntimeBus operation keys without rewriting the signed target.
   return /^[A-Za-z0-9_-]{1,128}$/.test(value) || /^[A-Za-z0-9._:-]{8,128}$/.test(value);
 }
+const extensionEntries = discoverModules(new URL("../bff/", import.meta.url), "mobile-routes.mjs");
+const extensionRoutes = await Promise.all(extensionEntries.map(async url => (await import(url)).mobileRoutes));
+
+export function extensionRouteLogLabel(target) {
+  return extensionRoutes.map(routes => routes.logLabel?.(target)).find(Boolean);
+}
+
 const rootReads = new Set([
-  healthPath, platformsPath, sessionsPath, workspacesPath, timelinePath,
+  healthPath, platformsPath, sessionsPath, topologyPath, workspacesPath, timelinePath,
 ]);
 export const workbenchRoot = "/api/workbench";
 export const isWorkbenchPath = target => target.startsWith(workbenchRoot + "/");
@@ -261,7 +285,7 @@ export function resolveMobileOperation(method, resource, query = "", trailingQue
 
 const samePath = paths => "^(?:" + paths.map(escapeRegex).join("|") + ")(?:\\?.*)?$";
 const directWirePaths = [
-  { pattern: samePath([healthPath, "/api/metrics", clientLogsPath, "/api/attachments"]), kind: "api" },
+  { pattern: samePath([healthPath, "/api/metrics", clientLogsPath, "/api/attachments", ...extensionRoutes.flatMap(routes => routes.directPaths ?? [])]), kind: "api" },
   { pattern: "^/api/(?:relay|runtime)/", kind: "api" },
   { pattern: "^" + sessionsPath + "/[^/?]+(?:/(?:outline|artifacts|turns/[^/?]+/edit))?(?:\\?.*)?$", kind: "api" },
   { pattern: "^/api/attachments/(?!relay(?:\\?|$)|att-\\d{8}-[a-f0-9-]{36}(?:\\?|$))", kind: "api" },
@@ -270,6 +294,7 @@ const readWirePaths = [
   { pattern: "/stream(?:\\?.*)?$", kind: "stream" },
   { pattern: "^/api/attachments/att-\\d{8}-[a-f0-9-]{36}(?:\\?.*)?$", kind: "download/attachment" },
   ...[apkPath, deltaPath].map(path => ({ pattern: path.source, kind: "download/package" })),
+  { pattern: "^" + sessionsPath + "/[^/?]+/browser/frame$", kind: "download/artifact" },
   ...Object.entries(mediaDownloadProfiles).map(([variant, profile]) => ({
     pattern: mediaRoute.source.replace("(thumb|full|poster|clip|lossless)", variant),
     kind: "download/" + profile,
@@ -281,11 +306,14 @@ export const mobileWireRoutes = Object.freeze([
 ]);
 
 export function permitted(method, target) {
+  if (typeof target === "string" && groupAction(method, target)) return true;
   if (!["GET", "POST", "PATCH"].includes(method)) return false;
   if (typeof target !== "string" || target.length > 3000 || !/^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target)
     || target.includes("#")) return false;
   const path = target.split("?", 1)[0];
+  if (extensionRoutes.some(routes => routes.permits(method, target, path))) return true;
   if (target === performanceReportsPath || target === clientLogsPath) return method === "POST";
+  if (browserRoute(target)) return method === "GET";
   if (path.startsWith(pendingPath)) return Boolean(pendingRoute(method, target));
   if (isWorkbenchPath(path)) {
     if (path === hubEnablePath || path === hubStatusPath) return path === target &&
@@ -314,7 +342,7 @@ export function permitted(method, target) {
     if (action === "permissions" && target !== path) return false;
     if (!policy.dottedIds && !plainId.test(id)) return false;
     const canonicalPrefix = path.startsWith(sessionsPath + "/" + platform.toLowerCase());
-    if (capability === "studioControls") return target === path && canonicalPrefix && path.endsWith("/" + action);
+    if (capability === "browserControls") return target === path && canonicalPrefix && path.endsWith("/" + action);
     if ((action === "stop" || action === "interrupt") && !canonicalPrefix) return false;
     return method === "GET" || capability === "archive" || path.endsWith("/" + action);
   }

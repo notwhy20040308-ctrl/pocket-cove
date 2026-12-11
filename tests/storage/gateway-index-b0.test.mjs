@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openGatewayIndexReader,openGatewayIndexWriter } from "../../gateway/storage/gateway-index.mjs";
-import { antigravityUsageKey,codexUsageKey } from "../../gateway/adapters/usage-identities.mjs";
+import { antigravityUsageKey,codexUsageKey,usageIdentityKey } from "../../gateway/adapters/usage-identities.mjs";
 import { buildDailySnapshot, buildRollupSnapshot, publicSnapshot } from "../../gateway/recap/aggregate.mjs";
 
 const source = {platform:"codex",sourceKey:"S",generation:1,timeZone:"UTC",basis:"includes_cache_read",fileIdentity:"file-1"};
@@ -90,6 +90,7 @@ test("in-memory native updates, deleted/reused step numbers and a hidden billabl
   assert.equal(h.r.summary("s").total_calls,2);
   assert.equal(h.w.apply(src,{hide:[read()[0].key],progress:progress(4)}).replayed,true);
   assert.throws(()=>h.w.apply(src,{progress:progress(3)}),/stale/);
+  assert.notEqual(usageIdentityKey("synthetic", "one","r"),usageIdentityKey("synthetic", "two","r"));
   assert.notEqual(antigravityUsageKey("s",1,3,"other"),antigravityUsageKey("s",1,3));
   assert.throws(()=>codexUsageKey("s",""),/identity/);
 });
@@ -202,13 +203,13 @@ test("same logical receipt corrected only in effort changes week and month exact
 
 test("a source correction that fails validation cannot partially change receipts or the source cursor",t=>{
   const h=setup(t);
-  const src={...source,sourceKey:"instance",platform:"codex"};
-  const a=point("unused",0,{key:codexUsageKey("instance","native"),sessionId:"codex:main"});
+  const src={...source,sourceKey:"instance",platform:"lumi"};
+  const a=point("unused",0,{key:usageIdentityKey("synthetic", "instance","native"),sessionId:"lumi:main"});
   h.w.apply(src,{events:[a],progress:progress(1)});
   assert.throws(()=>h.w.apply(src,{events:[{...a,inputTokens:50},{...a,atMs:NaN}],progress:progress(2)}),/atMs/);
-  assert.equal(h.r.summary("codex:main").total_prompt,0);
+  assert.equal(h.r.summary("lumi:main").total_prompt,0);
   assert.equal(h.r.watermark("instance").cursor_primary,1);
   h.w.apply(src,{events:[{...a,inputTokens:12}],progress:progress(2)});
-  assert.equal(h.r.summary("codex:main").total_prompt,12);
+  assert.equal(h.r.summary("lumi:main").total_prompt,12);
   assert.throws(()=>h.w.apply({...src,parserRevision:2},{progress:progress(3)}),/rebuild/);
 });

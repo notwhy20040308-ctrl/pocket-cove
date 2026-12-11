@@ -11,6 +11,24 @@ const staging = ["staging_contributions","staging_session_summary","staging_dail
 const schema = readFileSync(new URL("./gateway-index/schema.sql",import.meta.url),"utf8");
 const filename = config => join(config.stateDir,"gateway-index.sqlite");
 
+function initializeSchema(db) {
+  const migrations = [];
+  const indexes = db.prepare("SELECT sql FROM sqlite_schema WHERE type='index' AND tbl_name=? AND sql IS NOT NULL");
+  for (const table of ["daily_rollup_buckets", "staging_daily_buckets"]) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!columns.some(column => column.name === "time_zone" && column.pk === 0)) continue;
+    const previous = table + "_before_zone_key";
+    // Recap readers use rowid as a tie breaker. Keep it along with all existing fields.
+    migrations.push({table, previous, indexes:indexes.all(table), fields:["rowid", ...columns.map(column => column.name)].join(",")});
+    db.exec(`ALTER TABLE ${table} RENAME TO ${previous}`);
+  }
+  db.exec(schema);
+  for (const {table, previous, indexes, fields} of migrations) {
+    db.exec(`INSERT INTO ${table} (${fields}) SELECT ${fields} FROM ${previous}; DROP TABLE ${previous}`);
+    for (const {sql} of indexes) db.exec(sql);
+  }
+}
+
 export function openGatewayIndexReader(config) {
   return indexReader(filename(config));
 }
@@ -26,7 +44,7 @@ export function openGatewayIndexWriter(config) {
     lock.exec("PRAGMA busy_timeout=0; BEGIN IMMEDIATE");
     db = new DatabaseSync(file);
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=1000");
-    transaction(db,() => db.exec(schema));
+    transaction(db,() => initializeSchema(db));
   } catch (e) {
     db?.close(); lock.close(); throw e;
   }

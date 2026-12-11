@@ -1,8 +1,9 @@
-import { HttpError } from "../shared/common.mjs";
+import { readTopology } from "../application/session-topology.mjs";
+import { HttpError, sha } from "../shared/common.mjs";
 import { telemetryReply } from "../application/session-telemetry.mjs";
 import { body, number, offsetParam, searchQuery } from "./request.mjs";
 import { json, observedAt } from "./json-response.mjs";
-import { directoryPath, matchSessionPath, requestLimit, sessionsPath, timelinePath, workspacesPath } from "../contracts/mobile-routes.mjs";
+import { directoryPath, matchSessionPath, requestLimit, sessionsPath, topologyPath, timelinePath, workspacesPath } from "../contracts/mobile-routes.mjs";
 
 // Bound each slot in the mobile overview; the provider may still fill its own cache.
 async function batchAccount([accountRef, reader]) {
@@ -20,9 +21,29 @@ async function batchAccount([accountRef, reader]) {
   }
 }
 
-export function catalogueRoutes({ gatewayId, coordination, accountReaders, telemetry, heatmap, sessionCommands }) {
+export function catalogueRoutes({ gatewayId, coordination, topology, accountReaders, telemetry, heatmap, sessionCommands, projectDirectoryPage }) {
+  const generationTimes = new Map();
   return async (req, res, url, runtime, executionOnly) => {
     const path = url.pathname;
+    if (!runtime && req.method === "GET" && path === topologyPath) {
+      const now = new Date();
+      const hours = number(url.searchParams, "windowHours", 72, 24 * 365);
+      const cutoff = new Date(now.getTime() - hours * 3600000).toISOString();
+      const focusSessionId = url.searchParams.get("focusSessionId");
+      const projectId = url.searchParams.get("projectId");
+      const includeSubagents = url.searchParams.get("includeSubagents") === "true";
+      const result = await readTopology(coordination, topology, {
+        focusSessionId, projectId, includeSubagents, cutoff, now: now.toISOString(),
+      });
+      const revision = sha(JSON.stringify([result.version, result.nodes, result.edges]));
+      if (generationTimes.has(revision)) result.generatedAt = generationTimes.get(revision);
+      else {
+        if (generationTimes.size >= 64) generationTimes.delete(generationTimes.keys().next().value);
+        generationTimes.set(revision, result.generatedAt);
+      }
+      json(res, 200, result, { validator: true });
+      return true;
+    }
     if (req.method === "GET" && path === workspacesPath) {
       json(res, 200, { ok: true, workspaces: await coordination.workspaces({ includeProject: !executionOnly }) });
       return true;
@@ -75,7 +96,8 @@ export function catalogueRoutes({ gatewayId, coordination, accountReaders, telem
         page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
           : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs });
       }
-      json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...page }, { validator: true });
+      const result = !runtime && projectDirectoryPage ? projectDirectoryPage(page) : page;
+      json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...result }, { validator: true });
       return true;
     }
     if (req.method === "GET" && path === timelinePath && url.searchParams.get("view") === "usage-heatmap") {

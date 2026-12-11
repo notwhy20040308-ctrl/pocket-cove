@@ -1,3 +1,6 @@
+import { createProjectContext } from "../../gateway/bff/apm/project-context.mjs";
+import { createWorkbenchProvider } from "../../gateway/bff/apm/workbench-provider.mjs";
+import { json } from "../../gateway/http/json-response.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -7,7 +10,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createGateway } from "../../gateway/create-gateway.mjs";
-import { createWorkbenchProvider } from "../../gateway/bff/apm/workbench-provider.mjs";
 import { mergeMissionsSnapshots, projectNativeMissions } from "../../gateway/bff/native-missions.mjs";
 
 const appKey = "isolated-workbench-provider-key";
@@ -85,21 +87,6 @@ async function seedCodexSubagentFixture(dir, workspaceDir) {
 
   return { codexHome, parentKey: "codex:" + parentId, childKey: "codex:" + childId };
 }
-
-test("createWorkbenchProvider returns LocalWorkspaceProvider when apmConnectionFile is omitted", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "agentpocket-local-wb-unit-"));
-  const workspaceDir = join(dir, "sample-project");
-  await mkdir(workspaceDir, { recursive: true });
-  t.after(() => rm(dir, { recursive: true, force: true }).catch(() => {}));
-  const provider = createWorkbenchProvider({
-    config: { stateDir: join(dir, "state"), defaultWorkspaces: [workspaceDir] },
-  });
-  t.after(() => provider.close?.());
-  assert.equal(provider.id, "local-workspace");
-  assert.deepEqual(provider.capabilities(), { projects: true, issues: false, ideas: false, batches: false, missions: true });
-  const snap = await provider.projectContext.snapshot();
-  assert.ok(snap.projects.some(p => p.id === "sample-project"));
-});
 
 test("projectNativeMissions and mergeMissionsSnapshots deduplicate by mission, parent session, and member session", () => {
   const sessions = [
@@ -247,36 +234,44 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
     projectPeers: { "codex:peer-session": { id: "peer-proj", name: "Peer Project" } },
     codexHome,
     antigravityBrain: join(dir, "brain"),
-  });
+  }, { workbenchProvider: createWorkbenchProvider });
   t.after(async () => {
     await gateway.close();
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   });
+  const base = await listen(t, gateway.server);
+  const headers = { "X-Pocket-App-Key": appKey };
 
-  const provider = createWorkbenchProvider({
-    config: {
-      stateDir: join(dir, "state-provider"),
-      defaultWorkspaces: [workspaceDir],
-      projectPeers: { "codex:peer-session": { id: "peer-proj", name: "Peer Project" } },
-    },
-    coordination: gateway.coordination,
+  // 1. /api/health advertises LocalWorkspaceProvider capabilities.
+  const healthRes = await fetch(base + "/api/health?readonly=1", { headers });
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.deepEqual(health.workbench, {
+    provider: "local-workspace",
+    capabilities: { projects: true, issues: false, ideas: false, batches: false, missions: true },
   });
-  t.after(() => provider.close?.());
 
-  const srv = createServer(async (req, res) => {
-    const url = new URL(req.url, "http://127.0.0.1");
-    const handled = await provider.handleRoute(req, res, url, { coordination: gateway.coordination });
-    if (!handled) res.writeHead(404).end();
-  });
-  const base = await listen(t, srv);
+  // 2. /api/workbench/projects returns local workspace + peer projects and workbench metadata.
+  const projectsRes = await fetch(base + "/api/workbench/projects", { headers });
+  assert.equal(projectsRes.status, 200);
+  const projectsBody = await projectsRes.json();
+  assert.equal(projectsBody.ok, true);
+  assert.equal(projectsBody.apmAvailable, true);
+  assert.deepEqual(projectsBody.workbench, health.workbench);
+  assert.ok(projectsBody.projects.some(p => p.id === "sample-project" && p.name === "sample-project"));
+  assert.ok(projectsBody.projects.some(p => p.id === "peer-proj" && p.name === "Peer Project"));
 
-  // 1. Project context includes local workspace + peer project.
-  const snap = await provider.projectContext.snapshot();
-  assert.ok(snap.projects.some(p => p.id === "sample-project" && p.name === "sample-project"));
-  assert.ok(snap.projects.some(p => p.id === "peer-proj" && p.name === "Peer Project"));
+  // 3. /api/workbench/directory classifies local workspace session cleanly.
+  const dirRes = await fetch(base + "/api/workbench/directory", { headers });
+  assert.equal(dirRes.status, 200);
+  const dirBody = await dirRes.json();
+  const parentSession = dirBody.sessions.find(s => s.id === parentKey);
+  assert.ok(parentSession);
+  assert.equal(parentSession.projectId, "sample-project");
+  assert.equal(parentSession.projectSource, "cwd_prefix");
 
-  // 2. GET /api/workbench/missions projects native subagents directly with zero APM running.
-  const missionsRes = await fetch(base + "/api/workbench/missions?include_ended=true");
+  // 4. GET /api/workbench/missions projects native subagents directly with zero APM running.
+  const missionsRes = await fetch(base + "/api/workbench/missions?include_ended=true", { headers });
   assert.equal(missionsRes.status, 200);
   const missionsBody = await missionsRes.json();
   assert.equal(missionsBody.ok, true);
@@ -285,13 +280,14 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
   assert.deepEqual(missionsBody.alerts, []);
   assert.equal(missionsBody.missions.length, 1);
   assert.equal(missionsBody.missions[0].mission_id, "native--codex--parent-thread-001");
+  assert.equal(missionsBody.missions[0].project, "sample-project");
   assert.equal(missionsBody.missions[0].coordinator_session_key, parentKey);
   assert.equal(missionsBody.missions[0].members.length, 1);
   assert.equal(missionsBody.missions[0].members[0].session_key, childKey);
   assert.equal(missionsBody.missions[0].members[0].origin, "native_subagent");
   assert.equal(missionsBody.missions[0].members[0].role, "subagent");
 
-  // 3. Unsupported ledger routes return clean structured 501 with neutral hop: "workbench_provider".
+  // 5. Unsupported ledger routes return clean structured 501 with neutral hop: "workbench_provider".
   for (const [method, path, body] of [
     ["GET", "/api/workbench/issues", undefined],
     ["GET", "/api/workbench/ideas", undefined],
@@ -300,7 +296,7 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
   ]) {
     const res = await fetch(base + path, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : {},
+      headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
       body,
     });
     assert.equal(res.status, 501, `${method} ${path}`);
@@ -313,8 +309,8 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
     assert.equal(err.provider, "local-workspace");
   }
 
-  // 4. Blocked routes still return 404.
-  assert.equal((await fetch(base + "/api/workbench/swarm")).status, 404);
+  // 6. Blocked routes still return 404.
+  assert.equal((await fetch(base + "/api/workbench/swarm", { headers })).status, 404);
 });
 
 test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomerang, merges native missions, and forwards neutral headers", async t => {
@@ -478,4 +474,51 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
   assert.equal(noNativeBody.missions[0].mission_id, "M-apm-1");
   const noNativeCall = received.findLast(entry => entry.url.startsWith("/api/swarm/missions"));
   assert.match(noNativeCall.url, /include_native=false/);
+});
+
+test("a SQLite workbench provider supplies projects and ledger routes across gateway reload", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pocket-injected-workbench-"));
+  const config = { stateDir: dir, appKey: "isolated-sqlite-workbench-key", codexHome: dir, antigravityBrain: dir,
+    antigravityUsageSnapshot: null, usageIndexMode: "legacy", apmConnectionFile: join(dir, "unused-apm.json") };
+  let gateway;
+  let closes = 0;
+  t.after(async () => { await gateway?.close(); await rm(dir, { recursive: true, force: true }); });
+
+  function workbenchProvider({ config, overrides }) {
+    const db = new DatabaseSync(join(dir, "local-workbench.sqlite"));
+    db.exec("CREATE TABLE IF NOT EXISTS issues (id TEXT PRIMARY KEY, title TEXT NOT NULL)");
+    if (closes === 0) db.prepare("INSERT INTO issues VALUES (?, ?)").run("ISS-1", "Persisted issue");
+    const snapshot = () => ({ available: true, projects: [{ id: "local", name: "Local project" }], tasks: [], bindings: [] });
+    const projectContext = createProjectContext(config, overrides, {
+      snapshot, cached: snapshot, close() { closes++; db.close(); },
+    });
+    return {
+      id: "sqlite",
+      projectContext,
+      capabilities: () => ({ projects: true, issues: true, ideas: false, batches: false, missions: false }),
+      handleRoute(req, res, url) {
+        if (req.method !== "GET" || url.pathname !== "/api/workbench/issues") return false;
+        json(res, 200, { ok: true, items: db.prepare("SELECT id, title FROM issues").all() });
+        return true;
+      },
+      close: () => projectContext.close(),
+    };
+  }
+
+  for (let start = 0; start < 2; start++) {
+    gateway = await createGateway(config, { workbenchProvider });
+    await once(gateway.server.listen(0, "127.0.0.1"), "listening");
+    const get = async path => {
+      const origin = "http://127.0.0.1:" + gateway.server.address().port;
+      const response = await fetch(origin + path, { headers: { "X-Pocket-App-Key": config.appKey } });
+      assert.equal(response.status, 200, path);
+      return response.json();
+    };
+    assert.equal((await get("/api/health")).workbench.provider, "sqlite");
+    assert.equal((await get("/api/workbench/projects")).workbench.capabilities.issues, true);
+    assert.deepEqual((await get("/api/workbench/issues")).items, [{ id: "ISS-1", title: "Persisted issue" }]);
+    assert.equal((await gateway.projectState.snapshot()).projects[0].id, "local");
+    await gateway.close();
+    assert.equal(closes, start + 1);
+  }
 });

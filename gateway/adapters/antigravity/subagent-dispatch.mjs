@@ -6,6 +6,7 @@ import { safePath, nativeId } from "../shared/desktop.mjs";
 import { toolArgs, toolText } from "../history/turn-changes.mjs";
 import { toolActivity } from "../history/tool-activity.mjs";
 import { readAgentMessage } from "./sqlite-fallback.mjs";
+import { subagentLink } from "../../contracts/subagent-link.mjs";
 
 // The child's first agent_message retains the actual originating tool call, not just its rendered text.
 function storedReceipt(file, id) {
@@ -103,7 +104,8 @@ export function subagentAssignments(brain, source, options = {}) {
 }
 
 export function assignmentMessage(dispatch, at) {
-  if (dispatch?.prompt.trim()) return message("ag-0", "user", dispatch.prompt, iso(at));
+  if (dispatch?.prompt.trim()) return { ...message("ag-0", "user", dispatch.prompt, iso(at)),
+    subagentLink: subagentLink("antigravity:" + dispatch.parent, "父会话", "spawn", "inbound") };
 }
 
 // toolSummary is the public action caption. The native planner's private thinking is never a message source.

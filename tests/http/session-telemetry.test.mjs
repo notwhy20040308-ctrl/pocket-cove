@@ -1,16 +1,17 @@
+import { platformDirectory } from "../../gateway/adapters/index.mjs";
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { createGateway } from "../gateway/create-gateway.mjs";
-import { stream } from "../gateway/http/sse.mjs";
-import { cursor, position } from "../gateway/shared/common.mjs";
-import { callRangeBounds, measurement, scaleBucketsExact, summarizeCallRanges, tokens } from "../gateway/application/telemetry-metrics.mjs";
-import { tmpdir } from "node:os";
+import { createGateway } from "../../gateway/create-gateway.mjs";
+import { stream } from "../../gateway/http/sse.mjs";
+import { cursor, position } from "../../gateway/shared/common.mjs";
+import { callRangeBounds, measurement, scaleBucketsExact, summarizeCallRanges, tokens } from "../../gateway/application/telemetry-metrics.mjs";
 
 const at = (seconds) => new Date(Date.UTC(2026, 10, 25, 0, 0, seconds)).toISOString();
 const record = (type, payload, when) => JSON.stringify({ type, timestamp: at(when), payload }) + "\n";
@@ -109,7 +110,7 @@ async function waitIndexed(read) {
 }
 
 test("normal routes provide telemetry, lossless buckets and conditional reads, with a resumable Codex index", { timeout: 22000 }, async (t) => {
-  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir());
+  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests"));
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "telemetry-"));
   const home = join(root, "codex");
@@ -163,10 +164,33 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
   await mkdir(nativeDir);
   const nativeWriter = nativeAgyFixture(join(nativeDir, "native.db"));
   t.after(() => nativeWriter.close());
+  const lumiDb = join(root, "lumi.sqlite");
+  const db = new DatabaseSync(lumiDb);
+  db.exec("CREATE TABLE requests(id TEXT PRIMARY KEY,conversation_id TEXT,payload TEXT); CREATE TABLE request_details(id TEXT PRIMARY KEY,snapshot TEXT,normalized TEXT); CREATE TABLE compressions(id TEXT PRIMARY KEY,payload TEXT)");
+  const insert = db.prepare("INSERT INTO requests VALUES(?,?,?)");
+  for (let i = 1; i <= 25; i++) {
+    insert.run("l-" + i, "primary", JSON.stringify({ model: "lumi-fixture", purpose: "conversation", status: "complete",
+      actualInput: i === 25 ? 100 : 200, cachedInput: 0, output: 0, cost: 0, firstTextMs: 0, latencyMs: 900, window: 1000,
+      inputBudget: 900, createdAt: at(i), inputAttribution: {
+        perModule: { "runtime.contract": { tokens: 3 }, "skills.catalog": { tokens: 0 }, "history.replay": { tokens: 8 } },
+        shared: { tokens: 3 },
+      } }));
+    db.prepare("INSERT INTO request_details VALUES(?,?,?)").run("l-" + i,
+      '{"settings":{"reasoningLevel":"low"}}', '{"usage":{"input":100,"reasoning":0,"cost":{"total":0}}}');
+  }
+  insert.run("other", "alternate", '{"actualInput":133,"cachedInput":0,"output":100,"window":1000,"status":"complete","latencyMs":12000,"firstTextMs":11000}');
+  db.close();
+  let active = "primary";
+  const lumi = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ conversationId: active }));
+  });
+  const lumiBaseUrl = await listen(lumi);
   let gateway;
-  t.after(async () => { await gateway?.close(); });
+  t.after(async () => { await gateway?.close(); await close(lumi); });
   const config = { stateDir: runtime, appKey: key, codexHome: home, codexExe: process.execPath,
-    antigravityBrain: join(agy, "brain"), antigravityTelemetryCache: telemetryFile };
+    antigravityBrain: join(agy, "brain"), antigravityTelemetryCache: telemetryFile, lumiDatabase: lumiDb,
+    lumiBaseUrl, fridgeBaseUrl: lumiBaseUrl };
   let url;
   async function restart() {
     await gateway?.close();
@@ -181,19 +205,29 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
   const [codexFirst, ag] = await Promise.all([l1("codex:p"), l1("antigravity:history")]);
   for (const v of [codexFirst, ag]) {
     assert.equal(v.status, "available");
-    assert.ok(Buffer.byteLength(JSON.stringify(v)) < 2048);
+    assert.ok(Buffer.byteLength(JSON.stringify(v)) <= 1200);
     assert.equal(v.performance?.charsPerSec, undefined);
   }
   assert.equal(ag.inputTokens, 100);
   assert.equal(ag.occupiedTokens, 160);
   assert.equal(ag.performance.tokPerSec, 60);
   assert.equal(ag.actualModelId, "upstream-test");
-  const ag2Res = await detail("antigravity:history");
-  const ag2 = await ag2Res.json();
+  const hasLumi = Boolean(platformDirectory.declaration("lumi"));
+  if (hasLumi) {
+    const light = await l1("lumi:main");
+    assert.equal(light.status, "available");
+    assert.ok(Buffer.byteLength(JSON.stringify(light)) <= 1200);
+    assert.equal(light.performance?.charsPerSec, undefined);
+    assert.equal(light.cachedInputTokens, 0);
+    assert.equal(light.performance.ttfbMs, 0);
+    assert.equal(light.cost.latestStepUsd, 0);
+  }
+  if (platformDirectory.declaration("aistudio")) {
+    assert.equal((await l1("aistudio:fixture")).status, "unsupported");
+  }
+  const ag2 = await (await detail("antigravity:history")).json();
   assert.equal(ag2.buckets.items.reduce((n,b) => n + b.tokens, 0), 160);
   assert.equal(ag2.buckets.items.find(row => row.key === "skills").tokens, 0);
-  const agCached = await request(route("antigravity:history", "session-telemetry"), { "If-None-Match": ag2Res.headers.get("etag") });
-  assert.equal(agCached.status, 304);
   const mixed = await (await detail("antigravity:mixed", "&include=overview,steps,agents,models")).json();
   assert.equal(mixed.stepsPage.items[2].generationMs, 1000);
   assert.equal(mixed.stepsPage.items[2].durationMs, 11000);
@@ -218,6 +252,40 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
   assert.equal(native.buckets.items.find(v => v.key === "tool_results").tokens, 45);
   assert.equal(native.buckets.items.find(v => v.key === "skills").tokens, 0);
   assert.equal(native.buckets.items.reduce((n,b) => n + b.tokens, 0), 160);
+
+  let lumiCursor;
+  if (hasLumi) {
+    const l2 = await detail("lumi:main", "&limit=50&compact=1");
+    const wire = await l2.text();
+    const parsed = JSON.parse(wire);
+    lumiCursor = parsed.stepsPage.nextBeforeStep;
+    assert.ok(Buffer.byteLength(wire) < 24000);
+    assert.equal(parsed.stepsPage.items.length, 20);
+    assert.equal(parsed.stepsPage.totalCount, 25);
+    assert.equal(parsed.rangeSummaries.all.callCount, 25);
+    assert.equal(parsed.rangeSummaries.all.totalDurationMs, 25 * 900);
+    assert.equal(parsed.rangeSummaries.all.avgCacheHitPct, 0);
+    assert.equal(parsed.rangeSummaries.all.totalCachedInputTokens, 0);
+    assert.equal(parsed.rangeSummaries.all.totalUncachedInputTokens, 24 * 200 + 100);
+    assert.equal(parsed.rangeSummaries.all.totalInputTokens, 24 * 200 + 100);
+    assert.equal(parsed.rangeSummaries.all.totalOutputTokens, 0);
+    assert.equal(parsed.buckets.items.reduce((n,b) => n + b.tokens, 0), 100);
+    const next = await (await detail("lumi:main", "&include=steps&beforeStep=" + parsed.stepsPage.nextBeforeStep)).json();
+    assert.deepEqual(next.stepsPage.items.map(row => row.stepId), ["l-5", "l-4", "l-3", "l-2", "l-1"]);
+    assert.equal(next.overview, undefined);
+    assert.equal((await detail("antigravity:history", "&beforeStep=" + parsed.stepsPage.nextBeforeStep)).status, 400);
+    for (const conditional of [
+      request(route("lumi:main", "session-telemetry") + "&limit=50&compact=1", { "If-None-Match": l2.headers.get("etag") }),
+      detail("lumi:main", "&limit=50&compact=1&ifNoneMatch=" + parsed.telemetryRevision),
+    ]) {
+      const response = await conditional;
+      assert.equal(response.status, 304);
+      assert.equal(await response.text(), "");
+      assert.equal(response.headers.get("etag"), l2.headers.get("etag"));
+    }
+    const different = await detail("lumi:main", "&include=buckets&ifNoneMatch=" + parsed.telemetryRevision);
+    assert.equal(different.status, 200);
+  }
   const alias = await request("/api/agents/sessions/antigravity%3Ahistory/context");
   assert.equal((await alias.json()).inputTokens, 100);
 
@@ -292,6 +360,15 @@ test("normal routes provide telemetry, lossless buckets and conditional reads, w
   const own = await (await detail("codex:c", "&include=steps&agentScope=main")).json();
   assert.equal(own.stepsPage.items[0].isSubagent, true);
   assert.equal((await detail("codex:p", "&agentScope=main&beforeStep=" + cBefore)).status, 400);
+  if (hasLumi) {
+    active = "alternate";
+    await delay(1100);
+    assert.equal((await detail("lumi:main", "&beforeStep=" + lumiCursor)).status, 400);
+    const alternate = await l1("lumi:main");
+    assert.equal(alternate.inputTokens, 133);
+    assert.equal(alternate.performance.avgTokPerSec, 100);
+    assert.equal(alternate.performance.speedBasis, "generation");
+  }
 });
 
 test("rangeSummaries computes exact today/week/all aggregates respecting tzOffsetMinutes across full history", { timeout: 15000 }, async (t) => {
@@ -357,7 +434,7 @@ test("rangeSummaries computes exact today/week/all aggregates respecting tzOffse
   assert.deepEqual(mixedSplit.all, { callCount: 2, totalInputTokens: 150, totalOutputTokens: 30 });
 
   // End-to-end HTTP route check: limit=2 still returns complete rangeSummaries over all 25 calls
-  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir());
+  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests"));
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "telemetry-ranges-"));
   const agy = join(root, "antigravity");

@@ -130,9 +130,11 @@ async function collectTurnTools(lines, platform, anchor, { restore, owner, threa
         ...(hasDiff ? { hasDiff: true } : {}),
         name: nameOf(name), title, status: state, startedAt: at, finishedAt, durationMs, summary,
       }));
+      const links = new Map(activities.filter(tool => tool.subagentLink).map(tool => [tool.id, tool.subagentLink]));
       return {
         availability: !codex && !tools.length ? "unavailable" : truncated ? "partial" : "recorded",
-        complete: complete && (codex || !evidence.hasForegroundWork()), tools: tools.map(tool => ({ ...tool, ...owner })),
+        complete: complete && (codex || !evidence.hasForegroundWork()), tools: tools.map(tool => ({ ...tool, ...owner,
+          ...(links.has(tool.id) && { subagentLink: links.get(tool.id) }) })),
         ...(changes ? { changes } : {}), ...(!codex && steps ? { steps } : {}),
       };
     }

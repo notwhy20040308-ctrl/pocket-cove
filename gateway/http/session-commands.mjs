@@ -1,3 +1,4 @@
+import { relationHeader } from "../contracts/session-topology.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
 import { safeCopies } from "../application/rich-text.mjs";
@@ -18,7 +19,7 @@ export function workReference(value) {
 }
 
 function executionSession(session) {
-  const { project, ...execution } = session;
+  const { project, apm, ...execution } = session;
   return execution;
 }
 
@@ -67,7 +68,7 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
       const content = await body(req);
       const operationId = content?.operationId ?? content?.clientOpId;
       if (content?.activeChange !== undefined || content?.includeChanges === true) {
-        throw new HttpError(410, "WORK_CHANGES_MOVED", "项目变更接口已下线");
+        throw new HttpError(410, "WORK_CHANGES_MOVED", "项目变更由 APM 工作台管理");
       }
       if (runtime) validateRuntimeOperation(content, true);
       if (!forceSteer && content?.queueAction !== undefined) {
@@ -125,6 +126,7 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
         || (content.clientOpId !== undefined && content.clientOpId !== operationId)) {
         throw new HttpError(400, "INVALID_MESSAGE", "请提供正文或附件，并使用同一个有效操作编号");
       }
+      const relation = relationHeader(content.relation);
       if (mode === "steer") {
         if (lifecycle.receipt?.(operationId)) throw opConflict();
         const expectedTurnId = content.expectedTurnId;
@@ -133,13 +135,13 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
           throw new HttpError(422, "INVALID_STEER", "即时引导需要有效的当前轮编号");
         }
         const previous = delivery.receipt(operationId);
-        const receipt = await peer.steer({ operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds });
+        const receipt = await peer.steer({ operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds, relation });
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
         return;
       }
       if (executionOnly && content.work !== undefined) throw new HttpError(422, "WORK_CONTEXT_UNAVAILABLE", "请从工作台提交任务绑定");
       const input = {
-        clientOpId: operationId, text, attachmentIds, work: workReference(content.work), isolated: content.isolated === true, useMobileModel: true,
+        clientOpId: operationId, text, attachmentIds, relation, work: workReference(content.work), isolated: content.isolated === true, useMobileModel: true,
       };
       if (lifecycle.receipt?.(operationId)) throw opConflict();
       const previous = delivery.receipt(operationId);
@@ -159,7 +161,13 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
         try { operationId = decodeURIComponent(operation.segment); }
         catch { throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误"); }
         if (!validPublicOperation(operationId)) throw new HttpError(400, "INVALID_OPERATION", "操作编号格式有误");
-        const receipt = delivery.receipt(operationId, operation.byRef) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
+        let receipt = delivery.receipt(operationId, operation.byRef) ?? (!operation.byRef ? lifecycle.receipt?.(operationId) : undefined);
+        const childId = receipt?.result?.deliveryOperationId ?? receipt?.result?.operation?.operationId;
+        if (childId && receipt.result.sessionId) {
+          const child = delivery.receipt(childId);
+          if (child?.sessionId === receipt.result.sessionId) receipt = { ...receipt, sessionId: child.sessionId,
+            receiptState: child.receiptState, result: { sessionId: child.sessionId, operation: child } };
+        }
         if (!receipt) throw new HttpError(404, "OPERATION_NOT_FOUND", "没有找到此操作的回执");
         const view = executionOnly ? executionReceipt(receipt) : richMessageSource(receipt.sessionId) ? safeCopies(receipt) : receipt;
         json(res, 200, runtime ? { ok: true, ...view, sessionKey: view.sessionId ?? view.result?.session?.id } : { ok: true, ...view });

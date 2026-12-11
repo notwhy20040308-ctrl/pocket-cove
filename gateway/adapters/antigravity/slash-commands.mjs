@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { children, optionalFile, skillsIn, validSlashName } from "../shared/slash-files.mjs";
 
-const supportedSystem = new Set(["compact", "plan", "goal", "boost", "grill-me", "learn", "schedule", "teamwork"]);
+// Desktop-UI-only system commands that cannot be triggered directly from mobile; all other no-arg system commands are open by default.
+const desktopOnlySystem = new Set(["browser"]);
 const requireTask = new Set(["plan", "goal", "boost", "schedule"]);
 
 export async function installedCommands(home, workspaces) {
@@ -39,10 +40,11 @@ export function slashDefinitions(commands, workflows, prompts, ownerRevision, di
     const key = (system ? "system:" : "skill:") + name.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const runnable = (!system || supportedSystem.has(name)) && !command.arguments?.length;
+    const systemSupported = !desktopOnlySystem.has(name);
+    const runnable = (!system || systemSupported) && !command.arguments?.length;
     const item = { slashCommand: { info, argumentValues: {} } };
     definitions.push({
-      id: system ? (supportedSystem.has(name) ? "session." : "system.") + name
+      id: system ? (systemSupported ? "session." : "system.") + name
         : "skill." + sha(JSON.stringify([info.name, info.definitionPath, info.plugin?.name])),
       name, description: system && name === "browser" ? "请在 IDE 检查浏览器连接后启动浏览器代理" : command.description || name,
       source: system ? "builtin" : "skill",

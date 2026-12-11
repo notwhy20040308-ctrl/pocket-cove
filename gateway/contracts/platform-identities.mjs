@@ -1,17 +1,11 @@
-const desktop = { archive: true, modelWrite: true, slashExecute: true, permissionSettings: true, media: true };
+import { discoverModules } from "../shared/discover-modules.mjs";
 
-export const codexIdentity = {
-  id: "codex", label: "Codex", iconKey: "codex", accentColor: "#70A6FF", mobile: desktop,
-};
-export const antigravityIdentity = {
-  id: "antigravity", label: "Antigravity", iconKey: "antigravity", accentColor: "#A58AFA",
-  mobile: { ...desktop, platformPermissions: true },
-};
-export const aiStudioIdentity = {
-  id: "aistudio", label: "AI Studio", iconKey: "aistudio", accentColor: "#EEA556",
-  mobile: { studioControls: true, dottedIds: true },
-};
+const entries = discoverModules(new URL("../adapters/", import.meta.url), "declaration.mjs");
+export const platformEntries = (await Promise.all(entries.map(async url => {
+  const { identity } = await import(url);
+  return { identity, directory: new URL("./", url) };
+}))).sort((a, b) => a.identity.order - b.identity.order);
 
-export const platformIdentities = [codexIdentity, antigravityIdentity, aiStudioIdentity];
+export const platformIdentities = platformEntries.map(({ identity }) => identity);
 const identitiesById = new Map(platformIdentities.map(identity => [identity.id, identity]));
 export const mobilePlatform = id => identitiesById.get(id)?.mobile;

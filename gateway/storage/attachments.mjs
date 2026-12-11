@@ -129,7 +129,7 @@ export async function attachmentStorage(root, {
     if (cleaning) return cleaning;
     const cutoff = new Date(clock() - 24 * 60 * 60 * 1000).toISOString();
     cleaning = (async () => {
-      await pruneRelayUploads();
+      await pruneChunkedUploads();
       for (const { id, meta } of old.all(cutoff)) {
         if (downloads.has(id) || hasPendingReference(id)) continue;
         const item = JSON.parse(meta);
@@ -161,19 +161,19 @@ export async function attachmentStorage(root, {
     });
   }
 
-  function relayPaths(operation, record) {
+  function chunkedUploadPaths(operation, record) {
     return {
       staged: join(root, ".relay-" + operation),
       target: join(root, record.createdAt.slice(0, 7), record.id + (types.get(record.mediaType) ?? ".bin")),
     };
   }
 
-  async function pruneRelayUploads() {
+  async function pruneChunkedUploads() {
     for (const { operation, meta, done } of expiredUploads.all(clock() - 24 * 60 * 60 * 1000)) {
       if (attachedUploads.has(operation)) continue;
       attachedUploads.add(operation);
       try {
-        const { staged, target } = relayPaths(operation, JSON.parse(meta));
+        const { staged, target } = chunkedUploadPaths(operation, JSON.parse(meta));
         if (!done) {
           for (const path of [staged, target]) {
             await unlink(path).catch((error) => { if (error.code !== "ENOENT") throw error; });
@@ -204,7 +204,7 @@ export async function attachmentStorage(root, {
       session: value.sessionId, byteLength: value.byteLength, sha256: value.sha256 };
   }
 
-  async function relayUpload(value) {
+  async function chunkedUpload(value) {
     const operation = value?.operationId;
     if (typeof operation !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(operation) ||
         !["begin", "append", "finish"].includes(value?.action)) {
@@ -237,7 +237,7 @@ export async function attachmentStorage(root, {
       }
       if (!row) throw new HttpError(404, "UPLOAD_EXPIRED", "附件上传已过期，请重新选择");
       const record = JSON.parse(row.meta);
-      const { staged, target } = relayPaths(operation, record);
+      const { staged, target } = chunkedUploadPaths(operation, record);
       const { received } = row;
       if (value.action === "append") {
         if (!Number.isSafeInteger(value.offset) || value.offset < 0 || typeof value.data !== "string" ||
@@ -301,7 +301,7 @@ export async function attachmentStorage(root, {
   }
 
   return {
-    get, resolve, relayUpload,
+    get, resolve, chunkedUpload,
     published(operation) {
       const row = published.get(operation);
       return row && JSON.parse(row.message);

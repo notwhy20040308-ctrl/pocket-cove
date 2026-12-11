@@ -1,4 +1,13 @@
 import { FirstMessage } from "./session-commands.mjs";
+import { turnActionModes } from "./turn-actions.mjs";
+
+export function parameterScopes(contextWindow, autoCompact, maxOutput, outputField) {
+  return Object.freeze({
+    contextWindowTokens: Object.freeze({ scope: contextWindow }),
+    autoCompactTokens: Object.freeze({ scope: autoCompact }),
+    maxOutputTokens: Object.freeze({ scope: maxOutput, ...(outputField && { nativeField: outputField }) }),
+  });
+}
 
 const requiredSessionMethods = ["health", "list", "describe", "page", "changes", "validateCursor", "validateSend", "send", "stop", "interrupt"];
 const attachmentModes = new Set(["native_upload", "local_path", "none"]);
@@ -11,11 +20,21 @@ export function validatePlatformDeclaration(port) {
     throw new TypeError("Invalid platform declaration");
   }
   const capabilities = port.capabilities;
+  for (const [field, values] of [["quotaModel", ["windowed", "bucketed", "none"]], ["archiveMode", ["native", "hidden_local"]],
+    ["requiresInitialMessage", [true, false]], ["createPolicySupported", [true, false]]]) {
+    if (capabilities?.[field] !== undefined && !values.includes(capabilities[field]))
+      throw new TypeError("Invalid capabilities." + field + " for " + port.id);
+  }
   if (!capabilities || !attachmentModes.has(capabilities.attachmentMode) || !modelScopes.has(capabilities.modelSettingsScope)) {
     throw new TypeError("Invalid capabilities for " + port.id);
   }
   for (const name of ["canSteer", "canInterrupt", "supportsModelSwitch"]) {
     if (typeof capabilities[name] !== "boolean") throw new TypeError("Invalid capabilities." + name + " for " + port.id);
+  }
+  if (capabilities.turnActions && (Object.keys(capabilities.turnActions).some(name => !Object.hasOwn(turnActionModes, name))
+    || Object.keys(turnActionModes).some(name => capabilities.turnActions[name] !== true &&
+      !(typeof capabilities.turnActions[name] === "string" && capabilities.turnActions[name].trim())))) {
+    throw new TypeError("Invalid turnActions declaration for " + port.id);
   }
   if (capabilities.canCreate ? !firstMessageModes.has(capabilities.firstMessage) : capabilities.firstMessage !== undefined) {
     throw new TypeError("Invalid capabilities.firstMessage for " + port.id);

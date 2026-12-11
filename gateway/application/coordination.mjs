@@ -1,4 +1,5 @@
 import { directorySnapshot, directoryWrite, invalidateDirectory } from "./directory-snapshots.mjs";
+import { groupOverviewReads } from "./group-overview-reads.mjs";
 import { safeCopies, safeDisplay } from "./rich-text.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
 import { normalizeDeliveryReceipt } from "../contracts/delivery-receipt.mjs";
@@ -14,9 +15,11 @@ function deliveryInput(text, items, fallback, images) {
   return { transport, nativeParts: images.map(({ part }) => part), dispatchedText: transport };
 }
 import { HttpError } from "../shared/common.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 import { buildProgress, progressPulse, running } from "./run-progress.mjs";
 import { queuedStartState } from "../contracts/session-commands.mjs";
 import { projectSendModes } from "./send-modes.mjs";
+import { platformDescriptor } from "../contracts/platform-descriptor.mjs";
 import { workspaceKey } from "../shared/workspace-path.mjs";
 import { matchesSessionFamily, sessionFamily } from "../contracts/session-family.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
@@ -63,30 +66,33 @@ async function idleForQueuedDelivery(platform, id, prepared, facts) {
 
 function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs) {
   return async (session) => {
-    const { workspace, platformTitle, cleanedFirstPrompt, modelSettings, slashCatalogProfile, sessionContext, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn, ...publicSession } = session;
+    const { workspace, platformTitle, cleanedFirstPrompt, accountRef: nativeAccountRef, modelSettings, slashCatalogProfile, sessionContext, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn, ...publicSession } = session;
     const rawWorkspace = workspace ?? publicSession.cwd;
     const { workTitle, fields } = metadata?.(session) ?? {};
     const customAlias = aliases.get(session.id);
     const platform = registry.get(session.agent);
     const policy = platform.capabilities;
+    const accountRef = nativeAccountRef === platform.account?.ref ? nativeAccountRef : null;
     const nativeTitle = policy.preferSessionTitle ? session.title : platformTitle;
     const displayTitle = customAlias || nativeTitle || workTitle || cleanedFirstPrompt || session.title;
     const writable = session.writable && !holdSessionWrites;
     const acceptsRunningQueue = writable && !policy.batchQueuedTextAtTurnEnd && await runningQueueSupport(platform, splitSessionKey(session.id)?.id, session)
       .catch(() => undefined);
     const capabilities = ["read", "observe", ...(writable ? ["send"] : []),
+      ...(writable && Object.values(policy.turnActions ?? {}).includes(true) ? ["turnActions"] : []),
       ...(writable && steerSupported ? ["steer"] : []),
       ...(writable && canInterruptTurn ? ["interruptTurn"] : []),
       ...(writable && deliveries?.hasCancelableQueue?.(session.id, Boolean(platform.session.cancelNativeQueued)) ? ["cancelQueued"] : []),
       ...(writable && policy.emergencyStop ? ["emergencyStop"] : []),
       ...(policy.canArchive && session.canArchive !== false ? ["archive"] : []),
       ...(modelSettings ? ["modelSettings"] : []),
-      ...(session.accountRef ? ["accountQuota"] : []),
+      ...(accountRef ? ["accountQuota"] : []),
       ...(platform.telemetry?.supported ? ["sessionContext", "sessionTelemetry"] : sessionContext ? ["sessionContext"] : [])];
     return {
       ...(!session.sessionKind ? sessionFamily(session.id) : {}), ...publicSession, writable, title: displayTitle, displayTitle,
       ...(nativeTitle ? { platformTitle: nativeTitle } : {}), ...(customAlias ? { customAlias } : {}),
       timestampMs: Date.parse(session.updatedAt), capabilities, acceptsRunningQueue,
+      ...platformDescriptor(platform, accountRef),
       ...(catalogs && { slashCatalogRevision: catalogs.hint(session).slashCatalogRevision }),
       sendModes: projectSendModes(writable, capabilities, session.status, session.currentTurnId, {
         immediate: steerConfigured, steerOwnerOffline, immediateIdle, idleQueueStart,
@@ -174,6 +180,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
   async function pinSnapshot(agent, strict = false) {
     const ports = agent === "all" ? registry.values() : [registry.get(agent)].filter(Boolean);
     const native = await Promise.allSettled([...ports].map(port => port.session.pinnedSessions?.()));
+    if (strict && native.some(row => row.status === "rejected")) throw new HttpError(503, "PIN_UNAVAILABLE", "暂时无法核对原生置顶状态");
     const selected = new Map();
     for (const result of native) {
       if (result.status === "fulfilled") for (const key of result.value ?? []) {
@@ -202,17 +209,59 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     return snapshot.get(key) ?? { pinned: false, pinnedAt: null, pinSource: "none" };
   }
 
-  async function projectDirectory(agent, limit, query = {}) {
+  const groupRead = groupOverviewReads({
+    platforms: () => registry.values(), localPins, hidden, running,
+    member: async (key, signal) => {
+      const { adapter, id } = resolvePeer(key);
+      const query = {includeSubagents:true};
+      const row = adapter.directoryMember ? await adapter.directoryMember(id, query, {overview:true,signal}) :
+        await adapter.describe(id,{signal});
+      if (row && matchesSessionFamily(row,query)) return row;
+    },
+    metadata: async () => projectContext?.metadata(await projectContext.snapshot()),
+    project: async (row, metadata) => {
+      const [session] = await projectSessions([row],metadata ?? (() => ({})));
+      if (pins && !holdSessionWrites) session.capabilities.push("pin");
+      return session;
+    },
+    progress: async (row, signal) => {
+      const {platform,id} = resolvePeer(row.id);
+      const trace = await platform.session.progress?.(id,row,{signal});
+      const facts = buildProgress(row,trace,undefined,platform.capabilities);
+      return {...progressPulse(facts), ...(facts?.pendingApproval && {pendingApproval:facts.pendingApproval}),
+        ...(facts?.goal && {goal:facts.goal})};
+    },
+  });
+  async function groupMembers(assigned, pending) {
+    const assignedKeys = new Set(assigned);
+    const key = JSON.stringify(["group-overview", [...assignedKeys].sort(), [...pending].sort()]);
+    return directorySnapshot(registry,key,() => groupRead(assignedKeys,pending), {cacheMs:0, copy:page=>page});
+  }
+
+  async function enrichGroupActivity(rows, assigned) {
+    const active = rows.filter(row => running(row) && (row.pinned || assigned.has(row.id)));
+    for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async row => {
+      const { platform, id } = resolvePeer(row.id);
+      const facts = await observeProgress(platform, id, row).catch(() => undefined);
+      if (!facts) return;
+      Object.assign(row, progressPulse(facts));
+      if (facts.pendingApproval) row.pendingApproval = facts.pendingApproval;
+      if (facts.goal) row.goal = facts.goal;
+    }));
+  }
+
+  async function projectDirectory(agent, limit, query = {}, groupMemberIds, relatedIds = new Set()) {
+    const groupMembers = new Set(groupMemberIds);
     const [rows, state, pinState] = await Promise.all([readSessions(agent, limit, query), projectContext?.snapshot(), pinSnapshot(agent)]);
     const candidates = new Map(rows.map(row => [row.id, row]));
     const bindings = state?.sessionProjectBindings ?? state?.bindings ?? [];
-    const known = new Set([...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
+    const known = new Set([...relatedIds, ...groupMembers, ...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
     for (const [key, value] of pinState) if (value.pinned) known.add(key);
     const counts = Map.groupBy([...candidates.values()], row => row.agent);
     const extra = await Promise.allSettled([...known].map(async key => {
       const platform = splitSessionKey(key)?.platform;
       if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent)) return;
-      if (!pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
+      if (!groupMembers.has(key) && !relatedIds.has(key) && !pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
       const peer = resolvePeer(key);
       return peer.adapter.directoryMember?.(peer.id, query);
     }));
@@ -225,6 +274,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       Object.assign(session, pinFact(pinState, session.id));
       if (pins && !holdSessionWrites) session.capabilities.push("pin");
     }
+    if (groupMemberIds) await enrichGroupActivity(sessions, groupMembers);
     return { sessions, state };
   }
 
@@ -233,6 +283,13 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       ? await Promise.resolve().then(() => platform.session.progress?.(id, session)).catch(() => undefined)
       : undefined;
     return buildProgress(session, trace, live, platform.capabilities);
+  }
+  async function attachProgressPulses(sessions) {
+    const active = sessions.filter(running);
+    for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async session => {
+      const { platform, id } = resolvePeer(session.id);
+      Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
+    }));
   }
   const validateWork = projectContext?.validateWork ?? (() => {
     throw new HttpError(503, "PROJECT_STATE_UNAVAILABLE", "正等待项目状态回读");
@@ -283,12 +340,12 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
   }
 
   return {
-    validateWork, readSessions, projectSessions, projectDirectory, rawSession, formatRecalledInput,
+    validateWork, readSessions, projectSessions, projectDirectory, groupMembers, rawSession, formatRecalledInput,
     invalidateDirectory() { invalidateDirectory(registry); },
-    async readPin(encoded) {
+    async readPin(encoded, strict = false) {
       const peer = pinPeer(encoded);
       await visiblePinTarget(peer);
-      return { sessionId: peer.key, ...pinFact(await pinSnapshot(peer.platform.id), peer.key),
+      return { sessionId: peer.key, ...pinFact(await pinSnapshot(peer.platform.id, strict), peer.key),
         canPin: Boolean(pins && !holdSessionWrites) };
     },
     async setPin(encoded, input) {
@@ -342,11 +399,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       const total = matched.length;
       const sliced = matched.slice(offset, offset + limit);
-      const active = sliced.filter(running);
-      for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async session => {
-        const { platform, id } = resolvePeer(session.id);
-        Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
-      }));
+      await attachProgressPulses(sliced);
       const visible = (hotAfterMs && !q) ? sliced.map(row => {
         const ts = Date.parse(row.updatedAt);
         if (row.pinned || running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
@@ -390,6 +443,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       const total = matched.length;
       const sliced = matched.slice(offset, offset + limit);
+      await attachProgressPulses(sliced);
       const sessions = (hotAfterMs && !q) ? sliced.map(row => {
         const ts = Date.parse(row.updatedAt);
         if (running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
@@ -446,6 +500,19 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       const policy = platform.capabilities;
       const control = adapter.turnControl?.has(id) ? adapter.turnControl : undefined;
       const unavailable = () => new HttpError(409, "STEER_UNAVAILABLE", "此会话暂时无法即时发送");
+      async function goalCapability(session, options) {
+        if (holdSessionWrites || !session.writable || session.archived || hidden?.has(key) ||
+            !adapter.canClearGoal || !adapter.clearGoal) return false;
+        try {
+          const probe = adapter.canClearGoal(id, options);
+          return (options?.browsing ? await Promise.race([probe, delay(40, false, { ref: false })]) : await probe) === true;
+        }
+        catch { return false; }
+      }
+      async function withGoalCapability(session, canClearGoal = undefined) {
+        canClearGoal ??= await goalCapability(session);
+        return { ...session, canClearGoal, capabilities: canClearGoal ? [...session.capabilities, "clearGoal"] : session.capabilities };
+      }
       async function idleSession() {
         const raw = await adapter.describe(id, { fresh: true });
         const session = await projectExecution(raw);
@@ -462,22 +529,33 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         attachmentUnavailableMessage: policy.attachmentUnavailableMessage,
         forceQueue: policy.forceQueue,
         maxStreamIntervalMs: adapter.maxStreamIntervalMs,
+        async clearGoal() {
+          const raw = await adapter.describe(id, { fresh: true });
+          if (!(await goalCapability(raw))) throw new HttpError(409, "GOAL_CLEAR_UNAVAILABLE", "当前会话无法清除目标");
+          const result = await directoryWrite(registry, adapter.clearGoal(id));
+          if (result?.cleared !== true || result.goal !== null) {
+            throw new HttpError(502, "GOAL_CLEAR_UNCONFIRMED", "尚未收到原生目标清除回执，请刷新会话核对");
+          }
+          return { cleared: true, goal: null };
+        },
         turnAction: adapter.turnAction && (input => directoryWrite(registry, adapter.turnAction(id, input))),
         readStudioConfig: adapter.readStudioConfig?.bind(adapter, id),
         patchStudioConfig: adapter.patchStudioConfig && (input => directoryWrite(registry, adapter.patchStudioConfig(id, input))),
         async readerAccess() {
-          const session = await projectExecution(await adapter.describe(id, { fresh: true }));
-          return { id: session.id, archived: session.archived, readable: session.capabilities?.includes("read") === true };
+          const session = await projectExecution(await adapter.describe(id,{fresh:true}));
+          return { id:session.id, archived:session.archived, readable:session.capabilities?.includes("read") === true };
         },
         async describe({ includeProject = false, fresh = false, preserveReplyOrder = false } = {}) {
-          return describeSession(await adapter.describe(id, { fresh, preserveReplyOrder }), id, includeProject);
+          const session = await describeSession(await adapter.describe(id, { fresh, preserveReplyOrder }), id, includeProject);
+          if (running(session)) Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
+          return withGoalCapability(session);
         },
         async status() {
           const raw = await adapter.describe(id, { preserveReplyOrder: true });
-          const session = await describeSession(raw, id);
+          const session = await withGoalCapability(await describeSession(raw, id));
           const progress = await adapter.statusProgress?.(id, raw);
           return { sessionKey: key, slashCatalogRevision: session.slashCatalogRevision, slashCatalog: session.slashCatalog,
-            status: session.status, writable: session.writable, currentTurnId: session.currentTurnId,
+            status: session.status, writable: session.writable, currentTurnId: session.currentTurnId, canClearGoal: session.canClearGoal,
             lastEventAt: progress?.lastEventAt ?? raw.lastEventAt ?? session.updatedAt,
             waitReason: progress?.waitReason ?? raw.waitReason,
             pendingApproval: progress?.pendingApproval ?? raw.pendingApproval,
@@ -514,16 +592,23 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           const head = before == null;
           const readPage = adapter.page(id, before, limit);
           const readMetadata = head && includeProject && projectContext ? projectContext.snapshot().then(projectContext.metadata) : null;
-          const [page, metadata] = await Promise.all([readPage, readMetadata]);
+          const [page, canClearGoal, metadata] = await Promise.all([
+            readPage, head ? readPage.then(({ session }) => goalCapability(session, { browsing: true })) : false, readMetadata,
+          ]);
           signal?.throwIfAborted();
+          deliveries?.topology?.indexPage(key, page);
           const session = includeProject ? (await projectSessions([page.session], metadata, head))[0]
             : await (head ? projectExecution : projectHistory)(page.session);
           return { ...page, mediaWorkspace: page.session.workspace,
-            session: { ...session, ...(head && catalogs?.hint(page.session, true)) } };
+            session: { ...await withGoalCapability(session, canClearGoal), ...(head && catalogs?.hint(page.session, true)) } };
         },
-        changes(after, signal) {
+        async changes(after, signal) {
           signal?.throwIfAborted();
-          return adapter.changes(id, after, signal);
+          const delta = await adapter.changes(id, after, signal);
+          for (const event of delta?.events ?? []) {
+            deliveries?.topology?.indexPage(key, { messages: event.message ? [event.message] : [], activities: event.activities });
+          }
+          return delta;
         },
         validateCursor(after) { return adapter.validateCursor(id, after); },
         withRepairCursors(after, repairs) { return adapter.withRepairCursors?.(id, after, repairs) ?? after; },
@@ -531,7 +616,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         tools(anchor) { return adapter.tools?.(id, anchor) ?? { availability: "unavailable", tools: [] }; },
         watchTurn() { return control?.watch?.(id); },
         activeTurn() { return control?.activeTurn(id); },
-        steer({ operationId, expectedTurnId, text, attachmentIds = [] }) {
+        steer({ operationId, expectedTurnId, text, attachmentIds = [], relation }) {
           const start = expectedTurnId === null;
           const desktopMedia = policy.attachmentMode === "local_path";
           const modelProfile = adapter.modelSettings?.deliveryProfile?.(id);
@@ -591,7 +676,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             }
             return result;
           }, {
-            mode: "steer", expectedTurnId, attachmentIds, modelProfile,
+            mode: "steer", expectedTurnId, attachmentIds, modelProfile, relation,
             expectedText: desktopMedia && attachmentIds.length ? undefined : text,
             canReconcile: start ? adapter.canReconcile?.(id, true) : control?.canReconcile?.(id)
           })).then(normalizeDeliveryReceipt);
@@ -664,7 +749,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           return fact;
         },
         enqueue(input) { return this.send({ ...input, mode: "queue" }); },
-        send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, firstMessage = false }) {
+        send({ clientOpId, text, work, attachmentIds = [], mode, nativeTarget, useMobileModel = false, isolated = false, relation, firstMessage = false }) {
           const desktopMedia = attachmentIds.length > 0 && policy.attachmentMode === "local_path";
           const tracked = mode === "queue";
           const modelProfile = useMobileModel || firstMessage ? adapter.modelSettings?.deliveryProfile?.(id, { firstMessage }) : undefined;
@@ -697,7 +782,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
               return adapter.send(id, combined ?? transport, clientOpId, reference, items, tracked, mode, selection, nativeParts);
             },
             {
-              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, nativeTarget, modelProfile, isolated, validateWork,
+              work, canReconcile: adapter.canReconcile?.(id, tracked), attachmentIds, mode, nativeTarget, modelProfile, isolated, relation, validateWork,
               expectedText: tracked && !desktopMedia ? text : undefined,
             })).then(normalizeDeliveryReceipt);
         },

@@ -23,6 +23,7 @@ export function activityValue(row, owner) {
   if (!row?.id || !validStates.has(row.state)) return undefined;
   return { id: words(row.id, 115), kind: "tool", ...owner, name: words(row.name, 48),
     ...(Number.isSafeInteger(row.activityOrdinal) && row.activityOrdinal > 0 && { activityOrdinal: row.activityOrdinal }),
+    ...(row.subagentLink && { subagentLink: row.subagentLink }),
     title: words(row.title, 64), state: row.state, summary: words(row.summary, 48),
     detailSummary: words(row.detailSummary, 80), toolKind: words(row.toolKind, 12), target: words(row.target, 48),
     exitCode: Number.isSafeInteger(row.exitCode) ? row.exitCode : undefined,
@@ -90,7 +91,7 @@ export function buildProgress(session, source, live, policy = {}) {
   if (status === "running") for (const row of live?.tools ?? []) {
     if (row.turnId && turnId && row.turnId !== turnId) continue;
     const old = tools.get(row.id);
-    tools.set(row.id, { ...old, ...row, at: old?.at ?? row.at });
+    tools.set(row.id, { ...old, ...row, at: old?.at ?? row.at, subagentLink: row.subagentLink ?? old?.subagentLink });
   }
   const owner = activityOwner(session);
   const activities = [...tools.values()].map(row => activityValue(row, owner)).filter(Boolean);
@@ -137,7 +138,9 @@ export function buildProgress(session, source, live, policy = {}) {
 }
 
 export function progressPulse(snapshot) {
+  const link = snapshot?.activities?.findLast(tool => tool.subagentLink)?.subagentLink;
   return { ...(snapshot?.headline ? { runHeadline: snapshot.headline } : {}),
+    ...(link && { subagentLink: link }),
     ...(snapshot?.turnStartedAt ? { turnStartedAt: snapshot.turnStartedAt } : {}) };
 }
 

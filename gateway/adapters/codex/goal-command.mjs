@@ -9,6 +9,23 @@ export function validGoalSnapshot(result, threadId) {
   return goal === null || (goal?.threadId === threadId && typeof goal.objective === "string");
 }
 
+// Run under the stdio owner's per-thread write reservation. Only the clear receipt and
+// the readback are returned to the gateway, never the former goal's text.
+export async function confirmedGoalClear(threadId, readGoal, clearGoal) {
+  const before = (await readGoal())?.result;
+  if (!validGoalSnapshot(before, threadId)) return { error: { code: "CODEX_GOAL_UNAVAILABLE" } };
+  if (!before.goal) return { error: { code: "CODEX_GOAL_CHANGED" } };
+  const reply = await clearGoal();
+  if (reply?.error) {
+    const conflict = reply.error.code === 409 || /\bconflict\b/i.test(reply.error.message ?? "");
+    return { error: { code: conflict ? "CODEX_GOAL_CONFLICT" : "CODEX_GOAL_REJECTED" } };
+  }
+  if (reply?.result?.cleared === false) return { error: { code: "CODEX_GOAL_CHANGED" } };
+  if (reply?.result?.cleared === true && (await readGoal())?.result?.goal === null)
+    return { result: { cleared: true, goal: null } };
+  return { error: { code: "CODEX_GOAL_UNCONFIRMED" } };
+}
+
 export async function clearDesktopGoal(native, owner, threadId) {
   try {
     const result = await native.call("thread/goal/clear-checked", { threadId }, owner);

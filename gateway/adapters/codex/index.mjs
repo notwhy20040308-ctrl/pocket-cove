@@ -1,4 +1,3 @@
-import { parameterCapabilities } from "../../contracts/session-parameters.mjs";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError, sha } from "../../shared/common.mjs";
@@ -18,16 +17,17 @@ import { asyncPending } from "./async-pending.mjs";
 import { linkedSessionReads, namedToolLink, projectToolLinks } from "../history/subagent-call.mjs";
 
 const scopedId = /^[A-Za-z0-9_-]{1,128}$/;
-import { codexIdentity } from "../../contracts/platform-identities.mjs";
+import { identity } from "./declaration.mjs";
+const { id, label, iconKey, accentColor, mobile, parameters } = identity;
 import { desktopBridgeHealth } from "./desktop-bridge-health.mjs";
 
 export const codexPlatform = {
-  ...codexIdentity, sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
+  id, label, iconKey, accentColor, mobile, sessionIdPattern: /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$/,
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
     turnActions: { retryTurn: true, editAndResend: true, rollbackTurn: true, resetSession: true },
     createPolicySupported: true, archiveMode: "native", quotaModel: "windowed",
-    parameterCapabilities: parameterCapabilities.codex,
+    parameterCapabilities: parameters,
     batchQueuedTextAtTurnEnd: true,
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.AFTER_CREATE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "session" },
   telemetry: { supported: true, supportsTurnUsage: true, source: "codex.rollout", inputBasis: "includes_cache_read", defaultAvailability: { buckets: "unavailable" }, cursorRevisions: { all: "index-" + parserVersion } },

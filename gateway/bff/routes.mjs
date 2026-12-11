@@ -25,7 +25,7 @@ const apmDisabledBody = {
 
 export function mobileRoutes(config, { coordination, registry }) {
   const directory = config.appReleaseDirectory;
-  const releases = appReleases(directory, config.appPackageName);
+  const releases = appReleases(directory);
   function validateReleaseQuery(url) {
     if (url.search && url.search !== "?channel=dev")
       throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
@@ -43,7 +43,17 @@ export function mobileRoutes(config, { coordination, registry }) {
         { event: "uiConfig", subscribe: listener => releases.subscribeUiConfig(listener), revision: value => value.revision },
       ] : []),
       ...(v3Catalog ? [
-        { event: "v3Catalog", read: async () => v3Catalog.getSnapshot().catalog, revision: value => value.contentSha256 },
+        {
+          event: "v3Catalog",
+          read: async () => v3Catalog.getSnapshot().catalog,
+          subscribe: listener => {
+            const onChange = (snap) => listener(snap.catalog);
+            v3Catalog.on("change", onChange);
+            listener(v3Catalog.getSnapshot().catalog);
+            return () => v3Catalog.off("change", onChange);
+          },
+          revision: value => value.contentSha256,
+        },
       ] : []),
     ],
     async local(req, res, url) {

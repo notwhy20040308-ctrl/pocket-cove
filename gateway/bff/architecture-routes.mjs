@@ -1,13 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { json } from "../http/json-response.mjs";
 import { architecturePath } from "../contracts/mobile-routes.mjs";
 import { HttpError, sha } from "../shared/common.mjs";
 
-const defaultArchitectureDir = fileURLToPath(new URL("../../docs/architecture", import.meta.url));
-
-export function architectureRoutes(directory = defaultArchitectureDir) {
+// service.py starts both checkout and sealed gateway entries with the project as cwd.
+export function architectureRoutes(directory = resolve("docs/architecture")) {
   return {
     async handle(req, res, url) {
       if (req.method !== "GET" || url.pathname !== architecturePath) return false;

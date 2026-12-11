@@ -15,7 +15,7 @@ export function gatewayIndexIngestor(config,sources,{limit=256}={}) {
           previousPublicReceipts:(from,to)=>store.previousPublicReceipts(source.platform,from,to)});
         if (!scan || typeof scan.done!=="boolean") throw new Error("missing index scan result");
         store.page(source.platform,zone,scan);
-        return {done:scan.done,changes:scan.changes?.length ?? 0,ready:scan.ready};
+        return {done:scan.done,backfillPending:scan.backfillPending===true,changes:scan.changes?.length ?? 0,ready:scan.ready};
       } catch (error) {
         store.stale(source.platform);
         throw error;

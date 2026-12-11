@@ -291,7 +291,7 @@ test("ISS-392 gateway-only platforms use one durable pin store and preserve rece
   await f.start();
   const { platforms } = await (await f.fetcher("/api/agents/platforms")).json();
   const caps = agent => platforms.find(p => p.id === agent).capabilities.sessionPin;
-  for (const agent of ["codex", "antigravity"]) {
+  for (const agent of ["codex", "antigravity", ...platforms.filter(p => p.id === "lumi").map(p => p.id)]) {
     assert.deepEqual(caps(agent), { mobileWrite: true, nativeRead: false, nativeWrite: false, nativeTimestamp: false });
   }
   const key = "codex:" + id, pin = path(key, "pin");
@@ -387,7 +387,7 @@ test("ISS-125 mobile directory, Antigravity detail and timeline follow durable p
   assert.deepEqual((await get(timeline)).sharedChanges.map(row => row.id), ["global", "repo"]);
   const other = picker.projects.find(p => p.id === "other");
   assert.deepEqual([other.sessionCount, other.activeSessionCount, other.milestoneCount], [0, 0, 1]);
-  assert.equal((other.byPlatform.project ?? other.byPlatform.apm).milestoneCount, 1);
+  assert.equal(other.byPlatform.apm.milestoneCount, 1);
   assert.equal(picker.projects.some(p => p.id === "hidden"), false);
   assert.equal((await get(timeline + "&viewVersion=2&projectId=other")).projects[0].entries.length, 1);
   const etag = (await f.fetcher(catalogue)).headers.get("etag");

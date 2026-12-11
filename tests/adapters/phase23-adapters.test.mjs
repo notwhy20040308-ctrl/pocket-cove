@@ -6,11 +6,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { antigravityAgentApi } from "../gateway/adapters/antigravity/native.mjs";
-import { antigravityAdapter } from "../gateway/adapters/antigravity/adapter.mjs";
-import { sha } from "../gateway/shared/common.mjs";
+import { antigravityAgentApi } from "../../gateway/adapters/antigravity/native.mjs";
+import { antigravityAdapter } from "../../gateway/adapters/antigravity/adapter.mjs";
 
-const evidence = resolve(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir());
+const evidence = resolve(process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests"));
 
 async function stub(t, handler) {
   const server = createServer(async (req, res) => {
@@ -96,7 +95,6 @@ test("Antigravity keeps intermediate prose and a different execution from closin
   assert.equal(complete.result, "native terminal result");
 });
 
-
 test("Antigravity uses the final transcript reply for a subagent with no live execution", async t => {
   const root = await mkdtemp(join(evidence, "agy-subagent-status-"));
   const id = "child-ended";
@@ -155,7 +153,6 @@ test("Antigravity uses the final transcript reply for a subagent with no live ex
   assert.equal((await adapter.describe(id)).status, "running");
   assert.equal((await adapter.page(id, page.nextBefore, 1)).session.status, "running");
 });
-
 
 test("Antigravity refreshes directory membership at 800 ms and on status changes or accepted sends", async t => {
   const root = await mkdtemp(join(evidence, "agy-directory-refresh-"));

@@ -31,6 +31,13 @@ async function requireFormerOwnerExited(root) {
   }
 }
 
+export function createLanListener(handle) {
+  return createServer({ headersTimeout: 5000, requestTimeout: 12000 }, (req, res) => {
+    if (req.url?.startsWith("/api/") || req.url?.startsWith("/m/v1/")) return handle(req, res);
+    res.writeHead(404).end();
+  });
+}
+
 export async function startGatewayHost(factory, entry, mode) {
   const config = await readConfig();
   const busOnly = mode === "agentbus";
@@ -62,10 +69,7 @@ export async function startGatewayHost(factory, entry, mode) {
       const address = server.address();
       if (config.lanHost && config.lanHost !== config.host) {
         const [handle] = server.listeners("request");
-        const lan = createServer({ headersTimeout: 5000, requestTimeout: 12000 }, (req, res) => {
-          if (!req.url?.startsWith("/api/")) { res.writeHead(404).end(); return; }
-          handle(req, res);
-        });
+        const lan = createLanListener(handle);
         server.once("close", () => { lan.close(); lan.closeAllConnections(); });
         await listen(lan, address.port, config.lanHost);
       }

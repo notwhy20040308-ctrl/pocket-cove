@@ -63,8 +63,9 @@ export function pendingRoutes(service, streams) {
       json(res, 200, { ok: true, ...page, sourceCoverage: service.coverage }, { validator: true });
     }
     if (route.action === "detail") json(res, 200, { ok: true, interaction: service.detail(route.id) }, { validator: true });
-    if (route.action === "answer" || route.action === "receipt") {
-      const result = route.action === "answer" ? await service.answer(route.id, await body(req, answerLimit)) : store.receipt(store.op(route.id));
+    if (route.action === "answer" || route.action === "dismiss" || route.action === "receipt") {
+      const result = route.action === "receipt" ? store.receipt(store.op(route.id)) :
+        await service[route.action](route.id, await body(req, answerLimit));
       json(res, result.status, result.body);
     }
     return true;

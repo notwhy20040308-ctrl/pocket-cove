@@ -4,6 +4,7 @@ import { isAbsolute, resolve } from "node:path";
 import { HttpError, sha } from "../shared/common.mjs";
 import { creationParameters } from "../contracts/session-parameters.mjs";
 import { FirstMessage } from "../contracts/session-commands.mjs";
+import { sessionActionSemantics } from "../contracts/platform-descriptor.mjs";
 
 export async function createSession({ registry, aliases, sendFirst, projectSession },
   input = {}, provision, sourceSettings) {
@@ -43,7 +44,7 @@ export async function createSession({ registry, aliases, sendFirst, projectSessi
   if (cleanMessage.length > 12000) {
     throw new HttpError(422, "INVALID_MESSAGE", "首条消息过长，请控制在 12000 字以内");
   }
-  if ((platform.capabilities.requiresInitialMessage ?? (firstMessage === FirstMessage.INLINE)) && !cleanMessage) {
+  if (sessionActionSemantics(platform.capabilities).requiresInitialMessage && !cleanMessage) {
     throw new HttpError(422, "INITIAL_MESSAGE_REQUIRED", "新建 " + platform.label + " 会话需要填写首条消息");
   }
   const cleanModel = typeof model === "string" && model.trim() ? model.trim() : undefined;

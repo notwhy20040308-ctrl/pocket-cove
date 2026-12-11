@@ -1,7 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import zlib from "node:zlib";
 import { HttpError } from "../../shared/common.mjs";
-import { statLog } from "../history/log-feed.mjs";
 
 const prefixBudget = 64 * 1024 * 1024;
 const prefixes = new Map();
@@ -58,13 +57,13 @@ function prefix(file, revision, end) {
 // Offsets in the continuation refer to the decompressed JSONL. Serve only
 // its verified prefix and keep the Codex-owned archive read-only.
 export async function compressedHistoryReader(file, end) {
-  if (typeof zlib.createZstdDecompress !== "function" || !Number.isSafeInteger(end) || end < 2 || end > prefixBudget) return;
-  const revision = identity(await statLog(file, { bigint: true }));
+  if (!zlib.createZstdDecompress || !Number.isSafeInteger(end) || end < 2 || end > prefixBudget) return;
+  const revision = identity(await stat(file, { bigint: true }));
   const load = () => prefix(file, revision, end);
   if (!await load()) return;
 
   async function checkedStat(options = {}) {
-    const info = await statLog(file, { bigint: true });
+    const info = await stat(file, { bigint: true });
     if (identity(info) !== revision) throw stale();
     if (options.bigint) return { ...info, size: BigInt(end) };
     const numeric = await stat(file);

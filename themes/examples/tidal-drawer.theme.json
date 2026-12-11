@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "tidal-drawer",
+  "version": "1.0.0",
+  "label": "潮汐 · 侧签",
+  "tokens": {
+    "colors": {
+      "light": { "surface": "#E3F3F1", "ink": "#102F35", "muted": "#36595D", "accent": "#14505D", "divider": "#78939A" },
+      "dark": { "surface": "#102C34", "ink": "#ECF9F6", "muted": "#B1CECE", "accent": "#97E5D5", "divider": "#507980" }
+    },
+    "type": { "titleSp": 22, "bodySp": 16 },
+    "space": { "insetDp": 16, "gapDp": 8 },
+    "shape": { "radiusDp": 20 },
+    "material": { "treatment": "layered" },
+    "motion": { "transition": "reveal", "openMs": 220, "closeMs": 160 }
+  },
+  "pages": {
+    "project.ideas": {
+      "entry": "edgeTab",
+      "compact": "drawer",
+      "wide": "split",
+      "row": ["title", "preview", "copy"],
+      "detail": ["title", "body", "actions"]
+    }
+  }
+}

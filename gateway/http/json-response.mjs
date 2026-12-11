@@ -28,7 +28,13 @@ export function json(res, status, data, { validator, conditional = true, alwaysV
     };
     errorHeaders = { "x-pocket-hop": hop, "x-pocket-error-code": code };
   }
-  const body = Buffer.from(JSON.stringify(data));
+  return jsonBytes(res, status, Buffer.from(JSON.stringify(data)), {
+    validator, conditional, alwaysVary, errorHeaders,
+  });
+}
+
+export function jsonBytes(res, status, body, { validator, conditional = true, alwaysVary = false, errorHeaders } = {}) {
+  if (res.destroyed || res.writableEnded) return;
   const req = res.req;
   const varies = body.length >= 1024;
   const useGzip = varies && gzipAccepted(req?.headers["accept-encoding"]);

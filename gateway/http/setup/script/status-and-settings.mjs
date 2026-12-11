@@ -25,7 +25,7 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     $("studioCommands").classList.toggle("hidden", !studio.configured || !studio.commands);
     $("studioCommandsTitle").textContent = t("studioCommandsTitle");
     $("studioLauncher").classList.toggle("hidden", !studio.commands?.launch);
-    $("studioCommandHint").textContent = t(studio.commands?.launch ? "studioCommands" : "studioBuildHint");
+    $("studioCommandHint").textContent = t(studio.commands?.launch ? "studioCommands" : "studioBuildHint", { bridgeName: studio.label });
     $("studioOutputPath").textContent = t("studioOutput", { path: studio.commands?.extensionDirectory || "" });
     $("studioBuildCommand").textContent = studio.commands?.build || "";
     $("studioLaunchCommand").textContent = studio.commands?.launch || "";

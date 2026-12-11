@@ -702,8 +702,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   const permissions = codexPermissions(config, get, desktop);
   const activeWithoutTurn = Symbol("activeWithoutTurn");
   const ownerOffline = Symbol("ownerOffline");
-  const readOwnerTurn = (id, endedTurn) => desktop.activeTurn(id, undefined, endedTurn)
-    .then(turn => turn === undefined ? activeWithoutTurn : turn).catch(() => ownerOffline);
+  const readOwnerTurn = (id, endedTurn) => desktop.observeTurn(id, undefined, endedTurn)
+    .then(info => ({ ...info, active: info.turn === undefined ? activeWithoutTurn : info.turn }))
+    .catch(() => ({ active: ownerOffline }));
   function desktopActiveTurn(id, boundary, lightweight = false, staleIdle = false) {
     const observed = boundary.turn ?? boundary.endedTurn ?? null;
     const generation = currentOwnerGeneration(id);
@@ -712,30 +713,38 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     if (!check || check.generation !== generation || check.observed !== observed || check.endedTurn !== boundary.endedTurn ||
         (!check.pending && check.expires <= now)) {
       const sameGeneration = check?.generation === generation;
+      const prior = sameGeneration && check?.observed === observed && check.active !== boundary.endedTurn ? check.result : undefined;
       const next = {
         generation,
         observed,
         endedTurn: boundary.endedTurn,
-        active: sameGeneration && check?.observed === observed && check.active !== boundary.endedTurn ? check.active : undefined,
+        active: prior?.active,
+        result: prior,
       };
-      next.pending = readOwnerTurn(id, boundary.endedTurn).then((active) => {
+      next.pending = readOwnerTurn(id, boundary.endedTurn).then((info) => {
         if (ownerChecks.get(id) !== next || currentOwnerGeneration(id) !== generation) {
-          return ownerChecks.get(id)?.active;
+          return ownerChecks.get(id)?.result;
         }
-        next.active = active && active === next.endedTurn ? undefined : active;
+        const active = info.active && info.active === next.endedTurn ? undefined : info.active;
+        next.active = active;
+        next.result = active === undefined ? undefined : { ...info, active };
         // Idle desktop checks are immediately busted by invalidateOwnerCheck() on desktop events
         // and by boundary.observed changes on rollout writes; avoid firing 300 idle RPCs every 15s.
         const idleTtl = lightweight ? (staleIdle ? 120_000 : 15_000) : 1_500;
-        next.expires = Date.now() + (next.active && next.active !== ownerOffline ? 1000 : next.active === ownerOffline ? 1000 : idleTtl);
+        const fastRecheck = (next.active && next.active !== ownerOffline) || next.active === ownerOffline || boundary.status === "running";
+        next.expires = Date.now() + (fastRecheck ? 1000 : idleTtl);
         next.pending = undefined;
-        return next.active;
+        return next.result;
       });
       check = next;
       ownerChecks.set(id, check);
       if (ownerChecks.size > 2048) ownerChecks.delete(ownerChecks.keys().next().value);
     }
     // Keep the owner's answer when it arrives after the snapshot's latency budget.
-    if ((check.active !== undefined && check.active !== ownerOffline) || !check.pending) return check.active;
+    if (check.pending && boundary.status === "running") {
+      return Promise.race([check.pending, delay(200, check.result, { ref: false })]);
+    }
+    if ((check.active !== undefined && check.active !== ownerOffline) || !check.pending) return check.result;
     return Promise.race([check.pending, delay(200, undefined, { ref: false })]);
   }
 
@@ -745,15 +754,31 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const localSteer = useStop(id);
     const updatedMs = row.updated_at_ms > 0 ? row.updated_at_ms : (Number(row.updated_at) || 0) * 1000;
     const staleIdle = lightweight && boundary.status === "idle" && !desktop?.has(id) && updatedMs > 0 && staleRunning(updatedMs);
-    const ownerState = desktopCandidate(id) && !localSteer ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary, lightweight, staleIdle)) : undefined;
+    const ownerObservation = desktopCandidate(id) && !localSteer
+      ? await (fresh ? readOwnerTurn(id, boundary.endedTurn) : desktopActiveTurn(id, boundary, lightweight, staleIdle))
+      : undefined;
+    const ownerState = ownerObservation?.active;
     const desktopRecoverable = Boolean(desktopCandidate(id) && !localSteer && ownerState !== undefined && ownerState !== ownerOffline);
     const registered = Boolean(desktop?.has(id) || desktopRecoverable);
     const steerOwnerOffline = registered && ownerState === ownerOffline;
     const active = ownerState === ownerOffline || (ownerState && ownerState === boundary.endedTurn) ? undefined : ownerState;
-    const immediateIdle = active === null && boundary.status !== "running" && Boolean(desktop?.controls(id) || desktopRecoverable);
+    let deadDesktopTurn = false;
+    if (active === null && boundary.status === "running" && row.source !== "cli" && row.source !== "exec" &&
+        Boolean(desktop?.controls(id) || desktopRecoverable)) {
+      if (ownerObservation?.status === "idle") {
+        deadDesktopTurn = true;
+      } else if (ownerObservation?.status === "notLoaded" && Number.isFinite(ownerObservation.ownerReadyAtMs)) {
+        const lastActivityMs = await boundary.readActivityMs?.();
+        if (Number.isFinite(lastActivityMs) && lastActivityMs > 0 && lastActivityMs < ownerObservation.ownerReadyAtMs) {
+          deadDesktopTurn = true;
+        }
+      }
+    }
+    const immediateIdle = active === null && (boundary.status !== "running" || deadDesktopTurn) &&
+      Boolean(desktop?.controls(id) || desktopRecoverable);
     const status = active ? "running" : immediateIdle ? "idle" : boundary.status;
     const ownerTurn = typeof active === "string" ? active : undefined;
-    const turn = active === activeWithoutTurn ? null : ownerTurn || boundary.turn || null;
+    const turn = active === activeWithoutTurn || immediateIdle ? null : ownerTurn || boundary.turn || null;
     return {
       status, turn, endedTurn: boundary.endedTurn, endedOffset: boundary.endedOffset,
       lastEventAt: boundary.lastEventAt,
@@ -859,7 +884,16 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       const stale = exec ? staleExecRunning(observedAt ?? (Date.parse(last.at) || mtimeMs))
         : staleRunning(mtimeMs) && staleRunning(observedAt ?? mtimeMs);
       if (stale) return { status: "unknown", turn: null, lastEventAt };
-      return { status: "running", turn: last.turnId, lastEventAt };
+      const readActivityMs = async () => {
+        const at = observedAt ?? await (entry.activity ??= rolloutActivityAt(reader).catch(() => undefined));
+        const lastAt = Date.parse(last?.at);
+        return Math.max(
+          Number.isFinite(mtimeMs) ? mtimeMs : 0,
+          Number.isFinite(at) ? at : 0,
+          Number.isFinite(lastAt) ? lastAt : 0,
+        );
+      };
+      return { status: "running", turn: last.turnId, lastEventAt, readActivityMs };
     };
     const saved = boundaryTurns.get(id);
     if (saved?.file === file && saved.identity === identity &&
@@ -1319,6 +1353,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     async progress(id, session) {
       const row = await get(id);
       if (row.archived) return undefined;
+      if (session?.status && session.status !== "running" && !session.currentTurnId) return undefined;
       const parse = (record, offset) => codexProgressRecord(record, offset, id);
       const trace = (await progressSource(data.rolloutReader(row.file), row.scope + ":progress", { parse })).turn?.snapshot();
       if (!trace || trace.ended || (session.currentTurnId && trace.nativeTurn && session.currentTurnId !== trace.nativeTurn)) return undefined;

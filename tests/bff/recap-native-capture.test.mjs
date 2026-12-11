@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+
 import { collectRangeEvents } from "../../gateway/recap/collectors.mjs";
 
 const date = "2026-12-03";

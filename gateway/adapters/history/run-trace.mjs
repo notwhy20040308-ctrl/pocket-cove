@@ -2,6 +2,8 @@ import { sha } from "../../shared/common.mjs";
 import { logChanges, logRecentRecords, statLog } from "./log-feed.mjs";
 import { approvalHint, normalizeSteps } from "../../application/run-progress.mjs";
 import { toolActivity } from "./tool-activity.mjs";
+import { inboundAntigravityActivity, subagentCall, subagentResult } from "./subagent-call.mjs";
+import { codexItemActivity, followupTurn, qualifyFollowup } from "../codex/native-activity.mjs";
 import { codexToolResult, toolDisplay, toolResult } from "./tool-display.mjs";
 import { changeSet, changesFromCall, commitsFromOutput, dateStamp, shortName, toolArgs, toolText, words } from "./turn-changes.mjs";
 import { canAntigravityFileDiffCall } from "./file-diff.mjs";
@@ -146,10 +148,7 @@ export function antigravityGoalEvent(row) {
   if (row.type === "USER_INPUT" && (row.source === "USER_EXPLICIT" || row.source === "USER")) {
     const goal = parseAntigravityGoalCommand(row.content, at, row.step_index);
     if (goal) return { kind: "start", goal, at };
-    const text = unwrapAntigravityUserText(row.content);
-    if (text && !/^\/compact(?:\s|$)/i.test(text)) {
-      return { kind: "user_turn", at };
-    }
+    return { kind: "user_turn", at };
   }
   if (
     row.source === "MODEL" &&
@@ -259,7 +258,7 @@ function toolSignal(id, name, raw, at, plannedIndex, background = false) {
   const goal = method === "task_boundary" && words(args.TaskName ?? args.taskName, 96) ? {
     title: words(args.TaskName ?? args.taskName, 96), detail: words(args.TaskSummary ?? args.summary, 144), status: "active", mode: "turn_task",
   } : undefined;
-  const requests = /^(?:request_user_input(?:_async)?|request_permissions)$/.test(method);
+  const requests = /^(?:request_user_input|request_permissions)$/.test(method);
   const question = Array.isArray(args.questions) ? args.questions[0] : undefined;
   const approval = requests ? approvalHint(method === "request_permissions" ? "permission" : "user_input",
     question?.header ?? args.title, question?.question ?? args.reason, at) : undefined;
@@ -268,7 +267,11 @@ function toolSignal(id, name, raw, at, plannedIndex, background = false) {
     args.agent_id, args.target].map(x => agentId(x?.agentId ?? x?.threadId ?? x)).filter(Boolean).slice(0, 24) : [];
   const spawn = /^(?:spawn_agent|invoke_subagent|background_task)$/.test(method);
   const title = toolDisplay(name, raw);
-  return { id, name: words(name, 64), activity: toolActivity(name, raw, title), title, at, plannedIndex,
+  const platform = background ? "antigravity" : "codex";
+  const link = subagentCall(platform, name, args);
+  return { id, name: words(name, 64), activity: { ...toolActivity(name, raw, title), ...(link && { subagentLink: link }) },
+    spawnTitle: spawn ? toolText(args.Role ?? args.TypeName ?? args.nickname ?? args.role ?? args.task_name ?? args.agent_type) : undefined,
+    platform, title, at, plannedIndex,
     steps, focus, goal, phase: words(args.Mode ?? args.phase, 32), approval, wait, refs, spawn,
     backgroundWait: background ? antigravityBackgroundWait(method, args) : undefined,
     canDiff: background ? canAntigravityFileDiffCall(name, raw, args) : false,
@@ -281,6 +284,8 @@ export function codexTrace(row, offset, threadId) {
   const at = dateStamp(row.timestamp);
   if (row.type === "event_msg") {
     if (item?.thread_id && threadId && item.thread_id !== threadId) return;
+    const activity = codexItemActivity(item, threadId);
+    if (activity) return { activity: { ...activity, at }, nativeTurn: activity.turnId, at };
     if (item?.type === "task_started") return { boundary: "start", nativeTurn: agentId(item.turn_id), at: dateStamp(item.started_at) ?? at, offset };
     if (["task_complete", "turn_aborted"].includes(item?.type)) return { boundary: "end", nativeTurn: agentId(item.turn_id), at, offset };
     if (item?.type === "plan_update" || item?.type === "turn_plan_updated") {
@@ -297,7 +302,8 @@ export function codexTrace(row, offset, threadId) {
   if (item?.type === "message" && item.role === "assistant") return { at };
   if (typeof item?.call_id !== "string") return undefined;
   const nativeTurn = item.internal_chat_message_metadata_passthrough?.turn_id;
-  if (callTypes.has(item.type)) return { call: toolSignal(item.call_id, item.name, item.arguments ?? item.input, at), nativeTurn, at };
+  if (callTypes.has(item.type)) return { call: { ...toolSignal(item.call_id, item.name, item.arguments ?? item.input, at),
+    followupTurn: followupTurn(item) }, nativeTurn, at };
   if (resultTypes.has(item.type)) return { result: resultSignal(item.output, item.call_id, at,
     undefined, undefined, undefined, codexToolResult(item)), nativeTurn, at };
 }
@@ -306,10 +312,9 @@ function resultSignal(output, id, at, nativeState, index, start, nativeResult) {
   const data = typeof output === "string" ? output.slice(0, 16384) : output;
   const result = nativeResult ?? toolResult(data);
   const payload = toolArgs(data);
-  const agent = agentId(payload.agent_id ?? payload.agentId ?? payload.thread_id ?? payload.conversationId) ??
-    agentId(/(?:conversation[_ ]?id|thread[_ ]?id|agent[_ ]?id)\s*:\s*([a-f0-9-]{36})/i.exec(typeof data === "string" ? data : "")?.[1]);
+  const { agent, nickname } = subagentResult(data);
   return { id, index, at, start, state: nativeState === "returned" && result.status === "failed" ? "failed" : nativeState ?? result.status,
-    summary: result.summary, exitCode: result.exitCode, agent,
+    summary: result.summary, exitCode: result.exitCode, agent: agentId(agent), nickname,
     commits: commitsFromOutput(data), agentStates: payload.status && typeof payload.status === "object" ? payload.status : undefined };
 }
 
@@ -341,7 +346,7 @@ export function antigravityTrace(row, offset, callLimit = 32) {
   const summaryGoal = isTrustedSummaryRow(row) && typeof row.content === "string" && row.content.includes("<CONTEXT_SUMMARY>")
     ? parseAntigravityContextSummaryGoal(row.content, at) : undefined;
   if (summaryGoal) return { at, summaryGoal };
-  if (row.type === "SYSTEM_MESSAGE") return { at };
+  if (row.type === "SYSTEM_MESSAGE") return { at, activity: inboundAntigravityActivity(row) };
 }
 
 export function antigravityToolResult(row) {
@@ -408,7 +413,8 @@ export function foldTurn(start, retainedActivities = 96) {
     const began = row.start ?? entry.at;
     const elapsed = Date.parse(row.at) - Date.parse(began);
     const finished = row.state === "returned" || row.state === "failed";
-    return { ...entry.call.activity, exitCode: row.exitCode, id: entry.id, name: entry.name, title: entry.title, state: row.state, at: began, summary: row.summary,
+    const link = entry.call.spawn && row.state === "returned" && subagentCall(entry.call.platform, entry.name, { role: entry.call.spawnTitle }, row);
+    return { ...entry.call.activity, ...(link && { subagentLink: link }), exitCode: row.exitCode, id: entry.id, name: entry.name, title: entry.title, state: row.state, at: began, summary: row.summary,
       finishedAt: finished ? row.at : undefined,
       durationMs: finished && Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined,
       ...(row.state === "returned" && entry.call.canDiff ? { hasDiff: true } : {}) };
@@ -446,10 +452,16 @@ export function foldTurn(start, retainedActivities = 96) {
       if (ordinals?.has(signal.activity.id) && !tools.has(signal.activity.id)) return;
       noteActivity(signal.activity.id);
       const current = tools.get(signal.activity.id);
-      const activity = signal.activity;
+      const activity = qualifyFollowup(signal.activity, current?.call?.followupTurn);
       const previous = current?.call;
       tools.set(activity.id, { ...current, ...activity, at: current?.at ?? signal.at,
         call: { ...previous, activity, changes: previous?.changes ?? { files: [] } } });
+      if (["subagent_started", "followup_task", "subagent_completed"].includes(activity.name) && activity.subagentLink) {
+        const id = activity.subagentLink.targetSessionId.slice("codex:".length);
+        const completed = activity.name === "subagent_completed";
+        agents.set(id, { id, label: activity.subagentLink.targetTitle, status: completed ? "done" : "running",
+          startedAt: completed ? agents.get(id)?.startedAt : signal.at, updatedAt: signal.at });
+      }
       if (tools.size > retainedActivities) tools.delete(tools.keys().next().value);
       return activity;
     }

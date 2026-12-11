@@ -1,16 +1,16 @@
+import { ag, call, cd, close, fixture, lines, listen, msg, result, row, when } from "../helpers/run-progress-fixture.mjs";
+import { platformDirectory } from "../../gateway/adapters/index.mjs";
 import { strict as assert } from "node:assert";
 import { createServer } from "node:http";
-import { once } from "node:events";
-import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
-import { after, test } from "node:test";
-import { createGateway } from "../gateway/create-gateway.mjs";
-import { stream } from "../gateway/http/sse.mjs";
-import { codexAdapter } from "../gateway/adapters/codex/adapter.mjs";
-import { buildProgress, progressFrame } from "../gateway/application/run-progress.mjs";
-import { foldTurn } from "../gateway/adapters/history/run-trace.mjs";
+import { test } from "node:test";
+import { stream } from "../../gateway/http/sse.mjs";
+import { codexAdapter } from "../../gateway/adapters/codex/adapter.mjs";
+import { buildProgress, progressFrame } from "../../gateway/application/run-progress.mjs";
+import { foldTurn } from "../../gateway/adapters/history/run-trace.mjs";
 
 test("tool sequence survives preview eviction, duplicate signals and starts over on the next turn", () => {
   const session = { id: "codex:t", agent: "codex", status: "running", currentTurnId: "one" };
@@ -33,24 +33,30 @@ test("tool sequence survives preview eviction, duplicate signals and starts over
   assert.equal(partial.snapshot().observedActivityCount, undefined);
   assert.equal(partial.snapshot().activities[0].activityOrdinal, undefined);
 });
-import { mediaRoots } from "../gateway/contracts/rich-media-roots.mjs";
+import { mediaRoots } from "../../gateway/contracts/rich-media-roots.mjs";
+import { codexCollabActivity, subagentCall } from "../../gateway/adapters/history/subagent-call.mjs";
 
-const when = (n) => new Date(Date.UTC(2026, 10, 25, 2, 0, n)).toISOString();
-const row = (type, payload, at) => ({ type, payload, timestamp: when(at) });
-const cd = (type, turn, at, extra = {}) => row("event_msg", { type, turn_id: turn, ...extra }, at);
-const call = (id, name, args, at) => row("response_item", { type:"function_call", call_id:id, name, arguments:JSON.stringify(args) }, at);
-const result = (id, text, at) => row("response_item", { type:"function_call_output", call_id:id, output:text }, at);
-const msg = (id, role, at) => row("response_item", { type:"message", id, role, content: [{ type:"input_text", text:id }] }, at);
-const lines = (records) => records.map(r=>JSON.stringify(r)+"\n").join("");
-const ag = (step_index, type, at, rest = {}) => ({ step_index, type, status:"DONE", created_at:when(at), source:"MODEL", ...rest });
-const fixtureKey = "progress-fixture-key";
-
-async function listen(server) {
-  server.listen(0,"127.0.0.1");
-  await once(server,"listening");
-  return "http://127.0.0.1:" + server.address().port;
-}
-const close = (server) => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); };
+test("communication targets are single native session keys and inbound links identify the sender", () => {
+  const parent = "01234567-0000-4000-8000-0123456789ab", child = "abcdef01-0000-4000-8000-0123456789ab";
+  for (const [tool, args, action] of [["send_input", { id: child }, "message"],
+    ["wait", { ids: [child] }, "wait"], ["close_agent", { target: child }, "close"]]) {
+    const link = subagentCall("codex", tool, args);
+    assert.equal(link.targetSessionId, "codex:" + child);
+    assert.equal(link.actionKind, action);
+  }
+  assert.equal(subagentCall("codex", "wait", { ids: [child, parent] }), undefined);
+  assert.equal(subagentCall("codex", "send_input", { id: "../" + child }), undefined);
+  const spawn = subagentCall("antigravity", "invoke_subagent", { TypeName: "审查", Prompt: "private" }, { agent: child });
+  assert.equal(spawn.targetTitle, "审查");
+  assert.equal(spawn.targetSessionId, "antigravity:" + child);
+  const envelope = { type: "item_completed", thread_id: child, item: { id: "call", type: "CollabAgentToolCall",
+    tool: "sendInput", sender_thread_id: parent, receiver_thread_ids: [child], prompt: "D:/private" } };
+  const link = codexCollabActivity(envelope, child).subagentLink;
+  assert.equal(link.direction, "inbound");
+  assert.equal(link.targetSessionId, "codex:" + parent);
+  assert.equal(JSON.stringify(link).includes("private"), false);
+  assert.equal(codexCollabActivity(envelope, parent), undefined);
+});
 
 function frameReader(response) {
   const reader = response.body.getReader();
@@ -72,91 +78,48 @@ function frameReader(response) {
   };
 }
 
-async function fixture(t, { toolImages = false } = {}) {
-  const evidence = resolve(process.env.AGENT_POCKET_EVIDENCE ?? join(import.meta.dirname, "..", "tmp-run-progress"));
-if (!process.env.AGENT_POCKET_EVIDENCE) after(() => rm(evidence, { recursive: true, force: true }).catch(() => {}));
-  await mkdir(evidence,{recursive:true});
-  const root = await mkdtemp(join(evidence,"run-progress-"));
-  const home = join(root,"codex"), agy = join(root,"agy"), brain = join(agy,"brain");
-  const agLogs = join(brain,"test",".system_generated","logs");
-  await Promise.all([mkdir(join(home,"sessions"),{recursive:true}),mkdir(agLogs,{recursive:true})]);
-  const roll = join(home,"sessions","codex.jsonl"), agLog = join(agLogs,"transcript.jsonl");
-  const index = new DatabaseSync(join(home,"state_5.sqlite"));
-  index.exec("CREATE TABLE threads(id TEXT PRIMARY KEY,title TEXT,rollout_path TEXT,updated_at INT,updated_at_ms INT,preview TEXT,archived INT,cwd TEXT,git_branch TEXT,sandbox_policy TEXT,approval_mode TEXT,agent_nickname TEXT,agent_role TEXT,created_at_ms INT,model TEXT); CREATE TABLE thread_attachments(thread_id TEXT,attachment_type TEXT,payload TEXT); CREATE TABLE thread_spawn_edges(parent_thread_id TEXT,child_thread_id TEXT,status TEXT)");
-  const insert = index.prepare("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-  const t0 = Date.parse(when(0));
-  insert.run("p","Fixture",roll,t0/1000,Date.parse(when(20)),"Fixture",0,"D:/workspace/project-fixture",null,
-    '{"type":"danger-full-access"}',"never",null,null,t0,"gpt-fixture");
-  insert.run("child","Child",roll+"-not-present",t0/1000,Date.parse(when(36)),"Child",0,"D:/workspace/project-fixture","candidate/example",
-    '{"type":"read-only"}',"never","审查窗口",null,Date.parse(when(35)),"gpt-fixture");
-  index.prepare("INSERT INTO thread_spawn_edges VALUES('p','child','running')").run();
-  const linkedRoot = join(root,"linked");
-  const linkedGit = join(root,"git-worktree");
-  await Promise.all([mkdir(linkedRoot),mkdir(linkedGit)]);
-  await Promise.all([writeFile(join(linkedRoot,".git"),"gitdir: "+linkedGit),
-    writeFile(join(linkedGit,"HEAD"),"ref: refs/heads/candidate/example")]);
-  index.prepare("INSERT INTO thread_attachments VALUES('p','worktree',?)").run(JSON.stringify({root:linkedRoot}));
-  index.close();
-  const goals = new DatabaseSync(join(home,"goals_1.sqlite"));
-  goals.exec("CREATE TABLE thread_goals(thread_id TEXT,objective TEXT,status TEXT,updated_at_ms INT)");
-  goals.prepare("INSERT INTO thread_goals VALUES('p','核对跨平台进度','active',?)").run(Date.parse(when(34)));
-  goals.close();
-  await writeFile(roll,lines([
-    cd("task_started","past",1),msg("old-msg","user",2),
-    call("old-edit","apply_patch","*** Update File: docs/old.md\n",3),result("old-edit","Success",4),
-    cd("turn_aborted","past",5),
-    row("compacted",{message:"x".repeat(9*1024*1024)},6),
-    cd("task_started","now-turn",30,{model_context_window:50000}),
-    row("turn_context",{turn_id:"now-turn",cwd:"D:/workspace/project-fixture",collaboration_mode:{mode:"plan"},
-      sandbox_policy:{type:"danger-full-access"},approval_policy:"never",model:"gpt-fixture"},31),
-    msg("current","user",31),
-    row("response_item",{type:"message",role:"assistant",id:"current-note",phase:"commentary",approval:"approved",
-      content:[{type:"output_text",text:"原生过程播报"}]},32),
-    call("plan","update_plan",{ plan:[{ step:"检查脚本",status:"completed" },{ step:"运行回归",status:"in_progress" }] },32),
-    result("plan","Success",33),
-    call("patch","apply_patch",{patch:"*** Add File: docs/update.md\n*** Update File: gateway/index.mjs\n"},34),
-    result("patch","Success",35),
-    call("commit","exec_command",{cmd:"git commit -m test"},36),
-    result("commit","Process exited with code 0\n[local e123456] 核对版本",37),
-    call("wait","wait",{ids:["child"]},38),
-    call("approval","request_user_input_async",{questions:[{header:"确认范围",question:"是否继续当前计划？"}]},39),
-    row("token_usage_record",{ response_id:"api-usage",turn_id:"now-turn",
-      usage:{input_tokens:45001,cached_input_tokens:1000,output_tokens:87,reasoning_output_tokens:0} },40),
+test("Codex native command receipts and reused agent assignments stay in their own turn", async t => {
+  const {fetcher, roll} = await fixture(t);
+  const turn = "native-activity-turn";
+  const agent = "12345678-1111-4111-8111-123456789abc";
+  const root = "/api/agents/sessions/codex:p/messages";
+  const assignment = call("followup-id", "followup_task", {target:"worker", message:"private assignment"}, 42);
+  Object.assign(assignment.payload, {namespace:"collaboration", internal_chat_message_metadata_passthrough:{turn_id:turn}});
+  const item = (body, at, nativeTurn = turn, threadId = "p") =>
+    cd("item_completed", nativeTurn, at, {thread_id:threadId, item:body});
+  const agentItem = {type:"SubAgentActivity", id:"followup-id", kind:"interacted", agent_thread_id:agent, agent_path:"/root/worker"};
+  const command = {type:"CommandExecution", id:"exec-id", command:["git","-c","http.extraHeader=Authorization: privateToken","status"],
+    env:{pass:"private"}, status:"completed", exit_code:0, aggregated_output:"private output"};
+  await appendFile(roll, lines([
+    cd("task_started", turn, 40), msg("anchor-native-activity","user",41), assignment,
+    item(agentItem,43), result("followup-id","",44),
+    cd("item_started",turn,44,{thread_id:"p", item:{...command,status:"in_progress",exit_code:null}}),
+    item(command,45),
+    item({...command, id:"foreign-thread"},46,turn,"other"),
+    item({...command, id:"foreign-turn"},47,"previous"),
+    item({...agentItem, id:"foreign-agent", agent_thread_id:"abcdef01-1111-4111-8111-123456789abc"},48,"previous"),
+    item({...agentItem, kind:"completed", id:"agent-completed"},49),
   ]));
-  const summaries = new DatabaseSync(join(agy,"conversation_summaries.db"));
-  summaries.exec("CREATE TABLE conversation_summaries(conversation_id TEXT,title TEXT,workspace_uris TEXT)");
-  summaries.prepare("INSERT INTO conversation_summaries VALUES('test','AGY',?)").run('["file:///D:/workspace/antigravity-fixture"]');
-  summaries.close();
-  await writeFile(agLog,lines([
-    ag(10,"USER_INPUT",1,{source:"USER_EXPLICIT",content:"上一轮"}),
-    ag(11,"PLANNER_RESPONSE",2,{content:"上一轮回答",artifact_id:"design-v1.md"}),
-    ag(20,"USER_INPUT",20,{source:"USER_EXPLICIT",content:"现在生成进度"}),
-    ag(21,"PLANNER_RESPONSE",21,{tool_calls:[
-      {name:"task_boundary",args:{TaskName:"当前任务",TaskSummary:"核对调度",Mode:"verification"}},
-      {name:"update_steps",args:{steps:JSON.stringify([{title:"读取来源",status:"done"},{title:"核对包体积",status:"in_progress"}])}},
-      {name:"update_focus",args:{focus:JSON.stringify(JSON.stringify("核对包体积"))}},
-      {name:"write_file",args:{Path:JSON.stringify("D:\\workspace\\antigravity-fixture\\report.md")}},
-      {name:"run_command",args:{CommandLine:"node --test"}},
-    ]}),
-    ...[22,23,24,25].map(i=>ag(i,"GENERIC",i,{content:"完成"})),
-    ag(26,"GENERIC",26,{status:"RUNNING",content:"正在运行"}),
-  ]));
-  const agCache = join(agy,"trajectory_usage_cache.json");
-  await writeFile(agCache,JSON.stringify({test:{steps:[{stepIndex:1,isComplete:true,modelKey:"selected",
-    responseModel:"actual",inputTokens:30,cacheReadTokens:0,outputTokens:60,totalDurationSec:1,createdAt:when(1)}]}}));
-  const slowHelp = join(root,"slow-help.mjs");
-  await writeFile(slowHelp, 'setTimeout(() => {}, 1600);');
-  const gateway = await createGateway({stateDir:join(root,"state"),codexHome:home,codexExe:process.execPath,
-    codexCliArgs:[slowHelp],
-    appKey:fixtureKey,antigravityBrain:brain,antigravityTelemetryCache:agCache,
-    ...(toolImages ? { richMediaRoots:{ "antigravity:test":[join(root,"artifacts")] } } : {}),
-    streamWindowMs:35});
-  t.after(async ()=>{gateway.server.closeAllConnections(); await gateway.close();});
-  const url = await listen(gateway.server);
-  const fetcher = (path,opts={}) => fetch(url+path,{signal:AbortSignal.timeout(6000),...opts,
-    headers:{"X-Pocket-App-Key":fixtureKey,...opts.headers}});
-  return {fetcher,roll,agLog,home,agy};
-}
+  const archive = await (await fetcher(root+"?view=tools&messageId=anchor-native-activity")).json();
+  assert.deepEqual(archive.tools.map(tool => tool.id), ["followup-id","exec-id","agent-completed"]);
+  const [dispatch, commandTool, done] = archive.tools;
+  assert.equal(dispatch.name,"followup_task");
+  assert.equal(dispatch.subagentLink.actionKind,"spawn");
+  assert.equal(dispatch.subagentLink.targetSessionId,"codex:"+agent);
+  assert.equal(commandTool.status,"returned");
+  assert.equal(commandTool.exitCode,0);
+  assert.equal(commandTool.title,"git status");
+  assert.equal(done.subagentLink.direction,"inbound");
+  assert.ok(!JSON.stringify(archive).includes("private"));
+  const page = await (await fetcher(root)).json();
+  const linked = page.activities.find(a => a.id === "followup-id");
+  assert.equal(linked.subagentLink.actionKind,"spawn");
+  assert.equal(linked.turnId,turn);
+  assert.equal(page.progress.activities.find(a => a.id === "followup-id").subagentLink.actionKind,"spawn");
+  assert.equal(page.progress.activities.filter(a => a.id === "exec-id").length,1);
+  assert.ok(!page.progress.activities.some(a => a.id.startsWith("foreign")));
+  assert.equal(page.progress.subagents.find(a => a.id === agent).status,"done");
+});
 
 test("project tool roots cover direct worktrees and respect session overrides", () => {
   const base = "D:/projects/demo", parent = "E:/reviews/demo", images = "D:/fixtures/demo/artifacts";
@@ -257,6 +220,101 @@ test("tool summaries, details and retries share stable session activity IDs", as
   assert.equal(ag.activity.state, "running");
 });
 
+test("Codex exec child receipts are ordered, lazy and stable across live reconnect and history", {timeout:15000}, async t => {
+  const { fetcher, roll } = await fixture(t);
+  const session = "codex:p", path = sessionPath(session);
+  const turn = "wrapper-turn", id = "parent-script";
+  const metadata = { turn_id:turn };
+  const start = (id, at) => row("response_item", {type:"custom_tool_call",name:"exec",call_id:id,
+    input:'false && tools.exec_command({cmd:"type fabricated.md"})',internal_chat_message_metadata_passthrough:metadata},at);
+  const finish = (id, at) => row("response_item",{type:"custom_tool_call_output",call_id:id,
+    internal_chat_message_metadata_passthrough:metadata,output:[
+      {type:"input_text",text:"Script completed\nWall time 0.1 seconds\nOutput:\n"},
+      {type:"input_text",text:'{"chunk_id":"printed","exit_code":91,"output":"private-stdout"}'},
+    ]},at);
+  const native = (item, at, began = at, thread = "p") => cd("item_completed",turn,at,
+    {thread_id:thread,started_at_ms:Date.parse(when(began)),completed_at_ms:Date.parse(when(at)),item});
+  const command = (id, cmd, exit_code) => ({type:"CommandExecution",id,command:["C:/Windows/System32/cmd.exe","/c",cmd],
+    status:exit_code ? "failed" : "completed",exit_code,aggregated_output:"private-stdout"});
+  const read = (id, headers) => fetcher(path + "?view=activity&activityId=" + id,{headers});
+  const subscribe = cursor => fetcher(sessionPath(session,"stream"), {headers:{"Last-Event-ID":cursor}}).then(frameReader);
+  const matching = async (frames, state) => {
+    for (;;) {
+      const frame = await frames.next();
+      const parent = frame.event === "activity" && frame.data.items.find(r => r.id === id && r.state === state);
+      if (parent) return { frame, parent };
+    }
+  };
+  await appendFile(roll, lines([cd("task_complete","now-turn",42),cd("task_started",turn,43),msg("wrapped","user",44)]));
+  const first = await fetcher(path+"?limit=1").then(r=>r.json());
+  const live = await subscribe(first.latestEventId);
+  let resume;
+  try {
+    await appendFile(roll, lines([start(id,45)]));
+    resume = (await matching(live,"running")).frame.id;
+    assert.equal((await read(id).then(r=>r.json())).activity.children,undefined);
+  } finally { await live.cancel(); }
+
+  await appendFile(roll, lines([
+    native(command("too-early","type out-of-scope.txt",0),46,44),
+    native(command("command-ok","type D:/private-home/notes.md",0),47),
+    native(command("command-ok","type D:/private-home/notes.md",0),48),
+    native(command("wrong-thread","git status",4),49,49,"other"),
+    native(command("command-failed","git ls-files gateway/contracts | rg -i pattern",1),50),
+    native(command("command-unknown","curl --header Authorization:sensitive-arg https://private.example/",undefined),51),
+    native({type:"FileChange",id:"patch-result",status:"completed",changes:{
+      "D:/private-home/new.md":{type:"add",content:"confidential line\nnext\n"},
+      "D:/private-home/edit.md":{type:"update",unified_diff:"--- a/edit.md\n+++ b/edit.md\n@@ -1 +1 @@\n-old\n+new\n"},
+      "D:/private-home/old.md":{type:"delete",content:"removed"},
+      "D:/private-home/.env":{type:"add",content:"confidential line\n"},
+    }},52),
+    finish(id,53),
+  ]));
+  const reconnected = await subscribe(resume);
+  try {
+    const {parent} = await matching(reconnected,"returned");
+    assert.equal(parent.exitCode,undefined);
+    assert.equal(parent.children,undefined);
+  } finally { await reconnected.cancel(); }
+  const response = await read(id);
+  const wire = await response.text();
+  assert.doesNotMatch(wire,/private|confidential|sensitive|fabricated|\.env|too-early|wrong-thread/);
+  const detail = JSON.parse(wire).activity;
+  assert.equal(detail.state,"returned");
+  assert.equal(detail.exitCode,undefined);
+  assert.deepEqual(detail.children.map(c=>[c.kind,c.command,c.target,c.exitCode,c.added,c.removed,c.state]),[
+    ["command","type","notes.md",0,undefined,undefined,"returned"],
+    ["command","git ls-files · rg","contracts",1,undefined,undefined,"failed"],
+    ["command","curl",undefined,undefined,undefined,undefined,"returned"],
+    ["file",undefined,"new.md",undefined,2,0,"returned"],
+    ["file",undefined,"edit.md",undefined,1,1,"returned"],
+    ["file",undefined,"old.md",undefined,0,1,"returned"],
+    ["file",undefined,undefined,undefined,1,0,"returned"],
+  ]);
+  assert.deepEqual(await read(id).then(r=>r.json()),JSON.parse(wire));
+  assert.equal((await read(id,{"If-None-Match":response.headers.get("etag")})).status,304);
+
+  await appendFile(roll, lines([
+    start("overlapping",54),start("ambiguous",55),
+    native(command("unassigned","git status",7),56),
+    finish("ambiguous",57),finish("overlapping",58),
+    result("atomic-first","Process exited with code 3",59),
+    cd("task_complete",turn,60),
+  ]));
+  for (const ambiguous of ["ambiguous","overlapping"]) {
+    const activity = (await read(ambiguous).then(r=>r.json())).activity;
+    assert.equal(activity.state,"returned");
+    assert.equal(activity.children,undefined);
+  }
+  const history = await fetcher(path+"?view=tools&messageId=wrapped").then(r=>r.json());
+  assert.equal(history.complete,true);
+  const parent = history.tools.find(entry=>entry.id === id);
+  assert.equal(parent.status,"returned");
+  assert.equal(parent.exitCode,undefined);
+  assert.equal(parent.children,undefined);
+  assert.deepEqual(await read(id).then(r=>r.json()),JSON.parse(wire));
+});
+
 test("mobile tool summaries and detail redact local paths on the fields Android displays", async t => {
   const { fetcher, roll } = await fixture(t);
   const session = "codex:p", id = "media-test";
@@ -298,7 +356,7 @@ test("tool ownership follows the executing session across page, live delta, trac
   db.prepare("UPDATE threads SET agent_role='审查' WHERE id='child'").run();
   db.close();
   const agDb = new DatabaseSync(join(agy,"conversation_summaries.db"));
-  agDb.exec("ALTER TABLE conversation_summaries ADD COLUMN parent_conversation_id; ALTER TABLE conversation_summaries ADD COLUMN agent_name; UPDATE conversation_summaries SET parent_conversation_id='parent',agent_name='00000000-0000-4000-8000-000000000099'");
+  agDb.exec("ALTER TABLE conversation_summaries ADD COLUMN parent_conversation_id; ALTER TABLE conversation_summaries ADD COLUMN agent_name; UPDATE conversation_summaries SET parent_conversation_id='parent',agent_name='7242ac81-ec9a-4667-b45c-dbb728f34b88'");
   agDb.close();
   const childFile = roll + "-not-present";
   await writeFile(childFile,lines([cd("task_started","review",30), msg("child-msg","user",31),
@@ -331,6 +389,74 @@ test("tool ownership follows the executing session across page, live delta, trac
 });
 
 const sessionPath = (s, p="messages") => "/api/agents/sessions/" + encodeURIComponent(s) + "/" + p;
+
+test("platform descriptions and linked tools survive directory, detail, older pages and stream reconnect", async t => {
+  const { fetcher, roll, agLog, home } = await fixture(t);
+  const get = async path => {
+    const response = await fetcher(path);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const peers = (await get("/api/agents/platforms")).platforms;
+  assert.deepEqual(peers.map(p => [p.id, p.platformMeta.createPolicySupported, p.platformMeta.requiresInitialMessage,
+    p.platformMeta.archiveMode, p.accountQuota.quotaModel]), [
+    ["codex", true, false, "native", "windowed"], ["antigravity", false, true, "hidden_local", "bucketed"],
+    ["lumi", false, false, "hidden_local", "windowed"], ["aistudio", false, false, "hidden_local", "none"],
+  ].filter(([id]) => platformDirectory.declaration(id)));
+  const target = "abcdef01-0000-4000-8000-0123456789ab";
+  const index = new DatabaseSync(join(home, "state_5.sqlite"));
+  index.prepare("INSERT INTO threads(id,agent_role,title,archived,updated_at) VALUES(?, '分析', 'Fixture', 0, 0)").run(target);
+  index.close();
+  if (platformDirectory.declaration("lumi")) {
+    const account = await get("/api/agents/accounts/lumi%3Alocal");
+    assert.equal(account.quotaModel, "windowed");
+    assert.ok(Array.isArray(account.quotaPools));
+  }
+  const codex = sessionPath("codex:p");
+  const cursor = (await get(codex)).latestEventId;
+  await appendFile(roll, lines([
+    call("spawn-link", "spawn_agent", { task_name: "Scout", message: "private task" }, 41),
+    result("spawn-link", JSON.stringify({ agent_id: target, agent_nickname: "Nova" }), 42),
+    msg("after-link", "assistant", 43),
+  ]));
+  const latest = await get(codex + "?limit=1");
+  const link = { targetSessionId: "codex:" + target, targetTitle: "Nova", direction: "outbound",
+    actionKind: "spawn", summary: "派发任务 · Nova" };
+  const from = items => items.find(i => i.id === "spawn-link")?.subagentLink;
+  assert.deepEqual(from(latest.progress.activities), link);
+  assert.deepEqual(from((await get(codex + "?before=" + latest.nextBefore)).activities), link);
+  assert.deepEqual(from((await get(codex + "?view=tools&messageId=current")).tools), link);
+  assert.deepEqual((await get(codex + "?view=activity&activityId=spawn-link")).activity.subagentLink, link);
+  const detail = await get("/api/agents/sessions/codex%3Ap");
+  const directory = (await get("/api/agents/sessions?agent=codex")).sessions.find(s => s.id === "codex:p");
+  for (const session of [detail, directory, latest.session]) {
+    assert.deepEqual(session.platformMeta, peers[0].platformMeta);
+    assert.deepEqual(session.accountQuota, { quotaModel: "windowed", accountRef: null });
+    assert.deepEqual(session.subagentLink, link);
+  }
+  const streamUrl = sessionPath("codex:p", "stream");
+  for (let replay = 0; replay < 2; replay++) {
+    const live = frameReader(await fetcher(streamUrl, { headers: { "Last-Event-ID": cursor } }));
+    try {
+      let frame;
+      do { frame = await live.next(); } while (frame.event !== "activity" || !frame.id || !from(frame.data.items));
+      assert.deepEqual(from(frame.data.items), link);
+    } finally { await live.cancel(); }
+  }
+  await appendFile(roll, lines([call("send-link", "send_input", { id: target, message: "private" }, 45)]));
+  const send = (await get(codex + "?view=activity&activityId=send-link")).activity.subagentLink;
+  assert.equal(send.targetTitle, "分析");
+  assert.equal(send.actionKind, "message");
+  await appendFile(agLog, lines([ag(29, "PLANNER_RESPONSE", 41, { tool_calls: [
+    { id: "ag-link", name: "send_message", args: { Recipient: target, Role: "审查", Content: "D:/private/secret" } },
+    { id: "bad-link", name: "send_message", args: { Recipient: "D:/private" } },
+  ]})]));
+  const trace = await get(sessionPath("antigravity:test") + "?view=tools&messageId=ag-21");
+  const agLink = trace.tools.find(tool => tool.id === "ag-link").subagentLink;
+  assert.deepEqual(agLink, { ...link, targetSessionId: "antigravity:" + target, targetTitle: "审查",
+    actionKind: "message", summary: "传递消息 · 审查" });
+  assert.equal(trace.tools.find(tool => tool.id === "bad-link").subagentLink, undefined);
+});
 
 test("Codex keeps the active turn when a large status-free tail hides its boundary", {timeout:12000}, async t=>{
   const {fetcher,roll}=await fixture(t);
@@ -400,6 +526,31 @@ test("Codex active rollout beats frozen Windows mtime across list, first page an
   } finally {await live.cancel();}
 });
 
+test("原生审批在进入分组或置顶后由 rollout 进度补足", async t => {
+  const {fetcher} = await fixture(t);
+  const key = "codex:p", path = "/api/agents/session-groups";
+  async function request(url, method="GET", input) {
+    const res = await fetcher(url, {method, body:JSON.stringify(input)});
+    assert.ok(res.ok, "status " + res.status + " for " + url);
+    return res.json();
+  }
+  const progress = (await request(sessionPath(key) + "?limit=1")).progress;
+  assert.equal(progress.waitReason, "approval");
+  assert.equal(progress.pendingApproval.kind, "user_input");
+  assert.equal((await request(path)).members[key], undefined);
+  const pin = "/api/agents/sessions/codex%3Ap/pin";
+  await request(pin, "PATCH", {pinned:true,operationId:"test-group-pin"});
+  const pinned = (await request(path)).members[key];
+  assert.ok(pinned.pinned && pinned.pending);
+  await request(pin, "PATCH", {pinned:false,operationId:"test-group-unpin"});
+  assert.equal((await request(path)).members[key], undefined);
+  const group = await request(path, "POST", {name:"Pending",expectedRevision:0});
+  await request(path + "/batch-assign", "POST", {groupId:group.groupId,expectedRevision:1,sessionIds:[key]});
+  const assigned = await request(path);
+  assert.ok(assigned.members[key].pending && !assigned.members[key].pinned);
+  assert.equal(assigned.groups[0].pendingCount, 1);
+});
+
 test("first message page and SSE frame zero show already dispatched tools for the actual current turn", {timeout:15000},async t=>{
   const {fetcher,roll,agLog}=await fixture(t);
   async function read(s) {
@@ -409,7 +560,8 @@ test("first message page and SSE frame zero show already dispatched tools for th
     assert.equal(data.progress.status,"running");
     return data;
   }
-  const [codex,agy] = await Promise.all(["codex:p","antigravity:test"].map(read));
+  const hasLumi = Boolean(platformDirectory.declaration("lumi"));
+  const [codex, agy, lumi] = await Promise.all(["codex:p","antigravity:test", ...(hasLumi ? ["lumi:main"] : [])].map(read));
   assert.equal(codex.progress.turnId,"now-turn");
   assert.equal(codex.progress.turnStartedAt,when(30));
   assert.equal(codex.progress.lastEventAt,when(39));
@@ -432,7 +584,18 @@ test("first message page and SSE frame zero show already dispatched tools for th
   assert.equal(agy.progress.steps[1].status,"in_progress");
   assert.equal(agy.progress.activities.find(x=>x.name==="run_command").state,"running");
   assert.equal(agy.progress.changes.docs[0].path,"D:/workspace/antigravity-fixture/report.md");
-  for(const data of [codex,agy]) assert.ok(Buffer.byteLength(JSON.stringify(data.progress)) <8192);
+  if (lumi) {
+    assert.deepEqual(lumi.progress.lumi.pipeline.map(s=>s.phase),["compile","model"]);
+    assert.equal(lumi.progress.lumi.pipeline[0].durationMs,0);
+    assert.equal(lumi.progress.lumi.pipeline[1].durationMs,undefined);
+    assert.deepEqual(lumi.progress.lumi.upcomingTimers.map(t=>t.id),["future-0","future-1","future-2"]);
+    assert.equal([...lumi.progress.lumi.upcomingTimers[0].title].length,36);
+    assert.deepEqual(lumi.progress.extensions,{pipelineName:"私聊回复",upcomingTimer:lumi.progress.lumi.upcomingTimers[0].title,personaRevision:"19"});
+    const combined = lumi.messages.find(m=>m.id==="lumi-pr:lumi-multi");
+    assert.equal(combined.text,"第一段\n\n第二段");
+    assert.deepEqual(combined.meta,{sourceChannel:"qq",segmentTotal:2});
+  }
+  for(const data of [codex, agy, lumi].filter(Boolean)) assert.ok(Buffer.byteLength(JSON.stringify(data.progress)) <8192);
   const history = await (await fetcher(sessionPath("codex:p")+"?before="+codex.nextBefore)).json();
   assert.equal(history.progress,undefined);
   assert.equal(history.session.runHeadline,undefined);
@@ -480,18 +643,21 @@ test("first message page and SSE frame zero show already dispatched tools for th
   const cards=Array.isArray(listing.sessions)?listing.sessions:listing.items;
   assert.equal(cards.find(s=>s.id==="codex:p").runHeadline,undefined);
   assert.equal(cards.find(s=>s.id==="antigravity:test").runHeadline,"核对包体积");
+  if (hasLumi) assert.equal(cards.find(s=>s.id==="lumi:main").turnStartedAt,when(10));
 
-  const contexts=await Promise.all(["codex:p","antigravity:test"].map(async id=>{
+  const contexts=await Promise.all(["codex:p","antigravity:test", ...(hasLumi ? ["lumi:main"] : [])].map(async id=>{
     const reply=await fetcher("/api/timeline?view=context&sessionId="+encodeURIComponent(id));
     const raw=await reply.text();
     assert.ok(Buffer.byteLength(raw)<1200);
     return JSON.parse(raw);
   }));
-  assert.deepEqual(contexts[0].environment,{workspace:"project-fixture",branch:"candidate/example",worktree:true,mode:"plan",permission:"full",permissionSource:"rollout",permissionEffective:"last_turn"});
+  assert.deepEqual(contexts[0].environment,{workspace:"project-fixture",branch:"candidate/example",worktree:true,mode:"plan",
+    permission:"full",permissionSource:"rollout",permissionEffective:"last_turn"});
   assert.ok(contexts[0].alerts.some(x=>x.code==="near_compaction"));
   assert.ok(contexts[0].alerts.some(x=>x.code==="cache_drop"));
   assert.equal(contexts[1].environment.workspace,"antigravity-fixture");
   assert.ok(contexts[1].alerts.some(x=>x.code==="model_rerouted"));
+  if (hasLumi) assert.equal(contexts[2].environment.personaRevision,19);
   const detail=await (await fetcher("/api/timeline?view=session-telemetry&sessionId=antigravity%3Atest&include=overview")).json();
   assert.equal(detail.environment.workspace,"antigravity-fixture");
   assert.ok(detail.alerts.some(x=>x.code==="model_rerouted"));
@@ -545,17 +711,17 @@ test("progress frames stay below the budget and an old turn cannot leak into its
 
 test("opaque slots count UTF-8 bytes and keep legacy progress through invalid metadata", () => {
   const legacy = { pipeline: [{ phase: "model", label: "推理" }] };
-  const data = { status: "running", custom: legacy, activities: [] };
-  const policy = { key: "custom", limits: { pipeline: 12 } };
+  const data = { status: "running", lumi: legacy, activities: [] };
+  const policy = { key: "lumi", limits: { pipeline: 12 } };
   const fits = progressFrame({ ...data, extensions: { label: "字".repeat(300) } }, policy);
   assert.equal(fits.extensions.label.length, 300);
   assert(Buffer.byteLength(JSON.stringify(fits.extensions)) <= 1024);
   const oversized = progressFrame({ ...data, extensions: { label: "字".repeat(350) } }, policy);
   assert.equal(oversized.extensions, undefined);
-  assert.deepEqual(oversized.custom, legacy);
+  assert.deepEqual(oversized.lumi, legacy);
   const cycle = {};
   cycle.self = cycle;
-  assert.deepEqual(progressFrame({ ...data, extensions: cycle }, policy).custom, legacy);
+  assert.deepEqual(progressFrame({ ...data, extensions: cycle }, policy).lumi, legacy);
   assert.equal(progressFrame({ ...data, extensions: cycle }, policy).extensions, undefined);
 });
 
@@ -753,4 +919,87 @@ test("live tool-call discovery reclassifies a visible draft even with identical 
     assert.deepEqual([frame.data.id, frame.data.text, frame.data.status, frame.data.meta.phase],
       ["planner", "checking again", "final", "commentary"]);
   } finally { await streamFrames.cancel(); }
+});
+
+test("expanded activity reads paged native command output and preserves the collapsed contract", { timeout: 15000 }, async t => {
+  const { fetcher, roll } = await fixture(t);
+  const scope = sessionPath("codex:p") + "?view=activity&activityId=exec-native-output";
+  const member = (phase, at, fields) => cd(phase, "now-turn", at, {
+    thread_id: "p",
+    item: {
+      id: "exec-native-output", type: "CommandExecution",
+      command: ["C:/Windows/System32/cmd.exe", "/c", "node --test"],
+      ...fields,
+    },
+  });
+  const firstText = "x".repeat(16383) + "📎";
+  await appendFile(roll, lines([
+    member("item_started", 45, { status: "in_progress", aggregated_output: "开始\n" }),
+  ]));
+  const read = (suffix = "", headers) => fetcher(scope + suffix, { headers });
+  const collapsed = (await (await read()).json()).activity;
+  assert.equal(collapsed.execution, undefined);
+  const running = (await (await read("&includeOutput=1&outputOffset=0")).json()).activity.execution;
+  assert.equal(running.state, "running");
+  assert.equal(running.command, "node --test");
+  assert.equal(running.page.text, "开始\n");
+  assert.equal(running.page.stream, "combined");
+
+  const longText = "开始\n" + firstText + "\n结束";
+  await appendFile(roll, lines([
+    member("item_completed", 46, { status: "completed", exit_code: 0,
+      stdout: longText, stderr: "stderr line\nAPP_KEY=synthetic-secret\n" }),
+  ]));
+  const url = "&includeOutput=1&outputStream=stdout&outputOffset=" + running.page.endOffset;
+  const res = await read(url, { "Accept-Encoding": "gzip" });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-encoding"), "gzip");
+  const done = (await res.json()).activity.execution;
+  assert.equal(done.state, "returned");
+  assert.equal(done.exitCode, 0);
+  assert.equal(done.page.text, "x".repeat(16383));
+  assert.equal(done.page.endOffset, running.page.endOffset + Buffer.byteLength(done.page.text));
+  assert.deepEqual(done.streams.map(s => s.name), ["stdout", "stderr"]);
+  const second = (await (await read("&includeOutput=1&outputStream=stdout&outputOffset=" + done.page.endOffset)).json()).activity.execution;
+  assert.equal(second.page.text, "📎\n结束");
+  assert.equal(second.page.nextOffset, null);
+  const stderr = (await (await read("&includeOutput=1&outputStream=stderr")).json()).activity.execution;
+  assert.equal(stderr.page.text, "stderr line\nAPP_KEY=[REDACTED]\n");
+  assert.equal(stderr.page.redacted, true);
+  assert.equal((await read(url, { "Accept-Encoding": "gzip", "If-None-Match": res.headers.get("etag") })).status, 304);
+  assert.equal((await read("&includeOutput=1&outputOffset=-1")).status, 400);
+  assert.equal((await read("&outputOffset=0")).status, 400);
+  assert.equal((await read("&includeOutput=1&childId=other")).status, 400);
+  const other = sessionPath("antigravity:test") + "?view=activity&activityId=exec-native-output&includeOutput=1";
+  assert.equal((await fetcher(other)).status, 404);
+});
+
+test("Codex and Antigravity tool return values stay scoped and keep their native representation", { timeout: 15000 }, async t => {
+  const { fetcher, roll, agLog } = await fixture(t);
+  const codeResult = { ok: true, rows: [1, 2, 3] };
+  await appendFile(roll, lines([
+    call("exec-json-result", "search_query", { query: "fixture" }, 45),
+    result("exec-json-result", JSON.stringify(codeResult), 46),
+  ]));
+  await appendFile(agLog, lines([
+    ag(31,"PLANNER_RESPONSE",45,{tool_calls:[{id:"ag-command-output",name:"run_command",args:{CommandLine:"node --test"}}]}),
+    ag(32,"RUN_COMMAND",46,{call_id:"ag-command-output",output:{exitCode:3,output:"original stdout and stderr together"}}),
+  ]));
+
+  const read = async (session, id, fields = "") => {
+    const url = sessionPath(session) + "?view=activity&activityId=" + id + "&includeOutput=1" + fields;
+    const r = await fetcher(url);
+    assert.equal(r.status, 200);
+    return (await r.json()).activity.execution;
+  };
+  const structured = await read("codex:p", "exec-json-result", "&outputStream=result");
+  assert.equal(structured.page.format, "json");
+  assert.deepEqual(JSON.parse(structured.page.text), codeResult);
+  const agy = await read("antigravity:test", "ag-command-output");
+  assert.equal(agy.command, "node --test");
+  assert.equal(agy.exitCode, 3);
+  assert.equal(agy.page.stream, "combined");
+  assert.equal(agy.page.text, "original stdout and stderr together");
+  const noStderr = await read("antigravity:test", "ag-command-output", "&outputStream=stderr");
+  assert.equal(noStderr.page, undefined);
 });

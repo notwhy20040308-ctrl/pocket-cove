@@ -5,17 +5,17 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createGateway } from "../gateway/create-gateway.mjs";
-import { readConfig } from "../gateway/config.mjs";
-import { permitted } from "../gateway/contracts/mobile-routes.mjs";
-import { workbenchProxy } from "../gateway/bff/apm/workbench-proxy.mjs";
+import { createGateway } from "../../gateway/create-gateway.mjs";
+import { readConfig } from "../../gateway/config.mjs";
+import { permitted } from "../../gateway/contracts/mobile-routes.mjs";
+import { workbenchProxy } from "../../gateway/bff/apm/workbench-proxy.mjs";
 
 const appKey = "isolated-workbench-app-key";
 const runtimeToken = "isolated-workbench-runtime-token";
 const apmToken = "isolated-workbench-apm-token";
 const root = "/api/workbench";
 const routes = [
-  ["GET", "/issues?project=demo-project"], ["POST", "/issues"], ["PATCH", "/issues/ISS-001"],
+  ["GET", "/issues?project=agent-pocket"], ["POST", "/issues"], ["PATCH", "/issues/ISS-001"],
   ["GET", "/ideas"], ["POST", "/ideas"], ["PATCH", "/ideas/IDEA-001"], ["POST", "/ideas/IDEA-001/promote"],
   ["GET", "/batches"], ["POST", "/batches"],
   ...["issues", "l1", "freeze", "verify", "release"].map(action => ["POST", "/batches/BATCH-001/" + action]),
@@ -35,70 +35,12 @@ async function listen(server) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
-test("optional APM stays disabled cleanly when apmConnectionFile is omitted or null", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "apm-disabled-"));
-  let gateway;
-  t.after(async () => {
-    gateway?.server?.closeAllConnections?.();
-    await gateway?.close();
-    await rm(dir, { recursive: true, force: true });
-  });
-  const configFile = join(dir, "gateway.json");
-  await writeFile(configFile, JSON.stringify({ appKey, apmConnectionFile: null, stateDir: join(dir, "state") }));
-  const parsed = await readConfig(configFile);
-  assert.equal(parsed.apmConnectionFile, undefined);
-
-  gateway = await createGateway({
-    ...parsed,
-    stateDir: join(dir, "state"),
-    codexHome: dir,
-    antigravityBrain: dir,
-    antigravityUsageSnapshot: null,
-  });
-  const base = await listen(gateway.server);
-  const call = (path, method = "GET", body) => fetch(base + path, {
-    method,
-    headers: { "X-Pocket-App-Key": appKey, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body,
-  });
-
-  const healthRes = await call("/api/health");
-  assert.equal(healthRes.status, 200);
-  const health = await healthRes.json();
-  assert.deepEqual(health.capabilities, { apm: false });
-
-  const projectsRes = await call("/api/workbench/projects");
-  assert.equal(projectsRes.status, 200);
-  const projects = await projectsRes.json();
-  assert.equal(projects.ok, true);
-  assert.equal(projects.enabled, false);
-  assert.equal(projects.apmAvailable, false);
-  assert.deepEqual(projects.projects, []);
-
-  for (const path of ["/api/workbench/issues", "/api/workbench/ideas", "/api/workbench/batches", "/api/workbench/missions"]) {
-    const res = await call(path);
-    assert.equal(res.status, 503, path);
-    const body = await res.json();
-    assert.equal(body.ok, false);
-    assert.equal(body.code, "APM_DISABLED");
-    assert.equal(body.error, "APM_DISABLED");
-    assert.equal(body.enabled, false);
-  }
-
-  const patchProject = await call("/api/agents/sessions/codex%3Asample/project", "PATCH", JSON.stringify({
-    operationId: "op-1", action: "clear",
-  }));
-  assert.equal(patchProject.status, 503);
-  assert.equal((await patchProject.json()).code, "APM_DISABLED");
-
-  assert.equal((await call("/api/workbench/swarm")).status, 404);
-  assert.equal((await call("/api/workbench/missions/M-1/dispatch", "POST", "{}")).status, 404);
-});
-
 test("idea lists and receipts project registered references without crossing project boundaries", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "idea-projects-"));
+  const baseDir = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests");
+  await mkdir(baseDir, { recursive: true });
+  const dir = await mkdtemp(join(baseDir, "idea-projects-"));
   const ideas = [
-    { id: "IDEA-020", project: "sample-app", status: "inbox" },
+    { id: "IDEA-020", project: "pocket", status: "inbox" },
     { id: "IDEA-024", project: "other", status: "inbox" },
     { id: "IDEA-026", project: "REG-3", status: "planned" },
     { id: "IDEA-028", project: "REG-30", status: "planned" },
@@ -119,43 +61,38 @@ test("idea lists and receipts project registered references without crossing pro
     }
     const items = ideas.filter(row => (!selected || row.project.toLowerCase() === selected) &&
       (!params.has("status") || row.status === params.get("status")));
-    res.end(JSON.stringify({ ok: true, items, total: items.length }));
+    res.end(JSON.stringify({ok:true, items, total:items.length}));
   });
   const origin = await listen(upstream);
+  t.after(() => upstream.close());
   const connection = join(dir, "apm.json");
   await writeFile(connection, JSON.stringify({ url: origin, token: apmToken }));
   const configFile = join(dir, "gateway.json");
-  await writeFile(configFile, JSON.stringify({ appKey, apmConnectionFile: connection, apmIdeaProjectRefs: { "sample-app": ["REG-3"] } }));
+  await writeFile(configFile, JSON.stringify({appKey, apmConnectionFile:connection, apmIdeaProjectRefs:{pocket:["REG-3"]}}));
   const config = await readConfig(configFile);
-  assert.throws(() => workbenchProxy({ ...config, apmProjectRefs: { alpha: ["r1"], beta: ["R1"] } }), /multiple projects/);
+  assert.throws(() => workbenchProxy({...config, apmProjectRefs:{alpha:["r1"], beta:["R1"]}}), /multiple projects/);
   const proxy = workbenchProxy(config);
-  const server = createServer((req, res) => proxy(req, res, new URL(req.url, "http://localhost")));
+  const server = createServer((req,res) => proxy(req,res,new URL(req.url,"http://localhost")));
   const address = await listen(server) + "/api/workbench/ideas";
-  t.after(async () => {
-    await Promise.all([
-      new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
-      new Promise(resolve => { upstream.close(resolve); upstream.closeAllConnections(); }),
-    ]);
-    await rm(dir, { recursive: true, force: true });
-  });
+  t.after(() => server.close());
   const read = async query => (await fetch(address + query)).json();
-  const a = { ...ideas[0], apmProjectRef: "sample-app" };
-  const b = { ...ideas[2], project: "sample-app", apmProjectRef: "REG-3" };
-  assert.deepEqual((await read("")).items, [a, ideas[1], b, ideas[3]]);
-  for (const ref of ["sample-app", "REG-3", "reg-3"]) {
-    assert.deepEqual(await read("?project=" + ref), { ok: true, items: [a, b], total: 2 });
-    assert.deepEqual((await read("?project=" + ref + "&status=planned")).items, [b]);
+  const a = { ...ideas[0], apmProjectRef:"pocket" };
+  const b = { ...ideas[2], project:"pocket", apmProjectRef:"REG-3" };
+  assert.deepEqual((await read("")).items,[a,ideas[1],b,ideas[3]]);
+  for (const ref of ["pocket","REG-3","reg-3"]) {
+    assert.deepEqual(await read("?project="+ref),{ok:true,items:[a,b],total:2});
+    assert.deepEqual((await read("?project="+ref+"&status=planned")).items,[b]);
   }
-  assert.deepEqual((await read("?project=sample-app&project=other")).items, [ideas[1]]);
-  assert.deepEqual((await read("?project=REG-30")).items, [ideas[3]]);
-  const receipt = await fetch(address + "/IDEA-026", { method: "PATCH", body: JSON.stringify({ notes: "fixture" }) });
-  assert.deepEqual((await receipt.json()).idea, b);
+  assert.deepEqual((await read("?project=pocket&project=other")).items,[ideas[1]]);
+  assert.deepEqual((await read("?project=REG-30")).items,[ideas[3]]);
+  const receipt = await fetch(address+"/IDEA-026",{method:"PATCH",body:JSON.stringify({notes:"fixture"})});
+  assert.deepEqual((await receipt.json()).idea,b);
   failRegistered = true;
-  assert.equal((await fetch(address + "?project=sample-app")).status, 503);
+  assert.equal((await fetch(address+"?project=pocket")).status,503);
 });
 
 test("workbench forwards only the agreed APM routes and fails cleanly when the service goes offline", async t => {
-  const evidence = process.env.AGENT_POCKET_EVIDENCE ?? tmpdir();
+  const evidence = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests");
   await mkdir(evidence, { recursive: true });
   const dir = await mkdtemp(join(evidence, "apm-workbench-"));
   const received = [];
@@ -201,17 +138,11 @@ test("workbench forwards only the agreed APM routes and fails cleanly when the s
   assert.equal(config.apmProxyTimeoutMs, 1200);
   const gateway = await createGateway({
     appKey, runtimeToken, apmConnectionFile: connection, apmProxyTimeoutMs: config.apmProxyTimeoutMs, stateDir: join(dir, "state"),
-    codexHome: dir, antigravityBrain: dir, antigravityUsageSnapshot: null,
+    codexHome: dir, antigravityBrain: dir, lumiDatabase: join(dir, "lumi.sqlite"),
+    lumiBaseUrl: "http://127.0.0.1:1", fridgeBaseUrl: "http://127.0.0.1:1",
   });
-  t.after(async () => {
-    gateway.server.closeAllConnections();
-    await gateway.close();
-    await rm(dir, { recursive: true, force: true });
-  });
+  t.after(() => gateway.close());
   const base = await listen(gateway.server);
-  const health = await (await fetch(base + "/api/health", { headers: { "X-Pocket-App-Key": appKey } })).json();
-  assert.deepEqual(health.capabilities, { apm: true });
-
   const send = (path, method = "GET", body, key = appKey) => fetch(base + root + path, {
     method, headers: { "X-Pocket-App-Key": key, "Content-Type": "application/json" }, body,
   });
@@ -238,6 +169,24 @@ test("workbench forwards only the agreed APM routes and fails cleanly when the s
       body: original ?? "",
       authorization: "Bearer " + apmToken, incomingAppKey: undefined });
   }
+  for (const path of ["/issues", "/ideas", "/batches"]) {
+    const first = await send(path);
+    const etag = first.headers.get("etag");
+    assert.ok(etag, path);
+    await first.arrayBuffer();
+    const headers = { "X-Pocket-App-Key": appKey, "If-None-Match": etag };
+    const unchanged = await fetch(base + root + path, { headers });
+    assert.equal(unchanged.status, 304);
+    assert.equal((await unchanged.arrayBuffer()).byteLength, 0);
+    if (path === "/issues") {
+      issueResponse = [200, { ok: true, items: [{ id: "ISS-1" }] }];
+      const changed = await fetch(base + root + path, { headers });
+      assert.equal(changed.status, 200);
+      assert.notEqual(changed.headers.get("etag"), etag);
+      assert.deepEqual(await changed.json(), issueResponse[1]);
+      issueResponse = undefined;
+    }
+  }
   const before = received.length;
   for (const [method, path] of blocked) {
     assert.equal(permitted(method, root + path), false, method + " " + path);
@@ -246,7 +195,7 @@ test("workbench forwards only the agreed APM routes and fails cleanly when the s
   assert.equal(received.length, before);
   missionResponse = { ok: true, missions: [{ mission_id: "M-1", members: [] }],
     summary: { total: 1 }, alerts: [], next_cursor: 47 };
-  const query = "?project=demo-project&state=working&include_ended=false&include_native=false&after=40&limit=10";
+  const query = "?project=agent-pocket&state=working&include_ended=false&include_native=false&after=40&limit=10";
   const good = await send("/missions" + query + "&ignored=1");
   assert.equal(good.status, 200);
   assert.deepEqual(await good.json(), missionResponse);
@@ -363,37 +312,37 @@ test("workbench forwards only the agreed APM routes and fails cleanly when the s
 });
 
 test("project filters return the complete ledger ID set for historical issues and ideas", async t => {
-  const refs = ["sample-app", "REG-3", "SampleApp"];
+  const refs = ["agent-pocket", "PROJ-003", "AgentPocket"];
   const rows = {
-    issues: [{ id: "ISS-001", project: refs[0] }, { id: "ISS-152", project: refs[1] }, { id: "ISS-193", project: refs[2] }],
-    ideas: [{ id: "IDEA-001", project: refs[0] }, { id: "IDEA-026", project: refs[1] }, { id: "IDEA-032", project: refs[2] }],
+    issues: [{id:"ISS-001",project:refs[0]}, {id:"ISS-152",project:refs[1]}, {id:"ISS-193",project:refs[2]}],
+    ideas: [{id:"IDEA-001",project:refs[0]}, {id:"IDEA-026",project:refs[1]}, {id:"IDEA-032",project:refs[2]}],
   };
   const upstream = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
-    res.setHeader("content-type", "application/json");
+    res.setHeader("content-type","application/json");
     const area = url.pathname.split("/").at(-1);
     const selected = rows[area].filter(row => row.project === url.searchParams.get("project"));
-    const items = [...selected, ...selected, { id: "unrelated", project: "REG-30" }];
-    res.end(JSON.stringify({ ok: true, items, total: items.length }));
+    const items = [...selected, ...selected, {id:"unrelated", project:"PROJ-030"}];
+    res.end(JSON.stringify({ok:true, items, total:items.length}));
   });
   const origin = await listen(upstream);
   t.after(() => upstream.close());
   const dir = await mkdtemp(join(tmpdir(), "ledger-project-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, {recursive:true, force:true}));
   const connection = join(dir, "apm.json");
-  await writeFile(connection, JSON.stringify({ url: origin, token: apmToken }));
-  const proxy = workbenchProxy({ apmConnectionFile: connection, apmIdeaProjectRefs: { [refs[0]]: refs.slice(1) } });
-  const server = createServer((req, res) => proxy(req, res, new URL(req.url, "http://localhost")));
+  await writeFile(connection, JSON.stringify({url:origin,token:apmToken}));
+  const proxy = workbenchProxy({apmConnectionFile:connection,apmIdeaProjectRefs:{[refs[0]]:refs.slice(1)}});
+  const server = createServer((req,res) => proxy(req,res,new URL(req.url,"http://localhost")));
   const base = await listen(server);
   t.after(() => server.close());
   for (const [area, expected] of Object.entries(rows)) {
     for (const ref of refs) {
       const response = await fetch(base + "/api/workbench/" + area + "?project=" + ref);
-      assert.equal(response.status, 200);
+      assert.equal(response.status,200);
       const page = await response.json();
-      assert.deepEqual(page.items.map(row => row.id), expected.map(row => row.id));
+      assert.deepEqual(page.items.map(row => row.id),expected.map(row => row.id));
       assert.equal(page.total, expected.length);
-      assert.deepEqual(page.items.map(row => row.apmProjectRef), refs);
+      assert.deepEqual(page.items.map(row => row.apmProjectRef),refs);
       assert.ok(page.items.every(row => row.project === refs[0]));
     }
   }

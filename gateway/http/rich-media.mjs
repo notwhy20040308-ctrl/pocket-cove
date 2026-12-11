@@ -1,16 +1,33 @@
 import { HttpError } from "../shared/common.mjs";
+import { pipeline } from "node:stream/promises";
+import { previewContentType } from "../contracts/preview-variants.mjs";
 
 export async function downloadMedia(media, route, req, res, shutdown) {
   const closed = new AbortController();
   const abort = () => closed.abort();
   res.once("close", abort);
   try {
-    const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
+    const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(route.variant === "clip" ? 180000 : 11000)]);
     const validator = req.headers["if-none-match"]?.replace(/^W\//, "");
-    const { bytes, etag, seconds } = await media.read(route, signal, validator);
-    if (res.destroyed) return;
+    const { bytes, etag, seconds, stream, span, total } = await media.read(route, signal, validator,
+      { range:req.headers.range, ifRange:req.headers["if-range"] });
+    if (res.destroyed) { stream?.destroy(); return; }
     const headers = { etag, "cache-control": "private, max-age=" + seconds + ", immutable", "x-content-type-options": "nosniff" };
     if (validator === etag) return res.writeHead(304, headers).end();
+    const kind = route.variant === "clip" || route.variant === "poster" ? "video" : "image";
+    headers["content-type"] = previewContentType(kind, route.variant);
+    if (route.variant === "clip") {
+      headers["accept-ranges"] = "bytes";
+      if (!span) {
+        res.setHeader("content-range", "bytes */" + total);
+        throw new HttpError(416, "MEDIA_RANGE", "下载范围已失效");
+      }
+      if (span.partial) headers["content-range"] = "bytes " + span.start + "-" + span.end + "/" + total;
+      res.writeHead(span.partial ? 206 : 200, { ...headers, "content-length":span.end - span.start + 1 });
+      try { await pipeline(stream, res, { signal }); }
+      catch (error) { if (!res.destroyed) res.destroy(error); }
+      return;
+    }
     let body = bytes, status = 200;
     if (route.variant === "full") {
       headers["accept-ranges"] = "bytes";
@@ -28,7 +45,7 @@ export async function downloadMedia(media, route, req, res, shutdown) {
         headers["content-range"] = "bytes " + start + "-" + end + "/" + bytes.length;
       }
     }
-    res.writeHead(status, { ...headers, "content-type": "image/webp", "content-length": body.length }).end(body);
+    res.writeHead(status, { ...headers, "content-length": body.length }).end(body);
   } catch (error) {
     if (error.status === 429 || error.code === "MEDIA_SOURCE_UNAVAILABLE") res.setHeader("retry-after", "1");
     throw error;

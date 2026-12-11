@@ -54,7 +54,7 @@ function resolveWindowsCmdShim(shimPath, { nodeExecPath, exists, readFile }) {
   ];
   for (const pattern of patterns) {
     for (const match of script.matchAll(pattern)) {
-      const relTarget = match[1].replace(/^[\\/]+/, "").replaceAll("\\", sep);
+      const relTarget = match[1].replace(/^[\\/]+/, "");
       const candidate = resolve(shimDir, relTarget);
       if (!exists(candidate)) continue;
       if (/\.exe$/i.test(candidate)) return { command: candidate, argsPrefix: [] };

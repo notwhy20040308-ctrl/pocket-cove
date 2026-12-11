@@ -31,12 +31,12 @@ import { localControlRoutes } from "./local-control-routes.mjs";
 import { applySetupSecurityHeaders, isSetupRoutePath, localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
-import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, missionsPath,
-  platformsPath, isWorkbenchPath, requestLimit } from "../contracts/mobile-routes.mjs";
+import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, isWorkbenchPath, missionsPath,
+  platformsPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.238";
+const gatewayVersion = "0.1.0-coordination.240";
 
-export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, createExtensions, setupProvider, usageIndex }) {
+export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
   const gatewayId = await loadGatewayId(config.stateDir);
   const modelProfiles = sessionModelProfiles(join(config.stateDir, "session-model-profiles.sqlite"));
@@ -60,12 +60,13 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const pins = config.hostMode === "agentbus" ? undefined : sessionPins(join(config.stateDir, "session-pins.sqlite"));
   const coordination = createCoordination({ pins, registry, catalogs, projectContext, deliveries: sends, files, hidden,
     customAliases: config.customAliases, defaultWorkspaces: config.defaultWorkspaces, holdSessionWrites: config.holdSessionWrites });
-  const extensions = createExtensions?.({ gatewayId, registry, coordination, projectContext, hidden, sends }) ?? [];
+  let pending;
+  const extensions = createExtensions?.({ gatewayId, registry, coordination, projectContext, hidden, sends, lifecycle,
+    pendingSessions: () => pending?.store.pendingSessions() }) ?? [];
   const publications = extensions.flatMap(extension => extension.publications ?? []);
   const delivery = sessionDelivery({ coordination, lifecycle, sends, holdSessionWrites: config.holdSessionWrites });
   const sessionCommands = sessionCommandsHttp({ body, json, delivery, lifecycle, sends, holdSessionWrites: config.holdSessionWrites });
   const streams = new Set();
-  let pending;
   if (config.hostMode !== "agentbus") {
     try {
       pending = pendingService({
@@ -221,7 +222,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
         return;
       }
       if (req.method === "POST" && path === attachmentUploadPath) {
-        json(res, 200, { ok: true, ...await files.relayUpload(await body(req)) });
+        json(res, 200, { ok: true, ...await files.chunkedUpload(await body(req)) });
         return;
       }
       if (req.method === "POST" && path === "/api/attachments") {
@@ -236,7 +237,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       }
       if (await catalogue(req, res, url, runtime, executionOnly)) return;
       if (!runtime) {
-        const proxyWrite = (req.method === "POST" || req.method === "PATCH") && isWorkbenchPath(path);
+        const proxyWrite = (req.method === "POST" || req.method === "PATCH") && extensions.some(extension => extension.isWritePath?.(path));
         const input = proxyWrite ? await boundedProxyRequest(req, requestLimit(req.method, path)) : req;
         for (const extension of extensions) if (await extension.handle?.(input, res, url)) return;
       }
@@ -287,7 +288,8 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       await usageIndex?.close();
       await hidden.flush();
       files.close();
-      projectContext?.close();
+      if (closeProjectContext) await closeProjectContext();
+      else await projectContext?.close();
       await registry.close();
       modelProfiles.close();
       await config.onHostClosed?.();

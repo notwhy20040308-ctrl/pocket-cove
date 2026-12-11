@@ -75,7 +75,7 @@ export function pendingService({ store, registry, holdWrites, pollMs = 3000, rec
     return scanning;
   }
   const timer = ports.size ? setInterval(() => poll()?.catch(() => {}), pollMs).unref() : undefined;
-  // Existing hub directories may contain offline owners. Return a partial first snapshot within the Relay deadline.
+  // Existing hub directories may contain offline owners. Return a partial first snapshot within the mobile request deadline.
   let firstPageTimer;
   const initialRead = Promise.race([poll().catch(() => {}), new Promise(resolve => {
     firstPageTimer = setTimeout(resolve, 2200);

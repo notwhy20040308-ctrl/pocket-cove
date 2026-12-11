@@ -4,14 +4,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createGateway } from "../gateway/create-gateway.mjs";
+import { createGateway } from "../../gateway/create-gateway.mjs";
+import { createPrivateIngress } from "../../gateway/http/tailscale-ingress.mjs";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 test("independent processes reuse the state directory ID and repair a damaged ID once", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gateway-id-"));
   const start = () => {
-    const module = new URL("../gateway/storage/gateway-identity.mjs", import.meta.url);
+    const module = new URL("../../gateway/storage/gateway-identity.mjs", import.meta.url);
     const script = `import { loadGatewayId } from ${JSON.stringify(module.href)};
       console.log(await loadGatewayId(process.argv[1]));`;
     return execFileSync(process.execPath, ["--input-type=module", "-e", script, dir],
@@ -36,12 +37,13 @@ test("independent processes reuse the state directory ID and repair a damaged ID
 test("health, directory, history and SSE expose the same persistent gateway ID", async () => {
   const root = await mkdtemp(join(tmpdir(), "gateway-id-http-"));
   const appKey = "local-id-test";
+  // The private ingress requests identity. Compare the same representation on LAN.
   const headers = { "X-Pocket-App-Key": appKey, "accept-encoding": "identity" };
   const session = "/api/agents/sessions/" + encodeURIComponent("antigravity:test-session");
   const stateDir = join(root, "gateway");
   const brain = join(root, "brain");
   const logs = join(brain, "test-session", ".system_generated", "logs");
-  let gateway;
+  let gateway, ingress;
   const connection = new AbortController();
   try {
     await mkdir(logs, { recursive: true });
@@ -50,7 +52,9 @@ test("health, directory, history and SSE expose the same persistent gateway ID",
       step_index: 1, content: "hello",
     }) + "\n");
     gateway = await createGateway({
-      appKey, stateDir, antigravityBrain: brain, antigravityUsageSnapshot: null, codexHome: root,
+      appKey, stateDir, antigravityBrain: brain, antigravityUsageSnapshot: null,
+      codexHome: root, lumiDatabase: join(root, "unused.sqlite"), lumiBaseUrl: "http://127.0.0.1:1",
+      fridgeBaseUrl: "http://127.0.0.1:1",
     });
     await new Promise(resolve => gateway.server.listen(0, "127.0.0.1", resolve));
     const origin = "http://127.0.0.1:" + gateway.server.address().port;
@@ -71,6 +75,21 @@ test("health, directory, history and SSE expose the same persistent gateway ID",
     await get("/api/agents/sessions?agent=antigravity", 304, {
       headers: { ...headers, "If-None-Match": list.headers.get("etag") },
     });
+    const phone = "100.64.0.2";
+    ingress = createPrivateIngress([phone], gateway.server.address().port);
+    await new Promise(resolve => ingress.listen(0, "127.0.0.1", resolve));
+    const privateOrigin = "http://127.0.0.1:" + ingress.address().port;
+    const phoneHeaders = { ...headers, "x-forwarded-for": phone, "tailscale-user-login": "fixture" };
+    const health = await fetch(privateOrigin + "/api/health", { headers: phoneHeaders });
+    assert.equal(health.status, 200);
+    assert.equal(health.headers.get("x-pocket-gateway-id"), id);
+    assert.equal((await health.json()).gatewayId, id);
+    const cached = await fetch(privateOrigin + "/api/agents/sessions?agent=antigravity", {
+      headers: { ...phoneHeaders, "If-None-Match": list.headers.get("etag") },
+    });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get("x-pocket-gateway-id"), id);
+    assert.equal(await cached.text(), "");
     assert.equal((await (await get(session + "/messages")).json()).messages[0].text, "hello");
     const res = await get(session + "/stream", 200, {
       signal: AbortSignal.any([connection.signal, AbortSignal.timeout(5000)]),
@@ -88,6 +107,7 @@ test("health, directory, history and SSE expose the same persistent gateway ID",
     assert.fail("stream ended before the first status");
   } finally {
     connection.abort();
+    if (ingress) await new Promise(resolve => ingress.close(resolve));
     await gateway?.close();
     await rm(root, { recursive: true, force: true });
   }

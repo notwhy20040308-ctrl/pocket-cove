@@ -1,4 +1,3 @@
-import { codexTurnFacts } from "./turn-actions.mjs";
 import { compactMenuEntry, compactUnavailable, codexFileCommands, desktopMenuCommands, pathKey } from "./slash-commands.mjs";
 import { deliverAsyncAnswer } from "./async-question.mjs";
 import { codexInput } from "./input.mjs";
@@ -13,6 +12,7 @@ import { HttpError, sha } from "../../shared/common.mjs";
 import { parameterCapabilities, resolveModelParameterDefaults } from "../../contracts/session-parameters.mjs";
 import { desktopControl } from "./native-control.mjs";
 import { interruptOwnedTurn } from "./interrupt.mjs";
+import { codexTurnFacts } from "./turn-actions.mjs";
 import { modelSettingsChanged as changed, modelSettingsPatch, modelSettingsSelection, modelSettingLabels as thinkingLabels, modelValue } from "../../contracts/model-settings.mjs";
 
 const threadKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -73,15 +73,15 @@ export function codexDesktop(config, lookup, options = {}) {
     return native.status(owner, options).then(data => ({
       initialized: data.initialized === true,
       canCreate: data.initialized === true && data.canCreate === true,
+      canResetSession: data.canResetSession === true,
       canCreateConfig: data.initialized === true && data.canCreateConfig === true,
       canResumeConfig: data.initialized === true && data.canResumeConfig === true,
       canArchive: data.initialized === true && data.canArchive === true,
       canInterrupt: data.initialized === true && data.canInterrupt === true,
       canResumeThread: data.initialized === true && data.canResumeThread === true,
-      canResetSession: data.canResetSession === true,
-      canReadTurnQueue: data.initialized === true && data.canReadTurnQueue === true,
-      canRevertHistory: data.initialized === true && Number.isInteger(data.turnRevertVersion) && data.turnRevertVersion >= 1 && data.canRevertHistory === true,
       canAnswerPending: data.initialized === true && data.canAnswerPending === true,
+      canReadTurnQueue: data.initialized === true && data.canReadTurnQueue === true,
+      canRevertHistory: data.initialized === true && supportedVersion(data.turnRevertVersion) && data.canRevertHistory === true,
     }), () => ({}));
   }
 
@@ -165,8 +165,14 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   async function readSettings(id, owner) {
-    const [thread, checked, options] = await Promise.all([current(id, true, owner), canCheckModelWrite(owner), catalogue(owner)]);
-    const before = modelView(thread, options, checked);
+    const [thread, status, options] = await Promise.all([
+      current(id, true, owner, true),
+      native.status(owner).catch(() => undefined),
+      catalogue(owner),
+    ]);
+    const checked = status?.initialized === true && status.canCheckModelWrite === true;
+    const resumable = status?.initialized === true && status.canResumeThread === true;
+    const before = modelView(thread, options, checked, resumable);
     settings.set(id, { owner: ownerKey(owner), before });
     return before;
   }
@@ -186,7 +192,7 @@ export function codexDesktop(config, lookup, options = {}) {
     const owner = await native.binding().catch(() => undefined);
     const status = owner && await native.status(owner).catch(() => undefined);
     if (status?.initialized !== true) return { reason: "PERMISSIONS_OWNER_UNAVAILABLE" };
-    if (!(Number.isInteger(status.permissionSettingsVersion) && status.permissionSettingsVersion >= 1)) return { reason: "PERMISSIONS_OWNER_UPGRADE_REQUIRED" };
+    if (!supportedVersion(status.permissionSettingsVersion)) return { reason: "PERMISSIONS_OWNER_UPGRADE_REQUIRED" };
     return { owner };
   }
 
@@ -267,11 +273,29 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   // The app server accepts a value update. Its wire contract has no conditional revision.
-  function modelView(thread, options, checked) {
+  function modelView(thread, options, checked, resumable = false) {
+    const canWrite = checked && !config.holdSessionWrites &&
+      (settingsStatus(thread) || (thread.status?.type === "notLoaded" && resumable));
     return { scope: "session", effective: "next_turn", parameterCapabilities: parameterCapabilities.codex,
       ...(checked ? { writeConsistency: "value_checked" } : { availability: "read_only" }),
       provider: thread.modelProvider, current: view(thread), options, revision: revision(thread), status: thread.status?.type,
-      writable: checked && !config.holdSessionWrites && settingsStatus(thread) };
+      writable: canWrite };
+  }
+
+  async function ensureLoadedForModelWrite(id, owner, expectedRevision) {
+    const resumed = await resumeLoadedThread(id, owner).catch(() => undefined);
+    if (!resumed || !settingsStatus(resumed)) {
+      notifyInvalidated(id);
+      throw changed();
+    }
+    const verified = typeof resumed.model === "string"
+      ? resumed
+      : await current(id, true, owner, false).catch(() => undefined);
+    if (!verified || !settingsStatus(verified) || revision(verified) !== expectedRevision) {
+      notifyInvalidated(id);
+      throw changed();
+    }
+    return verified;
   }
 
   function write(id, patch) {
@@ -293,29 +317,46 @@ export function codexDesktop(config, lookup, options = {}) {
           notifyInvalidated(id);
           return before;
         }
-        const thread = await current(id, true, owner);
-        if (revision(thread) !== patch.revision || !settingsStatus(thread)) throw changed();
+        const thread = await current(id, true, owner, true);
+        const resumable = thread.status?.type === "notLoaded" && await canResumeThread(owner);
+        if (revision(thread) !== patch.revision || (!settingsStatus(thread) && !resumable)) throw changed();
         ids.add(id);
         notifyInvalidated(id);
-        return modelView(thread, before.options, true);
+        return modelView(thread, before.options, true, resumable);
       }
       const params = { threadId: id, model: modelId, effort: thinking };
+      const expected = { model: before.current.modelId, effort: before.current.thinking, provider: before.provider ?? null };
+      let retriedResume = false;
+      if (before.status === "notLoaded") {
+        await ensureLoadedForModelWrite(id, owner, before.revision);
+        retriedResume = true;
+      }
       let after;
-      try {
-        const result = await rpc.call("thread/settings/compare-update", { ...params,
-          expected: { model: before.current.modelId, effort: before.current.thinking, provider: before.provider ?? null } }, owner);
-        after = result?.thread;
-      } catch (error) {
-        notifyInvalidated(id);
-        if (error.code === "MODEL_SETTINGS_CHANGED") throw changed();
-        throw unconfirmed();
+      for (;;) {
+        try {
+          const result = await rpc.call("thread/settings/compare-update", { ...params, expected }, owner);
+          after = result?.thread;
+          break;
+        } catch (error) {
+          if (!retriedResume && error.code === "MODEL_SETTINGS_CHANGED") {
+            const live = await current(id, true, owner, true).catch(() => undefined);
+            if (live?.status?.type === "notLoaded" && revision(live) === before.revision && await canResumeThread(owner)) {
+              await ensureLoadedForModelWrite(id, owner, before.revision);
+              retriedResume = true;
+              continue;
+            }
+          }
+          notifyInvalidated(id);
+          if (error.code === "MODEL_SETTINGS_CHANGED") throw changed();
+          throw unconfirmed();
+        }
       }
       if (after?.id !== id || after.model !== modelId || (after.reasoningEffort ?? null) !== thinking ||
           after.modelProvider !== before.provider || !settingsStatus(after)) {
         notifyInvalidated(id);
         throw unconfirmed();
       }
-      const saved = modelView(after, before.options, true);
+      const saved = modelView(after, before.options, true, true);
       ids.add(id);
       settings.set(id, { owner: ownerKey(owner), before: saved });
       notifyInvalidated(id);
@@ -329,14 +370,15 @@ export function codexDesktop(config, lookup, options = {}) {
 
   // A read-only check must never call thread/resume: the registered server
   // can be a different process from the one currently running the desktop thread.
-  async function activeTurn(id, binding, endedTurn) {
+  async function observeTurn(id, binding, endedTurn) {
     const owner = binding ?? await native.binding().catch(() => { throw ownerUnavailable(); });
     const thread = await current(id, false, owner, true).catch(() => { throw ownerUnavailable(); });
-    if (thread.status?.type === "idle") return null;
+    const ownerReadyAtMs = owner.readyAtMs;
+    if (thread.status?.type === "idle") return { turn: null, status: "idle", ownerReadyAtMs };
     if (thread.status?.type === "notLoaded") {
       if (await canResumeThread(owner)) {
         ids.add(id);
-        return null;
+        return { turn: null, status: "notLoaded", ownerReadyAtMs };
       }
       throw ownerUnavailable();
     }
@@ -345,9 +387,15 @@ export function codexDesktop(config, lookup, options = {}) {
       threadId: id, limit: 1, sortDirection: "desc", itemsView: "notLoaded"
     }, owner).catch(() => undefined);
     const turn = page?.data?.[0];
-    if (endedTurn && turn?.id === endedTurn && ["completed", "failed", "interrupted"].includes(turn.status)) return null;
-    if (turn?.status !== "inProgress" || !modelValue(turn.id)) return undefined;
-    return turn.id;
+    if (endedTurn && turn?.id === endedTurn && ["completed", "failed", "interrupted"].includes(turn.status)) {
+      return { turn: null, status: "idle", ownerReadyAtMs };
+    }
+    if (turn?.status !== "inProgress" || !modelValue(turn.id)) return { turn: undefined, status: "active", ownerReadyAtMs };
+    return { turn: turn.id, status: "active", ownerReadyAtMs };
+  }
+
+  async function activeTurn(id, binding, endedTurn) {
+    return (await observeTurn(id, binding, endedTurn)).turn;
   }
 
   async function prepareIdle(id, binding) {
@@ -392,7 +440,7 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   return {
-    has: (id) => ids.has(id), candidate, supportsSettings: candidate, read, write, activeTurn,
+    has: (id) => ids.has(id), candidate, supportsSettings: candidate, read, write, activeTurn, observeTurn,
     controls: (id) => ids.has(id),
     async discoverSlashCommands(id) {
       const owner = candidate(id) && await native.binding().catch(() => undefined);
@@ -556,6 +604,7 @@ export function codexDesktop(config, lookup, options = {}) {
       if (!owner) return;
       const status = await readLifecycle(owner);
       if (!status.canCreate) return;
+      if (params.config?.model_reasoning_effort && !status.canResetSession) throw ownerUnavailable();
       if (!status.canCreateConfig) {
         const { config: ignored, ...legacy } = params;
         params = legacy;

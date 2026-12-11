@@ -7,7 +7,7 @@ const busy = new Set(["running", "queued", "streaming", "in_progress"]);
 const newest = (a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id);
 
 function timelineGroups(registry, state, sessions, groupBy, projectId, limit, modern, catalogue) {
-  const label = id => registry.label(id) ?? id;
+  const label = id => id === "apm" ? "APM" : registry.label(id);
   const groups = new Map();
   const projects = new Map(state.projects.map((project) => [project.id, project]));
   function append(project, entry) {
@@ -22,17 +22,17 @@ function timelineGroups(registry, state, sessions, groupBy, projectId, limit, mo
       id: session.id, kind: "session", agent: session.agent, projectId: session.projectId ?? null,
       projectSource: session.projectSource, projectReason: session.projectReason,
       sessionId: session.id, title: session.title, summary: session.preview, timestampMs: session.timestampMs,
-      status: session.status, time: session.updatedAt,
-      writable: session.writable === true, capabilities: session.capabilities,
+      status: session.status, time: session.updatedAt, apmStage: session.apm?.stage,
+      writable: session.writable === true, capabilities: session.capabilities
     });
   }
   for (const task of state.tasks) {
     const project = projects.get(task.projectId);
     if (!project) continue;
     append(project, {
-      id: "task:" + task.id, kind: "milestone", agent: "project",
+      id: "apm:" + task.id, kind: "apm_milestone", agent: "apm",
       sessionId: null, title: task.title, summary: task.summary,
-      status: task.stage === "verified" ? "done" : task.stage, time: task.updatedAt, timestampMs: Date.parse(task.updatedAt),
+      status: task.stage === "verified" ? "done" : task.stage, time: task.updatedAt, timestampMs: Date.parse(task.updatedAt), apmStage: task.stage
     });
   }
   for (const receipt of state.workChangeReceipts ?? []) {
@@ -40,7 +40,7 @@ function timelineGroups(registry, state, sessions, groupBy, projectId, limit, mo
     if (!project) continue;
     const platform = receipt.sessionId.split(":")[0];
     append(project, {
-      id: "change:" + receipt.changeId + ":" + receipt.sessionId, kind: "milestone",
+      id: "change:" + receipt.changeId + ":" + receipt.sessionId, kind: "apm_milestone",
       agent: platform, sessionId: receipt.sessionId, title: label(platform) + " · " + receipt.version,
       summary: receipt.label + (receipt.reference ? " · " + receipt.reference : ""),
       status: receipt.label, receiptState: receipt.state,

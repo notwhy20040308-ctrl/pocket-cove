@@ -217,6 +217,9 @@ export function sessionTelemetry(registry, hidden, usageIndex) {
   async function readL1(sessionId) {
     if (!usageIndex || !registry.parse(sessionId,{includeDisabled:true}) || hidden?.has(sessionId))
       return (await read(sessionId)).l1;
+    // A detail read can already have observed a new rollout with indexing in flight.
+    // Its live observation supersedes an older, complete persisted summary.
+    if (cache.get(sessionId)?.value.view?.indexing) return refreshL1(sessionId);
     const saved=usageIndex.context(sessionId);
     if (saved && saved.checked > Math.max(invalidAfter.get(sessionId) ?? 0,invalidAfter.get(saved.wire.platform) ?? 0)) {
       const age=Date.now()-saved.checked;

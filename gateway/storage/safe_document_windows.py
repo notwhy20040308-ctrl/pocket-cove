@@ -112,7 +112,7 @@ def is_forbidden_part(part):
 
 
 RESERVED_DEVICE_RE = re.compile(
-    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9])(?:\.|$)",
+    r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\xb2\xb3\xb9]|LPT[0-9\xb2\xb3\xb9]",
     re.I,
 )
 
@@ -121,7 +121,7 @@ def is_reserved_name(part):
     fn = getattr(ntpath, "isreserved", None)
     if fn is not None:
         return fn(part)
-    return bool(RESERVED_DEVICE_RE.match(part.rstrip(" .")))
+    return bool(RESERVED_DEVICE_RE.fullmatch(part.partition(".")[0].rstrip(" ")))
 
 
 def local_path(value):

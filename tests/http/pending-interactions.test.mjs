@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
-import { createGateway } from "../gateway/create-gateway.mjs";
-import { pendingStore } from "../gateway/storage/pending-interactions.mjs";
-import { decodeQuestion } from "../gateway/adapters/antigravity/pending-interactions.mjs";
-import { validateAnswer } from "../gateway/contracts/pending-interactions.mjs";
-import { pendingPath as path, permitted, requestLimit, streamPath } from "../gateway/contracts/mobile-routes.mjs";
+import { createGateway } from "../../gateway/create-gateway.mjs";
+import { pendingStore } from "../../gateway/storage/pending-interactions.mjs";
+import { decodeQuestion } from "../../gateway/adapters/antigravity/pending-interactions.mjs";
+import { validateAnswer } from "../../gateway/contracts/pending-interactions.mjs";
+import { pendingPath as path } from "../../gateway/contracts/mobile-routes.mjs";
+import { permitted, requestLimit, streamPath } from "../../gateway/contracts/mobile-routes.mjs";
 
 const session = "isolated-cascade", key = "synthetic-pair-credential";
 function step(index = 23) {
@@ -30,7 +31,7 @@ async function listen(server) {
   return server.address().port;
 }
 async function environment(t, options = {}) {
-  const parent = process.env.AGENT_POCKET_EVIDENCE ?? tmpdir();
+  const parent = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests");
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "pending-"));
   const state = { rows: [step()], writes: [] };
@@ -69,8 +70,8 @@ async function environment(t, options = {}) {
   async function start(extra = {}) {
     await gateway?.close();
     gateway = await createGateway({ appKey: key, stateDir: root, codexHome: root, antigravityBrain: root,
-      antigravityUsageSnapshot: null, runtimeToken: "runtime-synthetic-credential",
-      pendingPollMs: options.pollMs ?? 60000, ...extra,
+      antigravityUsageSnapshot: null, runtimeToken: "runtime-synthetic-credential", lumiDatabase: join(root, "unused.sqlite"),
+      lumiBaseUrl: "http://127.0.0.1:1", pendingPollMs: options.pollMs ?? 60000, ...extra,
       antigravityAgentApi: { connectionFile, sessions: [session], pendingInteractions: {
         enabled: options.enabled ?? true, readOnly: options.readOnly ?? false } } });
     origin = "http://127.0.0.1:" + await listen(gateway.server);
@@ -119,11 +120,47 @@ test("only complete native waiting questions produce cards and writes follow dec
 });
 
 test("mobile whitelist fixes methods, raw targets, body budget and global stream", () => {
+  const dismiss = path + "/pi_test/dismiss";
+  assert.equal(permitted("POST", dismiss), true);
+  assert.equal(requestLimit("POST", dismiss), 16384);
+  assert.equal(permitted("GET", dismiss), false);
+  assert.equal(permitted("POST", dismiss + "?mode=delete"), false);
   assert.ok(streamPath.test(path + "/stream"));
   assert.equal(requestLimit("POST", path + "/pi_test/answer"), 16384);
   for (const [method, suffix] of [["GET","?unknown=1"],["GET","?status=pending&status=pending"],
     ["GET","/pi_%252f"],["POST","/pi_test/answer?x=1"],["POST","/stream"],["GET","/operations"],["GET","/../health"]])
     assert.equal(permitted(method, path + suffix), false);
+});
+
+for (const mode of ["skip", "delete"]) test(mode + " retracts over resumed SSE and survives owner rediscovery", async t => {
+  const f = await environment(t), page = await f.read("");
+  const [c] = page.items;
+  const path = "/" + c.interactionId + "/dismiss";
+  const input = { mode, expectedRevision: c.revision, operationId: "dismiss-test" };
+  const send = async data => f.request(path, { method: "POST", body: JSON.stringify(data) });
+  assert.equal((await send({ ...input, operationId: "wrong-revision", expectedRevision: c.revision + 1 })).status, 409);
+  assert.equal((await send({ ...input, mode: "invalid" })).status, 400);
+  const res = await send(input);
+  assert.equal(res.status, 200);
+  const receipt = await res.json();
+  assert.equal(receipt.interaction.state, mode === "skip" ? "skipped" : "deleted");
+  assert.deepEqual(await (await send(input)).json(), receipt);
+  assert.equal((await send({ ...input, mode: mode === "skip" ? "delete" : "skip" })).status, 409);
+  const stream = await f.request("/stream", { headers: { "Last-Event-ID": page.feedId + ":" + page.pendingRevision },
+    signal: AbortSignal.timeout(3000) });
+  const reader = stream.body.getReader();
+  let frame = "";
+  while (!frame.includes("data: ")) frame += Buffer.from((await reader.read()).value).toString();
+  assert.match(frame, /pending_interaction\.cleared/);
+  assert.ok(frame.includes(c.interactionId));
+  await reader.cancel();
+  await f.start();
+  assert.deepEqual((await f.read("")).items, []);
+  assert.deepEqual(await (await send(input)).json(), receipt);
+  assert.deepEqual(await f.read("/operations/" + input.operationId), receipt);
+  assert.equal((await f.request("/" + c.interactionId)).status, mode === "skip" ? 200 : 410);
+  assert.equal((await f.read("?status=all")).items.length, mode === "skip" ? 1 : 0);
+  assert.deepEqual(f.state.writes, []);
 });
 
 test("authenticated LAN answers use native triple, durable CAS receipts and snapshot pagination", async t => {
@@ -185,6 +222,25 @@ test("desktop wins before mobile submit, old and withdrawn questions disappear o
   assert.match(live, /pending_interaction\.upsert/);
   f.state.rows.at(-1).status = "CORTEX_STEP_STATUS_CLEARED";
   assert.match(await event(live.match(/id: ([^\n]+)/)[1]), /pending_interaction\.cleared/);
+});
+
+test("pending native approvals remain visible even when the owner cannot accept writes", async t => {
+  const f = await environment(t, { readOnly: true });
+  const approval = step();
+  delete approval.generic;
+  approval.requestedInteraction = { runCommand: {} };
+  approval.runCommand = { proposedCommandLine: "echo fixture", cwd: "D:/qa" };
+  f.state.rows = [approval];
+  await f.start();
+  const card = (await f.read("")).items.find(c => c.kind === "approval");
+  assert.ok(card);
+  for (const mode of ["skip", "delete"]) {
+    const response = await f.request("/" + card.interactionId + "/dismiss", { method: "POST",
+      body: JSON.stringify({ mode, expectedRevision: card.revision, operationId: "protect-" + mode }) });
+    assert.equal((await response.json()).error, "DISMISS_NOT_ALLOWED");
+  }
+  assert.equal((await f.read("/" + card.interactionId)).interaction.state, "pending");
+  assert.deepEqual(f.state.writes, []);
 });
 
 test("ambiguous native write survives reconnect and SQLite restart without another dispatch", async t => {
@@ -257,7 +313,7 @@ test("missing tail or changed IDE owner keeps the old binding read-only", async 
 });
 
 test("dispatching survives an interrupted writer and retention advances the persistent cursor floor", async () => {
-  const parent = process.env.AGENT_POCKET_EVIDENCE ?? tmpdir();
+  const parent = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-tests");
   await mkdir(parent, { recursive: true });
   const file = join(await mkdtemp(join(parent, "pending-recovery-")), "pending.sqlite");
   let db = pendingStore(file);

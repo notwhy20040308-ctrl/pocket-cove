@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeDeliveryReceipt } from "../gateway/contracts/delivery-receipt.mjs";
-import { cleanMessageText } from "../gateway/shared/message-text.mjs";
+import { normalizeDeliveryReceipt } from "../../gateway/contracts/delivery-receipt.mjs";
+import { cleanMessageText } from "../../gateway/shared/message-text.mjs";
 
 test("only a complete outer envelope is removed and the payload is byte-for-byte Markdown", () => {
   const meta = "<ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>";

@@ -10,7 +10,7 @@ export function indexedUsageReads(config) {
     try {
       if (!db) {
         db=new DatabaseSync(join(config.stateDir,"gateway-index.sqlite"),{readOnly:true});
-        db.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=0");
+        db.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=100");
       }
       db.exec("BEGIN");
       try {return fn(db);} finally {db.exec("ROLLBACK");}
@@ -29,6 +29,16 @@ export function indexedUsageReads(config) {
     const checked=Math.max(state.checked_ms ?? 0,ready.legacyHeatmapAt ?? 0);
     if (Date.now()-checked>120_000) state.stale=1;
     return {ready,state};
+  }
+  function gapsFor(ready,platform,from,to,domain) {
+    return (ready[domain+"Gaps"] ?? []).filter(([lo,hi])=>from<=hi && lo<=to)
+      .map(([lo,hi])=>({agent:platform,from:lo<from ? from : lo,to:hi>to ? to : hi}));
+  }
+  function partialFields(ready,platform,from,to,domain) {
+    const coverageGaps=gapsFor(ready,platform,from,to,domain);
+    if (!coverageGaps.length) return {};
+    const indexing=(ready[domain+"Pending"] ?? []).some(([lo,hi])=>from<=hi && lo<=to);
+    return {complete:false,coverageGaps,...(indexing ? {indexing:true} : {})};
   }
   function heatmap(platform,from,to,zone,meta) {
     return read(db=>{
@@ -49,27 +59,32 @@ export function indexedUsageReads(config) {
           ["cachedInputTokens","cached_tokens"],["outputTokens","output_tokens"]]) if (row[column]!=null) p[wire]=row[column];
         return p;
       });
-      return {agent:platform,...meta,status:covered.state.stale || (covered.ready.legacyHeatmapAt && Date.now()-covered.ready.legacyHeatmapAt>=120_000) ? "stale" : "available",
-        observedAt:new Date(covered.state.observed_ms).toISOString(),points};
+      const preserved=covered.ready.fallbackDates?.some(day=>from<=day && day<=to);
+      return {agent:platform,...meta,...(preserved ? {fallbackObservedAt:new Date(covered.ready.fallbackChecked).toISOString()} : {}),
+        status:preserved || covered.state.stale || (covered.ready.legacyHeatmapAt && Date.now()-covered.ready.legacyHeatmapAt>=120_000) ? "stale" : "available",
+        ...partialFields(covered.ready,platform,from,to,"heatmap"),observedAt:new Date(covered.state.observed_ms).toISOString(),points};
     });
   }
   function recapRows(db,platform,from,to,zone) {
       let covered=coverage(db,platform,zone,from,to,"recap");
-      if (!covered || covered.state.stale) {
+      if (!covered || covered.state.stale || gapsFor(covered.ready,platform,from,to,"recap").length) {
         // A complete result from the original range collector also proves empty days.
         const dates=db.prepare(`SELECT COUNT(*) n,MIN(checked_ms) oldest,MAX(checked_ms) newest
           FROM ingest_recap_days WHERE platform=? AND zone=? AND date BETWEEN ? AND ?`).get(platform,zone,from,to);
         const length=(Date.parse(to)-Date.parse(from))/86_400_000+1;
-        if (!dates?.oldest || dates.n!==length || Date.now()-dates.oldest>=90_000) return;
-        covered={ready:{},state:{observed_ms:dates.newest}};
+        if (dates?.oldest && dates.n===length && Date.now()-dates.oldest<90_000) {
+          covered={ready:{},state:{observed_ms:dates.newest}};
+        } else if (!covered || covered.state.stale) return;
       }
+      const excludedPrefix=covered.ready.recapExcludeSessionPrefix;
       const events=db.prepare(`SELECT platform agent,date,hour,model,effort,session_key sessionId,session_title sessionTitle,
         project_hint projectHint,synthetic,requests,input_tokens inputTokens,cached_tokens cachedInputTokens,
         output_tokens outputTokens,thinking_tokens thinkingTokens,latest_at_ms atMs FROM daily_rollup_buckets
         WHERE platform=? AND date BETWEEN ? AND ? AND time_zone=?
-        ORDER BY date,${covered.ready.recapNewestFirst ? "latest_at_ms DESC," : ""}rowid`).all(platform,from,to,zone)
+        ${excludedPrefix ? "AND instr(session_key,?)<>1" : ""}
+        ORDER BY date,${covered.ready.recapNewestFirst ? "latest_at_ms DESC," : ""}rowid`).all(platform,from,to,zone,...(excludedPrefix ? [excludedPrefix] : []))
         .map(row=>({...row,synthetic:Boolean(row.synthetic)}));
-      return {events,complete:true,observedAt:covered.state.observed_ms};
+      return {events,complete:true,...partialFields(covered.ready,platform,from,to,"recap"),observedAt:covered.state.observed_ms};
   }
   function recapRange(platform,from,to,zone) {
     return read(db=>recapRows(db,platform,from,to,zone));
@@ -79,7 +94,9 @@ export function indexedUsageReads(config) {
       if (!platforms.length) return;
       const batches=platforms.map(id=>recapRows(db,id,from,to,zone));
       if (batches.some(b=>!b)) return;
-      return {events:batches.flatMap(b=>b.events),observedAt:Math.max(...batches.map(b=>b.observedAt))};
+      const coverageGaps=batches.flatMap(b=>b.coverageGaps ?? []);
+      return {events:batches.flatMap(b=>b.events),...(coverageGaps.length ? {coverageGaps,complete:false} : {}),
+        ...(batches.some(b=>b.indexing) ? {indexing:true} : {}),observedAt:Math.max(...batches.map(b=>b.observedAt))};
     });
   }
   function context(sessionId) {

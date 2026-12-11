@@ -24,6 +24,8 @@ export async function collectRangeEvents(registry, from, to, timeZone, signal, i
     return result;
   }));
   return {
+    coverageGaps: results.flatMap(result=>result.coverageGaps ?? []),
+    indexing: results.some(result=>result.indexing || (result.complete===false && !result.coverageGaps?.length)),
     events: results.flatMap((result) => Array.isArray(result) ? result : result.events),
     complete: results.every((result) => Array.isArray(result) || result.complete),
   };

@@ -1,4 +1,5 @@
 import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
+import { platformIdentities } from "../../contracts/platform-identities.mjs";
 import { basename } from "node:path";
 import { DAY_MS, dateShift, localDate, localHour } from "../../shared/usage-calendar.mjs";
 import { codexTelemetry } from "./telemetry.mjs";
@@ -14,7 +15,7 @@ export function sessionFacts(row) {
   const workspace = cleanPath(row.cwd);
   const normalized = workspace.replace(/\\/g, "/").toLowerCase();
   const projectHint = workspace ? basename(workspace) : "";
-  const synthetic = normalized.includes("/tests/.apm-workbench/")
+  const synthetic = normalized.includes("/tests/.apm-workbench/") || platformIdentities.some(identity => identity.isSyntheticWorkspace?.(normalized))
     || /POCKET_CODEX_/i.test(rawTitle)
     || /^【AgentPocket(?: 协作)? P-\d+】\s*(?:Reply only|Run a read-only test)/i.test(rawTitle);
   const cleaned = rawTitle.replace(/^【AgentPocket(?: 协作)?[^】]*】\s*/i, "").replace(/\r?\n+/g, " ").trim();

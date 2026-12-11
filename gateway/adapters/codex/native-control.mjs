@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { HttpError } from "../../shared/common.mjs";
 
@@ -14,9 +14,13 @@ export function desktopControl({ controlFile, tokenFile }) {
   let verified;
 
   async function readBinding(file) {
-    const value = JSON.parse(await readFile(file, "utf8"));
+    const [raw, info] = await Promise.all([readFile(file, "utf8"), stat(file).catch(() => undefined)]);
+    const value = JSON.parse(raw);
     if (!Number.isInteger(value?.port) || value.port < 1 || value.port > 65535) {
       throw new Error("Invalid native desktop port");
+    }
+    if (Number.isFinite(info?.mtimeMs)) {
+      Object.defineProperty(value, "readyAtMs", { value: info.mtimeMs, enumerable: false });
     }
     return value;
   }

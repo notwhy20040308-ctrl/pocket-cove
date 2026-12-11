@@ -97,16 +97,8 @@ export function permissionOwner() {
         after.sandbox === desired.sandbox && after.approvalPolicy === desired.approvalPolicy ? after : undefined;
     };
     if (!confirmed()) {
-      const remaining = Math.max(1, Math.min(500, Number.isFinite(deadline) ? deadline - Date.now() : 500));
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), remaining);
-      try {
-        await once(events, threadId, { signal: controller.signal });
-      } catch {
-        // Timed out waiting for settings confirmation.
-      } finally {
-        clearTimeout(timer);
-      }
+      const remaining = Math.max(1, Math.min(500, deadline - Date.now()));
+      await once(events, threadId, { signal: AbortSignal.timeout(remaining) }).catch(() => undefined);
     }
     const after = confirmed();
     return after ? { result: { status: observed.result.status, permission: after } } :

@@ -8,14 +8,7 @@ const scanBudget = 8 * 1024 * 1024;
 const sparsePageBudget = 3 * scanBudget;
 const lf = 10;
 export const openLog = file => file?.open ? file.open() : open(file, "r");
-export async function statLog(file, options) {
-  const info = await (file?.stat ? file.stat(options) : stat(file, options));
-  // Windows Node 22 can report device zero for path stats, unlike the same open file.
-  if (process.platform !== "win32" || !options?.bigint || info.dev !== 0n) return info;
-  const fd = await openLog(file);
-  try { return await fd.stat(options); }
-  finally { await fd.close(); }
-}
+export const statLog = (file, options) => file?.stat ? file.stat(options) : stat(file, options);
 
 async function read(fd, at, length) {
   const part = Buffer.allocUnsafe(length);
@@ -95,6 +88,12 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
     const start = Math.min(size, filePosition(scope, versioned, before) ?? size);
     const media = mediaPage?.(info, start);
     const out = [];
+    const linked = new Map();
+    function keepLinks(entry, offset) {
+      for (const activity of entry?.activities ?? []) {
+        if (activity.subagentLink && linked.size < 40 && !linked.has(activity.id)) linked.set(activity.id, { offset, activity });
+      }
+    }
     let status;
     let pos = start, parts = [], length = 0, end = start, discard = false;
     // An EOF without newline may still be receiving a record.
@@ -113,6 +112,7 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
         if (!discard && complete) {
           let entry = parseLine(Buffer.concat([data.subarray(i + 1, cut), ...parts.toReversed()]), parser, offset, media?.observe, maxRecordBytes, acceptLarge);
           if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, offset, needle, accept));
+          keepLinks(entry, offset);
           if (entry?.status && status === undefined) status = entry.status;
           if (entry?.message) {
             if (out.length === 0 && start - offset >= budget) {
@@ -138,6 +138,7 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
     if (pos === 0 && out.length <= limit && complete && !discard) {
       let entry = parseLine(Buffer.concat(parts.toReversed()), parser, 0, media?.observe, maxRecordBytes, acceptLarge);
       if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, 0, needle, accept));
+      keepLinks(entry, 0);
       if (entry?.status && status === undefined) status = entry.status;
       if (entry?.message) out.push({ message: entry.message, start: 0, end, provisional: entry.provisional });
     }
@@ -147,7 +148,8 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
     const boundary = !discard && end < start ? end : pos;
     const next = out.length > limit ? page.at(-1).start : boundary;
     if (media) await statLog(file, { bigint:true }).then(media.commit, () => {});
-    return { messages: page.toReversed().map((row) => row.message),
+    const activities = [...linked.values()].filter(row => !more || row.offset >= next).reverse().map(row => row.activity);
+    return { messages: page.toReversed().map((row) => row.message), ...(activities.length && { activities }),
       ...(captureOffsets ? { messageOffsets: page.map(row => row.start),
         provisionalMessageIds: page.filter(row => row.provisional).map(row => row.message.id) } : {}), status,
       latestEventId: cursor(versioned, latest),

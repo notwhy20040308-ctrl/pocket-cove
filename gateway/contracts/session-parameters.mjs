@@ -1,3 +1,4 @@
+import { platformIdentities } from "./platform-identities.mjs";
 import { HttpError } from "../shared/common.mjs";
 
 const limits = {
@@ -6,20 +7,9 @@ const limits = {
   maxOutputTokens: [1, 1_000_000],
 };
 
-function scopes(contextWindow, autoCompact, maxOutput, outputField) {
-  return Object.freeze({
-    contextWindowTokens: Object.freeze({ scope: contextWindow }),
-    autoCompactTokens: Object.freeze({ scope: autoCompact }),
-    maxOutputTokens: Object.freeze({ scope: maxOutput, ...(outputField && { nativeField: outputField }) }),
-  });
-}
-
-const observed = scopes("read_only", "unsupported", "unsupported");
-export const parameterCapabilities = Object.freeze({
-  codex: scopes("create_only", "create_only", "unsupported"),
-  aistudio: scopes("read_only", "unsupported", "session", "maxOutputLength"),
-  antigravity: observed,
-});
+export const parameterCapabilities = Object.freeze(Object.fromEntries(
+  platformIdentities.map(({ id, parameters }) => [id, parameters]),
+));
 
 const plain = value => value !== null && typeof value === "object" &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));

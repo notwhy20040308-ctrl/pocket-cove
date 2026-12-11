@@ -1,20 +1,27 @@
 import { workbenchTarget } from "./workbench-proxy.mjs";
-import { createApmWorkbenchProvider } from "./workbench-provider.mjs";
+import { createApmWorkbenchProvider, createWorkbenchProvider } from "./workbench-provider.mjs";
 import { hubEnablePath, hubStatusPath } from "../../contracts/workbench-hub.mjs";
 import { readProjectTimeline } from "../project-timeline.mjs";
-import { matchSessionPath, projectsPath, requestLimit } from "../../contracts/mobile-routes.mjs";
+import { isWorkbenchPath, matchSessionPath, projectsPath, requestLimit } from "../../contracts/mobile-routes.mjs";
 import { HttpError } from "../../shared/common.mjs";
 import { body } from "../../http/request.mjs";
 import { json } from "../../http/json-response.mjs";
 
-export function projectRoutes(config, context, hub) {
-  const externalProvider = hub.external
-    ? createApmWorkbenchProvider({
+export function projectRoutes(config, context = {}, hub, injectedProvider) {
+  const ownedProvider = !hub && !injectedProvider;
+  const externalProvider = injectedProvider ?? (ownedProvider
+    ? createWorkbenchProvider({
         config,
         coordination: context?.coordination,
         projectContext: context?.projectContext,
       })
-    : null;
+    : hub.external
+      ? createApmWorkbenchProvider({
+          config,
+          coordination: context?.coordination,
+          projectContext: context?.projectContext,
+        })
+      : null);
   const workbenchDescriptor = () => {
     if (externalProvider) {
       return { provider: externalProvider.id, capabilities: externalProvider.capabilities() };
@@ -26,6 +33,14 @@ export function projectRoutes(config, context, hub) {
     };
   };
   async function setupService() {
+    if (!hub) {
+      const caps = externalProvider.capabilities();
+      const ready = Object.values(caps).some(Boolean);
+      return { id: "workbench", labelZh: "工程中枢", labelEn: "Engineering Hub", ready,
+        status: ready ? "ready" : "not_configured",
+        detailZh: ready ? "工程中枢提供方已就绪" : "当前为轻量工作区模式",
+        detailEn: ready ? "Workbench provider is ready" : "Running in local workspace mode" };
+    }
     const state = await hub.status(context.gatewayId);
     const ready = state.enabled;
     const off = state.status === "disabled";
@@ -35,10 +50,30 @@ export function projectRoutes(config, context, hub) {
       detailEn:ready ? (state.mode === "local" ? "Local ledger is ready" : "Connected to the configured APM") : off ? "Turn on in phone settings" : "Ledger is unavailable"};
   }
   return {
-    capabilities: () => ({apm:hub.configured()}),
+    isWritePath: isWorkbenchPath,
+    capabilities: () => ({apm: !hub ? Object.values(externalProvider.capabilities()).some(Boolean) : hub.configured()}),
     healthFields: () => ({ workbench: workbenchDescriptor() }),
     setupService,
     async handle(req, res, url) {
+    if (!hub) {
+      if (req.method === "GET" && url.pathname === projectsPath) {
+        const page = await readProjectTimeline(context, "project", undefined, 0, { catalogue: true });
+        json(res, 200, { ok: true, enabled: true, apmAvailable: true, workbench: workbenchDescriptor(), ...page }, { validator: true });
+        return true;
+      }
+      const route = matchSessionPath(url.pathname);
+      if (req.method === "PATCH" && route?.action === "project") {
+        if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+        let key;
+        try { key = decodeURIComponent(route.key); }
+        catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
+        const input = await body(req, requestLimit(req.method, url.pathname));
+        const result = await context.projectContext.update(key, input, context.coordination.rawSession);
+        json(res, 200, { ok: true, ...result });
+        return true;
+      }
+      return Boolean(await externalProvider.handleRoute(req, res, url, context));
+    }
     const expectedMode = req.headers["x-pocket-expected-hub-mode"];
     if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
         expectedMode !== (hub.external ? "external" : "local")) {

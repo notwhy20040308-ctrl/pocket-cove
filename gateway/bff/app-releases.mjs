@@ -1,20 +1,18 @@
+import appRelease from "../contracts/app-release.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { matchesEtag } from "../http/json-response.mjs";
 import { HttpError } from "../shared/common.mjs";
 
 const digest = /^[a-f0-9]{64}$/;
-const androidPackage = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const maxApkBytes = 200 * 1024 * 1024;
+const uiConfigRetryDelays = [20, 50, 100];
+const uiConfigSharingErrors = new Set(["EBUSY", "EPERM", "EACCES"]);
 const missing = () => new HttpError(404, "APP_RELEASE_NOT_FOUND", "当前频道暂无可下载的安装包");
-
-function matchesPackage(value, expected) {
-  if (typeof value !== "string" || !androidPackage.test(value)) return false;
-  return !expected || value === expected;
-}
 
 function watchUiConfig(directory, invalidate) {
   const root = resolve(directory);
@@ -22,10 +20,11 @@ function watchUiConfig(directory, invalidate) {
   let closed = false;
   function changed() {
     clearTimeout(debounce);
-    if (!closed) debounce = setTimeout(invalidate, 15);
+    if (!closed) debounce = setTimeout(invalidate, 15).unref();
   }
   function attach() {
     if (closed) return;
+    clearTimeout(retry);
     watcher?.close();
     let target = root, entry = "ui-config.json";
     let missing;
@@ -42,8 +41,7 @@ function watchUiConfig(directory, invalidate) {
       } catch (error) {
         const parent = dirname(target);
         if (parent === target || !["ENOENT", "ENOTDIR"].includes(error.code)) {
-          retry = setTimeout(() => { if (attach()) changed(); }, 2000);
-          retry.unref();
+          retry = setTimeout(() => { if (attach()) changed(); }, 2000).unref();
           return;
         }
         missing = error.code === "ENOENT" ? target : undefined;
@@ -65,39 +63,64 @@ function watchUiConfig(directory, invalidate) {
   };
 }
 
-export function appReleases(directory, expectedPackage) {
+export function appReleases(directory) {
   if (!directory) return;
   let current;
   let nextPoll = 0;
   let currentUiConfig;
+  let latestValidUiConfig;
   let stopWatching;
-  const listeners = new Set();
+  const listeners = new Map();
+  function refreshUiConfig() {
+    const snapshot = readUiConfig().then(value => {
+      if (currentUiConfig !== snapshot) return currentUiConfig;
+      if (value) latestValidUiConfig = value;
+      return latestValidUiConfig;
+    });
+    currentUiConfig = snapshot;
+    return snapshot;
+  }
   function deliver(listener, snapshot) {
+    const subscription = listeners.get(listener);
     snapshot.then(value => {
-      if (value && currentUiConfig === snapshot && listeners.has(listener)) listener(value);
+      if (value && currentUiConfig === snapshot && listeners.get(listener) === subscription
+        && subscription.delivered !== value) {
+        subscription.delivered = value;
+        listener(value);
+      }
     });
   }
   function invalidate() {
-    currentUiConfig = readUiConfig();
-    for (const listener of listeners) deliver(listener, currentUiConfig);
+    const snapshot = refreshUiConfig();
+    for (const listener of listeners.keys()) deliver(listener, snapshot);
   }
   function stop() {
     stopWatching?.();
     stopWatching = undefined;
     currentUiConfig = undefined;
+    latestValidUiConfig = undefined;
     listeners.clear();
+  }
+  async function readUiConfigFile() {
+    const path = join(directory, "ui-config.json");
+    for (let attempt = 0; ; attempt++) {
+      try { return await readFile(path, "utf8"); }
+      catch (error) {
+        const wait = uiConfigRetryDelays[attempt];
+        if (wait === undefined || !uiConfigSharingErrors.has(error.code)) throw error;
+        await delay(wait);
+      }
+    }
   }
   async function readUiConfig() {
     try {
-      const value = JSON.parse(await readFile(join(directory, "ui-config.json"), "utf8"));
+      const value = JSON.parse(await readUiConfigFile());
       if ((value?.channel ?? "stable") === "stable" && value?.schema === 1 && Number.isSafeInteger(value.revision) && value.revision > 0
         && value.grant?.payload && value.grant?.signature
         && value.config?.payload && value.config?.signature) {
         return value;
       }
-    } catch (error) {
-      if (error.code !== "ENOENT") { /* ignore transient or invalid file */ }
-    }
+    } catch { /* Missing or invalid UI config is unavailable. */ }
     return undefined;
   }
   async function record(versionCode) {
@@ -106,7 +129,7 @@ export function appReleases(directory, expectedPackage) {
     try { value = JSON.parse(await readFile(path, "utf8")); }
     catch (error) { if (error.code === "ENOENT") throw missing(); throw error; }
     if ((value.channel ?? "stable") !== "stable"
-      || !matchesPackage(value.packageName, expectedPackage) || !Number.isSafeInteger(value.versionCode) || value.versionCode <= 0
+      || value.packageName !== appRelease.packageName || !Number.isSafeInteger(value.versionCode) || value.versionCode <= 0
       || (versionCode && String(value.versionCode) !== versionCode)
       || !Number.isSafeInteger(value.bytes) || value.bytes < 1 || value.bytes > maxApkBytes || !digest.test(value.sha256)
       || !digest.test(value.signerSha256) || typeof value.versionName !== "string" || typeof value.publishedAt !== "string") {
@@ -134,11 +157,13 @@ export function appReleases(directory, expectedPackage) {
     uiConfig: readUiConfig,
     subscribeUiConfig(listener) {
       stopWatching ??= watchUiConfig(directory, invalidate);
-      listeners.add(listener);
-      currentUiConfig ??= readUiConfig();
-      deliver(listener, currentUiConfig);
+      const subscription = {};
+      listeners.set(listener, subscription);
+      deliver(listener, currentUiConfig ?? refreshUiConfig());
       return () => {
-        if (listeners.delete(listener) && !listeners.size) stop();
+        if (listeners.get(listener) !== subscription) return;
+        listeners.delete(listener);
+        if (!listeners.size) stop();
       };
     },
     close: stop,

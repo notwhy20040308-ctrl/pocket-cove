@@ -110,12 +110,28 @@ function readMessage(row, id, userBody, subagent) {
     ...(reference ? { reference } : {}), ...(type === failure ? { kind: "notice" } : {}) };
 }
 
-export function nativeHistory(file, id, { before, after, limit = 50, userBody, child: subagent, includeQuestions = true, validateOnly = false } = {}) {
+// Real native databases index status. Terminal message steps can dominate the history by orders of magnitude.
+function settledEnd(db) {
+  if (!db) return 0;
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_steps_status' AND tbl_name='steps'").get())
+    return db.prepare(`SELECT coalesce((SELECT min(idx) FROM steps WHERE step_type IN (${messageTypes})
+      AND status NOT IN (${finishedMessage})),max(idx)+1,0) n FROM steps`).get().n;
+  let end=db.prepare("SELECT coalesce(max(idx)+1,0) n FROM steps").get().n;
+  const first=db.prepare(`SELECT min(idx) n FROM steps INDEXED BY idx_steps_status WHERE status=? AND step_type IN (${messageTypes})`);
+  for (const {status} of db.prepare(`SELECT DISTINCT status FROM steps INDEXED BY idx_steps_status
+    WHERE status NOT IN (${finishedMessage})`).iterate()) {
+    const idx=first.get(status).n;
+    if (idx!=null) end=Math.min(end,idx);
+  }
+  return end;
+}
+
+export function nativeHistory(file, id, { before, after, limit = 50, userBody, child: subagent, includeQuestions = true, validateOnly = false } = {}, watermarks) {
   const prefix = "agy-db-" + sha("antigravity:" + id).slice(0, 16) + ".";
+  const beforeGeneration = watermarks?.generation(file);
   return history(file, id, db => {
-    // Never advance a resume cursor past a planner row that is still being written.
-    const end = db?.prepare(`SELECT coalesce((SELECT min(idx) FROM steps WHERE step_type IN (${messageTypes})
-      AND status NOT IN (${finishedMessage})),max(idx)+1,0) AS n FROM steps`).get().n ?? 0;
+    const facts = watermarks?.snapshot(file,id,beforeGeneration) ?? {};
+    const end = facts.settledEnd ??= settledEnd(db);
     const cursor = before ?? after;
     const tracked = new Set();
     let pos = end;
@@ -157,12 +173,15 @@ export function nativeHistory(file, id, { before, after, limit = 50, userBody, c
         }
       }
       if (includeQuestions && !cursor) {
-        const open = db.prepare(`SELECT idx,metadata,step_payload FROM steps WHERE idx<? AND ${questionCandidate}
-          AND status NOT IN (${finished}) ORDER BY idx`).iterate(end);
-        for (const row of open) if (isQuestionStep(row, id)) remember(row.idx);
+        if (!facts.openQuestions) {
+          const open = db.prepare(`SELECT idx,metadata,step_payload FROM steps WHERE idx<? AND ${questionCandidate}
+            AND status NOT IN (${finished}) ORDER BY idx`).iterate(end);
+          for (const row of open) if (isQuestionStep(row, id)) remember(row.idx);
+          facts.openQuestions=[...tracked];
+        } else for (const idx of facts.openQuestions) remember(idx);
       }
       const question = !includeQuestions ? "0" : forward ? questionCandidate : `(${questionCandidate} AND status IN (${finished}))`;
-      const rows = db.prepare(`SELECT idx,step_type,status,metadata,step_payload FROM steps
+      const rows = db.prepare(`SELECT idx,step_type,status,metadata,step_payload FROM steps NOT INDEXED
         WHERE idx>=? AND idx<? AND (${standard} OR (${question})) AND length(step_payload)<=?
         ORDER BY idx ${forward ? "ASC" : "DESC"}`).iterate(forward ? pos : 0, forward ? end : pos, maxStepBytes);
       for (const row of rows) {

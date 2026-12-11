@@ -4,7 +4,7 @@ export const unsupportedPending = Object.freeze({ schemaVersion: 1,
   approval: Object.freeze({ observe: false, answer: false }),
   question: Object.freeze({ observe: false, answer: false }) });
 export const operationPattern = /^[A-Za-z0-9_-]{8,128}$/;
-export const states = ["pending", "answered", "dismissed_on_desktop", "expired", "superseded"];
+export const states = ["pending", "answered", "dismissed_on_desktop", "expired", "superseded", "skipped"];
 
 // Adapters advertise only decisions that the original request can apply.
 const decisionLabels = Object.freeze({

@@ -1,9 +1,9 @@
 import { Worker } from "node:worker_threads";
-import { json as respondJson } from "../http/json-response.mjs";
-import { sameSecret } from "../shared/common.mjs";
-import { createUsageRecapService } from "./store.mjs";
+import { json as respondJson, jsonBytes } from "../http/json-response.mjs";
+import { createUsageRecapService, normalizeRecapQuery } from "./store.mjs";
 
-const maxPendingReads = 12;
+const maxReadKeys = 12;
+const recapCacheTtl = 500;
 const readTimeout = 45_000;
 
 function recapUnavailable() {
@@ -46,8 +46,8 @@ function workerService({ disableTimers = false, workerEntry, sourceConfig, platf
     active.unref();
   }
 
-  function read(request) {
-    if (closing || pending.size >= maxPendingReads) return Promise.reject(recapUnavailable());
+  function read(request, timeout) {
+    if (closing) return Promise.reject(recapUnavailable());
     start();
     const active = worker;
     const id = ++nextId;
@@ -56,7 +56,7 @@ function workerService({ disableTimers = false, workerEntry, sourceConfig, platf
         pending.delete(id);
         reject(recapUnavailable());
         if (!pending.size && !closing) active.unref();
-      }, readTimeout);
+      }, timeout);
       pending.set(id, { resolve, reject, timer });
       active.ref();
       active.postMessage({ id, request });
@@ -79,26 +79,68 @@ function workerService({ disableTimers = false, workerEntry, sourceConfig, platf
   return { start, read, stop };
 }
 
+// Mounted as a mobile extension after the gateway authenticates the request.
 export function usageRecapRoutes(config, options = {}) {
   const service = options.collectDayEvents || options.collectRangeEvents
     ? createUsageRecapService(config, options)
     : workerService(options);
   service.start();
 
+  let closed = false;
+  const inFlight = new Map();
+  const cached = new Map();
+
+  function evict(key) {
+    clearTimeout(cached.get(key)?.timer);
+    cached.delete(key);
+  }
+
+  async function read(query) {
+    if (closed) throw recapUnavailable();
+    const key = JSON.stringify([query.period, query.key]);
+    const active = inFlight.get(key);
+    if (active && (!query.refresh || active.refresh)) return active.result;
+    const hit = cached.get(key);
+    if (!query.refresh && hit && hit.expiresAt > performance.now()) return hit.value;
+    if (!active && inFlight.size >= maxReadKeys) throw recapUnavailable();
+    if (query.refresh) evict(key);
+
+    const deadline = performance.now() + readTimeout;
+    const flight = {
+      refresh: query.refresh,
+      result: Promise.resolve().then(async () => {
+        // Serialize a forced refresh after the ordinary read within the same timeout budget.
+        if (active) await active.result.catch(() => {});
+        const remaining = deadline - performance.now();
+        if (closed || remaining <= 0) throw recapUnavailable();
+        const { payload, etag } = await service.read(query, remaining);
+        const value = { body: Buffer.from(JSON.stringify(payload)), etag };
+        if (!closed && inFlight.get(key) === flight) {
+          evict(key);
+          if (cached.size >= maxReadKeys) evict(cached.keys().next().value);
+          const timer = setTimeout(() => evict(key), recapCacheTtl);
+          timer.unref();
+          cached.set(key, { value, timer, expiresAt: performance.now() + recapCacheTtl });
+        }
+        return value;
+      }).finally(() => {
+        if (inFlight.get(key) === flight) inFlight.delete(key);
+      }),
+    };
+    inFlight.set(key, flight);
+    return flight.result;
+  }
+
   async function handle(req, res, url) {
     if (req.method !== "GET" || url.pathname !== "/api/timeline" || url.searchParams.get("view") !== "usage-recap") {
       return false;
-    }
-    if (!options.authenticatedByGateway && !sameSecret(req.headers["x-pocket-app-key"], config.appKey)) {
-      respondJson(res, 401, { error: "AUTH_REQUIRED", message: "需要 AgentPocket App Key" });
-      return true;
     }
     const period = url.searchParams.get("period") ?? "day";
     const key = url.searchParams.get("key") ?? "";
     const refresh = ["1", "true"].includes(url.searchParams.get("refresh"));
     try {
-      const { payload, etag } = await service.read({ period, key, refresh });
-      respondJson(res, 200, payload, { validator: etag, conditional: !refresh });
+      const { body, etag } = await read(normalizeRecapQuery({ period, key, refresh }));
+      jsonBytes(res, 200, body, { validator: etag, conditional: !refresh });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
       respondJson(res, status, {
@@ -109,5 +151,12 @@ export function usageRecapRoutes(config, options = {}) {
     return true;
   }
 
-  return { handle, close: service.stop };
+  return {
+    handle,
+    close() {
+      closed = true;
+      for (const key of cached.keys()) evict(key);
+      return service.stop();
+    },
+  };
 }

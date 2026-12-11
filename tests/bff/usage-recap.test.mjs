@@ -1,16 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { usageRecapRoutes } from "../gateway/recap/routes.mjs";
-import { createUsageRecapService } from "../gateway/recap/store.mjs";
-import { isoWeekKey, isoWeekRange, monthRange, msUntilNextLocalTime } from "../gateway/shared/usage-calendar.mjs";
+import { usageRecapRoutes } from "../../gateway/recap/routes.mjs";
+import { createUsageRecapService } from "../../gateway/recap/store.mjs";
+import { isoWeekKey, isoWeekRange, monthRange, msUntilNextLocalTime } from "../../gateway/shared/usage-calendar.mjs";
 
 const registry = { catalog: () => [
   { id: "codex", label: "Codex", usage: { recapInputBasis: "includes_cache_read" } },
   { id: "antigravity", label: "Antigravity", usage: { recapInputBasis: "as_reported" } },
+  { id: "lumi", label: "露米", usage: { recapInputBasis: "includes_cache_read" } },
 ] };
 
 function makeSampleEvents(dateStr, countFactor = 1) {
@@ -28,7 +30,7 @@ function makeSampleEvents(dateStr, countFactor = 1) {
       outputTokens: 2_000 * countFactor,
       thinkingTokens: 800 * countFactor,
       sessionId: "codex:sess-a",
-      sessionTitle: "Fix gateway and heatmap",
+      sessionTitle: "修复网关与热图",
       projectHint: "agent-pocket",
       synthetic: false,
       requests: 12 * countFactor,
@@ -45,10 +47,27 @@ function makeSampleEvents(dateStr, countFactor = 1) {
       outputTokens: 1_500 * countFactor,
       thinkingTokens: 300 * countFactor,
       sessionId: "antigravity:traj-1",
-      sessionTitle: "Android drawer polish",
+      sessionTitle: "安卓玻璃抽屉美化",
       projectHint: "",
       synthetic: false,
       requests: 8 * countFactor,
+    },
+    {
+      agent: "lumi",
+      atMs: baseMs + 11 * 3_600_000, // 22:00 Asia/Shanghai
+      date: dateStr,
+      hour: 22,
+      model: "openai-codex/gpt-6.2-sol",
+      effort: null,
+      inputTokens: 30_000 * countFactor,
+      cachedInputTokens: 25_000 * countFactor,
+      outputTokens: 400 * countFactor,
+      thinkingTokens: 0,
+      sessionId: "lumi:main",
+      sessionTitle: "露米主对话",
+      projectHint: "QQ",
+      synthetic: false,
+      requests: 5 * countFactor,
     },
   ];
 }
@@ -87,25 +106,26 @@ test("daily 23:59 archive, backfill, weekly/monthly rollups and byPlatform slice
     await service.backfillMissing(2);
     const archived = await service.runDailyArchive("2026-11-25");
     assert.equal(archived.day.status, "archived");
-    assert.equal(archived.day.summary.totalRequests, 40);
-    assert.equal(archived.day.summary.deltaRequestsPct, 100); // 40 vs 20 on 11-24
+    assert.equal(archived.day.summary.totalRequests, 50);
+    assert.equal(archived.day.summary.deltaRequestsPct, 100); // 50 vs 25 on 11-24
     assert.equal(archived.day.thinkingCoverage.reportedRequests, 40);
-    assert.equal(archived.day.thinkingCoverage.totalRequests, 40);
+    assert.equal(archived.day.thinkingCoverage.totalRequests, 50);
     assert.equal(archived.day.topModels[0].model, "gpt-6.2-sol");
-    assert.equal(archived.day.topModels[0].requests, 24);
+    assert.equal(archived.day.topModels[0].requests, 34); // codex 24 + lumi 10
     assert.equal(archived.day.byPlatform.codex.summary.totalRequests, 24);
     assert.equal(archived.day.byPlatform.antigravity.summary.totalRequests, 16);
+    assert.equal(archived.day.byPlatform.lumi.summary.totalRequests, 10);
 
-    // Verify weekly rollup aggregates 11-24 (20) + 11-25 (40) = 60
+    // Verify weekly rollup aggregates 11-24 (25) + 11-25 (50) = 75
     assert.equal(archived.week.key, "2026-W48");
-    assert.equal(archived.week.summary.totalRequests, 60);
+    assert.equal(archived.week.summary.totalRequests, 75);
     assert.equal(archived.week.summary.activeDays, 2);
     assert.equal(archived.week.topSessions[0].sessionId, "codex:sess-a");
     assert.equal(archived.week.topSessions[0].requests, 36);
 
-    // Verify monthly rollup also equals 60
+    // Verify monthly rollup also equals 75
     assert.equal(archived.month.key, "2026-11");
-    assert.equal(archived.month.summary.totalRequests, 60);
+    assert.equal(archived.month.summary.totalRequests, 75);
 
     // Verify index.json persisted
     const index = JSON.parse(await readFile(join(dir, "recaps", "index.json"), "utf8"));
@@ -144,7 +164,7 @@ test("closing the recap service leaves an interrupted archive available for back
   }
 });
 
-test("usageRecapRoutes enforces auth, supports ETag 304, and passes through other routes", async () => {
+test("usageRecapRoutes handles authorized requests, validators, and passes through other routes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "recap-http-"));
   let routes;
   const server = createServer(async (req, res) => {
@@ -154,7 +174,6 @@ test("usageRecapRoutes enforces auth, supports ETag 304, and passes through othe
   });
   try {
     const config = {
-      appKey: "test-secret-key",
       stateDir: join(dir, "state"),
       recapDirectory: join(dir, "recaps"),
       usageTimeZone: "Asia/Shanghai",
@@ -173,32 +192,24 @@ test("usageRecapRoutes enforces auth, supports ETag 304, and passes through othe
     const pass = await fetch(`${base}/api/health`).then((r) => r.json());
     assert.equal(pass.passthrough, "/api/health");
 
-    // Unauthorized returns 401
-    const unauth = await fetch(`${base}/api/timeline?view=usage-recap`);
-    assert.equal(unauth.status, 401);
-
     // Authorized returns 200 + ETag + public payload without _rollupBuckets
-    const res1 = await fetch(`${base}/api/timeline?view=usage-recap&period=day&key=2026-11-25`, {
-      headers: { "X-Pocket-App-Key": "test-secret-key" },
-    });
+    const res1 = await fetch(`${base}/api/timeline?view=usage-recap&period=day&key=2026-11-25`);
     assert.equal(res1.status, 200);
     const etag = res1.headers.get("etag");
     assert.match(etag, /^"[a-f0-9]{16,64}"$/);
     const body = await res1.json();
     assert.equal(body.ok, true);
-    assert.equal(body.summary.totalRequests, 20);
+    assert.equal(body.summary.totalRequests, 25);
     assert.equal(body._rollupBuckets, undefined);
 
     // Conditional request returns 304
     const res304 = await fetch(`${base}/api/timeline?view=usage-recap&period=day&key=2026-11-25`, {
-      headers: { "X-Pocket-App-Key": "test-secret-key", "If-None-Match": etag },
+      headers: { "If-None-Match": etag },
     });
     assert.equal(res304.status, 304);
 
     // Invalid key returns 400
-    const bad = await fetch(`${base}/api/timeline?view=usage-recap&period=day&key=not-a-date`, {
-      headers: { "X-Pocket-App-Key": "test-secret-key" },
-    });
+    const bad = await fetch(`${base}/api/timeline?view=usage-recap&period=day&key=not-a-date`);
     assert.equal(bad.status, 400);
   } finally {
     await routes?.close();

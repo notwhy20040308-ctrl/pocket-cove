@@ -1,21 +1,22 @@
+import { usageWorkerConfig } from "../adapters/usage-worker-platforms.mjs";
 import { Worker } from "node:worker_threads";
 import { indexedUsageReads } from "../storage/gateway-index/served-usage.mjs";
 
 export function mobileUsageIndex(config) {
   if (config.usageIndexMode==="legacy" || !config.stateDir) return;
   const reads=indexedUsageReads(config);
-  const sourceFields=["stateDir","codexHome","codexManagedHome","indexSourceStateDir","antigravityBrain","antigravitySummaries","antigravityUsageSnapshot",
-    "antigravityTelemetryCache","usageTimeZone","usageIndexMode"];
-  const workerData=Object.fromEntries(sourceFields.map(key=>[key,config[key]]));
+  const workerData = usageWorkerConfig(config, ["stateDir", "usageTimeZone", "usageIndexMode"], "indexFields");
   let worker, closing=false, restart, failures=0;
   function start() {
     if (closing) return;
     const w=new Worker(new URL("../adapters/index-ingest-worker.mjs",import.meta.url),{workerData});
+    const started = performance.now();
     worker=w;
-    w.on("message",message=>{if (message.error) console.warn("Usage index source",message.platform,message.error);});
+    w.on("message",message=>{if (message.error) console.warn("Usage index source",message.platform,message.event ?? "ingest",message.error);});
     w.on("error",error=>console.warn("Usage index worker",error.message));
     w.on("exit",()=>{
       if (worker===w) worker=undefined;
+      if (performance.now() - started >= 60_000) failures = 0;
       if (!closing) restart=setTimeout(start,Math.min(60_000,2000*2**Math.min(failures++,5))).unref();
     });
     w.unref();

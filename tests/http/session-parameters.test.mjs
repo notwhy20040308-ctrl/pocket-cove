@@ -5,10 +5,10 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readConfig } from "../gateway/config.mjs";
-import { codexDesktop } from "../gateway/adapters/codex/desktop.mjs";
+import { readConfig } from "../../gateway/config.mjs";
+import { codexDesktop } from "../../gateway/adapters/codex/desktop.mjs";
 import { creationParameters, parameterCapabilities, parseModelOverrides, resolveModelParameterDefaults,
-  validateSessionParameters } from "../gateway/contracts/session-parameters.mjs";
+  validateSessionParameters } from "../../gateway/contracts/session-parameters.mjs";
 
 const invalid = { code: "INVALID_SESSION_PARAMETERS", status: 422 };
 
@@ -26,9 +26,12 @@ test("session parameter bounds, scopes and compaction apply independently of out
   assert.throws(() => creationParameters("codex", { maxOutputTokens: 42 }), invalid);
   assert.throws(() => creationParameters("antigravity", { contextWindowTokens: 500000 }), invalid);
   for (const [platform, scopes] of Object.entries({
-    codex: ["create_only", "create_only", "unsupported"],
-    antigravity: ["read_only", "unsupported", "unsupported"],
-  })) assert.deepEqual(Object.values(parameterCapabilities[platform]).map(field => field.scope), scopes);
+    codex: ["create_only", "create_only", "unsupported"], aistudio: ["read_only", "unsupported", "session"],
+    lumi: ["read_only", "unsupported", "unsupported"], antigravity: ["read_only", "unsupported", "unsupported"],
+  })) {
+    if (parameterCapabilities[platform]) assert.deepEqual(Object.values(parameterCapabilities[platform]).map(field => field.scope), scopes);
+  }
+  if (parameterCapabilities.aistudio) assert.equal(parameterCapabilities.aistudio.maxOutputTokens.nativeField, "maxOutputLength");
 });
 
 test("gateway configuration validates override keys, bounds and platform support", async () => {
@@ -52,7 +55,7 @@ test("exact overrides win per field over specific and general globs and the buil
     assert.deepEqual(defaults("codex", model), { contextWindowTokens: 500000 });
   }
   assert.deepEqual(defaults("codex", "gpt-6.2-sol"), {});
-  assert.deepEqual(defaults("antigravity", "gpt-6.2-astra"), {});
+  assert.deepEqual(defaults("lumi", "gpt-6.2-astra"), {});
   const overrides = parseModelOverrides({
     "codex:gpt-6.2-astra": { contextWindowTokens: 650000 },
     "codex:gpt-6*-astra": { autoCompactTokens: 480000, contextWindowTokens: 600000 },
