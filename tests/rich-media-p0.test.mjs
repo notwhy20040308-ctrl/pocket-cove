@@ -138,6 +138,11 @@ test("formal message fixture, source scope, current source, expiry and streaming
   const code = ["```md", file.text, "```", "", "> " + file.text, "", "echo " + file.text, "", "`copy D:/artifacts/x.png`"].join("\n");
   assert.ok(!richNodes(code).some(x => x.kind));
   assert.ok(!richNodes("[bad](https://username@example.org)").some(x => x.kind));
+  const posixImg = richNodes("![图 0](/home/runner/artifacts/图 (0).png)").filter(Boolean);
+  assert.deepEqual(posixImg, [{ label: "图 0", kind: "image", file: "/home/runner/artifacts/图 (0).png" }]);
+  const posixFileUri = richNodes("![图 1](file:///home/runner/artifacts/%E5%9B%BE%20(1).png)").filter(Boolean);
+  assert.deepEqual(posixFileUri, [{ label: "图 1", kind: "image", file: "/home/runner/artifacts/图 (1).png" }]);
+  assert.deepEqual(richNodes("[API](/api/v1/users)").filter(Boolean), ["API"]);
 });
 
 test("verified Windows handles and real mobile history, SSE and media downloads", { timeout: 60000 }, async t => {

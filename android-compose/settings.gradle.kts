@@ -1,15 +1,19 @@
 pluginManagement {
   repositories {
-    maven("https://maven.aliyun.com/repository/gradle-plugin")
-    maven("https://maven.aliyun.com/repository/google")
-    maven("https://maven.aliyun.com/repository/public")
+    if (!System.getenv("CI")?.trim().equals("true", ignoreCase = true)) {
+      maven("https://maven.aliyun.com/repository/gradle-plugin")
+      maven("https://maven.aliyun.com/repository/google")
+      maven("https://maven.aliyun.com/repository/public")
+    }
     google {
       content {
         includeGroupByRegex("androidx.*")
         includeGroupByRegex("com\\.android.*")
         includeGroupByRegex("com\\.google.*")
+        excludeGroup("com.google.devtools.ksp")
       }
     }
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     gradlePluginPortal()
   }
@@ -18,15 +22,19 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
-    maven("https://maven.aliyun.com/repository/google")
-    maven("https://maven.aliyun.com/repository/public")
+    if (!System.getenv("CI")?.trim().equals("true", ignoreCase = true)) {
+      maven("https://maven.aliyun.com/repository/google")
+      maven("https://maven.aliyun.com/repository/public")
+    }
     google {
       content {
         includeGroupByRegex("androidx.*")
         includeGroupByRegex("com\\.android.*")
         includeGroupByRegex("com\\.google.*")
+        excludeGroup("com.google.devtools.ksp")
       }
     }
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
   }
 }

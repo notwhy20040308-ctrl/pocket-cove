@@ -462,17 +462,17 @@ test("P0-2 + P1-8 Cross-Platform: markdown-file-refs + document-roots work end-t
       ],
     );
 
-    for (const badPath of [
-      "../secret.md",
-      "/etc/passwd.md",
-      "//server/share/README.md",
-      ".git/info.md",
-      ".env.md",
-      "node_modules/pkg/README.md",
-      "docs\\windows-slash.md",
+    for (const [badPath, expected] of [
+      ["../secret.md", { error: "FORBIDDEN", reason: "OUTSIDE_ROOT" }],
+      ["/etc/passwd.md", { error: "FORBIDDEN", reason: "OUTSIDE_ROOT" }],
+      ["//server/share/README.md", { error: "FORBIDDEN" }],
+      [".git/info.md", { error: "FORBIDDEN" }],
+      [".env.md", { error: "FORBIDDEN" }],
+      ["node_modules/pkg/README.md", { error: "FORBIDDEN" }],
+      ["docs\\windows-slash.md", { error: "FORBIDDEN" }],
     ]) {
       const rejected = resolveAllowedDocumentPath(badPath, { workspace, roots, platform, home });
-      assert.deepEqual(rejected, { error: "FORBIDDEN" }, `expected FORBIDDEN on ${platform} for ${badPath}`);
+      assert.deepEqual(rejected, expected, `expected FORBIDDEN on ${platform} for ${badPath}`);
     }
   }
 });

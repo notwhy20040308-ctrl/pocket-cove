@@ -40,6 +40,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Accept Android SDK licenses & prepare local.properties
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          SDK_MANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "${SDK_MANAGER}" ]; then
+            yes | "${SDK_MANAGER}" --licenses >/dev/null 2>&1 || true
+          fi
+          if [ -d "${SDK_DIR}" ] && [ ! -f android-compose/local.properties ]; then
+            echo "sdk.dir=${SDK_DIR}" > android-compose/local.properties
+          fi
+          chmod +x android-compose/gradlew
+
       - name: Verify architecture and structure gates
         run: python3 -B -X utf8 android-compose/tools/check_structure.py
 

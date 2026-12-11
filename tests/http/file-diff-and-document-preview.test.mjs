@@ -20,6 +20,7 @@ const EVIDENCE_BASE = process.env.AGENT_POCKET_EVIDENCE ?? tmpdir();
 const pemBegin = (kind = "") => ["-----" + "BEGIN", kind, "PRIVATE KEY" + "-----"].filter(Boolean).join(" ");
 const pemEnd = (kind = "") => ["-----" + "END", kind, "PRIVATE KEY" + "-----"].filter(Boolean).join(" ");
 const APP_KEY = "synthetic-p3-diff-doc-preview-key";
+const toFileUri = (p) => "file://" + (p.startsWith("/") ? "" : "/") + p.replaceAll("\\", "/");
 
 async function listen(server) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -117,7 +118,8 @@ test("extractMarkdownFileRefs and documentRoots parse cleanly and stay separate 
     "```",
   ].join("\n");
 
-  const refs = extractMarkdownFileRefs(raw);
+  const winOpts = { platform: "win32" };
+  const refs = extractMarkdownFileRefs(raw, winOpts);
   assert.deepEqual(
     refs.map((r) => [r.refIndex, r.rawPath, r.label, r.ext]),
     [
@@ -141,29 +143,29 @@ test("extractMarkdownFileRefs and documentRoots parse cleanly and stay separate 
     },
     antigravityBrain: "D:/brain-dir",
   };
-  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/workspace/demo"), ["D:\\workspace\\demo", "D:\\sandbox\\Artifacts"]);
+  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/workspace/demo", winOpts), ["D:\\workspace\\demo", "D:\\sandbox\\Artifacts"]);
   assert.deepEqual(
-    documentRoots(cfg, "codex:s1", "D:/workspace/.worktrees/demo/feat-a"),
+    documentRoots(cfg, "codex:s1", "D:/workspace/.worktrees/demo/feat-a", winOpts),
     ["D:\\workspace\\.worktrees\\demo\\feat-a", "D:\\sandbox\\Artifacts"]
   );
   assert.deepEqual(
-    documentRoots(cfg, "antigravity:a1", "D:/workspace/demo"),
+    documentRoots(cfg, "antigravity:a1", "D:/workspace/demo", winOpts),
     ["D:\\workspace\\demo", "D:\\sandbox\\Artifacts", "D:\\brain-dir\\a1"]
   );
-  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/other-unregistered"), ["D:\\brain-dir\\a1"]);
-  assert.deepEqual(documentRoots(cfg, "antigravity:a2", "D:/other-unregistered"), ["D:\\brain-dir\\a2"]);
-  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/other-unregistered"), []);
-  assert.deepEqual(documentRoots(cfg, "antigravity:../escape", "D:/other-unregistered"), []);
-  assert.ok(!documentRoots(cfg, "codex:s1", "D:/workspace/demo").some((r) => r.includes("RichOnly")));
-  assert.ok(!documentRoots(cfg, "antigravity:a1", "D:/workspace/demo").some((r) => r.includes("RichOnly")));
-  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "codex:s1", "D:/workspace/demo"), []);
-  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "antigravity:a1", "D:/workspace/demo"), []);
+  assert.deepEqual(documentRoots(cfg, "antigravity:a1", "D:/other-unregistered", winOpts), ["D:\\brain-dir\\a1"]);
+  assert.deepEqual(documentRoots(cfg, "antigravity:a2", "D:/other-unregistered", winOpts), ["D:\\brain-dir\\a2"]);
+  assert.deepEqual(documentRoots(cfg, "codex:s1", "D:/other-unregistered", winOpts), []);
+  assert.deepEqual(documentRoots(cfg, "antigravity:../escape", "D:/other-unregistered", winOpts), []);
+  assert.ok(!documentRoots(cfg, "codex:s1", "D:/workspace/demo", winOpts).some((r) => r.includes("RichOnly")));
+  assert.ok(!documentRoots(cfg, "antigravity:a1", "D:/workspace/demo", winOpts).some((r) => r.includes("RichOnly")));
+  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "codex:s1", "D:/workspace/demo", winOpts), []);
+  assert.deepEqual(documentRoots({ ...cfg, documentRoots: [] }, "antigravity:a1", "D:/workspace/demo", winOpts), []);
   assert.deepEqual(
-    documentRoots({ ...cfg, documentRoots: ["D:/workspace/demo/docs"] }, "codex:s1", "D:/workspace/demo"),
+    documentRoots({ ...cfg, documentRoots: ["D:/workspace/demo/docs"] }, "codex:s1", "D:/workspace/demo", winOpts),
     ["D:\\workspace\\demo\\docs"]
   );
   assert.deepEqual(
-    documentRoots({ ...cfg, documentRoots: { "codex:s1": [] } }, "codex:s1", "D:/workspace/demo"),
+    documentRoots({ ...cfg, documentRoots: { "codex:s1": [] } }, "codex:s1", "D:/workspace/demo", winOpts),
     []
   );
 });
@@ -356,11 +358,11 @@ async function setupFixture(t) {
   const codexDocMsgText = [
     "Review these docs:",
     `[README](docs/README.md)`,
-    `[Design](file:///${markdownExtPath.replaceAll("\\", "/")})`,
+    `[Design](${toFileUri(markdownExtPath)})`,
     `[Large](docs/large.md)`,
-    `[MediaDoc](file:///${mediaDocPath.replaceAll("\\", "/")})`,
+    `[MediaDoc](${toFileUri(mediaDocPath)})`,
     `[Outside](../outside-workspace/escape.md)`,
-    `[BrainDoc](file:///${brainDocPath.replaceAll("\\", "/")})`,
+    `[BrainDoc](${toFileUri(brainDocPath)})`,
     `[GitDoc](.git/info.md)`,
     `[EnvDoc](.env.md)`,
     `[KeysDoc](keys/key-notes.md)`,
@@ -371,7 +373,7 @@ async function setupFixture(t) {
     `[MissingDoc](docs/missing.md)`,
     `[TxtFile](docs/plain.txt)`,
     `[External review](${review})`,
-    `[External design](file:///${design})`,
+    `[External design](${toFileUri(design)})`,
     `[Private file](${privateDoc})`,
   ].join("\n");
 
@@ -506,7 +508,7 @@ async function setupFixture(t) {
   `);
   agDb
     .prepare("INSERT INTO conversation_summaries (conversation_id, title, workspace_uris) VALUES (?, ?, ?)")
-    .run("ag-sess", "AG P3 Session", JSON.stringify(["file:///" + workspace.replaceAll("\\", "/")]));
+    .run("ag-sess", "AG P3 Session", JSON.stringify([toFileUri(workspace)]));
   agDb.close();
 
   const agTranscript = join(agLogs, "transcript.jsonl");
@@ -1296,11 +1298,10 @@ test("ISS-388 Break A & C: own brain & paired artifact markdown links become poc
   agDb.exec("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT);");
   agDb
     .prepare("INSERT INTO conversation_summaries (conversation_id, title, workspace_uris) VALUES (?, ?, ?)")
-    .run("own-sess", "Own Session", JSON.stringify(["file:///" + workspace.replaceAll("\\", "/")]));
+    .run("own-sess", "Own Session", JSON.stringify([toFileUri(workspace)]));
   agDb.close();
 
   const transcript = join(ownLogs, "transcript.jsonl");
-  const toFileUri = (p) => "file:///" + p.replaceAll("\\", "/");
   const initialMsg = [
     `请看 [mattpocock_skills_audit_and_plan.md](${toFileUri(ownPlanPath)})、`,
     `[report.md](${toFileUri(pairedReportPath)})、`,
@@ -1741,8 +1742,8 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
   await writeFile(bigTempReport, oversizedHtml, "utf8");
 
   // Direct pure-contract checks: unsupported extensions & temp traversal/unlisted rules
-  assert.equal(resolveAllowedDocumentPath("D:/repo/app.exe", { workspace, roots: [workspace], tempReportDir: fakeTempDir }).error, "UNSUPPORTED_TYPE");
-  assert.equal(resolveAllowedDocumentPath("D:/repo/data.json", { workspace, roots: [workspace], tempReportDir: fakeTempDir }).error, "UNSUPPORTED_TYPE");
+  assert.equal(resolveAllowedDocumentPath(join(workspace, "app.exe"), { workspace, roots: [workspace], tempReportDir: fakeTempDir }).error, "UNSUPPORTED_TYPE");
+  assert.equal(resolveAllowedDocumentPath(join(workspace, "data.json"), { workspace, roots: [workspace], tempReportDir: fakeTempDir }).error, "UNSUPPORTED_TYPE");
   assert.deepEqual(
     resolveAllowedDocumentPath(tempUnlistedHtml, { workspace, roots: [workspace], tempReportDir: fakeTempDir }),
     { error: "FORBIDDEN", reason: "OUTSIDE_ROOT" }
@@ -1789,17 +1790,16 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
     .run("h1", "IDEA-052 HTML", nowSec, nowSec * 1000, nowSec - 60, (nowSec - 60) * 1000, "html", rolloutPath, workspace);
   codexDb.close();
 
-  const toFileUrl = (p) => "file:///" + p.replaceAll("\\", "/");
   const msgText = [
-    `0: [Artifact HTML](${toFileUrl(artifactReport)})`,
-    `1: [Arch Review](${toFileUrl(tempArchReport)})`,
-    `2: [Perf Report](${toFileUrl(tempPerfReport)})`,
-    `3: [Missing HTML](${toFileUrl(tempMissingReport)})`,
-    `4: [Temp Secret](${toFileUrl(tempUnlistedHtml)})`,
-    `5: [Temp Nested](${toFileUrl(tempNestedReport)})`,
-    `6: [Temp Traversal](file:///${fakeTempDir.replaceAll("\\", "/")}/nested/../architecture-review-20261210-1720.html)`,
-    `7: [Oversized Report](${toFileUrl(bigTempReport)})`,
-    ...(symlinkCreated ? [`8: [Temp Symlink Escape](${toFileUrl(tempEscapingLink)})`] : []),
+    `0: [Artifact HTML](${toFileUri(artifactReport)})`,
+    `1: [Arch Review](${toFileUri(tempArchReport)})`,
+    `2: [Perf Report](${toFileUri(tempPerfReport)})`,
+    `3: [Missing HTML](${toFileUri(tempMissingReport)})`,
+    `4: [Temp Secret](${toFileUri(tempUnlistedHtml)})`,
+    `5: [Temp Nested](${toFileUri(tempNestedReport)})`,
+    `6: [Temp Traversal](${toFileUri(fakeTempDir)}/nested/../architecture-review-20261210-1720.html)`,
+    `7: [Oversized Report](${toFileUri(bigTempReport)})`,
+    ...(symlinkCreated ? [`8: [Temp Symlink Escape](${toFileUri(tempEscapingLink)})`] : []),
   ].join("\n");
 
   await writeFile(

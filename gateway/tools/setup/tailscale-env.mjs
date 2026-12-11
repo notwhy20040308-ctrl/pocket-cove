@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { delimiter, join } from "node:path";
+import { posix, win32 } from "node:path";
 
 function isTailscaleIpv4(ip) {
   const parts = String(ip ?? "").trim().split(".").map(Number);
@@ -30,21 +30,24 @@ export function extractTailscaleIps(ifaces = networkInterfaces()) {
 
 function candidateTailscaleBinaries(platform, env) {
   const paths = [];
+  const pathMod = platform === "win32" ? win32 : posix;
+  const joinPath = pathMod.join;
+  const pathDelimiter = pathMod.delimiter;
   if (platform === "win32") {
     const pf = env?.ProgramFiles || "C:\\Program Files";
     const pf86 = env?.["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
     const localAppData = env?.LOCALAPPDATA || "";
     paths.push(
-      join(pf, "Tailscale", "tailscale.exe"),
-      join(pf, "Tailscale", "tailscale-ipn.exe"),
-      join(pf, "Tailscale IPN", "tailscale-ipn.exe"),
-      join(pf86, "Tailscale", "tailscale.exe"),
+      joinPath(pf, "Tailscale", "tailscale.exe"),
+      joinPath(pf, "Tailscale", "tailscale-ipn.exe"),
+      joinPath(pf, "Tailscale IPN", "tailscale-ipn.exe"),
+      joinPath(pf86, "Tailscale", "tailscale.exe"),
     );
     if (localAppData) {
-      paths.push(join(localAppData, "Tailscale", "tailscale.exe"));
+      paths.push(joinPath(localAppData, "Tailscale", "tailscale.exe"));
     }
-    for (const dir of String(env?.PATH ?? env?.Path ?? "").split(delimiter)) {
-      if (dir.trim()) paths.push(join(dir.trim(), "tailscale.exe"));
+    for (const dir of String(env?.PATH ?? env?.Path ?? "").split(pathDelimiter)) {
+      if (dir.trim()) paths.push(joinPath(dir.trim(), "tailscale.exe"));
     }
   } else if (platform === "darwin") {
     paths.push(
@@ -52,8 +55,8 @@ function candidateTailscaleBinaries(platform, env) {
       "/usr/local/bin/tailscale",
       "/opt/homebrew/bin/tailscale",
     );
-    for (const dir of String(env?.PATH ?? "").split(delimiter)) {
-      if (dir.trim()) paths.push(join(dir.trim(), "tailscale"));
+    for (const dir of String(env?.PATH ?? "").split(pathDelimiter)) {
+      if (dir.trim()) paths.push(joinPath(dir.trim(), "tailscale"));
     }
   } else {
     paths.push(
@@ -61,8 +64,8 @@ function candidateTailscaleBinaries(platform, env) {
       "/usr/local/bin/tailscale",
       "/usr/sbin/tailscale",
     );
-    for (const dir of String(env?.PATH ?? "").split(delimiter)) {
-      if (dir.trim()) paths.push(join(dir.trim(), "tailscale"));
+    for (const dir of String(env?.PATH ?? "").split(pathDelimiter)) {
+      if (dir.trim()) paths.push(joinPath(dir.trim(), "tailscale"));
     }
   }
   return paths;

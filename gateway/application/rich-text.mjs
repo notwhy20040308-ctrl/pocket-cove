@@ -72,11 +72,19 @@ function parseLocalTarget(raw) {
   let value;
   try { value = decodeURIComponent(raw.replace(/\\([()])/g, "$1")); } catch { return; }
   if (/^file:/i.test(value)) {
-    if (!/^file:\/\/\/[a-z]:\//i.test(value) || /[?#]/.test(value)) return;
-    value = value.slice(8);
+    if (/[?#]/.test(value)) return;
+    if (/^file:\/\/\/[a-z]:\//i.test(value)) {
+      value = value.slice(8);
+    } else if (/^file:\/\/\/[^/]/i.test(value)) {
+      value = value.slice(7);
+    } else {
+      return;
+    }
   }
-  if (!/^[a-z]:[\\/]/i.test(value) || control.test(value) || /[%<>|"?*]/.test(value)) return;
-  const rawRest = value.slice(3);
+  const isWin = /^[a-z]:[\\/]/i.test(value);
+  const isPosix = !isWin && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\");
+  if ((!isWin && !isPosix) || control.test(value) || /[%<>|"?*]/.test(value)) return;
+  const rawRest = isWin ? value.slice(3) : value.slice(1);
   const hasTrailingSep = /[\\/]$/.test(rawRest);
   const body = hasTrailingSep ? rawRest.slice(0, -1) : rawRest;
   if (!body) {
@@ -184,7 +192,8 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
         : undefined;
       if (docRef && Number.isSafeInteger(docRef.refIndex) && docRef.refIndex >= 0 && docRef.refIndex <= 63) {
         nodes.push(`[${safeLabel(docRef.label, "文档")}](pocket-doc://ref/${docRef.refIndex})`);
-      } else if (localStart.test(raw) || /^https:\/\//i.test(raw)) {
+      } else if (localStart.test(raw) || /^https:\/\//i.test(raw) ||
+          (/^\/(?!\/)/.test(raw) && /\.(?:png|jpe?g|webp|mp4)$/i.test(raw))) {
         nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
       } else if (sessionId && (protectedLine || escapedMarker(line, i))) {
         nodes.push(line.slice(i, tail));

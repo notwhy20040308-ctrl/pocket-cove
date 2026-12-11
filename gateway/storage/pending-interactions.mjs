@@ -18,6 +18,7 @@ export function pendingStore(file, { reconcileTimeoutMs = defaultReconcileTimeou
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode=WAL;
+    PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS feed(id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS retention(floor INTEGER NOT NULL);
     INSERT INTO retention SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM retention);

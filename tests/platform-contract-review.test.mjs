@@ -33,7 +33,7 @@ test("platform startup validates first-message policy and optional usage readers
   const noop = () => {};
   const session = Object.fromEntries([
     "health", "list", "describe", "page", "changes", "validateCursor", "validateSend", "send", "stop", "interrupt",
-    "create", "archive", "unarchive",
+    "create", "archive", "unarchive", "rollbackTurn",
   ].map(name => [name, noop]));
   const port = {
     ...codexPlatform, session, close: noop,
