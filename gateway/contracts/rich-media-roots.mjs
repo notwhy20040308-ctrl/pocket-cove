@@ -1,8 +1,10 @@
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 // Native Codex cwd may carry the Win32 extended-length prefix. Convert only
 // drive paths when comparing workspace registrations, never media destinations.
 const drivePath = path => path.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+const isWinDrive = path => typeof path === "string" && /^[a-z]:[\\/]/i.test(drivePath(path));
+const joinPath = (base, ...rest) => (isWinDrive(base) ? win32 : posix).join(drivePath(base), ...rest);
 const normalize = path => win32.normalize(drivePath(path)).replace(/[\\]+$/, "").toLowerCase();
 
 // Only local configuration and native workspace registration can contribute roots.
@@ -23,13 +25,13 @@ export function mediaRoots(config, sessionKey, workspace) {
       return typeof parent === "string" && win32.isAbsolute(parent) && win32.dirname(cwd) === normalize(parent);
     });
     if (exact || entry) {
-      roots.push(...["artifacts", "outputs", "var/previews"].map(name => win32.join(drivePath(exact ?? workspace), name)));
+      roots.push(...["artifacts", "outputs", "var/previews"].map(name => joinPath(exact ?? workspace, name)));
       const extra = entry?.[1]?.roots;
       if (Array.isArray(extra)) roots.push(...extra.filter(p => typeof p === "string" && win32.isAbsolute(p)));
     }
   }
   if (config.antigravityBrain && /^antigravity:[a-zA-Z0-9_-]+$/.test(sessionKey)) {
-    roots.push(win32.join(config.antigravityBrain, sessionKey.slice("antigravity:".length)));
+    roots.push(joinPath(config.antigravityBrain, sessionKey.slice("antigravity:".length)));
   }
   return [...new Map(roots.map(path => [normalize(path), path])).values()];
 }

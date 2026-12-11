@@ -155,7 +155,9 @@ test("Codex immediate selection survives idle and a desktop owner that replies a
   nativeTurn = undefined;
   await appendFile(f.codexLog, jsonl([{ type: "event_msg", timestamp: at(30),
     payload: { type: "task_complete", turn_id: turn } }]));
-  assert.deepEqual((await stream.next("status")).data.sendModes.immediate, idle.session.sendModes.immediate);
+  let ended;
+  do { ended = (await stream.next("status")).data; } while (ended.status === "running");
+  assert.deepEqual(ended.sendModes.immediate, idle.session.sendModes.immediate);
   stream.close();
 });
 

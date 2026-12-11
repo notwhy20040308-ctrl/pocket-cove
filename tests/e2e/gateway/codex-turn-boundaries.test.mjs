@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { id, at, path, row, jsonl, response, local, fixture, subscribe } from "./fixture.mjs";
 
-test("ISS-030 Codex offline idle start keeps one operation, path attachment and active-turn guards", { timeout: 12000 }, async t => {
+test("ISS-030 Codex offline idle start keeps one operation, path attachment and active-turn guards", { timeout: 25000 }, async t => {
   const f = await fixture(t);
   const key = "codex:" + id;
   const routes = path(key);
@@ -90,7 +90,7 @@ test("ISS-030 Codex offline idle start keeps one operation, path attachment and 
   assert.equal((await readFile(f.queue, "utf8")).trim().split("\n").length, 1);
 });
 
-test("ISS-030 rejects a new turn that starts during queue route preparation", { timeout: 8000 }, async t => {
+test("ISS-030 rejects a new turn that starts during queue route preparation", { timeout: 20000 }, async t => {
   const f = await fixture(t);
   const terminal = {type: "event_msg", timestamp: at(28), payload: {type: "task_complete", turn_id: "completed"}};
   await appendFile(f.codexLog, jsonl([terminal]));

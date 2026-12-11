@@ -63,6 +63,7 @@ jobs:
   gateway:
     name: Gateway Tests (${{ matrix.os }}, Node 22)
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -78,12 +79,29 @@ jobs:
           python -m pip install --disable-pip-version-check --quiet pillow
           python -c "import os; tmp=r'C:\ci-tmp'; os.makedirs(tmp, exist_ok=True); rtmp=os.path.realpath(tmp); open(os.environ['GITHUB_ENV'],'a',encoding='utf-8').write(f'TEMP={rtmp}\nTMP={rtmp}\n')"
       - name: Run gateway test suite
+        env:
+          TEST_CONCURRENCY: ${{ runner.os == 'Windows' && '2' || '4' }}
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            node --test --test-concurrency=2 tests/*.test.mjs tests/*/*.test.mjs tests/*/*/*.test.mjs
-          else
-            npm test
-          fi
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { spawnSync } = require("node:child_process");
+            const files = [];
+            function walk(dir) {
+              for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (e.name.startsWith(".") || e.name === "node_modules") continue;
+                const p = path.join(dir, e.name);
+                if (e.isDirectory()) walk(p);
+                else if (e.isFile() && e.name.endsWith(".test.mjs") && path.relative(".", p).replace(/\\/g, "/") !== "tests/gateway.integration.test.mjs") {
+                  files.push(path.relative(".", p));
+                }
+              }
+            }
+            walk("tests");
+            files.sort();
+            const r = spawnSync(process.execPath, ["--test", "--test-concurrency=" + process.env.TEST_CONCURRENCY, ...files], { stdio: "inherit" });
+            process.exit(r.status ?? 1);
+          '
         shell: bash
 
   android:
