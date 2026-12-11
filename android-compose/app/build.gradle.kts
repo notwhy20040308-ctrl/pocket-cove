@@ -107,8 +107,22 @@ dependencies {
   implementation(project(":core:ui-contract"))
   implementation(project(":core:ui-components"))
   implementation(project(":core:material-engine"))
-  implementation(project(":skins:skin-glass"))
-  implementation(project(":skins:skin-paper"))
+  rootDir.resolve("skins")
+    .listFiles { dir ->
+      dir.isDirectory &&
+        dir.name.startsWith("skin-") &&
+        dir.resolve("build.gradle.kts").isFile
+    }
+    ?.sortedBy { it.name }
+    ?.forEach { skinDir ->
+      implementation(project(":skins:${skinDir.name}"))
+    }
+  rootProject.subprojects
+    .filter { it.path.startsWith(":extensions:") }
+    .sortedBy { it.path }
+    .forEach { extProject ->
+      implementation(extProject)
+    }
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
 

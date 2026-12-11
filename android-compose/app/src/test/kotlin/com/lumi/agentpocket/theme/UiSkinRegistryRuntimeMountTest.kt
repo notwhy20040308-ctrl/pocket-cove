@@ -238,4 +238,38 @@ class UiSkinRegistryRuntimeMountTest {
             nightTokensByPalette.values.map { it.colors.accent }.toSet().size,
         )
     }
+
+    @Test
+    fun serviceLoaderDiscoversSkinProvidersInPriorityOrder() {
+        val providers = UiSkinRegistry.discoverProviders(BuiltInSkinsBootstrap::class.java.classLoader)
+        val discoveredIds = providers.map { it.createPlugin().id }
+        val discoveredPriorities = providers.map { it.priority }
+
+        assertEquals(
+            "Discovered SPI providers must be sorted by ascending priority",
+            discoveredPriorities.sorted(),
+            discoveredPriorities,
+        )
+        val glassIdx = discoveredIds.indexOf("liquid_glass")
+        val paperIdx = discoveredIds.indexOf("paper_journal")
+        assertTrue("liquid_glass must be discovered via ServiceLoader SPI", glassIdx >= 0)
+        assertTrue("paper_journal must be discovered via ServiceLoader SPI", paperIdx > glassIdx)
+
+        val metalIdx = discoveredIds.indexOf("brushed_metal")
+        if (metalIdx >= 0) {
+            assertTrue(
+                "brushed_metal must be discovered after paper_journal when present on classpath",
+                metalIdx > paperIdx,
+            )
+        }
+
+        // Verify idempotent re-registration preserves deterministic priority ordering
+        discoveredIds.forEach { UiSkinRegistry.unregister(it) }
+        BuiltInSkinsBootstrap.ensureRegistered()
+        val registeredIds = UiSkinRegistry.registeredIds()
+        assertTrue(registeredIds.indexOf("liquid_glass") < registeredIds.indexOf("paper_journal"))
+        if (metalIdx >= 0) {
+            assertTrue(registeredIds.indexOf("paper_journal") < registeredIds.indexOf("brushed_metal"))
+        }
+    }
 }

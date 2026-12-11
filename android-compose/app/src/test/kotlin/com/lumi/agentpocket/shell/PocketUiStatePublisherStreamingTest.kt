@@ -199,7 +199,7 @@ class PocketUiStatePublisherStreamingTest {
                 rttMs = 10L,
                 nightMode = false,
                 telemetryLabel = "0字/s",
-                fridgeQueueCount = 0,
+                sessionTelemetryAgentScope = "all",
                 mapData = mapFixture(sessionId = session.id, text = "v0"),
                 connMeta = connectionFixture(online = true, stale = false),
             )
@@ -217,7 +217,7 @@ class PocketUiStatePublisherStreamingTest {
                         activeDraft = WorkbenchModels.SessionDraft(sessionId = session.id, text = "reentrant-draft"),
                         telemetryLabel = "88字/s",
                         nightMode = true,
-                        fridgeQueueCount = 5,
+                        sessionTelemetryAgentScope = "subagents",
                     )
                 }
             }
@@ -232,7 +232,7 @@ class PocketUiStatePublisherStreamingTest {
         assertEquals("reentrant-draft", publisher.composerSlice.value.activeDraft.text)
         assertEquals("88字/s", publisher.runProgressSlice.value.telemetryLabel)
         assertEquals(true, publisher.chromeSettingsSlice.value.nightMode)
-        assertEquals(5, publisher.modalsHubSlice.value.fridgeQueueCount)
+        assertEquals("subagents", publisher.modalsHubSlice.value.sessionTelemetryAgentScope)
     }
 
     @Test
@@ -246,7 +246,7 @@ class PocketUiStatePublisherStreamingTest {
                 rttMs = 12L,
                 nightMode = false,
                 telemetryLabel = "10字/s",
-                fridgeQueueCount = 0,
+                sessionTelemetryAgentScope = "all",
                 mapData = mapFixture(sessionId = session.id, text = "start"),
                 connMeta = connectionFixture(online = true, stale = false),
             )
@@ -296,7 +296,7 @@ class PocketUiStatePublisherStreamingTest {
         assertEquals(0, counts.modalsHub)
 
         counts.reset()
-        publisher.update { it.copy(fridgeQueueCount = 3) }
+        publisher.update { it.copy(sessionTelemetryAgentScope = "primary") }
         assertEquals(0, counts.directory)
         assertEquals(0, counts.chatStream)
         assertEquals(0, counts.composer)
@@ -334,6 +334,8 @@ class PocketUiStatePublisherStreamingTest {
         }
     }
 
+    private val remoteTurnPolicy: RemoteTurnPolicy = ExtensionRemoteTurnPolicyAdapter(FakeRemoteTurnPolicy())
+
     private fun trackAiStudioWrite(
         publisher: PocketUiStatePublisher,
         sessionId: String,
@@ -342,8 +344,8 @@ class PocketUiStatePublisherStreamingTest {
     ): RemoteTurnWriteAuthorization {
         val selected = publisher.value
         val token = RemoteTurnWriteAuthorization(selected.chatOpenNonce, selected.nativeTurnWrites?.publisher)
-        val snapshot = requireNotNull(AiStudioTurnSnapshot.from(selected.mapData.turns.single { it.id == turnId }))
-        assertTrue(publisher.trackNativeWrite(token, sessionId, snapshot, action))
+        val target = requireNotNull(remoteTurnPolicy.target(selected.mapData.turns.single { it.id == turnId }))
+        assertTrue(publisher.trackNativeWrite(token, sessionId, remoteTurnPolicy, target, action))
         return token
     }
 

@@ -19,8 +19,8 @@ final class Theme {
     static int stableHue(String key) {
         if (key == null || key.isEmpty()) return BUBBLE_HUES[0];
         if (key.contains("agent-pocket")) return BUBBLE_HUES[0];
-        if (key.contains("cyberlife") || key.contains("lumi")) return BUBBLE_HUES[2];
-        if (key.contains("fridge")) return Color.rgb(54, 178, 128);
+        Integer extensionHue = PocketExtensionRegistry.resolveRoleAccentArgb(key, false);
+        if (extensionHue != null) return extensionHue;
         if (key.contains("agy") || key.contains("antigravity")) return BUBBLE_HUES[1];
         if (key.contains("codex")) return BUBBLE_HUES[3];
         int h = Math.abs(key.hashCode());
@@ -28,10 +28,14 @@ final class Theme {
     }
 
     static String agentLabel(String a) {
+        if (a != null && !a.trim().isEmpty()) {
+            String extLabel = PocketExtensionRegistry.resolvePlatformDisplayName(a, null);
+            if (extLabel != null && !extLabel.isEmpty()) return extLabel;
+        }
         if ("antigravity".equals(a)) return "Antigravity";
-        if ("lumi".equals(a)) return "露米";
         if ("apm".equals(a)) return "APM";
-        return "Codex";
+        if ("codex".equals(a) || a == null || a.trim().isEmpty()) return "Codex";
+        return a.trim();
     }
 
     static int parseColorSafe(String hex, int fallback) {

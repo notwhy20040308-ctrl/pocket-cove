@@ -5,6 +5,7 @@ import com.lumi.agentpocket.HomeLayoutSection
 import com.lumi.agentpocket.PlatformDescriptor
 import com.lumi.agentpocket.SessionProjection
 import com.lumi.agentpocket.WorkbenchModels
+import com.lumi.agentpocket.PocketExtensionRegistry
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,8 +111,6 @@ internal object HomeHeadlessPresenter {
     val PLATFORM_DISPLAY_NAMES: Map<String, String> = linkedMapOf(
         "codex" to "Codex",
         "antigravity" to "Antigravity",
-        "lumi" to "露米",
-        "aistudio" to "AI Studio"
     )
 
     private const val STATUS_PREFIX_SYNCING: String = "正在"
@@ -266,7 +265,10 @@ internal object HomeHeadlessPresenter {
     fun filterUnassignedSessions(sessions: List<SessionProjection>): List<SessionProjection> =
         sessions.filter { it.projectId.isBlank() }
 
-    fun platformDisplayName(id: String): String = PLATFORM_DISPLAY_NAMES[id] ?: id
+    fun platformDisplayName(id: String): String =
+        PLATFORM_DISPLAY_NAMES[id]
+            ?: PocketExtensionRegistry.resolvePlatformDisplayName(id)
+            ?: id
 
     fun groupSessionsByProject(
         sessions: List<SessionProjection>,
@@ -332,17 +334,19 @@ internal object HomeHeadlessPresenter {
     }
 
     /**
-     * Resolves the quick-jump session target (defaulting to the highest-priority Lumi session,
-     * with optional fallback to the top-sorted directory session when no preferred agent exists).
+     * Resolves the quick-jump session target (defaulting to the highest-priority quick-jump
+     * extension platform, with optional fallback to the top-sorted directory session).
      */
     fun resolveQuickJumpSession(
         sessions: List<SessionProjection>,
-        preferredAgent: String = "lumi",
+        preferredAgent: String? = PocketExtensionRegistry.preferredQuickJumpPlatform()?.platformId,
         fallbackToFirst: Boolean = false
     ): SessionProjection? {
         if (sessions.isEmpty()) return null
         val ordered = sortSessions(sessions)
-        val matched = ordered.firstOrNull { it.agent.equals(preferredAgent, ignoreCase = true) }
+        val matched = preferredAgent?.takeIf { it.isNotBlank() }?.let { target ->
+            ordered.firstOrNull { it.agent.equals(target, ignoreCase = true) }
+        }
         return matched ?: if (fallbackToFirst) ordered.firstOrNull() else null
     }
 }

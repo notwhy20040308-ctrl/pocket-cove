@@ -84,11 +84,10 @@ internal object BacklogIssueParser {
         if (raw.isEmpty()) return ""
         val idx = raw.indexOf(':')
         if (idx <= 0 || idx >= raw.lastIndex) return raw.take(12)
-        val platform = when (raw.substring(0, idx).lowercase(Locale.ROOT)) {
+        val platform = when (val rawPrefix = raw.substring(0, idx).lowercase(Locale.ROOT)) {
             "antigravity" -> "AGY"
             "codex" -> "Codex"
-            "lumi" -> "Lumi"
-            else -> raw.substring(0, idx)
+            else -> resolvePlatformLabel(rawPrefix)
         }
         val shortId = raw.substring(idx + 1).take(8)
         return "$platform · $shortId"

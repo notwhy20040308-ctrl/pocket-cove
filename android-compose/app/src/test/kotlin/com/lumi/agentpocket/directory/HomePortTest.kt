@@ -6,17 +6,29 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
  * Pure JVM unit tests for Layer 1 headless `HomePort` (`HomeHeadlessPresenter` & `HomeDirectoryDerivation`).
  */
 class HomePortTest {
+
+    @Before
+    fun setUp() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @After
+    fun tearDown() {
+        PocketExtensionRegistry.clearForTest()
+    }
 
     private fun session(
         id: String,
@@ -331,24 +343,30 @@ class HomePortTest {
     }
 
     @Test
-    fun resolveQuickJumpSessionSelectsTopLumiOrOptionalFallback() {
+    fun resolveQuickJumpSessionSelectsPreferredExtensionOrOptionalFallback() {
         assertNull(HomeHeadlessPresenter.resolveQuickJumpSession(emptyList()))
 
         val mixed = listOf(
-            session("codex-top", agent = "codex", timestampMs = 9_000L, pinned = true),
-            session("lumi-old", agent = "lumi", timestampMs = 1_000L),
-            session("lumi-new", agent = "lumi", timestampMs = 5_000L),
-            session("lumi-pinned", agent = "lumi", timestampMs = 500L, pinned = true, pinnedAt = "2026-12-01T08:00:00.000Z")
+            session("codex-top", agent = "codex", timestampMs = 9_000L, pinned = true, pinnedAt = "2026-12-02T08:00:00.000Z"),
+            session("companion-old", agent = "companion", timestampMs = 1_000L),
+            session("companion-new", agent = "companion", timestampMs = 5_000L),
+            session("companion-pinned", agent = "companion", timestampMs = 500L, pinned = true, pinnedAt = "2026-12-01T08:00:00.000Z")
         )
-        assertEquals("lumi-pinned", HomeHeadlessPresenter.resolveQuickJumpSession(mixed)?.id)
+        assertNull(HomeHeadlessPresenter.resolveQuickJumpSession(mixed))
+        assertEquals("codex-top", HomeHeadlessPresenter.resolveQuickJumpSession(mixed, fallbackToFirst = true)?.id)
+
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(platformId = "companion", quickJumpPriority = 10)
+        )
+        assertEquals("companion-pinned", HomeHeadlessPresenter.resolveQuickJumpSession(mixed)?.id)
         assertEquals("codex-top", HomeHeadlessPresenter.resolveQuickJumpSession(mixed, preferredAgent = "codex")?.id)
 
-        val noLumi = listOf(
+        val noCompanion = listOf(
             session("codex-1", agent = "codex", timestampMs = 4_000L),
             session("ag-1", agent = "antigravity", timestampMs = 9_000L)
         )
-        assertNull(HomeHeadlessPresenter.resolveQuickJumpSession(noLumi))
-        assertEquals("ag-1", HomeHeadlessPresenter.resolveQuickJumpSession(noLumi, fallbackToFirst = true)?.id)
+        assertNull(HomeHeadlessPresenter.resolveQuickJumpSession(noCompanion))
+        assertEquals("ag-1", HomeHeadlessPresenter.resolveQuickJumpSession(noCompanion, fallbackToFirst = true)?.id)
     }
 
     @Test
@@ -380,11 +398,21 @@ class HomePortTest {
         assertEquals(listOf("l1", "c1"), derived.runningSessions.map { it.id })
         assertEquals(listOf("ai1", "c2"), derived.unassignedSessions.map { it.id })
         assertEquals(listOf(HomeLayoutSection.SESSIONS, HomeLayoutSection.PLATFORMS_QUOTA), derived.effectiveSectionOrder)
-        assertEquals("l1", derived.quickJumpSession?.id)
+        assertNull(derived.quickJumpSession)
         assertEquals(listOf("c1", "c2"), derived.sessionsForPlatform("codex").map { it.id })
         assertEquals(listOf("codex:default"), derived.accountsForPlatform("codex").map { it.accountRef })
         assertEquals(1, derived.quickJumpSessionsForPlatform("codex", limit = 1).size)
-        assertNotNull(derived.quickJumpSession)
+
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(platformId = "lumi", quickJumpPriority = 10)
+        )
+        val derivedWithExt = HomeHeadlessPresenter.derive(
+            state = state,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = false
+        )
+        assertEquals("l1", derivedWithExt.quickJumpSession?.id)
+        assertNotNull(derivedWithExt.quickJumpSession)
 
     }
 }

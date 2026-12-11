@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * Developer diagnostic log uploader targeting the paired PC gateway
- * (`POST /api/diagnostics/client-logs` -> `<gateway-data-dir>/client-logs/`).
+ * (`POST /api/diagnostics/client-logs` -> gateway `client-logs/` storage).
  */
 object ClientLogUploader {
     private const val PREFS_NAME = "agent_pocket_dev_log_upload"

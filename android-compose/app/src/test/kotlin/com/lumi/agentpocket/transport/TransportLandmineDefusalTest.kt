@@ -24,7 +24,7 @@ class TransportLandmineDefusalTest {
 
     @Test
     fun p1_8_shouldScheduleLanPromotion_triggersOnTailscaleWithRealLanAndSkipsWhenAlreadyOnRealLan() {
-        val lan = "http://10.0.0.8:8899"
+        val lan = "http://10.0.0.6:8899"
         val tsCgnat = "http://100.66.0.2:8899"
         val tsServe = "https://desktop.tail1234.ts.net"
         val tsCustom = "https://vpn.custom.internal"
@@ -75,7 +75,7 @@ class TransportLandmineDefusalTest {
 
     @Test
     fun p1_8_shouldSwitchStreamToFasterRoute_promotesTailscaleStreamToRealLanAndPreventsSelfChurn() {
-        val lan = "http://10.0.0.8:8899"
+        val lan = "http://10.0.0.6:8899"
         val tsCgnat = "http://100.66.0.2:8899"
         val tsServe = "https://desktop.tail1234.ts.net"
         val relay = "https://relay.example.test"
@@ -110,7 +110,7 @@ class TransportLandmineDefusalTest {
 
     @Test
     fun p1_8_inFlightTailscaleCompletionDoesNotUndoRealLanPromotionAndTailscaleFallbackRespectsRealLan() {
-        val lan = "http://10.0.0.8:8899"
+        val lan = "http://10.0.0.6:8899"
         val ts = "http://100.66.0.2:8899"
         val relay = "https://relay.example.test"
         val lanEp = PocketHttp.Endpoint(lan, "lan")
@@ -566,12 +566,12 @@ class TransportLandmineDefusalTest {
 
         // Tailscale CGNAT / MagicDNS / IPv6 and public hosts must NEVER be classified as private LAN
         assertFalse(PocketHttpRouting.isPrivateLanUrl("http://100.64.0.20:8899"))
-        assertFalse(PocketHttpRouting.isPrivateLanUrl("https://desktop.tail1234.ts.net"))
+        assertFalse(PocketHttpRouting.isPrivateLanUrl("https://dev-host.tail1234.ts.net"))
         assertFalse(PocketHttpRouting.isPrivateLanUrl("http://[fd7a:115c:a1e0::1234]:8899"))
         assertFalse(PocketHttpRouting.isPrivateLanUrl("https://relay.example.test"))
 
-        val lanEp = PocketHttp.Endpoint("http://10.0.0.8:8899", "lan")
-        val tsEp = PocketHttp.Endpoint("https://desktop.tail1234.ts.net", "lan")
+        val lanEp = PocketHttp.Endpoint("http://10.0.0.6:8899", "lan")
+        val tsEp = PocketHttp.Endpoint("https://dev-host.tail1234.ts.net", "lan")
         val relayEp = PocketHttp.Endpoint("https://relay.example.test", "relay")
         val initial = arrayListOf(lanEp, tsEp, relayEp)
 

@@ -126,15 +126,15 @@ class HubOverviewTest {
     @Test fun ideaPreviewSummaryFiltersLocalFilesystemPathsWithoutLosingHumanNotes() {
         assertEquals(
             "统一梳理弹窗与列表视觉层级",
-            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/workspace/docs/ui-board.md\n- 统一梳理弹窗与列表视觉层级")
+            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/work/docs/ui-board.md\n- 统一梳理弹窗与列表视觉层级")
         )
         assertEquals(
             "",
-            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/workspace/docs/ui-board.md")
+            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/work/docs/ui-board.md")
         )
         assertEquals(
             "附 2 个附件",
-            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/workspace/docs/ui-board.md", attachmentCount = 2)
+            BacklogModels.cleanIdeaPreviewSummary("权威看板文档：C:/work/docs/ui-board.md", attachmentCount = 2)
         )
         assertEquals(
             "四路蜂群已完成并提交本地 main：W1 网络层重构",

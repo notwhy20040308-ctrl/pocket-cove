@@ -180,7 +180,7 @@ public final class PocketAttachmentClient {
                 conn.setRequestProperty("Content-Type", safeMime);
                 conn.setRequestProperty("X-Attachment-Name", URLEncoder.encode(safeName, "UTF-8"));
                 if (sessionId != null && !sessionId.isEmpty()) {
-                    // Gateway validates X-Attachment-Session raw against /^(codex|antigravity|lumi):[a-zA-Z0-9_-]{1,128}$/
+                    // Gateway validates X-Attachment-Session raw against platform session ID format
                     conn.setRequestProperty("X-Attachment-Session", sessionId);
                 }
                 conn.setFixedLengthStreamingMode(data.length);

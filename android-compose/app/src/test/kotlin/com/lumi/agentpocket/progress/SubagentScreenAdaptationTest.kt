@@ -194,8 +194,17 @@ class SubagentScreenAdaptationTest {
         assertFalse(SessionCapabilities.canSwitchModelSelector(unavailableMs, "antigravity"))
         assertFalse(SessionCapabilities.canSwitchModelSelector(writableButUnavailable, "antigravity"))
         assertFalse(SessionCapabilities.canSwitchModelSelector(null, "antigravity"))
-        assertTrue(SessionCapabilities.canSwitchModelSelector(null, "aistudio"))
-        assertTrue(SessionCapabilities.canSwitchModelSelector(readOnlyMs, "aistudio"))
+        assertFalse(SessionCapabilities.canSwitchModelSelector(null, "remote-ext"))
+        PocketExtensionRegistry.clearForTest()
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(platformId = "remote-ext", opensRemoteModelControls = true)
+        )
+        try {
+            assertTrue(SessionCapabilities.canSwitchModelSelector(null, "remote-ext"))
+            assertTrue(SessionCapabilities.canSwitchModelSelector(readOnlyMs, "remote-ext"))
+        } finally {
+            PocketExtensionRegistry.clearForTest()
+        }
     }
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
@@ -122,23 +123,31 @@ internal fun UnifiedTelemetryStrip(
     }
     val rawMsBadge = remember(ms) { ms?.let { SessionCapabilities.formatModelSettingsBadge(it) }.orEmpty() }
     val msBadge = if (rawMsBadge.isNotEmpty()) localizedModelBadgeText(rawMsBadge) else ""
-    val studioThinkLabel = localizedThinkingEffortLabel(state.aiStudioConfig?.thinkingLevel)
-    val studioBadge = remember(state.aiStudioConfig, studioThinkLabel) {
-        val cfg = state.aiStudioConfig ?: return@remember ""
-        val base = cfg.modelId.trim()
+    val remoteExt = remember(session.agent, session.id) {
+        PocketExtensionRegistry.resolveChatPlatform(session.agent, session.id)
+    }
+    val remoteSummaryFlow = remember(remoteExt, session.id) {
+        remoteExt?.remoteModelSummary(session.id)
+    }
+    val remoteSummary = remoteSummaryFlow?.collectAsStateWithLifecycle()?.value
+    val remoteThinkLabel = localizedThinkingEffortLabel(remoteSummary?.thinkingLevel)
+    val remoteBadge = remember(remoteSummary, remoteThinkLabel) {
+        val base = remoteSummary?.modelId?.trim().orEmpty()
         when {
-            base.isNotEmpty() && studioThinkLabel.isNotEmpty() -> "$base · $studioThinkLabel"
+            base.isNotEmpty() && remoteThinkLabel.isNotEmpty() -> "$base · $remoteThinkLabel"
             base.isNotEmpty() -> base
             else -> ""
         }
     }
+    val remoteControlsLabelRes = remoteExt?.remoteModelControlsLabelRes?.takeIf { it != 0 }
+        ?: R.string.chat_topbar_remote_model_controls
     val rawModelBadge = when {
-        studioBadge.isNotEmpty() -> studioBadge
+        remoteBadge.isNotEmpty() -> remoteBadge
         msBadge.isNotEmpty() -> msBadge
         ctxModelBadge.isNotEmpty() -> ctxModelBadge
-        state.modelSettingsLoading || state.aiStudioConfigLoading -> stringResource(R.string.chat_topbar_loading_model)
+        state.modelSettingsLoading || remoteSummary?.loading == true -> stringResource(R.string.chat_topbar_loading_model)
         session.modelId.isNotBlank() -> session.modelId
-        session.chatPlatform.opensRemoteModelControls -> stringResource(R.string.chat_topbar_aistudio_settings)
+        session.chatPlatform.opensRemoteModelControls -> stringResource(remoteControlsLabelRes)
         else -> stringResource(R.string.chat_topbar_session_status)
     }
     val modelBadge = remember(rawModelBadge) { SessionCapabilities.formatCompactModelBadge(rawModelBadge) }

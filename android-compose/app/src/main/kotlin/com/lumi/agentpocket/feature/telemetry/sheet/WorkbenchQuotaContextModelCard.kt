@@ -195,9 +195,13 @@ internal fun ModelThinkingSelectorCardContent(
                     )
                 }
             } else if (ms.options.isEmpty()) {
+                val extUnavailableHintRes = PocketExtensionRegistry
+                    .resolveChatPlatform(agent = agent, sessionId = state.activeSession?.id)
+                    ?.unavailableModelHintRes
+                    ?.takeIf { it != 0 }
                 val hint = stringResource(
                     when {
-                        ms.availability == "unavailable" && agent == "lumi" -> R.string.chat_model_empty_lumi_unavailable
+                        ms.availability == "unavailable" && extUnavailableHintRes != null -> extUnavailableHintRes
                         ms.availability == "unsupported" && agent == "codex" -> R.string.chat_model_empty_codex_unsupported
                         ms.availability == "read_only" -> R.string.chat_model_empty_readonly
                         else -> R.string.chat_model_empty_default

@@ -15,8 +15,6 @@
     "core/theme/sheet/AdaptiveSheetTokens.kt": 1
   },
   "feature_ui_floating_chrome": {
-    "feature/aistudio/AiStudioControlSheet.kt": 1,
-    "feature/aistudio/sheet/AiStudioModelSection.kt": 1,
     "feature/browser/BrowserPreviewCard.kt": 1,
     "feature/chat/chrome/ChatOverflowMenu.kt": 6,
     "feature/chat/chrome/ChatTopBarPolicy.kt": 3,
@@ -62,7 +60,6 @@
     "feature/directory/unified/UnifiedHomeSearchAndPaging.kt": 1,
     "feature/directory/unified/UnifiedHomeSessions.kt": 7,
     "feature/directory/unified/UnifiedHomeSubroutes.kt": 13,
-    "feature/fridge/FridgeScreen.kt": 1,
     "feature/groups/GroupManagementSheets.kt": 4,
     "feature/groups/GroupsHome.kt": 1,
     "feature/groups/SessionDeck.kt": 17,
@@ -95,7 +92,6 @@
     "feature/progress/goal/GoalInspectorSheet.kt": 1,
     "feature/progress/goal/GoalTaskStatusCard.kt": 7,
     "feature/progress/goal/GoalTopStatusBadge.kt": 2,
-    "feature/progress/run/LumiRunProgress.kt": 2,
     "feature/progress/run/RunChangesCapsule.kt": 2,
     "feature/progress/run/RunProgressActivityPreview.kt": 2,
     "feature/progress/run/RunProgressDetailSheet.kt": 1,
@@ -176,7 +172,6 @@
     "feature/directory/state/HomeSessionsTabsModel.kt": 2,
     "feature/directory/state/WorkbenchSessionDirectory.kt": 1,
     "feature/directory/unified/UnifiedHomeQuickJumpOverlay.kt": 1,
-    "feature/fridge/FridgeModelsAndColors.kt": 27,
     "feature/groups/GroupManagementSheets.kt": 3,
     "feature/groups/SessionDeckSessionRow.kt": 1,
     "feature/hub/components/HubDetailCards.kt": 3,
@@ -202,8 +197,6 @@
   },
   "raw_material3": {
     "Button": {
-      "feature/aistudio/AiStudioControlSheet.kt": 1,
-      "feature/aistudio/sheet/AiStudioEmptyConfigBody.kt": 1,
       "feature/diagnostics/PocketDiagnosticsScopePanels.kt": 1,
       "feature/diagnostics/PocketDiagnosticsSections.kt": 1,
       "feature/settings/screen/SettingsAppUpdatePage.kt": 1
@@ -217,9 +210,6 @@
     "HorizontalDivider": {
       "core/designsystem/components/AdaptiveSurfaceCards.kt": 1,
       "core/designsystem/markdown/ChatMarkdownView.kt": 3,
-      "feature/aistudio/sheet/AiStudioModelSection.kt": 1,
-      "feature/aistudio/sheet/AiStudioSamplingSection.kt": 2,
-      "feature/aistudio/sheet/AiStudioToolsSection.kt": 5,
       "feature/bubble/LiquidBubbleScreen.kt": 1,
       "feature/chat/queue/QueuedOperationsCards.kt": 1,
       "feature/chat/screen/ChatInChatSearchBar.kt": 1,
@@ -313,18 +303,12 @@
       "ui/shell/WorkbenchAuxiliaryDock.kt": 1
     },
     "OutlinedButton": {
-      "feature/aistudio/AiStudioControlSheet.kt": 2,
-      "feature/aistudio/sheet/AiStudioEmptyConfigBody.kt": 1,
       "feature/diagnostics/PocketDiagnosticsScopePanels.kt": 2,
       "feature/diagnostics/PocketDiagnosticsSections.kt": 1
     },
     "OutlinedTextField": {
-      "feature/aistudio/sheet/AiStudioInstructionsSection.kt": 1,
-      "feature/aistudio/sheet/AiStudioSamplingSection.kt": 1,
       "feature/chat/screen/NativeChatSheets.kt": 1,
       "feature/directory/actions/CreateSessionDialog.kt": 3,
-      "feature/fridge/FridgeEntryEditorSheet.kt": 9,
-      "feature/fridge/FridgeScreen.kt": 1,
       "feature/groups/GroupManagementSheets.kt": 4,
       "feature/hub/sections/HubMissionMembers.kt": 1,
       "feature/progress/subagent/SubagentInspectorCards.kt": 1,
@@ -341,12 +325,8 @@
       "feature/directory/cards/HomeAccountQuotaPanel.kt": 1,
       "feature/directory/cards/HomeDirectoryWidgets.kt": 1,
       "feature/directory/state/WorkbenchSessionDirectory.kt": 1,
-      "feature/fridge/FridgeEntryEditorSheet.kt": 1,
-      "feature/fridge/FridgeItemDetailSheet.kt": 2,
-      "feature/fridge/FridgeScreen.kt": 2,
       "feature/hub/sections/HubMissionsSection.kt": 1,
       "feature/ideas/IdeaDrawerContent.kt": 1,
-      "feature/progress/run/LumiRunProgress.kt": 2,
       "feature/progress/run/RunChangesCapsule.kt": 1,
       "feature/progress/run/RunProgressDetailSheet.kt": 6,
       "feature/settings/permissions/AntigravityPermissionsSheet.kt": 2,

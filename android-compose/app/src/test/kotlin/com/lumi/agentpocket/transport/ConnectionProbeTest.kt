@@ -48,6 +48,7 @@ class ConnectionProbeTest {
         assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttpDomain))
         assertEquals(PocketHttp.CONNECT_TIMEOUT_MS, PocketHttp.connectTimeoutFor(tailscaleHttpIpv6))
 
+        // Ping / failover & background promotion budgets must also treat HTTP Tailscale as Tailscale, not 1.4s/1.6s LAN
         assertEquals(1600, PocketHttpRouting.pingConnectTimeoutFor(localLan, null))
         assertEquals(2600, PocketHttpRouting.pingReadTimeoutFor(localLan, null))
         assertEquals(1, PocketHttpRouting.pingAttemptsFor(localLan, null))

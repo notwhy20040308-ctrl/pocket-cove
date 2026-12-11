@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * Root coordinator ViewModel delegating domain logic to focused controllers:
@@ -34,7 +33,7 @@ import org.json.JSONObject
  * - [AttachmentController] (attachment picking, chunked upload, retry)
  * - [SessionAuxController] (model settings, outline, tool trace, heatmap, metrics, health)
  * - [AppUpdateController] (signed OTA APK/delta updates & signed UI hot-config)
- * - [FridgeController] (FridgeLedger state, offline queue & capabilities sync)
+ * - [PocketExtensionHost] (ServiceLoader-discovered optional feature extensions)
  */
 class AgentPocketViewModel private constructor(
     app: Application,
@@ -192,6 +191,7 @@ class AgentPocketViewModel private constructor(
         if (triggerRefresh) {
             refreshSessionsAndTimeline()
         }
+        extensionHost.onHostChanged(store.hostId)
         if (!toastMessage.isNullOrBlank()) {
             showToast(toastMessage)
         }
@@ -270,11 +270,20 @@ class AgentPocketViewModel private constructor(
     val pendingInteractions: PendingInteractionsController = workbench?.pendingInteractions ?: phonePendingInteractions(appContext, store, runtimeScope)
 
     private val updates: AppUpdateController = workbench?.updates ?: AppUpdateController(appContext, store, runtimeScope, _state, ::showToast)
-    private val fridge: FridgeController = workbench?.fridge ?: FridgeController(appContext, store, runtimeScope, _state, ::showToast)
+    internal val extensionHost: PocketExtensionHost = workbench?.extensionHost ?: PocketExtensionHost(
+        appContext = appContext,
+        scope = runtimeScope,
+        store = store,
+        showToast = ::showToast,
+        notifySessionMutated = { sid ->
+            if (!sid.isNullOrBlank() && _state.value.activeSession?.id == sid) {
+                fetchSessionMapAndLatest(sid)
+            }
+        },
+    )
     private val attachments = AttachmentController(appContext, store, runtimeScope, _state, ::showToast)
     private val backlog: BacklogController = workbench?.backlog ?: BacklogController(appContext, store, runtimeScope, _state, ::showToast)
     private val architecture: ArchitectureController = workbench?.architecture ?: ArchitectureController(appContext, store, runtimeScope, _state, ::showToast)
-    private val aiStudio: AiStudioController = workbench?.aiStudio ?: AiStudioController(appContext, store, runtimeScope, ::showToast)
 
     private var auxRef: SessionAuxController? = null
     private var historyRef: SessionHistoryController? = null
@@ -297,6 +306,7 @@ class AgentPocketViewModel private constructor(
             historyRef?.onConnectionChanged()
             secondaryRuntime?.onWorkbenchConnectionChanged()
             auxRef?.roundUsage?.connectionChanged()
+            extensionHost.onHostChanged(store.hostId)
         },
         onCacheGatewayChanged = {
             pendingInteractions.connectionChanged()
@@ -359,7 +369,6 @@ class AgentPocketViewModel private constructor(
     private val preferences: PocketPreferences
     private val sessions: PocketSessionLifecycle
     private val demo: PocketOfflineDemo
-    private val studioSettings: PocketStudioSettings
     private val chatNavigation: PocketChatNavigation
     private val hubActions: PocketProjectHubActions
     private val handoffs: PocketHandoffActions
@@ -380,6 +389,7 @@ class AgentPocketViewModel private constructor(
             refreshWorkbenchAfterStreamRecovery = { workbench?.refreshWorkbenchStatus() ?: refreshWorkbenchStatus() },
             onFailedSubmission = { sid, op -> sender.reconcileFailedSubmission(sid, op) },
             onStaleUncertainReceipt = { sid, op -> sender.reconcileStaleUncertainReceipt(sid, op) },
+            onCloseExtensionOverlays = { extensionHost.closeAllOverlays() },
         ).also { historyRef = it }
         sender = SessionSendController(
             appContext = appContext,
@@ -414,9 +424,6 @@ class AgentPocketViewModel private constructor(
             appContext, store, _state, runtimeScope, prefDispatcher, history, sender,
             slashCommands, directory, pendingInteractions, offlineDemoEntitySeq,
             chatNavigation::enterChat, ::showToast,
-        )
-        studioSettings = PocketStudioSettings(
-            _state, aiStudio, ::fetchSessionMapAndLatest,
         )
         hubActions = PocketProjectHubActions(
             appContext = appContext,
@@ -454,8 +461,7 @@ class AgentPocketViewModel private constructor(
             pairingTriggered = explicitPairingTriggered::get,
         ) { generation, savedActiveSid, cachedSessions ->
             AppUpdateCheckJob.schedule(appContext)
-            refreshFridgeLocal()
-            syncFridge()
+            extensionHost.onAppStartup()
             val pairedOrReset = explicitPairingTriggered.get() || directory.accountConnectionGeneration != generation
             if (!pairedOrReset) refreshSessionsAndTimeline()
             aux.prewarmUsageHeatmapIfDue()
@@ -504,33 +510,35 @@ class AgentPocketViewModel private constructor(
     fun clearRichMediaCache() = preferences.clearRichMediaCache()
     fun refreshRichMediaCacheUsage() = preferences.refreshRichMediaCacheUsage()
     fun cycleStreamPacePreset() = preferences.cycleStreamPacePreset()
-    fun jumpToLumiSession() {
-        val lumi = _state.value.sessions.firstOrNull { it.agent == "lumi" }
-        if (lumi != null) {
-            openChat(lumi)
+    fun jumpToPreferredPlatformSession() {
+        val preferred = PocketExtensionRegistry.preferredQuickJumpPlatform() ?: return
+        val matched = _state.value.sessions.firstOrNull {
+            preferred.matchesSession(it.agent, it.id)
+        }
+        if (matched != null) {
+            openChat(matched)
         } else {
             setPerspective("platform")
-            saveHeroId("plat:lumi")
-            showToast(appContext.localizedString(R.string.vm_toast_switched_lumi))
+            saveHeroId("plat:${preferred.platformId}")
+            val label = resolvePlatformLabel(
+                agent = preferred.platformId,
+                context = appContext,
+                descriptors = _state.value.platformDescriptors,
+            )
+            showToast(appContext.localizedString(R.string.vm_toast_switched_platform_fmt, label))
         }
     }
 
     fun switchMainTab(tab: String) {
         if (_state.value.activeSession != null) closeChatToHome()
-        if (tab == "fridge") {
-            openFridgeSheet()
-        } else {
-            _state.update { it.copy(mainTab = tab, fridgeSheetOpen = false) }
-            refreshSessionsAndTimeline()
-        }
+        extensionHost.closeAllOverlays()
+        _state.update { it.copy(mainTab = tab) }
+        refreshSessionsAndTimeline()
     }
 
     fun setPerspective(p: String) {
-        if (p == "fridge") {
-            openFridgeSheet()
-            return
-        }
-        _state.update { it.copy(perspective = p, lastHomePerspective = p, fridgeSheetOpen = false) }
+        extensionHost.closeAllOverlays()
+        _state.update { it.copy(perspective = p, lastHomePerspective = p) }
         if (p == "platform" && !_state.value.offlineDemoMode) {
             backlog.refreshIfStale(minIntervalMs = 3_000L, silent = true)
         }
@@ -691,18 +699,6 @@ class AgentPocketViewModel private constructor(
     fun downloadAndInstallUpdate() = updates.downloadAndInstall()
     fun openInstallPermissionSettings() = updates.openInstallPermissionSettings()
 
-    // ---- FridgeLedger ----
-    fun openFridgeSheet() = fridge.openSheet()
-    fun closeFridgeSheet() = fridge.closeSheet()
-    fun setFridgeSubTab(t: String) = fridge.setSubTab(t)
-    fun setFridgeFilter(f: String) = fridge.setFilter(f)
-    fun setFridgeQuery(q: String) = fridge.setQuery(q)
-    fun refreshFridgeLocal() = fridge.refreshLocal()
-    fun syncFridge() = fridge.sync()
-    fun enqueueFridgeEntry(kind: String, item: JSONObject?, draft: FridgeEntryDraft) = fridge.enqueueEntry(kind, item, draft)
-    fun removeFridgeWish(item: JSONObject) = fridge.removeWish(item)
-    fun reverseFridgeEvent(event: JSONObject) = fridge.reverseEvent(event)
-
     // ---- APM Project Hub (Issues, Ideas, Batch Train & Swarm) ----
     fun refreshProjectHub(silent: Boolean = false) = hubActions.refreshProjectHub(silent)
     fun refreshProjectHubIfStale(minIntervalMs: Long = 3_000L, silent: Boolean = true) = hubActions.refreshProjectHubIfStale(minIntervalMs, silent)
@@ -751,20 +747,7 @@ class AgentPocketViewModel private constructor(
     fun haltMission(missionId: String, memberIds: List<String>, mode: String = "pause", reason: String = "手机端操作急停") = hubActions.haltMission(missionId, memberIds, mode, reason)
     private fun handleOfflineDemoSlashExecute(intent: SlashIntent) = demo.handleOfflineDemoSlashExecute(intent)
 
-    // ---- AI Studio Live Controls & XML Tag Rules (IDEA-009 / IDEA-010) ----
-    fun fetchAiStudioConfig() = studioSettings.fetchAiStudioConfig()
-    fun patchAiStudioConfig(
-        before: AiStudioConfigState,
-        after: AiStudioConfigState,
-        onDone: (Boolean) -> Unit = {}
-    ) = studioSettings.patchAiStudioConfig(before, after, onDone)
-
-    internal fun performAiStudioTurnAction(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit) =
-        studioSettings.performAiStudioTurnAction(command, onDone)
-
-    internal fun readAiStudioTurnReceipt(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit) =
-        studioSettings.readAiStudioTurnReceipt(command, onDone)
-
+    // ---- Custom XML Tag Rules ----
     fun saveXmlTagRules(rules: List<XmlTagRule>) = preferences.saveXmlTagRules(rules)
     fun resetXmlTagRules() = preferences.resetXmlTagRules()
 
@@ -773,21 +756,6 @@ class AgentPocketViewModel private constructor(
     fun refreshArchitecture(forceRefresh: Boolean = true) = architecture.fetchManifest(forceRefresh = forceRefresh)
     fun setArchitectureAudience(audience: ArchitectureModels.Audience) = architecture.setAudience(audience)
     fun selectArchitectureSection(sectionId: String) = architecture.selectSection(sectionId)
-
-    data class FridgeEntryDraft(
-        val name: String,
-        val quantity: String,
-        val unit: String,
-        val location: String,
-        val note: String,
-        val quantityMode: String = "exact",
-        val quantityLabel: String = "",
-        val packSpec: String = "",
-        val category: String = "",
-        val color: String = "",
-        val tags: List<String> = emptyList(),
-        val aliases: List<String> = emptyList()
-    )
 
     private fun homeCenterFieldsChanged(prev: AgentPocketUiState, next: AgentPocketUiState): Boolean =
         directoryFieldsChanged(prev, next) ||
@@ -798,8 +766,6 @@ class AgentPocketViewModel private constructor(
             prev.appUpdate != next.appUpdate ||
             prev.fixtureScenario != next.fixtureScenario ||
             prev.offlineDemoMode != next.offlineDemoMode ||
-            prev.fridgeSheetOpen != next.fridgeSheetOpen ||
-            prev.fridgeQueueCount != next.fridgeQueueCount ||
             prev.architecture.developerEnabled != next.architecture.developerEnabled ||
             prev.projectHub != next.projectHub
 
@@ -827,15 +793,6 @@ class AgentPocketViewModel private constructor(
         prev.nightMode != next.nightMode ||
             prev.themePalette != next.themePalette ||
             (prev.activeSession != null) != (next.activeSession != null) ||
-            prev.fridgeSheetOpen != next.fridgeSheetOpen ||
-            prev.fridgeSubTab != next.fridgeSubTab ||
-            prev.fridgeFilter != next.fridgeFilter ||
-            prev.fridgeQuery != next.fridgeQuery ||
-            prev.fridgeSyncing != next.fridgeSyncing ||
-            prev.fridgeStatus != next.fridgeStatus ||
-            prev.fridgeView !== next.fridgeView ||
-            prev.fridgeCapabilities !== next.fridgeCapabilities ||
-            prev.fridgeQueueCount != next.fridgeQueueCount ||
             prev.availableWorkspaces != next.availableWorkspaces ||
             prev.creatingSession != next.creatingSession ||
             prev.architecture != next.architecture ||

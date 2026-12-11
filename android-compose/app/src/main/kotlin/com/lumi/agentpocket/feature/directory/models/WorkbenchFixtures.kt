@@ -467,10 +467,10 @@ internal object WorkbenchFixtures {
         val nowSec = System.currentTimeMillis() / 1000L
         return listOf(
             PlatformScheduleItem(
-                id = "sched-lumi-morning",
-                platform = "lumi",
+                id = "sched-assistant-morning",
+                platform = "antigravity",
                 kind = "wakeup",
-                title = "露米早安天气与日程提醒",
+                title = "早安工作台状态巡检与日程提醒",
                 scheduleExpr = "每天 08:30",
                 nextRunAtSec = nowSec + 18 * 3600L,
                 status = "active",
@@ -521,21 +521,21 @@ internal object WorkbenchFixtures {
                 put("project", JSONObject().put("id", "agent-pocket").put("name", "AgentPocket"))
             },
             JSONObject().apply {
-                put("id", "fixture:lumi-emergency")
-                put("agent", "lumi")
-                put("displayTitle", "露米（排队 + 全局急停 + 模型设置）")
+                put("id", "fixture:companion-emergency")
+                put("agent", "codex")
+                put("displayTitle", "扩展会话（排队 + 全局急停 + 模型设置）")
                 put("preview", "不含插入本轮与按轮打断，仅保留排队与急停")
                 put("status", "running")
-                put("accountRef", "acct_lumi_01")
+                put("accountRef", "acct_companion_01")
                 put("writable", true)
                 put("updatedAt", now)
                 put("capabilities", JSONArray(listOf("read", "observe", "send", "emergencyStop", "modelSettings")))
-                put("project", JSONObject().put("id", "cyberlife").put("name", "Cyberlife · 露米"))
+                put("project", JSONObject().put("id", "agent-pocket").put("name", "AgentPocket"))
             },
             JSONObject().apply {
-                put("id", "fixture:aistudio-queue")
-                put("agent", "aistudio")
-                put("displayTitle", "AI Studio（仅排队发送）")
+                put("id", "fixture:remote-queue")
+                put("agent", "codex")
+                put("displayTitle", "远端会话（仅排队发送）")
                 put("preview", "仅声明 read / observe / send，不展示插入或打断按钮")
                 put("status", "idle")
                 put("writable", true)

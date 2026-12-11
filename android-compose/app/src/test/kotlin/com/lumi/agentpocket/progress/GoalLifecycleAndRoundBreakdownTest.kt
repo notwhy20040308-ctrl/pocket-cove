@@ -1026,7 +1026,7 @@ class GoalLifecycleAndRoundBreakdownTest {
     @Test
     fun iss333GoalClearRelayAllowlistAndSessionCapabilityPreservation() {
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/codex:01a223b4-1e38-7833-b171-125021d55fb0/goal/clear"))
-        assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/antigravity%3A7f40ead3-3a19-4240-84d4-8bc0931f01ce/goal/clear"))
+        assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/antigravity%3Aabcd1234-5678-4abc-9def-0123456789ab/goal/clear"))
         assertTrue(PocketRelay.isAllowedPostTarget("/api/agents/sessions/lumi:main-session/goal/clear"))
         assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/aistudio:1Y_3IQx2d5gT0Ug6uxt/goal/clear?force=1"))
         assertFalse(PocketRelay.isAllowedPostTarget("/api/agents/sessions/../goal/delete"))

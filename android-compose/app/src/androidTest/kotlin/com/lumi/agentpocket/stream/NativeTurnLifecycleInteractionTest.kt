@@ -88,10 +88,20 @@ class NativeTurnLifecycleInteractionTest {
                         val theme = mutableStateOf(paper)
                         val operations = SessionTurnOperationStore()
                         val sessionKey = SessionTurnOperationStore.Key(host, PAIR_KEY, SESSION, "fixture-account")
-                        val studio = PocketStudioSettings(live, AiStudioController(context, networkStore, scope) {}) {}
-                        val commands = CopyOnWriteArrayList<AiStudioTurnCommand>()
+                        val client = AndroidTestRemoteTurnClient(context, networkStore)
+                        val commands = CopyOnWriteArrayList<RemoteTurnRequest>()
                         val receipts = CopyOnWriteArrayList<RemoteTurnReceipt>()
                         val reads = CopyOnWriteArrayList<RemoteTurnReceipt>()
+                        val registry = androidTestRegistryFor(
+                            platformId = "aistudio",
+                            extPolicy = androidTestRemoteTurnPolicy(
+                                onSubmit = { req, done -> scope.runAsyncReceipt({ client.submit(req) }, done) },
+                                onReadReceipt = { req, done -> scope.runAsyncReceipt({ client.readReceipt(req) }, done) },
+                            ),
+                            onRequestRecorded = { commands.add(it) },
+                            onReceiptFinished = { receipts.add(it) },
+                            onReadFinished = { reads.add(it) },
+                        )
                         val evidence = JSONObject().put("scenario", scenario.name).put("initialPaper", paper)
                         try {
                             compose.setContent {
@@ -112,23 +122,13 @@ class NativeTurnLifecycleInteractionTest {
                                         when (intent) {
                                             PocketIntent.Back -> live.value = live.value.copy(activeSession = null)
                                             is PocketIntent.SessionMenu -> continuity.showHeaderMenu.value = intent.open
-                                            is PocketIntent.PerformAiStudioTurnAction -> {
-                                                commands.add(intent.command)
-                                                studio.performAiStudioTurnAction(intent.command) { receipt ->
-                                                    intent.onDone(receipt)
-                                                    receipts.add(receipt)
-                                                }
-                                            }
-                                            is PocketIntent.ReadAiStudioTurnReceipt -> studio.readAiStudioTurnReceipt(intent.command) { receipt ->
-                                                intent.onDone(receipt)
-                                                reads.add(receipt)
-                                            }
                                             else -> Unit
                                         }
                                         true
                                     }
                                     key(currentPaper) {
                                         CompositionLocalProvider(
+                                            LocalChatPlatformRegistry provides registry,
                                             LocalPaperJournal provides currentPaper,
                                             LocalReduceMotion provides true
                                         ) {

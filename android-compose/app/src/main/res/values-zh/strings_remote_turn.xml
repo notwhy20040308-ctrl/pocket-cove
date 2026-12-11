@@ -9,8 +9,6 @@
     <string name="remote_turn_applied">电脑端已开始执行</string>
     <string name="remote_turn_completed">操作已完成</string>
     <string name="remote_turn_failed">操作失败</string>
-    <string name="remote_turn_failure_turn_changed">AI Studio 报告原消息已变化。</string>
-    <string name="remote_turn_failure_worker_changed">执行前连接的 AI Studio 浏览器已更换。</string>
     <string name="remote_turn_not_sent">操作未发送</string>
     <string name="remote_turn_source_missing">当前历史中找不到原消息。</string>
     <string name="remote_turn_acknowledge">知道了</string>

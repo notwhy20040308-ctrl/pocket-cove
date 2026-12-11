@@ -49,7 +49,7 @@ internal fun shouldUseEnglishModelLabels(): Boolean {
 /**
  * Cross-platform live run-progress domain models, pure Map/JSON parsers, legacy SSE mergers,
  * local 1s timer & wait/countdown helpers, and verification fixtures aligned with:
- * docs/designs/run-progress-contract.md (v1.1)
+ * docs/designs/run-progress-contract-20261125.md (v1.1)
  */
 object RunProgressModels {
 
@@ -472,44 +472,33 @@ object RunProgressModels {
         }
     }
 
-    data class LumiPipelineStep(
-        val id: String,
-        val phase: String,
-        val label: String,
-        val status: String = "pending", // pending | in_progress | done | completed | failed
-        val durationMs: Long? = null
-    ) {
-        val isDone: Boolean get() = status == "done" || status == "completed"
-        val isInProgress: Boolean get() = status == "in_progress" || status == "running"
-        val isFailed: Boolean get() = status == "failed" || status == "error"
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    internal fun parseLumiPipeline(lRaw: Map<String, Any?>): List<LumiPipelineStep> =
-        (lRaw["pipeline"] as? List<*>).orEmpty().mapIndexedNotNull { idx, entry ->
-            val pm = entry as? Map<String, Any?> ?: return@mapIndexedNotNull null
-            val label = optStr(pm, "label") ?: optStr(pm, "phase") ?: return@mapIndexedNotNull null
-            LumiPipelineStep(
-                id = optStr(pm, "id") ?: "pipe-$idx",
-                phase = optStr(pm, "phase") ?: "step",
-                label = label,
-                status = (optStr(pm, "status") ?: "pending").lowercase(Locale.ROOT),
-                durationMs = optLng(pm, "durationMs")
-            )
-        }
-
-    data class LumiUpcomingTimer(
-        val id: String,
-        val title: String,
-        val dueAt: String
+    private val KNOWN_CORE_PROGRESS_KEYS = setOf(
+        "schemaVersion",
+        "sessionId",
+        "platform",
+        "turnId",
+        "status",
+        "turnStartedAt",
+        "activeStepStartedAt",
+        "lastEventAt",
+        "updatedAt",
+        "waitReason",
+        "waitDetail",
+        "headline",
+        "phase",
+        "goal",
+        "pastGoals",
+        "focus",
+        "pendingApproval",
+        "steps",
+        "items",
+        "subagents",
+        "activities",
+        "observedActivityCount",
+        "changes",
+        "backgroundTaskCount",
+        "extensions",
     )
-
-    data class LumiProgressMeta(
-        val pipeline: List<LumiPipelineStep> = emptyList(),
-        val upcomingTimers: List<LumiUpcomingTimer> = emptyList()
-    ) {
-        val hasContent: Boolean get() = pipeline.isNotEmpty() || upcomingTimers.isNotEmpty()
-    }
 
     data class RunProgressSnapshot(
         val schemaVersion: Int = 1,
@@ -533,7 +522,7 @@ object RunProgressModels {
         val activities: List<LiveToolActivity> = emptyList(),
         val observedActivityCount: Int? = null,
         val changes: RunChanges? = null,
-        val lumi: LumiProgressMeta? = null,
+        val extensions: Map<String, Map<String, Any?>> = emptyMap(),
         val sessionId: String = "",
         val hasGoalField: Boolean = false,
         val backgroundTaskCount: Int = 0
@@ -549,7 +538,7 @@ object RunProgressModels {
                 activities.isNotEmpty() ||
                 backgroundTaskCount > 0 ||
                 (changes != null && !changes.isEmpty) ||
-                (lumi != null && lumi.hasContent)
+                PocketExtensionRegistry.hasRunProgressContent(platform, extensions)
     }
 
     fun hasActiveBackgroundTasks(
@@ -720,7 +709,7 @@ object RunProgressModels {
 
     /**
      * Resolves a concise 1-line headline for the collapsed progress bar:
-     * pendingApproval -> focus -> active in-progress step -> active Lumi pipeline step -> explicit headline -> latest tool -> goal title -> status label.
+     * pendingApproval -> focus -> active in-progress step -> active extension step -> explicit headline -> latest tool -> goal title -> status label.
      */
     fun resolveCompactHeadline(
         snapshot: RunProgressSnapshot?,
@@ -732,7 +721,9 @@ object RunProgressModels {
         snapshot?.pendingApproval?.title?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.focus?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.activeStep?.title?.takeIf { it.isNotBlank() }?.let { return it }
-        snapshot?.lumi?.pipeline?.firstOrNull { it.isInProgress }?.label?.takeIf { it.isNotBlank() }?.let { return it }
+        snapshot?.let {
+            PocketExtensionRegistry.resolveRunProgressHeadline(it.platform, it.extensions)
+        }?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.headline?.takeIf { it.isNotBlank() }?.let { return it }
         snapshot?.backgroundTaskCount?.takeIf { it > 0 }?.let { count ->
             return if (english) "$count background tasks running" else "后台 $count 个任务进行中"
@@ -900,20 +891,29 @@ object RunProgressModels {
             ch.docs.forEach { d -> docsArr.put(JSONObject().put("path", d.path).put("title", d.title)) }
             obj.put("changes", JSONObject().put("files", filesArr).put("commits", commitsArr).put("docs", docsArr))
         }
-        snapshot.lumi?.takeIf { it.hasContent }?.let { lm ->
-            val pipeArr = org.json.JSONArray()
-            lm.pipeline.forEach { p ->
-                val po = JSONObject().put("id", p.id).put("phase", p.phase).put("label", p.label).put("status", p.status)
-                p.durationMs?.let { po.put("durationMs", it) }
-                pipeArr.put(po)
+        snapshot.extensions.forEach { (extKey, payload) ->
+            if (extKey.isNotBlank() && payload.isNotEmpty()) {
+                obj.put(extKey, mapToJsonObject(payload))
             }
-            val timerArr = org.json.JSONArray()
-            lm.upcomingTimers.forEach { t ->
-                timerArr.put(JSONObject().put("id", t.id).put("title", t.title).put("dueAt", t.dueAt))
-            }
-            obj.put("lumi", JSONObject().put("pipeline", pipeArr).put("upcomingTimers", timerArr))
         }
         return obj
+    }
+
+    private fun mapToJsonObject(map: Map<*, *>): JSONObject {
+        val out = JSONObject()
+        map.forEach { (k, v) ->
+            val key = k?.toString()?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (v != null) out.put(key, toJsonValue(v))
+        }
+        return out
+    }
+
+    private fun toJsonValue(value: Any?): Any? = when (value) {
+        null -> JSONObject.NULL
+        is Map<*, *> -> mapToJsonObject(value)
+        is List<*> -> org.json.JSONArray().apply { value.forEach { put(toJsonValue(it)) } }
+        is Boolean, is Int, is Long, is Double, is Float, is String -> value
+        else -> value.toString()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -1103,25 +1103,26 @@ object RunProgressModels {
         } else null
         val changes = parsedChanges ?: if (keepExisting) existing!!.changes else null
 
-        val parsedLumi = if (raw.containsKey("lumi")) {
-            val lRaw = optSubMap(raw, "lumi")
-            if (lRaw != null) {
-                val pipeline = parseLumiPipeline(lRaw)
-                val timers = (lRaw["upcomingTimers"] as? List<*>).orEmpty().mapIndexedNotNull { idx, entry ->
-                    val tm = entry as? Map<String, Any?> ?: return@mapIndexedNotNull null
-                    val title = optStr(tm, "title") ?: return@mapIndexedNotNull null
-                    val dueAt = optStr(tm, "dueAt") ?: return@mapIndexedNotNull null
-                    LumiUpcomingTimer(
-                        id = optStr(tm, "id") ?: "timer-$idx",
-                        title = title,
-                        dueAt = dueAt
-                    )
-                }.take(3)
-                val meta = LumiProgressMeta(pipeline = pipeline, upcomingTimers = timers)
-                if (meta.hasContent) meta else null
-            } else null
-        } else null
-        val lumi = parsedLumi ?: if (keepExisting) existing!!.lumi else null
+        val parsedExtensions = LinkedHashMap<String, Map<String, Any?>>()
+        if (keepExisting) {
+            parsedExtensions.putAll(existing!!.extensions)
+        }
+        optSubMap(raw, "extensions")?.forEach { (k, v) ->
+            val nested = v as? Map<String, Any?>
+            if (nested != null && nested.isNotEmpty()) {
+                parsedExtensions[k] = nested
+            }
+        }
+        raw.forEach { (k, v) ->
+            if (k !in KNOWN_CORE_PROGRESS_KEYS) {
+                val extMap = v as? Map<String, Any?>
+                if (extMap != null && extMap.isNotEmpty()) {
+                    parsedExtensions[k] = extMap
+                } else if (v == null && k in parsedExtensions) {
+                    parsedExtensions.remove(k)
+                }
+            }
+        }
 
         return RunProgressSnapshot(
             sessionId = optStr(raw, "sessionId") ?: existing?.sessionId.orEmpty(),
@@ -1146,7 +1147,7 @@ object RunProgressModels {
             activities = activities,
             observedActivityCount = observedActivityCount,
             changes = changes,
-            lumi = lumi,
+            extensions = parsedExtensions.toMap(),
             hasGoalField = goalField.present,
             backgroundTaskCount = backgroundTaskCount
         )
@@ -1209,7 +1210,7 @@ object RunProgressModels {
                 steps = listOf(
                     RunStepItem("s1", "首屏第 1 页立即水合 progress 快照", "done"),
                     RunStepItem("s2", "接入本地 1s 计时与等待态识别", "done"),
-                    RunStepItem("s3", "补充工作环境胶囊、变动清单与露米管线卡", "in_progress", "保持零主屏新增占位"),
+                    RunStepItem("s3", "补充工作环境胶囊与变动清单", "in_progress", "保持零主屏新增占位"),
                     RunStepItem("s4", "跑通单元测试与 Release 编译", "pending")
                 ),
                 activities = listOf(
@@ -1224,26 +1225,7 @@ object RunProgressModels {
                         ChangedFileItem("android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/workbench/WorkbenchRunProgress.kt", "WorkbenchRunProgress.kt", "edit", 1)
                     ),
                     docs = listOf(
-                        ChangedDocItem("docs/designs/run-progress-contract.md", "跨平台运行进度契约 v1.1")
-                    )
-                )
-            )
-            "lumi" -> RunProgressSnapshot(
-                schemaVersion = 2,
-                platform = "lumi",
-                status = "running",
-                turnStartedAt = startIso,
-                lastEventAt = lastIso,
-                focus = "正在生成回复并检查日程提醒",
-                lumi = LumiProgressMeta(
-                    pipeline = listOf(
-                        LumiPipelineStep("input", "input", "接收消息", "done", 0L),
-                        LumiPipelineStep("compile", "compile", "编译相处上下文", "done", 2735L),
-                        LumiPipelineStep("model", "model", "模型推理", "in_progress", null)
-                    ),
-                    upcomingTimers = listOf(
-                        LumiUpcomingTimer("t-1", "07:20 查深圳南山实时天气与通勤建议", java.time.Instant.ofEpochMilli(nowMs + 7_200_000L).toString()),
-                        LumiUpcomingTimer("t-2", "02:30 半夜自主采风（精选存记忆）", java.time.Instant.ofEpochMilli(nowMs + 28_800_000L).toString())
+                        ChangedDocItem("docs/designs/run-progress-contract-20261125.md", "跨平台运行进度契约 v1.1")
                     )
                 )
             )
@@ -1257,8 +1239,8 @@ object RunProgressModels {
                 waitDetail = "执行回归测试",
                 phase = "verification",
                 goal = RunGoal(
-                    title = "完成会话遥测网关采集、中继 304 透传与四平台真机回读验收",
-                    detail = "确保 Codex / Antigravity / 露米单会话窗口占用与 Hamilton 分桶口径一致，验证大文件增量索引首屏 <150ms 后再提交。",
+                    title = "完成会话遥测网关采集、中继 304 透传与跨平台真机回读验收",
+                    detail = "确保 Codex / Antigravity 与扩展平台单会话窗口占用与 Hamilton 分桶口径一致，验证大文件增量索引首屏 <150ms 后再提交。",
                     status = "active",
                     mode = "long_goal"
                 ),

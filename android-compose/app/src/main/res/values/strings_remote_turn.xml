@@ -9,8 +9,6 @@
     <string name="remote_turn_applied">The desktop has started the action</string>
     <string name="remote_turn_completed">Action completed</string>
     <string name="remote_turn_failed">Action failed</string>
-    <string name="remote_turn_failure_turn_changed">AI Studio reported that the original turn changed.</string>
-    <string name="remote_turn_failure_worker_changed">The connected AI Studio browser changed before the action ran.</string>
     <string name="remote_turn_not_sent">Action was not sent</string>
     <string name="remote_turn_source_missing">The original message is no longer available in this history.</string>
     <string name="remote_turn_acknowledge">Acknowledge</string>

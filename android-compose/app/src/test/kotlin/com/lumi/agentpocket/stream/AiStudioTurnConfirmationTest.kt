@@ -346,7 +346,7 @@ class AiStudioTurnConfirmationTest {
         assertEquals(id, reopened.panels.remoteTurnConfirmation?.request?.operationId)
         assertEquals("Updated message", original.draft.value)
         assertEquals(RemoteTurnStatus.FAILED, original.receipt?.status)
-        assertEquals(R.string.remote_turn_failure_turn_changed, original.receipt?.failureLabel)
+        assertEquals(R.string.remote_turn_changed, original.receipt?.failureLabel)
         assertEquals(RemoteTurnBlock.SOURCE_MISSING, reopened.remoteTurnReselectionBlock(original))
         reopened.reselectRemoteTurn(original)
         reopened.confirmRemoteTurn(original, "Still missing")
@@ -381,7 +381,7 @@ class AiStudioTurnConfirmationTest {
         reader.dismissRemoteTurn(pending)
         requireNotNull(fixture.deliverReadReply).invoke()
         assertEquals(RemoteTurnStatus.FAILED, pending.receipt?.status)
-        assertEquals(R.string.remote_turn_failure_turn_changed, pending.receipt?.failureLabel)
+        assertEquals(R.string.remote_turn_changed, pending.receipt?.failureLabel)
         assertFalse(pending.receiptReadUnconfirmed)
 
         fixture.update(initial.copy(mapData = history(record(index = NATIVE_INDEX + 1))))
@@ -646,7 +646,7 @@ class AiStudioTurnConfirmationTest {
             assertEquals(reason, original.revoked)
             assertEquals(RemoteTurnReceipt.notSent, original.receipt)
             assertFalse(java.util.concurrent.CompletableFuture.supplyAsync {
-                canSubmitStudioTurn(initial, command)
+                canSubmitRemoteTurn(initial, fixture.remotePolicy, command, fixture.registry)
             }.get(3, java.util.concurrent.TimeUnit.SECONDS))
             assertTrue(fixture.posts.isEmpty())
         }
@@ -701,7 +701,7 @@ class AiStudioTurnConfirmationTest {
             val fresh = fixture.select(action)
             assertNotSame(original, fresh)
             fixture.confirm(fresh)
-            fixture.onlyPost(action.aiStudioAction().wireName)
+            fixture.onlyPost(action.testWireName())
         }
     }
 
@@ -768,14 +768,14 @@ class AiStudioTurnConfirmationTest {
         var postState = "queued"
         var nextPostError: PocketHttp.ApiError? = null
         var beforeTransport: () -> Unit = {}
-        var submittedCommand: AiStudioTurnCommand? = null
+        var submittedCommand: RemoteTurnRequest? = null
         var holdPostReply = false
         var deliverPostReply: (() -> Unit)? = null
         var holdReadReply = false
         var deliverReadReply: (() -> Unit)? = null
         var readRejectionCode: String? = null
         var replyState = "queued"
-        private val client = AiStudioTurnClient { method, path, body ->
+        private val client = FakeRemoteTurnHttpClient { method, path, body ->
             if (method == "POST") {
                 beforePostError?.let { throw it }
                 val submitted = requireNotNull(body)
@@ -796,9 +796,9 @@ class AiStudioTurnConfirmationTest {
                 }
                 nextReadError?.let { throw it }
                 val id = path.substringAfterLast('/')
-                readOuterState?.let { return@AiStudioTurnClient JSONObject().put("operationId", id).put("receiptState", it) }
+                readOuterState?.let { return@FakeRemoteTurnHttpClient JSONObject().put("operationId", id).put("receiptState", it) }
                 readRejectionCode?.let {
-                    return@AiStudioTurnClient JSONObject().put("operationId", id)
+                    return@FakeRemoteTurnHttpClient JSONObject().put("operationId", id)
                         .put("receiptState", "rejected").put("error", it).put("httpStatus", 409)
                 }
                 val submitted = posts.last { it.second.getString("operationId") == id }.second
@@ -806,28 +806,108 @@ class AiStudioTurnConfirmationTest {
                     .put("result", JSONObject(submitted.toString()).put("state", replyState))
             }
         }
-        private val actions = ChatPortActions.fromDispatch { intent ->
-            when (intent) {
-                is PocketIntent.PerformAiStudioTurnAction -> {
-                    submittedCommand = intent.command
-                    beforeTransport()
-                    val receipt = client.submit(intent.command) { canSubmitStudioTurn(state, intent.command) }
-                    if (holdPostReply) deliverPostReply = { intent.onDone(receipt) } else intent.onDone(receipt)
+        private val extPolicy = FakeRemoteTurnPolicy(
+            onSubmit = { req, done ->
+                beforeTransport()
+                val receipt = client.submit(req)
+                if (holdPostReply) deliverPostReply = { done(receipt) } else done(receipt)
+            },
+            onReadReceipt = { req, done ->
+                val receipt = client.readReceipt(req)
+                if (holdReadReply) deliverReadReply = { done(receipt) } else done(receipt)
+            },
+        )
+        lateinit var registry: ChatPlatformRegistry
+        val remotePolicy: RemoteTurnPolicy = object : RemoteTurnPolicy {
+            private val adapter by lazy { ExtensionRemoteTurnPolicyAdapter(extPolicy, registry) }
+            override val requiresLiveWriteTracking: Boolean get() = adapter.requiresLiveWriteTracking
+            override val requiresSendCapability: Boolean get() = adapter.requiresSendCapability
+            override val canReadReceipt: Boolean get() = adapter.canReadReceipt
+            override fun target(node: PocketModels.TurnNode): RemoteTurnTarget? = adapter.target(node)
+            override fun matches(target: RemoteTurnTarget, history: PocketModels.ConversationMapData): Boolean =
+                adapter.matches(target, history)
+            override fun matches(
+                target: RemoteTurnTarget,
+                history: PocketModels.ConversationMapData,
+                action: RemoteTurnAction,
+            ): Boolean = adapter.matches(target, history, action)
+            override fun sameWriteIdentity(previous: RemoteTurnTarget, current: RemoteTurnTarget): Boolean =
+                adapter.sameWriteIdentity(previous, current)
+            override fun findUniqueRowIndex(target: RemoteTurnTarget, history: PocketModels.ConversationMapData): Int =
+                adapter.findUniqueRowIndex(target, history)
+            override fun sameOperationTarget(previous: RemoteTurnTarget, current: RemoteTurnTarget): Boolean =
+                adapter.sameOperationTarget(previous, current)
+            override fun sameReceiptSource(
+                previous: RemoteTurnTarget,
+                current: RemoteTurnTarget,
+                sameMessageId: Boolean,
+            ): Boolean = adapter.sameReceiptSource(previous, current, sameMessageId)
+            override fun submit(
+                inspect: ChatInspectActions,
+                request: RemoteTurnRequest,
+                finished: (RemoteTurnReceipt) -> Unit,
+            ) {
+                submittedCommand = request
+                val allowed = { canSubmitRemoteTurn(request.authorization?.publisher?.value, this, request, registry) }
+                if (!allowed()) {
+                    finished(RemoteTurnReceipt.notSent)
+                    return
                 }
-                is PocketIntent.ReadAiStudioTurnReceipt -> {
-                    val receipt = client.readReceipt(intent.command)
-                    if (holdReadReply) deliverReadReply = { intent.onDone(receipt) } else intent.onDone(receipt)
+                val wrapped = request.target as ExtensionRemoteTurnTargetWrapper
+                val extReq = com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnRequest(
+                    sessionId = request.sessionId,
+                    operationId = request.operationId,
+                    action = when (request.action) {
+                        RemoteTurnAction.RERUN -> com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAction.RERUN
+                        RemoteTurnAction.EDIT -> com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAction.EDIT
+                        RemoteTurnAction.DELETE -> com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAction.DELETE
+                    },
+                    target = wrapped.delegate,
+                    text = request.text,
+                    canWrite = allowed,
+                )
+                extPolicy.submit(extReq) { extReceipt ->
+                    finished(
+                        RemoteTurnReceipt(
+                            status = when (extReceipt.status) {
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.ACCEPTED -> RemoteTurnStatus.ACCEPTED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.QUEUED -> RemoteTurnStatus.QUEUED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.APPLIED -> RemoteTurnStatus.APPLIED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.COMPLETED -> RemoteTurnStatus.COMPLETED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.FAILED -> RemoteTurnStatus.FAILED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.UNKNOWN -> RemoteTurnStatus.UNKNOWN
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.BLOCKED -> RemoteTurnStatus.BLOCKED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus.MISSING -> RemoteTurnStatus.MISSING
+                            },
+                            retrySameRequest = extReceipt.retrySameRequest,
+                            failureLabel = extReceipt.failureLabelRes,
+                            admission = when (extReceipt.admission) {
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAdmission.UNCONFIRMED -> RemoteTurnAdmission.UNCONFIRMED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAdmission.NOT_FORWARDED -> RemoteTurnAdmission.NOT_FORWARDED
+                                com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAdmission.REGISTERED -> RemoteTurnAdmission.REGISTERED
+                            },
+                        )
+                    )
                 }
-                else -> Unit
             }
-            true
+            override fun readReceipt(
+                inspect: ChatInspectActions,
+                request: RemoteTurnRequest,
+                finished: (RemoteTurnReceipt) -> Unit,
+            ) = adapter.readReceipt(inspect, request, finished)
         }
+        init {
+            registry = ChatPlatformRegistry(
+                mapOf("aistudio" to ChatPlatformPolicy(opensRemoteModelControls = true, remoteTurns = remotePolicy))
+            )
+        }
+        private val actions = ChatPortActions.fromDispatch { true }
         val controller = remount()
 
         fun remount(): ChatScreenController {
             val orchestrator = ChatPortOrchestrator(SESSION_ID, resources, ChatContinuity(), projection, actions)
-            return ChatScreenController(projection, orchestrator, "", {}, search(), readCurrentState = { projection },
-                panels = ChatPanelState(operations.native), receiptClock = { now })
+            return ChatScreenController(projection, orchestrator, "", {}, search(), registry = registry,
+                readCurrentState = { projection }, panels = ChatPanelState(operations.native), receiptClock = { now })
         }
 
         fun remountAfterLeave(): ChatScreenController {

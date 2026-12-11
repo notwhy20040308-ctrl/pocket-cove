@@ -210,7 +210,8 @@ internal class ChatScreenController(
 
     fun openRemoteModelControls() {
         if (!platform.opensRemoteModelControls) return
-        actions.inspect.fetchAiStudioConfig()
+        PocketExtensionRegistry.resolveChatPlatform(session.agent, session.id)
+            ?.refreshRemoteModelControls(session.id)
         panels.remoteModelControls = true
     }
 
@@ -253,7 +254,7 @@ internal class ChatScreenController(
             return
         }
         if (target == null || action !in target.authorized) return
-        val publisher = if (target is AiStudioTurnSnapshot) live.nativeTurnWrites?.publisher else null
+        val publisher = if (policy.requiresLiveWriteTracking) live.nativeTurnWrites?.publisher else null
         val selection = RemoteTurnConfirmation(
             session.id, action, policy, target, node.id, node.fullText.orEmpty(), node.remoteTurnDeliveryId(),
             replacesOperationIds = setOfNotNull(replacement?.request?.operationId),
@@ -262,8 +263,8 @@ internal class ChatScreenController(
             publisher = publisher
         )
         if (remoteTurnBlock(selection, live) != null) return
-        if (target is AiStudioTurnSnapshot && publisher != null &&
-            !publisher.trackNativeWrite(selection.authorization, session.id, target, action)
+        if (policy.requiresLiveWriteTracking && publisher != null &&
+            !publisher.trackNativeWrite(selection.authorization, session.id, policy, target, action)
         ) return
         if (replacement != null && action == RemoteTurnAction.EDIT &&
             (replacement.canReselectMissing ||
@@ -288,7 +289,9 @@ internal class ChatScreenController(
         if (!current.writable) return RemoteTurnBlock.READ_ONLY
         val publisher = confirmation.authorization.publisher
         if (publisher != null && live.nativeTurnWrites?.publisher !== publisher) return RemoteTurnBlock.EXPIRED
-        if (publisher != null && "send" !in current.capabilities) return RemoteTurnBlock.WITHDRAWN
+        if (publisher != null && confirmation.policy.requiresSendCapability && "send" !in current.capabilities) {
+            return RemoteTurnBlock.WITHDRAWN
+        }
         if (!verifyTarget) return null
         val row = live.mapData.turns.singleOrNull { it.id == confirmation.messageId } ?: return RemoteTurnBlock.CHANGED
         val target = confirmation.policy.target(row) ?: return RemoteTurnBlock.CHANGED
@@ -422,7 +425,7 @@ internal class ChatScreenController(
         if (!live.connMeta.online || live.offlineDemoMode) return RemoteTurnBlock.OFFLINE
         if (!current.writable) return RemoteTurnBlock.READ_ONLY
         if (confirmation.action !in target.authorized ||
-            target is AiStudioTurnSnapshot && live.nativeTurnWrites != null && "send" !in current.capabilities
+            confirmation.policy.requiresSendCapability && live.nativeTurnWrites != null && "send" !in current.capabilities
         ) return RemoteTurnBlock.WITHDRAWN
         if (!confirmation.policy.matches(target, live.mapData, confirmation.action)) return RemoteTurnBlock.CHANGED
         return null

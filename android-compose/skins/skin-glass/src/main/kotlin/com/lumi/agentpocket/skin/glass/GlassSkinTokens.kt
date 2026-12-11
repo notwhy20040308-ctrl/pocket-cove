@@ -368,9 +368,11 @@ public fun resolveGlassUiSkinTokens(
             platforms = UiPlatformColorTokens(
                 codex = Color(0xFF28344B),
                 antigravity = Color(0xFF2B72E8),
-                lumi = Color(0xFFD85B84),
-                aistudio = Color(0xFF3E689B),
                 apm = Color(0xFFC47A2C),
+                secondaryAccents = listOf(
+                    Color(0xFFD85B84),
+                    Color(0xFF3E689B),
+                ),
             ),
         ),
         shapes = if (useContinuousSquircle) GlassSquircleShapes else GlassAnalyticShapes,

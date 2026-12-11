@@ -483,7 +483,6 @@ internal fun DiagnosticsEventRow(
         "stream", "sse" -> stringResource(R.string.diag_action_stream)
         "send" -> stringResource(R.string.diag_action_send)
         "receipt" -> stringResource(R.string.diag_action_receipt)
-        "fridge" -> stringResource(if (event.category == "ui") R.string.diag_action_fridge_ui else R.string.diag_action_fridge_sync)
         "chat" -> stringResource(R.string.diag_action_chat)
         "download" -> stringResource(R.string.diag_action_download)
         "update" -> stringResource(R.string.diag_action_update)
@@ -491,7 +490,10 @@ internal fun DiagnosticsEventRow(
         "recording" -> stringResource(R.string.diag_action_recording)
         "diagnostics" -> stringResource(R.string.diag_action_diagnostics)
         "export" -> stringResource(R.string.diag_action_export)
-        else -> event.action
+        else -> {
+            val extRes = PocketExtensionRegistry.diagnosticLabelRes(event.action, event.category)
+            if (extRes != 0) stringResource(extRes) else event.action
+        }
     }
     val phase = when (event.phase) {
         "start" -> stringResource(R.string.diag_phase_start)

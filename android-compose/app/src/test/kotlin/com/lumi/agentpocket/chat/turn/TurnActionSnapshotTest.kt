@@ -1,10 +1,25 @@
 package com.lumi.agentpocket
 
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class TurnActionSnapshotTest {
+    @Before fun setUp() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @After fun tearDown() {
+        PocketExtensionRegistry.clearForTest()
+    }
     @Test fun onlyAvailableDeclaredActionsCanBuildARequest() {
         val snapshot = TurnActionSnapshot(JSONObject("""{"expectedTurnId":"head","turnActions":{
             "editAndResend":{"supported":true,"available":true},
@@ -116,8 +131,22 @@ class TurnActionSnapshotTest {
     }
 
     @Test fun coldReadOnlyDirectoryCombinesRegisteredMenuSupportWithActualAccess() {
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(
+                platformId = "declared-ext",
+                opensRemoteModelControls = false,
+                declaresGatewayTurnActions = true,
+            )
+        )
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(
+                platformId = "specialized-ext",
+                opensRemoteModelControls = true,
+                remoteTurnPolicy = FakeRemoteTurnPolicy(),
+            )
+        )
         val native = ChatPlatformRegistry.Native
-        for (agent in listOf("codex", "antigravity", "lumi")) {
+        for (agent in listOf("codex", "antigravity", "declared-ext")) {
             val offline = directorySignal(agent)
             assertFalse(offline.writable)
             assertEquals(setOf("read", "observe"), offline.capabilities)
@@ -138,7 +167,7 @@ class TurnActionSnapshotTest {
         assertTrue(unknown.sessionMenuSupport(onlyDeclaration).hasActionContext(hasObservedActions = false))
         assertFalse(onlyDeclaration.resolve("new-platform").hasGatewayTurnActions(unknown.capabilities))
 
-        val dedicated = directorySignal("aistudio").copy(capabilities = setOf("turnActions"))
+        val dedicated = directorySignal("specialized-ext").copy(capabilities = setOf("turnActions"))
         assertEquals(GatewayTurnActionMenuSupport.SPECIALIZED, dedicated.sessionMenuSupport(native))
         assertFalse(dedicated.sessionMenuSupport(native).hasActionContext(hasObservedActions = true))
     }

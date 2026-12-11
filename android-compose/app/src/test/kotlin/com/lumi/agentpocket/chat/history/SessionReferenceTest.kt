@@ -162,9 +162,9 @@ class SessionReferenceTest {
 
     @Test
     fun conversationLinksResolveToAntigravityOrExplicitPlatformAndRewriteSafely() {
-        val uuid = "7F40EAD3-3A19-4240-84D4-8BC0931F01CE"
+        val uuid = "ABCD1234-5678-4ABC-9DEF-0123456789AB"
         assertEquals(
-            "antigravity:7f40ead3-3a19-4240-84d4-8bc0931f01ce",
+            "antigravity:abcd1234-5678-4abc-9def-0123456789ab",
             parseConversationLinkSessionId("conversation://$uuid")
         )
         assertEquals(
@@ -172,7 +172,7 @@ class SessionReferenceTest {
             parseConversationLinkSessionId("conversation://codex:01A223B4-1E38-7833-B171-125021D55FB0")
         )
         assertNull(parseConversationLinkSessionId("conversation://../etc/passwd"))
-        assertNull(parseConversationLinkSessionId("conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce?x=1"))
+        assertNull(parseConversationLinkSessionId("conversation://abcd1234-5678-4abc-9def-0123456789ab?x=1"))
         assertNull(parseConversationLinkSessionId("javascript:alert(1)"))
         assertNull(parseConversationLinkSessionId("https://example.com"))
 
@@ -190,12 +190,12 @@ class SessionReferenceTest {
             "",
             0L,
             null,
-            "conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce",
+            "conversation://abcd1234-5678-4abc-9def-0123456789ab",
             true
         )
         assertEquals(1, resolveSafeRichLinkRefs(listOf(convRef)).size)
         assertEquals(
-            "- **电脑端直达链接**：[$label](conversation://7f40ead3-3a19-4240-84d4-8bc0931f01ce)",
+            "- **电脑端直达链接**：[$label](conversation://abcd1234-5678-4abc-9def-0123456789ab)",
             rewriteMarkdownWithRichLinks(prose, listOf(convRef))
         )
 
@@ -205,7 +205,7 @@ class SessionReferenceTest {
     fun backtickAndBareSessionIdsRewriteToClickableLinksAndExtractDeduplicatedJumpMentions() {
         SessionTitleRegistry.clear()
         val codexId = "codex:01a23d1e-9564-7e01-bd81-c14ca0c7be13"
-        val agyUuid = "7f40ead3-3a19-4240-84d4-8bc0931f01ce"
+        val agyUuid = "abcd1234-5678-4abc-9def-0123456789ab"
         val sample = """
             刚查了仓库，主题窗口（`$codexId`）正在推进，详见[接班主窗](conversation://$agyUuid)。
             ```text
@@ -248,10 +248,10 @@ class SessionReferenceTest {
         assertEquals("主题架构总控", formatInlineSessionDisplayLabel(codexId))
 
         // Abbreviated / ellipsis session IDs must never become broken clickable links or jump chips.
-        val abbreviated = "先看 `codex:01a23d1e...` 和 `codex:01a23d1e` 与 `antigravity:7f40ead3...`。"
+        val abbreviated = "先看 `codex:01a23d1e...` 和 `codex:01a23d1e` 与 `antigravity:abcd1234...`。"
         assertNull(parseKnownPlatformSessionId("codex:01a23d1e..."))
         assertNull(parseKnownPlatformSessionId("codex:01a23d1e"))
-        assertNull(parseKnownPlatformSessionId("antigravity:7f40ead3..."))
+        assertNull(parseKnownPlatformSessionId("antigravity:abcd1234..."))
         assertNull(parseKnownPlatformSessionId("lumi:session..123"))
         assertEquals("lumi:session-alpha-01", parseKnownPlatformSessionId("lumi:session-alpha-01"))
         assertEquals(abbreviated, rewriteMarkdownWithRichLinks(abbreviated, emptyList()))

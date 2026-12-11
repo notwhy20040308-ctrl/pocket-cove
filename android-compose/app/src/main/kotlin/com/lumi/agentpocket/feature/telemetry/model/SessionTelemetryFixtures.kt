@@ -90,7 +90,7 @@ internal object SessionTelemetryFixtures {
         } else {
             ContextBucketsSection(
                 status = ObservationStatus.AVAILABLE,
-                source = if (isAntigravity) "fixture:antigravity.usage_monitor" else "fixture:lumi.sqlite",
+                source = if (isAntigravity) "fixture:antigravity.usage_monitor" else "fixture:session.sqlite",
                 observedAt = obs,
                 alignedToTokens = 48_640L,
                 windowTokens = 128_000L,

@@ -96,7 +96,7 @@ internal fun NativeChatScreen(
                     hasModelSettings = snapshot.hasModelSettings,
                     onOpenSessionInfo = { controller.panels.sessionInfo = true },
                     onOpenSearch = controller::openSearch,
-                    onOpenAiStudioControls = controller::openRemoteModelControls,
+                    onOpenRemoteModelControls = controller::openRemoteModelControls,
                     onOpenCodexPermissions = controller::openPermissionEditor,
                     onOpenAntigravityPermissions = controller::openPermissionEditor,
                     onOpenXmlTagRules = { controller.panels.xmlRules = true },

@@ -21,7 +21,7 @@ object SessionCapabilities {
         NONE("", "", 0, 0),
         EMERGENCY_STOP(
             "急停",
-            "露米紧急中断",
+            "紧急中断",
             R.string.settings_stop_emergency,
             R.string.settings_stop_emergency_desc
         ),
@@ -329,7 +329,7 @@ object SessionCapabilities {
     }
 
     fun scopeDescription(scope: String): String = when (scope.trim().lowercase(Locale.ROOT)) {
-        "runtime" -> "露米网页与 QQ 的后续回复一起生效"
+        "runtime" -> "应用于全局运行默认"
         "gateway" -> "应用于当前会话"
         else -> "此会话的后续回复"
     }
@@ -342,14 +342,7 @@ object SessionCapabilities {
     }
 
     fun formatModelSheetSubtitle(agent: String, ms: ModelSettingsState? = null): String {
-        val platform = when (agent.trim().lowercase(Locale.ROOT)) {
-            "antigravity" -> "Antigravity"
-            "codex" -> "Codex"
-            "lumi" -> "露米"
-            "aistudio" -> "AI Studio"
-            "apm" -> "APM"
-            else -> agent.trim().ifBlank { "当前平台" }
-        }
+        val platform = resolvePlatformLabel(agent).ifBlank { "当前平台" }
         return if (ms != null && !ms.writable) "$platform · 只读" else platform
     }
 
@@ -357,10 +350,8 @@ object SessionCapabilities {
         val platform = when (agent.trim().lowercase(Locale.ROOT)) {
             "antigravity" -> context.getString(R.string.settings_agent_antigravity)
             "codex" -> context.getString(R.string.settings_agent_codex)
-            "lumi" -> context.getString(R.string.settings_agent_lumi)
-            "aistudio" -> context.getString(R.string.settings_agent_aistudio)
             "apm" -> context.getString(R.string.settings_agent_apm)
-            else -> agent.trim().ifBlank { context.getString(R.string.settings_platform_current) }
+            else -> resolvePlatformLabel(agent, context).ifBlank { context.getString(R.string.settings_platform_current) }
         }
         return if (ms != null && !ms.writable) {
             context.getString(R.string.settings_platform_readonly_fmt, platform)

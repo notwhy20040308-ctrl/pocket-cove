@@ -28,7 +28,7 @@ public final class PocketDiagnostics {
             "transfer", "ui", "connection", "app", "other");
     private static final Set<String> ACTIONS = values("request", "health", "pair", "connect", "disconnect", "reconnect",
             "sessions", "session_list", "history", "session_history", "messages", "send", "receipt", "stream", "sse", "upload", "download",
-            "sync", "fridge", "update", "timeline", "attachment", "upload_init", "upload_status", "upload_chunk", "upload_finish",
+            "sync", "update", "timeline", "attachment", "upload_init", "upload_status", "upload_chunk", "upload_finish",
             "settings", "connection_settings", "diagnostics", "export", "recording", "chat", "session_open", "composer", "other");
     private static final Set<String> ROUTES = values("none", "auto", "relay", "direct_mtls", "lan", "local", "other");
     private static final Set<String> PHASES = values("start", "success", "failure", "failed", "error", "timeout", "retry", "cancel",
@@ -44,8 +44,7 @@ public final class PocketDiagnostics {
             "SESSION_WRITES_HELD", "CURSOR_EXPIRED", "OP_NOT_FOUND", "OP_PENDING", "UPLOAD_EXPIRED", "UPLOAD_OFFSET",
             "UPLOAD_OFFSET_MISMATCH", "UPLOAD_INCOMPLETE", "UPLOAD_NOT_FOUND", "UPLOAD_CONFLICT", "UPLOAD_DIGEST",
             "UPLOAD_BUSY", "UPLOAD_STAGING_LOST", "UPLOAD_CHECKSUM", "ATTACHMENT_TOO_LARGE", "ATTACHMENT_NOT_FOUND",
-            "ATTACHMENT_NAME_REQUIRED", "INVALID_ATTACHMENT_NAME", "ATTACHMENT_QUOTA_FULL", "LUMI_UPLOAD_INVALID",
-            "LUMI_UPLOAD_INCOMPLETE", "EXPORT_FAILED");
+            "ATTACHMENT_NAME_REQUIRED", "INVALID_ATTACHMENT_NAME", "ATTACHMENT_QUOTA_FULL", "EXPORT_FAILED");
 
     private PocketDiagnostics() {}
 
@@ -72,11 +71,11 @@ public final class PocketDiagnostics {
             if (!Files.isRegularFile(store.enabled)) return;
 
             Event event = new Event(System.currentTimeMillis(), allowed(CATEGORIES, category, "other"),
-                    allowed(ACTIONS, action, "other"),
+                    allowedAction(action),
                     route == null || route.isEmpty() ? "none" : allowed(ROUTES, route, "other"), allowed(PHASES, phase, "other"),
                     durationMs < 0 ? -1 : Math.min(durationMs, MAX_DURATION_MS),
                     status >= 100 && status <= 599 ? status : 0,
-                    code == null || code.isEmpty() ? "NONE" : allowed(CODES, code, "OTHER"));
+                    code == null || code.isEmpty() ? "NONE" : allowedCode(code));
             store.append(event);
         } catch (IOException | SecurityException ignored) {
             // User requests can complete independently of diagnostics storage.
@@ -115,6 +114,24 @@ public final class PocketDiagnostics {
         return value != null && value.length() <= 32 && values.contains(value) ? value : fallback;
     }
 
+    private static boolean isAllowedAction(String value) {
+        return value != null && value.length() <= 32
+                && (ACTIONS.contains(value) || PocketExtensionRegistry.isRegisteredDiagnosticAction(value));
+    }
+
+    private static String allowedAction(String value) {
+        return isAllowedAction(value) ? value : "other";
+    }
+
+    private static boolean isAllowedCode(String value) {
+        return value != null && value.length() <= 32
+                && (CODES.contains(value) || PocketExtensionRegistry.isRegisteredDiagnosticCode(value));
+    }
+
+    private static String allowedCode(String value) {
+        return isAllowedCode(value) ? value : "OTHER";
+    }
+
     public static final class Event {
         public final long timestampMs;
         public final String category;
@@ -144,8 +161,8 @@ public final class PocketDiagnostics {
 
         private static Event parse(String line) {
             String[] fields = line.split("\t", -1);
-            if (fields.length != 8 || !CATEGORIES.contains(fields[1]) || !ACTIONS.contains(fields[2])
-                    || !ROUTES.contains(fields[3]) || !PHASES.contains(fields[4]) || !CODES.contains(fields[7])) return null;
+            if (fields.length != 8 || !CATEGORIES.contains(fields[1]) || !isAllowedAction(fields[2])
+                    || !ROUTES.contains(fields[3]) || !PHASES.contains(fields[4]) || !isAllowedCode(fields[7])) return null;
             try {
                 long time = Long.parseLong(fields[0]);
                 long duration = Long.parseLong(fields[5]);

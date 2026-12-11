@@ -39,20 +39,6 @@ internal sealed interface PocketIntent {
     data class JumpToUnloadedAnchor(val id: String, val complete: (Boolean) -> Unit) : ControllerIntent
     data object FetchModelSettings : ControllerIntent
     data class SaveModelSettings(val model: String, val effort: String, val complete: (Boolean) -> Unit) : ControllerIntent
-    data object FetchAiStudioConfig : ControllerIntent
-    data class PatchAiStudioConfig(
-        val before: AiStudioConfigState,
-        val after: AiStudioConfigState,
-        val onDone: (Boolean) -> Unit = {}
-    ) : ControllerIntent
-    data class PerformAiStudioTurnAction(
-        val command: AiStudioTurnCommand,
-        val onDone: (RemoteTurnReceipt) -> Unit
-    ) : ControllerIntent
-    data class ReadAiStudioTurnReceipt(
-        val command: AiStudioTurnCommand,
-        val onDone: (RemoteTurnReceipt) -> Unit
-    ) : ControllerIntent
     data class SaveXmlTagRules(val rules: List<XmlTagRule>) : ControllerIntent
     data object ResetXmlTagRules : ControllerIntent
     data object RefreshStatus : ControllerIntent

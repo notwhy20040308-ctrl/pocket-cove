@@ -4,7 +4,6 @@
     <string name="pad_shell_brand_title">AgentPocket</string>
     <string name="pad_shell_nav_home">Home</string>
     <string name="pad_shell_nav_hub">Project Hub</string>
-    <string name="pad_shell_nav_fridge">Fridge</string>
     <string name="pad_shell_nav_new_session">New session</string>
     <string name="pad_shell_nav_settings">Settings</string>
     <string name="pad_shell_nav_theme_toggle">Toggle day or night mode</string>

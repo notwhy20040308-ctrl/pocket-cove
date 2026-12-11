@@ -555,10 +555,6 @@ internal interface ChatInspectActions {
     fun jumpToUnloadedAnchor(anchorId: String, onComplete: (Boolean) -> Unit)
     fun fetchModelSettings()
     fun saveModelSettings(model: String, effort: String, onComplete: (Boolean) -> Unit)
-    fun fetchAiStudioConfig()
-    fun patchAiStudioConfig(before: AiStudioConfigState, after: AiStudioConfigState, onDone: (Boolean) -> Unit)
-    fun performAiStudioTurnAction(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit)
-    fun readAiStudioTurnReceipt(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit)
     fun saveXmlTagRules(rules: List<XmlTagRule>)
     fun resetXmlTagRules()
     fun fetchSessionTelemetry(scope: String, force: Boolean)
@@ -648,27 +644,6 @@ private class DispatchChatPortActions(
         override fun fetchModelSettings() { dispatch(PocketIntent.FetchModelSettings) }
         override fun saveModelSettings(model: String, effort: String, onComplete: (Boolean) -> Unit) {
             dispatch(PocketIntent.SaveModelSettings(model, effort, onComplete))
-        }
-        override fun fetchAiStudioConfig() { dispatch(PocketIntent.FetchAiStudioConfig) }
-        override fun patchAiStudioConfig(
-            before: AiStudioConfigState,
-            after: AiStudioConfigState,
-            onDone: (Boolean) -> Unit
-        ) {
-            dispatch(PocketIntent.PatchAiStudioConfig(before, after, onDone))
-        }
-        override fun performAiStudioTurnAction(
-            command: AiStudioTurnCommand,
-            onDone: (RemoteTurnReceipt) -> Unit
-        ) {
-            if (!dispatch(PocketIntent.PerformAiStudioTurnAction(command, onDone))) {
-                onDone(RemoteTurnReceipt(RemoteTurnStatus.BLOCKED))
-            }
-        }
-        override fun readAiStudioTurnReceipt(command: AiStudioTurnCommand, onDone: (RemoteTurnReceipt) -> Unit) {
-            if (!dispatch(PocketIntent.ReadAiStudioTurnReceipt(command, onDone))) {
-                onDone(RemoteTurnReceipt(RemoteTurnStatus.UNKNOWN))
-            }
         }
         override fun saveXmlTagRules(rules: List<XmlTagRule>) { dispatch(PocketIntent.SaveXmlTagRules(rules)) }
         override fun resetXmlTagRules() { dispatch(PocketIntent.ResetXmlTagRules) }

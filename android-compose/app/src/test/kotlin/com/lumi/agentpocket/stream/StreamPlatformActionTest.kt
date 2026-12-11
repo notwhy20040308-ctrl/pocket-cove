@@ -1,34 +1,56 @@
 package com.lumi.agentpocket
 
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class StreamPlatformActionTest {
-    @Test fun studioMetadataOffersOnlyTheDeclaredActions() {
-        val policy = policy(" AIStudio ")
+    @Before fun setUp() {
+        PocketExtensionRegistry.clearForTest()
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(
+                platformId = "remote-ext",
+                aliases = setOf("aistudio"),
+                remoteTurnPolicy = FakeRemoteTurnPolicy(),
+            )
+        )
+    }
+
+    @After fun tearDown() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @Test fun extensionMetadataOffersOnlyTheDeclaredActions() {
+        val policy = policy(" remote-ext ")
         val reply = node(role = "assistant").apply {
-            meta = JSONObject("""{"aiStudio":{"turn_index":7,"availableActions":["edit","unknown"]}}""")
+            meta = JSONObject("""{"remote":{"turn_index":7,"availableActions":["edit","unknown"]}}""")
         }
         val target = requireNotNull(policy.remoteTarget(reply))
-        assertEquals(7, (target as AiStudioTurnSnapshot).nativeIndex)
+        val inner = (target as ExtensionRemoteTurnTargetWrapper).delegate as FakeRemoteTurnTarget
+        assertEquals(7, inner.nativeIndex)
         assertEquals(setOf(RemoteTurnAction.EDIT), target.authorized)
         assertEquals(RemoteTurnAction.entries.toSet(), target.supported)
         assertFalse(policy.queryGatewayActions(node()))
         assertFalse(policy.openInspectorForEdit(node(), listOf("turnActions")))
     }
 
-    @Test fun studioActionsRespectBrowserWriteabilityConnectivityAndReceipts() {
+    @Test fun extensionActionsRespectWriteabilityConnectivityAndReceipts() {
         val user = node().apply { meta = JSONObject("""{"turnIndex":7,"actions":["edit","delete"]}""") }
         val reply = node(role = "assistant").apply {
             meta = JSONObject("""{"turnIndex":8,"actions":["edit","delete","rerun"]}""")
         }
-        val policy = policy("aistudio")
+        val policy = policy("remote-ext")
         val userTarget = requireNotNull(policy.remoteTarget(user))
         assertEquals(setOf(RemoteTurnAction.EDIT, RemoteTurnAction.DELETE), userTarget.authorized)
         assertEquals(RemoteTurnAction.entries.toSet(), policy.remoteTarget(reply)?.authorized)
-        val offline = policy("aistudio", online = false)
-        val readOnly = policy("aistudio", writable = false)
+        val offline = policy("remote-ext", online = false)
+        val readOnly = policy("remote-ext", writable = false)
         assertEquals(userTarget, offline.remoteTarget(user))
         assertEquals(RemoteTurnBlock.OFFLINE, offline.remoteActionBlock(userTarget, RemoteTurnAction.DELETE))
         assertEquals(RemoteTurnBlock.READ_ONLY, readOnly.remoteActionBlock(userTarget, RemoteTurnAction.EDIT))

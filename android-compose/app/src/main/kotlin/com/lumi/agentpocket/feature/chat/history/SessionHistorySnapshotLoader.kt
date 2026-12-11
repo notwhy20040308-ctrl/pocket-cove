@@ -350,7 +350,7 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                     continue
                 }
                 if (opId in overlaidOpIds) {
-                    controller.updateOperationMessage(opId, sid, skipStudioPrefix = false) { existing ->
+                    controller.updateOperationMessage(opId, sid) { existing ->
                         existing.put("status", rState)
                         existing.put("receiptState", rState)
                         if (ref.isNotEmpty()) existing.put("reference", ref)

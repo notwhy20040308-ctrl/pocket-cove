@@ -34,9 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +43,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.lumi.agentpocket.ui.contract.extension.ExtensionHomeEntry
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
@@ -67,7 +67,6 @@ internal fun PadHomeCommandBar(
     onCreateSession: () -> Unit,
     onOpenTopology: (() -> Unit)?,
     onOpenProjectHub: () -> Unit,
-    onOpenFridge: () -> Unit,
     onToggleNightMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissModal: (() -> Unit)?,
@@ -76,6 +75,10 @@ internal fun PadHomeCommandBar(
     val tokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val hostHub = LocalHostHubController.current
+    val extensionHost = LocalPocketExtensionHost.current
+    val extensionCommandEntries = remember(extensionHost) {
+        extensionHost?.homeEntries.orEmpty().filter { it.showInPadCommandBar }
+    }
     val activeHost = hostHub.index.activeEntry()
     val hostDesc = stringResource(R.string.pad_shell_home_switch_host)
     val refreshDesc = stringResource(R.string.pad_shell_home_refresh)
@@ -84,7 +87,6 @@ internal fun PadHomeCommandBar(
     val hubDesc = stringResource(R.string.pad_shell_nav_hub)
     val archLabel = stringResource(R.string.hub_home_arch)
     val archDesc = stringResource(R.string.hub_home_cd_open_arch)
-    val fridgeDesc = stringResource(R.string.pad_shell_nav_fridge)
     val themeDesc = stringResource(R.string.pad_shell_nav_theme_toggle)
     val settingsDesc = stringResource(R.string.pad_shell_nav_settings)
     val closeDesc = stringResource(R.string.pad_cmd_close_modal)
@@ -131,14 +133,6 @@ internal fun PadHomeCommandBar(
             if (appIconBitmap != null) {
                 Image(
                     bitmap = appIconBitmap,
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(7.dp)),
-                )
-            } else {
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher_foreground),
                     contentDescription = stringResource(R.string.app_name),
                     modifier = Modifier
                         .size(24.dp)
@@ -275,79 +269,82 @@ internal fun PadHomeCommandBar(
 
         // Grouped Workspace Tools floating CHROME liquid-glass island (matches Chat screen's floating islands)
         val hasWorkspaceTools = onOpenTopology != null || effectiveHubEnabled || showArchitecture
-        val toolsIslandMod = with(surfaceProvider) {
-            Modifier.floatingOverlaySurface(
-                tokens = tokens,
-                tint = Color.Unspecified,
-                shape = tokens.shapes.island,
-            )
-        }
-        Row(
-            modifier = Modifier
-                .height(islandHeight)
-                .then(toolsIslandMod)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (onOpenTopology != null) {
-                val topoLabel = stringResource(R.string.pad_cmd_topology)
-                PadHomeIslandIconAction(
-                    inkColor = tokens.colors.inkPrimary,
-                    contentDesc = topoLabel,
-                    onClick = onOpenTopology,
-                ) { tint ->
-                    PadTopologyGraphGlyph(tint = tint, size = 18.dp)
-                }
+        if (hasWorkspaceTools || extensionCommandEntries.isNotEmpty()) {
+            val toolsIslandMod = with(surfaceProvider) {
+                Modifier.floatingOverlaySurface(
+                    tokens = tokens,
+                    tint = Color.Unspecified,
+                    shape = tokens.shapes.island,
+                )
             }
-
-            if (effectiveHubEnabled) {
-                PadHomeIslandIconAction(
-                    inkColor = tokens.colors.inkPrimary,
-                    contentDesc = hubDesc,
-                    onClick = onOpenProjectHub,
-                ) { tint ->
-                    ProjectPerspectiveIcon(tint = tint, size = 18.dp)
+            Row(
+                modifier = Modifier
+                    .height(islandHeight)
+                    .then(toolsIslandMod)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (onOpenTopology != null) {
+                    val topoLabel = stringResource(R.string.pad_cmd_topology)
+                    PadHomeIslandIconAction(
+                        inkColor = tokens.colors.inkPrimary,
+                        contentDesc = topoLabel,
+                        onClick = onOpenTopology,
+                    ) { tint ->
+                        PadTopologyGraphGlyph(tint = tint, size = 18.dp)
+                    }
                 }
-            }
 
-            if (showArchitecture) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(30.dp)
-                        .clip(tokens.shapes.chip)
-                        .background(tokens.colors.softTint(tokens.colors.accent))
-                        .semantics { contentDescription = archDesc }
-                        .clickable(role = Role.Button, onClick = onOpenArchitecture)
-                        .padding(horizontal = 10.dp),
-                ) {
-                    Text(
-                        text = archLabel,
-                        color = tokens.colors.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = tokens.typography.metaFont,
-                        maxLines = 1,
+                if (effectiveHubEnabled) {
+                    PadHomeIslandIconAction(
+                        inkColor = tokens.colors.inkPrimary,
+                        contentDesc = hubDesc,
+                        onClick = onOpenProjectHub,
+                    ) { tint ->
+                        ProjectPerspectiveIcon(tint = tint, size = 18.dp)
+                    }
+                }
+
+                if (showArchitecture) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(tokens.shapes.chip)
+                            .background(tokens.colors.softTint(tokens.colors.accent))
+                            .semantics { contentDescription = archDesc }
+                            .clickable(role = Role.Button, onClick = onOpenArchitecture)
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = archLabel,
+                            color = tokens.colors.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = tokens.typography.metaFont,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                if (hasWorkspaceTools && extensionCommandEntries.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .size(width = 1.dp, height = 16.dp)
+                            .background(tokens.colors.divider.copy(alpha = 0.55f)),
+                    )
+                }
+
+                extensionCommandEntries.forEach { entry ->
+                    PadHomeExtensionActionButton(
+                        entry = entry,
+                        tokens = tokens,
+                        onBeforeOpen = if (embeddedInModal) onDismissModal else null,
                     )
                 }
             }
-
-            if (hasWorkspaceTools) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .size(width = 1.dp, height = 16.dp)
-                        .background(tokens.colors.divider.copy(alpha = 0.55f)),
-                )
-            }
-
-            PadHomeFridgeActionButton(
-                modalsHubSlice = modalsHubSlice,
-                tokens = tokens,
-                contentDesc = fridgeDesc,
-                onClick = onOpenFridge,
-            )
         }
 
         // Grouped System Controls floating CHROME liquid-glass island
@@ -418,27 +415,25 @@ internal fun PadHomeCommandBar(
 }
 
 @Composable
-private fun PadHomeFridgeActionButton(
-    modalsHubSlice: StateFlow<ModalsHubSlice>,
+private fun PadHomeExtensionActionButton(
+    entry: ExtensionHomeEntry,
     tokens: UiSkinTokens,
-    contentDesc: String,
-    onClick: () -> Unit,
+    onBeforeOpen: (() -> Unit)?,
 ) {
-    val queueCountFlow = remember(modalsHubSlice) {
-        modalsHubSlice.map { it.fridgeQueueCount }.distinctUntilChanged()
-    }
-    val queueCount by queueCountFlow.collectAsStateWithLifecycle(
-        initialValue = modalsHubSlice.value.fridgeQueueCount
-    )
+    val badgeCount by entry.badgeCount.collectAsStateWithLifecycle()
+    val contentDesc = stringResource(entry.labelRes)
     Box(contentAlignment = Alignment.Center) {
         PadHomeIslandIconAction(
             inkColor = tokens.colors.inkPrimary,
             contentDesc = contentDesc,
-            onClick = onClick,
+            onClick = {
+                onBeforeOpen?.invoke()
+                entry.open()
+            },
         ) { tint ->
-            MiniFridgeLineIcon(tint = tint, size = 18.dp)
+            entry.Icon(tint = tint, size = 18.dp)
         }
-        if (queueCount > 0) {
+        if (badgeCount > 0) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -449,7 +444,7 @@ private fun PadHomeFridgeActionButton(
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(
-                    text = queueCount.coerceAtMost(99).toString(),
+                    text = badgeCount.coerceAtMost(99).toString(),
                     color = tokens.colors.onAccent,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,

@@ -138,7 +138,7 @@
     <string name="chat_loading_latest_history">Loading recent messages…</string>
     <string name="chat_loading_older_hint">Loading earlier history…</string>
     <string name="chat_markdown_truncated_note">&gt; *(Original text truncated by %1$s bytes in compact log)*</string>
-    <string name="chat_menu_ai_studio_controls">AI Studio Controls</string>
+    <string name="chat_menu_remote_model_controls">Remote Model Controls</string>
     <string name="chat_menu_appearance_settings">Appearance &amp; Settings…</string>
     <string name="chat_menu_back_to_home">Back to Home</string>
     <string name="chat_menu_chat_view">Chat View</string>
@@ -167,7 +167,6 @@
     <string name="chat_model_apply">Apply</string>
     <string name="chat_model_empty_codex_unsupported">This Codex session is not registered with Desktop App Server (codexDesktop missing in gateway.json), so mobile model switching is unavailable.</string>
     <string name="chat_model_empty_default">No switchable models returned by this platform.</string>
-    <string name="chat_model_empty_lumi_unavailable">Local Lumi service is currently unreachable. Confirm Lumi is online and tap Refresh.</string>
     <string name="chat_model_empty_readonly">Model settings are read-only here. Switch models on desktop.</string>
     <string name="chat_model_readonly_hint">Read-only mode. Please switch models on desktop.</string>
     <string name="chat_model_relay_blocked_body">Connected via Cloud Relay, which does not expose /model-settings yet. Switch to LAN/direct connection or upgrade the relay.</string>
@@ -207,8 +206,6 @@
     <string name="chat_palette_sky">Sky</string>
     <string name="chat_paper_attach_sheet_title">Attach</string>
     <string name="chat_paper_date_header">%1$d/%2$d/%3$d</string>
-    <string name="chat_paper_delete_aistudio_body">Permanently delete this %1$s from AI Studio?\n\n%2$s</string>
-    <string name="chat_paper_delete_aistudio_title">Delete turn #%1$d?</string>
     <string name="chat_paper_jump_latest">Latest</string>
     <string name="chat_paper_jump_new_updates">New</string>
     <string name="chat_paper_jump_prev_question">Prev</string>
@@ -395,7 +392,6 @@
     <string name="chat_tag_empty_content">(Empty)</string>
     <string name="chat_tag_generating">Generating…</string>
     <string name="chat_tag_generating_content">Generating content…</string>
-    <string name="chat_telemetry_aistudio_settings">AI Studio</string>
     <string name="chat_telemetry_basis_excludes_cache">Input basis: excl. cache read</string>
     <string name="chat_telemetry_basis_includes_cache">Input basis: incl. cache read</string>
     <string name="chat_telemetry_context_and_status_desc">Context usage and session status</string>
@@ -431,7 +427,7 @@
     <string name="chat_toast_empty_inplace_edit">Enter updated content first</string>
     <string name="chat_toast_in_flight">Sending, please wait…</string>
     <string name="chat_toast_unchanged_already_sent">Already sent — edit before resending</string>
-    <string name="chat_topbar_aistudio_settings">AI Studio</string>
+    <string name="chat_topbar_remote_model_controls">Model Settings</string>
     <string name="chat_topbar_ctx_and_status_desc">Context usage and session status</string>
     <string name="chat_topbar_ctx_stale_pct">~%1$d%%</string>
     <string name="chat_topbar_landscape_map">Landscape map</string>
@@ -875,15 +871,8 @@
     <string name="platform_badge_approval_approved">Approved</string>
     <string name="platform_badge_approval_declined">Declined</string>
     <string name="platform_badge_artifact">Artifact · %1$s</string>
-    <string name="platform_badge_qq">QQ DM</string>
-    <string name="platform_badge_web">Web</string>
-    <string name="platform_badge_proactive">Proactive alert</string>
-    <string name="platform_badge_pocket">Mobile</string>
-    <string name="platform_badge_segment">Part %1$d/%2$d</string>
     <string name="platform_scope_global_default">Applies to global default</string>
     <string name="platform_scope_current_session">Applies to current session</string>
-    <string name="platform_scope_lumi_runtime">Applies to Lumi Web &amp; QQ</string>
-    <string name="platform_scope_aistudio_web">Switch on AI Studio web</string>
 
     <!-- ISS-276 Wave 2: Session Telemetry Overview, Token Usage, Calls & Models -->
     <string name="telemetry_obs_live">Live sync</string>
@@ -1088,7 +1077,7 @@
     <string name="usage_err_recap_incompatible">Recap data format incompatible</string>
     <string name="usage_err_recap_not_enabled">Ensure desktop gateway has usage recap enabled</string>
 
-    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Lumi Pipeline -->
+    <!-- ISS-276 Wave 3: Run Progress & Changes Capsule -->
     <string name="progress_changes_default_summary">Turn changes</string>
     <string name="progress_changes_toggle_cd">Expand or collapse turn changes and artifacts</string>
     <string name="progress_changes_collapse">Collapse ▴</string>
@@ -1100,9 +1089,6 @@
     <string name="progress_changes_files_count">%1$d files changed</string>
     <string name="progress_changes_commits_count">%1$d commits</string>
     <string name="progress_changes_docs_count">%1$d docs</string>
-    <string name="progress_lumi_plan_badge">Plan</string>
-    <string name="progress_lumi_pipeline_title">Turn Pipeline</string>
-    <string name="progress_lumi_upcoming_title">Upcoming Schedule</string>
     <string name="progress_phase_planning">Planning</string>
     <string name="progress_phase_execution">Executing</string>
     <string name="progress_phase_verification">Verifying</string>
@@ -1137,63 +1123,6 @@
     <string name="slash_cat_skill">Skills</string>
     <string name="slash_cat_workflow">Workflows</string>
     <string name="slash_cat_prompt">Prompts</string>
-
-    <!-- ISS-276 Wave 5: AI Studio Control Sheet & Controller -->
-    <string name="aistudio_sheet_title">AI Studio Runtime Settings</string>
-    <string name="aistudio_online_writable">Desktop online · Editable</string>
-    <string name="aistudio_offline_readonly">Desktop offline · Read-only</string>
-    <string name="aistudio_refresh_cd">Refresh runtime settings</string>
-    <string name="aistudio_offline_banner">Desktop web tab is offline (read-only). Open the chat page on desktop to edit and save.</string>
-    <string name="aistudio_refreshing">Refreshing</string>
-    <string name="aistudio_saving">Saving…</string>
-    <string name="aistudio_save_settings">Save settings</string>
-    <string name="aistudio_up_to_date">Up to date</string>
-    <string name="aistudio_err_offline">Desktop web tab is offline; try again shortly</string>
-    <string name="aistudio_toast_unchanged">No changes to save</string>
-    <string name="aistudio_toast_saved">Settings saved</string>
-    <string name="aistudio_err_invalid_turn">Matching turn not found</string>
-    <string name="aistudio_err_empty_edit">Edited content cannot be empty</string>
-    <string name="aistudio_err_fetch_failed">Unable to read page settings: %1$s</string>
-    <string name="aistudio_err_save_failed">Failed to save settings: %1$s</string>
-    <string name="aistudio_turn_rerunning">Regenerating response…</string>
-    <string name="aistudio_turn_deleted">Turn deleted</string>
-    <string name="aistudio_turn_edited">Content updated</string>
-    <string name="aistudio_turn_rerun_failed">Regenerate failed: %1$s</string>
-    <string name="aistudio_turn_delete_failed">Delete failed: %1$s</string>
-    <string name="aistudio_turn_edit_failed">Update failed: %1$s</string>
-    <string name="aistudio_edit_role_user">User message</string>
-    <string name="aistudio_edit_role_model">Model reply</string>
-    <string name="aistudio_edit_title">Edit Content · Turn %1$d</string>
-    <string name="aistudio_edit_subtitle">%1$s · Saving updates this turn</string>
-    <string name="aistudio_edit_placeholder">Enter edited message content…</string>
-    <string name="aistudio_char_count">%1$d chars</string>
-    <string name="aistudio_restore_original">Restore original</string>
-    <string name="aistudio_save_changes">Save changes</string>
-    <string name="aistudio_loading_config">Loading chat settings…</string>
-    <string name="aistudio_empty_title">Chat settings unavailable</string>
-    <string name="aistudio_empty_desc">Make sure this chat is open in desktop Chrome, then tap Reload below.</string>
-    <string name="aistudio_reloading">Loading…</string>
-    <string name="aistudio_reload">Reload</string>
-    <string name="aistudio_sys_placeholder">Enter persona instructions, output rules, or global context…</string>
-    <string name="aistudio_sys_hint">Applies to this chat on save; takes effect on the next reply.</string>
-    <string name="aistudio_model_title">Model &amp; Thinking Depth</string>
-    <string name="aistudio_model_sub">Configure model and thinking level for this chat</string>
-    <string name="aistudio_model_empty">No available models detected yet</string>
-    <string name="aistudio_sampling_title">Sampling Parameters</string>
-    <string name="aistudio_sampling_sub">Tune temperature, top-P, and max output tokens</string>
-    <string name="aistudio_web_default">Web default</string>
-    <string name="aistudio_max_output_hint">Leave blank for web default, e.g. 8192 or 65536</string>
-    <string name="aistudio_xml_rules_cd">Open XML tag rendering rules</string>
-    <string name="aistudio_xml_rules_title">Tag Rendering Rules (XML / SillyTavern)</string>
-    <string name="aistudio_xml_rules_sub">Collapse, hide, or highlight custom XML tags in replies</string>
-    <string name="aistudio_tools_title">Built-in Tools</string>
-    <string name="aistudio_tools_sub">Enable web search, code execution, and helper tools</string>
-    <string name="aistudio_tool_search_sub">Search the web for live info with citations</string>
-    <string name="aistudio_tool_code_sub">Let the model write and run code to verify results</string>
-    <string name="aistudio_tool_url_sub">Fetch and understand web links shared in chat</string>
-    <string name="aistudio_tool_json_sub">Constrain output structure using a JSON Schema</string>
-    <string name="aistudio_tool_fn_sub">Enable custom function declarations and callbacks</string>
-    <string name="aistudio_tool_maps_sub">Use place and route data to assist responses</string>
 
     <!-- R3 i18n sweep: AttachmentPreview & RichMediaUi -->
     <string name="attachment_preview_load_failed">Failed to load image preview. Remove and re-select it.</string>

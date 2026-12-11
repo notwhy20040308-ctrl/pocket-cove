@@ -23,6 +23,7 @@ Jetpack Compose 客户端，独立维护全部端侧 UI、状态控制、本地�
 | 根入口 | `MainActivity.kt`、`AppUpdateCheckJob.kt`、`TaskNotifications.kt` | Activity 宿主、后台更新检查任务、通知轮询 |
 | `ui/` | `AgentPocketViewModel.kt`、`AgentPocketUiState.kt` | 顶层协调 ViewModel（只做状态汇总与委托）与不可变 UI 状态定义 |
 | `core/designsystem/` | `DreamTheme.kt`、`LiquidGlass.kt`、`SoapBubbleShader.kt`、`PocketBrandIcons.kt`、`StableGlassSheet.kt`、`theme/` | 配色主题、液态玻璃特效、共享弹层容器与品牌图标 |
+| `core/extension/` | `PocketExtensionHost.kt`、`PocketExtensionRegistry.kt`、`AppExtensionBridges.kt` | 基于 `ServiceLoader` 的可选特性扩展宿主、诊断路由/图标注册表与 `ExtensionHttpClient`/`ExtensionKeyValueStore` 适配桥 |
 | `core/update/` | `AppUpdateController.kt`、`AppUpdater.kt`、`UpdateDelta.kt`、`UiConfigStore.kt`、`AppUpdateUi.kt` | 签名增量 OTA、bsdiff 还原、签名 `ui-config` 热配置校验与更新弹窗 |
 | `feature/workbench/` | `WorkbenchDirectoryController.kt`、`SessionHistoryController.kt`、`SessionSendController.kt`、`AttachmentController.kt`、`SessionAuxController.kt` | 会话目录、历史分页/SSE、草稿与即时/等待发送、附件上传、模型设置/热图/指标 |
 | `feature/workbench/` | `WorkbenchModels.kt`、`WorkbenchModelParsers.kt`、`WorkbenchFixtures.kt`、`SessionCapabilities.kt`、`MessageReconcile.kt`、`HistoryWalk.kt`、`UsageHeatmapModels.kt` | 领域模型、JSON 解析器、联调夹具与消息/历史对账纯逻辑 |

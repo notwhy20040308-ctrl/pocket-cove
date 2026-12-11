@@ -66,7 +66,6 @@ object ArchitectureModels {
         val androidVersion: String = "",
         val androidVersionCode: Int = 0,
         val apmCommit: String = "",
-        val cyberlifeCommit: String = "",
         val updatedAt: String = ""
     )
 
@@ -196,7 +195,6 @@ object ArchitectureModels {
             androidVersion = baseObj?.optString("androidVersion", "").orEmpty().trim(),
             androidVersionCode = baseObj?.optInt("androidVersionCode", 0) ?: 0,
             apmCommit = baseObj?.optString("apmCommit", "").orEmpty().trim(),
-            cyberlifeCommit = baseObj?.optString("cyberlifeCommit", "").orEmpty().trim(),
             updatedAt = baseObj?.optString("updatedAt", "").orEmpty().trim()
         )
 

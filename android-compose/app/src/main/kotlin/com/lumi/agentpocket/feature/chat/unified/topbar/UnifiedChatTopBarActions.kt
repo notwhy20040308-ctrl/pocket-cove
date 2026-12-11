@@ -62,7 +62,7 @@ internal fun UnifiedTopBarTrailingActions(
     onOpenSearch: () -> Unit,
     onFetchOutline: () -> Unit,
     onShowOutlineSheet: () -> Unit,
-    onOpenAiStudioControls: () -> Unit,
+    onOpenRemoteModelControls: () -> Unit,
     onOpenCodexPermissions: (() -> Unit)?,
     onOpenAntigravityPermissions: (() -> Unit)?,
     onOpenXmlTagRules: () -> Unit,
@@ -201,7 +201,7 @@ internal fun UnifiedTopBarTrailingActions(
                             onShowOutlineSheet()
                         }
                     },
-                    onOpenAiStudio = onOpenAiStudioControls,
+                    onOpenRemoteModelControls = onOpenRemoteModelControls,
                     onOpenCodexPermissions = onOpenCodexPermissions,
                     onOpenAntigravityPermissions = onOpenAntigravityPermissions,
                     onOpenXmlRules = onOpenXmlTagRules,

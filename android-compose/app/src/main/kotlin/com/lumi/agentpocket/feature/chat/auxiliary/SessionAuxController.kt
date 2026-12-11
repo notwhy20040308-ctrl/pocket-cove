@@ -262,19 +262,11 @@ internal fun turnProcessDetail(
         return TurnProcessDetail(tr(R.string.aux_turn_tools_unavailable, "Tool records are unavailable"),
             complete = complete, availability = availability)
     }
-    res.optJSONObject("lumi")?.let { lumi ->
-        val pipeline = RunProgressModels.parseLumiPipeline(WorkbenchModelParsers.jsonObjectToMap(lumi))
-        if (pipeline.isNotEmpty()) return TurnProcessDetail(pipeline.joinToString("\n", prefix = tr(R.string.aux_turn_pipeline_header, "Turn pipeline\n")) { stage ->
-            val status = when {
-                stage.isDone -> tr(R.string.aux_stage_done, "Done")
-                stage.isInProgress -> tr(R.string.aux_stage_in_progress, "Running")
-                stage.isFailed -> tr(R.string.aux_stage_failed, "Failed")
-                stage.status == "canceled" -> tr(R.string.aux_stage_canceled, "Canceled")
-                else -> tr(R.string.aux_stage_pending, "Pending")
-            }
-            listOf(stage.label, status, RunProgressModels.formatDurationCompact(stage.durationMs))
-                .filter { it.isNotEmpty() }.joinToString(" · ")
-        }, complete = complete, availability = availability)
+    PocketExtensionRegistry.formatArchivedRunTrace(
+        res = res,
+        context = context,
+    )?.let { formatted ->
+        return TurnProcessDetail(formatted, complete = complete, availability = availability)
     }
     val arr = res.optJSONArray("tools")
     val tools = (0 until (arr?.length() ?: 0)).mapNotNull { index ->

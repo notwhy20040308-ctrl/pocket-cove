@@ -501,7 +501,6 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                                     onRefreshDirectory = shellCtx.callbacks.onRefreshDirectory,
                                     onOpenSettings = shellCtx.callbacks.onOpenSettings,
                                     onToggleNightMode = shellCtx.callbacks.onToggleNightMode,
-                                    onOpenFridge = shellCtx.callbacks.onOpenFridge,
                                     onOpenProjectHub = shellCtx.callbacks.onOpenProjectHub,
                                     onOpenArchitecture = shellCtx.callbacks.onOpenArchitecture,
                                     onOpenHeatmap = shellCtx.callbacks.onOpenHeatmap,

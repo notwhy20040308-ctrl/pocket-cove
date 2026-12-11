@@ -11,6 +11,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 public enum class UiPluginPlacement {
     HOME_ACTION,
+    HOME_BOTTOM_NAV,
+    PAD_COMMAND_BAR,
     CHAT_TOOLBAR,
     WORKBENCH_TAB,
     SETTINGS_SECTION,

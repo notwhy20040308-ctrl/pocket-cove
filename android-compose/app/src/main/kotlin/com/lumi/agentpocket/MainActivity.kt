@@ -412,9 +412,10 @@ class MainActivity : ComponentActivity() {
                 onConsumeSessionFromNotification = { sessionFromNotification = null },
             )
             WorkspacePollingEffects(vm, chrome, activeSessionId, lifecycle, { hubNav.projectHubTab != null }, { hubNav.hubOpenNonce })
-            BackHandler(enabled = modals.fridgeSheetOpen || activeSession != null) {
+            val extensionOverlayOpen by vm.extensionHost.anyOverlayOpen.collectAsStateWithLifecycle()
+            BackHandler(enabled = extensionOverlayOpen || activeSession != null) {
                 when {
-                    modals.fridgeSheetOpen -> vm.closeFridgeSheet()
+                    extensionOverlayOpen -> vm.extensionHost.closeAllOverlays()
                     activeSession != null -> backFromChatFromUi()
                 }
             }
@@ -561,6 +562,7 @@ class MainActivity : ComponentActivity() {
                 LocalFastScrollerSide provides resolveFastScrollerSide(chrome.edgeHandleLeft),
                 LocalForceReconnect provides forceReconnect,
                 LocalReconnectInProgress provides reconnecting,
+                LocalPocketExtensionHost provides vm.extensionHost,
             ) {
             ObservePocketFrameMetrics(window)
             Box(modifier = Modifier.fillMaxSize()) {
@@ -607,14 +609,14 @@ class MainActivity : ComponentActivity() {
                                 onHandoffError = { overlays.handoffError = it }, onReopenHubOrigin = hubNav::reopenOrigin,
                             ) {
                                 PocketAppMainStage(
-                                    ctx, vm, modals.fridgeSheetOpen, activeSessionId, skin, themeHost, overlays, homeState,
+                                    ctx, vm, extensionOverlayOpen, activeSessionId, skin, themeHost, overlays, homeState,
                                     notificationsReady = liveSyncHost.reminders && liveSyncHost.canNotify,
                                     showSettings = { showSettings }, onWindowBgChanged = window.decorView::setBackgroundColor,
                                     onRestartForHost = ::restartForHost, onOpenSession = ::openChatFromUi,
                                     onLeaveChat = ::leaveChatFromUi, chatRouteProbe = chatRouteProbe, settingsProbe = settingsProbe,
                                 ) {
                                     PocketAppDialogsHost(
-                                        vm, modals.fridgeSheetOpen, skin, themeHost.continuity, overlays, hostHubController,
+                                        vm, extensionOverlayOpen, skin, themeHost.continuity, overlays, hostHubController,
                                         activeRunningCount, pendingCardsCount, pendingPairingUri,
                                         onSetPendingPairingUri = { pendingPairingUri = it }, onCloseSettings = { changeSettings(false) },
                                         onRestartForHost = ::restartForHost, latestLocalizedContext = { latestLocalizedContext },

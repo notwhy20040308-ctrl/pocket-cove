@@ -393,9 +393,11 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
             sessions = parsed,
             activeForegroundSessionId = state.value.activeSession?.id,
             onInAppComplete = { alert ->
-                val lbl = if (alert.agent.equals("lumi", ignoreCase = true)) {
-                    appContext.localizedString(R.string.home_platform_lumi)
-                } else directoryAgentLabel(alert.agent)
+                val lbl = resolvePlatformLabel(
+                    agent = alert.agent,
+                    context = appContext,
+                    descriptors = state.value.platformDescriptors,
+                ).ifBlank { "Agent" }
                 val verb = appContext.localizedString(if (alert.isError) R.string.dir_toast_task_error else R.string.dir_toast_task_done)
                 showToast(appContext.localizedString(R.string.dir_toast_task_alert, lbl, verb, alert.title))
             }
@@ -511,11 +513,5 @@ internal fun resolveDirectoryConnection(
     return directory
 }
 
-private fun directoryAgentLabel(agent: String): String = when (agent.trim().lowercase()) {
-    "antigravity" -> "Antigravity"
-    "aistudio" -> "AI Studio"
-    "lumi" -> "露米"
-    "apm" -> "APM"
-    "codex" -> "Codex"
-    else -> agent.trim().ifEmpty { "Agent" }
-}
+private fun directoryAgentLabel(agent: String): String =
+    resolvePlatformLabel(agent).ifBlank { "Agent" }

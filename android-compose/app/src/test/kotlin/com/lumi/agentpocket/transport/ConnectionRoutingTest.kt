@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionRoutingTest {
-    private val lan = "http://192.168.1.6:8899"
+    private val lan = "http://10.0.0.6:8899"
     private val relay = "https://relay.example.test"
     private val values = mutableMapOf(
         "net_mode" to "auto",
@@ -51,7 +51,7 @@ class ConnectionRoutingTest {
     @Test
     fun changedLanAddressInvalidatesAnInFlightProbe() {
         assertFalse(prefer {
-            values["lan_base"] = "http://192.168.8.2:8899"
+            values["lan_base"] = "http://10.0.0.2:8899"
             true
         })
         assertEquals(relay, values["last_good_base"])
@@ -62,7 +62,7 @@ class ConnectionRoutingTest {
         val saved = ConnectionSettingsDraft("auto", "https://public.example.test", lan, "", "")
         val draft = saved.copy(mode = "lan", publicBase = "https://", lanBase = "http://", relayBase = relay)
         assertEquals(saved.copy(mode = "lan"), draft.accepted(saved))
-        assertEquals("http://192.168.8.2:8899", saved.copy(lanBase = " http://192.168.8.2:8899/ ").accepted(saved).lanBase)
+        assertEquals("http://10.0.0.2:8899", saved.copy(lanBase = " http://10.0.0.2:8899/ ").accepted(saved).lanBase)
     }
 
     @Test
@@ -91,7 +91,7 @@ class ConnectionRoutingTest {
     fun tailscaleUrlStoredInLegacyLanBaseResolvesTailscaleEntryForMobileTransport() {
         val tsServe = PocketHttp.Endpoint("https://dev-host.tail1234.ts.net", "lan")
         val tsCgnat = PocketHttp.Endpoint("http://100.91.206.59:8899", "lan")
-        val homeLan = PocketHttp.Endpoint("http://192.168.1.6:8899", "lan")
+        val homeLan = PocketHttp.Endpoint("http://10.0.0.6:8899", "lan")
         assertEquals("tailscale", PocketHttp.displayRouteKind(tsServe, null))
         assertEquals("tailscale", PocketHttp.displayRouteKind(tsCgnat, null))
         assertEquals("lan", PocketHttp.displayRouteKind(homeLan, null))

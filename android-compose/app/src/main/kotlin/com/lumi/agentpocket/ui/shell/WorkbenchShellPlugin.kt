@@ -192,7 +192,7 @@ internal data class HomeBentoActions(
     val onOpenHeatmap: (String?) -> Unit = {},
     val onOpenProjectHub: (Int) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
-    val onOpenFridge: () -> Unit = {},
+    val onDismissModal: (() -> Unit)? = null,
     val onOpenArchitecture: () -> Unit = {},
     val onOpenTopology: (() -> Unit)? = null,
     val onCreateSession: (String) -> Unit = {},

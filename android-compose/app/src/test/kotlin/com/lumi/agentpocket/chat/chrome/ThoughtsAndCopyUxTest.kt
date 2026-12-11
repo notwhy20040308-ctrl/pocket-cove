@@ -372,44 +372,6 @@ class ThoughtsAndCopyUxTest {
     }
 
     @Test
-    fun `ai studio user-facing copy avoids internal pipeline jargon`() {
-        assertEquals("正在重新生成", AiStudioCopy.turnActionSuccess(AiStudioTurnAction.RERUN))
-        assertEquals("已删除该轮", AiStudioCopy.turnActionSuccess(AiStudioTurnAction.DELETE))
-        assertEquals("已更新内容", AiStudioCopy.turnActionSuccess(AiStudioTurnAction.EDIT))
-
-        assertEquals("重新生成失败：网络超时", AiStudioCopy.turnActionFailed(AiStudioTurnAction.RERUN, "网络超时"))
-        assertEquals("删除失败：无权限", AiStudioCopy.turnActionFailed(AiStudioTurnAction.DELETE, "无权限"))
-        assertEquals("更新内容失败：连接断开", AiStudioCopy.turnActionFailed(AiStudioTurnAction.EDIT, "连接断开"))
-
-        assertEquals("设置已保存", AiStudioCopy.CONFIG_SAVED)
-        assertEquals("电脑端网页暂未在线，稍后再试", AiStudioCopy.OFFLINE_NOT_WRITABLE)
-        assertEquals("暂无法读取页面设置：服务不可用", AiStudioCopy.fetchConfigFailed("服务不可用"))
-        assertEquals("保存设置失败：超时", AiStudioCopy.saveConfigFailed("超时"))
-
-        val allCopy = listOf(
-            AiStudioCopy.OFFLINE_NOT_WRITABLE,
-            AiStudioCopy.CONFIG_UNCHANGED,
-            AiStudioCopy.CONFIG_SAVED,
-            AiStudioCopy.INVALID_TURN,
-            AiStudioCopy.EMPTY_EDIT_CONTENT,
-            AiStudioCopy.fetchConfigFailed("err"),
-            AiStudioCopy.saveConfigFailed("err"),
-            AiStudioCopy.turnActionSuccess(AiStudioTurnAction.RERUN),
-            AiStudioCopy.turnActionSuccess(AiStudioTurnAction.DELETE),
-            AiStudioCopy.turnActionSuccess(AiStudioTurnAction.EDIT),
-            AiStudioCopy.turnActionFailed(AiStudioTurnAction.RERUN, "err"),
-            AiStudioCopy.turnActionFailed(AiStudioTurnAction.DELETE, "err"),
-            AiStudioCopy.turnActionFailed(AiStudioTurnAction.EDIT, "err")
-        )
-        val forbiddenTerms = listOf("下发", "桥接", "同步到 AI Studio", "标签页")
-        for (copy in allCopy) {
-            for (term in forbiddenTerms) {
-                assertFalse("Copy '$copy' should not expose internal term '$term'", copy.contains(term))
-            }
-        }
-    }
-
-    @Test
     fun `bottom collapse micro-pill shows only on meaningfully long thoughts`() {
         val density = 3f
         // Short thoughts stay clean with zero redundant bottom pill

@@ -105,8 +105,8 @@ internal fun resolveRunProgressHeaderColorSpec(
 /**
  * 3-State Bottom Live Run Progress Bar (v1.1):
  * 1) Collapsed: 1-line bar with local 1s MM:SS timer, 45s amber wait-pulse detection, pendingApproval highlight, Goal & step ratio badges
- * 2) Inline Expanded: height-capped scrollable preview (natural 2-line wrapping) + Goal / Approval / Focus / Lumi pipeline / Steps / Subagents / Changes / recent 3 tools + Full-Screen trigger
- * 3) Full-Screen Sheet (RunProgressDetailSheet): untruncated complete view + collapsible changes & artifacts + Lumi upcoming timers
+ * 2) Inline Expanded: height-capped scrollable preview (natural 2-line wrapping) + Goal / Approval / Focus / Extension blocks / Steps / Subagents / Changes / recent 3 tools + Full-Screen trigger
+ * 3) Full-Screen Sheet (RunProgressDetailSheet): untruncated complete view + collapsible changes & artifacts + extension progress blocks
  */
 @Composable
 fun StreamingProgressBar(
@@ -141,10 +141,19 @@ fun StreamingProgressBar(
     val glassEdge = skinTokens.colors.divider
     val warnColor = skinTokens.colors.warn
 
-    // Local lightweight 1s ticker while active or background tasks are running (zero network cost)
+    val extensionBlocks = remember(runProgress?.platform, runProgress?.extensions) {
+        PocketExtensionRegistry.matchingRunProgressBlocks(
+            platform = runProgress?.platform.orEmpty(),
+            extensions = runProgress?.extensions.orEmpty(),
+        )
+    }
+    // Local lightweight 1s ticker while active or background tasks or extension countdowns are running
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val tick = (active || hasBackgroundTasks) && (!compact || showCompactElapsed)
-    LaunchedEffect(tick, runProgress?.turnStartedAt, runProgress?.lastEventAt) {
+    val hasExtensionCountdown = extensionBlocks.any { (ext, payload) ->
+        ext.needsLiveCountdownTicker(payload, nowMs)
+    }
+    val tick = ((active || hasBackgroundTasks) && (!compact || showCompactElapsed)) || hasExtensionCountdown
+    LaunchedEffect(tick, runProgress?.turnStartedAt, runProgress?.lastEventAt, hasExtensionCountdown) {
         if (!tick) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
@@ -163,11 +172,10 @@ fun StreamingProgressBar(
     val approval = runProgress?.pendingApproval
     val subagents = runProgress?.subagents.orEmpty()
     val changes = runProgress?.changes?.takeIf { !it.isEmpty }
-    val lumi = runProgress?.lumi?.takeIf { it.hasContent }
     val phaseLabel = localizedRunPhaseLabel(runProgress?.phase)
     val hasExpandableContent = approval != null || goal != null || focus != null ||
         effectiveSteps.isNotEmpty() || subagents.isNotEmpty() || effectiveTools.isNotEmpty() ||
-        changes != null || lumi != null
+        changes != null || extensionBlocks.isNotEmpty()
 
     val elapsedText = RunProgressModels.formatElapsedMmSs(runProgress?.turnStartedAt, nowMs)
     val staleWait = active && RunProgressModels.isStaleWait(runProgress?.lastEventAt, nowMs)
@@ -569,14 +577,12 @@ fun StreamingProgressBar(
                         }
                     }
 
-                    // B2. Lumi Pipeline Stages & Upcoming Timers (compact inline view)
-                    if (lumi != null) {
-                        LumiProgressInlineBlock(
-                            lumi = lumi,
+                    // B2. Extension Run-Progress Blocks (compact inline view)
+                    extensionBlocks.forEach { (ext, payload) ->
+                        ext.InlineBlock(
+                            payload = payload,
                             nowMs = nowMs,
-                            night = night,
-                            palette = palette,
-                            onClick = onOpenFullSheet
+                            onClick = onOpenFullSheet,
                         )
                     }
 

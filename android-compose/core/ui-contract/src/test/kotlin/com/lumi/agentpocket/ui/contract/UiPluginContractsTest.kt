@@ -200,38 +200,35 @@ class UiPluginContractsTest {
     }
 
     @Test
-    fun platformColorTokensResolveAllKnownPlatformsCaseInsensitivelyAndFallbackToCodex() {
+    fun platformColorTokensResolveBuiltInPlatformsAndSecondaryAccentsDeterministically() {
+        val secondaryA = Color(0xFF333333)
+        val secondaryB = Color(0xFF444444)
         val platforms = UiPlatformColorTokens(
             codex = Color(0xFF111111),
             antigravity = Color(0xFF222222),
-            lumi = Color(0xFF333333),
-            aistudio = Color(0xFF444444),
             apm = Color(0xFF555555),
+            secondaryAccents = listOf(secondaryA, secondaryB),
         )
 
         assertEquals(platforms.antigravity, platforms.forPlatform("antigravity"))
         assertEquals(platforms.antigravity, platforms.forPlatform("ANTIGRAVITY"))
 
-        assertEquals(platforms.lumi, platforms.forPlatform("lumi"))
-        assertEquals(platforms.lumi, platforms.forPlatform("cyberlife"))
-        assertEquals(platforms.lumi, platforms.forPlatform("CyberLife"))
-
-        assertEquals(platforms.aistudio, platforms.forPlatform("aistudio"))
-        assertEquals(platforms.aistudio, platforms.forPlatform("ai_studio"))
-        assertEquals(platforms.aistudio, platforms.forPlatform("gemini"))
-        assertEquals(platforms.aistudio, platforms.forPlatform("GEMINI"))
-
         assertEquals(platforms.apm, platforms.forPlatform("apm"))
         assertEquals(platforms.apm, platforms.forPlatform("APM"))
 
         assertEquals(platforms.codex, platforms.forPlatform("codex"))
-        assertEquals(platforms.codex, platforms.forPlatform("unknown_agent"))
         assertEquals(platforms.codex, platforms.forPlatform(""))
 
+        val customColor = platforms.forPlatform("custom_ext")
+        assertTrue(customColor == secondaryA || customColor == secondaryB)
+        assertEquals(customColor, platforms.forPlatform("CUSTOM_EXT"))
+
+        val noSecondary = platforms.copy(secondaryAccents = emptyList())
+        assertEquals(noSecondary.codex, noSecondary.forPlatform("unknown_agent"))
+
         val colors = FallbackUiSkinTokens.colors.copy(platforms = platforms)
-        assertEquals(platforms.lumi, colors.platformAccent("cyberlife"))
-        assertEquals(platforms.aistudio, colors.platformAccent("gemini"))
-        assertEquals(platforms.codex, colors.platformAccent("fallback"))
+        assertEquals(customColor, colors.platformAccent("custom_ext"))
+        assertEquals(platforms.codex, colors.platformAccent(""))
     }
 
     @Test

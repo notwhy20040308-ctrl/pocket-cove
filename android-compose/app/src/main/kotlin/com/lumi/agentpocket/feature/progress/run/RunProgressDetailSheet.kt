@@ -122,9 +122,18 @@ internal fun RunProgressInspectorContent(
 
     val active = chatStatus in setOf("running", "waiting", "streaming")
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(snapshot, liveTools)
+    val extensionBlocks = remember(snapshot?.platform, snapshot?.extensions) {
+        PocketExtensionRegistry.matchingRunProgressBlocks(
+            platform = snapshot?.platform.orEmpty(),
+            extensions = snapshot?.extensions.orEmpty(),
+        )
+    }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(active, hasBackgroundTasks, snapshot?.turnStartedAt, snapshot?.lumi?.upcomingTimers) {
-        while (active || hasBackgroundTasks || !snapshot?.lumi?.upcomingTimers.isNullOrEmpty()) {
+    val hasExtensionCountdown = extensionBlocks.any { (ext, payload) ->
+        ext.needsLiveCountdownTicker(payload, nowMs)
+    }
+    LaunchedEffect(active, hasBackgroundTasks, snapshot?.turnStartedAt, hasExtensionCountdown) {
+        while (active || hasBackgroundTasks || hasExtensionCountdown) {
             nowMs = System.currentTimeMillis()
             delay(1000L)
         }
@@ -152,8 +161,9 @@ internal fun RunProgressInspectorContent(
             return@LaunchedEffect
         }
         val anchorId = turnAnchorMessageId?.takeIf(String::isNotBlank)
-        val normalizedPlatform = platform.trim().lowercase(java.util.Locale.ROOT)
-        if (resources == null || anchorId == null || normalizedPlatform == "lumi") {
+        val suppressTrace = PocketExtensionRegistry.resolveChatPlatform(agent = platform, sessionId = sessionId)
+            ?.suppressesTurnToolTraceFetch == true
+        if (resources == null || anchorId == null || suppressTrace) {
             loadingFullTurn = false
             return@LaunchedEffect
         }
@@ -203,7 +213,6 @@ internal fun RunProgressInspectorContent(
     val approval = snapshot?.pendingApproval
     val subagents = snapshot?.subagents.orEmpty()
     val changes = snapshot?.changes?.takeIf { !it.isEmpty }
-    val lumi = snapshot?.lumi?.takeIf { it.hasContent }
     val phaseLabel = localizedRunPhaseLabel(snapshot?.phase)
     val elapsedText = if (active || hasBackgroundTasks) RunProgressModels.formatElapsedMmSs(snapshot?.turnStartedAt, nowMs) else ""
     val backgroundCount = snapshot?.backgroundTaskCount?.takeIf { it > 0 }
@@ -221,7 +230,7 @@ internal fun RunProgressInspectorContent(
     val changesChipTitle = changes?.summaryChipLabel().orEmpty().ifBlank { sheetTitle }
 
     val compoundPreviews = remember(
-        approval, goal, focus, lumi, steps.size, changes, subagents.size,
+        approval, goal, focus, extensionBlocks.size, steps.size, changes, subagents.size,
         activityGroups, expandedGroupKeys, sheetTitle, goalSectionTitle,
         stepsSectionTitle, subagentsSectionTitle, toolActivitiesTitle, changesChipTitle
     ) {
@@ -230,7 +239,7 @@ internal fun RunProgressInspectorContent(
             if (approval != null) add(FastScrollPreview("!", approval.title.ifBlank { sheetTitle }))
             if (goal != null) add(FastScrollPreview("◎", goal.title.ifBlank { goalSectionTitle }))
             if (focus != null) add(FastScrollPreview("●", focus))
-            if (lumi != null) add(FastScrollPreview("·", sheetTitle))
+            repeat(extensionBlocks.size) { add(FastScrollPreview("·", sheetTitle)) }
             if (steps.isNotEmpty()) add(FastScrollPreview("${steps.count { it.isDone }}/${steps.size}", stepsSectionTitle))
             if (changes != null) add(FastScrollPreview("±", changesChipTitle))
             if (subagents.isNotEmpty()) add(FastScrollPreview("${subagents.size}", subagentsSectionTitle))
@@ -451,19 +460,13 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
-            // 2b. Lumi Pipeline & Upcoming Timers Card
-            if (lumi != null) {
-                item(key = "lumi") {
+            // 2b. Extension Run-Progress Detail Blocks
+            extensionBlocks.forEach { (ext, payload) ->
+                item(key = "ext:${ext.extensionKey}") {
                     Box(modifier = Modifier.padding(bottom = 12.dp)) {
-                        LumiProgressDetailBlock(
-                            lumi = lumi,
+                        ext.DetailBlock(
+                            payload = payload,
                             nowMs = nowMs,
-                            night = night,
-                            inkMain = inkMain,
-                            inkSub = inkSub,
-                            accent = accent,
-                            glassEdge = glassEdge,
-                            palette = palette
                         )
                     }
                 }
@@ -636,7 +639,7 @@ internal fun RunProgressInspectorContent(
                 }
             }
 
-            if (approval == null && goal == null && focus == null && lumi == null && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
+            if (approval == null && goal == null && focus == null && extensionBlocks.isEmpty() && steps.isEmpty() && subagents.isEmpty() && activities.isEmpty() && changes == null) {
                 item(key = "empty") {
                     Surface(
                         shape = compactCardShape,
@@ -680,9 +683,7 @@ internal fun RunProgressInspectorContent(
 @Composable
 private fun localizedRunPlatformLabel(platform: String): String = when (platform.trim().lowercase(java.util.Locale.ROOT)) {
     "antigravity" -> stringResource(R.string.settings_agent_antigravity)
-    "aistudio" -> stringResource(R.string.settings_agent_aistudio)
-    "lumi" -> stringResource(R.string.settings_agent_lumi)
     "apm" -> stringResource(R.string.settings_agent_apm)
     "codex" -> stringResource(R.string.settings_agent_codex)
-    else -> platform.trim().ifEmpty { stringResource(R.string.chat_role_assistant) }
+    else -> localizedPlatformLabel(platform).ifBlank { stringResource(R.string.chat_role_assistant) }
 }

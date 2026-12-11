@@ -1,12 +1,27 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.ui.contract.extension.ChatPlatformExtension
+import com.lumi.agentpocket.ui.contract.extension.ExtensionMessagePresentation
+import com.lumi.agentpocket.ui.contract.extension.ExtensionPlatformBadge
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class PlatformRendererTest {
+
+    @Before
+    fun setUp() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @After
+    fun tearDown() {
+        PocketExtensionRegistry.clearForTest()
+    }
 
     private fun makeTurn(text: String, status: String = "final", meta: JSONObject? = null): PocketModels.TurnNode {
         val node = PocketModels.TurnNode()
@@ -86,25 +101,64 @@ class PlatformRendererTest {
     }
 
     @Test
-    fun lumiRendererParsesSourceChannelSegmentsAndRuntimeScope() {
-        val r = PlatformRendererRegistry.resolve("lumi")
+    fun extensionCompanionRendererParsesCustomBadgesAndRuntimeScope() {
+        PocketExtensionRegistry.registerChatPlatform(
+            object : ChatPlatformExtension {
+                override val platformId: String = "companion-ext"
+                override val displayName: String = "Companion"
+                override val showTelemetryTopStrip: Boolean = true
+                override val allowsAttachments: Boolean = true
+                override val companionBubbleStyle: Boolean = true
+                override val hideBucketsTabWhenUnsupported: Boolean = false
+                override fun modelScopeHint(scope: String): String =
+                    if (scope == "runtime") "Applies to companion channels" else "Current session"
+
+                override fun inspectMessage(
+                    role: String,
+                    raw: JSONObject?,
+                    meta: JSONObject?,
+                    isUser: Boolean,
+                ): ExtensionMessagePresentation? {
+                    val m = meta ?: raw?.optJSONObject("meta") ?: return null
+                    val badges = mutableListOf<ExtensionPlatformBadge>()
+                    if (m.optString("sourceChannel") == "dm") {
+                        badges.add(ExtensionPlatformBadge("DM", ExtensionPlatformBadge.Tone.ACCENT))
+                    }
+                    val idx = m.optInt("segmentIndex", -1)
+                    val total = m.optInt("segmentTotal", 0)
+                    if (!isUser && idx >= 0 && total > 1) {
+                        badges.add(ExtensionPlatformBadge("${idx + 1}/$total 段", ExtensionPlatformBadge.Tone.NEUTRAL))
+                    }
+                    return if (badges.isEmpty()) null else ExtensionMessagePresentation(badges = badges)
+                }
+            }
+        )
+
+        val r = PlatformRendererRegistry.resolve("companion-ext")
         assertTrue(r.companionBubbleStyle)
-        assertTrue(r.modelScopeHint("runtime").contains("QQ"))
+        assertTrue(r.modelScopeHint("runtime").contains("companion"))
 
         val node = makeTurn(
             text = "早安呀～",
             meta = JSONObject()
-                .put("sourceChannel", "qq")
+                .put("sourceChannel", "dm")
                 .put("segmentIndex", 0)
                 .put("segmentTotal", 3)
         )
         val pres = r.inspectMessage(node, isUser = false)
-        assertEquals(listOf("QQ 私信", "1/3 段"), pres.badges.map { it.label })
+        assertEquals(listOf("DM", "1/3 段"), pres.badges.map { it.label })
     }
 
     @Test
-    fun aiStudioRendererDisablesAttachmentsAndHidesEmptyTelemetryStrip() {
-        val r = PlatformRendererRegistry.resolve("aistudio")
+    fun extensionRemoteRendererDisablesAttachmentsAndHidesEmptyTelemetryStrip() {
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(
+                platformId = "remote-ext",
+                allowsAttachments = false,
+                showTelemetryTopStrip = false,
+            )
+        )
+        val r = PlatformRendererRegistry.resolve("remote-ext")
         assertFalse(r.allowsAttachments)
         assertFalse(
             r.shouldShowTelemetryStrip(
@@ -115,6 +169,18 @@ class PlatformRendererTest {
                 isFixture = false
             )
         )
+    }
+
+    @Test
+    fun genericRendererStillParsesTopLevelThoughtsWithoutExtensions() {
+        val r = PlatformRendererRegistry.resolve("generic")
+        val node = makeTurn(
+            text = "Final reply",
+            meta = JSONObject().put("thoughts", "Reasoning step").put("thoughtsStreaming", true)
+        )
+        val pres = r.inspectMessage(node, isUser = false)
+        assertEquals("Reasoning step", pres.thoughts)
+        assertTrue(pres.thoughtsStreaming)
     }
 
     @Test

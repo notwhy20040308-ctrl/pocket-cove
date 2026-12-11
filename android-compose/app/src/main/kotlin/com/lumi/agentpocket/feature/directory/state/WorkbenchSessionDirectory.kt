@@ -77,12 +77,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.extension.ExtensionHomeEntry
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
@@ -867,11 +868,9 @@ internal fun WorkbenchBottomNav(
     perspective: String,
     night: Boolean,
     palette: String = "mint",
-    fridgeQueueCount: Int,
     onPerspectiveChange: (String) -> Unit,
-    onOpenFridge: () -> Unit,
+    extensionEntries: List<ExtensionHomeEntry> = emptyList(),
     modifier: Modifier = Modifier,
-    showFridgeTab: Boolean = true
 ) {
     val tokens = rememberUiSkinTokens(night, palette)
     val skinTokens = tokens
@@ -882,14 +881,16 @@ internal fun WorkbenchBottomNav(
     val density = LocalDensity.current
     val platformTabLabel = stringResource(R.string.home_tab_platform)
     val projectTabLabel = stringResource(R.string.home_tab_project)
-    val fridgeTabLabel = stringResource(R.string.home_tab_fridge)
-    val tabs = remember(platformTabLabel, projectTabLabel, fridgeTabLabel, showFridgeTab) {
-        buildList {
-            add("platform" to platformTabLabel)
-            add("project" to projectTabLabel)
-            if (showFridgeTab) add("fridge" to fridgeTabLabel)
-        }
+
+    val extensionStates = extensionEntries.map { entry ->
+        val isOpen by entry.isOpen.collectAsStateWithLifecycle()
+        val badgeCount by entry.badgeCount.collectAsStateWithLifecycle()
+        val label = stringResource(entry.compactLabelRes)
+        Triple(entry, isOpen to badgeCount, label)
     }
+    val openExtensionId = extensionStates.firstOrNull { it.second.first }?.first?.id
+    val activeTabId = openExtensionId ?: perspective
+    val extensionKeySignature = remember(extensionEntries) { extensionEntries.joinToString(",") { it.id } }
 
     if (!skinTokens.capabilities.floatingChrome) {
         val tabBgIdle = skinTokens.colors.insetBg
@@ -917,8 +918,12 @@ internal fun WorkbenchBottomNav(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                tabs.forEach { (tab, label) ->
-                    val selected = perspective == tab
+                val builtInTabs = listOf(
+                    "platform" to platformTabLabel,
+                    "project" to projectTabLabel,
+                )
+                builtInTabs.forEach { (tab, label) ->
+                    val selected = activeTabId == tab
                     val tint = if (selected) tokens.colors.accent else tokens.colors.inkSecondary
                     val tabShape = RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
                     Column(
@@ -932,7 +937,7 @@ internal fun WorkbenchBottomNav(
                             .semantics { contentDescription = "tab_$tab"; this.selected = selected }
                             .clickable {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (tab == "fridge") onOpenFridge() else onPerspectiveChange(tab)
+                                onPerspectiveChange(tab)
                             }
                     ) {
                         Box(
@@ -946,12 +951,52 @@ internal fun WorkbenchBottomNav(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(vertical = if (selected) 8.dp else 6.5.dp)
                         ) {
-                            when (tab) {
-                                "platform" -> WorkbenchViewIcon(RecentGrouping.PLATFORM, tint, 15.dp)
-                                "project" -> WorkbenchViewIcon(RecentGrouping.PROJECT, tint, 15.dp)
-                                else -> BadgedBox(badge = { if (fridgeQueueCount > 0) Badge { Text(fridgeQueueCount.toString()) } }) {
-                                    MiniFridgeLineIcon(tint, 16.dp)
-                                }
+                            val grouping = if (tab == "platform") RecentGrouping.PLATFORM else RecentGrouping.PROJECT
+                            WorkbenchViewIcon(grouping, tint, 15.dp)
+                            Text(
+                                text = label,
+                                color = if (selected) tokens.colors.inkPrimary else tokens.colors.inkSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                extensionStates.forEach { (entry, statePair, label) ->
+                    val badgeCount = statePair.second
+                    val selected = activeTabId == entry.id
+                    val tint = if (selected) tokens.colors.accent else tokens.colors.inkSecondary
+                    val tabShape = RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = if (selected) 0.dp else 4.dp)
+                            .clip(tabShape)
+                            .background(if (selected) tokens.colors.cardBg else tabBgIdle)
+                            .border(if (selected) 1.1.dp else 0.8.dp, if (selected) tokens.colors.accent.copy(alpha = 0.72f) else tokens.colors.divider, tabShape)
+                            .semantics { contentDescription = "tab_${entry.id}"; this.selected = selected }
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                entry.open()
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (selected) 2.8.dp else 0.dp)
+                                .background(tokens.colors.accent)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = if (selected) 8.dp else 6.5.dp)
+                        ) {
+                            BadgedBox(badge = { if (badgeCount > 0) Badge { Text(badgeCount.toString()) } }) {
+                                entry.Icon(tint, 16.dp)
                             }
                             Text(
                                 text = label,
@@ -969,10 +1014,10 @@ internal fun WorkbenchBottomNav(
         }
         return
     }
-    val tabBounds = remember(showFridgeTab) { mutableStateMapOf<String, Pair<Float, Float>>() }
+    val tabBounds = remember(extensionKeySignature) { mutableStateMapOf<String, Pair<Float, Float>>() }
     var rowHeightPx by remember { mutableIntStateOf(0) }
 
-    val activeBounds = tabBounds[perspective]
+    val activeBounds = tabBounds[activeTabId]
     val targetX = activeBounds?.first ?: 0f
     val targetW = activeBounds?.second ?: 0f
     val hasMeasured = activeBounds != null && targetW > 1f
@@ -1054,8 +1099,12 @@ internal fun WorkbenchBottomNav(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    tabs.forEach { (tab, label) ->
-                        val selected = perspective == tab
+                    val builtInTabs = listOf(
+                        "platform" to platformTabLabel,
+                        "project" to projectTabLabel,
+                    )
+                    builtInTabs.forEach { (tab, label) ->
+                        val selected = activeTabId == tab
                         val tint by animateColorAsState(
                             targetValue = when {
                                 !selected -> inkSub
@@ -1079,7 +1128,7 @@ internal fun WorkbenchBottomNav(
                                 .semantics { contentDescription = "tab_$tab"; this.selected = selected }
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (tab == "fridge") onOpenFridge() else onPerspectiveChange(tab)
+                                    onPerspectiveChange(tab)
                                 }
                                 .padding(horizontal = 11.dp, vertical = 9.dp)
                                 .graphicsLayer {
@@ -1089,12 +1138,57 @@ internal fun WorkbenchBottomNav(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            when (tab) {
-                                "platform" -> WorkbenchViewIcon(RecentGrouping.PLATFORM, tint, 17.dp)
-                                "project" -> WorkbenchViewIcon(RecentGrouping.PROJECT, tint, 17.dp)
-                                else -> BadgedBox(badge = { if (fridgeQueueCount > 0) Badge { Text(fridgeQueueCount.toString()) } }) {
-                                    MiniFridgeLineIcon(tint, 18.dp)
+                            val grouping = if (tab == "platform") RecentGrouping.PLATFORM else RecentGrouping.PROJECT
+                            WorkbenchViewIcon(grouping, tint, 17.dp)
+                            Text(
+                                text = label,
+                                color = tint,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    extensionStates.forEach { (entry, statePair, label) ->
+                        val badgeCount = statePair.second
+                        val selected = activeTabId == entry.id
+                        val tint by animateColorAsState(
+                            targetValue = when {
+                                !selected -> inkSub
+                                night -> accent
+                                else -> tokens.colors.inkPrimary
+                            },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "dockTabTint_${entry.id}"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.06f else 1.0f,
+                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                            label = "dockTabScale_${entry.id}"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    tabBounds[entry.id] = coords.positionInParent().x to coords.size.width.toFloat()
                                 }
+                                .clip(dockCapsuleShape)
+                                .semantics { contentDescription = "tab_${entry.id}"; this.selected = selected }
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    entry.open()
+                                }
+                                .padding(horizontal = 11.dp, vertical = 9.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BadgedBox(badge = { if (badgeCount > 0) Badge { Text(badgeCount.toString()) } }) {
+                                entry.Icon(tint, 18.dp)
                             }
                             Text(
                                 text = label,

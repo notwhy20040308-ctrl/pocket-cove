@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 private val TOPOLOGY_SESSION_ID_REGEX = Regex(
-    pattern = """(?:session://)?((?:antigravity|codex|lumi|aistudio):[A-Za-z0-9_-]{6,})""",
+    pattern = """(?:session://)?([a-z][a-z0-9_-]{1,23}:[A-Za-z0-9_-]{6,})""",
     option = RegexOption.IGNORE_CASE,
 )
 
@@ -205,7 +205,7 @@ internal fun parseSessionTopologyJson(
 /**
  * Synthesizes a local session topology graph from already-loaded [PocketModels.SessionItem] rows:
  * 1. `parentSessionId` -> `subagent` edges (folded into parent badges when `includeSubagents == false`).
- * 2. Regex extraction of standard session IDs (`antigravity|codex|lumi|aistudio:...`) from
+ * 2. Regex extraction of standard session IDs (`<platform>:<id>`) from
  *    session previews/titles/goals/headlines -> `dispatch` / `receipt` / `handoff` / `reference`.
  * 3. Shared `projectId` peer grouping around `focusSessionId` (or across active primary sessions).
  */
@@ -584,11 +584,11 @@ private fun inferRelationKindFromText(text: String, matchRange: IntRange): Strin
 
 private fun inferAgentFromSessionId(sessionId: String): String {
     val prefix = sessionId.substringBefore(':', "").trim().lowercase(Locale.ROOT)
+    val extId = PocketExtensionRegistry.resolveChatPlatform(agent = prefix, sessionId = sessionId)?.platformId
     return when {
         prefix.contains("antigravity") || prefix == "agy" -> "antigravity"
         prefix.contains("codex") -> "codex"
-        prefix.contains("lumi") || prefix.contains("cyber") -> "lumi"
-        prefix.contains("aistudio") || prefix.contains("gemini") -> "aistudio"
+        extId != null -> extId
         prefix.isNotEmpty() -> prefix
         else -> "codex"
     }

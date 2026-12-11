@@ -1,6 +1,11 @@
 package com.lumi.agentpocket
 
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAction
+import com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnAdmission
+import com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnReceipt
+import com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnRequest
+import com.lumi.agentpocket.ui.contract.extension.ExtensionRemoteTurnStatus
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
@@ -30,7 +35,7 @@ class NativeTurnTransportInteractionTest {
     @Test fun pairedProbeTimeoutUsesHealthyFallbackForOneNativePost() = paired { lan, tail, submit, _ ->
         lan.stallProbe = true
         val receipt = submit()
-        assertEquals(RemoteTurnStatus.QUEUED, receipt.status)
+        assertEquals(ExtensionRemoteTurnStatus.QUEUED, receipt.status)
         assertTrue(lan.requests.contains("GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES))
         assertTrue(lan.posts.isEmpty())
         assertEquals(listOf(OPERATION), tail.posts)
@@ -41,11 +46,11 @@ class NativeTurnTransportInteractionTest {
         lan.stallProbe = true
         tail.stallProbe = true
         val receipt = submit()
-        assertEquals(RemoteTurnAdmission.NOT_FORWARDED, receipt.admission)
+        assertEquals(ExtensionRemoteTurnAdmission.NOT_FORWARDED, receipt.admission)
         assertTrue(listOf(lan, tail).all { it.requests.contains("GET " + MobileWireRoutes.TRANSPORT_CAPABILITIES) })
         lan.stallProbe = false
         tail.stallProbe = false
-        assertEquals(RemoteTurnStatus.MISSING, readReceipt().status)
+        assertEquals(ExtensionRemoteTurnStatus.MISSING, readReceipt().status)
         assertTrue(listOf(lan, tail).flatMap { it.requests }.any { it.endsWith("/operations/" + OPERATION) })
         assertTrue(lan.posts.isEmpty() && tail.posts.isEmpty())
     }
@@ -53,13 +58,13 @@ class NativeTurnTransportInteractionTest {
     @Test fun lostReplyAfterBodyNeverSendsNativeActionToSecondRoute() = paired { lan, tail, submit, _ ->
         lan.dropPostReply = true
         val receipt = submit()
-        assertEquals(RemoteTurnStatus.UNKNOWN, receipt.status)
-        assertEquals(RemoteTurnAdmission.UNCONFIRMED, receipt.admission)
+        assertEquals(ExtensionRemoteTurnStatus.UNKNOWN, receipt.status)
+        assertEquals(ExtensionRemoteTurnAdmission.UNCONFIRMED, receipt.admission)
         assertEquals(listOf(OPERATION), lan.posts)
         assertTrue(tail.posts.isEmpty())
     }
 
-    private fun paired(assertions: (Route, Route, () -> RemoteTurnReceipt, () -> RemoteTurnReceipt) -> Unit) {
+    private fun paired(assertions: (Route, Route, () -> ExtensionRemoteTurnReceipt, () -> ExtensionRemoteTurnReceipt) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val host = UUID.randomUUID().toString()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,17 +77,22 @@ class NativeTurnTransportInteractionTest {
                         store.put("lan_base", lan.url)
                         store.put("tailscale_base", tail.url)
                         PocketHttp.candidateEndpoints(store).forEach { PocketHttp.rememberGatewayId(store, it, host) }
-                        val controller = AiStudioController(context, store, scope) {}
-                        val command = AiStudioTurnCommand("aistudio:wire-test", OPERATION, AiStudioTurnAction.DELETE,
-                            AiStudioTurnSnapshot("answer", 1, "assistant", "Body", setOf("delete"), "Body", "", null), null)
+                        val client = AndroidTestRemoteTurnClient(context, store)
+                        val request = ExtensionRemoteTurnRequest(
+                            sessionId = "aistudio:wire-test",
+                            operationId = OPERATION,
+                            action = ExtensionRemoteTurnAction.DELETE,
+                            target = AndroidTestRemoteTurnTarget("answer", 1, "assistant", "Body", setOf("delete"), "Body", "", null),
+                            text = null,
+                        )
                         val receipts = JSONArray()
-                        fun observe(receipt: RemoteTurnReceipt): RemoteTurnReceipt {
+                        fun observe(receipt: ExtensionRemoteTurnReceipt): ExtensionRemoteTurnReceipt {
                             receipts.put(JSONObject().put("status", receipt.status.name).put("admission", receipt.admission.name))
                             return receipt
                         }
                         assertions(lan, tail,
-                            { observe(awaitReceipt { done -> controller.performTurnAction(command, { true }, done) }) },
-                            { observe(awaitReceipt { done -> controller.readTurnReceipt(command, done) }) })
+                            { observe(awaitReceipt { done -> scope.runAsyncReceipt({ client.submit(request) }, done) }) },
+                            { observe(awaitReceipt { done -> scope.runAsyncReceipt({ client.readReceipt(request) }, done) }) })
                         val trace = JSONObject().put("operationId", OPERATION).put("receipts", receipts)
                             .put("lanRequests", JSONArray(lan.requests)).put("lanPosts", JSONArray(lan.posts))
                             .put("alternateRequests", JSONArray(tail.requests)).put("alternatePosts", JSONArray(tail.posts))
@@ -97,8 +107,8 @@ class NativeTurnTransportInteractionTest {
         }
     }
 
-    private fun awaitReceipt(start: ((RemoteTurnReceipt) -> Unit) -> Unit): RemoteTurnReceipt {
-        val receipt = CompletableDeferred<RemoteTurnReceipt>()
+    private fun awaitReceipt(start: ((ExtensionRemoteTurnReceipt) -> Unit) -> Unit): ExtensionRemoteTurnReceipt {
+        val receipt = CompletableDeferred<ExtensionRemoteTurnReceipt>()
         start { receipt.complete(it) }
         return runBlocking { withTimeout(45_000) { receipt.await() } }
     }

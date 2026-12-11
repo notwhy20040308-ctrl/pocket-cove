@@ -43,7 +43,8 @@ internal suspend fun WorkbenchDirectoryController.refreshDirectoryAccounts(
     force: Boolean,
     readBatch: suspend () -> Map<String, WorkbenchModels.AccountQuotaOverview>?
 ) {
-    val defaultRefs = listOf("codex:local", "antigravity:local", "lumi:local")
+    val defaultRefs = listOf("codex:local", "antigravity:local") +
+        PocketExtensionRegistry.defaultExtensionAccountRefs()
     val descriptorRefs = state.value.platformDescriptors.values.mapNotNull { it.accountRef?.takeIf(String::isNotBlank) }
     val refs = (sessions.mapNotNull { session ->
         session.accountRef?.takeIf { it.isNotBlank() && SessionCapabilities.supportsAccountQuota(session.capabilities) }

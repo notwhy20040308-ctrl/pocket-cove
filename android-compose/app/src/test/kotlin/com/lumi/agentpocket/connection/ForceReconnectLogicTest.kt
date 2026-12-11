@@ -82,9 +82,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "codex:session-1",
                 forceReconnect = true,
                 previousChannel = "lan",
-                previousBaseUrl = "http://198.51.100.5:8899",
+                previousBaseUrl = "http://10.0.0.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.5:8899",
+                currentBaseUrl = "http://10.0.0.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -97,9 +97,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = null,
                 forceReconnect = true,
                 previousChannel = "lan",
-                previousBaseUrl = "http://198.51.100.5:8899",
+                previousBaseUrl = "http://10.0.0.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.5:8899",
+                currentBaseUrl = "http://10.0.0.5:8899",
                 hasFreshChatStream = false,
             )
         )
@@ -112,9 +112,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "antigravity:session-2",
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://198.51.100.5:8899",
+                previousBaseUrl = "http://10.0.0.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.5:8899",
+                currentBaseUrl = "http://10.0.0.5:8899",
                 hasFreshChatStream = false,
             )
         )
@@ -127,9 +127,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = "antigravity:session-2",
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://198.51.100.5:8899",
+                previousBaseUrl = "http://10.0.0.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.5:8899",
+                currentBaseUrl = "http://10.0.0.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -144,7 +144,7 @@ class ForceReconnectLogicTest {
                 previousChannel = "relay",
                 previousBaseUrl = "https://relay.example.com",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.5:8899",
+                currentBaseUrl = "http://10.0.0.5:8899",
                 hasFreshChatStream = true,
             )
         )
@@ -153,9 +153,9 @@ class ForceReconnectLogicTest {
                 activeSessionId = null,
                 forceReconnect = false,
                 previousChannel = "lan",
-                previousBaseUrl = "http://198.51.100.5:8899",
+                previousBaseUrl = "http://10.0.0.5:8899",
                 currentChannel = "lan",
-                currentBaseUrl = "http://198.51.100.6:8899",
+                currentBaseUrl = "http://10.0.0.6:8899",
                 hasFreshChatStream = false,
             )
         )

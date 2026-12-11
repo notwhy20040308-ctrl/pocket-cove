@@ -24,7 +24,7 @@ class GatewayContractsTest {
         fun scope(channel: String, base: String, gateway: String) =
             WorkbenchDirectoryController.buildConnectionScopeId(gateway, lastGoodChannel = channel, lastGoodBase = base)
         val session = "codex:123"
-        val lan = scope("lan", "http://192.168.1.6", pc)
+        val lan = scope("lan", "http://10.0.0.6", pc)
         var cursor = "event-1"
         manager.saveCursor(lan, "source", session, cursor)
         for ((channel, url) in listOf("lan" to "http://100.64.1.2", "relay" to "https://relay.example")) {
@@ -36,10 +36,10 @@ class GatewayContractsTest {
             manager.saveCursor(next, source, session, cursor)
         }
         assertFalse(manager.canResumeOnGateway(lan, otherPc, cursor))
-        assertEquals("", manager.loadCursor(scope("lan", "http://192.168.1.6", otherPc), "source", session))
+        assertEquals("", manager.loadCursor(scope("lan", "http://10.0.0.6", otherPc), "source", session))
         assertFalse(manager.canResumeOnGateway(lan, "", cursor))
         assertEquals(cursor, manager.loadCursor(lan, "source", session))
-        assertNotEquals(scope("lan", "http://192.168.1.6", ""), scope("relay", "https://relay.example", ""))
+        assertNotEquals(scope("lan", "http://10.0.0.6", ""), scope("relay", "https://relay.example", ""))
     }
 
     @Test

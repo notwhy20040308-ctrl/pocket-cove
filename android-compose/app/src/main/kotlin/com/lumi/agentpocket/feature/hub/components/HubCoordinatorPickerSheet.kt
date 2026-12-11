@@ -339,9 +339,7 @@ private fun CoordinatorCandidateRow(
     val agentLabel = when (agentKey) {
         "antigravity" -> "AGY"
         "codex" -> "Codex"
-        "lumi" -> stringResource(R.string.home_platform_lumi)
-        "aistudio" -> "AI Studio"
-        else -> agentKey.ifBlank { stringResource(R.string.hub_coord_agent_fallback) }
+        else -> localizedPlatformLabel(agentKey).ifBlank { stringResource(R.string.hub_coord_agent_fallback) }
     }
     val skinTokens = theme
     val agentColor = skinTokens.colors.platformAccent(agentKey)

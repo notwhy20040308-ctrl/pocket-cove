@@ -45,11 +45,10 @@ data class AgentPocketUiState(
     val themePalette: String = "mint",    // mint | sky | cream
     val streamPacePreset: StreamingRenderPacer.PacePreset = StreamingRenderPacer.PacePreset.BALANCED,
     val edgeHandleLeft: Boolean = false,
-    val mainTab: String = "agents",       // agents | fridge (kept for legacy compatibility)
-    val fridgeSheetOpen: Boolean = false,
-    val perspective: String = "platform", // project | platform | fridge
+    val mainTab: String = "agents",
+    val perspective: String = "platform", // project | platform
     val lastHomePerspective: String = "platform",
-    val platformFilter: String = "all",   // all | codex | antigravity | lumi | aistudio
+    val platformFilter: String = "all",   // all | codex | antigravity | <extension platform>
     val availableWorkspaces: List<String> = emptyList(),
     val creatingSession: Boolean = false,
     val activePinRow: PocketModels.SessionItem? = null,
@@ -136,16 +135,6 @@ data class AgentPocketUiState(
     val savedHeroId: String = "",
     val toastMessage: String? = null,
 
-    // FridgeLedger state
-    val fridgeSubTab: String = "items",
-    val fridgeFilter: String = "",
-    val fridgeQuery: String = "",
-    val fridgeSyncing: Boolean = false,
-    val fridgeStatus: String = "读取本机缓存",
-    val fridgeView: JSONObject = JSONObject(),
-    val fridgeCapabilities: JSONObject? = null,
-    val fridgeQueueCount: Int = 0,
-
     // In-App Signed APK Self-Update state (/api/app/updates/current)
     val appUpdate: AppUpdater.AppUpdateUiState = AppUpdater.AppUpdateUiState(),
     // 28-Day Natural-Day Usage Heatmap (/api/timeline?view=usage-heatmap&days=28)
@@ -162,10 +151,7 @@ data class AgentPocketUiState(
     val projectHub: BacklogModels.ProjectHubState = BacklogModels.ProjectHubState(),
     // Developer-gated Project Architecture SSOT View (ISS-029 Phase 2)
     val architecture: ArchitectureModels.UiState = ArchitectureModels.UiState(),
-    // AI Studio live Run Settings & System Instructions + SillyTavern XML Tag Rules (IDEA-009 / IDEA-010)
-    val aiStudioConfig: AiStudioConfigState? = null,
-    val aiStudioConfigLoading: Boolean = false,
-    val aiStudioConfigSaving: Boolean = false,
+    // Custom XML Tag Rendering Rules
     val xmlTagRules: List<XmlTagRule> = RichTagParser.DEFAULT_RULES,
     // Dedicated composer-docked queued/waiting operations tray (ISS-037 / ISS-091)
     val queuedOperations: List<QueuedOperationItem> = emptyList(),

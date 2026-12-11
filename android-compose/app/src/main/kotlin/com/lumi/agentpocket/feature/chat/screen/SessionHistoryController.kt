@@ -69,6 +69,7 @@ internal class SessionHistoryController(
     private val refreshWorkbenchAfterStreamRecovery: () -> Unit = { directory.refreshDirectory(includeTimeline = false) },
     private val onFailedSubmission: (String, String) -> Unit = { _, _ -> },
     private val onStaleUncertainReceipt: (String, String) -> Unit = { _, _ -> },
+    private val onCloseExtensionOverlays: () -> Unit = {},
 ) {
     private val streamLock = Any()
     @Volatile
@@ -205,13 +206,13 @@ internal class SessionHistoryController(
     fun updateOperationMessage(
         operationId: String,
         sid: String,
-        skipStudioPrefix: Boolean,
+        skipMessageIdPrefix: String = "",
         mutate: (JSONObject) -> Unit
     ) {
         if (state.value.activeSession?.id != sid) return
         for (m in history.activeMessages) {
             if (m.optString("operationId") == operationId) {
-                if (skipStudioPrefix && m.optString("id").startsWith("studio-")) break
+                if (skipMessageIdPrefix.isNotEmpty() && m.optString("id").startsWith(skipMessageIdPrefix)) break
                 mutate(m)
                 break
             }
@@ -383,6 +384,7 @@ internal class SessionHistoryController(
         val initialSendState = resolveInitialSessionSendState(session)
         val initSendModes = initialSendState.sendModes
         val initTurnId = initialSendState.turnId
+        onCloseExtensionOverlays()
         state.update {
             val prevActiveSid = it.activeSession?.id
             val nextAttachmentsBySession = if (!prevActiveSid.isNullOrBlank()) {
@@ -399,7 +401,6 @@ internal class SessionHistoryController(
                 liveSendModes = initSendModes,
                 activeDraft = initialDraft,
                 steerConflict = null,
-                fridgeSheetOpen = false,
                 mapData = mapData,
                 remoteOutline = null,
                 outlineLoading = false,

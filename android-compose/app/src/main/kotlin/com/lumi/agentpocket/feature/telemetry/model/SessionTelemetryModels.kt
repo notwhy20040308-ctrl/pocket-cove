@@ -9,7 +9,7 @@ import org.json.JSONObject
 /**
  * Session-level detailed telemetry domain models and facade delegating formatting,
  * Map/JSON parsing, pagination merging, and fixture builders to cohesive sibling files.
- * Aligned with docs/designs/session-telemetry-panel-spec.md
+ * Aligned with docs/designs/session-telemetry-panel-spec-20261125.md
  */
 object SessionTelemetryModels {
 

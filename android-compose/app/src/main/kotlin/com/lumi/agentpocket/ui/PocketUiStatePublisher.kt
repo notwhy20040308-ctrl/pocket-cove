@@ -29,32 +29,45 @@ private data class NativeTurnAccess(
     val nativeId: String,
     val account: String,
     val nodeId: String,
+    val platformAgent: String,
     val visit: Long,
     val online: Boolean,
     val writable: Boolean,
     val canSend: Boolean
 ) {
-    fun block(sessionId: String, visit: Long): RemoteTurnBlock? = when {
+    fun block(sessionId: String, visit: Long, requiresSendCapability: Boolean): RemoteTurnBlock? = when {
         this.sessionId != sessionId || this.visit != visit -> RemoteTurnBlock.EXPIRED
         !online -> RemoteTurnBlock.OFFLINE
         !writable -> RemoteTurnBlock.READ_ONLY
-        !canSend -> RemoteTurnBlock.WITHDRAWN
+        requiresSendCapability && !canSend -> RemoteTurnBlock.WITHDRAWN
         else -> null
     }
 
     fun sameSession(other: NativeTurnAccess): Boolean =
-        sessionId == other.sessionId && nativeId == other.nativeId && account == other.account && nodeId == other.nodeId
+        sessionId == other.sessionId &&
+            nativeId == other.nativeId &&
+            account == other.account &&
+            nodeId == other.nodeId &&
+            platformAgent.equals(other.platformAgent, ignoreCase = true)
 }
 
-private fun PublishedTurnAccess.nativeAccess(): NativeTurnAccess? {
-    if (!signal.platformAgent.trim().equals("aistudio", ignoreCase = true)) return null
-    return NativeTurnAccess(sessionId, nativeId, account, nodeId, signal.chatOpenNonce, signal.online,
-        signal.writable, "send" in signal.capabilities)
-}
+private fun PublishedTurnAccess.nativeAccess(): NativeTurnAccess =
+    NativeTurnAccess(
+        sessionId = sessionId,
+        nativeId = nativeId,
+        account = account,
+        nodeId = nodeId,
+        platformAgent = signal.platformAgent.trim(),
+        visit = signal.chatOpenNonce,
+        online = signal.online,
+        writable = signal.writable,
+        canSend = "send" in signal.capabilities,
+    )
 
 private class NativeTurnObservation(
     val selectedAccess: NativeTurnAccess,
-    val target: AiStudioTurnSnapshot,
+    val policy: RemoteTurnPolicy,
+    val target: RemoteTurnTarget,
     val action: RemoteTurnAction
 ) {
     private var history: PocketModels.ConversationMapData? = null
@@ -64,19 +77,19 @@ private class NativeTurnObservation(
 
     fun block(access: NativeTurnAccess?, map: PocketModels.ConversationMapData, refreshIndex: Boolean): RemoteTurnBlock? {
         if (access == null) return RemoteTurnBlock.EXPIRED
-        access.block(selectedAccess.sessionId, selectedAccess.visit)?.let { return it }
+        access.block(selectedAccess.sessionId, selectedAccess.visit, policy.requiresSendCapability)?.let { return it }
         if (!selectedAccess.sameSession(access)) return RemoteTurnBlock.CHANGED
         if (map.sessionId != access.sessionId) return RemoteTurnBlock.CHANGED
 
         // Page changes can move the target. Other publications reread its mutable wire fields at the known position.
         if (refreshIndex || history !== map || rowCount != map.turns.size || map.turns.getOrNull(position) !== row) {
             history = map
-            position = target.findUniqueRow(map)
+            position = policy.findUniqueRowIndex(target, map)
             row = map.turns.getOrNull(position)
             rowCount = map.turns.size
         }
-        val current = row?.let(AiStudioTurnSnapshot::from) ?: return RemoteTurnBlock.CHANGED
-        if (!target.sameWriteIdentity(current)) return RemoteTurnBlock.CHANGED
+        val current = row?.let(policy::target) ?: return RemoteTurnBlock.CHANGED
+        if (!policy.sameWriteIdentity(target, current)) return RemoteTurnBlock.CHANGED
         if (action !in current.authorized) return RemoteTurnBlock.WITHDRAWN
         return null
     }
@@ -158,14 +171,20 @@ internal class PocketUiStatePublisher private constructor(
     }
 
     fun trackNativeWrite(
-        authorization: RemoteTurnWriteAuthorization, sessionId: String, target: AiStudioTurnSnapshot, action: RemoteTurnAction
+        authorization: RemoteTurnWriteAuthorization,
+        sessionId: String,
+        policy: RemoteTurnPolicy,
+        target: RemoteTurnTarget,
+        action: RemoteTurnAction
     ): Boolean = synchronized(publicationLock) {
+        if (!policy.requiresLiveWriteTracking) return@synchronized false
         val state = backing.value
         val access = committedAccess?.nativeAccess()
         if (access == null || authorization.publisher !== this || authorization.revokedReason != null ||
-            access.block(sessionId, authorization.chatOpenNonce) != null || action !in target.authorized
+            access.block(sessionId, authorization.chatOpenNonce, policy.requiresSendCapability) != null ||
+            action !in target.authorized
         ) return@synchronized false
-        val observation = NativeTurnObservation(access, target, action)
+        val observation = NativeTurnObservation(access, policy, target, action)
         val reason = observation.block(state.captureTurnAccess()?.nativeAccess(), state.mapData, refreshIndex = true)
         if (reason != null) {
             authorization.revoke(reason)
@@ -185,7 +204,7 @@ internal class PocketUiStatePublisher private constructor(
      *
      * Runs [buildNextMapData] outside [publicationLock] (matching `StateFlow.update` CAS semantics),
      * skips [captureTurnAccess] allocations and the 5 unrelated slice diff predicates, and emits ONLY
-     * [_chatStreamSlice] while still running AI Studio [nativeWrites] revocation checks faithfully.
+     * [_chatStreamSlice] while still running live remote-turn [nativeWrites] revocation checks faithfully.
      * Falls back to full [publish] if `chatStatus` is not yet `"streaming"` or if reentrant publishing
      * occurs during emission.
      */

@@ -116,6 +116,7 @@ class SheetHostContractTest {
 
         if (UiSkinRegistry.isRegistered("brushed_metal")) {
             val metalProvider = UiSkinRegistry.resolveProvider("brushed_metal")
+            assertEquals("brushed_metal", metalProvider.skinId)
             val metalTokens = metalProvider.resolveTokens(night = true, palette = "mint")
             val metalChrome = metalProvider.resolveSheetChromeSpec(metalTokens, UiBottomSheetSpec())
             assertEquals(Color.Black, metalChrome.scrimColor)

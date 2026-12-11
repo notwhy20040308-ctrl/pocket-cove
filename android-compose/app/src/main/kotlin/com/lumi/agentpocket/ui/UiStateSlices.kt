@@ -154,7 +154,6 @@ internal data class ChromeSettingsSlice(
 
 @Stable
 internal data class ModalsHubSlice(
-    val fridgeSheetOpen: Boolean = false,
     val remoteOutline: List<SessionCapabilities.OutlineAnchor>? = null,
     val outlineLoading: Boolean = false,
     val modelSettings: SessionCapabilities.ModelSettingsState? = null,
@@ -167,14 +166,6 @@ internal data class ModalsHubSlice(
     val sessionTelemetryLoadingMore: Boolean = false,
     val sessionTelemetryError: String? = null,
     val sessionTelemetryAgentScope: String = "all",
-    val fridgeSubTab: String = "items",
-    val fridgeFilter: String = "",
-    val fridgeQuery: String = "",
-    val fridgeSyncing: Boolean = false,
-    val fridgeStatus: String = "读取本机缓存",
-    val fridgeView: JSONObject = JSONObject(),
-    val fridgeCapabilities: JSONObject? = null,
-    val fridgeQueueCount: Int = 0,
     val usageHeatmap: UsageHeatmapSnapshot? = null,
     val usageHeatmapLoading: Boolean = false,
     val usageHeatmapError: String? = null,
@@ -185,9 +176,6 @@ internal data class ModalsHubSlice(
     val usageRecapUnsupported: Boolean = false,
     val projectHub: BacklogModels.ProjectHubState = BacklogModels.ProjectHubState(),
     val architecture: ArchitectureModels.UiState = ArchitectureModels.UiState(),
-    val aiStudioConfig: AiStudioConfigState? = null,
-    val aiStudioConfigLoading: Boolean = false,
-    val aiStudioConfigSaving: Boolean = false,
 )
 
 private fun connectionProjectionChanged(a: PocketModels.ConnectionMeta, b: PocketModels.ConnectionMeta): Boolean =
@@ -348,7 +336,6 @@ internal fun AgentPocketUiState.toChromeSettingsSlice(): ChromeSettingsSlice = C
 )
 
 internal fun AgentPocketUiState.toModalsHubSlice(): ModalsHubSlice = ModalsHubSlice(
-    fridgeSheetOpen = fridgeSheetOpen,
     remoteOutline = remoteOutline,
     outlineLoading = outlineLoading,
     modelSettings = modelSettings,
@@ -361,14 +348,6 @@ internal fun AgentPocketUiState.toModalsHubSlice(): ModalsHubSlice = ModalsHubSl
     sessionTelemetryLoadingMore = sessionTelemetryLoadingMore,
     sessionTelemetryError = sessionTelemetryError,
     sessionTelemetryAgentScope = sessionTelemetryAgentScope,
-    fridgeSubTab = fridgeSubTab,
-    fridgeFilter = fridgeFilter,
-    fridgeQuery = fridgeQuery,
-    fridgeSyncing = fridgeSyncing,
-    fridgeStatus = fridgeStatus,
-    fridgeView = fridgeView,
-    fridgeCapabilities = fridgeCapabilities,
-    fridgeQueueCount = fridgeQueueCount,
     usageHeatmap = usageHeatmap,
     usageHeatmapLoading = usageHeatmapLoading,
     usageHeatmapError = usageHeatmapError,
@@ -379,9 +358,6 @@ internal fun AgentPocketUiState.toModalsHubSlice(): ModalsHubSlice = ModalsHubSl
     usageRecapUnsupported = usageRecapUnsupported,
     projectHub = projectHub,
     architecture = architecture,
-    aiStudioConfig = aiStudioConfig,
-    aiStudioConfigLoading = aiStudioConfigLoading,
-    aiStudioConfigSaving = aiStudioConfigSaving,
 )
 
 internal fun directoryFieldsChanged(prev: AgentPocketUiState, next: AgentPocketUiState): Boolean =
@@ -509,8 +485,7 @@ internal fun chromeSettingsFieldsChanged(prev: AgentPocketUiState, next: AgentPo
         connectionProjectionChanged(prev.connMeta, next.connMeta)
 
 internal fun modalsHubFieldsChanged(prev: AgentPocketUiState, next: AgentPocketUiState): Boolean =
-    prev.fridgeSheetOpen != next.fridgeSheetOpen ||
-        prev.remoteOutline != next.remoteOutline ||
+    prev.remoteOutline != next.remoteOutline ||
         prev.outlineLoading != next.outlineLoading ||
         prev.modelSettings != next.modelSettings ||
         prev.modelSettingsLoading != next.modelSettingsLoading ||
@@ -522,14 +497,6 @@ internal fun modalsHubFieldsChanged(prev: AgentPocketUiState, next: AgentPocketU
         prev.sessionTelemetryLoadingMore != next.sessionTelemetryLoadingMore ||
         prev.sessionTelemetryError != next.sessionTelemetryError ||
         prev.sessionTelemetryAgentScope != next.sessionTelemetryAgentScope ||
-        prev.fridgeSubTab != next.fridgeSubTab ||
-        prev.fridgeFilter != next.fridgeFilter ||
-        prev.fridgeQuery != next.fridgeQuery ||
-        prev.fridgeSyncing != next.fridgeSyncing ||
-        prev.fridgeStatus != next.fridgeStatus ||
-        prev.fridgeView !== next.fridgeView ||
-        prev.fridgeCapabilities !== next.fridgeCapabilities ||
-        prev.fridgeQueueCount != next.fridgeQueueCount ||
         prev.usageHeatmap != next.usageHeatmap ||
         prev.usageHeatmapLoading != next.usageHeatmapLoading ||
         prev.usageHeatmapError != next.usageHeatmapError ||
@@ -539,7 +506,4 @@ internal fun modalsHubFieldsChanged(prev: AgentPocketUiState, next: AgentPocketU
         prev.usageRecapError != next.usageRecapError ||
         prev.usageRecapUnsupported != next.usageRecapUnsupported ||
         prev.projectHub != next.projectHub ||
-        prev.architecture != next.architecture ||
-        prev.aiStudioConfig != next.aiStudioConfig ||
-        prev.aiStudioConfigLoading != next.aiStudioConfigLoading ||
-        prev.aiStudioConfigSaving != next.aiStudioConfigSaving
+        prev.architecture != next.architecture

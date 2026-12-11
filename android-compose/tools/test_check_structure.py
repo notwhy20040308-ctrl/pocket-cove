@@ -311,6 +311,203 @@ class CheckStructureNegativeGateTest(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_passes_cleanly_when_optional_extra_skin_modules_are_absent(self) -> None:
+        tmp, root, _app_pkg = self._fresh_copy()
+        try:
+            skins_dir = root / "skins"
+            if skins_dir.is_dir():
+                for child in list(skins_dir.iterdir()):
+                    if child.is_dir() and child.name not in ("skin-glass", "skin-paper"):
+                        shutil.rmtree(child)
+            proc = _run_gate(root)
+            self.assertEqual(
+                proc.returncode,
+                0,
+                msg=f"Gate must pass cleanly when optional skins/skin-* modules are absent.\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            )
+            self.assertIn("[OK]", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_rejects_direct_optional_skin_import_in_app_main_and_test(self) -> None:
+        tmp, root, app_pkg = self._fresh_copy()
+        try:
+            main_violating = app_pkg / "core" / "theme" / "skin" / "SyntheticMetalMainImport.kt"
+            main_violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "import com.lumi.agentpocket.skin.metal.MetalSkinManifest\n"
+                "fun syntheticMetalLeak(): String = MetalSkinManifest.SKIN_ID\n",
+                encoding="utf-8",
+            )
+            test_violating = (
+                root / "app" / "src" / "test" / "kotlin" / "com" / "lumi" / "agentpocket" / "SyntheticMetalTestImport.kt"
+            )
+            test_violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "import com.lumi.agentpocket.skin.metal.MetalUiSurfaceProvider\n"
+                "fun syntheticMetalTestLeak(): String = MetalUiSurfaceProvider.skinId\n",
+                encoding="utf-8",
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Skin-SPI isolation violation", proc.stdout)
+            self.assertIn("SyntheticMetalMainImport.kt", proc.stdout)
+            self.assertIn("SyntheticMetalTestImport.kt", proc.stdout)
+            self.assertIn("com.lumi.agentpocket.skin.metal", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_rejects_private_leak_tokens_in_kotlin_and_gradle_while_excluding_signing_block(self) -> None:
+        tmp, root, app_pkg = self._fresh_copy()
+        try:
+            manifest_dir = root.parent / "config"
+            manifest_dir.mkdir(parents=True, exist_ok=True)
+            manifest_dir.joinpath("oss-sync-manifest.json").write_text(
+                '{\n'
+                '  "androidHygieneTokens": [\n'
+                '    "X:/PrivateWork/",\n'
+                '    "X:\\\\PrivateWork\\\\",\n'
+                '    "tail00000",\n'
+                '    "private-host-01",\n'
+                '    "private-repo-alpha",\n'
+                '    "deadbeef"\n'
+                '  ]\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            ddns_suffix = "." + "duck" + "dns.org"
+            kt_violating = app_pkg / "core" / "diagnostics" / "SyntheticPrivateLeak.kt"
+            kt_violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "// X:/PrivateWork/secret.md and X:\\PrivateWork\\secret.txt\n"
+                "val host = \"https://private-host-01.tail00000.ts.net\"\n"
+                f"val ddns = \"https://demo{ddns_suffix}\"\n"
+                "val repos = listOf(\"private-repo-alpha\")\n"
+                "val sid = \"agent:deadbeef-0000-0000-0000-000000000000\"\n",
+                encoding="utf-8",
+            )
+            gradle_file = root / "app" / "build.gradle.kts"
+            gradle_text = gradle_file.read_text(encoding="utf-8")
+            # Inject a synthetic keystore + private path inside signingConfigs (must be excluded)
+            # AND a leaked host outside signingConfigs (must fail)
+            if "signingConfigs {" in gradle_text:
+                gradle_text = gradle_text.replace(
+                    "signingConfigs {",
+                    'signingConfigs {\n    val syntheticKs = File("X:/PrivateWork/keys/demo-release.p12")',
+                    1,
+                )
+            gradle_text += '\n// Leaked host: private-host-01.tail00000.ts.net\n'
+            gradle_file.write_text(gradle_text, encoding="utf-8")
+
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Private leak hygiene violation", proc.stdout)
+            self.assertIn("SyntheticPrivateLeak.kt", proc.stdout)
+            for token in (
+                "X:/PrivateWork/",
+                "X:\\PrivateWork\\",
+                "tail00000",
+                "private-host-01",
+                "private-repo-alpha",
+                "deadbeef",
+                ddns_suffix,
+            ):
+                self.assertIn(f"'{token}'", proc.stdout)
+            self.assertIn("app/build.gradle.kts", proc.stdout)
+            # signingConfigs line containing demo-release.p12 / X:/PrivateWork/ must NOT trigger
+            self.assertNotIn("release-keystore", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_passes_cleanly_when_optional_extensions_are_absent(self) -> None:
+        tmp, root, _app_pkg = self._fresh_copy()
+        try:
+            ext_dir = root / "extensions"
+            if ext_dir.exists():
+                shutil.rmtree(ext_dir)
+            proc = _run_gate(root)
+            self.assertEqual(
+                proc.returncode,
+                0,
+                msg=f"Gate must pass cleanly when optional extensions/ directory is absent.\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            )
+            self.assertIn("[OK]", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_rejects_fridge_reference_and_direct_extension_import_in_app(self) -> None:
+        tmp, root, app_pkg = self._fresh_copy()
+        try:
+            violating = app_pkg / "ui" / "host" / "SyntheticFridgeLeak.kt"
+            violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "import com.lumi.agentpocket.ext.fridge.FridgeFeatureExtension\n"
+                "fun syntheticFridgeOpen(): String = FridgeFeatureExtension::class.java.name\n",
+                encoding="utf-8",
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Fridge isolation violation", proc.stdout)
+            self.assertIn("Extension-SPI isolation violation", proc.stdout)
+            self.assertIn("SyntheticFridgeLeak.kt", proc.stdout)
+            self.assertIn("com.lumi.agentpocket.ext.fridge", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_rejects_aistudio_and_pocket_studio_settings_in_app(self) -> None:
+        tmp, root, app_pkg = self._fresh_copy()
+        try:
+            violating = app_pkg / "feature" / "chat" / "SyntheticAiStudioLeak.kt"
+            violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "import com.lumi.agentpocket.ext.aistudio.AiStudioFeatureExtension\n"
+                "fun syntheticAiStudioCheck(agent: String): Boolean {\n"
+                "    val settings = \"PocketStudioSettings\"\n"
+                "    return agent == \"aistudio\" || agent == \"ai-studio\" || settings.isEmpty()\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("AI Studio isolation violation", proc.stdout)
+            self.assertIn("Extension-SPI isolation violation", proc.stdout)
+            self.assertIn("SyntheticAiStudioLeak.kt", proc.stdout)
+            self.assertIn("com.lumi.agentpocket.ext.aistudio", proc.stdout)
+        finally:
+            tmp.cleanup()
+
+    def test_rejects_lumi_platform_and_run_progress_leaks_in_app_without_blocking_luminance(self) -> None:
+        tmp, root, app_pkg = self._fresh_copy()
+        try:
+            violating = app_pkg / "feature" / "progress" / "run" / "SyntheticLumiLeak.kt"
+            violating.write_text(
+                "package com.lumi.agentpocket\n"
+                "fun syntheticLumiCheck(agent: String, onQuickLumi: () -> Unit): Boolean {\n"
+                "    val meta = \"LumiProgressMeta\"\n"
+                "    val renderer = \"LumiPlatformRenderer\"\n"
+                "    val view = \"LumiRunProgress\"\n"
+                "    val ok = luminanceScore(0.5f) > 0f\n"
+                "    if (agent == \"lumi\") onQuickLumi()\n"
+                "    return ok && meta.isNotEmpty() && renderer.isNotEmpty() && view.isNotEmpty()\n"
+                "}\n"
+                "private fun luminanceScore(v: Float): Float = v\n",
+                encoding="utf-8",
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Lumi isolation violation", proc.stdout)
+            self.assertIn("SyntheticLumiLeak.kt:2:", proc.stdout)
+            self.assertIn("SyntheticLumiLeak.kt:3:", proc.stdout)
+            self.assertIn("SyntheticLumiLeak.kt:4:", proc.stdout)
+            self.assertIn("SyntheticLumiLeak.kt:5:", proc.stdout)
+            self.assertIn("SyntheticLumiLeak.kt:7:", proc.stdout)
+            # Package declaration (line 1) and luminance helpers (lines 6 & 10) must NOT false-positive.
+            self.assertNotIn("SyntheticLumiLeak.kt:1:", proc.stdout)
+            self.assertNotIn("SyntheticLumiLeak.kt:6:", proc.stdout)
+            self.assertNotIn("SyntheticLumiLeak.kt:10:", proc.stdout)
+        finally:
+            tmp.cleanup()
+
 
 if __name__ == "__main__":
     unittest.main()

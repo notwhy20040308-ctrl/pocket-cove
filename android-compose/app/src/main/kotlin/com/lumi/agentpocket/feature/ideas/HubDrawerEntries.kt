@@ -16,7 +16,7 @@ internal enum class HubDrawerTab(val storeValue: String, @StringRes val labelRes
 }
 
 private val machineReference = Regex(
-    """(?i)\b(?:native--[\w-]+|(?:codex|antigravity|lumi|aistudio|ai-studio):[^\s，。；）)\]<>]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b"""
+    """(?i)\b(?:native--[\w-]+|(?!https?:|file:|mailto:)[a-z][a-z0-9_-]{1,23}:[^\s，。；）)\]<>]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b"""
 )
 
 internal fun drawerDisplayText(text: String): String = machineReference.replace(text, "").trim()
@@ -26,8 +26,6 @@ internal fun drawerProjectDisplayName(project: String, label: String): String {
     val candidate = drawerDisplayText(label)
     return when {
         project == "agent-pocket" -> standard
-        project == "cyberlife-pi" && (candidate.isBlank() ||
-            ProjectCoordinatorStore.normalizeProjectKey(candidate) == project) -> "赛博生命"
         candidate.isNotBlank() && !candidate.equals(project, ignoreCase = true) -> candidate
         else -> drawerDisplayText(standard).replace('-', ' ')
     }

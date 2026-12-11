@@ -256,7 +256,7 @@ class MessageReconcileAndTimeTest {
         assertEquals("high", SessionCapabilities.resolveThinkingForModel(optA, "medium"))
         assertEquals("low", SessionCapabilities.resolveThinkingForModel(optB, "high"))
 
-        assertEquals("露米网页与 QQ 的后续回复一起生效", SessionCapabilities.scopeDescription("runtime"))
+        assertEquals("应用于全局运行默认", SessionCapabilities.scopeDescription("runtime"))
         assertEquals("此会话的后续回复", SessionCapabilities.scopeDescription("session"))
 
         val state = SessionCapabilities.ModelSettingsState(
@@ -791,54 +791,5 @@ class MessageReconcileAndTimeTest {
         assertEquals("collecting", codexMerged.status)
         assertEquals(1, codexMerged.points.size)
         assertEquals("2026-11-22", codexMerged.points[0].date)
-    }
-
-    @Test
-    fun fridgeDiscardProjectionHandlesPartialUnitConversionAndFullZeroing() {
-        val snap = JSONObject(
-            """
-            {
-              "items": [
-                { "id": "it-milk", "name": "牛奶", "quantity": "1", "unit": "L", "location": "冷藏", "version": 2 }
-              ],
-              "wishes": [],
-              "events": []
-            }
-            """.trimIndent()
-        )
-        // Partial discard with unit conversion: 400 mL out of 1 L -> 0.6 L
-        val partialOp = JSONObject(
-            """
-            {
-              "kind": "discard",
-              "item_id": "it-milk",
-              "data": { "quantity": "400", "unit": "mL", "note": "变质发霉" }
-            }
-            """.trimIndent()
-        )
-        PocketStore.projectFridge(snap, partialOp)
-        val afterPartial = snap.getJSONArray("items").getJSONObject(0)
-        assertEquals("0.6", afterPartial.getString("quantity"))
-        assertEquals(3, afterPartial.getInt("version"))
-
-        // Remaining full discard -> 0
-        val restOp = JSONObject(
-            """
-            {
-              "kind": "discard",
-              "item_id": "it-milk",
-              "data": { "quantity": "0.6", "unit": "L", "note": "过期" }
-            }
-            """.trimIndent()
-        )
-        PocketStore.projectFridge(snap, restOp)
-        val afterFull = snap.getJSONArray("items").getJSONObject(0)
-        assertEquals("0", afterFull.getString("quantity"))
-        assertEquals(4, afterFull.getInt("version"))
-
-        // Dynamic enum resolution from shared /v1/capabilities with safe fallback
-        val caps = JSONObject("""{"enums":{"discard_reasons":["过期","变质","自定义原因"]}}""")
-        assertEquals(listOf("过期", "变质", "自定义原因"), fridgeEnumList(caps, "discard_reasons", listOf("默认")))
-        assertEquals(listOf("默认"), fridgeEnumList(null, "discard_reasons", listOf("默认")))
     }
 }

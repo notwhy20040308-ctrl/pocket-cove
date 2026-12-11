@@ -106,8 +106,18 @@ internal fun ProjectMenuItems(
     }
     Text(listOf(current, source).filter(String::isNotBlank).joinToString(" · "), color = spec.textPrimary,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 13.sp)
-    if (session.id == "lumi:main") Text(stringResource(R.string.home_project_lumi_main_hint), color = spec.textSecondary,
-        modifier = Modifier.padding(horizontal = 12.dp), fontSize = 12.sp)
+    val projectAssignHintRes = PocketExtensionRegistry
+        .resolveChatPlatform(session.agent, session.id)
+        ?.projectAssignHintRes(session.id)
+        ?.takeIf { it != 0 }
+    if (projectAssignHintRes != null) {
+        Text(
+            text = stringResource(projectAssignHintRes),
+            color = spec.textSecondary,
+            modifier = Modifier.padding(horizontal = 12.dp),
+            fontSize = 12.sp,
+        )
+    }
     if (choosing) {
         BasicTextField(value = query, onValueChange = { query = it }, singleLine = true,
             textStyle = TextStyle(color = spec.textPrimary, fontSize = 14.sp), cursorBrush = SolidColor(spec.textPrimary),

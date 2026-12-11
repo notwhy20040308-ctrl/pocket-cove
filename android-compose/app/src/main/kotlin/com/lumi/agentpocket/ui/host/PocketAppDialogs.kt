@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -18,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lumi.agentpocket.R
+import com.lumi.agentpocket.ui.contract.plugin.UiPanelHostContext
+import com.lumi.agentpocket.ui.contract.plugin.UiPluginPlacement
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 @Composable
@@ -149,7 +150,7 @@ internal fun rememberPocketHostHub(
 @Composable
 internal fun PocketAppDialogsHost(
     vm: AgentPocketViewModel,
-    fridgeSheetOpen: Boolean,
+    extensionOverlayOpen: Boolean,
     @Suppress("UNUSED_PARAMETER") skin: NativeSkin,
     continuity: ChatContinuity,
     overlays: PocketHostOverlaysState,
@@ -163,7 +164,7 @@ internal fun PocketAppDialogsHost(
     latestLocalizedContext: () -> Context,
     onOpenHeatmapSession: (PocketModels.SessionItem, ReadingAnchor?) -> Unit,
 ) {
-    val anyDialogOpen = fridgeSheetOpen ||
+    val anyDialogOpen = extensionOverlayOpen ||
         overlays.createSessionPlatform != null ||
         overlays.archiveTarget != null ||
         overlays.showArchitecture ||
@@ -180,27 +181,21 @@ internal fun PocketAppDialogsHost(
     val night = state.nightMode
     val palette = state.themePalette
 
-    if (state.fridgeSheetOpen) {
-        AdaptiveThemeBottomSheet(
-            onDismissRequest = vm::closeFridgeSheet,
-            night = night,
-            palette = palette,
-            cornerRadius = 26.dp,
-            fullBleedTop = true
-        ) {
-            FridgeGlassContent(
-                state = state,
-                onSync = vm::syncFridge,
-                onSubTab = vm::setFridgeSubTab,
-                onFilter = vm::setFridgeFilter,
-                onQuery = vm::setFridgeQuery,
-                onSubmitEntry = vm::enqueueFridgeEntry,
-                onRemoveWish = vm::removeFridgeWish,
-                onReverseEvent = vm::reverseFridgeEvent,
-                onClose = vm::closeFridgeSheet,
-                inSheet = true,
-                modifier = Modifier.fillMaxSize()
+    if (extensionOverlayOpen) {
+        val gatewayId = vm.store.hostId.ifBlank { "default" }
+        val activeSessionKey = state.activeSession?.id
+        val panelContext = remember(gatewayId, activeSessionKey, vm.extensionHost) {
+            UiPanelHostContext(
+                gatewayId = gatewayId,
+                activeSessionKey = activeSessionKey,
+                activePlacement = UiPluginPlacement.MODAL_SHEET,
+                onClose = { vm.extensionHost.closeAllOverlays() },
             )
+        }
+        vm.extensionHost.featurePanels.forEach { panel ->
+            if (panel.isAvailable(panelContext)) {
+                panel.Content(panelContext)
+            }
         }
     }
 

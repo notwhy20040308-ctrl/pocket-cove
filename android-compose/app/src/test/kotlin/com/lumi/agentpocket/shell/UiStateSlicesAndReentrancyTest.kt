@@ -83,7 +83,7 @@ class UiStateSlicesAndReentrancyTest {
             toastMessage = "initial",
             activeDraft = WorkbenchModels.SessionDraft(sessionId = "codex:reentrant", text = "draft-0"),
             telemetryLabel = "0字/s",
-            fridgeQueueCount = 0,
+            sessionTelemetryAgentScope = "all",
             connMeta = connectionFixture(online = true, stale = false)
         )
         val publisher = PocketUiStatePublisher(initial)
@@ -96,7 +96,7 @@ class UiStateSlicesAndReentrancyTest {
             telemetryLabel = "10字/s",
             nightMode = true,
             toastMessage = "stale-A",
-            fridgeQueueCount = 1
+            sessionTelemetryAgentScope = "scope-A"
         )
         val stateB = publisher.value.copy(
             activeSession = sessionB,
@@ -106,7 +106,7 @@ class UiStateSlicesAndReentrancyTest {
             telemetryLabel = "42字/s",
             nightMode = false,
             toastMessage = "latest-B",
-            fridgeQueueCount = 7
+            sessionTelemetryAgentScope = "scope-B"
         )
 
         val seenRevisions = mutableListOf<Long>()
@@ -134,7 +134,7 @@ class UiStateSlicesAndReentrancyTest {
         assertEquals("42字/s", publisher.runProgressSlice.value.telemetryLabel)
         assertEquals("latest-B", publisher.chromeSettingsSlice.value.toastMessage)
         assertEquals(false, publisher.chromeSettingsSlice.value.nightMode)
-        assertEquals(7, publisher.modalsHubSlice.value.fridgeQueueCount)
+        assertEquals("scope-B", publisher.modalsHubSlice.value.sessionTelemetryAgentScope)
 
         // Also verify re-entrancy triggered directly inside a slice collector.
         val stateC = publisher.value.copy(
@@ -144,7 +144,7 @@ class UiStateSlicesAndReentrancyTest {
             activeDraft = WorkbenchModels.SessionDraft(sessionId = "codex:reentrant", text = "draft-C"),
             telemetryLabel = "15字/s",
             toastMessage = "stale-C",
-            fridgeQueueCount = 3
+            sessionTelemetryAgentScope = "scope-C"
         )
         val stateD = publisher.value.copy(
             activeSession = sessionFixture(id = "codex:reentrant", writable = true),
@@ -153,7 +153,7 @@ class UiStateSlicesAndReentrancyTest {
             activeDraft = WorkbenchModels.SessionDraft(sessionId = "codex:reentrant", text = "draft-D"),
             telemetryLabel = "99字/s",
             toastMessage = "latest-D",
-            fridgeQueueCount = 9
+            sessionTelemetryAgentScope = "scope-D"
         )
 
         var triggeredFromSlice = false
@@ -177,7 +177,7 @@ class UiStateSlicesAndReentrancyTest {
         assertEquals("draft-D", publisher.composerSlice.value.activeDraft.text)
         assertEquals("99字/s", publisher.runProgressSlice.value.telemetryLabel)
         assertEquals("latest-D", publisher.chromeSettingsSlice.value.toastMessage)
-        assertEquals(9, publisher.modalsHubSlice.value.fridgeQueueCount)
+        assertEquals("scope-D", publisher.modalsHubSlice.value.sessionTelemetryAgentScope)
     }
 
     @Test

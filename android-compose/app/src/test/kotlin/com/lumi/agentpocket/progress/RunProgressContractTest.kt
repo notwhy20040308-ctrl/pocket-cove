@@ -1,31 +1,85 @@
 package com.lumi.agentpocket
 
+import android.content.Context
+import androidx.compose.runtime.Composable
+import com.lumi.agentpocket.ui.contract.extension.RunProgressExtension
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.json.JSONObject
 
 class RunProgressContractTest {
 
-    @Test
-    fun reopenedLumiReplyUsesItsOwnArchivedPipeline() {
-        val session = "lumi:main"
-        val live = JSONObject("""{"platform":"lumi","turnId":"run-a","lumi":{"pipeline":[
-            {"id":"tool","phase":"tool","label":"cmd","status":"in_progress"}]}}""")
-        assertTrue(RunProgressModels.parseProgressJson(live).lumi!!.pipeline.single().isInProgress)
+    private val fakePipelineExtension = object : RunProgressExtension {
+        override val extensionKey: String = "custom_ext"
 
-        val history = JSONObject("""{"turns":[{"id":"lumi-pr:a","role":"assistant","status":"final","text":"完成"}]}""")
+        override fun hasContent(payload: Map<String, Any?>): Boolean =
+            !(payload["pipeline"] as? List<*>).isNullOrEmpty() || !(payload["upcomingTimers"] as? List<*>).isNullOrEmpty()
+
+        @Suppress("UNCHECKED_CAST")
+        override fun resolveCompactHeadline(payload: Map<String, Any?>): String? =
+            (payload["pipeline"] as? List<*>)
+                ?.mapNotNull { it as? Map<String, Any?> }
+                ?.firstOrNull { it["status"] == "in_progress" }
+                ?.get("label")
+                ?.toString()
+
+        @Suppress("UNCHECKED_CAST")
+        override fun formatArchivedTrace(payload: Map<String, Any?>, context: Context?): String? {
+            val steps = (payload["pipeline"] as? List<*>)?.mapNotNull { it as? Map<String, Any?> }.orEmpty()
+            if (steps.isEmpty()) return null
+            return steps.joinToString("\n", prefix = "Turn pipeline\n") { step ->
+                val status = if (step["status"] == "done") "Done" else "Running"
+                val dur = (step["durationMs"] as? Number)?.toLong()?.let(RunProgressModels::formatDurationCompact).orEmpty()
+                listOf(step["label"].toString(), status, dur).filter { it.isNotEmpty() }.joinToString(" · ")
+            }
+        }
+
+        override fun needsLiveCountdownTicker(payload: Map<String, Any?>, nowMs: Long): Boolean =
+            !(payload["upcomingTimers"] as? List<*>).isNullOrEmpty()
+
+        @Composable
+        override fun InlineBlock(payload: Map<String, Any?>, nowMs: Long, onClick: () -> Unit) = Unit
+
+        @Composable
+        override fun DetailBlock(payload: Map<String, Any?>, nowMs: Long) = Unit
+    }
+
+    @Before
+    fun setUp() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @After
+    fun tearDown() {
+        PocketExtensionRegistry.clearForTest()
+    }
+
+    @Test
+    fun reopenedExtensionReplyUsesItsOwnArchivedPipeline() {
+        PocketExtensionRegistry.registerRunProgressPlugin(fakePipelineExtension)
+        val session = "custom_ext:main"
+        val live = JSONObject("""{"platform":"custom_ext","turnId":"run-a","custom_ext":{"pipeline":[
+            {"id":"tool","phase":"tool","label":"cmd","status":"in_progress"}]}}""")
+        val parsedLive = RunProgressModels.parseProgressJson(live)
+        assertTrue(parsedLive.extensions.containsKey("custom_ext"))
+        assertTrue(parsedLive.hasRichContent)
+        assertEquals("cmd", RunProgressModels.resolveCompactHeadline(parsedLive, "running"))
+
+        val history = JSONObject("""{"turns":[{"id":"ext-pr:a","role":"assistant","status":"final","text":"完成"}]}""")
         val reply = PocketModels.buildMapFromServer(session, history).turns.single()
         assertTrue(reply.canViewProcess())
-        val trace = JSONObject("""{"sessionId":"lumi:main","messageId":"lumi-pr:a","availability":"recorded",
-            "tools":[],"lumi":{"pipeline":[
+        val trace = JSONObject("""{"sessionId":"custom_ext:main","messageId":"ext-pr:a","availability":"recorded",
+            "tools":[],"custom_ext":{"pipeline":[
             {"id":"save","phase":"persist","label":"保存","status":"done","durationMs":0},
             {"id":"tool","phase":"tool","label":"cmd","status":"done","durationMs":4300}]}}""")
         assertEquals("Turn pipeline\n保存 · Done · 0ms\ncmd · Done · 4.3s", turnProcessDetail(session, reply.id, trace).text)
-        assertEquals("Turn process trace unavailable", turnProcessDetail(session, "lumi-pr:b", trace).text)
+        assertEquals("Turn process trace unavailable", turnProcessDetail(session, "ext-pr:b", trace).text)
     }
 
     @Test
@@ -86,7 +140,7 @@ class RunProgressContractTest {
                     mapOf("sha" to "e359d88", "summary" to "接入三平台会话遥测与条件缓存")
                 ),
                 "docs" to listOf(
-                    mapOf("path" to "docs/designs/run-progress-contract.md", "title" to "跨平台运行进度契约 v1.1")
+                    mapOf("path" to "docs/designs/run-progress-contract-20261125.md", "title" to "跨平台运行进度契约 v1.1")
                 )
             )
         )
@@ -135,31 +189,37 @@ class RunProgressContractTest {
     }
 
     @Test
-    fun parsesLumiPipelineTimersAndFormatsElapsedWaitAndCountdowns() {
+    fun parsesExtensionPipelineTimersRoundTripsJsonAndFormatsElapsedWaitAndCountdowns() {
+        PocketExtensionRegistry.registerRunProgressPlugin(fakePipelineExtension)
         val raw = mapOf<String, Any?>(
             "schemaVersion" to 2,
-            "sessionId" to "lumi:main",
-            "platform" to "lumi",
+            "sessionId" to "custom_ext:main",
+            "platform" to "custom_ext",
             "status" to "running",
             "turnStartedAt" to "2026-11-25T02:00:00.000Z",
             "lastEventAt" to "2026-11-25T02:01:00.000Z",
-            "lumi" to mapOf(
+            "custom_ext" to mapOf(
                 "pipeline" to listOf(
                     mapOf("id" to "input", "phase" to "input", "label" to "接收消息", "status" to "done", "durationMs" to 0L),
-                    mapOf("id" to "compile", "phase" to "compile", "label" to "编译相处上下文", "status" to "done", "durationMs" to 2735L),
+                    mapOf("id" to "compile", "phase" to "compile", "label" to "编译上下文", "status" to "done", "durationMs" to 2735L),
                     mapOf("id" to "model", "phase" to "model", "label" to "模型推理", "status" to "in_progress")
                 ),
                 "upcomingTimers" to listOf(
-                    mapOf("id" to "t-1", "title" to "07:20 查深圳南山实时天气", "dueAt" to "2026-11-25T04:30:00.000Z")
+                    mapOf("id" to "t-1", "title" to "07:20 天气提醒", "dueAt" to "2026-11-25T04:30:00.000Z")
                 )
             )
         )
-        val parsed = RunProgressModels.parseProgressMap(raw, "lumi")
-        assertNotNull(parsed.lumi)
-        assertEquals(3, parsed.lumi?.pipeline?.size)
-        assertEquals(0L, parsed.lumi?.pipeline?.get(0)?.durationMs)
+        val parsed = RunProgressModels.parseProgressMap(raw, "custom_ext")
+        assertNotNull(parsed.extensions["custom_ext"])
         assertEquals("模型推理", RunProgressModels.resolveCompactHeadline(parsed, "running"))
-        assertEquals(1, parsed.lumi?.upcomingTimers?.size)
+        assertTrue(parsed.hasRichContent)
+        val blocks = PocketExtensionRegistry.matchingRunProgressBlocks(parsed.platform, parsed.extensions)
+        assertEquals(1, blocks.size)
+        assertTrue(blocks.single().first.needsLiveCountdownTicker(blocks.single().second, 0L))
+
+        val roundTripped = RunProgressModels.parseProgressJson(RunProgressModels.toJson(parsed))
+        assertNotNull(roundTripped.extensions["custom_ext"])
+        assertEquals("模型推理", RunProgressModels.resolveCompactHeadline(roundTripped, "running"))
 
         val nowMs = PocketModels.parseIsoMs("2026-11-25T02:02:18.000Z")
         assertEquals("02:18", RunProgressModels.formatElapsedMmSs(parsed.turnStartedAt, nowMs))
@@ -199,7 +259,7 @@ class RunProgressContractTest {
     }
 
     @Test
-    fun fixturesCoverCodexAntigravityAndLumiV11() {
+    fun fixturesCoverCodexAndAntigravityV11() {
         val codex = RunProgressModels.fixtureProgress("codex")
         assertNotNull(codex.goal)
         assertNotNull(codex.changes)
@@ -211,11 +271,6 @@ class RunProgressContractTest {
         assertNotNull(ag.focus)
         assertNotNull(ag.changes)
         assertEquals(2, ag.doneStepsCount)
-
-        val lumi = RunProgressModels.fixtureProgress("lumi")
-        assertNotNull(lumi.lumi)
-        assertTrue(lumi.lumi?.pipeline?.isNotEmpty() == true)
-        assertTrue(lumi.lumi?.upcomingTimers?.isNotEmpty() == true)
     }
 
     @Test

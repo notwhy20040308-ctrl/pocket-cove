@@ -120,24 +120,19 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
     }
 
     if (panels.remoteModelControls && session.chatPlatform.opensRemoteModelControls) {
-        AiStudioControlSheet(
-            config = state.aiStudioConfig,
-            loading = state.aiStudioConfigLoading,
-            saving = state.aiStudioConfigSaving,
-            night = night,
-            palette = palette,
-            onRefresh = inspect::fetchAiStudioConfig,
-            onSave = { before, after ->
-                inspect.patchAiStudioConfig(before, after) { ok ->
-                    if (ok) panels.remoteModelControls = false
-                }
-            },
-            onOpenTagRules = {
-                panels.remoteModelControls = false
-                panels.xmlRules = true
-            },
-            onDismiss = { panels.remoteModelControls = false }
-        )
+        val remotePlatformExt = remember(session.agent, session.id) {
+            PocketExtensionRegistry.resolveChatPlatform(session.agent, session.id)
+        }
+        if (remotePlatformExt != null) {
+            remotePlatformExt.RemoteModelControlsSheet(
+                sessionId = session.id,
+                onDismiss = { panels.remoteModelControls = false },
+                onOpenTagRules = {
+                    panels.remoteModelControls = false
+                    panels.xmlRules = true
+                },
+            )
+        }
     }
 
     if (panels.xmlRules) {

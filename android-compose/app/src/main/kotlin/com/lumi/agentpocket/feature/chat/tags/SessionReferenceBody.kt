@@ -55,12 +55,17 @@ internal const val CREATED_THREAD_DEFAULT_LABEL = "已创建子线程"
 
 private val SESSION_PREFIX_REGEX = Regex("^[a-z][a-z0-9_-]*$")
 private val FULL_SESSION_ID_REGEX = Regex("^[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}$")
+private val NON_PLATFORM_URI_SCHEMES = setOf(
+    "http", "https", "ftp", "ftps", "file", "mailto", "tel", "data",
+    "javascript", "about", "blob", "ws", "wss", "intent", "market",
+    "content", "android", "conversation", "session", "ssh", "git", "urn",
+)
 private val KNOWN_PLATFORM_SESSION_ID_REGEX = Regex(
-    "^(codex|antigravity|lumi|aistudio):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9][A-Za-z0-9_.-]{7,127})$",
+    "^([a-z][a-z0-9_-]{1,23}):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9][A-Za-z0-9_.-]{7,127})$",
     RegexOption.IGNORE_CASE
 )
 private val INLINE_SESSION_TOKEN_REGEX = Regex(
-    """(`+)(conversation://(?:[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})|(?:codex|antigravity|lumi|aistudio):(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9][A-Za-z0-9_.-]{7,127}))\1|(?<![A-Za-z0-9_/:.-])((?:codex|antigravity|lumi|aistudio):(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))(?![A-Za-z0-9_.:-])""",
+    """(`+)(conversation://(?:[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})|[a-z][a-z0-9_-]{1,23}:(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9][A-Za-z0-9_.-]{7,127}))\1|(?<![A-Za-z0-9_/:.-])([a-z][a-z0-9_-]{1,23}:(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))(?![A-Za-z0-9_.:-])""",
     RegexOption.IGNORE_CASE
 )
 private val MD_CONVERSATION_LINK_REGEX = Regex(
@@ -122,6 +127,7 @@ internal fun parseKnownPlatformSessionId(raw: String?): String? {
     val trimmed = raw?.trim().orEmpty()
     val match = KNOWN_PLATFORM_SESSION_ID_REGEX.matchEntire(trimmed) ?: return null
     val prefix = match.groupValues[1].lowercase(Locale.ROOT)
+    if (prefix in NON_PLATFORM_URI_SCHEMES) return null
     val native = match.groupValues[2]
     if (".." in native || native.endsWith('.')) return null
     if ((prefix == "codex" || prefix == "antigravity") && !UUID_LIKE_REGEX.matches(native)) return null
@@ -131,19 +137,13 @@ internal fun parseKnownPlatformSessionId(raw: String?): String? {
 
 internal fun hasInlineSessionReferenceCue(text: String): Boolean {
     if (text.length < 14) return false
-    return text.contains("conversation://", ignoreCase = true) ||
-        text.contains("codex:", ignoreCase = true) ||
-        text.contains("antigravity:", ignoreCase = true) ||
-        text.contains("lumi:", ignoreCase = true) ||
-        text.contains("aistudio:", ignoreCase = true)
+    return text.contains("conversation://", ignoreCase = true) || text.contains(':')
 }
 
 internal fun sessionPlatformDisplayName(platform: String): String = when (platform.lowercase(Locale.ROOT)) {
     "codex" -> "Codex"
     "antigravity", "agy" -> "Antigravity"
-    "lumi", "cyberlife" -> "Lumi"
-    "aistudio", "gemini" -> "AI Studio"
-    else -> platform.replaceFirstChar { it.uppercaseChar() }
+    else -> resolvePlatformLabel(platform)
 }
 
 internal fun formatInlineSessionDisplayLabel(
@@ -678,13 +678,14 @@ private fun SessionThreadBranchIcon(tint: Color) {
 }
 
 private fun sessionPlatformChipAccent(platform: String, skinTokens: UiSkinTokens): Color {
-    val normalized = when (platform.lowercase(Locale.ROOT)) {
+    val raw = platform.lowercase(Locale.ROOT)
+    val normalized = when (raw) {
         "agy" -> "antigravity"
-        else -> platform.lowercase(Locale.ROOT)
+        else -> PocketExtensionRegistry.normalizePlatformAlias(raw)
     }
+    PocketExtensionRegistry.resolvePlatformAccentColor(normalized, skinTokens.night)?.let { return it }
     return when (normalized) {
-        "codex", "antigravity", "lumi", "cyberlife", "aistudio", "ai_studio", "gemini", "apm" ->
-            skinTokens.colors.platformAccent(normalized)
+        "codex", "antigravity", "apm" -> skinTokens.colors.platformAccent(normalized)
         else -> skinTokens.colors.sealAccent
     }
 }
@@ -771,11 +772,7 @@ private fun SessionJumpPill(
         onAccentSurface -> Color.White.copy(alpha = 0.88f)
         else -> accent
     }
-    val localizedPlatform = if (platform.equals("lumi", ignoreCase = true) || platform.equals("cyberlife", ignoreCase = true)) {
-        stringResource(R.string.home_platform_lumi)
-    } else {
-        sessionPlatformDisplayName(platform)
-    }
+    val localizedPlatform = localizedPlatformLabel(platform).ifBlank { sessionPlatformDisplayName(platform) }
     val openDesc = stringResource(R.string.chat_session_ref_open_desc, localizedPlatform, label)
 
     Row(

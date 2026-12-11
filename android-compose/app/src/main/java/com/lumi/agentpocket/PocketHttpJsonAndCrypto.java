@@ -53,7 +53,8 @@ final class PocketHttpJsonAndCrypto {
         if (path.startsWith("/api/attachments/relay")) return "upload";
         if (path.startsWith("/api/attachments/")) return "download";
         if (path.startsWith("/api/operations/")) return "receipt";
-        if (path.startsWith("/api/ext/fridge/")) return "fridge";
+        String extensionAction = PocketExtensionRegistry.diagnosticActionForPath(path);
+        if (extensionAction != null) return extensionAction;
         if (path.startsWith("/api/app/themes/")) return "theme";
         if (path.startsWith("/api/app/updates/")) return "update";
         if (path.startsWith("/api/agents/sessions/") && path.contains("/media/")) {

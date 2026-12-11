@@ -136,29 +136,29 @@ class ProjectHubDeclutterTest {
         // Persistence round-trip + project key normalization + multi-project isolation
         ProjectCoordinatorStore.save(
             backing = backing,
-            projectId = "D:/workspace/agent-pocket",
+            projectId = "/workspace/agent-pocket",
             sessionId = "antigravity:coord-main",
             sessionTitle = "统筹新会话等待接手",
             nowMs = 1_700_000_000_000L
         )
         ProjectCoordinatorStore.save(
             backing = backing,
-            projectId = "CyberLife",
-            sessionId = "codex:cyber-coord",
-            sessionTitle = "CyberLife 总控",
+            projectId = "APM",
+            sessionId = "codex:sample-coord",
+            sessionTitle = "APM 总控",
             nowMs = 1_700_000_001_000L
         )
         val apBinding = ProjectCoordinatorStore.get(backing, "AgentPocket")
         assertNotNull(apBinding)
         assertEquals("antigravity:coord-main", apBinding!!.sessionId)
         assertEquals("统筹新会话等待接手", apBinding.sessionTitle)
-        assertEquals("codex:cyber-coord", ProjectCoordinatorStore.get(backing, "cyberlife-pi")?.sessionId)
-        assertNull(ProjectCoordinatorStore.get(backing, "AIProjectManager"))
+        assertEquals("codex:sample-coord", ProjectCoordinatorStore.get(backing, "aiprojectmanager")?.sessionId)
+        assertNull(ProjectCoordinatorStore.get(backing, "sample-other"))
 
         // Resolution priority: explicit binding overrides issue/mission fallback; live title overrides cached title
         val liveSessions = listOf(
             session("antigravity:coord-main", "AgentPocket 统筹主控", status = "running", timestampMs = 5000L),
-            session("codex:other", "其他工程对话", agent = "codex", projectId = "cyberlife-pi", timestampMs = 9000L),
+            session("codex:other", "其他工程对话", agent = "codex", projectId = "sample-project", timestampMs = 9000L),
             session("fixture:demo", "联调示例", projectId = "agent-pocket", timestampMs = 99999L),
             session("antigravity:ap-idle", "AgentPocket 闲置窗口", projectId = "agent-pocket", timestampMs = 3000L)
         )
@@ -276,7 +276,15 @@ class ProjectHubDeclutterTest {
         assertFalse(subtitle.contains("发信"))
         assertEquals("Antigravity · 只读", SessionCapabilities.formatModelSheetSubtitle("antigravity", antigravityState.copy(writable = false)))
         assertEquals("Codex", SessionCapabilities.formatModelSheetSubtitle("codex", antigravityState))
-        assertEquals("露米", SessionCapabilities.formatModelSheetSubtitle("lumi", antigravityState))
+        PocketExtensionRegistry.clearForTest()
+        PocketExtensionRegistry.registerChatPlatform(
+            fakeRemotePlatformExtension(platformId = "companion-ext", displayName = "Companion")
+        )
+        try {
+            assertEquals("Companion", SessionCapabilities.formatModelSheetSubtitle("companion-ext", antigravityState))
+        } finally {
+            PocketExtensionRegistry.clearForTest()
+        }
 
         val platforms = listOf("antigravity", "codex", "lumi", "aistudio", "unknown")
         val scopes = listOf("gateway", "session", "runtime")

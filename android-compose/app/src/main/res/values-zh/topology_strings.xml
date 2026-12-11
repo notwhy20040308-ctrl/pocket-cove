@@ -31,8 +31,6 @@
     <string name="topology_status_idle">空闲</string>
     <string name="topology_platform_antigravity">Antigravity</string>
     <string name="topology_platform_codex">Codex</string>
-    <string name="topology_platform_lumi">露米</string>
-    <string name="topology_platform_aistudio">AI Studio</string>
     <string name="topology_platform_other">智能体</string>
     <string name="topology_context_pct">上下文 %1$d%%</string>
 

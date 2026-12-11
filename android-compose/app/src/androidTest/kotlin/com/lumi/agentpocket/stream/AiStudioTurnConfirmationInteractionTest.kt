@@ -50,7 +50,7 @@ class AiStudioTurnConfirmationInteractionTest {
         fun fail(status: Int, error: String): Nothing = throw PocketHttp.ApiError(status,
             JSONObject().put("ok", false).put("error", error))
 
-        val client = AiStudioTurnClient { method, path, body ->
+        val client = AndroidTestRemoteTurnClient { method, path, body ->
             when (method) {
                 "POST" -> {
                     assertEquals("/api/agents/sessions/aistudio%3Afixture/turn-action", path)
@@ -73,14 +73,19 @@ class AiStudioTurnConfirmationInteractionTest {
                 else -> error(method)
             }
         }
+        val registry = androidTestRegistryFor(
+            platformId = "aistudio",
+            extPolicy = androidTestRemoteTurnPolicy(
+                onSubmit = { req, done ->
+                    val receipt = client.submit(req)
+                    if (posts.size == 1) finishFirstPost = { done(receipt) } else done(receipt)
+                },
+                onReadReceipt = { req, done -> done(client.readReceipt(req)) },
+            ),
+        )
         val dispatch: PocketDispatch = { intent ->
             when (intent) {
                 is PocketIntent.SessionMenu -> continuity.value.showHeaderMenu.value = intent.open
-                is PocketIntent.PerformAiStudioTurnAction -> {
-                    val receipt = client.submit(intent.command) { canSubmitStudioTurn(live.value, intent.command) }
-                    if (posts.size == 1) finishFirstPost = { intent.onDone(receipt) } else intent.onDone(receipt)
-                }
-                is PocketIntent.ReadAiStudioTurnReceipt -> intent.onDone(client.readReceipt(intent.command))
                 else -> Unit
             }
             true
@@ -93,6 +98,7 @@ class AiStudioTurnConfirmationInteractionTest {
                 val input = live.value
                 val projection = remember(input) { input.chatProjection() }
                 CompositionLocalProvider(
+                    LocalChatPlatformRegistry provides registry,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true
                 ) {
@@ -192,7 +198,7 @@ class AiStudioTurnConfirmationInteractionTest {
         val posts = mutableListOf<JSONObject>()
         val reads = mutableListOf<String>()
         var finishRead: (() -> Unit)? = null
-        val client = AiStudioTurnClient { method, path, body ->
+        val client = AndroidTestRemoteTurnClient { method, path, body ->
             when (method) {
                 "POST" -> {
                     assertEquals("/api/agents/sessions/aistudio%3Afixture/turn-action", path)
@@ -208,14 +214,19 @@ class AiStudioTurnConfirmationInteractionTest {
                 else -> error("Unexpected HTTP method: $method")
             }
         }
+        val registry = androidTestRegistryFor(
+            platformId = "aistudio",
+            extPolicy = androidTestRemoteTurnPolicy(
+                onSubmit = { req, done -> done(client.submit(req)) },
+                onReadReceipt = { req, done ->
+                    val receipt = client.readReceipt(req)
+                    finishRead = { done(receipt) }
+                },
+            ),
+        )
         val dispatch: PocketDispatch = { intent ->
             when (intent) {
                 is PocketIntent.SessionMenu -> continuity.value.showHeaderMenu.value = intent.open
-                is PocketIntent.PerformAiStudioTurnAction -> intent.onDone(client.submit(intent.command))
-                is PocketIntent.ReadAiStudioTurnReceipt -> {
-                    val receipt = client.readReceipt(intent.command)
-                    finishRead = { intent.onDone(receipt) }
-                }
                 else -> Unit
             }
             true
@@ -224,6 +235,7 @@ class AiStudioTurnConfirmationInteractionTest {
             val input = live.value
             val projection = remember(input) { input.chatProjection() }
             CompositionLocalProvider(
+                LocalChatPlatformRegistry provides registry,
                 LocalPaperJournal provides paper,
                 LocalReduceMotion provides true
             ) {
@@ -262,7 +274,7 @@ class AiStudioTurnConfirmationInteractionTest {
         compose.onNodeWithText(action).performClick()
         val operation = context.getString(R.string.remote_turn_operation_id, id)
         compose.onNodeWithText(operation).assertIsDisplayed()
-        button(R.string.remote_turn_failure_turn_changed).assertIsDisplayed()
+        button(R.string.remote_turn_changed).assertIsDisplayed()
         button(R.string.remote_turn_source_missing).assertIsDisplayed()
         button(R.string.remote_turn_reselect).assertIsNotEnabled()
         button(R.string.remote_turn_close).performClick()
@@ -287,7 +299,7 @@ class AiStudioTurnConfirmationInteractionTest {
         val posts = mutableListOf<JSONObject>()
         val reads = mutableListOf<String>()
         var failRead = false
-        val client = AiStudioTurnClient { method, path, body ->
+        val client = AndroidTestRemoteTurnClient { method, path, body ->
             if (method == "POST") {
                 assertEquals("/api/agents/sessions/aistudio%3Afixture/turn-action", path)
                 posts.add(requireNotNull(body))
@@ -306,14 +318,14 @@ class AiStudioTurnConfirmationInteractionTest {
                     .put("result", JSONObject(post.toString()).put("state", "queued"))
             }
         }
-        val actions = ChatPortActions.fromDispatch { intent ->
-            when (intent) {
-                is PocketIntent.PerformAiStudioTurnAction -> intent.onDone(client.submit(intent.command))
-                is PocketIntent.ReadAiStudioTurnReceipt -> intent.onDone(client.readReceipt(intent.command))
-                else -> Unit
-            }
-            true
-        }
+        val registry = androidTestRegistryFor(
+            platformId = "aistudio",
+            extPolicy = androidTestRemoteTurnPolicy(
+                onSubmit = { req, done -> done(client.submit(req)) },
+                onReadReceipt = { req, done -> done(client.readReceipt(req)) },
+            ),
+        )
+        val actions = ChatPortActions.fromDispatch { true }
         val hits = CopyOnWriteArrayList<String>()
         val previous = GlassProbe.testTrace
         GlassProbe.testTrace = GlassTrace { hits.add(it) }
@@ -328,6 +340,7 @@ class AiStudioTurnConfirmationInteractionTest {
                     actions = actions, imeVisible = false
                 ))
                 CompositionLocalProvider(
+                    LocalChatPlatformRegistry provides registry,
                     LocalPaperJournal provides paper,
                     LocalReduceMotion provides true
                 ) {

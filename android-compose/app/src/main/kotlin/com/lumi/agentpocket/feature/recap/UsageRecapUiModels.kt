@@ -318,14 +318,8 @@ internal object UsageRecapPresentation {
         )
     }
 
-    private fun defaultAgentLabel(agent: String): String = when (agent.trim().lowercase(Locale.ROOT)) {
-        "antigravity" -> "Antigravity"
-        "aistudio" -> "AI Studio"
-        "lumi" -> "露米"
-        "apm" -> "APM"
-        "codex" -> "Codex"
-        else -> agent.trim().ifEmpty { "Agent" }
-    }
+    private fun defaultAgentLabel(agent: String): String =
+        resolvePlatformLabel(agent).ifEmpty { "Agent" }
 
     fun buildSessionMeta(
         session: RecapSessionItem,

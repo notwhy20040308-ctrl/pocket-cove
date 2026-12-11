@@ -812,18 +812,18 @@ class SendAndSessionP1FixTest {
     @Test
     fun p36d_uncertainPendingDraftNeverDeadlocksEditedNewMessageOrGatewaySettledSteer() {
         val original = WorkbenchModels.SessionDraft(
-            sessionId = "antigravity:abcd",
+            sessionId = "antigravity:abcd1234",
             text = "连网关都连不上呢",
             revision = 4L,
             pendingSubmitRevision = 4L,
             pendingOperationId = "op-p36d"
         )
         // Same unedited draft stays protected against accidental duplicate double-tap
-        assertFalse(shouldUnlockEditedPendingDraft(original, "antigravity:abcd"))
+        assertFalse(shouldUnlockEditedPendingDraft(original, "antigravity:abcd1234"))
 
         // Once the user edits the draft to a new message, composer must unlock instead of looping on P-36D
         val editedNewMsg = original.copy(text = "……升级不了啊", revision = 5L)
-        assertTrue(shouldUnlockEditedPendingDraft(editedNewMsg, "antigravity:abcd"))
+        assertTrue(shouldUnlockEditedPendingDraft(editedNewMsg, "antigravity:abcd1234"))
         assertFalse(shouldUnlockEditedPendingDraft(editedNewMsg, "antigravity:other"))
 
         // When gateway settles an uncertain op to NATIVE_INPUT_UNCONFIRMED or released/skipped, draft unlocks while keeping text

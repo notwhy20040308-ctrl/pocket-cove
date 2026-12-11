@@ -77,9 +77,11 @@ public object PaperMaterialSource {
         platforms = UiPlatformColorTokens(
             codex = Color(0xFF343C4A),
             antigravity = Color(0xFF27537A),
-            lumi = Color(0xFFA64362),
-            aistudio = Color(0xFF335B96),
             apm = Color(0xFF9C5D22),
+            secondaryAccents = listOf(
+                Color(0xFFA64362),
+                Color(0xFF335B96),
+            ),
         ),
     )
 
@@ -108,9 +110,11 @@ public object PaperMaterialSource {
         platforms = UiPlatformColorTokens(
             codex = Color(0xFFC8BEAE),
             antigravity = Color(0xFF94BDE1),
-            lumi = Color(0xFFE591AA),
-            aistudio = Color(0xFF8EB8F0),
             apm = Color(0xFFE3B176),
+            secondaryAccents = listOf(
+                Color(0xFFE591AA),
+                Color(0xFF8EB8F0),
+            ),
         ),
     )
 

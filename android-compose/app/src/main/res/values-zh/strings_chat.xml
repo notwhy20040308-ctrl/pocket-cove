@@ -138,7 +138,7 @@
     <string name="chat_loading_latest_history">正在加载最近消息…</string>
     <string name="chat_loading_older_hint">正在加载更早历史…</string>
     <string name="chat_markdown_truncated_note">&gt; *（原文此处被精简日志截断 %1$s 字节）*</string>
-    <string name="chat_menu_ai_studio_controls">AI Studio 参数控制</string>
+    <string name="chat_menu_remote_model_controls">远端参数控制</string>
     <string name="chat_menu_appearance_settings">外观与交互设置…</string>
     <string name="chat_menu_back_to_home">返回主页</string>
     <string name="chat_menu_chat_view">切回对话流</string>
@@ -167,7 +167,6 @@
     <string name="chat_model_apply">应用</string>
     <string name="chat_model_empty_codex_unsupported">当前 Codex 会话尚未登记到桌面 App Server（gateway.json 缺 codexDesktop），暂不可从手机改写模型。</string>
     <string name="chat_model_empty_default">当前平台暂未返回可切换模型目录。</string>
-    <string name="chat_model_empty_lumi_unavailable">露米本机服务暂不可读，确认露米在线后点右上角刷新即可切换模型与思考强度。</string>
     <string name="chat_model_empty_readonly">当前模型配置为只读展示，暂由桌面端切换。</string>
     <string name="chat_model_readonly_hint">当前为只读模式，请在电脑端切换模型。</string>
     <string name="chat_model_relay_blocked_body">当前手机走云中继（外网 5G），中继尚未开放 /model-settings 路由。切回局域网/公网直连，或待中继升级放行后即可使用。</string>
@@ -207,8 +206,6 @@
     <string name="chat_palette_sky">晴空</string>
     <string name="chat_paper_attach_sheet_title">随附附件</string>
     <string name="chat_paper_date_header">%1$d年%2$d月%3$d日</string>
-    <string name="chat_paper_delete_aistudio_body">将从 AI Studio 远端永久删除这条%1$s：\n\n%2$s</string>
-    <string name="chat_paper_delete_aistudio_title">删除第 %1$d 轮？</string>
     <string name="chat_paper_jump_latest">最新</string>
     <string name="chat_paper_jump_new_updates">新动态</string>
     <string name="chat_paper_jump_prev_question">上一问</string>
@@ -395,7 +392,6 @@
     <string name="chat_tag_empty_content">（空内容）</string>
     <string name="chat_tag_generating">生成中…</string>
     <string name="chat_tag_generating_content">正在生成内容…</string>
-    <string name="chat_telemetry_aistudio_settings">AI Studio 设置</string>
     <string name="chat_telemetry_basis_excludes_cache">输入口径：不含缓存复用</string>
     <string name="chat_telemetry_basis_includes_cache">输入口径：含缓存复用</string>
     <string name="chat_telemetry_context_and_status_desc">上下文占用与会话状态</string>
@@ -431,7 +427,7 @@
     <string name="chat_toast_empty_inplace_edit">请输入修改后的内容</string>
     <string name="chat_toast_in_flight">正在发送中，请稍候</string>
     <string name="chat_toast_unchanged_already_sent">这条已发送，修改后再发</string>
-    <string name="chat_topbar_aistudio_settings">AI Studio 设置</string>
+    <string name="chat_topbar_remote_model_controls">模型设置</string>
     <string name="chat_topbar_ctx_and_status_desc">上下文占用与会话状态</string>
     <string name="chat_topbar_ctx_stale_pct">旧 %1$d%%</string>
     <string name="chat_topbar_landscape_map">横屏地图</string>
@@ -875,15 +871,8 @@
     <string name="platform_badge_approval_approved">已批准</string>
     <string name="platform_badge_approval_declined">已拒绝</string>
     <string name="platform_badge_artifact">产物 · %1$s</string>
-    <string name="platform_badge_qq">QQ 私信</string>
-    <string name="platform_badge_web">网页端</string>
-    <string name="platform_badge_proactive">主动提醒</string>
-    <string name="platform_badge_pocket">手机</string>
-    <string name="platform_badge_segment">%1$d/%2$d 段</string>
     <string name="platform_scope_global_default">应用于全局默认</string>
     <string name="platform_scope_current_session">应用于当前会话</string>
-    <string name="platform_scope_lumi_runtime">应用于露米网页与 QQ</string>
-    <string name="platform_scope_aistudio_web">请在 AI Studio 网页端切换</string>
 
     <!-- ISS-276 Wave 2: Session Telemetry Overview, Token Usage, Calls & Models -->
     <string name="telemetry_obs_live">实时同步</string>
@@ -1088,7 +1077,7 @@
     <string name="usage_err_recap_incompatible">回顾数据格式暂不兼容</string>
     <string name="usage_err_recap_not_enabled">请确认电脑网关已启用趣味回顾</string>
 
-    <!-- ISS-276 Wave 3: Run Progress, Changes Capsule & Lumi Pipeline -->
+    <!-- ISS-276 Wave 3: Run Progress & Changes Capsule -->
     <string name="progress_changes_default_summary">本轮改动</string>
     <string name="progress_changes_toggle_cd">展开或收起本轮改动与产物</string>
     <string name="progress_changes_collapse">收起 ▴</string>
@@ -1100,9 +1089,6 @@
     <string name="progress_changes_files_count">改动 %1$d 文件</string>
     <string name="progress_changes_commits_count">%1$d 提交</string>
     <string name="progress_changes_docs_count">%1$d 文档</string>
-    <string name="progress_lumi_plan_badge">计划</string>
-    <string name="progress_lumi_pipeline_title">本轮管线</string>
-    <string name="progress_lumi_upcoming_title">近期计划日程</string>
     <string name="progress_phase_planning">规划</string>
     <string name="progress_phase_execution">执行</string>
     <string name="progress_phase_verification">验证</string>
@@ -1137,63 +1123,6 @@
     <string name="slash_cat_skill">技能</string>
     <string name="slash_cat_workflow">工作流</string>
     <string name="slash_cat_prompt">提示词</string>
-
-    <!-- ISS-276 Wave 5: AI Studio Control Sheet & Controller -->
-    <string name="aistudio_sheet_title">AI Studio 运行设置</string>
-    <string name="aistudio_online_writable">电脑端在线 · 可修改</string>
-    <string name="aistudio_offline_readonly">电脑端离线 · 仅浏览</string>
-    <string name="aistudio_refresh_cd">刷新运行设置</string>
-    <string name="aistudio_offline_banner">电脑端网页暂未在线，当前仅可浏览参数；打开对应对话页面后即可修改并保存。</string>
-    <string name="aistudio_refreshing">刷新中</string>
-    <string name="aistudio_saving">保存中…</string>
-    <string name="aistudio_save_settings">保存设置</string>
-    <string name="aistudio_up_to_date">已是最新</string>
-    <string name="aistudio_err_offline">电脑端网页暂未在线，稍后再试</string>
-    <string name="aistudio_toast_unchanged">设置未改动</string>
-    <string name="aistudio_toast_saved">设置已保存</string>
-    <string name="aistudio_err_invalid_turn">找不到对应对话</string>
-    <string name="aistudio_err_empty_edit">改写内容不能为空</string>
-    <string name="aistudio_err_fetch_failed">暂无法读取页面设置：%1$s</string>
-    <string name="aistudio_err_save_failed">保存设置失败：%1$s</string>
-    <string name="aistudio_turn_rerunning">正在重新生成</string>
-    <string name="aistudio_turn_deleted">已删除该轮</string>
-    <string name="aistudio_turn_edited">已更新内容</string>
-    <string name="aistudio_turn_rerun_failed">重新生成失败：%1$s</string>
-    <string name="aistudio_turn_delete_failed">删除失败：%1$s</string>
-    <string name="aistudio_turn_edit_failed">更新内容失败：%1$s</string>
-    <string name="aistudio_edit_role_user">用户消息</string>
-    <string name="aistudio_edit_role_model">模型回复</string>
-    <string name="aistudio_edit_title">编辑内容 · 第 %1$d 轮</string>
-    <string name="aistudio_edit_subtitle">%1$s · 保存后将更新该轮内容</string>
-    <string name="aistudio_edit_placeholder">输入修改后的对话内容…</string>
-    <string name="aistudio_char_count">%1$d 字</string>
-    <string name="aistudio_restore_original">还原原文</string>
-    <string name="aistudio_save_changes">保存修改</string>
-    <string name="aistudio_loading_config">正在读取当前对话设置…</string>
-    <string name="aistudio_empty_title">暂未获取到对话设置</string>
-    <string name="aistudio_empty_desc">请确认电脑端已打开对应对话页面，然后点击下方重新读取。</string>
-    <string name="aistudio_reloading">读取中…</string>
-    <string name="aistudio_reload">重新读取</string>
-    <string name="aistudio_sys_placeholder">输入角色设定、输出约束或全局上下文提示…</string>
-    <string name="aistudio_sys_hint">保存后将应用到当前对话，下一轮回复立即生效。</string>
-    <string name="aistudio_model_title">模型与思考深度</string>
-    <string name="aistudio_model_sub">调整当前对话使用的模型与思考深度</string>
-    <string name="aistudio_model_empty">暂未检测到可用模型列表</string>
-    <string name="aistudio_sampling_title">采样参数</string>
-    <string name="aistudio_sampling_sub">调节创造性、核采样范围与最大输出长度</string>
-    <string name="aistudio_web_default">网页默认</string>
-    <string name="aistudio_max_output_hint">留空沿用网页默认，如 8192 或 65536</string>
-    <string name="aistudio_xml_rules_cd">打开标签渲染规则设置</string>
-    <string name="aistudio_xml_rules_title">标签渲染规则（XML / SillyTavern）</string>
-    <string name="aistudio_xml_rules_sub">配置折叠、隐藏或高亮输出中的自定义 XML 标签</string>
-    <string name="aistudio_tools_title">内置工具开关</string>
-    <string name="aistudio_tools_sub">按需开启联网搜索、代码执行等辅助能力</string>
-    <string name="aistudio_tool_search_sub">联网检索实时信息并附带引用来源</string>
-    <string name="aistudio_tool_code_sub">允许模型编写并运行代码验证结果</string>
-    <string name="aistudio_tool_url_sub">直接抓取并理解对话中附带的网页链接</string>
-    <string name="aistudio_tool_json_sub">按固定 JSON Schema 约束输出结构</string>
-    <string name="aistudio_tool_fn_sub">启用自定义函数声明与工具回调</string>
-    <string name="aistudio_tool_maps_sub">结合地理地点与路线信息辅助作答</string>
 
     <!-- R3 i18n sweep: AttachmentPreview & RichMediaUi -->
     <string name="attachment_preview_load_failed">图片预览加载失败，请移除后重新选择</string>

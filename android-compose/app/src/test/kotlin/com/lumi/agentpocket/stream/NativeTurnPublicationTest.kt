@@ -73,7 +73,7 @@ class NativeTurnPublicationTest {
             val p = PocketUiStatePublisher(state())
             val original = p.value
             val proof = track(p, action)
-            val removed = RemoteTurnAction.entries.filterNot { it == action }.map { it.aiStudioAction().wireName }
+            val removed = RemoteTurnAction.entries.filterNot { it == action }.map { it.testWireName() }
             CompletableFuture.runAsync {
                 p.update { it.copy(mapData = history(record(actions = removed))) }
                 p.value = original
@@ -129,11 +129,13 @@ class NativeTurnPublicationTest {
     private fun kotlinx.coroutines.CoroutineScope.launchUndispatched(block: suspend () -> Unit) =
         launch(kotlinx.coroutines.Dispatchers.Unconfined, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { block() }
 
+    private val remotePolicy: RemoteTurnPolicy = ExtensionRemoteTurnPolicyAdapter(FakeRemoteTurnPolicy())
+
     private fun track(p: PocketUiStatePublisher, action: RemoteTurnAction = RemoteTurnAction.DELETE): RemoteTurnWriteAuthorization {
         val selected = p.value
         val token = RemoteTurnWriteAuthorization(selected.chatOpenNonce, selected.nativeTurnWrites?.publisher)
-        val snapshot = requireNotNull(AiStudioTurnSnapshot.from(selected.mapData.turns.single { it.id == "answer" }))
-        assertTrue(p.trackNativeWrite(token, SESSION, snapshot, action))
+        val target = requireNotNull(remotePolicy.target(selected.mapData.turns.single { it.id == "answer" }))
+        assertTrue(p.trackNativeWrite(token, SESSION, remotePolicy, target, action))
         return token
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 public enum class QuotaLayoutMode {
     BENTO_RINGS,
@@ -19,16 +20,27 @@ public enum class QuotaLayoutMode {
 public data class UiPlatformColorTokens(
     val codex: Color = Color(0xFF28344B),
     val antigravity: Color = Color(0xFF2B72E8),
-    val lumi: Color = Color(0xFFD85B84),
-    val aistudio: Color = Color(0xFF3E689B),
     val apm: Color = Color(0xFFC47A2C),
+    val secondaryAccents: List<Color> = listOf(
+        Color(0xFFD85B84),
+        Color(0xFF3E689B),
+    ),
 ) {
-    public fun forPlatform(agent: String): Color = when (agent.lowercase()) {
-        "antigravity" -> antigravity
-        "lumi", "cyberlife" -> lumi
-        "aistudio", "ai_studio", "gemini" -> aistudio
-        "apm" -> apm
-        else -> codex
+    public fun forPlatform(agent: String): Color {
+        val key = agent.trim().lowercase(Locale.ROOT)
+        return when (key) {
+            "antigravity" -> antigravity
+            "apm" -> apm
+            "codex", "" -> codex
+            else -> {
+                if (secondaryAccents.isEmpty()) {
+                    codex
+                } else {
+                    val idx = (key.hashCode() and 0x7FFFFFFF) % secondaryAccents.size
+                    secondaryAccents[idx]
+                }
+            }
+        }
     }
 }
 

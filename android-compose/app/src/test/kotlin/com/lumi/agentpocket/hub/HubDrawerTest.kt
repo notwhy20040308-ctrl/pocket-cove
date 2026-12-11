@@ -30,13 +30,13 @@ class HubDrawerTest {
     @Test fun reopeningRestoresSessionProjectAndUsesGlobalProjectWhenNeeded() {
         val writer = preferences()
         writer.saveProject("codex:first", "agent-pocket")
-        writer.saveProject("codex:second", "cyberlife-pi")
+        writer.saveProject("codex:second", "sample-project")
 
         val reopened = preferences()
-        val both = setOf("agent-pocket", "cyberlife-pi")
+        val both = setOf("agent-pocket", "sample-project")
         assertEquals("agent-pocket", reopened.recentProjects("codex:first").restoreDrawerProject(both, "default"))
-        assertEquals("cyberlife-pi", reopened.recentProjects("codex:other").restoreDrawerProject(both, "default"))
-        assertEquals("cyberlife-pi", reopened.recentProjects("codex:first").restoreDrawerProject(setOf("cyberlife-pi"), "default"))
+        assertEquals("sample-project", reopened.recentProjects("codex:other").restoreDrawerProject(both, "default"))
+        assertEquals("sample-project", reopened.recentProjects("codex:first").restoreDrawerProject(setOf("sample-project"), "default"))
         assertEquals("default", reopened.recentProjects("codex:first").restoreDrawerProject(setOf("default"), "default"))
         assertEquals("agent-pocket", reopened.recentProjects("codex:first").restoreDrawerProject(both, "default"))
     }
@@ -64,14 +64,14 @@ class HubDrawerTest {
         for ((i, tab) in HubDrawerTab.entries.withIndex()) {
             writer.saveScrollPosition(session, project, tab, HubDrawerScrollPosition(4 + i, 11 + i))
         }
-        writer.saveScrollPosition(session, "cyberlife-pi", HubDrawerTab.Issues, HubDrawerScrollPosition(2, 30))
+        writer.saveScrollPosition(session, "sample-project", HubDrawerTab.Issues, HubDrawerScrollPosition(2, 30))
         writer.saveScrollPosition("codex:second", project, HubDrawerTab.Issues, HubDrawerScrollPosition(1, 21))
 
         val reopened = preferences()
         for ((i, tab) in HubDrawerTab.entries.withIndex()) {
             assertEquals(HubDrawerScrollPosition(4 + i, 11 + i), reopened.scrollPosition(session, project, tab))
         }
-        assertEquals(HubDrawerScrollPosition(2, 30), reopened.scrollPosition(session, "cyberlife-pi", HubDrawerTab.Issues))
+        assertEquals(HubDrawerScrollPosition(2, 30), reopened.scrollPosition(session, "sample-project", HubDrawerTab.Issues))
         assertEquals(HubDrawerScrollPosition(1, 21), reopened.scrollPosition("codex:second", project, HubDrawerTab.Issues))
         assertEquals(HubDrawerScrollPosition(), reopened.scrollPosition("codex:new", project, HubDrawerTab.Issues))
         reopened.saveScrollPosition(session, project, HubDrawerTab.Issues, HubDrawerScrollPosition())
@@ -89,17 +89,17 @@ class HubDrawerTest {
         val writer = preferences()
         val original = "第一行记点想法\n第二行保留原样  "
         writer.saveCaptureDraft("codex:first", "agent-pocket", original)
-        writer.saveCaptureDraft("codex:first", "cyberlife-pi", "另一个项目的想法")
+        writer.saveCaptureDraft("codex:first", "sample-project", "另一个项目的想法")
         writer.saveCaptureDraft("codex:second", "agent-pocket", "另一个会话的想法")
 
         val reopened = preferences()
         assertEquals(original, reopened.captureDraft("codex:first", "agent-pocket"))
-        assertEquals("另一个项目的想法", reopened.captureDraft("codex:first", "cyberlife-pi"))
+        assertEquals("另一个项目的想法", reopened.captureDraft("codex:first", "sample-project"))
         assertEquals("另一个会话的想法", reopened.captureDraft("codex:second", "agent-pocket"))
         assertEquals("", reopened.captureDraft("codex:new", "agent-pocket"))
         reopened.saveCaptureDraft("codex:first", "agent-pocket", "")
         assertEquals("", preferences().captureDraft("codex:first", "agent-pocket"))
-        assertEquals("另一个项目的想法", preferences().captureDraft("codex:first", "cyberlife-pi"))
+        assertEquals("另一个项目的想法", preferences().captureDraft("codex:first", "sample-project"))
     }
 
     @Test fun issuesGroupPendingAcceptanceBeforeActiveAndClosedForTheSelectedProject() {
@@ -138,13 +138,13 @@ class HubDrawerTest {
     }
 
     @Test fun localizedProjectNamesKeepTheirLedgerIdentity() {
-        val known = setOf("cyberlife-pi", "agent-pocket")
-        val labels = mapOf("cyberlife" to "赛博生命", "workspace-agent-pocket" to "AgentPocket")
-        assertEquals("cyberlife-pi", hubDrawerProjectKey("cyberlife", labels, known, "赛博生命"))
-        assertEquals("cyberlife-pi", hubDrawerProjectKey("cyberlife", labels, emptySet(), "赛博生命"))
+        val known = setOf("sample-project", "agent-pocket")
+        val labels = mapOf("sample-project" to "示例工程", "workspace-agent-pocket" to "AgentPocket")
+        assertEquals("sample-project", hubDrawerProjectKey("sample-project", labels, known, "示例工程"))
+        assertEquals("aiprojectmanager", hubDrawerProjectKey("apm", labels, emptySet(), "APM"))
         assertEquals("agent-pocket", hubDrawerProjectKey("workspace-agent-pocket", labels, known))
         assertEquals("AgentPocket", drawerProjectDisplayName("agent-pocket", "agent-pocket"))
-        assertEquals("赛博生命", drawerProjectDisplayName("cyberlife-pi", "CyberLife"))
+        assertEquals("示例工程", drawerProjectDisplayName("sample-project", "示例工程"))
     }
 
     @Test fun crossProjectCaptureAndInsertUseSelectionAndLiveChatScope() {

@@ -22,7 +22,7 @@ internal object BacklogIdeaParser {
 
     /**
      * Pure UI preview sanitizer for collapsed Idea rows:
-     * filters out noisy local filesystem paths (e.g. "权威看板文档：/workspace/docs/...") while leaving full notes
+     * filters out noisy local filesystem paths (e.g. "权威看板文档：/path/to/docs/...") while leaving full notes
      * intact for the expanded body view.
      */
     fun cleanIdeaPreviewSummary(cleanNotes: String, attachmentCount: Int = 0): String {

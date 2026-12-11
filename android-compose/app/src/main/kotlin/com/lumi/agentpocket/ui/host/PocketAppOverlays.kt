@@ -142,7 +142,7 @@ internal fun rememberPocketHubNavigation(
 internal fun PocketAppMainStage(
     ctx: Context,
     vm: AgentPocketViewModel,
-    fridgeSheetOpen: Boolean,
+    extensionOverlayOpen: Boolean,
     activeSessionId: String?,
     skin: NativeSkin,
     themeHost: PocketThemeHostState,
@@ -180,7 +180,6 @@ internal fun PocketAppMainStage(
             onLoadMoreSessions = vm::loadMoreSessions,
             onRefreshDirectory = { themeHost.dispatch(PocketIntent.Refresh) },
             onToggleNightMode = { themeHost.dispatch(PocketIntent.ToggleNight) },
-            onOpenFridge = vm::openFridgeSheet,
             onOpenProjectHub = { tab -> themeHost.dispatch(PocketIntent.OpenProjectHub(tab)) },
             onOpenArchitecture = { themeHost.dispatch(PocketIntent.OpenArchitecture) },
             onOpenHeatmap = { agent -> themeHost.dispatch(PocketIntent.OpenUsageHeatmap(agent)) },
@@ -223,7 +222,7 @@ internal fun PocketAppMainStage(
     }
 
     val secondaryReading = remember(vm) { mutableMapOf<String, ReadingAnchor>() }
-    val hostOverlayOpen = showSettings() || fridgeSheetOpen || globalTopologyOpen ||
+    val hostOverlayOpen = showSettings() || extensionOverlayOpen || globalTopologyOpen ||
         overlays.showQrScanner || overlays.showAntigravityPermissionsSheet
     val settingsClosed = !showSettings()
     if (settingsClosed) SideEffect { settingsProbe.applied(false, "settings_closed") }
@@ -597,9 +596,6 @@ private fun buildChatProjectionFromSlices(
         streamPacePreset = chrome.streamPacePreset,
         themePalette = chrome.themePalette,
         useMapMode = chatStream.useMapMode,
-        aiStudioConfig = modals.aiStudioConfig,
-        aiStudioConfigLoading = modals.aiStudioConfigLoading,
-        aiStudioConfigSaving = modals.aiStudioConfigSaving,
         xmlTagRules = chrome.xmlTagRules,
         queuedOperations = composer.queuedOperations,
         busyQueuedOperations = composer.busyQueuedOperations,
@@ -766,7 +762,7 @@ private fun PocketAppHomeCenter(
                             state = state,
                             onToggleNight = vm::toggleNightMode,
                             onCyclePalette = vm::cycleDayPalette,
-                            onQuickLumi = vm::jumpToLumiSession,
+                            onQuickJumpPreferred = vm::jumpToPreferredPlatformSession,
                             onToggleList = vm::toggleBubbleCanvas,
                             onPerspectiveChange = vm::setPerspective,
                             onPlatformFilterChange = vm::setPlatformFilter,
@@ -777,7 +773,6 @@ private fun PocketAppHomeCenter(
                             onOpenTelemetry = { overlays.showTelemetry = true },
                             onOpenConnection = { overlays.showConnection = true },
                             onOpenSession = onOpenSession,
-                            onOpenFridge = vm::openFridgeSheet,
                             onSaveHeroId = vm::saveHeroId,
                             onToast = vm::showToast,
                             sessionsForProject = vm::sessionsForProject,
@@ -797,13 +792,15 @@ private fun PocketAppHomeCenter(
                 exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
+                val phoneExtensionEntries = remember(vm.extensionHost) {
+                    vm.extensionHost.homeEntries.filter { it.showInPhoneBottomNav }
+                }
                 WorkbenchBottomNav(
-                    perspective = if (state.fridgeSheetOpen) "fridge" else state.perspective,
+                    perspective = state.perspective,
                     night = night,
                     palette = state.themePalette,
-                    fridgeQueueCount = state.fridgeQueueCount,
                     onPerspectiveChange = vm::setPerspective,
-                    onOpenFridge = vm::openFridgeSheet
+                    extensionEntries = phoneExtensionEntries,
                 )
             }
         },

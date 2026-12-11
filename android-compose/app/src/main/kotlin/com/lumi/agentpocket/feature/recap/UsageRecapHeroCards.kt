@@ -151,12 +151,16 @@ internal fun RecapPlatformFilterRow(
     val pillShape = theme.shapes.chip
     val idleBg = theme.colors.cardBg
     val idleBorder = hubContainerBorderColor(night, theme)
-    val platformFilters = listOf(
-        "all" to stringResource(R.string.common_all),
-        "codex" to "Codex",
-        "antigravity" to "Antigravity",
-        "lumi" to stringResource(R.string.home_platform_lumi)
-    )
+    val extPlatforms = PocketExtensionRegistry.chatPlatforms().filter { it.showTelemetryTopStrip }
+    val platformFilters = buildList {
+        add("all" to stringResource(R.string.common_all))
+        add("codex" to "Codex")
+        add("antigravity" to "Antigravity")
+        extPlatforms.forEach { ext ->
+            val label = if (ext.displayNameRes != 0) stringResource(ext.displayNameRes) else ext.displayName
+            add(ext.platformId to label)
+        }
+    }
 
     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         items(platformFilters, key = { it.first }) { (key, label) ->

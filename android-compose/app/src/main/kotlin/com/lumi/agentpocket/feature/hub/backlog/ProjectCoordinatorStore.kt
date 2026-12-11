@@ -82,8 +82,6 @@ internal object ProjectCoordinatorStore {
         return when (candidate) {
             "agent-pocket", "agentpocket" -> "agent-pocket"
             "aiprojectmanager", "apm" -> "aiprojectmanager"
-            "cyberlife-pi", "cyberlife" -> "cyberlife-pi"
-            "fridgeledger", "fridge-ledger" -> "fridgeledger"
             else -> candidate
         }
     }
@@ -91,8 +89,6 @@ internal object ProjectCoordinatorStore {
     fun projectDisplayName(projectId: String?): String = when (normalizeProjectKey(projectId)) {
         "agent-pocket" -> "AgentPocket"
         "aiprojectmanager" -> "APM"
-        "cyberlife-pi" -> "CyberLife"
-        "fridgeledger" -> "FridgeLedger"
         else -> projectId?.trim()?.takeIf { it.isNotEmpty() } ?: "AgentPocket"
     }
 

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.lumi.agentpocket.skin.glass.GlassSkinManifest
 import com.lumi.agentpocket.skin.paper.PaperSkinManifest
+import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
@@ -11,11 +12,23 @@ import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
 /**
- * Single lightweight bootstrap registering the built-in skin modules (`liquid_glass`,
- * `paper_journal`) directly into the authoritative [UiSkinRegistry].
+ * Single lightweight bootstrap discovering and registering all `:skins:skin-*` modules via
+ * `ServiceLoader` (`UiSkinPluginProvider`), with fallback registration for the core glass and
+ * paper skins if a test ClassLoader omits `META-INF/services`.
  */
 internal object BuiltInSkinsBootstrap {
+    private val discoveredPlugins: List<UiSkinPlugin> by lazy {
+        UiSkinRegistry
+            .discoverProviders(BuiltInSkinsBootstrap::class.java.classLoader)
+            .map { it.createPlugin() }
+    }
+
     fun ensureRegistered() {
+        for (plugin in discoveredPlugins) {
+            if (!UiSkinRegistry.isRegistered(plugin.id)) {
+                UiSkinRegistry.register(plugin)
+            }
+        }
         if (!UiSkinRegistry.isRegistered(GlassSkinManifest.SKIN_ID)) {
             GlassSkinManifest.register()
         }

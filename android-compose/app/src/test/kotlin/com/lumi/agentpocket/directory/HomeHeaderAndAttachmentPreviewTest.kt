@@ -61,7 +61,7 @@ class HomeHeaderAndAttachmentPreviewTest {
         // Tailscale CGNAT and *.ts.net endpoints are distinguished from Home LAN
         assertEquals("tailscale", PocketHttp.displayRouteKind(PocketHttp.Endpoint("http://100.101.20.5:8899", "lan"), null))
         assertEquals("tailscale", PocketHttp.displayRouteKind(PocketHttp.Endpoint("https://pc.tail1234.ts.net", "lan"), null))
-        assertEquals("lan", PocketHttp.displayRouteKind(PocketHttp.Endpoint("http://192.168.1.6:8899", "lan"), null))
+        assertEquals("lan", PocketHttp.displayRouteKind(PocketHttp.Endpoint("http://10.0.0.6:8899", "lan"), null))
         assertEquals("relay", PocketHttp.displayRouteKind(PocketHttp.Endpoint("https://relay.example.test", "relay"), null))
     }
 

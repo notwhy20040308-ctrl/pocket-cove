@@ -416,7 +416,7 @@ internal class SessionMessageSubmission(
                     optimistic.put("status", "failed")
                     optimistic.put("receiptState", "failed")
                     runCatching { store.upsertOperation(opId, sid, "failed", optimistic) }
-                    history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+                    history.updateOperationMessage(opId, sid) { m ->
                         m.put("status", "failed")
                         m.put("receiptState", "failed")
                     }
@@ -490,7 +490,7 @@ internal class SessionMessageSubmission(
                 optimistic.put("receiptState", st)
                 optimistic.put("reasonCode", ae.code)
                 runCatching { store.upsertOperation(opId, sid, st, optimistic) }
-                history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+                history.updateOperationMessage(opId, sid) { m ->
                     m.put("status", st)
                     m.put("receiptState", st)
                     m.put("reasonCode", ae.code)
@@ -526,7 +526,7 @@ internal class SessionMessageSubmission(
                 optimistic.put("status", "uncertain")
                 optimistic.put("receiptState", "uncertain")
                 runCatching { store.upsertOperation(opId, sid, "uncertain", optimistic) }
-                history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+                history.updateOperationMessage(opId, sid) { m ->
                     m.put("status", "uncertain")
                     m.put("receiptState", "uncertain")
                 }

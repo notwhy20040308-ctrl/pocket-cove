@@ -92,7 +92,7 @@ internal class SessionPauseActions(
         if (sid.startsWith("fixture:")) {
             val isOfflineDemo = WorkbenchFixtures.isOfflineDemoSessionId(sid)
             if (canCancelQueued) {
-                history.updateOperationMessage(targetQueuedId, sid, skipStudioPrefix = false) { m ->
+                history.updateOperationMessage(targetQueuedId, sid) { m ->
                     m.put("receiptState", "cancelled")
                     m.put("status", "cancelled")
                 }
@@ -154,7 +154,7 @@ internal class SessionPauseActions(
                             if (parsed.reference.isNotBlank()) put("reference", parsed.reference)
                         }
                         runCatching { store.upsertOperation(targetQueuedId, sid, storeState, opRecord) }
-                        history.updateOperationMessage(targetQueuedId, sid, skipStudioPrefix = false) { m ->
+                        history.updateOperationMessage(targetQueuedId, sid) { m ->
                             m.put("receiptState", st)
                             m.put("status", st)
                             if (parsed.queueDisposition.isNotBlank()) m.put("queueDisposition", parsed.queueDisposition)

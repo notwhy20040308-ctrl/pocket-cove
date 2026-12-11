@@ -73,7 +73,7 @@ internal class SessionQueueActions(
         if (sid.startsWith("fixture:")) {
             val isOfflineDemo = WorkbenchFixtures.isOfflineDemoSessionId(sid)
             var updatedOpCopy: JSONObject? = null
-            history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+            history.updateOperationMessage(opId, sid) { m ->
                 m.put("receiptState", "cancelled")
                 m.put("status", "cancelled")
                 updatedOpCopy = JSONObject(m.toString())
@@ -119,7 +119,7 @@ internal class SessionQueueActions(
                     if (parsed.reference.isNotBlank()) put("reference", parsed.reference)
                 }
                 runCatching { store.upsertOperation(opId, sid, storeState, opRecord) }
-                history.updateOperationMessage(opId, sid, skipStudioPrefix = false) { m ->
+                history.updateOperationMessage(opId, sid) { m ->
                     m.put("receiptState", st)
                     m.put("status", st)
                     if (parsed.queueDisposition.isNotBlank()) m.put("queueDisposition", parsed.queueDisposition)
@@ -495,7 +495,7 @@ internal class SessionQueueActions(
         if (sid.startsWith("fixture:")) {
             val nextSt = if (action == "cancel") "cancelled" else "skipped"
             var updatedOpCopy: JSONObject? = null
-            history.updateOperationMessage(operationId, sid, skipStudioPrefix = false) { m ->
+            history.updateOperationMessage(operationId, sid) { m ->
                 m.put("receiptState", nextSt)
                 m.put("status", nextSt)
                 updatedOpCopy = JSONObject(m.toString())
@@ -541,7 +541,7 @@ internal class SessionQueueActions(
                     if (parsed.reference.isNotBlank()) put("reference", parsed.reference)
                 }
                 runCatching { store.upsertOperation(operationId, sid, storeState, opRecord) }
-                history.updateOperationMessage(operationId, sid, skipStudioPrefix = false) { m ->
+                history.updateOperationMessage(operationId, sid) { m ->
                     m.put("receiptState", st)
                     m.put("status", st)
                     if (parsed.queueDisposition.isNotBlank()) m.put("queueDisposition", parsed.queueDisposition)

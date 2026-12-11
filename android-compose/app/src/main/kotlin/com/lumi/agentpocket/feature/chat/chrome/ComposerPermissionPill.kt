@@ -70,7 +70,7 @@ internal data class ComposerPermissionPillSpec(
 
 /**
  * Resolves whether Chat Header Row 2 should show the 1-tap pure-icon Permission Shield (P-1MS).
- * Visible ONLY for Codex (per-session) and Antigravity (platform-global); hidden for Lumi, AI Studio, etc.
+ * Visible ONLY for Codex (per-session) and Antigravity (platform-global); hidden for other platforms.
  */
 internal fun resolveComposerPermissionPlatform(
     agent: String?,

@@ -137,10 +137,6 @@ internal fun BoxScope.PadShellOverlays(
                     shellCtx.callbacks.onOpenSettings()
                 },
                 onToggleNightMode = shellCtx.callbacks.onToggleNightMode,
-                onOpenFridge = {
-                    onDismissModal()
-                    shellCtx.callbacks.onOpenFridge()
-                },
                 onOpenProjectHub = { tab ->
                     onDismissModal()
                     shellCtx.callbacks.onOpenProjectHub(tab)

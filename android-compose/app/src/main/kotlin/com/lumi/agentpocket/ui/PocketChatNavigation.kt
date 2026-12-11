@@ -73,9 +73,6 @@ internal class PocketChatNavigation(
         if (!canEnterChat(session)) return
         beforeEnterChat(session)
         state.update { it.copy(activePinRow = null, slashHint = SlashCatalogHint.read(session.id, session.raw)) }
-        if (state.value.activeSession?.id != session.id) {
-            state.update { it.copy(aiStudioConfig = null, aiStudioConfigLoading = false, aiStudioConfigSaving = false) }
-        }
         history.openChat(session)
     }
 
@@ -95,9 +92,6 @@ internal class PocketChatNavigation(
         state.update {
             it.copy(
                 sessionBackStackDepth = 0,
-                aiStudioConfig = null,
-                aiStudioConfigLoading = false,
-                aiStudioConfigSaving = false
             )
         }
         history.closeChat()

@@ -16,14 +16,14 @@ class PairingPayloadTest {
     @Test
     fun parsesLanOnlyUriWithNormalizationAndInferredLanMode() {
         val key = "a1b2c3d4e5f6g7h8i9j0k1l2"
-        val uri = "agentpocket://pair?v=1&lan=${enc("http://192.168.1.6:8899///")}&key=$key&host=${enc("DEV-WORKSTATION")}"
+        val uri = "agentpocket://pair?v=1&lan=${enc("http://10.0.0.6:8899///")}&key=$key&host=${enc("DEV-WORKSTATION")}"
         assertTrue(isAgentPocketPairingUri(uri))
 
         val res = parseAgentPocketPairingUri(uri)
         assertTrue("Expected Valid result, got $res", res is PairingParseResult.Valid)
         val payload = (res as PairingParseResult.Valid).payload
         assertEquals("1", payload.version)
-        assertEquals("http://192.168.1.6:8899", payload.lanBase)
+        assertEquals("http://10.0.0.6:8899", payload.lanBase)
         assertEquals("", payload.publicBase)
         assertEquals(key, payload.appKey)
         assertEquals("lan", payload.mode)
@@ -32,7 +32,7 @@ class PairingPayloadTest {
 
         val summary = buildAgentPocketPairingSummary(payload)
         assertTrue(summary.contains("DEV-WORKSTATION"))
-        assertTrue(summary.contains("http://192.168.1.6:8899"))
+        assertTrue(summary.contains("http://10.0.0.6:8899"))
         assertTrue(summary.contains("a1b2••••k1l2"))
         assertFalse("Summary must never leak full appKey", summary.contains(key))
         assertFalse("toString() must never leak full appKey", payload.toString().contains(key))
@@ -46,19 +46,19 @@ class PairingPayloadTest {
         assertEquals("http://100.64.12.34:8899", httpRes.payload.lanBase)
         assertEquals("lan", httpRes.payload.mode)
 
-        val httpsTail = "agentpocket://pair?lan=${enc("https://dev-box.tail1234.ts.net///")}&key=$key"
+        val httpsTail = "agentpocket://pair?lan=${enc("https://dev-host.tail1234.ts.net///")}&key=$key"
         val httpsRes = parseAgentPocketPairingUri(httpsTail) as PairingParseResult.Valid
-        assertEquals("https://dev-box.tail1234.ts.net", httpsRes.payload.lanBase)
+        assertEquals("https://dev-host.tail1234.ts.net", httpsRes.payload.lanBase)
         assertEquals("lan", httpsRes.payload.mode)
     }
 
     @Test
     fun parsesDualLanAndPublicWithAutoModeAndExplicitOverride() {
         val key = "dualkey_0987654321fedcba"
-        val dual = "agentpocket://pair?lan=${enc("http://192.168.1.6:8899/")}" +
+        val dual = "agentpocket://pair?lan=${enc("http://10.0.0.6:8899/")}" +
             "&pub=${enc("https://gateway.example.test:18899/p-abc123///")}&key=$key"
         val autoRes = parseAgentPocketPairingUri(dual) as PairingParseResult.Valid
-        assertEquals("http://192.168.1.6:8899", autoRes.payload.lanBase)
+        assertEquals("http://10.0.0.6:8899", autoRes.payload.lanBase)
         assertEquals("https://gateway.example.test:18899/p-abc123", autoRes.payload.publicBase)
         assertEquals("auto", autoRes.payload.mode)
 
@@ -86,7 +86,7 @@ class PairingPayloadTest {
         assertEquals("auto", keyOnly.payload.mode)
 
         val urlOnly = parseAgentPocketPairingUri(
-            "agentpocket://pair?lan=${enc("http://192.168.1.8:8899")}"
+            "agentpocket://pair?lan=${enc("http://10.0.0.8:8899")}"
         ) as PairingParseResult.Valid
         assertEquals("", urlOnly.payload.appKey)
         assertEquals("", urlOnly.payload.maskedKey())
@@ -102,21 +102,21 @@ class PairingPayloadTest {
         }
 
         assertInvalid("", PairingErrorCode.EMPTY)
-        assertInvalid("https://example.com/pair?lan=http://192.168.1.6:8899", PairingErrorCode.BAD_SCHEME)
-        assertInvalid("agentpocket://settings?lan=http://192.168.1.6:8899", PairingErrorCode.BAD_SCHEME)
-        assertInvalid("agentpocket://pair?v=2&lan=http://192.168.1.6:8899", PairingErrorCode.UNSUPPORTED_VERSION)
+        assertInvalid("https://example.com/pair?lan=http://10.0.0.6:8899", PairingErrorCode.BAD_SCHEME)
+        assertInvalid("agentpocket://settings?lan=http://10.0.0.6:8899", PairingErrorCode.BAD_SCHEME)
+        assertInvalid("agentpocket://pair?v=2&lan=http://10.0.0.6:8899", PairingErrorCode.UNSUPPORTED_VERSION)
         assertInvalid("agentpocket://pair?host=DEV-PC", PairingErrorCode.MISSING_FIELDS)
         assertInvalid("agentpocket://pair?lan=${enc("javascript:alert(1)")}", PairingErrorCode.INVALID_LAN_URL)
         assertInvalid("agentpocket://pair?lan=${enc("file:///etc/passwd")}", PairingErrorCode.INVALID_LAN_URL)
         assertInvalid("agentpocket://pair?pub=${enc("javascript:alert(1)")}", PairingErrorCode.INVALID_PUBLIC_URL)
         assertInvalid("agentpocket://pair?pub=${enc("http://plain.example.test:8899")}", PairingErrorCode.INVALID_PUBLIC_URL)
-        assertInvalid("agentpocket://pair?lan=${enc("http://192.168.1.6:8899")}&key=too_short", PairingErrorCode.INVALID_KEY)
+        assertInvalid("agentpocket://pair?lan=${enc("http://10.0.0.6:8899")}&key=too_short", PairingErrorCode.INVALID_KEY)
         assertInvalid(
-            "agentpocket://pair?lan=${enc("http://192.168.1.6:8899")}&key=${enc("12345678 90abcdef")}",
+            "agentpocket://pair?lan=${enc("http://10.0.0.6:8899")}&key=${enc("12345678 90abcdef")}",
             PairingErrorCode.INVALID_KEY
         )
         assertInvalid(
-            "agentpocket://pair?lan=${enc("http://192.168.1.6:8899")}&mode=relay",
+            "agentpocket://pair?lan=${enc("http://10.0.0.6:8899")}&mode=relay",
             PairingErrorCode.INVALID_MODE
         )
     }
@@ -126,7 +126,7 @@ class PairingPayloadTest {
         val saved = ConnectionSettingsDraft(
             mode = "auto",
             publicBase = "https://public.example.test:18899/p-1234",
-            lanBase = "http://192.168.1.6:8899",
+            lanBase = "http://10.0.0.6:8899",
             relayBase = "",
             invite = "",
             appKey = "initial_key_1234567890"
@@ -163,7 +163,7 @@ class PairingPayloadTest {
         try {
             GlassProbe.testTrace = GlassTrace { hits.add(it) }
             val parsed = parseAgentPocketPairingUri(
-                "agentpocket://pair?lan=http://192.168.1.6:8899&key=paper_zero_glass_key_1234&host=STUDIO"
+                "agentpocket://pair?lan=http://10.0.0.6:8899&key=paper_zero_glass_key_1234&host=STUDIO"
             ) as PairingParseResult.Valid
             assertTrue(buildAgentPocketPairingSummary(parsed.payload).isNotEmpty())
             assertEquals("Paper pairing path must trigger 0 GlassProbe hits", emptyList<String>(), hits)

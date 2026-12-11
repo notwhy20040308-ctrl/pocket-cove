@@ -43,4 +43,32 @@ rootProject.name = "AgentPocket"
 
 include(":app", ":benchmarks")
 include(":core:protocol-kmp", ":core:ui-contract", ":core:ui-components", ":core:material-engine")
-include(":skins:skin-glass", ":skins:skin-paper")
+
+rootDir.resolve("skins")
+  .listFiles { dir ->
+    dir.isDirectory &&
+      dir.name.startsWith("skin-") &&
+      dir.resolve("build.gradle.kts").isFile
+  }
+  ?.sortedBy { it.name }
+  ?.forEach { skinDir ->
+    include(":skins:${skinDir.name}")
+  }
+
+val excludePrivateExtensions = providers.gradleProperty("excludePrivateExtensions")
+  .orNull
+  ?.trim()
+  .equals("true", ignoreCase = true)
+
+if (!excludePrivateExtensions) {
+  rootDir.resolve("extensions")
+    .listFiles { dir ->
+      dir.isDirectory &&
+        dir.name.startsWith("ext-") &&
+        dir.resolve("build.gradle.kts").isFile
+    }
+    ?.sortedBy { it.name }
+    ?.forEach { extDir ->
+      include(":extensions:${extDir.name}")
+    }
+}

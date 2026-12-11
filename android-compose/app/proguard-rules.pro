@@ -21,6 +21,10 @@
 -keep public class * extends android.content.ContentProvider
 -keep class com.lumi.agentpocket.theme.sdk.** { *; }
 
+# Keep ServiceLoader-discovered UI skin plugin providers & feature extensions
+-keep class * implements com.lumi.agentpocket.ui.contract.registry.UiSkinPluginProvider { public <init>(); }
+-keep class * implements com.lumi.agentpocket.ui.contract.extension.PocketFeatureExtension { public <init>(); }
+
 # Keep Kyant backdrop / capsule, Markdown, graphics-core EGL JNI, and DivKit runtime classes safely
 -keep class com.kyant.** { *; }
 -keep class dev.chrisbanes.haze.** { *; }

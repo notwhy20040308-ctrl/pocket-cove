@@ -143,14 +143,23 @@ internal fun PadHomeProjectHubWidget(ctx: HomeBentoWidgetContext) {
 internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
     val tokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
-    val quickFlow = remember(ctx.modalsHubSlice) {
+    val extensionHost = LocalPocketExtensionHost.current
+    val extensionQuickEntries = remember(extensionHost) {
+        extensionHost?.homeEntries.orEmpty().filter { it.showInPadQuickTools }
+    }
+    val extensionBadges = extensionQuickEntries.map { entry ->
+        val count by entry.badgeCount.collectAsStateWithLifecycle()
+        val label = stringResource(entry.labelRes)
+        Triple(entry, count, label)
+    }
+    val archFlow = remember(ctx.modalsHubSlice) {
         ctx.modalsHubSlice
-            .map { it.fridgeQueueCount to it.architecture.developerEnabled }
+            .map { it.architecture.developerEnabled }
             .distinctUntilChanged()
     }
-    val (fridgeCount, showArchitecture) = quickFlow.collectAsStateWithLifecycle(
-        initialValue = ctx.modalsHubSlice.value.fridgeQueueCount to ctx.modalsHubSlice.value.architecture.developerEnabled,
-    ).value
+    val showArchitecture by archFlow.collectAsStateWithLifecycle(
+        initialValue = ctx.modalsHubSlice.value.architecture.developerEnabled,
+    )
 
     val entries = buildList {
         if (showArchitecture) {
@@ -170,16 +179,21 @@ internal fun PadHomeQuickToolsWidget(ctx: HomeBentoWidgetContext) {
                 ),
             )
         }
-        add(
-            QuickToolTileSpec(
-                label = stringResource(R.string.pad_shell_nav_fridge),
-                badge = fridgeCount.takeIf { it > 0 }?.coerceAtMost(99)?.toString(),
-                onClick = ctx.actions.onOpenFridge,
-                icon = { tint ->
-                    MiniFridgeLineIcon(tint = tint, size = 15.dp)
-                },
-            ),
-        )
+        extensionBadges.forEach { (extEntry, badgeCount, label) ->
+            add(
+                QuickToolTileSpec(
+                    label = label,
+                    badge = badgeCount.takeIf { it > 0 }?.coerceAtMost(99)?.toString(),
+                    onClick = {
+                        ctx.actions.onDismissModal?.invoke()
+                        extEntry.open()
+                    },
+                    icon = { tint ->
+                        extEntry.Icon(tint = tint, size = 15.dp)
+                    },
+                ),
+            )
+        }
         ctx.actions.onOpenTopology?.let { openTopology ->
             add(
                 QuickToolTileSpec(

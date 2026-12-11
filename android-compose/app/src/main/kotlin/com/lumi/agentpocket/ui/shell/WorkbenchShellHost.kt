@@ -26,7 +26,6 @@ internal data class WorkbenchShellCallbacks(
     val onLoadMoreSessions: () -> Unit = {},
     val onRefreshDirectory: () -> Unit = {},
     val onToggleNightMode: () -> Unit = {},
-    val onOpenFridge: () -> Unit = {},
     val onOpenProjectHub: (Int) -> Unit = {},
     val onOpenArchitecture: () -> Unit = {},
     val onOpenHeatmap: (String?) -> Unit = {},

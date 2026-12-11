@@ -1,5 +1,6 @@
 package com.lumi.agentpocket.benchmarks
 
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
@@ -9,7 +10,11 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
 
-internal const val POCKET_PACKAGE = "com.pocketcove.app.benchmark"
+internal val POCKET_PACKAGE: String
+    get() = InstrumentationRegistry.getArguments()
+        .getString("targetAppId")
+        ?.takeIf { it.isNotBlank() }
+        ?: InstrumentationRegistry.getInstrumentation().targetContext.packageName.removeSuffix(".test")
 
 internal class BenchmarkUi(private val device: UiDevice) {
     private val demoEntry = text("Try Offline Demo", "先离线体验")

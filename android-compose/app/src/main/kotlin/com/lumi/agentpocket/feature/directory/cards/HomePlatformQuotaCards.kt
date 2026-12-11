@@ -37,7 +37,7 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
  * Adaptive Liquid Glass Bento Platform & Quota Widget:
  * - Multi-pool platforms (e.g. Antigravity: Gemini + Claude) span full width with side-by-side
  *   Concentric Dual-Ring gauges (Outer = 5h, Inner = 7d) + exact % and independent reset countdowns
- * - Single-pool / activity platforms (e.g. Codex, Lumi) pair cleanly into equal-height 2-column tiles
+ * - Single-pool / activity platforms (e.g. Codex and extension platforms) pair cleanly into equal-height 2-column tiles
  * - Zero truncation of platform names or reset times, zero compact/detail toggle needed
  */
 @Composable

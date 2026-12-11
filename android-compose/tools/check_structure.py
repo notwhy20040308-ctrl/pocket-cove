@@ -14,23 +14,75 @@ ROOT = TOOLS_DIR.parent
 sys.path.insert(0, str(ROOT.parent))
 from scripts.release_changelog import load_release_changelog
 
-STRICT_MODULE_RELS = (
+CORE_STRICT_MODULE_RELS: tuple[tuple[str, ...], ...] = (
     ("core", "protocol-kmp"),
     ("benchmarks",),
     ("core", "ui-contract"),
     ("core", "ui-components"),
     ("core", "material-engine"),
-    ("skins", "skin-glass"),
-    ("skins", "skin-paper"),
 )
-STRICT_MODULES = [ROOT.joinpath(*parts) for parts in STRICT_MODULE_RELS]
+
+# Fixed forbidden Gradle dependency edges for core/benchmark modules (compiler-enforced boundaries).
+BASE_FORBIDDEN_GRADLE_DEPS: dict[str, tuple[str, ...]] = {
+    "benchmarks": ("project(",),
+    "core/protocol-kmp": ("project(", "androidx.compose", "libs.androidx.compose"),
+    "core/ui-contract": (":app", ":core:ui-components", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule"),
+    "core/ui-components": (":app", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule"),
+}
+
+
+def discover_skin_module_rels(root: pathlib.Path) -> tuple[tuple[str, str], ...]:
+    skins_dir = root / "skins"
+    if not skins_dir.is_dir():
+        return ()
+    rels: list[tuple[str, str]] = []
+    for child in sorted(skins_dir.iterdir(), key=lambda p: p.name):
+        if child.is_dir() and child.name.startswith("skin-") and (child / "build.gradle.kts").is_file():
+            rels.append(("skins", child.name))
+    return tuple(rels)
+
+
+def discover_extension_module_rels(root: pathlib.Path) -> tuple[tuple[str, str], ...]:
+    ext_dir = root / "extensions"
+    if not ext_dir.is_dir():
+        return ()
+    rels: list[tuple[str, str]] = []
+    for child in sorted(ext_dir.iterdir(), key=lambda p: p.name):
+        if child.is_dir() and child.name.startswith("ext-") and (child / "build.gradle.kts").is_file():
+            rels.append(("extensions", child.name))
+    return tuple(rels)
+
+
+def build_strict_modules(root: pathlib.Path) -> list[pathlib.Path]:
+    return [
+        root.joinpath(*parts)
+        for parts in (*CORE_STRICT_MODULE_RELS, *discover_skin_module_rels(root), *discover_extension_module_rels(root))
+    ]
+
+
+def build_forbidden_gradle_deps(root: pathlib.Path) -> dict[str, tuple[str, ...]]:
+    deps: dict[str, tuple[str, ...]] = dict(BASE_FORBIDDEN_GRADLE_DEPS)
+    for _, skin_name in discover_skin_module_rels(root):
+        mod_rel = f"skins/{skin_name}"
+        if skin_name == "skin-glass":
+            deps[mod_rel] = (":app", ":skins:", ":extensions:")
+        else:
+            deps[mod_rel] = (":app", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule")
+    for _, ext_name in discover_extension_module_rels(root):
+        deps[f"extensions/{ext_name}"] = (":app", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule")
+    return deps
+
+
+STRICT_MODULES = build_strict_modules(ROOT)
+FORBIDDEN_GRADLE_DEPS = build_forbidden_gradle_deps(ROOT)
 CHANGELOG_ASSET = ROOT / "app/src/main/assets/release-changelog.json"
 
 
 def set_root(new_root: pathlib.Path) -> None:
-    global ROOT, STRICT_MODULES, CHANGELOG_ASSET
+    global ROOT, STRICT_MODULES, FORBIDDEN_GRADLE_DEPS, CHANGELOG_ASSET
     ROOT = new_root.resolve()
-    STRICT_MODULES = [ROOT.joinpath(*parts) for parts in STRICT_MODULE_RELS]
+    STRICT_MODULES = build_strict_modules(ROOT)
+    FORBIDDEN_GRADLE_DEPS = build_forbidden_gradle_deps(ROOT)
     CHANGELOG_ASSET = ROOT / "app/src/main/assets/release-changelog.json"
 RETIRED_MODULES = (
     "core/block-host",
@@ -45,16 +97,6 @@ COMMENT_OR_STRING_RE = re.compile(
     re.M,
 )
 
-# Forbidden Gradle dependency edges per strict module (compiler-enforced architecture boundaries).
-FORBIDDEN_GRADLE_DEPS: dict[str, tuple[str, ...]] = {
-    "benchmarks": ("project(",),
-    "core/protocol-kmp": ("project(", "androidx.compose", "libs.androidx.compose"),
-    "core/ui-contract": (":app", ":core:ui-components", ":skins:", "kyant.backdrop", "kyant.capsule"),
-    "core/ui-components": (":app", ":skins:", "kyant.backdrop", "kyant.capsule"),
-    "skins/skin-paper": (":app", ":skins:skin-glass", "kyant.backdrop", "kyant.capsule"),
-    "skins/skin-glass": (":app", ":skins:skin-paper"),
-}
-
 # Real skin leakage symbols forbidden inside skin-agnostic shared modules.
 FORBIDDEN_SKIN_SYMBOLS = (
     "DreamColors",
@@ -63,6 +105,18 @@ FORBIDDEN_SKIN_SYMBOLS = (
     "isPaper",
     "com.kyant.backdrop",
     "com.kyant.capsule",
+)
+
+# Additional skin/legacy-sheet symbols forbidden inside optional `:extensions:ext-*` feature modules.
+EXTENSION_FORBIDDEN_SYMBOLS = (
+    "GlassMaterialSource",
+    "PaperMaterialSource",
+    "floatingChrome",
+    "AdaptiveThemeBottomSheet",
+    "StableGlassBottomSheet",
+    "journalCard",
+    "journalStamp",
+    "JournalBottomSheet",
 )
 
 # Material/backdrop implementation symbols strictly forbidden inside :app `feature/` and `ui/` layers.
@@ -196,17 +250,11 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/chat/screen/TurnSheetChrome.kt",
     "feature/chat/screen/WorkbenchDraftEditorSheet.kt",
     "ui/host/SecondaryChatHost.kt",
-    # Wave 2 — Diagnostics & AI Studio sheet (W2-D)
+    # Wave 2 — Diagnostics (W2-D)
     "feature/diagnostics/PocketDiagnosticsScopePanels.kt",
     "feature/diagnostics/PocketDiagnosticsSections.kt",
     "feature/diagnostics/PocketDiagnosticsSheet.kt",
-    "feature/aistudio/sheet/AiStudioEmptyConfigBody.kt",
-    "feature/aistudio/sheet/AiStudioInstructionsSection.kt",
-    "feature/aistudio/sheet/AiStudioModelSection.kt",
-    "feature/aistudio/sheet/AiStudioSamplingSection.kt",
-    "feature/aistudio/sheet/AiStudioSheetComponents.kt",
-    "feature/aistudio/sheet/AiStudioToolsSection.kt",
-    # Wave 3 — Settings, pending, AI Studio & UI host (W3-A)
+    # Wave 3 — Settings, pending & UI host (W3-A)
     "feature/settings/connection/DeviceHubSheet.kt",
     "feature/settings/permissions/AntigravityPermissionsSheet.kt",
     "feature/settings/permissions/CodexSessionPermissionsSheet.kt",
@@ -217,7 +265,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/pending/PendingApprovalCard.kt",
     "feature/pending/PendingInteractionCardModels.kt",
     "feature/pending/PendingQuestionGroupCard.kt",
-    "feature/aistudio/AiStudioControlSheet.kt",
     "ui/host/PocketAppChrome.kt",
     "ui/host/PocketAppDialogs.kt",
     "ui/host/PocketAppOverlays.kt",
@@ -308,7 +355,6 @@ STRICT_DECOUPLED_FILES: tuple[str, ...] = (
     "feature/progress/goal/GoalInspectorSheet.kt",
     "feature/progress/goal/GoalTaskStatusCard.kt",
     "feature/progress/goal/GoalTopStatusBadge.kt",
-    "feature/progress/run/LumiRunProgress.kt",
     "feature/progress/run/RunChangesCapsule.kt",
     "feature/progress/run/RunProgressActivityPreview.kt",
     "feature/progress/run/RunProgressDetailSheet.kt",
@@ -459,10 +505,23 @@ def check_gradle_dependencies() -> list[str]:
                 errors.append(f"Retired Gradle module '{gradle_path}' must not be re-included in settings.gradle.kts")
             if (ROOT / retired).exists():
                 errors.append(f"Retired Gradle module directory '{retired}' must not exist")
-        registered = {
-            name for call in re.findall(r"\binclude\s*\(([^)]*)\)", settings_code)
-            for name in re.findall(r'"(:[^"]+)"', call)
-        }
+        registered: set[str] = set()
+        has_dynamic_skin_include = False
+        has_dynamic_extension_include = False
+        for call in re.findall(r"\binclude\s*\(([^)]*)\)", settings_code):
+            for name in re.findall(r'"(:[^"]+)"', call):
+                if name.startswith(":skins:$"):
+                    has_dynamic_skin_include = True
+                elif name.startswith(":extensions:$"):
+                    has_dynamic_extension_include = True
+                else:
+                    registered.add(name)
+        if has_dynamic_skin_include:
+            for _, skin_name in discover_skin_module_rels(ROOT):
+                registered.add(f":skins:{skin_name}")
+        if has_dynamic_extension_include:
+            for _, ext_name in discover_extension_module_rels(ROOT):
+                registered.add(f":extensions:{ext_name}")
         required = {":app", *(":" + mod.relative_to(ROOT).as_posix().replace("/", ":") for mod in STRICT_MODULES)}
         required.update(":" + mod.replace("/", ":") for mod in FORBIDDEN_GRADLE_DEPS)
         for name in sorted(required - registered):
@@ -522,9 +581,14 @@ def check_strict_modules() -> tuple[list[str], list[str]]:
                         errors.append(
                             f"Platform import '{match.group().strip()}' forbidden in commonMain: {kt.relative_to(ROOT)}"
                         )
-                if mod.name in ("ui-contract", "ui-components"):
+                if mod.name in ("ui-contract", "ui-components") or mod.parent.name == "extensions":
                     code = strip_comments_and_strings(text)
-                    for forbidden in FORBIDDEN_SKIN_SYMBOLS:
+                    forbidden_list = (
+                        FORBIDDEN_SKIN_SYMBOLS + EXTENSION_FORBIDDEN_SYMBOLS
+                        if mod.parent.name == "extensions"
+                        else FORBIDDEN_SKIN_SYMBOLS
+                    )
+                    for forbidden in forbidden_list:
                         if re.search(rf"\b{re.escape(forbidden)}\b", code):
                             errors.append(
                                 f"Skin/optical symbol leakage '{forbidden}' forbidden in {kt.relative_to(ROOT)}"
@@ -1185,9 +1249,231 @@ WINDOW_BLUR_ARG = r"`?hasWindowBlur(?:Behind)?`?"
 WINDOW_BLUR_ASSIGNMENT_RE = re.compile(rf"(?<!\w){WINDOW_BLUR_ARG}\s*(?::\s*Boolean\s*)?=(?!=)")
 WINDOW_BLUR_SURFACE_RE = re.compile(r"\b(?:sheetBackdropSurface|dialogBackdropSurface)\s*\(")
 NAMED_KOTLIN_ARG_RE = re.compile(r"(?:\w+|`[^`]+`)\s*=(?!=)")
-WINDOW_BLUR_BRIDGES = {
-    "core/ui-contract/src/main/kotlin/com/lumi/agentpocket/ui/contract/surface/UiSurfaceProvider.kt",
-}
+def _is_window_blur_bridge(rel_posix: str) -> bool:
+    if rel_posix == "core/ui-contract/src/main/kotlin/com/lumi/agentpocket/ui/contract/surface/UiSurfaceProvider.kt":
+        return True
+    return rel_posix.startswith("skins/skin-") and rel_posix.endswith("SkinPlugin.kt")
+
+
+OPTIONAL_SKIN_DIRECT_REF_RE = re.compile(
+    r"\bcom\.lumi\.agentpocket\.skin\.(?!glass\b|paper\b)([A-Za-z0-9_]+)"
+)
+HARDCODED_OPTIONAL_SKIN_GRADLE_RE = re.compile(
+    r'":skins:skin-(?!glass"|paper")([A-Za-z0-9_-]+)"'
+)
+EXTENSION_DIRECT_REF_RE = re.compile(
+    r"\bcom\.lumi\.agentpocket\.ext\.([A-Za-z0-9_]+)"
+)
+HARDCODED_EXTENSION_GRADLE_RE = re.compile(
+    r'":extensions:ext-([A-Za-z0-9_-]+)"'
+)
+FRIDGE_ISOLATION_RE = re.compile(r"fridge", re.IGNORECASE)
+AISTUDIO_ISOLATION_RE = re.compile(
+    r"aistudio|ai[_-]studio|pocketstudiosettings",
+    re.IGNORECASE,
+)
+PACKAGE_LUMI_ALLOWLIST_RE = re.compile(r"com[./]lumi[./]agentpocket")
+LUMI_EXPLICIT_SYMBOL_RE = re.compile(
+    r"\b(?:LumiRunProgress|LumiProgressMeta|LumiPipelineStep|LumiUpcomingTimer|"
+    r"LumiPlatformRenderer|onQuickLumi|jumpToLumiSession|drawLumiCatTile|"
+    r"LumiCatLineIcon|LUMI_CAT_[A-Z0-9_]*)\b"
+)
+LUMI_PLATFORM_ISOLATION_RE = re.compile(
+    r"(?<![A-Za-z0-9])lumi(?![a-z0-9])|"
+    r"(?<![A-Z])Lumi(?![a-z0-9])|"
+    r"(?<![A-Za-z0-9])LUMI(?![A-Za-z0-9])|"
+    r"(?i:cyberlife)|露米"
+)
+POCKET_STORE_LEGACY_DDL_REL = "app/src/main/java/com/lumi/agentpocket/PocketStore.java"
+POCKET_STORE_LEGACY_DDL_MARKER = "CREATE TABLE fridge_outbox("
+BUILTIN_PRIVATE_LEAK_REGEXES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("." + "duck" + "dns.org", re.compile(r"\.duck" + r"dns\.org\b", re.IGNORECASE)),
+    ("release-keystore", re.compile(r"release\.(?:p12|keystore|jks)\b", re.IGNORECASE)),
+)
+SIGNING_CONFIGS_BLOCK_RE = re.compile(r"\bsigningConfigs\s*\{")
+
+
+def load_private_leak_tokens() -> tuple[str, ...]:
+    """Load optional repo-local private hygiene tokens from config/oss-sync-manifest.json when present."""
+    manifest_path = ROOT.parent / "config" / "oss-sync-manifest.json"
+    if not manifest_path.is_file():
+        return ()
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return ()
+    tokens = raw.get("androidHygieneTokens")
+    if not isinstance(tokens, list):
+        return ()
+    return tuple(str(item) for item in tokens if isinstance(item, str) and item)
+
+
+def _strip_brace_blocks(text: str, block_header_re: re.Pattern[str]) -> str:
+    """Replace matched brace-balanced blocks with spaces while preserving line numbers."""
+    chars = list(text)
+    for match in block_header_re.finditer(text):
+        open_idx = match.end() - 1
+        depth = 0
+        for idx in range(open_idx, len(text)):
+            ch = text[idx]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    for pos in range(match.start(), idx + 1):
+                        if chars[pos] != "\n":
+                            chars[pos] = " "
+                    break
+    return "".join(chars)
+
+
+def check_skin_spi_isolation_gate() -> list[str]:
+    """Zero-ceiling hard gate: `:app` (main/test/androidTest) & Gradle scripts must not hardcode optional skins."""
+    errors: list[str] = []
+    app_src = ROOT / "app" / "src"
+    if app_src.is_dir():
+        for kt in sorted(app_src.rglob("*.kt")):
+            rel = kt.relative_to(ROOT)
+            if {"build", ".gradle", ".kotlin", ".git"}.intersection(rel.parts):
+                continue
+            code = strip_comments_and_strings(kt.read_text(encoding="utf-8", errors="ignore"))
+            matches = sorted({m.group(1) for m in OPTIONAL_SKIN_DIRECT_REF_RE.finditer(code)})
+            for skin_pkg in matches:
+                errors.append(
+                    f"Skin-SPI isolation violation (ceiling=0) in {rel.as_posix()}: "
+                    f"direct reference to 'com.lumi.agentpocket.skin.{skin_pkg}' forbidden in :app. "
+                    "Fix: access optional skins exclusively via UiSkinRegistry / UiSkinPluginProvider SPI."
+                )
+    for gradle_rel in ("settings.gradle.kts", "app/build.gradle.kts"):
+        gradle_path = ROOT / gradle_rel
+        if not gradle_path.is_file():
+            continue
+        no_comments = COMMENT_ONLY_RE.sub(" ", gradle_path.read_text(encoding="utf-8", errors="ignore"))
+        for match in HARDCODED_OPTIONAL_SKIN_GRADLE_RE.finditer(no_comments):
+            errors.append(
+                f"Skin-SPI isolation violation (ceiling=0) in {gradle_rel}: "
+                f"hardcoded optional skin module ':skins:skin-{match.group(1)}' forbidden. "
+                "Fix: auto-discover skins/skin-* modules dynamically."
+            )
+    return errors
+
+
+def check_extension_spi_and_fridge_isolation_gate() -> list[str]:
+    """Zero-ceiling hard gate: `:app`/`:core`/`:skins` must stay 100% isolated from optional extensions & fridge."""
+    errors: list[str] = []
+    # 1. Forbid direct compile-time imports/references to `com.lumi.agentpocket.ext.*` outside `extensions/`.
+    for scan_rel in ("app/src", "core", "skins"):
+        scan_dir = ROOT / scan_rel
+        if not scan_dir.is_dir():
+            continue
+        for path in sorted(scan_dir.rglob("*")):
+            if not path.is_file() or path.suffix not in (".kt", ".java"):
+                continue
+            rel = path.relative_to(ROOT)
+            if {"build", ".gradle", ".kotlin", ".git", ".cxx"}.intersection(rel.parts):
+                continue
+            code = strip_comments_and_strings(path.read_text(encoding="utf-8", errors="ignore"))
+            matches = sorted({m.group(1) for m in EXTENSION_DIRECT_REF_RE.finditer(code)})
+            for ext_pkg in matches:
+                errors.append(
+                    f"Extension-SPI isolation violation (ceiling=0) in {rel.as_posix()}: "
+                    f"direct reference to 'com.lumi.agentpocket.ext.{ext_pkg}' forbidden outside extensions/. "
+                    "Fix: access optional extensions exclusively via PocketFeatureExtension / PocketExtensionHost SPI."
+                )
+
+    # 2. Forbid hardcoded `:extensions:ext-*` module names in Gradle scripts.
+    for gradle_rel in ("settings.gradle.kts", "app/build.gradle.kts"):
+        gradle_path = ROOT / gradle_rel
+        if not gradle_path.is_file():
+            continue
+        no_comments = COMMENT_ONLY_RE.sub(" ", gradle_path.read_text(encoding="utf-8", errors="ignore"))
+        for match in HARDCODED_EXTENSION_GRADLE_RE.finditer(no_comments):
+            errors.append(
+                f"Extension-SPI isolation violation (ceiling=0) in {gradle_rel}: "
+                f"hardcoded optional extension module ':extensions:ext-{match.group(1)}' forbidden. "
+                "Fix: auto-discover extensions/ext-* modules dynamically."
+            )
+
+    # 3. Zero-ceiling private extension domain isolation across app/src/main/**, core/**, and skins/**.
+    #    - fridge (allowlist ONLY schema-v2 DDL line in PocketStore.java)
+    #    - aistudio / ai-studio / aiStudio / AiStudio / PocketStudioSettings
+    #    - LumiRunProgress / LumiProgressMeta / LumiPipelineStep / LumiUpcomingTimer /
+    #      LumiPlatformRenderer / onQuickLumi / hardcoded "lumi" platform / cyberlife / 露米
+    #      (preserving com.lumi.agentpocket package & unrelated Luminance/luminance/lumen identifiers)
+    for scan_rel in ("app/src/main", "core", "skins"):
+        scan_dir = ROOT / scan_rel
+        if not scan_dir.is_dir():
+            continue
+        for path in sorted(scan_dir.rglob("*")):
+            if not path.is_file() or path.suffix not in (".kt", ".java", ".xml"):
+                continue
+            rel = path.relative_to(ROOT)
+            if {"build", ".gradle", ".kotlin", ".git", ".cxx"}.intersection(rel.parts):
+                continue
+            rel_posix = rel.as_posix()
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for line_no, line in enumerate(text.splitlines(), 1):
+                if FRIDGE_ISOLATION_RE.search(line):
+                    if not (rel_posix == POCKET_STORE_LEGACY_DDL_REL and POCKET_STORE_LEGACY_DDL_MARKER in line):
+                        errors.append(
+                            f"Fridge isolation violation (ceiling=0) in {rel_posix}:{line_no}: "
+                            "forbidden 'fridge' reference outside :extensions:ext-fridge. "
+                            "Fix: route extension capabilities exclusively through PocketFeatureExtension SPI."
+                        )
+                ai_match = AISTUDIO_ISOLATION_RE.search(line)
+                if ai_match:
+                    errors.append(
+                        f"AI Studio isolation violation (ceiling=0) in {rel_posix}:{line_no}: "
+                        f"forbidden '{ai_match.group(0)}' reference outside :extensions:ext-aistudio. "
+                        "Fix: route remote turn & model controls exclusively through ChatPlatformExtension SPI."
+                    )
+                scrubbed_pkg = PACKAGE_LUMI_ALLOWLIST_RE.sub("", line)
+                lumi_sym = LUMI_EXPLICIT_SYMBOL_RE.search(scrubbed_pkg)
+                lumi_plat = LUMI_PLATFORM_ISOLATION_RE.search(scrubbed_pkg) if not lumi_sym else None
+                lumi_hit = lumi_sym or lumi_plat
+                if lumi_hit:
+                    errors.append(
+                        f"Lumi isolation violation (ceiling=0) in {rel_posix}:{line_no}: "
+                        f"forbidden '{lumi_hit.group(0)}' reference outside :extensions:ext-lumi. "
+                        "Fix: route platform & run-progress hooks exclusively through ChatPlatformExtension / RunProgressExtension SPI."
+                    )
+    return errors
+
+
+def check_private_leak_hygiene_gate() -> list[str]:
+    """Zero-ceiling hard gate: ban private paths, personal hosts/domains, keystores, and repo-local private tokens."""
+    errors: list[str] = []
+    lower_tokens = [(tok, tok.lower()) for tok in load_private_leak_tokens()]
+    for path in sorted(ROOT.rglob("*")):
+        if not path.is_file():
+            continue
+        if not (path.suffix == ".kt" or path.name.endswith(".gradle.kts")):
+            continue
+        rel = path.relative_to(ROOT)
+        if {"build", ".gradle", ".kotlin", ".git", ".cxx"}.intersection(rel.parts):
+            continue
+        rel_posix = rel.as_posix()
+        if rel_posix.startswith("skins/") and not rel_posix.startswith(("skins/skin-glass/", "skins/skin-paper/")):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if rel_posix == "app/build.gradle.kts":
+            text = _strip_brace_blocks(text, SIGNING_CONFIGS_BLOCK_RE)
+        for line_no, line in enumerate(text.splitlines(), 1):
+            lower_line = line.lower()
+            for label, regex in BUILTIN_PRIVATE_LEAK_REGEXES:
+                if regex.search(line):
+                    errors.append(
+                        f"Private leak hygiene violation (ceiling=0) in {rel_posix}:{line_no}: "
+                        f"forbidden private token '{label}'. Fix: replace with repo-relative or neutral fixture."
+                    )
+            for tok, tok_lower in lower_tokens:
+                if tok_lower in lower_line:
+                    errors.append(
+                        f"Private leak hygiene violation (ceiling=0) in {rel_posix}:{line_no}: "
+                        f"forbidden private token '{tok}'. Fix: replace with repo-relative or neutral fixture."
+                    )
+    return errors
 
 
 def _top_level_args(args: str) -> list[tuple[int, str]]:
@@ -1222,7 +1508,7 @@ def check_window_blur_claims() -> list[str]:
             tail = code[m.end():]
             if re.match(r"\s*false\s*(?:[,)]|\Z)", tail):
                 continue
-            if rel.as_posix() in WINDOW_BLUR_BRIDGES and re.match(
+            if _is_window_blur_bridge(rel.as_posix()) and re.match(
                 r"\s*hasWindowBlur(?:\s*&&\s*delegate\.supportsLiveBackdrop)?\s*[,)]", tail
             ):
                 continue
@@ -1282,6 +1568,9 @@ def main() -> int:
     sheet_backdrop_errors = check_opaque_sheet_backdrop_gate(app_files)
     haze_bg_errors = check_opaque_haze_background_gate()
     window_blur_errors = check_window_blur_claims()
+    skin_spi_errors = check_skin_spi_isolation_gate()
+    ext_isolation_errors = check_extension_spi_and_fridge_isolation_gate()
+    private_leak_errors = check_private_leak_hygiene_gate()
     errors.extend(m3_errors)
     errors.extend(hex_errors)
     errors.extend(core_errors)
@@ -1290,11 +1579,17 @@ def main() -> int:
     errors.extend(sheet_backdrop_errors)
     errors.extend(haze_bg_errors)
     errors.extend(window_blur_errors)
+    errors.extend(skin_spi_errors)
+    errors.extend(ext_isolation_errors)
+    errors.extend(private_leak_errors)
 
     print("  --- Phase 2 Airtight Theme Hard-Gate Ratchets ---")
     print(f"  Opaque Sheet Backdrop violations                : {len(sheet_backdrop_errors)} (ceiling = 0)")
     print(f"  Opaque HazeStyle white-backing violations       : {len(haze_bg_errors)} (ceiling = 0)")
     print(f"  Unverified window blur violations              : {len(window_blur_errors)} (ceiling = 0)")
+    print(f"  Skin-SPI isolation violations                   : {len(skin_spi_errors)} (ceiling = 0)")
+    print(f"  Extension-SPI & domain isolation violations     : {len(ext_isolation_errors)} (ceiling = 0)")
+    print(f"  Private leak hygiene violations                 : {len(private_leak_errors)} (ceiling = 0)")
     print(
         f"  Raw M3 zero-ceiling (Switch/Slider/AlertDialog) : "
         f"{m3_totals['Switch']}/{m3_totals['Slider']}/{m3_totals['AlertDialog']} (ceiling = 0/0/0)"

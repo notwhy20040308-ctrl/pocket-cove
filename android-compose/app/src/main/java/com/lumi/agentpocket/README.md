@@ -6,8 +6,6 @@
 | --- | --- |
 | `BuildConfigLocal.java` | 本地构建配置注入常量（网关基址、应用密钥与内置证书口令） |
 | `ConnectionProbe.java` | 多路径连通性探测记录与安全错误归因模型 |
-| `FridgeSyncClient.java` | FridgeLedger 离线队列回放、epoch 冲突保护与 `/v1/capabilities` 同步 |
-| `FridgeSyncJob.java` | 后台小冰箱同步 `JobService` |
 | `MobileTransport.java` | `/m/v1/` 移动传输能力探测缓存与目标路径映射 |
 | `PocketAttachmentClient.java` | 分片/直传附件上传、64 MiB 磁盘 LRU 缓存与采样位图加载 |
 | `PocketDiagnostics.java` | 端侧网络与运行链路诊断事件记录 |
@@ -18,7 +16,7 @@
 | `PocketHttpTls.java` | `PocketHttp` mTLS 证书导入/缓存、组合 TrustManager、App Key 解析与明文传输安全守卫 |
 | `PocketModels.java` | 会话、消息、目标与 2D 群岛地图解析模型 |
 | `PocketRelay.java` | 云中继设备配对与端到端请求签名鉴权 |
-| `PocketStore.java` | SQLite Schema v2 本地缓存（会话、消息、草稿、操作回执、小冰箱快照/队列） |
+| `PocketStore.java` | SQLite Schema v2 本地缓存（会话、消息、草稿、操作回执与通用 KV 存储） |
 | `PocketStreamClient.java` | SSE 实时流、断线退避重连、路由故障转移与 `cursorExpired` 重置 |
 | `PocketUpdateDownloader.java` | 签名 APK / bsdiff 差分包断点续传下载与摘要校验 |
 | `StreamRouteRecovery.java` | SSE 实时流断线重连路由选择与故障恢复状态机 |

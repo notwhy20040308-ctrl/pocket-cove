@@ -78,9 +78,9 @@ data class BubbleOrbItem(
 /**
  * AgentPocket Modern Razor-Thin Apple Crystal Glass Project Home Screen:
  * - Unified WorkbenchHomeHeader (status pill + Create / Notifications / Day-Night / Settings orbs)
- * - Crisp official Antigravity + Codex + Lumi minimalist sitting cat vector tiles
+ * - Crisp official Antigravity + Codex + registered extension vector tiles
  * - Clean category glass pills + Hero spotlight glass card + recent conversations
- * - Zero redundant top/bottom tab bars (bottom iOS 26 floating dock owns Project <-> Platform + Fridge orb)
+ * - Zero redundant top/bottom tab bars (bottom iOS 26 floating dock owns Project <-> Platform + optional extensions)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -88,7 +88,7 @@ fun LiquidBubbleDiscoveryScreen(
     state: AgentPocketUiState,
     onToggleNight: () -> Unit,
     onCyclePalette: () -> Unit,
-    onQuickLumi: () -> Unit,
+    onQuickJumpPreferred: () -> Unit,
     onToggleList: () -> Unit,
     onPerspectiveChange: (String) -> Unit,
     onPlatformFilterChange: (String) -> Unit,
@@ -99,7 +99,6 @@ fun LiquidBubbleDiscoveryScreen(
     onOpenTelemetry: () -> Unit,
     onOpenConnection: () -> Unit,
     onOpenSession: (PocketModels.SessionItem) -> Unit,
-    onOpenFridge: () -> Unit = {},
     onSaveHeroId: (String) -> Unit,
     onToast: (String) -> Unit,
     sessionsForProject: (TimelineModel.ProjectGroup, String?) -> List<PocketModels.SessionItem>,
@@ -945,8 +944,8 @@ fun LiquidBubbleDiscoveryScreen(
 internal fun inferProjectRoleKey(g: TimelineModel.ProjectGroup): String {
     val hay = "${g.id} ${g.name}".lowercase()
     return when {
-        "cyber" in hay || "lumi" in hay || "露米" in hay -> "lumi"
-        "fridge" in hay || "冰箱" in hay -> "fridge"
+        PocketExtensionRegistry.resolveRoleIcon(hay) != null ->
+            PocketExtensionRegistry.resolveChatPlatform(hay)?.platformId ?: hay
         "agent-pocket" in hay -> "antigravity"
         else -> {
             val firstAgent = g.entries.firstOrNull { it.optString("kind") != "apm_milestone" }?.optString("agent", "") ?: ""
@@ -959,29 +958,22 @@ private val DefaultBubbleSkinTokens: UiSkinTokens by lazy {
     BuiltInSkinsBootstrap.resolveTokens(skinId = "liquid_glass", night = false, palette = "mint")
 }
 
-private fun bubbleAgentLabel(agent: String): String = when (agent.trim().lowercase()) {
-    "antigravity" -> "Antigravity"
-    "aistudio" -> "AI Studio"
-    "lumi" -> "露米"
-    "apm" -> "APM"
-    "codex" -> "Codex"
-    else -> agent.trim().ifEmpty { "Agent" }
-}
+private fun bubbleAgentLabel(agent: String): String =
+    resolvePlatformLabel(agent).ifEmpty { "Agent" }
 
 private fun bubbleProjectAccent(key: String, tokens: UiSkinTokens): Color {
     val k = key.lowercase()
     val cycle = listOf(
         tokens.colors.live,
         tokens.colors.platformAccent("antigravity"),
-        tokens.colors.platformAccent("lumi"),
-        tokens.colors.platformAccent("aistudio"),
         tokens.colors.platformAccent("apm"),
         tokens.colors.accent,
-    )
+    ) + tokens.colors.platforms.secondaryAccents
+    val extensionAccent = PocketExtensionRegistry.resolveRoleIcon(k)?.fallbackAccent(tokens.night)
+        ?: PocketExtensionRegistry.resolvePlatformAccentColor(k, tokens.night)
     return when {
         "agent-pocket" in k -> tokens.colors.platformAccent("antigravity")
-        "cyberlife" in k || "lumi" in k -> tokens.colors.platformAccent("lumi")
-        "fridge" in k -> tokens.colors.live
+        extensionAccent != null -> extensionAccent
         "agy" in k || "antigravity" in k -> tokens.colors.platformAccent("antigravity")
         "codex" in k -> tokens.colors.platformAccent("codex")
         else -> cycle[kotlin.math.abs(k.hashCode()) % cycle.size]

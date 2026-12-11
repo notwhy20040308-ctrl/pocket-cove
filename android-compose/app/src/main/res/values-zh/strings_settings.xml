@@ -121,8 +121,6 @@
 
     <!-- Agent, status & capability labels -->
     <string name="settings_agent_antigravity">Antigravity</string>
-    <string name="settings_agent_aistudio">AI Studio</string>
-    <string name="settings_agent_lumi">露米</string>
     <string name="settings_agent_apm">APM</string>
     <string name="settings_agent_codex">Codex</string>
     <string name="settings_status_syncing">状态待同步</string>
@@ -133,10 +131,10 @@
     <string name="settings_status_cancelled">已撤回</string>
     <string name="settings_status_completed">已完成</string>
     <string name="settings_stop_emergency">急停</string>
-    <string name="settings_stop_emergency_desc">露米紧急中断</string>
+    <string name="settings_stop_emergency_desc">紧急中断</string>
     <string name="settings_stop_interrupt">中断</string>
     <string name="settings_stop_interrupt_desc">中断当前轮次</string>
-    <string name="settings_scope_runtime">露米网页与 QQ 的后续回复一起生效</string>
+    <string name="settings_scope_runtime">应用于全局运行默认</string>
     <string name="settings_scope_gateway">应用于当前会话</string>
     <string name="settings_scope_session">此会话的后续回复</string>
     <string name="settings_platform_current">当前平台</string>
@@ -545,8 +543,6 @@
     <string name="diag_action_stream">实时消息</string>
     <string name="diag_action_send">发送消息</string>
     <string name="diag_action_receipt">消息回执</string>
-    <string name="diag_action_fridge_ui">小冰箱</string>
-    <string name="diag_action_fridge_sync">小冰箱同步</string>
     <string name="diag_action_chat">聊天页</string>
     <string name="diag_action_download">下载</string>
     <string name="diag_action_update">更新</string>

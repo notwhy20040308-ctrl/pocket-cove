@@ -63,7 +63,7 @@ private val BARE_CONVERSATION_LINK_REGEX = Regex(
     RegexOption.IGNORE_CASE
 )
 private val BARE_PLATFORM_SESSION_ID_REGEX = Regex(
-    """(?<![A-Za-z0-9_/:.-])((?:codex|antigravity|lumi|aistudio):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![A-Za-z0-9_.:-])""",
+    """(?<![A-Za-z0-9_/:.-])([a-z][a-z0-9_-]{1,23}:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![A-Za-z0-9_.:-])""",
     RegexOption.IGNORE_CASE
 )
 

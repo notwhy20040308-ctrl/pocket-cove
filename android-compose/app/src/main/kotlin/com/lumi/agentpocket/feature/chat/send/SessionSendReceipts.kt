@@ -123,7 +123,7 @@ internal fun applyOperationReceiptOutcome(
     receipt: JSONObject?,
     pending: JSONObject?,
     chatStatus: String,
-    isAiStudio: Boolean,
+    skipMessageIdPrefix: String = "",
     upsertOperation: (opId: String, sid: String, state: String, payload: JSONObject) -> Unit,
     reconcileSendResponse: (
         opId: String,
@@ -135,7 +135,7 @@ internal fun applyOperationReceiptOutcome(
         chatStatusAtSend: String
     ) -> Boolean,
     removeLocalOptimisticOperation: (opId: String, sid: String) -> Boolean,
-    updateOperationMessage: (opId: String, sid: String, skipStudioPrefix: Boolean, mutate: (JSONObject) -> Unit) -> Unit,
+    updateOperationMessage: (opId: String, sid: String, skipMessageIdPrefix: String, mutate: (JSONObject) -> Unit) -> Unit,
     persistActiveMessagesCache: (sid: String) -> Unit,
     settleDraft: (sid: String, opId: String, effectiveState: String) -> Unit,
     restoreSubmittedAttachments: (sid: String, payload: JSONObject) -> Unit,
@@ -253,7 +253,7 @@ internal fun applyOperationReceiptOutcome(
             }
         }
         else -> {
-            updateOperationMessage(operationId, sid, isAiStudio) { message ->
+            updateOperationMessage(operationId, sid, skipMessageIdPrefix) { message ->
                 message.put("receiptState", effectiveState).put("status", effectiveState)
                 if (parsed.queueDisposition.isNotBlank()) message.put("queueDisposition", parsed.queueDisposition)
                 if (reference.isNotBlank()) message.put("reference", reference)
@@ -361,7 +361,10 @@ internal class SessionSendReceipts(
                     receipt = receipt,
                     pending = pending,
                     chatStatus = state.value.chatStatus,
-                    isAiStudio = sid.startsWith("aistudio:"),
+                    skipMessageIdPrefix = PocketExtensionRegistry.optimisticMessageIdSkipPrefix(
+                        agent = state.value.activeSession?.agent,
+                        sessionId = sid,
+                    ),
                     upsertOperation = { opId, sessionId, st, payload ->
                         store.upsertOperation(opId, sessionId, st, payload)
                     },
@@ -379,8 +382,8 @@ internal class SessionSendReceipts(
                     removeLocalOptimisticOperation = { opId, sessionId ->
                         history.removeLocalOptimisticOperation(opId, sessionId)
                     },
-                    updateOperationMessage = { opId, sessionId, skipStudioPrefix, mutate ->
-                        history.updateOperationMessage(opId, sessionId, skipStudioPrefix, mutate)
+                    updateOperationMessage = { opId, sessionId, skipPrefix, mutate ->
+                        history.updateOperationMessage(opId, sessionId, skipPrefix, mutate)
                     },
                     persistActiveMessagesCache = { sessionId ->
                         history.persistActiveMessagesCache(sessionId)

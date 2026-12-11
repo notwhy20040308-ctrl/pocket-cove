@@ -3,6 +3,7 @@ package com.lumi.agentpocket.ui.contract
 import androidx.compose.ui.graphics.Color
 import com.lumi.agentpocket.ui.contract.registry.UiSkinMeta
 import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
+import com.lumi.agentpocket.ui.contract.registry.UiSkinPluginProvider
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 import com.lumi.agentpocket.ui.contract.render.UiBackdropMode
 import com.lumi.agentpocket.ui.contract.render.UiRenderTier
@@ -121,5 +122,25 @@ class UiSkinRegistryAndPolicyTest {
         )
         assertEquals(UiBackdropMode.NONE, paper.backdropMode)
         assertFalse(paper.allowDownsampledOpticalBackdrop)
+    }
+
+    @Test
+    fun spiProviderDefaultsToPriority100AndEmptyClassLoaderDiscoveryIsSafe() {
+        val provider = object : UiSkinPluginProvider {
+            override fun createPlugin(): UiSkinPlugin = object : UiSkinPlugin {
+                override val meta: UiSkinMeta = UiSkinMeta(
+                    id = "spi_default_test",
+                    title = "SPI Default",
+                    subtitle = "Synthetic provider",
+                )
+                override val surfaceProvider: UiSurfaceProvider = FallbackUiSurfaceProvider
+            }
+        }
+        assertEquals(100, provider.priority)
+        assertEquals("spi_default_test", provider.createPlugin().id)
+
+        val emptyLoader = object : ClassLoader(null) {}
+        assertTrue(UiSkinRegistry.discoverProviders(emptyLoader).isEmpty())
+        assertTrue(UiSkinRegistry.registerDiscovered(emptyLoader).isEmpty())
     }
 }

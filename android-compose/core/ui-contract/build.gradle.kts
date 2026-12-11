@@ -9,6 +9,7 @@ android {
 
   defaultConfig {
     minSdk = 28
+    consumerProguardFiles("consumer-rules.pro")
   }
 
   compileOptions {
@@ -18,6 +19,10 @@ android {
 
   buildFeatures {
     compose = true
+  }
+
+  testOptions {
+    unitTests.isReturnDefaultValues = true
   }
 }
 
@@ -32,5 +37,7 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.core)
+  api(libs.kotlinx.coroutines.core)
   testImplementation(libs.junit)
+  testImplementation("org.json:json:20250517")
 }

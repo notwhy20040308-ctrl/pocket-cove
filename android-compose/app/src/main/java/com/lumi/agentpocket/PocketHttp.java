@@ -30,7 +30,6 @@ import org.json.JSONObject;
  * - {@link PocketAttachmentClient} (attachment chunked upload, disk cache & sampled bitmaps)
  * - {@link PocketUpdateDownloader} (signed APK / delta Range-resume downloader)
  * - {@link PocketStreamClient} (SSE streaming with Last-Event-ID resume & route failover)
- * - {@link FridgeSyncClient} (FridgeLedger offline queue sync & /v1/capabilities)
  */
 public final class PocketHttp {
     static final int CONNECT_TIMEOUT_MS = 5500;

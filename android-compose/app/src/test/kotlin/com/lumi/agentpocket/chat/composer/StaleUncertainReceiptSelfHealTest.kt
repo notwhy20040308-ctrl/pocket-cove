@@ -50,7 +50,7 @@ class StaleUncertainReceiptSelfHealTest {
                 receipt = receipt,
                 pending = pending,
                 chatStatus = chatStatus,
-                isAiStudio = false,
+                skipMessageIdPrefix = "",
                 upsertOperation = { id, _, st, payload ->
                     operationsTbl[id] = st to JSONObject(payload.toString())
                 },

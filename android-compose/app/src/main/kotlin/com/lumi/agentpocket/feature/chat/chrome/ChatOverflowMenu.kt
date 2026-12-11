@@ -77,7 +77,7 @@ internal fun ChatOverflowMenu(
     onOpenAppUpdate: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenOutline: () -> Unit,
-    onOpenAiStudio: () -> Unit,
+    onOpenRemoteModelControls: () -> Unit,
     onOpenCodexPermissions: (() -> Unit)? = null,
     onOpenAntigravityPermissions: (() -> Unit)? = null,
     onOpenXmlRules: () -> Unit,
@@ -402,16 +402,21 @@ internal fun ChatOverflowMenu(
         }
 
         if (session.chatPlatform.opensRemoteModelControls) {
+            val remoteControlsLabelRes = PocketExtensionRegistry
+                .resolveChatPlatform(session.agent, session.id)
+                ?.remoteModelControlsLabelRes
+                ?.takeIf { it != 0 }
+                ?: R.string.chat_menu_remote_model_controls
             AdaptiveDropdownMenuItem(
-                label = stringResource(R.string.chat_menu_ai_studio_controls),
+                label = stringResource(remoteControlsLabelRes),
                 tint = tokens.colors.accent,
                 emphasized = true,
                 leadingIcon = { AdaptiveMenuIcons.Sliders(it) },
                 onClick = {
                     ChatTopBarMenuPolicy.dispatchMenuAction(
-                        action = ChatTopBarMenuAction.AI_STUDIO_CONTROLS,
+                        action = ChatTopBarMenuAction.REMOTE_MODEL_CONTROLS,
                         onSessionMenu = onSessionMenu,
-                        perform = onOpenAiStudio
+                        perform = onOpenRemoteModelControls
                     )
                 }
             )
