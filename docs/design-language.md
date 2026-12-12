@@ -65,6 +65,12 @@
 
 ---
 
+### 1.6 梦幻星河（River of Stars）
+
+液态玻璃的日间和夜间配色均可选用 `star_river`。从设置的配色行或聊天菜单切换，离线可用。竖屏的河道自上而下，横屏沿宽边流动。手指点按或划过会拨动星粒，原有点按、选择文本和滚动手势保持有效。
+
+[星河背景](../android-compose/skins/skin-glass/src/main/kotlin/com/lumi/agentpocket/skin/glass/river/RiverBackdrop.kt) 在后台按屏幕比例生成星云和远景。首页显示完整光流，聊天时减速、减少星粒并压低对比度。均衡及画质优先支持动态效果。禁止装饰动画的档位、减少动态效果或系统关闭动画时显示静态星河。
+
 ## 2. Paper Journal（纸质手账）
 
 主源：[PaperJournal.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/components/PaperJournal.kt)、[PaperStationerySheet.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/engine/PaperStationerySheet.kt)、[JournalDirectoryMasthead.kt](../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/directory/JournalDirectoryMasthead.kt)。

@@ -162,6 +162,9 @@ public fun resolveUiRenderPolicy(
     }
 }
 
+/** Contrast and motion hint for decorative layers behind a reading surface. */
+public val LocalReadingSurface = androidx.compose.runtime.compositionLocalOf { false }
+
 public val LocalUiRenderPolicy = staticCompositionLocalOf {
     resolveUiRenderPolicy(
         tier = UiRenderTier.BALANCED,

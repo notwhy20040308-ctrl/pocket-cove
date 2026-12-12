@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.R
 import com.lumi.agentpocket.core.theme.AppLanguage
+import com.lumi.agentpocket.core.theme.LocalAppLanguageContext
+import androidx.compose.ui.platform.LocalConfiguration
 import com.lumi.agentpocket.ui.contract.registry.UiPaletteOption
 import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
@@ -154,14 +156,16 @@ internal fun SettingsAppearanceQuickSwitch(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val configuration = LocalAppLanguageContext.current?.resources?.configuration ?: LocalConfiguration.current
                 for (option in modePalettes) {
+                    val paletteLabel = option.labelFor(configuration.locales[0].language)
                     val selected = state.themePalette == option.id
                     val chipMod = with(provider) {
                         Modifier
                             .then(if (scrollable) Modifier else Modifier.weight(1f))
                             .clip(skinTokens.shapes.chip)
                             .chipSurface(tokens = skinTokens, tint = option.swatchColor, selected = selected)
-                            .semantics { contentDescription = option.label }
+                            .semantics { contentDescription = paletteLabel }
                             .selectable(selected = selected, role = Role.RadioButton) {
                                 onSelectPalette(option.id)
                             }
@@ -183,7 +187,7 @@ internal fun SettingsAppearanceQuickSwitch(
                                 )
                         )
                         Text(
-                            text = option.label,
+                            text = paletteLabel,
                             fontSize = 11.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (selected) {

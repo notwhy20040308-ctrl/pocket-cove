@@ -46,6 +46,8 @@ import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeBottom
 import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeTop
 import com.lumi.agentpocket.skin.glass.backdrop.chromeEdgeContentFadeMask
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
+import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
+import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
 import com.lumi.agentpocket.skin.glass.snowglobe.snowglobeFrozenGlassFinish
 import com.lumi.agentpocket.skin.glass.surface.AppliedGlassWindowBlur
 import com.lumi.agentpocket.skin.glass.surface.GlassChromeIndication
@@ -91,8 +93,10 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         captureContent: Boolean,
         content: @Composable () -> Unit,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            DreamyStaticBackdrop(
+        val river = if (tokens.palette == GlassSkinManifest.RIVER) rememberRiverScene(tokens.night) else null
+        val shellModifier = river?.observe(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()
+        Box(modifier = shellModifier) {
+            if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
                 nightMode = tokens.night,
                 palette = tokens.palette,
                 modifier = Modifier.fillMaxSize(),

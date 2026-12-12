@@ -53,6 +53,7 @@ import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnosticHook
 import com.lumi.agentpocket.ui.contract.plugin.LocalUiWidgetSlots
 import com.lumi.agentpocket.ui.contract.plugin.UiWidgetSlotOverrides
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.LocalReadingSurface
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlinx.coroutines.Dispatchers
@@ -588,6 +589,7 @@ class MainActivity : ComponentActivity() {
                     LocalPocketPerformanceProfile provides workbenchProfile,
                     LocalRenderPolicy provides workbenchPolicy,
                     LocalUiRenderPolicy provides uiWorkbenchPolicy,
+                    LocalReadingSurface provides (activeSessionId != null),
                     LocalPlatformDescriptors provides dir.platformDescriptors,
                 ) {
                     AgentPocketTheme(nightMode = chrome.nightMode, palette = chrome.themePalette) {

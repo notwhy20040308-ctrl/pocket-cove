@@ -7,6 +7,7 @@ import com.lumi.agentpocket.ui.contract.registry.UiSkinRegistry
 
 public object GlassSkinManifest {
     public const val SKIN_ID: String = "liquid_glass"
+    public const val RIVER: String = "star_river"
 
     public val meta: UiSkinMeta = UiSkinMeta(
         id = SKIN_ID,
@@ -51,6 +52,14 @@ public object GlassSkinManifest {
                 seasonalBackdrop = true,
                 swatchColor = GlassMaterialSource.resolve(night = false, palette = "snowglobe").accent,
             ),
+            UiPaletteOption(
+                id = RIVER,
+                label = "梦幻星河",
+                englishLabel = "River of Stars",
+                primaryContainer = Color(0xFFDFE6FF),
+                background = Color(0xFFDDEAFF),
+                swatchColor = GlassMaterialSource.resolve(night = false, palette = RIVER).accent,
+            ),
         ),
         nightPalettes = listOf(
             UiPaletteOption(
@@ -77,6 +86,12 @@ public object GlassSkinManifest {
                 englishLabel = "Snowglobe",
                 seasonalBackdrop = true,
                 swatchColor = GlassMaterialSource.resolve(night = true, palette = "snowglobe").accent,
+            ),
+            UiPaletteOption(
+                id = RIVER,
+                label = "梦幻星河",
+                englishLabel = "River of Stars",
+                swatchColor = GlassMaterialSource.resolve(night = true, palette = RIVER).accent,
             ),
         ),
     )

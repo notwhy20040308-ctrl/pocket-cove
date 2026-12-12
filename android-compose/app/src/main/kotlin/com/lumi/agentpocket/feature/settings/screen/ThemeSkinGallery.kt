@@ -120,6 +120,7 @@ private fun LiquidGlassMiniPreview(night: Boolean, palette: String) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
     ) {
+        if (palette == STAR_RIVER_PALETTE_ID) DreamyStaticBackdrop(night, palette)
         Canvas(Modifier.fillMaxSize()) {
             val scaleY = size.height / 106.dp.toPx()
             withTransform({ scale(1f, scaleY, pivot = Offset.Zero) }) {

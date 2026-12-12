@@ -70,7 +70,7 @@ internal fun glassInkPrimary(night: Boolean, palette: String): Color {
     val base = when {
         night -> Color(0xFFF5F8FC)
         palette == "cream" -> Color(0xFF1E130B)
-        palette == "sky" -> Color(0xFF0B1522)
+        palette == "sky" || palette == GlassSkinManifest.RIVER -> Color(0xFF0B1522)
         palette == "snowglobe" -> Color(0xFF0C1A28)
         else -> Color(0xFF0A1F1A)
     }
@@ -165,7 +165,20 @@ public object GlassMaterialSource {
     )
 
     public fun resolve(night: Boolean, palette: String = "mint"): GlassMaterialRecipe {
-        val base = if (night) resolveNight(palette) else resolveDay(palette)
+        val base = when {
+            palette == GlassSkinManifest.RIVER && night -> resolveNight("sky").copy(
+                palette = palette, accent = Color(0xFF95C8FF), userBubbleAccent = Color(0xFF293263),
+                backdropBaseTop = Color(0xFF090E2A), backdropBaseMid = Color(0xFF171B44),
+                backdropBaseBottom = Color(0xFF080F2B),
+            )
+            palette == GlassSkinManifest.RIVER -> resolveDay("sky").copy(
+                palette = palette, accent = Color(0xFF4651BF), userBubbleAccent = Color(0xFF4651BF),
+                backdropBaseTop = Color(0xFFE1E8FF), backdropBaseMid = Color(0xFFDBF0FF),
+                backdropBaseBottom = Color(0xFFE8E3FF),
+            )
+            night -> resolveNight(palette)
+            else -> resolveDay(palette)
+        }
         return GlassLiveOverrides.applyRecipe(base)
     }
 

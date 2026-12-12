@@ -110,6 +110,7 @@ internal val LocalPocketHazeState = SkinLocalPocketHazeState
 internal val LocalAppliedGlassWindowBlur = SkinLocalAppliedGlassWindowBlur
 internal val LocalThemePalette = SkinLocalThemePalette
 internal const val SNOWGLOBE_PALETTE_ID: String = SKIN_SNOWGLOBE_PALETTE_ID
+internal const val STAR_RIVER_PALETTE_ID: String = com.lumi.agentpocket.skin.glass.GlassSkinManifest.RIVER
 internal const val GLASS_USER_NIGHT_TOUCH_SCALE: Float = SKIN_GLASS_USER_NIGHT_TOUCH_SCALE
 
 @Composable

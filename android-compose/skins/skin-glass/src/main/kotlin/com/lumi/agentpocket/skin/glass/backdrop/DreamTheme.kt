@@ -17,6 +17,8 @@ import com.lumi.agentpocket.skin.glass.GlassSkinManifest
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
 import com.lumi.agentpocket.skin.glass.snowglobe.SnowglobeSeasonalBackdrop
+import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
+import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
 
 private fun buildLightScheme(palette: String) = resolveGlassUiSkinTokens(
     night = false,
@@ -123,7 +125,9 @@ fun DreamyStaticBackdrop(
 ) {
     val liveRev = GlassLiveOverrides.composeRevision
     val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = nightMode)
-    if (GlassSkinManifest.meta.palette(palette, nightMode)?.seasonalBackdrop == true || liveMode?.hasCustomBackdrop == true) {
+    if (palette == GlassSkinManifest.RIVER) {
+        Box(modifier.fillMaxSize()) { RiverBackdrop(rememberRiverScene(nightMode, preview = true)) }
+    } else if (GlassSkinManifest.meta.palette(palette, nightMode)?.seasonalBackdrop == true || liveMode?.hasCustomBackdrop == true) {
         SnowglobeSeasonalBackdrop(
             nightMode = nightMode,
             palette = palette,

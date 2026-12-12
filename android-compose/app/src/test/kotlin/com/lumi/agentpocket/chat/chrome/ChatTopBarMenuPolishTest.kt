@@ -63,15 +63,20 @@ class ChatTopBarMenuPolishTest {
         var paceIndex = 0
         var edgeHandleLeft = false
         val paces = StreamingRenderPacer.PacePreset.entries
-        repeat(4) {
+        val glass = com.lumi.agentpocket.skin.glass.GlassSkinManifest.meta
+        val visited = mutableSetOf<String>()
+        repeat(glass.nightPalettes.size) {
             ChatTopBarMenuPolicy.dispatchMenuAction(
                 action = ChatTopBarMenuAction.CYCLE_PALETTE,
                 onSessionMenu = { menuOpen = it }
             ) {
-                palette = com.lumi.agentpocket.skin.glass.GlassSkinManifest.meta.nextPalette(palette, true)!!.id
+                palette = glass.nextPalette(palette, true)!!.id
             }
+            assertTrue(visited.add(palette))
             assertTrue("Overflow menu must remain open after palette cycle tap #${it + 1}", menuOpen)
         }
+        assertEquals(glass.nightPalettes.map { it.id }.toSet(), visited)
+        assertTrue(visited.contains("star_river"))
         assertEquals("sky", palette)
 
         repeat(paces.size) {
