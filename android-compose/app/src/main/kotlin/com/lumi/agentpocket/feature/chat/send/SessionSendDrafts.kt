@@ -31,7 +31,7 @@ internal class SessionSendDrafts(
     private val pendingDraftQueueLock = Any()
     private val pendingAsyncDraftSids = LinkedHashSet<String>()
     private var draftDrainRunning = false
-    private var draftStateSyncJob: Job? = null
+    private val draftStateSyncJobs = ConcurrentHashMap<String, Job>()
 
     fun loadDraftIndex(): Set<String> {
         val raw = store.get("draft_index", "")
@@ -164,8 +164,7 @@ internal class SessionSendDrafts(
     }
 
     private fun scheduleDeferredDraftSync(sid: String) {
-        draftStateSyncJob?.cancel()
-        draftStateSyncJob = scope.launch(Dispatchers.Default) {
+        val job = scope.launch(Dispatchers.Default) {
             delay(380L)
             // Keep live keystrokes in draftCache + ChatContinuity.editor and persist to disk off-thread
             // without mutating root AgentPocketUiState.activeDraft mid-typing (which rebuilt the 60-field
@@ -175,6 +174,8 @@ internal class SessionSendDrafts(
             }
             if (needsPersist) enqueueAsyncDraftPersist(sid)
         }
+        draftStateSyncJobs.put(sid, job)?.cancel()
+        job.invokeOnCompletion { draftStateSyncJobs.remove(sid, job) }
     }
 
     fun updateActiveDraft(newText: String) {
@@ -202,7 +203,7 @@ internal class SessionSendDrafts(
             activeSid to needsImmediateStatePublish
         }
         if (publishedImmediately) {
-            draftStateSyncJob?.cancel()
+            draftStateSyncJobs.remove(sid)?.cancel()
             enqueueAsyncDraftPersist(sid)
         } else {
             scheduleDeferredDraftSync(sid)
@@ -221,7 +222,7 @@ internal class SessionSendDrafts(
             applyDraftInMemoryLocked(next, acceptedSubmission = false)
         }
         if (toPersist != null) {
-            draftStateSyncJob?.cancel()
+            draftStateSyncJobs.remove(sid)?.cancel()
             synchronized(pendingDraftQueueLock) { pendingAsyncDraftSids.remove(sid) }
             writeDraftToStore(toPersist.first)
             return true
@@ -241,7 +242,7 @@ internal class SessionSendDrafts(
             if (next != current) applyDraftInMemoryLocked(next, normalizedState in setOf("queued", "accepted", "completed", "applied")) else null
         }
         if (toPersist != null) {
-            draftStateSyncJob?.cancel()
+            draftStateSyncJobs.remove(sid)?.cancel()
             synchronized(pendingDraftQueueLock) {
                 pendingAsyncDraftSids.remove(sid)
             }
@@ -262,7 +263,7 @@ internal class SessionSendDrafts(
                 )
             )
         }
-        draftStateSyncJob?.cancel()
+        draftStateSyncJobs.remove(sid)?.cancel()
         synchronized(pendingDraftQueueLock) { pendingAsyncDraftSids.remove(sid) }
         writeDraftToStore(submitted.first)
     }
@@ -287,7 +288,7 @@ internal class SessionSendDrafts(
             }
         }
         if (settledInMemory) {
-            draftStateSyncJob?.cancel()
+            draftStateSyncJobs.remove(sid)?.cancel()
             enqueueAsyncDraftPersist(sid)
             state.update {
                 if (it.activeSession?.id == sid) it.copy(steerConflict = null) else it
@@ -350,7 +351,7 @@ internal class SessionSendDrafts(
             row
         }
         unlockedDraft?.let { settled ->
-            draftStateSyncJob?.cancel()
+            draftStateSyncJobs.remove(sid)?.cancel()
             synchronized(pendingDraftQueueLock) { pendingAsyncDraftSids.remove(sid) }
             writeDraftToStore(settled)
             if (pending != null) restoreSubmittedAttachments(sid, pending)

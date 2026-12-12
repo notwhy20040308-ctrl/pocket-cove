@@ -80,7 +80,7 @@ internal class BacklogAttachmentUploader(
                     nowMs = System.currentTimeMillis()
                 )
                 if (cached != null) {
-                    PocketAttachmentClient.cacheAttachmentBytes(appContext, cached.serverId, bytes)
+                    PocketAttachmentClient.cacheAttachmentBytes(appContext.cacheDir, store.hostId, cached.serverId, bytes)
                     val readyItem = PendingAttachmentItem(
                         localId = localId,
                         name = effectiveName,
@@ -109,7 +109,7 @@ internal class BacklogAttachmentUploader(
                 val att = res.optJSONObject("attachment") ?: res
                 val srvId = att.optString("id", "")
                 if (srvId.isEmpty()) throw Exception(appContext.localizedString(R.string.hub_att_missing_id))
-                PocketAttachmentClient.cacheAttachmentBytes(appContext, srvId, bytes)
+                PocketAttachmentClient.cacheAttachmentBytes(appContext.cacheDir, store.hostId, srvId, bytes)
                 val normalizedAtt = JSONObject(att.toString()).apply {
                     if (optString("id").isEmpty()) put("id", srvId)
                     if (optString("name").isEmpty()) put("name", effectiveName)

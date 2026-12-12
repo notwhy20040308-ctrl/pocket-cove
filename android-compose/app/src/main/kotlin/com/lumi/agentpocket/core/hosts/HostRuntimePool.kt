@@ -128,6 +128,58 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     private val _activeHostId = MutableStateFlow(_hostIndex.value.active)
     internal val activeHostId: StateFlow<String> = _activeHostId.asStateFlow()
 
+    internal val desk = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, DeskSnapshot>()
+    private var deskGeneration = 0L
+
+    internal suspend fun refreshDeskHosts(entries: List<HostEntry>, includeReviews: Boolean) {
+        val generation = ++deskGeneration
+        val keys = entries.map { it.deskKey }.toSet()
+        desk.keys.retainAll(keys)
+        for (host in entries) {
+            val key = host.deskKey
+            val prior = desk[key]?.copy(cached = true)
+                ?: runCatching { readDeskCache(appContext, host) }.getOrNull()
+                ?: DeskSnapshot()
+            if (generation != deskGeneration) return
+            desk[key] = prior
+        }
+        for (batch in entries.chunked(2)) {
+            kotlinx.coroutines.coroutineScope {
+                batch.forEach { host ->
+                    launch {
+                        val key = host.deskKey
+                        val prior = desk[key] ?: return@launch
+                        val result = refreshDesk(appContext, host, prior)
+                        if (generation != deskGeneration || !isActive) return@launch
+                        desk[key] = result
+                        if (host.hostId != _activeHostId.value && !result.cached) {
+                            withContext(Dispatchers.IO) {
+                                hosts.observeSummary(
+                                    id = host.hostId,
+                                    online = true,
+                                    runningCount = result.runningCount,
+                                    pendingCount = result.pending?.takeUnless { it === prior.pending }?.rows?.size,
+                                )
+                            }
+                            broadcastHostIndex(hosts.index())
+                        }
+                        if (includeReviews && isActive && generation == deskGeneration) {
+                            val reviews = readDeskReviews(appContext, host, prior.reviews)
+                            if (generation == deskGeneration && isActive) desk[key] = result.copy(reviews = reviews)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun openDeskSession(row: DeskSession) {
+        val index = hosts.index()
+        val host = index.resolveDeskHost(row.target) ?: return
+        if (host.hostId != _activeHostId.value && !switchHost(host.hostId)) return
+        activeRuntime().openChat(row.item)
+    }
+
     private val appInForeground = AtomicBoolean(false)
     private val lastSecondaryPrewarmMs = LinkedHashMap<String, Long>()
     private var foregroundWatchJob: Job? = null
@@ -351,15 +403,15 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
                     )
                 }
             }
-            val updated = hosts.observeSummary(
+            hosts.observeSummary(
                 id = entry.hostId,
                 online = !summary.networkError,
                 rttMs = summary.rttMs,
                 runningCount = summary.activeSessions,
-                pendingCount = entry.pendingCount,
+                pendingCount = null,
             )
             withContext(Dispatchers.Main.immediate) {
-                broadcastHostIndex(updated)
+                broadcastHostIndex(hosts.index())
             }
             if (summary.sessionsUpdated) {
                 pool.peek(entry.hostId)?.reloadPrewarmedDirectory()

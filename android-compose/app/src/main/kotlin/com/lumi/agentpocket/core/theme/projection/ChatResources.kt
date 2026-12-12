@@ -8,6 +8,7 @@ internal interface ChatResources {
     suspend fun searchHistory(query: String): ChatRemoteSearchState? = null
     fun camera(): String
     fun saveCamera(value: String)
+    val attachmentHostId: String? get() = null
     fun thumbnail(url: String): android.graphics.Bitmap?
     fun attachment(url: String): java.io.File
     fun children(): List<PocketModels.SessionItem>

@@ -88,6 +88,28 @@ async function seedCodexSubagentFixture(dir, workspaceDir) {
   return { codexHome, parentKey: "codex:" + parentId, childKey: "codex:" + childId };
 }
 
+test("native children attach only to a unique active team in the same project", () => {
+  const native = projectNativeMissions([
+    { id: "codex:parent", projectId: "p" },
+    { id: "codex:child", parentSessionId: "codex:parent", status: "running" },
+  ]);
+  const team = { project: "p", coordinator_session_key: "codex:parent", state: "working", members: [] };
+  const first = { ...team, mission_id: "A" };
+  const second = { ...team, mission_id: "B" };
+  const closed = { ...team, mission_id: "C", state: "ended", is_active: false };
+  const other = { ...team, mission_id: "D", project: "other" };
+  const independent = native.missions[0].mission_id;
+  function owner(...missions) {
+    return mergeMissionsSnapshots({ missions }, native).missions
+      .flatMap(m => m.members.filter(s => s.session_key === "codex:child").map(() => m.mission_id));
+  }
+  assert.deepEqual(owner(first, second), [independent]);
+  assert.deepEqual(owner(second, first), [independent]);
+  assert.deepEqual(owner(other, closed), [independent]);
+  assert.deepEqual(owner(closed, other, first), ["A"]);
+  assert.deepEqual(owner(first, other, closed), ["A"]);
+});
+
 test("projectNativeMissions and mergeMissionsSnapshots deduplicate by mission, parent session, and member session", () => {
   const sessions = [
     {
@@ -233,7 +255,7 @@ test("LocalWorkspaceProvider serves native missions and structured 501 for unsup
     defaultWorkspaces: [workspaceDir],
     projectPeers: { "codex:peer-session": { id: "peer-proj", name: "Peer Project" } },
     codexHome,
-    antigravityBrain: join(dir, "brain"),
+    antigravityBrain: join(dir, "brain"), antigravityUsageSnapshot: null,
   }, { workbenchProvider: createWorkbenchProvider });
   t.after(async () => {
     await gateway.close();
@@ -319,6 +341,7 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
   const { codexHome, parentKey, childKey } = await seedCodexSubagentFixture(dir, workspaceDir);
 
   const received = [];
+  let roleList;
   const apmServer = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -331,6 +354,18 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
       body: Buffer.concat(chunks).toString("utf8"),
     });
     const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/api/projects/coordinators") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ ok: true, items: [
+        { project: "sample-project", session_id: "codex:lead", label: "Owner", aliases: ["alias"], note: "private", roles: roleList },
+      ] }));
+    }
+    if (url.pathname === "/api/coordinator-roles" && req.method === "POST") {
+      const { project, action, ...role } = JSON.parse(received.at(-1).body);
+      roleList = [{ ...role, revision: 1 }, {...role, gatewayId:"other-host",name:"Other",revision:1}];
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ ok:true, roles:roleList.slice(0,1) }));
+    }
     if (url.pathname === "/api/integration/project-state") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({
@@ -411,7 +446,7 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
     apmConnectionFile,
     stateDir: join(dir, "state"),
     codexHome,
-    antigravityBrain: join(dir, "brain"),
+    antigravityBrain: join(dir, "brain"), antigravityUsageSnapshot: null,
     lumiDatabase: join(dir, "lumi.sqlite"),
     lumiBaseUrl: "http://127.0.0.1:1",
     fridgeBaseUrl: "http://127.0.0.1:1",
@@ -429,6 +464,30 @@ test("gateway with apmConnectionFile activates ApmWorkbenchProvider, cuts boomer
     provider: "apm",
     capabilities: { projects: true, issues: true, ideas: true, batches: true, missions: true },
   });
+  const catalogue = await (await fetch(base + "/api/workbench/projects?include_coordinators=1", { headers })).json();
+  assert.deepEqual(catalogue.coordinators, { available: true, items: [
+    { project: "sample-project", sessionId: "codex:lead", label: "Owner", aliases: ["alias"] },
+  ] });
+  roleList = [];
+  const directory = async () => (await (await fetch(base + "/api/workbench/projects?include_coordinators=1", { headers })).json())
+    .coordinators.items[0];
+  const published = await directory();
+  assert.equal(published.roleGatewayId, health.gatewayId);
+  assert.deepEqual(published.roles, []);
+  const change = gatewayId => fetch(base + "/api/workbench/coordinator-roles", {
+    method:"POST", headers, body:JSON.stringify({gatewayId, id:"R", project:published.project, action:"assign",
+      name:"Review", duty:"tests", sessionId:"codex:worker", revision:0, title:"Reviewer"}),
+  });
+  const count = received.length;
+  assert.equal((await change("other-host")).status, 409);
+  assert.equal(received.length, count);
+  const saved = await change(health.gatewayId);
+  assert.equal(saved.status, 200);
+  const current = await directory();
+  assert.deepEqual(current.roles, (await saved.json()).roles);
+  assert.equal(current.sessionId, "codex:lead");
+  assert.equal(current.roles.length, 1);
+  assert.equal(current.roles[0].revision, 1);
 
   // 2. Proxies /issues, /ideas, /batches and forwards X-Workbench-Client: mobile.
   for (const area of ["issues", "ideas", "batches"]) {

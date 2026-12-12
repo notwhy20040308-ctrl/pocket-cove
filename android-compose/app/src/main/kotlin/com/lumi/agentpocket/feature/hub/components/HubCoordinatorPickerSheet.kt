@@ -38,6 +38,8 @@ import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 @Composable
 internal fun HubCoordinatorStrip(
     resolved: ResolvedProjectCoordinator?,
+    registry: ProjectCoordinators,
+    manageRoles: Boolean,
     isCoordinatorRunning: Boolean,
     night: Boolean,
     theme: UiSkinTokens,
@@ -51,10 +53,17 @@ internal fun HubCoordinatorStrip(
         resolved.isLiveInSessions -> skinTokens.colors.accent
         else -> skinTokens.colors.inkSecondary.copy(alpha = 0.60f)
     }
-    val desc = if (resolved != null) {
-        stringResource(R.string.hub_coord_cd_bound, resolved.displayTitle)
-    } else {
-        stringResource(R.string.hub_coord_assign_prompt)
+    val official = registry is ProjectCoordinators.Registered && resolved != null
+    val prompt = when (registry) {
+        ProjectCoordinators.Local -> R.string.hub_role_directory
+        ProjectCoordinators.Unavailable -> R.string.hub_contact_unavailable
+        is ProjectCoordinators.Registered -> R.string.hub_contact_unassigned
+    }
+    val desc = when {
+        manageRoles -> stringResource(R.string.hub_role_directory)
+        resolved == null -> stringResource(prompt)
+        official -> stringResource(R.string.hub_contact_open, resolved.displayTitle)
+        else -> stringResource(R.string.hub_contact_edit, resolved.displayTitle)
     }
     val stripMod = with(surfaceProvider) {
         Modifier
@@ -86,7 +95,7 @@ internal fun HubCoordinatorStrip(
         )
         if (resolved != null) {
             Text(
-                text = stringResource(R.string.hub_coord_label),
+                text = stringResource(if (official) R.string.hub_contact_apm else R.string.hub_role_primary),
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 fontFamily = skinTokens.typography.metaFont,
@@ -113,7 +122,11 @@ internal fun HubCoordinatorStrip(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = stringResource(R.string.hub_coord_change),
+                text = stringResource(when {
+                    manageRoles -> R.string.hub_role_manage
+                    official -> R.string.hub_contact_view
+                    else -> R.string.hub_coord_change
+                }),
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -123,7 +136,7 @@ internal fun HubCoordinatorStrip(
             )
         } else {
             Text(
-                text = stringResource(R.string.hub_coord_assign_prompt),
+                text = stringResource(prompt),
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
@@ -160,6 +173,7 @@ internal fun HubCoordinatorPickerSheet(
     palette: String,
     onSelect: (PocketModels.SessionItem) -> Unit,
     onClearBinding: (() -> Unit)? = null,
+    pickerTitle: String? = null,
     onDismiss: () -> Unit
 ) {
     val surfaceProvider = LocalUiSurfaceProvider.current
@@ -192,7 +206,7 @@ internal fun HubCoordinatorPickerSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HubComposerHeader(
-                title = stringResource(R.string.hub_coord_picker_title),
+                title = pickerTitle ?: stringResource(R.string.hub_contact_once),
                 theme = theme,
                 night = night,
                 badgeText = projectLabel,
@@ -214,7 +228,7 @@ internal fun HubCoordinatorPickerSheet(
                 }
                 Box(modifier = hintMod) {
                     Text(
-                        text = stringResource(R.string.hub_coord_picker_handoff_hint, pendingItemLabel),
+                        text = stringResource(R.string.hub_contact_draft, pendingItemLabel),
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
                         color = theme.colors.inkPrimary,
@@ -315,7 +329,7 @@ internal fun HubCoordinatorPickerSheet(
                     modifier = clearBtnMod
                 ) {
                     Text(
-                        text = stringResource(R.string.hub_coord_picker_clear_binding),
+                        text = stringResource(R.string.hub_contact_clear),
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = theme.colors.inkSecondary
@@ -414,7 +428,7 @@ private fun CoordinatorCandidateRow(
         if (candidate.isBound) {
             Icon(
                 imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.hub_coord_cd_selected),
+                contentDescription = stringResource(R.string.hub_contact_local),
                 tint = theme.colors.accent,
                 modifier = Modifier.size(18.dp)
             )

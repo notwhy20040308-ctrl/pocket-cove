@@ -603,6 +603,7 @@ class MainActivity : ComponentActivity() {
                                 SessionNavigationController(activeMeta.sessionBackStackDepth, onBackToHome = ::leaveChatFromUi)
                             },
                             LocalReduceMotion provides reduceMotion,
+                            LocalDeskPool provides hostPool.takeUnless { chrome.offlineDemoMode },
                         ) {
                             PocketAppRootCompositionLocals(
                                 vm, chrome, dir, modals, activeSession, skin, hostHubController, themeHost.continuity, themeHost.resources,

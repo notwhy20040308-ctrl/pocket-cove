@@ -235,9 +235,23 @@ internal fun PocketAppMainStage(
             LocalPadTopologyHostBridge provides topologyHostBridge,
             LocalPadTopologyActions provides rootTopologyActions,
             LocalSecondaryChatContent provides { session ->
-                SecondaryChatHost(
-                    session, ctx, vm, skin, themeHost, secondaryReading, hostOverlayOpen, showSettings,
-                )
+                val remote = LocalSecondaryDeskRow.current
+                val pool = LocalDeskPool.current
+                val remoteHost = remote?.let { LocalHostHubController.current.index.resolveDeskHost(it.target) }
+                if (remote == null || remoteHost?.hostId == vm.store.hostId) {
+                    SecondaryChatHost(
+                        session, ctx, vm, skin, themeHost, secondaryReading, hostOverlayOpen, showSettings,
+                        localSelection = remote?.item,
+                    )
+                } else if (remoteHost != null && pool != null && remoteHost.hostId != vm.store.hostId) {
+                    androidx.compose.runtime.key(remoteHost.hostId) {
+                        val other = remember(pool) { pool.runtimeFor(remoteHost.hostId) }
+                        SecondaryChatHost(
+                            session, ctx, other, skin, themeHost, remember { mutableMapOf() }, hostOverlayOpen,
+                            showSettings, remote = remote,
+                        )
+                    }
+                }
             },
         ) {
             WorkbenchShellHost(

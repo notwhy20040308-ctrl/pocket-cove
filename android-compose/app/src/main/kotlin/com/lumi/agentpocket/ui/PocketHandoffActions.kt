@@ -15,27 +15,19 @@ internal class PocketHandoffActions(
     private val closeChat: () -> Unit,
 ) {
     fun discussIssue(issue: BacklogModels.IssueItem, origin: HandoffOrigin): String? {
-        val st = state.value
-        val allowSession: (PocketModels.SessionItem) -> Boolean = { s ->
-            !s.id.startsWith("fixture:") || (st.offlineDemoMode && WorkbenchFixtures.isOfflineDemoSessionId(s.id))
-        }
-        val bindings = ProjectCoordinatorStore.readAll(store)
-        val resolvedCoord = ProjectCoordinatorStore.resolveCoordinator(
-            projectId = issue.project,
-            bindings = bindings,
-            sessions = st.sessions,
-            fallbackCoordinatorSessionId = issue.coordinatorSessionId,
-            fallbackCoordinatorLabel = issue.coordinatorLabel,
-            missions = st.projectHub.effectiveMissions()
-        )
-        val target = resolvedCoord?.sessionId?.let { findOrBuildSessionItem(it) }
-            ?: st.activeSession?.takeIf(allowSession)
-            ?: st.sessions.firstOrNull { allowSession(it) && it.agent.equals("antigravity", ignoreCase = true) }
-            ?: st.sessions.firstOrNull(allowSession)
+        val target = handoffTarget(issue.handoffSessionId)
         if (target == null) return appContext.localizedString(R.string.vm_err_no_coordinator)
-        val owner = BacklogModels.resolveIssueAssignee(issue, st.sessions)
+        val owner = BacklogModels.resolveIssueAssignee(issue, state.value.sessions)
         val snippet = ProjectCoordinatorStore.formatIssueHandoffDraft(issue, owner)
         return bringHandoff(issue.id, issue.project, snippet, target, origin)
+    }
+
+    private fun handoffTarget(sessionId: String?): PocketModels.SessionItem? {
+        if (sessionId.isNullOrBlank()) return null
+        if (sessionId.startsWith("fixture:") &&
+            !(state.value.offlineDemoMode && WorkbenchFixtures.isOfflineDemoSessionId(sessionId))
+        ) return null
+        return findOrBuildSessionItem(sessionId)?.takeIf { it.id == sessionId }
     }
 
     private fun bringHandoff(
@@ -101,21 +93,7 @@ internal class PocketHandoffActions(
     }
 
     fun discussIdea(idea: BacklogModels.IdeaItem, origin: HandoffOrigin): String? {
-        val st = state.value
-        val allowSession: (PocketModels.SessionItem) -> Boolean = { s ->
-            !s.id.startsWith("fixture:") || (st.offlineDemoMode && WorkbenchFixtures.isOfflineDemoSessionId(s.id))
-        }
-        val bindings = ProjectCoordinatorStore.readAll(store)
-        val resolvedCoord = ProjectCoordinatorStore.resolveCoordinator(
-            projectId = idea.project,
-            bindings = bindings,
-            sessions = st.sessions,
-            missions = st.projectHub.effectiveMissions()
-        )
-        val target = resolvedCoord?.sessionId?.let { findOrBuildSessionItem(it) }
-            ?: st.activeSession?.takeIf(allowSession)
-            ?: st.sessions.firstOrNull { allowSession(it) && it.agent.equals("antigravity", ignoreCase = true) }
-            ?: st.sessions.firstOrNull(allowSession)
+        val target = handoffTarget(idea.handoffSessionId)
         if (target == null) return appContext.localizedString(R.string.vm_err_no_coordinator)
         val snippet = ProjectCoordinatorStore.formatIdeaHandoffDraft(idea)
         return bringHandoff(idea.id, idea.project, snippet, target, origin)

@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +59,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -302,6 +302,8 @@ internal fun BoxScope.UnifiedChatComposer(
             )
 
             UnifiedComposerInputBar(
+                sourceSessionId = session.id,
+                attachments = state.pendingAttachments,
                 continuity = continuity,
                 activeDraftState = latestActiveDraft,
                 onUpdateDraft = onUpdateDraft,
@@ -804,6 +806,8 @@ private fun UnifiedComposerSlashSlotHost(
 
 @Composable
 private fun UnifiedComposerInputBar(
+    sourceSessionId: String,
+    attachments: List<ComposerAttachment>,
     continuity: ChatContinuity,
     activeDraftState: State<WorkbenchModels.SessionDraft>,
     onUpdateDraft: (String) -> Unit,
@@ -908,6 +912,23 @@ private fun UnifiedComposerInputBar(
                 tint = inkMain,
                 modifier = Modifier.size(if (isLandscapePad) 15.dp else ComposerToolbarMetrics.EXPAND_ICON_SIZE_DP.dp),
             )
+        }
+        val index = LocalHostHubController.current.index
+        if (index.hosts.size > 1 && LocalPadWorkbenchBridge.current?.paneSlot != PadPaneSlot.SECONDARY) {
+            val label = stringResource(R.string.device_send_title)
+            var opened by remember(index.active, sourceSessionId) { mutableStateOf(false) }
+            UnifiedComposerToolButton(
+                tooltipText = label, desc = label, tokens = tokens, provider = provider,
+                clickEnabled = true, active = opened, danger = false, compact = isLandscapePad,
+                onClick = { opened = true },
+            ) {
+                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = inkMain)
+            }
+            if (opened) {
+                DeviceSendSheet(index, sourceSessionId, continuity.editorValue(activeDraftState.value).text, attachments) {
+                    opened = false
+                }
+            }
         }
     }
 

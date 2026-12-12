@@ -4,11 +4,14 @@ import android.content.Context
 import com.lumi.agentpocket.SessionSendController.Companion.UNBLOCKED_MISSING_RECEIPT_TOAST
 import com.lumi.agentpocket.SessionSendController.Companion.parseOperationReceipt
 import com.lumi.agentpocket.SessionSendController.Companion.readOperationReceipt
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -117,6 +120,11 @@ internal data class PolledReceiptOutcome(
     val isMissingReceipt: Boolean = false
 )
 
+internal data class ReceiptOwner(val hostId: String, val gatewayId: String) {
+    fun stillBound(index: HostIndex): Boolean =
+        index.hosts.singleOrNull { it.hostId == hostId }?.gatewayId.equals(gatewayId, true)
+}
+
 internal fun applyOperationReceiptOutcome(
     sid: String,
     operationId: String,
@@ -124,6 +132,7 @@ internal fun applyOperationReceiptOutcome(
     pending: JSONObject?,
     chatStatus: String,
     skipMessageIdPrefix: String = "",
+    background: Boolean = false,
     upsertOperation: (opId: String, sid: String, state: String, payload: JSONObject) -> Unit,
     reconcileSendResponse: (
         opId: String,
@@ -156,6 +165,21 @@ internal fun applyOperationReceiptOutcome(
         receipt: JSONObject
     ) -> Unit
 ): PolledReceiptOutcome {
+    val owner = pending?.optString("receiptGatewayId").orEmpty()
+    val parts = listOfNotNull(receipt, receipt?.optJSONObject("operation"))
+    val mismatched = parts.any { part ->
+        val gatewayId = part.optString("gatewayId")
+        (part.optString("operationId").ifBlank { operationId } != operationId) ||
+            (part.optString("sessionId").ifBlank { sid } != sid) ||
+            (owner.isNotBlank() && gatewayId.isNotBlank() && !gatewayId.equals(owner, true))
+    }
+    if (mismatched || background && (
+            pending?.optString("operationId") != operationId ||
+                parts.none { it.optString("operationId") == operationId }
+            )
+    ) {
+        return PolledReceiptOutcome(false, false, "", "", "")
+    }
     if (receipt == null) {
         val released = releaseMissingReceipt(sid, operationId)
         val pendingRef = pending?.takeIf { !it.isNull("reference") }?.optString("reference", "").orEmpty().trim()
@@ -171,7 +195,7 @@ internal fun applyOperationReceiptOutcome(
     }
 
     val parsed = parseOperationReceipt(receipt, fallbackState = "uncertain")
-    if (parsed.sessionId.isNotBlank() && parsed.sessionId != sid) {
+    if (background && parsed.sessionId != sid) {
         return PolledReceiptOutcome(
             handled = false,
             isTerminal = false,
@@ -209,6 +233,12 @@ internal fun applyOperationReceiptOutcome(
             effectiveState
         }
         upsertOperation(operationId, sid, storeState, pending)
+    }
+
+    if (background) {
+        settleDraft(sid, operationId, effectiveState)
+        if (pending != null && isTerminalAborted) restoreSubmittedAttachments(sid, pending)
+        return PolledReceiptOutcome(true, isTerminal, status, effectiveState, reference, settledByGateway)
     }
 
     when {
@@ -306,11 +336,21 @@ internal class SessionSendReceipts(
 ) {
     private val receiptPolls = ConcurrentHashMap.newKeySet<String>()
     private val silentProbeGate = SilentReceiptProbeGate()
+    private val registry = PairedHostRegistry(appContext)
+
+    fun bindReceiptOwner(payload: JSONObject) {
+        val gatewayId = registry.index().hosts.singleOrNull { it.hostId == store.hostId }?.gatewayId.orEmpty()
+        if (gatewayId.isNotBlank()) payload.put("receiptGatewayId", gatewayId)
+    }
+
+    // A mounted tablet pane has its own foreground runtime even when another PC owns the primary pane.
+    private fun visible(sid: String): Boolean =
+        state.value.activeSession?.id == sid && history.isForegroundEligibleForStream()
 
     fun reconcileObservedSubmission(sid: String, operationId: String) {
         val settledInMemory = drafts.settleObservedSubmission(sid, operationId)
         val screen = state.value
-        if (screen.activeSession?.id == sid && (settledInMemory || screen.activeDraft.pendingOperationId == operationId)) {
+        if (settledInMemory || (screen.activeSession?.id == sid && screen.activeDraft.pendingOperationId == operationId)) {
             pollOperationReceipt(operationId, notify = false, expectedSid = sid)
         }
     }
@@ -318,7 +358,6 @@ internal class SessionSendReceipts(
     fun reconcileStaleUncertainReceipt(sid: String, operationId: String) {
         val cleanOpId = operationId.trim()
         if (sid.isBlank() || cleanOpId.isEmpty() || sid.startsWith("fixture:")) return
-        if (state.value.activeSession?.id != sid) return
         if (state.value.sendingOperations[sid] == cleanOpId) return
         if (cleanOpId in receiptPolls) return
         val probeKey = "$sid|$cleanOpId"
@@ -326,17 +365,19 @@ internal class SessionSendReceipts(
         pollOperationReceipt(cleanOpId, notify = false, expectedSid = sid)
     }
 
-    fun scheduleUncertainReceiptReconcile(sid: String, operationId: String) {
+    fun scheduleReceiptReconcile(sid: String, operationId: String, uncertain: Boolean) {
         scope.launch(Dispatchers.IO) {
-            for (delayMs in longArrayOf(500L, 1500L, 4000L, 10_000L)) {
+            val intervals = if (uncertain) longArrayOf(500L, 1_500L, 4_000L, 10_000L, 45_000L, 120_000L)
+                else longArrayOf(10_000L, 45_000L, 120_000L)
+            for (delayMs in intervals) {
                 delay(delayMs)
-                val stillTracked = drafts.isPending(sid, operationId) ||
-                    store.pendingOperations(sid).any { op ->
-                        op.optString("operationId") == operationId &&
-                            op.optString("receiptState", op.optString("status", ""))
-                                .trim().lowercase() in setOf("sending", "uncertain")
-                    }
-                if (!stillTracked || state.value.activeSession?.id != sid) return@launch
+                val pending = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
+                val status = normalizeReceiptState(pending?.optString("receiptState", pending.optString("status")).orEmpty())
+                val needsConfirmation = status == "uncertain" || status == "sending" || drafts.isPending(sid, operationId)
+                if (!needsConfirmation && status !in setOf("accepted", "queued")) return@launch
+                if (!visible(sid)) {
+                    if (delayMs < 4_000L) continue
+                } else if (!needsConfirmation) continue
                 pollOperationReceipt(operationId, notify = false, expectedSid = sid)
             }
         }
@@ -348,20 +389,40 @@ internal class SessionSendReceipts(
         expectedSid: String? = null
     ) {
         val sid = expectedSid ?: state.value.activeSession?.id ?: return
-        if (state.value.activeSession?.id != sid) return
         scope.launch(Dispatchers.IO) {
             if (!receiptPolls.add(operationId)) return@launch
             try {
-                val pending = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
-                val receipt = readOperationReceipt { PocketHttp.getOperationReceipt(appContext, store, operationId) }
-                if (state.value.activeSession?.id != sid) return@launch
+                fun pendingRow() = store.pendingOperations(sid).firstOrNull { it.optString("operationId") == operationId }
+                val original = pendingRow()
+                val index = registry.index()
+                val host = index.hosts.singleOrNull { it.hostId == store.hostId } ?: return@launch
+                val owner = ReceiptOwner(store.hostId, original?.optString("receiptGatewayId", host.gatewayId) ?: host.gatewayId)
+                if (!owner.stillBound(index)) return@launch
+                val startedVisible = visible(sid)
+                if (!startedVisible && original == null) return@launch
+                val receipt = if (owner.gatewayId.isBlank()) {
+                    if (!startedVisible) return@launch
+                    readOperationReceipt { PocketHttp.getOperationReceipt(appContext, store, operationId) }
+                } else {
+                    val route = DeviceRoute(appContext, store, owner.gatewayId)
+                    val path = "/api/operations/" + URLEncoder.encode(operationId, "UTF-8")
+                    readOperationReceipt { route.get(path) }
+                }
+                currentCoroutineContext().ensureActive()
+                if (!owner.stillBound(registry.index())) return@launch
+                val pending = pendingRow()
+                if (original != null && pending == null) return@launch
+                if (pending != null && pending.optString("receiptState") in TERMINAL_RECEIPT_STATES) return@launch
+                val background = !visible(sid)
+                if ((!startedVisible || background) && (receipt == null || owner.gatewayId.isBlank())) return@launch
                 val outcome = applyOperationReceiptOutcome(
                     sid = sid,
                     operationId = operationId,
                     receipt = receipt,
                     pending = pending,
-                    chatStatus = state.value.chatStatus,
-                    skipMessageIdPrefix = PocketExtensionRegistry.optimisticMessageIdSkipPrefix(
+                    chatStatus = if (background) "" else state.value.chatStatus,
+                    background = background,
+                    skipMessageIdPrefix = if (background) "" else PocketExtensionRegistry.optimisticMessageIdSkipPrefix(
                         agent = state.value.activeSession?.agent,
                         sessionId = sid,
                     ),
@@ -451,7 +512,7 @@ internal class SessionSendReceipts(
                 if (outcome.isTerminal) {
                     silentProbeGate.clear("$sid|$operationId")
                 }
-                if (notify) {
+                if (notify && !background && visible(sid)) {
                     if (outcome.isMissingReceipt) {
                         showToast(if (outcome.releasedMissing) UNBLOCKED_MISSING_RECEIPT_TOAST else "网关未找到这条操作回执")
                     } else {
@@ -465,7 +526,7 @@ internal class SessionSendReceipts(
                     }
                 }
             } catch (error: Exception) {
-                if (notify) showToast("查询失败：${error.message}")
+                if (notify && visible(sid)) showToast("查询失败：${error.message}")
             } finally {
                 receiptPolls.remove(operationId)
             }

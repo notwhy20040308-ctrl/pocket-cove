@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { rm, mkdir, mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
+import { rm, mkdir, mkdtemp, readFile, unlink, writeFile, appendFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -23,10 +23,10 @@ async function freePort() {
   return port;
 }
 
-function start(t, entry, config) {
+function start(t, entry, config, profile = join(config, "../unused-profile.json")) {
   const child = spawn(process.execPath, [fileURLToPath(new URL("../gateway/" + entry, import.meta.url))], {
     env: { ...process.env, AGENT_POCKET_CONFIG: config, AGENT_POCKET_HOST: "127.0.0.1",
-      AGENT_POCKET_PORT: "0", CODEX_HOME: join(config, "../isolated-codex") },
+      AGENT_POCKET_PORT: "0", AGENT_POCKET_HANDOFF_PROFILE: profile, CODEX_HOME: join(config, "../isolated-codex") },
     stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
   });
   const listening = Promise.withResolvers();
@@ -144,4 +144,50 @@ test("desktop stop releases a preconnected client and the host process before sw
   } finally {
     socket.destroy();
   }
+});
+
+test("combined host recovers a disconnected controller at boot and finishes the original job", {timeout:30000}, async t=>{
+  const {fixture, agId, at, key, jsonl} = await import("./e2e/gateway/fixture.mjs");
+  const { openOutbox } = await import("../gateway/tools/device-handoff/outbox.mjs");
+  const work=await fixture(t);
+  await work.close();
+  await work.start({antigravityBridge:{sessions:new Set([agId]),url:work.bridge}});
+  const targetId=(await (await work.fetcher("/api/health?readonly=1")).json()).gatewayId;
+  const dir=await mkdtemp(join(tmpdir(),"pocket-recover-"));
+  const state=join(dir,"state"), profile=join(dir,"device-handoff.json");
+  const configFile=join(dir,"gateway.json"), remote=join(dir,"remote.json");
+  await mkdir(state);
+  const origin="195ab9e8-55ba-4f3d-9866-472582638bb0";
+  await writeFile(join(state,"gateway-id"),origin);
+  await writeFile(configFile,JSON.stringify({appKey,runtimeDirectory:state,usageIndexMode:"legacy",
+    antigravityBrain:join(dir,"brain")}));
+  await writeFile(remote, JSON.stringify({gatewayId:targetId,appKey:key}));
+  await writeFile(profile,JSON.stringify({destinations:{},gateways:{
+    [origin]:{alias:"home",connectionFile:configFile,urls:[]},
+    [targetId]:{alias:"work",connectionFile:remote,urls:[work.url()]},
+  }}));
+  const spool=join(dir,"device-outbox");
+  const writer=openOutbox(spool);
+  const job=await writer.submit({id:"resume-after-boot",automatic:true,text:"check",
+    target:{gatewayId:targetId,sessionId:"antigravity:"+agId}});
+  writer.close();
+  const host=start(t,"main.mjs",configFile,profile);
+  const box=openOutbox(spool);
+  t.after(async()=>{
+    const current=box.get(job.id);
+    if (current.state!=="completed") box.save(current,{runner:"end-fixture"});
+    box.close();
+    await rm(dir,{recursive:true,force:true,maxRetries:6});
+  });
+  await ready(state,"control.json",host);
+  const deadline=Date.now()+12500;
+  while(!work.taps.antigravity.length && Date.now()<deadline) await sleep(200);
+  assert.equal(work.taps.antigravity.length,1);
+  await appendFile(work.agLog,jsonl([
+    {source:"USER_EXPLICIT",type:"USER_INPUT",status:"DONE",created_at:at(4),step_index:13,execution_id:"fixture-execution-1",content:work.taps.antigravity[0].text},
+    {source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",created_at:at(5),step_index:14,execution_id:"fixture-execution-1",content:"finished"},
+  ]));
+  while(box.get(job.id).state!=="completed" && Date.now()<deadline-6500) await sleep(250);
+  assert.equal(box.get(job.id).answer,"finished");
+  assert.equal(work.taps.antigravity.length,1);
 });

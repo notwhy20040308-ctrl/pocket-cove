@@ -374,6 +374,7 @@ class AgentPocketViewModel private constructor(
     private val handoffs: PocketHandoffActions
 
     init {
+        if (workbench == null && hosts.index().hosts.size > 1) DeviceSendClient(appContext).recoverAll()
         history = SessionHistoryController(
             appContext = appContext,
             store = store,
@@ -622,6 +623,7 @@ class AgentPocketViewModel private constructor(
     fun loadOlderMessages() = history.loadOlderMessages()
     fun searchSessionMessages(query: String, forceImmediate: Boolean = false) = history.searchSessionMessages(query, forceImmediate)
     fun setAppForeground(foreground: Boolean) {
+        if (foreground && workbench == null && hosts.index().hosts.size > 1) DeviceSendClient(appContext).recoverAll()
         sessions.setAppForeground(foreground)
         secondaryRuntime?.history?.setForeground(foreground)
     }

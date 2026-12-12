@@ -346,7 +346,7 @@ export async function readNativeMissions({ coordination, config, searchParams } 
   return projectNativeMissions(sessions, { project, state, includeEnded, includeNative, projectRefs });
 }
 
-export function mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, { state: stateFilter = null, includeEnded = true } = {}) {
+export function mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, { state: stateFilter = null, includeEnded = true, projectRefs } = {}) {
   const nativeMissions = Array.isArray(nativeSnapshot?.missions) ? nativeSnapshot.missions : [];
   if (!nativeMissions.length) return apmSnapshot;
 
@@ -357,15 +357,14 @@ export function mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, { state: sta
 
   const seenSessionKeys = new Set();
   const byMissionId = new Map();
+  const projects = ledgerProjects(projectRefs);
   const byCoordinator = new Map();
   for (const mission of mergedMissions) {
     if (mission.mission_id) byMissionId.set(mission.mission_id, mission);
     const coord = mission.coordinator_session_key;
-    if (typeof coord === "string" && coord) {
-      const existing = byCoordinator.get(coord);
-      if (!existing || (existing.state === "ended" && mission.state !== "ended")) {
-        byCoordinator.set(coord, mission);
-      }
+    if (typeof coord === "string" && coord && mission.state !== "ended" && mission.is_active !== false) {
+      if (!byCoordinator.has(coord)) byCoordinator.set(coord, []);
+      byCoordinator.get(coord).push(mission);
     }
     for (const member of mission.members) {
       if (typeof member?.session_key === "string" && member.session_key) {
@@ -386,8 +385,10 @@ export function mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, { state: sta
     });
     if (!freshMembers.length) continue;
 
-    const target = byMissionId.get(nativeMission.mission_id)
-      ?? (nativeMission.coordinator_session_key ? byCoordinator.get(nativeMission.coordinator_session_key) : undefined);
+    const candidates = byCoordinator.get(nativeMission.coordinator_session_key)?.filter(mission =>
+      nativeMission.project && projectMatchesFilter(mission.project, nativeMission.project, projects)
+    );
+    const target = byMissionId.get(nativeMission.mission_id) ?? (candidates?.length === 1 ? candidates[0] : null);
 
     if (target) {
       const attached = freshMembers.map(member => ({ ...member, mission_id: target.mission_id }));
@@ -421,7 +422,6 @@ export function mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, { state: sta
       if (!includeEnded && mission.state === "ended") continue;
       mergedMissions.push(mission);
       byMissionId.set(mission.mission_id, mission);
-      if (mission.coordinator_session_key) byCoordinator.set(mission.coordinator_session_key, mission);
       mutated = true;
     }
   }

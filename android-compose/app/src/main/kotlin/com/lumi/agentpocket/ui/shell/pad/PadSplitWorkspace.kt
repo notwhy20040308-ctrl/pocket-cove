@@ -162,6 +162,10 @@ internal fun PadSplitWorkspace(
                 onResetRatio = onSplitRatioReset,
                 onDragFinished = onSplitRatioCommit,
             )
+            val hosts = LocalHostHubController.current.index
+            val row = LocalSecondaryDeskRow.current
+            val host = row?.let { hosts.resolveDeskHost(it.target) }?.takeIf { it.hostId != hosts.active }
+            val remote = row.takeIf { host != null }
             val secondaryFocused = focusedPane == PadPaneSlot.SECONDARY
             val splitCodeTitle = remember(splitCodeRequest) {
                 splitCodeRequest?.fileName?.let { raw ->
@@ -186,12 +190,14 @@ internal fun PadSplitWorkspace(
             ) {
                 PadSplitPaneHeader(
                     slot = PadPaneSlot.SECONDARY,
-                    session = secondaryCommands.displayed ?: secondarySession,
+                    session = (secondaryCommands.displayed ?: secondarySession)?.let {
+                        if (host == null) it else it.copy(displayTitle = host.displayShortBadge() + "  " + it.displayTitle)
+                    },
                     focused = secondaryFocused,
                     onFocusPane = focusSecondary,
                     onSwitchSession = { onSwitchSession(PadPaneSlot.SECONDARY) },
                     onOpenInspector = onOpenSecondaryInspector,
-                    onSwapToPrimary = if (secondaryPaneMode == PadSecondaryPaneMode.CHAT && secondarySession != null) {
+                    onSwapToPrimary = if (secondaryPaneMode == PadSecondaryPaneMode.CHAT && secondarySession != null && remote == null) {
                         onSwapSecondaryToPrimary
                     } else {
                         null
@@ -244,11 +250,13 @@ internal fun PadSplitWorkspace(
                             )
                         }
                     } else if (secondarySession == null) {
-                        PadInlineSplitSessionPicker(
-                            sessions = directorySessions,
-                            excludeSessionId = activeSessionId,
-                            onSelectSession = onSelectSecondarySession,
-                        )
+                        DeviceDeskPicker(onChoose = LocalDeskPicker.current) {
+                            PadInlineSplitSessionPicker(
+                                sessions = directorySessions,
+                                excludeSessionId = activeSessionId,
+                                onSelectSession = onSelectSecondarySession,
+                            )
+                        }
                     } else {
                         CompositionLocalProvider(
                             LocalPadWorkbenchBridge provides primaryBridge.copy(paneSlot = PadPaneSlot.SECONDARY),
@@ -258,7 +266,7 @@ internal fun PadSplitWorkspace(
                             LocalSecondaryChatRouteProbe provides secondaryChatProbe,
                             LocalShellAuxiliaryDock provides null,
                         ) {
-                            if (secondarySession.id != activeSessionId) {
+                            if (remote != null || secondarySession.id != activeSessionId) {
                                 LocalSecondaryChatContent.current?.invoke(secondarySession)
                             }
                         }

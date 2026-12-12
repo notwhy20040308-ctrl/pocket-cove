@@ -12,4 +12,7 @@ const [{ startGatewayHost }, { createGateway }] = await Promise.all([
   import("./create-gateway.mjs"),
 ]);
 
-await startGatewayHost(createGateway, import.meta.url, "combined");
+const host = await startGatewayHost(createGateway, import.meta.url, "combined");
+import("./tools/device-handoff/resume.mjs")
+  .then(({ resumeHandoffs }) => resumeHandoffs(host))
+  .catch(error => console.warn("Device handoff recovery unavailable:", error.code || error.name));

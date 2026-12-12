@@ -2,7 +2,7 @@
 
 > Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, dual native Android skins (**Liquid Glass** & **Paper Journal**), resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
 
-[中文说明](#中文简介) · [**Download APK (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
+[中文说明](#中文简介) · [**Download APK (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
 
 ---
 

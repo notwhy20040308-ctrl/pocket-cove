@@ -1,0 +1,36 @@
+<resources>
+    <string name="device_send_title">Send to another computer</string>
+    <string name="device_send_message">Message</string>
+    <string name="device_send_file">Choose file · up to 64 MiB</string>
+    <string name="device_send_file_error">Choose a readable, nonempty file up to 64 MiB.</string>
+    <string name="device_send_peer_limit">Not sent. The target computer accepts files up to %1$d MiB.</string>
+    <string name="device_send_error">Could not prepare the message. Check the file and target connection.</string>
+    <string name="device_send_missing">No unique paired computer found. Check paired computers.</string>
+    <string name="device_send_empty">No writable sessions available</string>
+    <string name="device_send_cached">Cached</string>
+    <string name="device_send_refresh">Refresh</string>
+    <string name="device_send_send">Send</string>
+    <string name="device_send_sending">Sending…</string>
+    <string name="device_send_history">Receipts</string>
+    <string name="device_send_uncertain">Awaiting confirmation</string>
+    <string name="device_send_accepted">Accepted</string>
+    <string name="device_send_queued">Queued</string>
+    <string name="device_send_running">Running</string>
+    <string name="device_send_failed">Not delivered</string>
+    <string name="device_send_done">Delivered</string>
+    <string name="device_send_close">Close</string>
+    <string name="device_send_loading">Loading sessions…</string>
+    <string name="device_send_remove">Remove file</string>
+    <string name="device_send_search">Find a session</string>
+    <string name="device_send_size">%1$,d bytes</string>
+    <string name="device_send_progress">Uploaded %1$,d of %2$,d bytes</string>
+    <string name="device_send_integrity_error">File verification failed. The message was not sent.</string>
+    <string name="device_send_more">Load more sessions</string>
+    <string name="device_send_offline">Computer unavailable</string>
+    <string name="device_send_staged">Saved here · Waiting for the target PC</string>
+    <string name="device_send_cancelled">Cancelled</string>
+    <string name="device_send_stage">Save here and send when connected</string>
+    <string name="device_send_cancel_stage">Cancel pending send</string>
+    <string name="device_send_not_posted">Target PC unavailable. No message has been sent.</string>
+    <string name="device_send_refused">Target identity mismatch or access refused. Check the pairing.</string>
+</resources>

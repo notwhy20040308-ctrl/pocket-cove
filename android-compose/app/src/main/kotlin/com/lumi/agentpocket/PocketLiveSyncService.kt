@@ -487,7 +487,7 @@ class PocketLiveSyncService : Service() {
                             runCatching { wakeLock?.acquire(15_000L) }
                             val tickDecision = try {
                                 val hostIdx = registry.index()
-                                val watchedHosts = hostIdx.hosts.filter { it.hostId == activeStore.hostId || it.liveWatch }
+                                val watchedHosts = hostIdx.watchedHosts(activeStore.hostId)
                                 var totalActive = 0
                                 var totalPending = 0
                                 var anySuccess = false
@@ -501,10 +501,11 @@ class PocketLiveSyncService : Service() {
                                         val sessionSummary = TaskNotifications.pollForLiveSync(
                                             context = applicationContext,
                                             store = hostStore,
-                                            lastKnownActiveCount = if (isPrimary) loopState.lastActiveCount else entry.runningCount,
+                                            lastKnownActiveCount = entry.runningCount,
                                             stillActive = { running.get() && !TaskNotifications.appInForeground }
                                         )
-                                        var hostPendingCount = if (isPrimary) loopState.lastPendingCount else entry.pendingCount
+                                        // loopState contains the aggregate, never use it as one PC's fallback.
+                                        var hostPendingCount = entry.pendingCount
                                         var pendingError = false
                                         if (running.get() && !TaskNotifications.appInForeground) {
                                             runCatching {
@@ -533,6 +534,9 @@ class PocketLiveSyncService : Service() {
                                             }
                                         }
                                         val hostOk = !sessionSummary.networkError || !pendingError
+                                        if (hostOk && !entry.online && watchedHosts.size > 1) {
+                                            DeviceSendClient(applicationContext).recoverAll()
+                                        }
                                         if (hostOk) anySuccess = true
                                         totalActive += sessionSummary.activeSessions.coerceAtLeast(0)
                                         totalPending += hostPendingCount.coerceAtLeast(0)

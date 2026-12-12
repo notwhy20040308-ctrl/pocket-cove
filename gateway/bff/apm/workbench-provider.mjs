@@ -1,4 +1,9 @@
 import { createProjectContext } from "./project-context.mjs";
+import { readApmConnection } from "./project-source.mjs";
+import { ledgerProjects } from "./ledger-projects.mjs";
+import { jsonUpstream } from "../../shared/common.mjs";
+import { splitSessionKey } from "../../contracts/session-key.mjs";
+import { readRoleDirectory } from "../../contracts/coordinator-roles.mjs";
 import { createWorktreeIndex } from "./project-worktrees.mjs";
 import { workbenchProxy } from "./workbench-proxy.mjs";
 import { mergeMissionsSnapshots, readNativeMissions } from "../native-missions.mjs";
@@ -54,6 +59,7 @@ export function createApmWorkbenchProvider({
       return mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, {
         state: searchParams?.get("state") || null,
         includeEnded: wantsEndedMissions(searchParams),
+        projectRefs: config.apmProjectRefs ?? config.apmIdeaProjectRefs,
       });
     },
     ...proxyOptions,
@@ -65,6 +71,30 @@ export function createApmWorkbenchProvider({
       return { ...caps };
     },
     projectContext,
+    async readCoordinators(gatewayId) {
+      try {
+        const { origin, headers } = await readApmConnection(config.apmConnectionFile);
+        const scope = gatewayId ? "?gateway_id=" + encodeURIComponent(gatewayId) : "";
+        const result = await jsonUpstream(origin, "/api/projects/coordinators" + scope, { headers, timeout: 2500 });
+        if (result?.ok === true && Array.isArray(result.items)) {
+          const projects = ledgerProjects(config.apmProjectRefs ?? config.apmIdeaProjectRefs);
+          const items = result.items.flatMap(row => {
+            if (typeof row?.project !== "string" || !row.project.trim() || !splitSessionKey(row.session_id)) return [];
+            const aliases = Array.isArray(row.aliases) ? row.aliases.filter(a => typeof a === "string" && a.trim()) : [];
+            const refs = [row.project, ...aliases].flatMap(ref => projects.groupFor(ref)?.refs ?? [ref]);
+            return [{
+              project: row.project, sessionId: row.session_id, label: typeof row.label === "string" ? row.label : "",
+              aliases: [...new Set(refs)].filter(ref => ref !== row.project),
+              ...readRoleDirectory(row, gatewayId),
+            }];
+          });
+          return { available: true, items };
+        }
+      } catch {
+        return { available: false, items: [] };
+      }
+      return { available: false, items: [] };
+    },
     handleRoute(req, res, url, routeContext) {
       return proxy(req, res, url, routeContext);
     },

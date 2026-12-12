@@ -2,6 +2,7 @@ import { hubEnablePath, hubStatusPath } from "./workbench-hub.mjs";
 import { discoverModules } from "../shared/discover-modules.mjs";
 import { browserRoute } from "./browser-viewport.mjs";
 import { mobilePlatform } from "./platform-identities.mjs";
+import { roleCollection } from "./coordinator-roles.mjs";
 
 export const mobileRoutesRevision = "mobile-v2.6";
 export const themeFilePath = /^\/api\/app\/themes\/([a-f0-9]{64})\.json(?:\?channel=dev)?$/;
@@ -230,6 +231,9 @@ export function matchWorkbenchRoute(method, target) {
   if (method !== "GET" && query !== undefined) return;
   const [area, item, action, ...extra] = path.slice(workbenchRoot.length + 1).split("/");
   if (extra.length) return;
+  if (area === roleCollection && method === "POST" && item === undefined) {
+    return { area, kind: "collection", proxy: true };
+  }
   if (area === "missions") {
     if (method === "GET" && item === undefined) return { area, kind: "collection", proxy: true };
     if (method === "POST" && workbenchId.test(item ?? "") && workbenchMissionActions.has(action)) {

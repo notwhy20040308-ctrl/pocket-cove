@@ -26,6 +26,7 @@ class ProjectHubDeclutterTest {
         status: String = "idle",
         timestampMs: Long = 1_000L
     ): PocketModels.SessionItem = PocketModels.SessionItem().apply {
+        writable = true // Match parseSession's default for an ordinary live session.
         this.id = id
         this.displayTitle = title
         this.agent = agent

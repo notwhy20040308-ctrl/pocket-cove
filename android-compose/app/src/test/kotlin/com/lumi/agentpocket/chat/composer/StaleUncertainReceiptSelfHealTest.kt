@@ -42,7 +42,7 @@ class StaleUncertainReceiptSelfHealTest {
             .filter { (st, _) -> st in pocketStorePendingStates }
             .map { (_, payload) -> JSONObject(payload.toString()) }
 
-        fun applyReceipt(opId: String, receipt: JSONObject?, chatStatus: String = "idle"): PolledReceiptOutcome {
+        fun applyReceipt(opId: String, receipt: JSONObject?, chatStatus: String = "idle", background: Boolean = false): PolledReceiptOutcome {
             val pending = pendingOperations().firstOrNull { it.optString("operationId") == opId }
             return applyOperationReceiptOutcome(
                 sid = sid,
@@ -50,6 +50,7 @@ class StaleUncertainReceiptSelfHealTest {
                 receipt = receipt,
                 pending = pending,
                 chatStatus = chatStatus,
+                background = background,
                 skipMessageIdPrefix = "",
                 upsertOperation = { id, _, st, payload ->
                     operationsTbl[id] = st to JSONObject(payload.toString())
@@ -164,6 +165,59 @@ class StaleUncertainReceiptSelfHealTest {
         put("text", text)
         put("status", "uncertain")
         put("receiptState", "uncertain")
+    }
+
+    @Test
+    fun switchedChatSettlesOriginalDraftAndLedgerWithoutUpdatingOpenConversation() {
+        val sid = "codex:original"
+        val opId = "op-p37i"
+        val visible = localUncertainOp(text = "current conversation")
+        val harness = InMemoryReceiptHarness(
+            sid = sid,
+            initialPendingOp = localUncertainOp(),
+            initialMessages = listOf(visible),
+            initialDraft = WorkbenchModels.SessionDraft(sid, text = "sent", revision = 2L,
+                pendingOperationId = opId, pendingSubmitRevision = 2L),
+        )
+        val receipt = JSONObject().put("operationId", opId).put("sessionId", sid)
+            .put("receiptState", "completed").put("messageId", "remote")
+        val outcome = harness.applyReceipt(opId, receipt, background = true)
+        assertTrue(outcome.isTerminal)
+        assertEquals("completed", harness.operationsTbl.getValue(opId).first)
+        assertTrue(harness.pendingOperations().isEmpty())
+        assertNull(harness.draft.pendingOperationId)
+        assertEquals("current conversation", harness.activeMessages.single().getString("text"))
+        assertEquals("uncertain", visible.getString("status"))
+        assertEquals(0, harness.persistedCacheCount)
+        assertEquals("previous conflict", harness.steerConflict)
+    }
+
+    @Test
+    fun backgroundProbeLeavesOriginalPendingWhenEvidenceIsMissingOrBelongsElsewhere() {
+        val harness = InMemoryReceiptHarness(initialPendingOp = localUncertainOp().put("receiptGatewayId", "work"))
+        val id = "op-p37i"
+        for (receipt in listOf(
+            null,
+            JSONObject().put("state", "completed"),
+            JSONObject().put("operationId", id).put("sessionId", "codex:elsewhere").put("state", "completed"),
+            JSONObject().put("operationId", "another").put("sessionId", harness.sid).put("state", "completed"),
+            JSONObject().put("operationId", id).put("sessionId", harness.sid).put("state", "completed").put("gatewayId", "other"),
+            JSONObject().put("operationId", id).put("sessionId", "elsewhere").put("operation",
+                JSONObject().put("operationId", id).put("sessionId", harness.sid).put("state", "completed")),
+        )) {
+            assertFalse(harness.applyReceipt(id, receipt, background = true).handled)
+            assertEquals("uncertain", harness.pendingOperations().single().getString("receiptState"))
+        }
+    }
+
+    @Test
+    fun changingActiveComputerKeepsOriginalReceiptOwnerButRebindingDoesNot() {
+        val owner = ReceiptOwner("desk", "gw-work")
+        val original = HostEntry("desk", "PC", gatewayId = "gw-work")
+        val home = HostEntry("home", "PC", gatewayId = "gw-home")
+        assertTrue(owner.stillBound(HostIndex("home", listOf(home, original))))
+        assertFalse(owner.stillBound(HostIndex("home", listOf(home))))
+        assertFalse(owner.stillBound(HostIndex("home", listOf(home, original.copy(gatewayId = "replacement")))))
     }
 
     @Test

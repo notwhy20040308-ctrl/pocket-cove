@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { randomUUID } from "node:crypto";
+import { bind, pair, profile, profilePath } from "./profile.mjs";
+import { startWatcher } from "./resume.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { openOutbox, runOne } from "./outbox.mjs";
+
+const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <file>]
+  directory
+  pair --alias <pc> --connection-file <path> [--url <base>]
+  bind --alias <destination> --gateway <pc> --session <platform:id> [--duty <description>]
+  submit --to <alias> [--from <alias>] --id <stable-operation-id> --text <instruction> [--file <path>]... [--stage]
+  status [--id <id>] | cancel --id <id> | result --id <id>
+  run [--id <id>] [--once]`;
+
+const pending = new Set(["staged","accepted","running","checking","return_staged","return_checking","return_accepted"]);
+
+function summary(job) {
+  const {id,state,target,source,reference,returnReference,reason,updated,turnId,files,truncated} = job;
+  return {id,state,target,source,reference,returnReference,reason,updated,turnId,truncated,
+    autoResumeUntil:pending.has(state) ? job.watchUntil ?? null : null,
+    maxFileBytes:job.maxFileBytes,
+    files:files.map(({name,byteLength,transferred,sha256})=>({name,byteLength,transferred,sha256}))};
+}
+
+async function main() {
+  const {values:v,positionals:[cmd]} = parseArgs({allowPositionals:true, options:{
+    alias:{type:"string"}, "connection-file":{type:"string"}, url:{type:"string"}, duty:{type:"string"},
+    gateway:{type:"string"}, session:{type:"string"}, profile:{type:"string"}, id:{type:"string"}, to:{type:"string"}, from:{type:"string"},
+    text:{type:"string"}, file:{type:"string",multiple:true}, stage:{type:"boolean"},
+    once:{type:"boolean"}, help:{type:"boolean"},
+  }});
+  if (v.help || !cmd) return console.log(usage);
+  const path = profilePath(v.profile);
+  if (cmd==="pair") return console.log(JSON.stringify(await pair(path,v)));
+  if (cmd==="bind") return console.log(JSON.stringify(await bind(path,v)));
+  const {dir,peers,target,directory} = await profile(path);
+  if (cmd==="directory") return console.log(JSON.stringify(directory));
+  const box = openOutbox(dir);
+  const print = value=>console.log(JSON.stringify(value));
+  try {
+    if (cmd==="status") return print(v.id ? summary(box.get(v.id)) : box.list().map(summary));
+    if (cmd==="result") {
+      const job = box.get(v.id);
+      return print({...summary(job),answer:job.answer});
+    }
+    if (cmd==="cancel") return print(summary(box.cancel(v.id)));
+    if (cmd==="submit") {
+      if (!v.id) throw Error("Specify a stable --id for retries");
+      const job = await box.submit({id:v.id, target:target(v.to), source:v.from ? target(v.from) : null,
+        text:v.text, files:v.file, automatic:!v.stage});
+      print(summary(job));
+      if (!v.stage && job.state==="staged" && job.watchUntil>Date.now()) startWatcher(path,job.id);
+      return;
+    }
+    if (cmd!=="run" && cmd!=="resume") throw Error(usage);
+    const jobs = v.id ? [box.get(v.id)] : box.resumable();
+    if (!jobs.length) return print([]);
+    async function watch(job) {
+      if (!pending.has(job.state)) return print(summary(job));
+      if (cmd==="resume" && !(job.watchUntil>Date.now())) return;
+      let wait = 1000;
+      const until = cmd==="resume" ? job.watchUntil : Date.now()+86400000;
+      const runner = v.once ? undefined : randomUUID();
+      if (runner) {
+        try { box.save(job,{runner,watchUntil:until}); }
+        catch (error) { if (error.message==="JOB_CHANGED") return; throw error; }
+      }
+      while (Date.now()<until) {
+        const next = await runOne(box,job.id,peers,fetch,runner);
+        if (runner && next.runner!==runner) return;
+        print(summary(next));
+        if (v.once || !pending.has(next.state)
+            || Date.now() >= until) return;
+        wait = next.state !== job.state ? 1000 : Math.min(next.reason ? 60000 : 15000,wait*2);
+        job = next;
+        await delay(wait);
+      }
+    }
+    const results = await Promise.allSettled(jobs.map(watch));
+    const failed = results.find(r=>r.status==="rejected");
+    if (failed) throw failed.reason;
+  } finally { box.close(); }
+}
+main().catch(error=>{ console.error(error.message); process.exitCode=1; });

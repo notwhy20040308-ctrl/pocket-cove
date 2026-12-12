@@ -99,7 +99,7 @@ internal class SessionMessageSubmission(
         val pendingId = draft.pendingOperationId
         if (!detachFromDraft && draft.sessionId == sid && pendingId != null) {
             if (!shouldUnlockEditedPendingDraft(draft, sid)) {
-                receipts.pollOperationReceipt(pendingId)
+                receipts.pollOperationReceipt(pendingId, expectedSid = sid)
                 return false
             }
             drafts.unlockPendingDraft(sid, pendingId)
@@ -321,7 +321,7 @@ internal class SessionMessageSubmission(
                         } else it.pendingAttachments
                     )
                 }
-                receipts.pollOperationReceipt(previous)
+                receipts.pollOperationReceipt(previous, expectedSid = sid)
                 return@launch
             }
 
@@ -330,6 +330,7 @@ internal class SessionMessageSubmission(
             if (!detachFromDraft) {
                 drafts.linkSubmission(sid, draft, submitRevision, opId)
             }
+            receipts.bindReceiptOwner(optimistic)
             runCatching { store.upsertOperation(opId, sid, "sending", optimistic) }
             if (state.value.activeSession?.id == sid) {
                 history.upsertMessage(optimistic, sid)
@@ -394,6 +395,9 @@ internal class SessionMessageSubmission(
                     history.removeLocalOptimisticOperation(opId, sid)
                 }
                 drafts.settleDraft(sid, opId, rState)
+                if (rState in setOf("accepted", "queued", "uncertain")) {
+                    receipts.scheduleReceiptReconcile(sid, effectiveOpId, rState == "uncertain")
+                }
                 if (rState == "rejected") drafts.restoreSubmittedAttachments(sid, optimistic)
                 val nextStatusExtra = when {
                     movedToTray -> statusExtra
@@ -497,7 +501,7 @@ internal class SessionMessageSubmission(
                 }
                 drafts.settleDraft(sid, opId, st)
                 if (st == "rejected") drafts.restoreSubmittedAttachments(sid, optimistic)
-                if (st == "uncertain") receipts.scheduleUncertainReceiptReconcile(sid, opId)
+                if (st == "uncertain") receipts.scheduleReceiptReconcile(sid, opId, uncertain = true)
                 state.update {
                     val nextSending = it.sendingOperations - sid
                     if (it.activeSession?.id != sid) {
@@ -538,7 +542,7 @@ internal class SessionMessageSubmission(
                         it.copy(sendingOperations = nextSending)
                     }
                 }
-                receipts.scheduleUncertainReceiptReconcile(sid, opId)
+                receipts.scheduleReceiptReconcile(sid, opId, uncertain = true)
                 showToast("网络超时（$shortRef）· 已保留草稿并标为「结果待核对」")
             }
         }

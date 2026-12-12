@@ -34,7 +34,9 @@ import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } fr
 import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, isWorkbenchPath, missionsPath,
   platformsPath, requestLimit } from "../contracts/mobile-routes.mjs";
 
-const gatewayVersion = "0.1.0-coordination.240";
+import { fileTransferLimits } from "../contracts/transport-contract.mjs";
+
+const gatewayVersion = "0.1.0-coordination.246";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -201,6 +203,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
           ...(config.hostMode ? { hostMode: config.hostMode } : {}),
           ...Object.assign({}, ...healthDetails),
           ...extensionHealth,
+          ...(!runtime && { fileTransfer: fileTransferLimits }),
           gatewayId,
           sessionWritesHeld: config.holdSessionWrites === true,
           runtime: {

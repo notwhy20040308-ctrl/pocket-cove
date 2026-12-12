@@ -4,6 +4,7 @@ Cohesive host-layer modules extracted from `MainActivity.kt` (`package com.lumi.
 
 | Member | Responsibility |
 | --- | --- |
+| `DeviceDeskHome.kt` | Device hub session directory and tablet secondary picker only. Phone and tablet use their original home surfaces. |
 | `PocketAppChrome.kt` | `PocketThemeHostState`, skin/pack switching, `PocketIntent` dispatch, `ConfirmSurfacePackEffect`, and root `CompositionLocalProvider` wiring |
 | `PocketAppDialogs.kt` | `rememberPocketHostHub` (`HostHubController` wiring) and in-window dialogs/sheets (`PocketAppDialogsHost`) |
 | `PocketAppEffects.kt` | Polling runners, motion/resume/foreground/network/notification effects, incoming theme pack import, hub overview prewarm, `PocketLiveSyncHostState`, and `onStop` live-sync policy |

@@ -238,11 +238,11 @@ internal fun rememberAttachmentThumbnailState(
     thumbUrl: String,
     resources: ChatResources,
 ): AttachmentThumbnailState {
-    var bmp by remember(thumbUrl) { mutableStateOf<Bitmap?>(null) }
-    var loading by remember(thumbUrl) { mutableStateOf(true) }
-    var failed by remember(thumbUrl) { mutableStateOf(false) }
-    var retryKey by remember(thumbUrl) { mutableIntStateOf(0) }
-    LaunchedEffect(thumbUrl, retryKey) {
+    var bmp by remember(resources.attachmentHostId, thumbUrl) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(resources.attachmentHostId, thumbUrl) { mutableStateOf(true) }
+    var failed by remember(resources.attachmentHostId, thumbUrl) { mutableStateOf(false) }
+    var retryKey by remember(resources.attachmentHostId, thumbUrl) { mutableIntStateOf(0) }
+    LaunchedEffect(resources.attachmentHostId, thumbUrl, retryKey) {
         loading = true
         failed = false
         val loaded = withContext(Dispatchers.IO) { runCatching { resources.thumbnail(thumbUrl) }.getOrNull() }

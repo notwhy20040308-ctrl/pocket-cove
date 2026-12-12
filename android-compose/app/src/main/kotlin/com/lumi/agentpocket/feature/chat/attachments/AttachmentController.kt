@@ -118,7 +118,7 @@ internal class AttachmentController(
                         nowMs = System.currentTimeMillis()
                     )
                     if (cached != null) {
-                        PocketAttachmentClient.cacheAttachmentBytes(appContext, cached.serverId, bytes)
+                        PocketAttachmentClient.cacheAttachmentBytes(appContext.cacheDir, store.hostId, cached.serverId, bytes)
                         val isDup = commitReadyOrDropDuplicate(sid, item.localId, cached.serverId, cached.serverObj)
                         showToast(if (isDup) DUPLICATE_ATTACHMENT_TOAST else "已复用相同文件缓存（免重复上传）")
                         return@launch
@@ -134,7 +134,7 @@ internal class AttachmentController(
                 val att = res.optJSONObject("attachment") ?: res
                 val srvId = att.optString("id", "")
                 if (srvId.isEmpty()) throw Exception("网关未返回附件编号")
-                PocketAttachmentClient.cacheAttachmentBytes(appContext, srvId, bytes)
+                PocketAttachmentClient.cacheAttachmentBytes(appContext.cacheDir, store.hostId, srvId, bytes)
                 val normalizedAtt = JSONObject(att.toString()).apply {
                     if (optString("id").isEmpty()) put("id", srvId)
                     if (optString("name").isEmpty()) put("name", item.name)

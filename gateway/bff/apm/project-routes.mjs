@@ -32,6 +32,14 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
       capabilities: { projects: enabled, issues: enabled, ideas: enabled, batches: enabled, missions: false },
     };
   };
+  async function projectCatalogue(url) {
+    const [page, coordinators] = await Promise.all([
+      readProjectTimeline(context, "project", undefined, 0, { catalogue: true }),
+      url.searchParams.get("include_coordinators") === "1"
+        ? externalProvider?.readCoordinators?.(context.gatewayId) : undefined,
+    ]);
+    return { ...page, workbench: workbenchDescriptor(), coordinators };
+  }
   async function setupService() {
     if (!hub) {
       const caps = externalProvider.capabilities();
@@ -57,8 +65,8 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
     async handle(req, res, url) {
     if (!hub) {
       if (req.method === "GET" && url.pathname === projectsPath) {
-        const page = await readProjectTimeline(context, "project", undefined, 0, { catalogue: true });
-        json(res, 200, { ok: true, enabled: true, apmAvailable: true, workbench: workbenchDescriptor(), ...page }, { validator: true });
+        const page = await projectCatalogue(url);
+        json(res, 200, { ok: true, enabled: true, apmAvailable: true, ...page }, { validator: true });
         return true;
       }
       const route = matchSessionPath(url.pathname);
@@ -96,7 +104,7 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
     }
     if (!hub.configured()) return false;
     if (req.method === "GET" && url.pathname === projectsPath) {
-      const page = await readProjectTimeline(context, "project", undefined, 0, { catalogue: true });
+      const page = await projectCatalogue(url);
       json(res, 200, { ok: true, enabled: true, ...page }, { validator: true });
       return true;
     }

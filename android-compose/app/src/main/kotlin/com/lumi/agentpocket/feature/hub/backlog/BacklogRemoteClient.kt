@@ -8,6 +8,11 @@ import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 import java.net.URLEncoder
 
+internal fun fetchProjectCoordinators(context: Context, store: PocketStore): ProjectCoordinators {
+    val path = "/api/workbench/projects?include_coordinators=1"
+    return ProjectCoordinators.parse(PocketHttp.request(context, store, "GET", path, null))
+}
+
 internal class ConditionalBacklogList<T>(private val parse: (JSONObject) -> List<T>) {
     private data class Snapshot<T>(val etag: String, val items: List<T>)
     @Volatile private var snapshot: Snapshot<T>? = null
@@ -41,7 +46,8 @@ internal class BacklogRemoteClient(
         val issues: Pair<List<BacklogModels.IssueItem>?, Throwable?>,
         val ideas: Pair<List<BacklogModels.IdeaItem>?, Throwable?>,
         val batches: Pair<List<BacklogModels.BatchTrainItem>?, Throwable?>,
-        val missions: MissionsFetchResult
+        val missions: MissionsFetchResult,
+        val coordinators: ProjectCoordinators
     )
 
     private fun fetchMissionsSnapshot(): MissionsFetchResult {
@@ -126,11 +132,21 @@ internal class BacklogRemoteClient(
         val missionsDeferred = async(Dispatchers.IO) {
             fetchMissionsSnapshot()
         }
+        val coordinators = async(Dispatchers.IO) {
+            try {
+                fetchProjectCoordinators(appContext, store)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ProjectCoordinators.Unavailable
+            }
+        }
         RemoteFetchBundle(
             issues = issuesDeferred.await(),
             ideas = ideasDeferred.await(),
             batches = batchesDeferred.await(),
-            missions = missionsDeferred.await()
+            missions = missionsDeferred.await(),
+            coordinators = coordinators.await()
         )
     }
 

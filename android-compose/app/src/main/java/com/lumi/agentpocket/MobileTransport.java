@@ -252,7 +252,7 @@ final class MobileTransport<T> {
         switch (profile) {
             case "thumb": max=65536; accepted=isMimeType(mime, "image/") && status==200; break;
             case "inline": max=4194304; accepted=isMimeType(mime, "image/"); break;
-            case "attachment": max=20971520; accepted=mime.matches("[a-z0-9.+-]+/[a-z0-9.+-]+"); break;
+            case "attachment": max=DeviceAttachmentLimits.CHUNKED; accepted=mime.matches("[a-z0-9.+-]+/[a-z0-9.+-]+"); break;
             case "artifact": max=33554432; accepted=isMimeType(mime, "image/") || isMimeType(mime, "video/"); break;
             case "package": max=209715200; accepted=mime.equals(path.endsWith("/apk")?"application/vnd.android.package-archive":"application/octet-stream"); break;
             default: throw new IOException("Unknown mobile download profile");

@@ -5,6 +5,15 @@ import { readFileSync } from "node:fs";
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
+// Only explicit, chunked file delivery opts into the larger budget.
+export const fileTransferLimits = Object.freeze({
+  maxFileBytes: 64 * MiB, regularBytes: 20 * MiB, chunkBytes: 64 * KiB,
+});
+export function peerFileLimit(health) {
+  const limit = health?.fileTransfer?.maxFileBytes;
+  return Number.isSafeInteger(limit) && limit >= fileTransferLimits.regularBytes
+    ? Math.min(limit, fileTransferLimits.maxFileBytes) : fileTransferLimits.regularBytes;
+}
 export const transportVersion = "m-v1";
 export const signatureVersion = "AP-SIG-V2";
 export const capabilityTarget = "/m/v1/json/_transport/capabilities";
@@ -25,7 +34,7 @@ const webp = Object.freeze(["image/webp"]);
 export const downloadProfiles = Object.freeze({
   thumb: Object.freeze({ maxBytes: 64 * KiB, mime: webp, range: false, hashTag: true }),
   inline: Object.freeze({ maxBytes: 4 * MiB, mime: webp, range: true, hashTag: true }),
-  attachment: Object.freeze({ maxBytes: 20 * MiB, mime: null, range: true, hashTag: false }),
+  attachment: Object.freeze({ maxBytes: fileTransferLimits.maxFileBytes, mime: null, range: true, hashTag: false }),
   package: Object.freeze({ maxBytes: 200 * MiB, mime: Object.freeze(["application/vnd.android.package-archive", "application/octet-stream"]), range: true, hashTag: true }),
   artifact: Object.freeze({ maxBytes: 32 * MiB, mime: Object.freeze(["image/jpeg","image/png","video/mp4"]), range: true, hashTag: true }),
 });

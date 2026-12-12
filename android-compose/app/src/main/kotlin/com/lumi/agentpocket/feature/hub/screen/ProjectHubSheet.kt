@@ -251,7 +251,7 @@ private fun ProjectHubHost(
     val host = rememberHubHostSession(
         inWindowKeepAlive = inWindowKeepAlive, visible = visible, openNonce = openNonce, hubKey = hubKey,
         retainedVisits = retainedVisits, visitStore = visitStore, state = state,
-        effectiveMissions = effectiveMissions, store = store, initialTab = initialTab,
+        store = store, initialTab = initialTab,
         initialProject = initialProject, actions = actions
     )
     val activeMissionMembers = summary.attentionMembers + summary.workingMembers + summary.standbyMembers

@@ -206,8 +206,8 @@ public final class PocketAttachmentClient {
         throw lastErr != null ? lastErr : new IOException("当前中继尚未启用附件上传");
     }
 
-    private static File attachmentCacheDir(Context context) throws IOException {
-        File dir = new File(context.getCacheDir(), "attachment-cache");
+    private static File attachmentCacheDir(File root) throws IOException {
+        File dir = new File(root, "attachment-cache");
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new IOException("无法打开附件缓存");
         }
@@ -229,10 +229,15 @@ public final class PocketAttachmentClient {
         return null;
     }
 
-    public static File getCachedAttachment(Context context, String pathOrId) {
+    private static File attachmentFile(File dir, String hostId, String id) {
+        return new File(dir, hostId + "." + id + ".bin");
+    }
+
+    static File getCachedAttachment(File root, String hostId, String pathOrId) {
+        if (hostId == null) return null;
         String id = extractAttachmentId(pathOrId);
         if (id == null) return null;
-        File file = new File(new File(context.getCacheDir(), "attachment-cache"), id + ".bin");
+        File file = attachmentFile(new File(root, "attachment-cache"), hostId, id);
         if (file.isFile() && file.length() > 0L) {
             file.setLastModified(System.currentTimeMillis());
             return file;
@@ -240,14 +245,14 @@ public final class PocketAttachmentClient {
         return null;
     }
 
-    public static File cacheAttachmentBytes(Context context, String attachmentId, byte[] data) {
+    static File cacheAttachmentBytes(File root, String hostId, String attachmentId, byte[] data) {
         if (data == null || data.length == 0) return null;
         String id = extractAttachmentId(attachmentId);
         if (id == null) return null;
         File temp = null;
         try {
-            File dir = attachmentCacheDir(context);
-            File target = new File(dir, id + ".bin");
+            File dir = attachmentCacheDir(root);
+            File target = attachmentFile(dir, hostId, id);
             temp = File.createTempFile("cache-", ".tmp", dir);
             try (OutputStream out = new FileOutputStream(temp)) {
                 out.write(data);
@@ -282,9 +287,14 @@ public final class PocketAttachmentClient {
         }
     }
 
-    public static Bitmap getCachedBitmap(String url, int maxDimPx) {
+    static String bitmapKey(String hostId, String url, int maxDimPx) {
+        return hostId + ":" + url.trim() + "@" + maxDimPx;
+    }
+
+    static Bitmap getCachedBitmap(String hostId, String url, int maxDimPx) {
+        if (hostId == null) return null;
         if (url == null || url.trim().isEmpty()) return null;
-        Bitmap hit = BITMAP_CACHE.get(url.trim() + "@" + maxDimPx);
+        Bitmap hit = BITMAP_CACHE.get(bitmapKey(hostId, url, maxDimPx));
         if (hit != null && !hit.isRecycled()) return hit;
         return null;
     }
@@ -295,12 +305,12 @@ public final class PocketAttachmentClient {
         int q = norm.indexOf('?');
         String cleanPath = q >= 0 ? norm.substring(0, q) : norm;
         if (!cleanPath.matches("/api/attachments/[a-zA-Z0-9_-]{1,128}")) throw new IOException("附件地址无效");
-        String attId = extractAttachmentId(cleanPath);
-        File cached = getCachedAttachment(context, attId);
+        String attId = cleanPath.substring("/api/attachments/".length());
+        File cached = getCachedAttachment(context.getCacheDir(), store.hostId, attId);
         if (cached != null) return cached;
 
-        File directory = attachmentCacheDir(context);
-        File target = new File(directory, attId + ".bin");
+        File directory = attachmentCacheDir(context.getCacheDir());
+        File target = attachmentFile(directory, store.hostId, attId);
         Exception failure = new IOException("未配置地址");
         for (PocketHttp.Endpoint endpoint : PocketHttp.candidateEndpoints(store)) {
             File temp = File.createTempFile("attachment-", ".tmp", directory);
@@ -310,19 +320,8 @@ public final class PocketAttachmentClient {
                 connection = PocketHttp.open(context, store, endpoint, cleanPath, "GET", 6000, 25000);
                 int code = MobileTransport.responseCode(connection);
                 if (code != 200) throw new IOException("HTTP " + code);
-                long size = 0;
                 try (InputStream input = connection.getInputStream(); OutputStream output = new FileOutputStream(temp)) {
-                    byte[] buffer = new byte[32 * 1024];
-                    int length;
-                    while ((length = input.read(buffer)) != -1) {
-                        size += length;
-                        if (size > 20L * 1024 * 1024) throw new IOException("附件超过 20 MiB");
-                        output.write(buffer, 0, length);
-                    }
-                }
-                long expectedLen = connection.getContentLengthLong();
-                if (size == 0 || (expectedLen > 0 && size != expectedLen)) {
-                    throw new IOException("附件下载未完成");
+                    copyAttachment(input, output, connection.getContentLengthLong());
                 }
                 if (target.exists()) target.delete();
                 if (!temp.renameTo(target)) {
@@ -343,15 +342,29 @@ public final class PocketAttachmentClient {
         throw failure;
     }
 
+    static void copyAttachment(InputStream input, OutputStream output, long expectedLen) throws IOException {
+        long size = 0;
+        byte[] buffer = new byte[32 * 1024];
+        int length;
+        while ((length = input.read(buffer)) != -1) {
+            size += length;
+            if (size > DeviceAttachmentLimits.CHUNKED) throw new IOException("附件超过 64 MiB");
+            output.write(buffer, 0, length);
+        }
+        if (size == 0 || (expectedLen > 0 && size != expectedLen)) {
+            throw new IOException("附件下载未完成");
+        }
+    }
+
     public static Bitmap fetchBitmap(Context context, PocketStore store, String relativeOrFullUrl, int maxDimPx) throws Exception {
         if (relativeOrFullUrl == null || relativeOrFullUrl.trim().isEmpty()) return null;
         String cleanUrl = relativeOrFullUrl.trim();
         if ("null".equalsIgnoreCase(cleanUrl)) return null;
-        String cacheKey = cleanUrl + "@" + maxDimPx;
+        String cacheKey = bitmapKey(store.hostId, cleanUrl, maxDimPx);
         Bitmap hit = BITMAP_CACHE.get(cacheKey);
         if (hit != null && !hit.isRecycled()) return hit;
 
-        File localCached = getCachedAttachment(context, cleanUrl);
+        File localCached = getCachedAttachment(context.getCacheDir(), store.hostId, cleanUrl);
         if (localCached != null) {
             Bitmap localBmp = decodeSampledBitmapFromFile(localCached, maxDimPx);
             if (localBmp != null) {
@@ -397,7 +410,7 @@ public final class PocketAttachmentClient {
                     BITMAP_CACHE.put(cacheKey, bmp);
                     String attId = extractAttachmentId(path);
                     if (attId != null && !path.contains("?thumb=")) {
-                        cacheAttachmentBytes(context, attId, rawBytes);
+                        cacheAttachmentBytes(context.getCacheDir(), store.hostId, attId, rawBytes);
                     }
                     return bmp;
                 }

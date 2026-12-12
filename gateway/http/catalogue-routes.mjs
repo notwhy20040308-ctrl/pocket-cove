@@ -89,7 +89,10 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
         try {
           page = executionOnly
             ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs, signal: closed.signal })
-            : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs, signal: closed.signal });
+            : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, {
+                offset, q, updatedAfterMs, hotAfterMs, signal: closed.signal,
+                directoryOnly: url.searchParams.get("scope") === "directory",
+              });
         } finally { res.off("close", abort); }
         if (res.destroyed) return true;
       } else {

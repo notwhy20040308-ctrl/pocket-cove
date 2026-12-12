@@ -884,10 +884,10 @@ private fun BacklogAttachmentThumbTile(
     val skinTokens = tokens
     val tileShape = skinTokens.shapes.input
     val thumbUrl = "/api/attachments/${ref.serverId}?thumb=1"
-    var bmp by remember(ref.serverId, ref.isImage) {
-        mutableStateOf<Bitmap?>(if (ref.isImage) PocketAttachmentClient.getCachedBitmap(thumbUrl, 220) else null)
+    var bmp by remember(store.hostId, ref.serverId, ref.isImage) {
+        mutableStateOf<Bitmap?>(if (ref.isImage) PocketAttachmentClient.getCachedBitmap(store.hostId, thumbUrl, 220) else null)
     }
-    LaunchedEffect(ref.serverId, ref.isImage) {
+    LaunchedEffect(store.hostId, ref.serverId, ref.isImage) {
         if (ref.isImage && bmp == null) {
             bmp = withContext(Dispatchers.IO) { runCatching { PocketAttachmentClient.fetchBitmap(ctx, store, thumbUrl, 220) }.getOrNull() }
         }

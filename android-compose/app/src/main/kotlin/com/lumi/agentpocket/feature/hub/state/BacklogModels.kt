@@ -38,7 +38,8 @@ object BacklogModels {
         val localPending: Boolean = false,
         val operationId: String? = null,
         val notifyCoordinator: Boolean = false,
-        val closedAt: String = ""
+        val closedAt: String = "",
+        val handoffSessionId: String? = null
     ) {
         fun severityRank(): Int = BacklogIssueParser.severityRank(severity)
 
@@ -124,7 +125,8 @@ object BacklogModels {
         val updatedAt: String = "",
         val localPending: Boolean = false,
         val operationId: String? = null,
-        val originalText: String? = null
+        val originalText: String? = null,
+        val handoffSessionId: String? = null
     ) {
         fun statusLabel(): String = BacklogIdeaParser.statusLabel(status)
 
@@ -407,7 +409,8 @@ object BacklogModels {
         val loading: Boolean = false,
         val remoteAvailable: Boolean = true,
         val statusHint: String = "",
-        val lastSyncedMs: Long = 0L
+        val lastSyncedMs: Long = 0L,
+        val coordinators: ProjectCoordinators = ProjectCoordinators.Unavailable
     ) {
         fun effectiveMissions(): List<MissionItem> = missions
 

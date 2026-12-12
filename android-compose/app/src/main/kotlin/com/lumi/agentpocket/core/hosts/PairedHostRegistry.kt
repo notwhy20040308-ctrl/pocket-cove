@@ -57,6 +57,15 @@ internal data class HostEntry(
 }
 
 internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
+    fun pairingMatch(gatewayId: String, sameConnection: (HostEntry) -> Boolean): HostEntry? {
+        val incoming = gatewayId.trim()
+        if (incoming.isNotEmpty()) {
+            val identified = hosts.filter { it.gatewayId.equals(incoming, ignoreCase = true) }
+            if (identified.isNotEmpty()) return identified.singleOrNull()
+        }
+        return hosts.singleOrNull { it.gatewayId.isBlank() && sameConnection(it) }
+    }
+
     fun activeEntry(): HostEntry =
         hosts.firstOrNull { it.hostId == active } ?: hosts.firstOrNull() ?: HostEntry(DEFAULT, "", slotNumber = 1)
 
@@ -66,12 +75,15 @@ internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
         return hosts[(if (idx < 0) 0 else idx + 1) % hosts.size]
     }
 
-    /** Total attention items (pending approvals + running sessions) on OTHER watched hosts. */
-    fun otherHostsAttentionCount(): Int = hosts
-        .filter { it.hostId != active && (it.liveWatch || it.pendingCount > 0) }
+    fun watchedHosts(primaryId: String = active): List<HostEntry> =
+        hosts.filter { it.hostId == primaryId || it.liveWatch }
+
+    /** Same scope as Live Sync. The desk may still show other PCs on explicit refresh. */
+    fun otherHostsAttentionCount(): Int = watchedHosts()
+        .filter { it.hostId != active }
         .sumOf { (it.pendingCount.coerceAtLeast(0)) + (it.runningCount.coerceAtLeast(0)) }
 
-    fun otherHostsPendingCount(): Int = hosts
+    fun otherHostsPendingCount(): Int = watchedHosts()
         .filter { it.hostId != active }
         .sumOf { it.pendingCount.coerceAtLeast(0) }
 
@@ -245,7 +257,7 @@ internal class PairedHostRegistry(private val context: Context) {
                 lastRttMs = if (rttMs >= 0L) rttMs else entry.lastRttMs,
                 runningCount = runningCount?.coerceAtLeast(0) ?: entry.runningCount,
                 pendingCount = pendingCount?.coerceAtLeast(0) ?: entry.pendingCount,
-                gatewayId = cleanGw.ifEmpty { entry.gatewayId }
+                gatewayId = entry.gatewayId.ifEmpty { cleanGw }
             )
         })
     }
@@ -258,24 +270,20 @@ internal class PairedHostRegistry(private val context: Context) {
                 payload.relayBase.isNotBlank()
         ) { context.getString(R.string.groups_need_url) }
         val index = index()
-        val known = index.hosts.firstOrNull { host ->
-            if (payload.gatewayId.isNotEmpty() && host.gatewayId.equals(payload.gatewayId, ignoreCase = true)) {
-                true
-            } else {
-                PocketStore(context, host.hostId).use { store ->
-                    val key = PocketHttp.activeAppKey(store)
-                    key.isNotEmpty() && key == payload.appKey && (
-                        payload.lanBase.isNotEmpty() && store.get("lan_base", BuildConfigLocal.LAN_BASE_URL) == payload.lanBase ||
-                            payload.publicBase.isNotEmpty() && store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL) == payload.publicBase ||
-                            payload.tailscaleUrl.isNotEmpty() && store.get("tailscale_base", "") == payload.tailscaleUrl ||
-                            payload.relayBase.isNotEmpty() && store.get("relay_base", "") == payload.relayBase
-                        )
-                }
+        val known = index.pairingMatch(payload.gatewayId) { host ->
+            PocketStore(context, host.hostId).use { store ->
+                val key = PocketHttp.activeAppKey(store)
+                key.isNotEmpty() && key == payload.appKey && (
+                    payload.lanBase.isNotEmpty() && store.get("lan_base", BuildConfigLocal.LAN_BASE_URL) == payload.lanBase ||
+                        payload.publicBase.isNotEmpty() && store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL) == payload.publicBase ||
+                        payload.tailscaleUrl.isNotEmpty() && store.get("tailscale_base", "") == payload.tailscaleUrl ||
+                        payload.relayBase.isNotEmpty() && store.get("relay_base", "") == payload.relayBase
+                    )
             }
         }
         require(payload.appKey.isNotEmpty()) { context.getString(R.string.groups_need_key) }
         val blank = index.hosts.singleOrNull()?.takeIf { entry ->
-            entry.hostId != HostIndex.DEFAULT && PocketStore(context, entry.hostId).use {
+            entry.gatewayId.isBlank() && entry.hostId != HostIndex.DEFAULT && PocketStore(context, entry.hostId).use {
                 it.get("lan_base", "").isEmpty() && it.get("public_base", "").isEmpty() &&
                     it.get("relay_base", "").isEmpty() && it.get("tailscale_base", "").isEmpty() && PocketHttp.activeAppKey(it).isEmpty()
             }

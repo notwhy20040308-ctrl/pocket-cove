@@ -5,8 +5,9 @@ import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { DatabaseSync } from "node:sqlite";
 import { HttpError, sha } from "../shared/common.mjs";
+import { fileTransferLimits } from "../contracts/transport-contract.mjs";
 
-const maxBytes = 20 * 1024 * 1024;
+const maxBytes = fileTransferLimits.regularBytes;
 const limitError = () => new HttpError(413, "ATTACHMENT_TOO_LARGE", "单个附件上限为 20 MB");
 const missing = () => new HttpError(404, "ATTACHMENT_NOT_FOUND", "找不到这个附件");
 const types = new Map([
@@ -199,7 +200,11 @@ export async function attachmentStorage(root, {
         !Number.isSafeInteger(value.byteLength) || value.byteLength < 1) {
       throw new HttpError(422, "INVALID_UPLOAD", "请选择有效的会话与文件");
     }
-    if (value.byteLength > maxBytes) throw limitError();
+    const large = value.byteLength > maxBytes;
+    if (large && value.asFile !== true) throw limitError();
+    if (value.byteLength > fileTransferLimits.maxFileBytes) {
+      throw new HttpError(413, "ATTACHMENT_TOO_LARGE", "分块文件上限为 64 MiB");
+    }
     return { name: fileName(value.name), mediaType: mime(value.mediaType),
       session: value.sessionId, byteLength: value.byteLength, sha256: value.sha256 };
   }
@@ -286,7 +291,8 @@ export async function attachmentStorage(root, {
       }
       if (partial) await rename(staged, target);
       const url = "/api/attachments/" + record.id;
-      const image = raster(record.mediaType);
+      // Large device files are references to the original bytes, never inline image payloads.
+      const image = received <= maxBytes && raster(record.mediaType);
       const committed = { ...record, localPath: target, url, kind: image ? "image" : "file",
         ...(image ? { thumbUrl: url + "?thumb=1" } : {}) };
       db.exec("BEGIN IMMEDIATE");

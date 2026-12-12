@@ -23,7 +23,7 @@ import { platformDescriptor } from "../contracts/platform-descriptor.mjs";
 import { workspaceKey } from "../shared/workspace-path.mjs";
 import { matchesSessionFamily, sessionFamily } from "../contracts/session-family.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
-import { searchDirectorySessions, sessionSearchWorkspace } from "./session-search.mjs";
+import { matchSessionHeader, searchDirectorySessions, sessionSearchWorkspace } from "./session-search.mjs";
 
 async function runningQueueSupport(platform, id, session) {
   if (session?.acceptsRunningQueue !== undefined) return session.acceptsRunningQueue;
@@ -376,13 +376,33 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       try { return await result; }
       finally { pinWrites.delete(operationId); }
     },
-    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal } = {}) {
-      const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
-      const { sessions, state } = await projectDirectory(agent, fetchLimit, query);
+    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal, directoryOnly = false } = {}) {
+      // Read past the page boundary so that a full source slice never masquerades as a final page.
+      const windowEnd = Math.min(offset + 500, 10001);
+      const fetchLimit = directoryOnly && q ? windowEnd + 1 :
+        q || offset > 0 || limit > 60 ? Math.max(300, offset + limit + 1) : 100;
+      // Local archives are removed after the adapters have sliced their results.
+      const { sessions, state } = await projectDirectory(agent, fetchLimit + (hidden?.size ?? 0), query);
       const sorted = sessions.filter(row => projectId === undefined || row.projectId === projectId)
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
           (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
           b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+      if (directoryOnly && q) {
+        // Offset counts inspected directory entries, including misses. Do not open
+        // per-session histories merely because a second PC is present in a picker.
+        const matches = [];
+        let cursor = offset;
+        while (cursor < sorted.length && cursor < windowEnd && matches.length < limit) {
+          const row = sorted[cursor++];
+          const hit = matchSessionHeader(row, q);
+          if (hit) matches.push({ ...row, searchMatchedIn: hit.matchedIn,
+            ...(hit.snippet && {searchSnippet:hit.snippet}) });
+        }
+        const hasMore = cursor < sorted.length && cursor <= 10000;
+        return { sessions:matches, offset, limit, query:q, scope:"directory", hasMore,
+          ...(hasMore && {nextOffset:cursor}), projectRevision:state?.projectRevision,
+          partial:true, apmStale:Boolean(state?.stale) };
+      }
       const baseMatched = q
         ? await searchDirectorySessions(sorted, q, { peerFor: (id) => this.peer(id), sanitize: true, signal })
         : sorted;
@@ -422,8 +442,8 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     },
     async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
     async runtimeListPage(agent, limit, query, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal } = {}) {
-      const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit) : 100;
-      const rows = (await readSessions(agent, fetchLimit, query))
+      const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit + 1) : 100;
+      const rows = (await readSessions(agent, fetchLimit + (hidden?.size ?? 0), query))
         .filter(row => !row.archived && !hidden?.has(row.id))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       const described = await Promise.all(rows.map(session => describeSession(session, registry.parse(session.id)?.id, false, false)));

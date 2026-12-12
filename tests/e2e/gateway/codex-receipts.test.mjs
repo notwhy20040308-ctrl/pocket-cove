@@ -72,6 +72,11 @@ test("Codex sends accepted progress notices once across separate polls, history 
   assert.deepEqual(page.messages.filter((msg) => msg.kind === "notice"), [live.data]);
   assert.equal(page.messages.some((msg) => /rejected notice|internal tool body/.test(msg.text)), false);
   const trace = async (id) => (await f.fetcher(path(session) + "?view=tools&messageId=" + encodeURIComponent(id))).json();
+  const completion = time => ({type:"event_msg", timestamp:at(time), payload:{type:"task_complete"}});
+  const openTrace = await trace(live.data.id);
+  assert.equal(openTrace.availability, "partial");
+  assert.ok(openTrace.tools.some((item) => item.title === "运行 Python 脚本"));
+  await appendFile(f.codexLog, jsonl([completion(35)]));
   const fromNotice = await trace(live.data.id);
   assert.equal(fromNotice.availability, "recorded");
   assert.ok(fromNotice.tools.some((item) => item.title === "运行 Python 脚本"));
@@ -80,7 +85,7 @@ test("Codex sends accepted progress notices once across separate polls, history 
     assert.equal((await trace(id)).availability, "unavailable");
   }
   await appendFile(f.codexLog, jsonl([row("user", "下一轮", "next-user", 36),
-    row("assistant", "直接回复", "no-tools", 37)]));
+    row("assistant", "直接回复", "no-tools", 37), completion(38)]));
   const noTools = await trace("no-tools");
   assert.equal(noTools.availability, "recorded");
   assert.deepEqual(noTools.tools, []);

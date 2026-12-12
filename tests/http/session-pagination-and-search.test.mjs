@@ -202,6 +202,32 @@ async function startSyntheticGateway(t, { codexSessions = [], agySessions = [], 
   return { base, getJson, getWriteCalls: () => writeCalls, getPageCalls: () => pageCalls };
 }
 
+test("multi-PC directory pages reach older titles without opening message bodies", async t=>{
+  const codexSessions=buildSyntheticSessions(625);
+  const {getJson,getPageCalls}=await startSyntheticGateway(t,{codexSessions,hiddenIds:["codex:sess-001"]});
+  const page=async tail=>{
+    const {status,json}=await getJson("/api/agents/sessions?agent=codex&limit=40&"+tail);
+    assert.equal(status,200);
+    return json;
+  };
+  const deep=await page("offset=280");
+  assert.equal(deep.sessions.length,40);
+  assert.equal(deep.hasMore,true);
+  const search=await page("scope=directory&q=sess-334");
+  assert.deepEqual(search.sessions.map(s=>s.id),["codex:sess-334"]);
+  const empty=await page("scope=directory&q=sess-625");
+  assert.equal(empty.sessions.length,0);
+  assert.ok(empty.hasMore && empty.nextOffset>0);
+  const late=await page("scope=directory&q=sess-625&offset="+empty.nextOffset);
+  assert.deepEqual(late.sessions.map(s=>s.id),["codex:sess-625"]);
+  assert.equal(late.hasMore,false);
+  const first=await page("scope=directory&q=sess");
+  assert.equal(first.sessions.some(s=>s.id==="codex:sess-001"),false);
+  const next=await page("scope=directory&q=sess&offset="+first.nextOffset);
+  assert.equal(new Set([...first.sessions,...next.sessions].map(s=>s.id)).size,80);
+  assert.equal(getPageCalls(),0);
+});
+
 test("GET /api/agents/sessions supports pagination past 60, limit up to 300, server-side q search, hidden/agent filtering, and validation", async (t) => {
   const codexSessions = buildSyntheticSessions(70, { platform: "codex", startIndex: 1 });
   const agySessions = buildSyntheticSessions(15, {

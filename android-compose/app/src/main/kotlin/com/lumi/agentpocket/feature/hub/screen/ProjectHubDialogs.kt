@@ -120,6 +120,7 @@ internal fun ProjectHubModalOverlays(
         val ctx = LocalContext.current
         AttachmentPreview(
             attachment = att,
+            hostId = store.hostId,
             loadFile = { PocketAttachmentClient.fetchAttachment(ctx, store, it) },
             onClose = { modals.previewAttachment = null }
         )
@@ -139,48 +140,60 @@ internal fun ProjectHubModalOverlays(
         }
     }
 
-    modals.coordinatorPickerProject?.let { targetProject ->
-        val currentBoundId = ProjectCoordinatorStore.resolveCoordinator(
-            projectId = targetProject,
-            bindings = modals.coordinatorBindings,
-            sessions = state.sessions,
-            missions = effectiveMissions
-        )?.sessionId
-        val activePending = modals.pendingHandoff
-        HubCoordinatorPickerSheet(
-            projectId = targetProject,
-            sessions = state.sessions,
-            currentBoundSessionId = currentBoundId,
-            pendingItemLabel = activePending?.itemLabel,
-            night = night,
-            palette = palette,
-            onSelect = { chosenSession ->
-                val sid = chosenSession.id.orEmpty()
-                val title = chosenSession.displayTitle?.takeIf { it.isNotBlank() } ?: BacklogModels.shortSessionTag(sid)
-                modals.coordinatorBindings = ProjectCoordinatorStore.save(store, targetProject, sid, title)
-                modals.coordinatorPickerProject = null
-                val handoff = modals.pendingHandoff
-                modals.pendingHandoff = null
-                when (handoff) {
-                    is PendingCoordinatorHandoff.Issue -> actions.onDiscussIssue(handoff.issue)
-                    is PendingCoordinatorHandoff.Idea -> actions.onDiscussIdea(handoff.idea)
-                    null -> Unit
-                }
-            },
-            onClearBinding = if (modals.coordinatorBindings.containsKey(ProjectCoordinatorStore.normalizeProjectKey(targetProject))) {
-                {
-                    modals.coordinatorBindings = ProjectCoordinatorStore.clear(store, targetProject)
-                    modals.coordinatorPickerProject = null
-                    modals.pendingHandoff = null
-                }
-            } else {
-                null
-            },
-            onDismiss = {
-                modals.coordinatorPickerProject = null
-                modals.pendingHandoff = null
-            }
-        )
+    val target = modals.apmRoleDirectory
+    if (target != null && modals.pendingHandoff == null) {
+        val (alias, official) = target
+        androidx.compose.runtime.key(store.hostId, alias, official.project, official.gatewayId) {
+            LocalCoordinatorSheet(
+                store, alias, state.sessions, modals, night, palette,
+                open = { sid ->
+                    modals.apmRoleDirectory = null
+                    actions.onDismiss()
+                    actions.onJumpToSession(sid)
+                },
+                close = { modals.apmRoleDirectory = null },
+                official = official,
+                refresh = actions.onRefresh,
+            )
+        }
+    }
+    val localProject = modals.localRoleProject.takeIf {
+        target == null && manageLocalRoles(hub.coordinators, modals.pendingHandoff != null)
+    }
+    (modals.coordinatorPickerProject ?: localProject)?.let { targetProject ->
+        val handoff = modals.pendingHandoff
+        fun closePicker() {
+            modals.localRoleProject = null
+            modals.coordinatorPickerProject = null
+            modals.pendingHandoff = null
+        }
+        fun openSession(sid: String) {
+            closePicker()
+            actions.onDismiss()
+            actions.onJumpToSession(sid)
+        }
+        if (modals.coordinatorPickerProject == null && localProject != null) {
+            LocalCoordinatorSheet(store, targetProject, state.sessions, modals, night, palette, ::openSession, ::closePicker)
+        } else {
+            HubCoordinatorPickerSheet(
+                projectId = targetProject,
+                sessions = state.sessions,
+                currentBoundSessionId = null,
+                pendingItemLabel = handoff?.itemLabel,
+                night = night,
+                palette = palette,
+                onSelect = { chosen ->
+                    val sid = chosen.id.orEmpty()
+                    closePicker()
+                    when (handoff) {
+                        is PendingCoordinatorHandoff.Issue -> actions.onDiscussIssue(handoff.issue.copy(handoffSessionId = sid))
+                        is PendingCoordinatorHandoff.Idea -> actions.onDiscussIdea(handoff.idea.copy(handoffSessionId = sid))
+                        null -> openSession(sid)
+                    }
+                },
+                onDismiss = ::closePicker,
+            )
+        }
     }
 }
 

@@ -175,22 +175,37 @@ internal fun BoxScope.PadShellOverlays(
             .statusBarsPadding()
             .padding(top = 60.dp),
     ) {
-        PadSessionSwitcherPopover(
-            targetSlot = switcherTargetPane,
-            sessions = directorySessions,
-            currentSessionId = if (switcherTargetPane == PadPaneSlot.PRIMARY) activeSessionId else secondarySessionId,
-            otherPaneSessionId = if (switcherTargetPane == PadPaneSlot.PRIMARY) secondarySessionId else activeSessionId,
-            searchFocusRequester = switcherSearchFocusRequester,
-            maxHeight = (heightDp * 0.72f).coerceIn(360f, 580f).dp,
-            onSelectSession = { id ->
-                if (switcherTargetPane == PadPaneSlot.PRIMARY) {
-                    onSelectPrimarySession(id)
-                } else {
-                    onSelectSecondarySession(id)
-                }
-            },
-            onDismiss = onDismissModal,
-        )
+        val switcher: @Composable () -> Unit = {
+            PadSessionSwitcherPopover(
+                targetSlot = switcherTargetPane,
+                sessions = directorySessions,
+                currentSessionId = if (switcherTargetPane == PadPaneSlot.PRIMARY) activeSessionId else secondarySessionId,
+                otherPaneSessionId = if (switcherTargetPane == PadPaneSlot.PRIMARY) secondarySessionId else activeSessionId,
+                searchFocusRequester = switcherSearchFocusRequester,
+                maxHeight = (heightDp * 0.72f).coerceIn(360f, 580f).dp,
+                onSelectSession = { id ->
+                    if (switcherTargetPane == PadPaneSlot.PRIMARY) {
+                        onSelectPrimarySession(id)
+                    } else {
+                        onSelectSecondarySession(id)
+                    }
+                },
+                onDismiss = onDismissModal,
+            )
+        }
+        val picker = LocalDeskPicker.current
+        if (switcherTargetPane == PadPaneSlot.SECONDARY && picker != null &&
+            LocalHostHubController.current.index.hosts.size > 1
+        ) {
+            Box(
+                Modifier.size((widthDp * 0.6f).coerceIn(440f, 720f).dp, (heightDp * 0.72f).dp)
+                    .padFloatingGlassIsland(tokens = tokens, shape = tokens.shapes.dialog),
+            ) {
+                DeviceDeskPicker(onChoose = picker) { switcher() }
+            }
+        } else {
+            switcher()
+        }
     }
 
     // 3. On-Demand Floating Right-Side Inspector / Diff Drawer (zero rail when closed!)

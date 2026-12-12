@@ -71,7 +71,8 @@ export async function fixture(t,initial={},factory=createGateway) {
     return response(res,404,{ok:false});
   });
   const queue=join(root,"codex-queue.jsonl");
-  const config={appKey:key,runtimeToken:"runtime-fixture-token-independent",stateDir:join(root,"gateway"),codexHome:home,codexExe:process.execPath,
+  // The HTTP fixture must not start an indexer against the host desktop databases.
+  const config={antigravityUsageSnapshot:null,antigravityTelemetryCache:null,appKey:key,runtimeToken:"runtime-fixture-token-independent",stateDir:join(root,"gateway"),codexHome:home,codexExe:process.execPath,
     codexCliArgs:[join(import.meta.dirname,"../../fake-codex.mjs"),queue],
     antigravityBrain:brain,pingMs:95};
   const configFile = join(root, "gateway.json");

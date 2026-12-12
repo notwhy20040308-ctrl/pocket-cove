@@ -105,20 +105,16 @@ internal fun ComposerImagePreviewDialog(
 ) {
     val ctx = LocalContext.current
     val skinTokens = LocalUiSkinTokens.current
-    val loadResult by produceState<Pair<Boolean, Bitmap?>>(
-        initialValue = (!attachment.hasHighResSource) to null,
-        key1 = attachment.localId,
-        key2 = attachment.sourceUri,
-        key3 = attachment.serverId
-    ) {
-        if (!attachment.hasHighResSource) {
-            value = true to null
-            return@produceState
+    val hostId = LocalToolChatResources.current?.attachmentHostId
+    val loadResult by key(hostId, attachment.localId, attachment.sourceUri, attachment.serverId) {
+        produceState<Pair<Boolean, Bitmap?>>((!attachment.hasHighResSource) to null) {
+            if (attachment.hasHighResSource) {
+                val decoded = withContext(Dispatchers.IO) {
+                    loadHighResComposerBitmap(ctx, hostId, attachment, IMAGE_LIGHTBOX_MAX_DIM_PX)
+                }
+                value = true to decoded
+            }
         }
-        val decoded = withContext(Dispatchers.IO) {
-            loadHighResComposerBitmap(ctx, attachment, IMAGE_LIGHTBOX_MAX_DIM_PX)
-        }
-        value = true to decoded
     }
     val (decodedDone, highResBitmap) = loadResult
     val displayedBitmap = highResBitmap ?: attachment.previewThumb
@@ -147,6 +143,7 @@ internal fun ComposerImagePreviewDialog(
 
 internal fun loadHighResComposerBitmap(
     context: Context,
+    hostId: String?,
     attachment: ComposerAttachment,
     maxDimPx: Int = IMAGE_LIGHTBOX_MAX_DIM_PX
 ): Bitmap? {
@@ -154,7 +151,7 @@ internal fun loadHighResComposerBitmap(
         decodeSampledBitmapFromUri(context, Uri.parse(attachment.sourceUri), maxDimPx)?.let { return it }
     }
     if (attachment.serverId.isNotBlank()) {
-        PocketAttachmentClient.getCachedAttachment(context, attachment.serverId)?.let { cachedFile ->
+        PocketAttachmentClient.getCachedAttachment(context.cacheDir, hostId, attachment.serverId)?.let { cachedFile ->
             decodeSampledBitmapFromFile(cachedFile, maxDimPx)?.let { return it }
         }
     }
@@ -416,30 +413,45 @@ internal fun FullScreenImageLightboxDialog(
 }
 
 @Composable
-internal fun AttachmentPreview(attachment: SharedAttachment, loadFile: (String) -> java.io.File, onClose: () -> Unit) {
+internal fun AttachmentPreview(
+    attachment: SharedAttachment,
+    hostId: String?,
+    loadFile: (String) -> File,
+    onClose: () -> Unit,
+) = key(hostId, attachment) {
+    HostAttachmentPreview(attachment, hostId, loadFile, onClose)
+}
+
+@Composable
+private fun HostAttachmentPreview(
+    attachment: SharedAttachment,
+    hostId: String?,
+    loadFile: (String) -> File,
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val scope = rememberCoroutineScope()
-    var file by remember(attachment) { mutableStateOf<File?>(PocketAttachmentClient.getCachedAttachment(ctx, attachment.url)) }
-    var status by remember(attachment) { mutableStateOf("") }
-    var savedOk by remember(attachment) { mutableStateOf(false) }
-    var retry by remember(attachment) { mutableIntStateOf(0) }
-    var loading by remember(attachment) { mutableStateOf(file == null) }
-    var saving by remember(attachment) { mutableStateOf(false) }
+    var file by remember { mutableStateOf<File?>(PocketAttachmentClient.getCachedAttachment(ctx.cacheDir, hostId, attachment.url)) }
+    var status by remember { mutableStateOf("") }
+    var savedOk by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(file == null) }
+    var saving by remember { mutableStateOf(false) }
     val mime = attachment.mediaType.ifBlank { "application/octet-stream" }
     val lowerName = attachment.name.lowercase()
     val isImage = mime.startsWith("image/") ||
         lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") ||
         lowerName.endsWith(".png") || lowerName.endsWith(".webp") ||
         lowerName.endsWith(".gif") || lowerName.endsWith(".bmp") || lowerName.endsWith(".heic")
-    val fallbackThumb = remember(attachment) {
-        PocketAttachmentClient.getCachedBitmap(attachment.url + "?thumb=1", 640)
-            ?: PocketAttachmentClient.getCachedBitmap(attachment.url, 640)
+    val fallbackThumb = remember {
+        PocketAttachmentClient.getCachedBitmap(hostId, attachment.url + "?thumb=1", 640)
+            ?: PocketAttachmentClient.getCachedBitmap(hostId, attachment.url, 640)
     }
 
-    LaunchedEffect(attachment, retry) {
-        val local = PocketAttachmentClient.getCachedAttachment(ctx, attachment.url)
+    LaunchedEffect(retry) {
+        val local = PocketAttachmentClient.getCachedAttachment(ctx.cacheDir, hostId, attachment.url)
         if (local != null) {
             file = local
             status = ""

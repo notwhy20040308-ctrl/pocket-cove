@@ -336,13 +336,27 @@ final class PocketHttpRouting {
         if (!id.equals(knownGatewayId(store, ep))) store.put("gateway_id|" + routeKey(ep), id);
     }
 
+    static String stampGateway(String path, HttpURLConnection conn, JSONObject body) throws Exception {
+        int query = path.indexOf('?');
+        String resource = query < 0 ? path : path.substring(0, query);
+        boolean identifiesGateway = resource.equals(MobileWireRoutes.HEALTH) || resource.equals("/api/agents/sessions")
+                || resource.startsWith("/api/operations/") || resource.equals("/api/attachments/relay")
+                || (resource.startsWith("/api/agents/sessions/") && resource.endsWith("/messages"));
+        String header = cleanGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id"));
+        String embedded = identifiesGateway ? responseGatewayId(null, body) : "";
+        if (!header.isEmpty() && !embedded.isEmpty() && !header.equals(embedded)) {
+            throw new IllegalStateException("响应中的电脑编号不一致");
+        }
+        String id = header.isEmpty() ? embedded : header;
+        if (identifiesGateway && body != null && !id.isEmpty()) body.put("gatewayId", id);
+        return id;
+    }
+
     static void observeGateway(PocketStore store, PocketHttp.Endpoint ep, String path,
                                HttpURLConnection conn, JSONObject body) throws Exception {
         int query = path.indexOf('?');
         String resource = query < 0 ? path : path.substring(0, query);
-        boolean identifiesGateway = resource.equals(MobileWireRoutes.HEALTH) || resource.equals("/api/agents/sessions")
-                || (resource.startsWith("/api/agents/sessions/") && resource.endsWith("/messages"));
-        String id = responseGatewayId(conn.getHeaderField("X-Pocket-Gateway-Id"), identifiesGateway ? body : null);
+        String id = stampGateway(path, conn, body);
         if (resource.equals(MobileWireRoutes.HEALTH) && body != null) {
             String versionKey = "mobile_gateway_version|" + routeKey(ep);
             String version = body.optString("version");
@@ -354,7 +368,6 @@ final class PocketHttpRouting {
         if (!id.isEmpty() || (resource.equals(MobileWireRoutes.HEALTH) && body != null)) {
             rememberGatewayId(store, ep, id);
         }
-        if (identifiesGateway && body != null && !id.isEmpty()) body.put("gatewayId", id);
     }
 
     static String routeKey(PocketHttp.Endpoint ep) {

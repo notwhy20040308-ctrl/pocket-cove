@@ -329,12 +329,27 @@ internal fun ColumnScope.HubPageContent(
                     coordinatorStrip = {
                         HubCoordinatorStrip(
                             resolved = host.overviewCoordinator,
+                            registry = hub.coordinators,
+                            manageRoles = hub.coordinators.directoryFor(host.overviewProjectId) != null,
                             isCoordinatorRunning = host.overviewCoordinatorRunning,
                             night = night,
                             theme = theme,
                             onClick = {
-                                host.modals.pendingHandoff = null
-                                host.modals.coordinatorPickerProject = host.overviewProjectId
+                                val lead = host.overviewCoordinator
+                                val directory = hub.coordinators.directoryFor(host.overviewProjectId)
+                                if (directory != null) {
+                                    host.modals.pendingHandoff = null
+                                    host.modals.apmRoleDirectory = host.overviewProjectId to directory
+                                } else if (hub.coordinators is ProjectCoordinators.Registered && lead != null) {
+                                    host.jumpToSession(lead.sessionId)
+                                } else {
+                                    host.modals.pendingHandoff = null
+                                    if (manageLocalRoles(hub.coordinators, pending = false)) {
+                                        host.modals.localRoleProject = host.overviewProjectId
+                                    } else {
+                                        host.modals.coordinatorPickerProject = host.overviewProjectId
+                                    }
+                                }
                             }
                         )
                     },

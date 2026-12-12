@@ -37,20 +37,36 @@ internal fun SecondaryChatHost(
     readingBySession: MutableMap<String, ReadingAnchor>,
     hostOverlayOpen: Boolean,
     showSettings: () -> Boolean,
+    remote: DeskSession? = null,
+    localSelection: PocketModels.SessionItem? = null,
 ) {
-    val vm = remember(workbench) { workbench.secondaryChatRuntime() }
+    val vm = if (remote == null) remember(workbench) { workbench.secondaryChatRuntime() } else workbench
     val visit = remember(vm, session.id) { Any() }
     var mounted by remember(visit) { mutableStateOf(false) }
-    DisposableEffect(vm, visit) {
-        workbench.findOrBuildSessionItem(session.id)?.let {
-            vm.mountSecondaryChat(visit, it)
+    if (remote != null) {
+        val pool = LocalDeskPool.current
+        androidx.lifecycle.compose.LifecycleStartEffect(vm, visit) {
+            vm.setAppForeground(true)
+            vm.pendingInteractions.resume()
+            if (vm.state.value.activeSession?.id != session.id) vm.openChat(remote.item)
+            vm.resumeStreamIfActive()
             mounted = true
+            onStopOrDispose {
+                if (pool?.activeHostId?.value != vm.store.hostId) vm.suspendForHostSwitch()
+            }
         }
-        onDispose { vm.leaveSecondaryChat(visit) }
-    }
-    LaunchedEffect(workbench, vm) {
-        merge(workbench.chromeSettingsSlice.map { Unit }, workbench.directorySlice.map { Unit }).collect {
-            vm.syncWorkbenchChatContext(workbench.state.value)
+    } else {
+        DisposableEffect(vm, visit) {
+            (localSelection?.takeIf { it.id == session.id } ?: workbench.findOrBuildSessionItem(session.id))?.let {
+                vm.mountSecondaryChat(visit, it)
+                mounted = true
+            }
+            onDispose { vm.leaveSecondaryChat(visit) }
+        }
+        LaunchedEffect(workbench, vm) {
+            merge(workbench.chromeSettingsSlice.map { Unit }, workbench.directorySlice.map { Unit }).collect {
+                vm.syncWorkbenchChatContext(workbench.state.value)
+            }
         }
     }
 
@@ -147,6 +163,7 @@ internal fun SecondaryChatHost(
             is PocketIntent.SearchSessions, PocketIntent.Refresh, is PocketIntent.DismissUpdate,
             is PocketIntent.SaveXmlTagRules, PocketIntent.ResetXmlTagRules,
             -> return themeHost.dispatch(intent)
+            is PocketIntent.RequestArchiveSession -> return remote == null && themeHost.dispatch(intent)
             is ControllerIntent -> return commands.dispatch(intent)
             else -> return themeHost.dispatch(intent)
         }
@@ -204,6 +221,12 @@ internal fun SecondaryChatHost(
     }
 
     CompositionLocalProvider(
+        LocalPadTopologyActions provides LocalPadTopologyActions.current.takeIf { remote == null },
+        LocalProjectActions provides LocalProjectActions.current.takeIf { remote == null },
+        LocalProjectIdeas provides LocalProjectIdeas.current.takeIf { remote == null },
+        LocalSessionPin provides vm::setSessionPin,
+        LocalPendingInteractionsController provides vm.pendingInteractions,
+        LocalHandoffDraftSlot provides if (remote == null) LocalHandoffDraftSlot.current else { _ -> },
         LocalPadWorkbenchBridge provides paneBridge,
         LocalToolChatResources provides resources,
         LocalSessionRoundUsage provides vm.sessionRoundUsage,

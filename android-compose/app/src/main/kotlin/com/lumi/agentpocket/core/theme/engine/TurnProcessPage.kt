@@ -177,7 +177,7 @@ internal fun TurnProcessReader(
             )
         }
         state.resources?.let { resources ->
-            reading.attachment?.let { AttachmentPreview(it, resources::attachment) { reading.attachment = null } }
+            reading.attachment?.let { AttachmentPreview(it, resources.attachmentHostId, resources::attachment) { reading.attachment = null } }
             reading.richMedia?.let { RichMediaLightboxDialog(it, resources) { reading.richMedia = null } }
         }
     }

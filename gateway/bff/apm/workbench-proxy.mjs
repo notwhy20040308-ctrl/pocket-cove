@@ -1,4 +1,5 @@
 import { HttpError } from "../../shared/common.mjs";
+import { roleCollection, validRoleChange } from "../../contracts/coordinator-roles.mjs";
 import { json } from "../../http/json-response.mjs";
 import { matchWorkbenchRoute, maxRequest, workbenchCollectionNames, workbenchRoot } from "../../contracts/mobile-routes.mjs";
 import { ledgerProjects } from "./ledger-projects.mjs";
@@ -145,6 +146,15 @@ export function workbenchProxy(config, options = {}) {
       throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
     }
     let payload = req.method === "GET" ? undefined : await requestBody(req);
+    if (path === "/api/" + roleCollection) {
+      let input;
+      try { input = JSON.parse(payload); }
+      catch { throw new HttpError(400, "INVALID_ROLE", "请提供有效的统筹信息"); }
+      if (input?.gatewayId !== routeContext.gatewayId)
+        throw new HttpError(409, "GATEWAY_MISMATCH", "电脑已切换，请刷新项目后重试");
+      if (!validRoleChange(input, routeContext.gatewayId))
+        throw new HttpError(400, "INVALID_ROLE", "请核对项目、职责和会话");
+    }
     const missionWrite = req.method === "POST" && path.startsWith(missions + "/");
     const stopping = missionWrite && path.endsWith("/halt");
     if (stopping && payload.length) {

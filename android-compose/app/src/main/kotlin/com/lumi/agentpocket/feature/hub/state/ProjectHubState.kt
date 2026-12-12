@@ -153,7 +153,8 @@ internal sealed interface PendingCoordinatorHandoff {
 
 @Stable
 internal class HubModalState(
-    initialBindings: Map<String, ProjectCoordinatorBinding>
+    initialBindings: Map<String, ProjectCoordinatorBinding>,
+    roleProject: androidx.compose.runtime.MutableState<String?> = mutableStateOf(null),
 ) {
     var showCreateMenu by mutableStateOf(false)
     var showCreateIssue by mutableStateOf(false)
@@ -166,6 +167,8 @@ internal class HubModalState(
     var previewAttachment by mutableStateOf<SharedAttachment?>(null)
     var coordinatorBindings by mutableStateOf(initialBindings)
     var coordinatorPickerProject by mutableStateOf<String?>(null)
+    var localRoleProject by roleProject
+    var apmRoleDirectory by mutableStateOf<Pair<String, ApmRoleDirectory>?>(null)
     var pendingHandoff by mutableStateOf<PendingCoordinatorHandoff?>(null)
 }
 
@@ -203,7 +206,6 @@ internal fun rememberHubHostSession(
     retainedVisits: Set<String>,
     visitStore: ProjectHubKeepAliveSessionStore,
     state: HubSheetState,
-    effectiveMissions: List<BacklogModels.MissionItem>,
     store: PocketStore,
     initialTab: Int,
     initialProject: String?,
@@ -218,7 +220,8 @@ internal fun rememberHubHostSession(
     var issueFilter by rememberSaveable { mutableStateOf(initialSnapshot.issueFilter) }
     var ideaFilter by rememberSaveable { mutableStateOf(initialSnapshot.ideaFilter) }
     var openedIdeas by rememberSaveable { mutableStateOf(initialSnapshot.openedIdeas) }
-    val modals = remember(store) { HubModalState(ProjectCoordinatorStore.readAll(store)) }
+    val roleProject = rememberSaveable(store.hostId, hubKey) { mutableStateOf<String?>(null) }
+    val modals = remember(store, hubKey) { HubModalState(ProjectCoordinatorStore.readAll(store), roleProject) }
 
     if (inWindowKeepAlive) {
         LaunchedEffect(visible, openNonce, hubKey, initialTab) {
@@ -254,13 +257,22 @@ internal fun rememberHubHostSession(
                 draftProject = hub.issueDraft.project
             )
     }
-    val overviewCoordinator = remember(overviewProjectId, modals.coordinatorBindings, state.sessions, effectiveMissions) {
+    val overviewCoordinator = remember(overviewProjectId, modals.coordinatorBindings, state.sessions, hub.coordinators) {
         ProjectCoordinatorStore.resolveCoordinator(
             projectId = overviewProjectId,
             bindings = modals.coordinatorBindings,
             sessions = state.sessions,
-            missions = effectiveMissions
+            registry = hub.coordinators
         )
+    }
+    val activeDirectory = hub.coordinators.directoryFor(overviewProjectId)
+    LaunchedEffect(overviewProjectId, activeDirectory, modals) {
+        val (key, opened) = modals.apmRoleDirectory ?: return@LaunchedEffect
+        if (key != overviewProjectId || activeDirectory == null ||
+            opened.project != activeDirectory.project || opened.gatewayId != activeDirectory.gatewayId
+        ) {
+            modals.apmRoleDirectory = null
+        }
     }
     val overviewCoordinatorRunning = remember(overviewCoordinator, state.sessions) {
         val sid = overviewCoordinator?.sessionId ?: return@remember false
@@ -275,10 +287,10 @@ internal fun rememberHubHostSession(
             sessions = state.sessions,
             fallbackCoordinatorSessionId = issue.coordinatorSessionId,
             fallbackCoordinatorLabel = issue.coordinatorLabel,
-            missions = effectiveMissions
+            registry = hub.coordinators
         )
         if (resolved != null) {
-            actions.onDiscussIssue(issue)
+            actions.onDiscussIssue(issue.copy(handoffSessionId = resolved.sessionId))
         } else {
             modals.pendingHandoff = PendingCoordinatorHandoff.Issue(issue)
             modals.coordinatorPickerProject = ProjectCoordinatorStore.normalizeProjectKey(issue.project)
@@ -289,10 +301,10 @@ internal fun rememberHubHostSession(
             projectId = idea.project,
             bindings = modals.coordinatorBindings,
             sessions = state.sessions,
-            missions = effectiveMissions
+            registry = hub.coordinators
         )
         if (resolved != null) {
-            actions.onDiscussIdea(idea)
+            actions.onDiscussIdea(idea.copy(handoffSessionId = resolved.sessionId))
         } else {
             modals.pendingHandoff = PendingCoordinatorHandoff.Idea(idea)
             modals.coordinatorPickerProject = ProjectCoordinatorStore.normalizeProjectKey(idea.project)

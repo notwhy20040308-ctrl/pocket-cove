@@ -112,6 +112,11 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 }
             }
             var secondarySessionId by rememberSaveable { mutableStateOf<String?>(null) }
+            val pool = LocalDeskPool.current
+            val index = LocalHostHubController.current.index
+            var pickedRow by remember(index.active) { mutableStateOf<DeskSession?>(null) }
+            val selectedRow = index.secondaryDeskRow(pickedRow, secondarySessionId)
+            val remote = selectedRow?.takeIf { secondarySessionId == null && pool != null }
             var focusedPane by rememberSaveable { mutableStateOf(PadPaneSlot.PRIMARY) }
             var splitRatio by remember { mutableFloatStateOf(PadSplitRatioPrefs.load(context)) }
             var secondaryPaneMode by remember { mutableStateOf(PadSecondaryPaneMode.CHAT) }
@@ -190,11 +195,11 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 }
             }
 
-            val secondaryCommands = remember(secondarySessionId) { SecondaryPaneCommands() }
+            val secondaryCommands = remember(secondarySessionId, remote) { SecondaryPaneCommands() }
             val openPrimarySession: (String) -> Unit = { id ->
                 activeModal = PadOverlayModalKind.NONE
                 focusedPane = PadPaneSlot.PRIMARY
-                if (id == secondarySessionId || id == secondaryCommands.displayed?.id) {
+                if (remote == null && (id == secondarySessionId || id == secondaryCommands.displayed?.id)) {
                     secondarySessionId = activeSessionId
                 }
                 shellCtx.callbacks.onSelectSession(id)
@@ -206,6 +211,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 } else if (id == activeSessionId) {
                     focusedPane = PadPaneSlot.PRIMARY
                 } else {
+                    pickedRow = null
                     if (id != secondarySessionId) secondaryChatProbe.begin("chat_select", id)
                     secondarySessionId = id
                     secondaryPaneMode = PadSecondaryPaneMode.CHAT
@@ -213,7 +219,22 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                     focusedPane = PadPaneSlot.SECONDARY
                 }
             }
+            val chooseDeskRow: (DeskSession) -> Unit = { row ->
+                val host = index.resolveDeskHost(row.target)
+                if (host?.hostId == index.active) {
+                    openSecondarySession(row.target.sessionId)
+                    if (secondarySessionId == row.target.sessionId) pickedRow = row
+                } else if (host != null) {
+                    activeModal = PadOverlayModalKind.NONE
+                    pickedRow = row
+                    secondarySessionId = null
+                    secondaryPaneMode = PadSecondaryPaneMode.CHAT
+                    updateSplit(true)
+                    focusedPane = PadPaneSlot.SECONDARY
+                }
+            }
             val closeSplitPane: (PadPaneSlot) -> Unit = { slot ->
+                pickedRow = null
                 when (slot) {
                     PadPaneSlot.SECONDARY -> {
                         updateSplit(false)
@@ -225,7 +246,9 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                         updateSplit(false)
                         secondarySessionId = null
                         focusedPane = PadPaneSlot.PRIMARY
-                        if (promoteId != null && promoteId != activeSessionId) {
+                        if (remote != null) {
+                            pool?.openDeskSession(remote)
+                        } else if (promoteId != null && promoteId != activeSessionId) {
                             shellCtx.callbacks.onSelectSession(promoteId)
                         }
                     }
@@ -301,6 +324,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 isSplitActive,
                 activeSessionId,
                 secondarySessionId,
+                remote,
                 inspectorCurrentlyOpen,
                 hasInspectorAlert,
             ) {
@@ -407,7 +431,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                 }
             }
 
-            val secondarySession = remember(directorySessions, secondarySessionId) {
+            val secondarySession = selectedRow?.projection ?: remember(directorySessions, secondarySessionId) {
                 secondarySessionId?.let { id -> directorySessions.firstOrNull { it.id == id } }
             }
 
@@ -436,6 +460,8 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
             // beside assistant bubbles for timestamps & standalone expand/collapse triggers (P-2F9 / P-2JD).
             val replyMargin = if (!isSplitActive && widthDp >= 960f) 96.dp else 0.dp
             CompositionLocalProvider(
+                LocalSecondaryDeskRow provides selectedRow,
+                LocalDeskPicker provides chooseDeskRow,
                 LocalWindowLayoutClass provides layout,
                 LocalReplyMarginWidth provides replyMargin,
                 LocalShellAuxiliaryDock provides auxiliaryDock,
@@ -474,7 +500,7 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                                         secondaryMode = secondaryPaneMode,
                                         splitCodeRequest = splitCodeRequest,
                                         focusedPane = focusedPane,
-                                    ).handleBack(hasSecondaryChat = secondarySessionId != null)
+                                    ).handleBack(hasSecondaryChat = secondarySessionId != null || remote != null)
                                     secondaryPaneMode = next.secondaryMode
                                     splitCodeRequest = next.splitCodeRequest
                                     if (next.isSplitActive != isSplitActive) updateSplit(next.isSplitActive)

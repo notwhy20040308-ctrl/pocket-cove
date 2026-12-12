@@ -183,8 +183,9 @@ private fun AttachmentChip(
 private fun AttachmentThumbnail(att: BacklogModels.IssueDraftAttachment, store: PocketStore, theme: UiSkinTokens) {
     val ctx = LocalContext.current
     val url = "/api/attachments/${att.serverId}?thumb=1"
-    val bmp by produceState<Bitmap?>(PocketAttachmentClient.getCachedBitmap(url, 96), url, store) {
-        value = value ?: withContext(Dispatchers.IO) {
+    var bmp by remember(store.hostId, url) { mutableStateOf<Bitmap?>(PocketAttachmentClient.getCachedBitmap(store.hostId, url, 96)) }
+    LaunchedEffect(store.hostId, url) {
+        if (bmp == null) bmp = withContext(Dispatchers.IO) {
             runCatching { PocketAttachmentClient.fetchBitmap(ctx, store, url, 96) }.getOrNull()
         }
     }

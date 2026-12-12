@@ -98,7 +98,7 @@ internal fun rememberPocketThemeHost(
     LaunchedEffect(activeSkinId) {
         mountNativeSkin(activeSkinId)
     }
-    val resources = remember(session?.id) {
+    val resources = remember(vm.store, session?.id) {
         session?.let { SessionChatResources(ctx, vm.store, it.id, it.agent, vm.richMediaClient) }
     }
     var pickerSession by rememberSaveable { mutableStateOf<String?>(null) }

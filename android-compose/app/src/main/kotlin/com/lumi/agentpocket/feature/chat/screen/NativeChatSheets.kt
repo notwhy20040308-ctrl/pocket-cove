@@ -183,7 +183,7 @@ internal fun NativeChatSheets(controller: ChatScreenController, resources: ChatR
         null -> Unit
     }
 
-    openedAttachment?.let { AttachmentPreview(it, resources::attachment) { openedAttachment = null } }
+    openedAttachment?.let { AttachmentPreview(it, resources.attachmentHostId, resources::attachment) { openedAttachment = null } }
     openedRichMedia?.let { RichMediaLightboxDialog(it, resources) { openedRichMedia = null } }
     val hostedByPadReaderTab = LocalWindowLayoutClass.current != WindowLayoutClass.Compact && !showRunProgressSheet
     if (!hostedByPadReaderTab) {

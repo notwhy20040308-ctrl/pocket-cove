@@ -1,0 +1,32 @@
+<resources>
+    <string name="hub_contact_pick">选择本机联系人</string>
+    <string name="hub_contact_unavailable">APM 统筹暂不可用</string>
+    <string name="hub_contact_unassigned">APM 未指定统筹</string>
+    <string name="hub_contact_open">打开 APM 主统筹 %1$s</string>
+    <string name="hub_contact_edit">更换本机联系人 %1$s</string>
+    <string name="hub_contact_apm">APM 主统筹</string>
+    <string name="hub_contact_local">本机联系人</string>
+    <string name="hub_contact_view">打开 ›</string>
+    <string name="hub_contact_draft">选择会话后填入 %1$s 草稿，确认后再发送</string>
+    <string name="hub_contact_clear">清除本机联系人</string>
+    <string name="hub_contact_once">仅此次选择会话</string>
+    <string name="hub_role_directory">项目统筹</string>
+    <string name="hub_role_primary">本机主统筹</string>
+    <string name="hub_role_owner">为「%1$s」选择会话</string>
+    <string name="hub_role_edit">设置职责</string>
+    <string name="hub_role_name">职责名称</string>
+    <string name="hub_role_duty">负责什么</string>
+    <string name="hub_role_duplicate">这个名称已经在使用</string>
+    <string name="hub_role_choose">选择负责会话</string>
+    <string name="hub_role_handoff">交接给其他会话</string>
+    <string name="hub_role_save">保留 %1$s 并保存</string>
+    <string name="hub_role_remove">移除职责，保留会话</string>
+    <string name="hub_role_scope">只保存在当前设备，按电脑和项目分别设置。交接仅影响后续联系。</string>
+    <string name="hub_role_add">添加具名统筹</string>
+    <string name="hub_role_manage">管理统筹 ›</string>
+    <string name="hub_role_apm_scope">具名统筹同步到当前电脑的 APM。主统筹在 APM 中设置。</string>
+    <string name="hub_role_conflict">职责已变更，请核对最新名单后再编辑。</string>
+    <string name="hub_role_failed">职责保存失败，请重试。</string>
+    <string name="hub_role_sync">正在同步 APM…</string>
+    <string name="hub_role_retry">重试</string>
+</resources>

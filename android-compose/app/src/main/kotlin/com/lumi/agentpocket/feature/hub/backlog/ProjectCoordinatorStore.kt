@@ -249,7 +249,7 @@ internal object ProjectCoordinatorStore {
         sessions: List<PocketModels.SessionItem>,
         fallbackCoordinatorSessionId: String? = null,
         fallbackCoordinatorLabel: String? = null,
-        missions: List<BacklogModels.MissionItem> = emptyList()
+        registry: ProjectCoordinators = ProjectCoordinators.Local
     ): ResolvedProjectCoordinator? {
         val projectKey = normalizeProjectKey(projectId)
         val sessionsById = sessions.associateBy { it.id.orEmpty() }
@@ -273,6 +273,16 @@ internal object ProjectCoordinatorStore {
             )
         }
 
+        when (registry) {
+            ProjectCoordinators.Unavailable -> return null
+            is ProjectCoordinators.Registered -> {
+                if (projectId.isNullOrBlank()) return null
+                val lead = registry.contacts[projectKey] ?: return null
+                return buildResolved(lead.sessionId, lead.sessionTitle, explicit = false)
+            }
+            ProjectCoordinators.Local -> Unit
+        }
+
         val explicit = bindings[projectKey]?.takeIf { it.sessionId.isNotBlank() }
         if (explicit != null) {
             return buildResolved(explicit.sessionId, explicit.sessionTitle, explicit = true)
@@ -281,18 +291,6 @@ internal object ProjectCoordinatorStore {
         val itemCoordSid = fallbackCoordinatorSessionId?.trim()?.takeIf { it.isNotEmpty() }
         if (itemCoordSid != null) {
             return buildResolved(itemCoordSid, fallbackCoordinatorLabel, explicit = false)
-        }
-
-        val projectMissionCoord = missions
-            .asSequence()
-            .filter { !it.isEnded && !it.coordinatorSessionKey.isNullOrBlank() }
-            .sortedByDescending { normalizeProjectKey(it.project) == projectKey }
-            .firstOrNull { normalizeProjectKey(it.project) == projectKey || it.project.isBlank() }
-            ?.coordinatorSessionKey
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        if (projectMissionCoord != null) {
-            return buildResolved(projectMissionCoord, null, explicit = false)
         }
 
         return null
@@ -312,7 +310,7 @@ internal object ProjectCoordinatorStore {
             .asSequence()
             .filter { s ->
                 val sid = s.id?.trim().orEmpty()
-                sid.isNotEmpty() && !sid.startsWith("fixture:")
+                s.writable && sid.isNotEmpty() && !sid.startsWith("fixture:")
             }
             .distinctBy { it.id }
             .filter { s ->

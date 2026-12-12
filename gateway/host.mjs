@@ -84,6 +84,7 @@ export async function startGatewayHost(factory, entry, mode) {
     if (!busOnly) {
       console.log("Local Config UI: http://127.0.0.1:" + address.port + "/setup#token=" + config.setupToken);
     }
+    return { stateDir: config.stateDir, configFile: config.configFile };
   } catch (error) {
     await unlink(pending).catch(() => {});
     await gateway?.close();

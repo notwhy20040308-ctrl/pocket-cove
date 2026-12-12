@@ -230,6 +230,7 @@ internal fun ObserveForegroundAndNetwork(
             private fun notifyNetworkChanged() {
                 if (latestIsResumed()) {
                     vm.preferFasterConnection(networkRecovered = true)
+                    DeviceSendClient(ctx).recoverAll()
                 } else {
                     pendingNetworkRecovery = true
                 }

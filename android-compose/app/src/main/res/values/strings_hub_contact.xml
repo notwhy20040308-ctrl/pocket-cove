@@ -1,0 +1,32 @@
+<resources>
+    <string name="hub_contact_pick">Select local contact</string>
+    <string name="hub_contact_unavailable">APM coordinator unavailable</string>
+    <string name="hub_contact_unassigned">No APM coordinator assigned</string>
+    <string name="hub_contact_open">Open APM coordinator %1$s</string>
+    <string name="hub_contact_edit">Change local contact %1$s</string>
+    <string name="hub_contact_apm">APM lead</string>
+    <string name="hub_contact_local">Local contact</string>
+    <string name="hub_contact_view">Open ›</string>
+    <string name="hub_contact_draft">Select a session to prepare a draft for %1$s. Review before sending.</string>
+    <string name="hub_contact_clear">Clear local contact</string>
+    <string name="hub_contact_once">Choose a session this time</string>
+    <string name="hub_role_directory">Project coordinators</string>
+    <string name="hub_role_primary">Local lead</string>
+    <string name="hub_role_owner">Choose a session for %1$s</string>
+    <string name="hub_role_edit">Edit role</string>
+    <string name="hub_role_name">Role name</string>
+    <string name="hub_role_duty">Responsibilities</string>
+    <string name="hub_role_duplicate">This name is already in use</string>
+    <string name="hub_role_choose">Assign a session</string>
+    <string name="hub_role_handoff">Hand off to another session</string>
+    <string name="hub_role_save">Save and keep %1$s</string>
+    <string name="hub_role_remove">Remove role, keep session</string>
+    <string name="hub_role_scope">Saved on this device for this PC and project. Changes affect future contacts only.</string>
+    <string name="hub_role_add">Add coordinator</string>
+    <string name="hub_role_manage">Roles ›</string>
+    <string name="hub_role_apm_scope">APM roles for this PC. The lead is managed in APM.</string>
+    <string name="hub_role_conflict">The role changed. Review the latest list before editing.</string>
+    <string name="hub_role_failed">Could not save this role. Try again.</string>
+    <string name="hub_role_sync">Syncing with APM…</string>
+    <string name="hub_role_retry">Retry</string>
+</resources>

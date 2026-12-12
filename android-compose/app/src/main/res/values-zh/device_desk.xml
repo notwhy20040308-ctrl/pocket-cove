@@ -1,0 +1,25 @@
+<resources>
+    <string name="desk_browse_sessions">全部电脑的会话</string>
+    <string name="desk_title">全部电脑</string>
+    <string name="desk_pick">右窗会话</string>
+    <string name="desk_single">单机</string>
+    <string name="desk_refresh">刷新</string>
+    <string name="desk_settings">设置</string>
+    <string name="desk_loading">加载中</string>
+    <string name="desk_unavailable">查看设备</string>
+    <string name="desk_cached">缓存</string>
+    <string name="desk_partial">部分数据</string>
+    <string name="desk_latest">已刷新</string>
+    <string name="desk_summary">%1$s 运行中 · %2$s 待办</string>
+    <string name="desk_running">运行中</string>
+    <string name="desk_pending">待办</string>
+    <string name="desk_less">收起</string>
+    <string name="desk_more">展开 %1$s 个会话</string>
+    <string name="desk_review_summary">待验收 · 工单 %1$s · 灵感 %2$s</string>
+    <string name="desk_review_cached">%1$d（缓存）</string>
+    <string name="desk_review_unavailable">暂不可用</string>
+    <string name="desk_review_not_configured">未接入</string>
+    <string name="desk_search">搜索所有电脑的会话</string>
+    <string name="desk_retry_page">读取失败，重试</string>
+    <string name="desk_no_matches">未找到匹配的会话</string>
+</resources>

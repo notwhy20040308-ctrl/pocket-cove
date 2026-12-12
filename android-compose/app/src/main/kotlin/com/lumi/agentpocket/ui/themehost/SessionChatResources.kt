@@ -66,6 +66,7 @@ internal class SessionChatResources(
 
     override fun camera(): String = store.get("map_cam:$parentSessionId", "")
     override fun saveCamera(value: String) = store.put("map_cam:$parentSessionId", value)
+    override val attachmentHostId: String get() = store.hostId
     override fun thumbnail(url: String): android.graphics.Bitmap? {
         val uri = java.net.URI(url)
         require(Regex("/api/attachments/[a-zA-Z0-9_-]{1,128}").matches(uri.rawPath))

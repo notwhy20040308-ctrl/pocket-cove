@@ -324,6 +324,7 @@ internal class BacklogController(
             }
             prev.copy(
                 issues = mergedIssues,
+                coordinators = fetched.coordinators,
                 ideas = mergedIdeas,
                 batches = mergedBatches,
                 missions = mergedMissions,

@@ -1,0 +1,25 @@
+<resources>
+    <string name="desk_browse_sessions">Sessions on all computers</string>
+    <string name="desk_title">All devices</string>
+    <string name="desk_pick">Right pane</string>
+    <string name="desk_single">Single PC</string>
+    <string name="desk_refresh">Refresh</string>
+    <string name="desk_settings">Settings</string>
+    <string name="desk_loading">Loading</string>
+    <string name="desk_unavailable">Open device hub</string>
+    <string name="desk_cached">Cached</string>
+    <string name="desk_partial">Partial</string>
+    <string name="desk_latest">Updated</string>
+    <string name="desk_summary">%1$s running · %2$s pending</string>
+    <string name="desk_running">Running</string>
+    <string name="desk_pending">Pending</string>
+    <string name="desk_less">Show fewer</string>
+    <string name="desk_more">Show all (%1$s)</string>
+    <string name="desk_review_summary">Awaiting review · Issues %1$s · Ideas %2$s</string>
+    <string name="desk_review_cached">%1$d cached</string>
+    <string name="desk_review_unavailable">Unavailable</string>
+    <string name="desk_review_not_configured">Not connected</string>
+    <string name="desk_search">Search sessions on all PCs</string>
+    <string name="desk_retry_page">Could not load. Retry</string>
+    <string name="desk_no_matches">No matching sessions</string>
+</resources>

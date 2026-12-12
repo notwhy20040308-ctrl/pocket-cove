@@ -384,7 +384,7 @@
     },
     {
       "name": "attachment",
-      "maxBytes": 20971520,
+      "maxBytes": 67108864,
       "canRange": true,
       "slots": 2
     },
@@ -401,5 +401,5 @@
       "slots": 2
     }
   ],
-  "contractSha256": "fc6b804c14420b8ec8bc8e008fd4c70790d0e1d62606ab7c518b2961c34fdebe"
+  "contractSha256": "a0d0c1aafd7d31db438445ceec30a9459957aa98114ac7db043e6cf101f9a822"
 }

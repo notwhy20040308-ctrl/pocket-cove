@@ -24,6 +24,7 @@ export async function hiddenSessions(file) {
   }
 
   return {
+    get size() { return Object.keys(entries).length; },
     has(sessionId) {
       return Object.hasOwn(entries, sessionId);
     },
