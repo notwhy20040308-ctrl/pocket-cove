@@ -301,6 +301,13 @@ export function createSetupApiHandler({
     const path = url.pathname;
     const livePort = actualPort ?? (Number.isInteger(config?.port) && config.port > 0 ? config.port : 8899);
 
+    if (path === "/__agent_pocket/setup/peers") {
+      if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET only");
+      const rows = await setupProvider.discoveredPeers?.();
+      json(res, 200, { ok: true, peers: (rows ?? []).map(({ name, gatewayId }) => ({ name, gatewayId })) });
+      return true;
+    }
+
     if (path === "/__agent_pocket/setup/state") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 读取配置状态");
       const configPath = configPathOf();

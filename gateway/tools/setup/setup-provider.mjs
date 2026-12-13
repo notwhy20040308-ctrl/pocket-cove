@@ -1,4 +1,5 @@
 import { platformIdentities } from "../../contracts/platform-identities.mjs";
+import { discoveredPeers } from "../device-handoff/discover.mjs";
 import { inspectSshSetup } from "./ssh-setup.mjs";
 import { browserBridge } from "./browser-bridge.mjs";
 import { execFile } from "node:child_process";
@@ -860,4 +861,5 @@ export const defaultSetupProvider = Object.freeze({
   applyFirewall: applyFirewallAction,
   inspectTailscale: detectTailscaleEnvironment,
   inspectSshSetup,
+  discoveredPeers,
 });

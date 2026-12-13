@@ -106,6 +106,12 @@ export const eventsScript = `  async function submitFirewallAction(action) {
       $("stopConfirmSheet").classList.add("hidden");
       $("appMain").classList.remove("hidden");
       renderAll();
+      const current = state;
+      void api("/__agent_pocket/setup/peers").then(result => {
+        if (current !== state || !result.ok || !Array.isArray(result.peers)) return;
+        current.peers = result.peers;
+        renderPeers();
+      }).catch(() => {}); // Discovery is optional and never blocks pairing.
     } catch (err) {
       if (err.status === 401) {
         sessionStorage.removeItem(TOKEN_STORE_KEY);

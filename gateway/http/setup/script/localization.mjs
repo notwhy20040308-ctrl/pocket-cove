@@ -5,6 +5,8 @@ export function renderLocalizationScript() {
 
   const I18N = {
     zh: {
+      peerTitle: "发现的电脑",
+      peerHint: "已通过 Tailscale 发现网关。消息、文件和终端权限需分别核实。",
       sshTitle: "远程终端 · SSH",
       ssh_missing: "未安装", ssh_running: "服务运行中", ssh_stopped: "服务已停止",
       ssh_unknown: "状态未知", ssh_pending: "暂不可用",
@@ -159,6 +161,8 @@ export function renderLocalizationScript() {
       errShutdownUnsupported: "当前网关实例不支持从页面关闭",
     },
     en: {
+      peerTitle: "Discovered computers",
+      peerHint: "Gateway detected over Tailscale. Messaging, files and terminal access are checked separately.",
       sshTitle: "Remote terminal · SSH",
       ssh_missing: "Not installed", ssh_running: "Service running", ssh_stopped: "Service stopped",
       ssh_unknown: "Unknown", ssh_pending: "Unavailable",

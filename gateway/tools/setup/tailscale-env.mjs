@@ -28,6 +28,12 @@ export function extractTailscaleIps(ifaces = networkInterfaces()) {
   return ips;
 }
 
+export function tailscaleCommand(platform = process.platform, env = process.env) {
+  const filename = platform === "win32" ? win32 : posix;
+  return candidateTailscaleBinaries(platform, env).find(file =>
+    ["tailscale.exe", "tailscale"].includes(filename.basename(file)) && filename.isAbsolute(file) && existsSync(file));
+}
+
 function candidateTailscaleBinaries(platform, env) {
   const paths = [];
   const pathMod = platform === "win32" ? win32 : posix;

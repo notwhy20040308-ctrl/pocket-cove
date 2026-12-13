@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { openOutbox, runOne } from "./outbox.mjs";
 
 const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <file>]
-  directory
+  directory | discover
   pair --alias <pc> --connection-file <path> [--url <base>]
   link --gateway <pc> --session <platform:id>
   bind --alias <destination> --gateway <pc> --session <platform:id> [--duty <description>]
@@ -33,6 +33,10 @@ async function main() {
     once:{type:"boolean"}, help:{type:"boolean"},
   }});
   if (v.help || !cmd) return console.log(usage);
+  if (cmd==="discover") {
+    const { discoveredPeers } = await import("./discover.mjs");
+    return console.log(JSON.stringify({peers:await discoveredPeers()}));
+  }
   const path = profilePath(v.profile);
   if (cmd==="pair") return console.log(JSON.stringify(await pair(path,v)));
   if (cmd==="bind") return console.log(JSON.stringify(await bind(path,v)));

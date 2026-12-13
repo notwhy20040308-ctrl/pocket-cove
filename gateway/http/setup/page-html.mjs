@@ -298,6 +298,17 @@ ${SETUP_PAGE_CSS}
             </div>
           </div>
 
+          <section class="tile hidden" id="peerTile" aria-labelledby="peerTitle" aria-live="polite">
+            <div class="tile-row">
+              <div class="tile-left">
+                <span class="tile-title" id="peerTitle"></span>
+                <span class="tag neutral" id="peerCount"></span>
+              </div>
+            </div>
+            <p class="sheet-body" id="peerNames"></p>
+            <p class="field-hint" id="peerHint"></p>
+          </section>
+
           <section class="tile hidden" id="sshSetupTile" aria-labelledby="sshTitle">
             <div class="tile-row">
               <div class="tile-left">

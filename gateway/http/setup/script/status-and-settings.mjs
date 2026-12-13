@@ -8,6 +8,18 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     return t("stSkipped");
   }
 
+  function renderPeers() {
+    const peers = state.peers || [];
+    $("peerTile").classList.toggle("hidden", !peers.length);
+    if (!peers.length) return;
+    $("peerTitle").textContent = t("peerTitle");
+    $("peerCount").textContent = String(peers.length);
+    $("peerNames").textContent = peers.map(p =>
+      peers.some(other => other !== p && other.name === p.name) ? p.name + " · " + p.gatewayId.slice(0, 8) : p.name
+    ).join(" · ");
+    $("peerHint").textContent = t("peerHint");
+  }
+
   function renderSshSetup() {
     const ssh = state.sshSetup;
     $("sshSetupTile").classList.toggle("hidden", !ssh);
@@ -247,6 +259,7 @@ export const renderAllScript = `  function renderAll() {
     renderKeyDisplay();
     renderFirewallRow();
     renderTailscaleRow();
+    renderPeers();
     renderSshSetup();
     renderStudio();
     renderAdapters();
