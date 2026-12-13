@@ -490,18 +490,24 @@ export function createNativeExecution(connection, readActivity, rememberReplies)
     return cached.value;
   }
 
-  async function pollExecution(id, started) {
+  async function pollExecution(id, started, events = []) {
     if (started) {
       invalidateTurn(id);
       invalidateSummary();
     }
-    const refresh = recentExecution(id, true);
+    // A final transcript row can precede the native idle signal. On the
+    // following poll, check the owner once without reusing the old summary.
+    const refresh = recentExecution(id, true, turnSnapshots.get(id)?.refreshAfterReply === true);
     // Give the active turn's terminal update a chance to reach this frame.
     const pending = turnSnapshots.get(id);
     if (pending?.last?.activeTurnId && pending.checkedAt === Infinity) {
       await Promise.race([refresh, sleep(25, undefined, { ref: false })]);
     }
     const cached = turnSnapshots.get(id);
+    if (cached?.last?.activeTurnId && events.some(event =>
+      !event.correction && event.message?.role === "assistant" && event.message.status === "final")) {
+      cached.refreshAfterReply = true;
+    }
     return { status: cached?.status, turnId: cached?.last?.activeTurnId,
       terminalTurnId: cached?.terminalTurnId,
       terminalMessages: cached?.terminalMessageExpires > Date.now() ? cached.terminalMessages : undefined,

@@ -57,6 +57,10 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
   if (!Array.isArray(defaultWorkspaces) || defaultWorkspaces.some(path => typeof path !== "string" || !path.trim() || path.length > 1024 || /[\0\r\n]/.test(path))) {
     throw new Error("Configure defaultWorkspaces as an array of paths");
   }
+  const workspaceRoots = cfg.workspaceRoots ?? [];
+  if (!Array.isArray(workspaceRoots) || workspaceRoots.some(path => typeof path !== "string" || !path.trim() || path.length > 1024 || /[\0\r\n]/.test(path))) {
+    throw new Error("Configure workspaceRoots as an array of paths");
+  }
   const port = Number(process.env.AGENT_POCKET_PORT ?? cfg.port ?? 8899);
   if (cfg.apmConnectionFile !== undefined && cfg.apmConnectionFile !== null &&
       (typeof cfg.apmConnectionFile !== "string" || /[\0\r\n]/.test(cfg.apmConnectionFile))) {
@@ -92,6 +96,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     runtimeToken: cfg.runtimeToken,
     agentBusUrl,
     defaultWorkspaces,
+    workspaceRoots,
     richMediaRoots: cfg.richMediaRoots ?? {},
     toolMediaWorkspaces: cfg.toolMediaWorkspaces ?? {},
     ...(cfg.documentRoots !== undefined ? { documentRoots: cfg.documentRoots } : {}),

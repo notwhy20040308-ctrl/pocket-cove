@@ -37,7 +37,7 @@ import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHead
 
 import { fileTransferLimits } from "../contracts/transport-contract.mjs";
 
-const gatewayVersion = "0.1.0-coordination.254";
+const gatewayVersion = "0.1.0-coordination.255";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));

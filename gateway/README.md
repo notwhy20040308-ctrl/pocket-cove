@@ -70,3 +70,9 @@ npm test
 - `mode: "stream"` 为每个批次加上 UTC 时间和版本头，追加到 `-live.log`。下一批会使文件超过 2 MiB 时，旧文件轮转为 `-live.prev.log`。
 
 HTTP 200 返回 `ok`、`savedPath`、`bytes`、`mode`、`receivedAt`。`bytes` 是本次写入的字节数，实时模式包含批次头。默认目录是网关配置文件同级的 `client-logs/`，可用 `clientLogsDirectory` 指定其他目录。
+
+## 工作区内的图片与文档
+
+在网关配置文件中可用 `workspaceRoots` 列出项目父目录，例如 `"workspaceRoots": ["/srv/projects"]`。Windows 使用本机绝对路径。会话原生工作目录必须正好是父目录的一级子目录。不会遍历所有项目，也不能从消息里的路径选择另一个项目。单独登记的 `defaultWorkspaces` 仍然有效。
+
+匹配的项目支持 `.evidence`、`docs`、`assets`、`artifacts`、`outputs` 和 `var/previews` 下的图片，以及项目内可预览的 Markdown 和 HTML。显式的媒体和文档范围设置仍优先。配置修改后需重启网关。

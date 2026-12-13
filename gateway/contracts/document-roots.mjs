@@ -128,6 +128,21 @@ function stripWinExtendedDrive(value) {
   return typeof value === "string" ? value.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "") : value;
 }
 
+// A configured parent is never a preview root. Match only a session's
+// native project directory; message paths cannot select a different project.
+export function workspaceProject(config, workspace, opts) {
+  if (!Array.isArray(config?.workspaceRoots) || !config.workspaceRoots.length) return;
+  const windows = opts.platform === "win32";
+  const path = windows ? win32 : posix;
+  const valid = value => isValidAbsolutePath(value, opts) &&
+    !value.split(/[\\/]/).some(part => /^(?:\.{1,2}|appdata|brain)$/i.test(part));
+  const cwd = windows ? stripWinExtendedDrive(workspace) : workspace;
+  if (!valid(cwd)) return;
+  const normalized = normalizeDocumentPath(cwd, opts);
+  const parent = path.dirname(keyOf(normalized, opts));
+  if (config.workspaceRoots.some(base => valid(base) && keyOf(base, opts) === parent)) return normalized;
+}
+
 function matchedWorkspaceRoots(config, workspace, opts) {
   const candidateWorkspace = opts.platform === "win32" ? stripWinExtendedDrive(workspace) : workspace;
   if (!isValidAbsolutePath(candidateWorkspace, opts)) return { workspaceRoot: undefined, pairedRoots: [] };
@@ -151,7 +166,7 @@ function matchedWorkspaceRoots(config, workspace, opts) {
     return isValidAbsolutePath(parent, opts) && pathMod.dirname(cwdKey) === keyOf(parent, opts);
   });
 
-  if (!inside && !entry) return { workspaceRoot: undefined, pairedRoots: [] };
+  if (!inside && !entry && !workspaceProject(config, workspace, opts)) return { workspaceRoot: undefined, pairedRoots: [] };
   const extra = entry?.[1]?.roots;
   const pairedRoots = Array.isArray(extra) ? extra.filter((p) => typeof p === "string") : [];
   return { workspaceRoot: normalizedWorkspace, pairedRoots };
@@ -337,6 +352,11 @@ export function resolveAllowedDocumentPath(rawPath, {
   if (!matchedRoot) {
     return { error: "FORBIDDEN", reason: "OUTSIDE_ROOT" };
   }
+
+  // The explicit session brain root already includes its owner. Do not
+  // implicitly expose another brain tree or AppData through a project.
+  if (candidate.slice(matchedRoot.length + 1).split(sep).slice(0, -1)
+      .some(part => /^(?:brain|appdata)$/i.test(part))) return { error: "FORBIDDEN" };
 
   const lastSep = candidate.lastIndexOf(sep);
   const title = lastSep >= 0 ? candidate.slice(lastSep + 1) : candidate;

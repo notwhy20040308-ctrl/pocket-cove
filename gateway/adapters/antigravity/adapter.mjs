@@ -1025,7 +1025,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         const state = identity && await readStatus(id, { row, child: identity });
         if (state?.killed) return endedChildBatch(id, result, family, state);
         const started = result.events.some(event => event.message.role === "user" && event.message.kind !== "question_answer");
-        const live = useNative(id) ? await native.pollExecution(id, started) : {};
+        const live = useNative(id) ? await native.pollExecution(id, started, result.events) : {};
         let probed, fallbackState;
         if (!state && !live.status && (live.unobserved || !useNative(id))) {
           fallbackState = await readTranscriptState(row, id);
@@ -1118,7 +1118,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           ...(status ? { idleQueueStart: queuedStartState(status) } : {}) };
       }
       const started = result.events.some(event => !event.correction && event.message?.role === "user" && event.message.kind !== "question_answer");
-      const live = await native.pollExecution(id, started);
+      const live = await native.pollExecution(id, started, result.events);
       const compactInput = result.events.findLast(e => e.message?.role === "user")?.message?.text?.trim() === "/compact";
       const exported = !state && (live.unobserved || compactInput || (!live.status && result.next !== base))
         ? await readTranscriptState(row, id) : undefined;

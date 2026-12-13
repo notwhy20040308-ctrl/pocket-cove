@@ -49,7 +49,7 @@ class FileId(c.Structure):
 
 
 file_info_ex = winfunc("GetFileInformationByHandleEx", w.BOOL, w.HANDLE, c.c_int, c.c_void_p, w.DWORD)
-sensitive = re.compile(r"^(?:\.git.*|\.ssh|\.aws|\.codex|\.system_generated|windows|programdata|"
+sensitive = re.compile(r"^(?:\.env|\.git.*|\.ssh|\.aws|\.codex|\.system_generated|windows|programdata|"
                        r"gateway-runtime|credentials?|secrets?|tokens?|certificates?|private|transcripts?|"
                        r"logs?|backups?|config|configs|database|databases)(?:[._-].*)?$", re.I)
 
@@ -90,7 +90,7 @@ def allowed(file, root, session):
     names = [p.lower() for p in root.parts[1:]]
     if names == ["ai", "outputs"]:
         return False
-    return ("artifacts" in names or "outputs" in names or
+    return ("artifacts" in names or "outputs" in names or names[-1] in {".evidence", "docs", "assets"} or
             names[-2:] == ["var", "previews"] or names[:2] == ["ai", "tests"] or
             len(names) >= 4 and names[:2] == ["ai", "data"] and names[3] == "designs")
 
