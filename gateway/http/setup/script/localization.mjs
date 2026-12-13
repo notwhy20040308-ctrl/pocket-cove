@@ -5,6 +5,12 @@ export function renderLocalizationScript() {
 
   const I18N = {
     zh: {
+      sshTitle: "远程终端 · SSH",
+      ssh_missing: "未安装", ssh_running: "服务运行中", ssh_stopped: "服务已停止",
+      ssh_unknown: "状态未知", ssh_pending: "暂不可用",
+      sshOpen: "打开可选功能", sshCopy: "复制服务管理命令",
+      sshFeatures: "可在本机查找 OpenSSH 服务器。打开设置不会安装；安装可能新增防火墙规则。",
+      sshServices: "在本机按 Win+R，粘贴命令查看 OpenSSH SSH Server。远程登录和权限尚未验证。",
       studioConfigured: "已配置",
       studioDisabled: "未配置",
       studioLoaded: "网关已加载，等待标签页连接",
@@ -153,6 +159,12 @@ export function renderLocalizationScript() {
       errShutdownUnsupported: "当前网关实例不支持从页面关闭",
     },
     en: {
+      sshTitle: "Remote terminal · SSH",
+      ssh_missing: "Not installed", ssh_running: "Service running", ssh_stopped: "Service stopped",
+      ssh_unknown: "Unknown", ssh_pending: "Unavailable",
+      sshOpen: "Open optional features", sshCopy: "Copy services command",
+      sshFeatures: "Find OpenSSH Server in Windows. Opening settings makes no changes. Installation may add a firewall rule.",
+      sshServices: "Press Win+R here and paste the command to inspect OpenSSH SSH Server. Remote login and permissions are unverified.",
       studioConfigured: "Configured",
       studioDisabled: "Not configured",
       studioLoaded: "Gateway bridge loaded, waiting for a tab",

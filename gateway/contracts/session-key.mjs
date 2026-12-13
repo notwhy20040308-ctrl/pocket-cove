@@ -12,6 +12,19 @@ export function splitSessionKey(key, { ignorePlatformCase = false } = {}) {
   return { platform, id };
 }
 
+// A qualified link never becomes a local session key in legacy consumers.
+export function conversationReference(href) {
+  const local = conversationLinkSessionKey(href);
+  if (local) return { sessionId:local, href:conversationLinkPrefix + local };
+  if (typeof href !== "string" || !href.toLowerCase().startsWith(conversationLinkPrefix)) return;
+  const [scope, id, key, extra] = href.slice(conversationLinkPrefix.length).split("/");
+  if (scope !== "gateway" || !uuidLike.test(id) || !key?.includes(":") || extra !== undefined) return;
+  const sessionId = conversationLinkSessionKey(conversationLinkPrefix + key);
+  if (!sessionId) return;
+  const gatewayId = id.toLowerCase();
+  return { gatewayId, sessionId, href:conversationLinkPrefix + "gateway/" + gatewayId + "/" + sessionId };
+}
+
 export function conversationLinkSessionKey(href) {
   if (typeof href !== "string" || !href.toLowerCase().startsWith(conversationLinkPrefix)) return;
   const target = href.slice(conversationLinkPrefix.length);

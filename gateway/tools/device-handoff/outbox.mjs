@@ -3,6 +3,7 @@ import { mkdirSync, createReadStream } from "node:fs";
 import { copyFile, rename, stat, unlink } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { conversationReference } from "../../contracts/session-key.mjs";
 import { deviceTarget, targetKey } from "../../contracts/device-target.mjs";
 import { connectPeer, matchingAnswer, uploadFile } from "./peer.mjs";
 import { fileTransferLimits } from "../../contracts/transport-contract.mjs";
@@ -134,9 +135,11 @@ async function deliver(box, job, peer, returning) {
   }
   let text = job.marker + "\n" + job.text;
   if (returning) {
-    let header = "[委托结果 " + job.id + "]\n";
+    const ref = conversationReference("conversation://gateway/" + job.target.gatewayId + "/" + job.target.sessionId);
+    const jump = ref ? "[查看目标会话](" + ref.href + ")\n" : "";
+    let header = "[委托结果 " + job.id + "]\n" + jump;
     if (job.truncated || header.length + job.answer.length > 12000) {
-      header = "[委托结果 " + job.id + " · 摘录]\n";
+      header = "[委托结果 " + job.id + " · 摘录]\n" + jump;
       job.truncated = true;
     }
     text = header + job.answer.slice(0,12000-header.length).replace(/[\uD800-\uDBFF]$/, "");

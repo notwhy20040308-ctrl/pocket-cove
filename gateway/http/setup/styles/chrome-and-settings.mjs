@@ -124,7 +124,8 @@ export const chromeAndControlsCss = `  /* ===== HEADER ===== */
   }
 
   /* ===== BUTTONS ===== */
-  button {
+  a.setup-action { text-decoration: none; }
+  button, a.setup-action {
     font-family: var(--font-sans);
     font-size: 12.5px;
     font-weight: 600;
@@ -158,16 +159,16 @@ export const chromeAndControlsCss = `  /* ===== HEADER ===== */
     opacity: 0.48;
     cursor: not-allowed;
   }
-  button.primary {
+  button.primary, a.setup-action.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-fg);
     box-shadow: 0 6px 18px -8px var(--accent);
   }
-  :root[data-skin="paper"] button.primary {
+  :root[data-skin="paper"] button.primary, :root[data-skin="paper"] a.setup-action.primary {
     box-shadow: 1px 2px 0 rgba(35, 30, 25, 0.16);
   }
-  button.primary:hover:not(:disabled) {
+  button.primary:hover:not(:disabled), a.setup-action.primary:hover {
     background: var(--accent-hover);
     border-color: var(--accent-hover);
   }
@@ -215,7 +216,7 @@ export const chromeAndControlsCss = `  /* ===== HEADER ===== */
     height: 32px;
     padding: 0;
   }
-  button.mini {
+  button.mini, a.setup-action.mini {
     height: 29px;
     padding: 0 10px;
     font-size: 12px;

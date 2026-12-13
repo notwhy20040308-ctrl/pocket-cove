@@ -190,7 +190,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     const probed = new Map();
     const richRefs = [];
     const prose = mediaSupported
-      ? value => richNodes(value, true, false, target => sessionTargetAllowed(target) && !hidden?.has(target), documentTarget)
+      ? value => richNodes(value, true, false, (target, owner) =>
+          owner && owner !== gatewayId?.toLowerCase() ? true : sessionTargetAllowed(target) && !hidden?.has(target), documentTarget)
       : value => [value];
     const nodes = [...referencedNodes(text, references?.refs, prose, hidden)];
     const paths = [...new Set(nodes.filter(n => n.kind === "image" || n.kind === "video").map(n => n.file))];

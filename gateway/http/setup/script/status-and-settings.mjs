@@ -8,6 +8,21 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     return t("stSkipped");
   }
 
+  function renderSshSetup() {
+    const ssh = state.sshSetup;
+    $("sshSetupTile").classList.toggle("hidden", !ssh);
+    if (!ssh) return;
+    const missing = ssh.state === "missing";
+    $("sshTitle").textContent = t("sshTitle");
+    $("sshStatus").textContent = t("ssh_" + ssh.state);
+    $("sshWindowsSettings").href = "ms-settings:optionalfeatures";
+    $("sshWindowsSettings").textContent = t("sshOpen");
+    $("sshWindowsSettings").classList.toggle("hidden", !missing);
+    $("sshServicesCopy").textContent = t("sshCopy");
+    $("sshServicesCopy").classList.toggle("hidden", missing);
+    $("sshSetupHint").textContent = t(missing ? "sshFeatures" : "sshServices");
+  }
+
   function renderStudio() {
     const studio = state.browserBridge;
     $("browserBridgeTile").classList.toggle("hidden", !studio);
@@ -232,6 +247,7 @@ export const renderAllScript = `  function renderAll() {
     renderKeyDisplay();
     renderFirewallRow();
     renderTailscaleRow();
+    renderSshSetup();
     renderStudio();
     renderAdapters();
     renderDiagnostics();

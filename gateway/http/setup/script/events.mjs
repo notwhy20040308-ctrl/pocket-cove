@@ -266,6 +266,7 @@ export const eventsScript = `  async function submitFirewallAction(action) {
       renderStudio();
     }
   }
+  $("sshServicesCopy").addEventListener("click", () => void copyText("services.msc", $("sshServicesCopy")));
   $("studioToggleBtn").addEventListener("click", () => void setStudioEnabled(!state.browserBridge.configured));
   $("studioDynamicBtn").addEventListener("click", () => void setStudioEnabled(true));
   $("studioBuildCopy").addEventListener("click", () => void copyText(state.browserBridge.commands.build, $("studioBuildCopy")));

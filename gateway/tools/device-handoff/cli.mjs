@@ -9,8 +9,9 @@ import { openOutbox, runOne } from "./outbox.mjs";
 const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <file>]
   directory
   pair --alias <pc> --connection-file <path> [--url <base>]
+  link --gateway <pc> --session <platform:id>
   bind --alias <destination> --gateway <pc> --session <platform:id> [--duty <description>]
-  submit --to <alias> [--from <alias>] --id <stable-operation-id> --text <instruction> [--file <path>]... [--stage]
+  submit --to <alias|qualified-link> [--from <alias|qualified-link>] --id <stable-operation-id> --text <instruction> [--file <path>]... [--stage]
   status [--id <id>] | cancel --id <id> | result --id <id>
   run [--id <id>] [--once]`;
 
@@ -35,7 +36,8 @@ async function main() {
   const path = profilePath(v.profile);
   if (cmd==="pair") return console.log(JSON.stringify(await pair(path,v)));
   if (cmd==="bind") return console.log(JSON.stringify(await bind(path,v)));
-  const {dir,peers,target,directory} = await profile(path);
+  const {dir,peers,target,link,directory} = await profile(path);
+  if (cmd==="link") return console.log(JSON.stringify(link(v.gateway,v.session)));
   if (cmd==="directory") return console.log(JSON.stringify(directory));
   const box = openOutbox(dir);
   const print = value=>console.log(JSON.stringify(value));

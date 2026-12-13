@@ -322,7 +322,7 @@ export function createSetupApiHandler({
         tailscaleUrl: tsAddr,
         hostLabel,
       });
-      const adapters = await collectAdapters(rawDisk);
+      const [adapters, sshSetup] = await Promise.all([collectAdapters(rawDisk), setupProvider.inspectSshSetup?.()]);
       const sanitizedConfig = await collectSanitizedConfig(rawDisk);
       const restartReasons = computeRestartReasons(rawDisk);
       const { firewall, firewallHistory: historySummary } = await inspectWithHistory(livePort);
@@ -339,6 +339,7 @@ export function createSetupApiHandler({
         addresses,
         defaultAddress,
         tailscale,
+        sshSetup,
         pairing: {
           appKeyMasked: maskSecret(config?.appKey ?? ""),
           appKey: config?.appKey ?? "",

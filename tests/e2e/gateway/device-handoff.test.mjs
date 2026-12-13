@@ -97,6 +97,7 @@ test("staged work survives loss of the upload acknowledgement, duplicate submit,
   const returns = (await readFile(home.queue,"utf8")).trim().split("\n").map(JSON.parse);
   assert.equal(returns.length,1);
   assert.match(returns[0].text,/报告合格/);
+  assert.ok(returns[0].text.includes("[查看目标会话](conversation://gateway/" + target.gatewayId + "/" + target.sessionId + ")"));
   assert.doesNotMatch(returns[0].text,/无关结果|still working/);
   const confirmed = await runOne(resumed, input.id, peers, async (url, init) => {
     if(!url.endsWith("/api/operations/"+done.returnId)) return fetch(url,init);
@@ -178,6 +179,13 @@ test("agent CLI imports a pairing file without echoing keys and runs a queued ha
   const paired = await call("pair","--connection-file",file,"--alias","work");
   assert.equal(paired.gatewayId,target.gatewayId);
   assert.ok(!(await readFile(profile,"utf8")).includes(key));
+  const href = "conversation://gateway/" + target.gatewayId + "/" + target.sessionId;
+  assert.equal((await call("link","--gateway","work","--session",target.sessionId)).href,href);
+  const noAlias = await call("submit","--id","by-link","--to",href,"--text","check","--stage");
+  assert.deepEqual(noAlias.target, target);
+  await assert.rejects(call("submit","--id","wrong-device","--to",href.replace(target.gatewayId,"11111111-2222-4333-8444-555555555555"),"--text","check","--stage"));
+  await assert.rejects(call("submit","--id","no-device","--to","conversation://" + target.sessionId,"--text","check","--stage"));
+  await call("cancel","--id","by-link");
   await call("bind","--alias","reviewer","--gateway","work","--session",target.sessionId);
   const directory = await call("directory");
   assert.equal(directory.gateways[0].connectionLoaded,true);

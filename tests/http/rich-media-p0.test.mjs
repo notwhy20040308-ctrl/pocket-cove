@@ -55,6 +55,17 @@ test("Markdown conversation links reject relative targets, path syntax, images a
   assert.equal(streamingText("见 " + syntax), "见 打开");
 });
 
+test("qualified conversation links keep the device even when the session id matches", () => {
+  const gateway = "ac67927e-6266-46d4-a839-c742f9b63a47";
+  const href = "conversation://gateway/" + gateway + "/codex:Known.Id";
+  const rawLabel = "codex:11111111-2222-4333-8444-555555555555";
+  assert.equal(safeDisplay("[" + rawLabel + "](conversation://gateway/W1/" + rawLabel + ")"), "会话");
+  const ref = target => richNodes("[工位](" + target + ")").filter(node => node.kind);
+  assert.deepEqual(ref(href.replace(gateway, gateway.toUpperCase())), [{label:"工位",kind:"link",href}]);
+  for (const bad of [href.replace(gateway,"W1"), href + "/other", href + "?q", href.replace("Known.Id","..")])
+    assert.deepEqual(ref(bad), []);
+});
+
 test("gateway projects registered Markdown sessions at UTF-16 offsets and redacts hidden targets", async t => {
   const root = await mkdtemp(join(tmpdir(), "pocket-session-links-"));
   let gateway;
@@ -70,9 +81,13 @@ test("gateway projects registered Markdown sessions at UTF-16 offsets and redact
   const bare = "7242ac81-ec9a-4667-b45c-dbb728f34b88";
   const hidden = "codex:19bad678-ab31-42ad-a8d5-dcc4b8ff069b";
   await writeFile(join(stateDir, "hidden-sessions.json"), JSON.stringify({ hidden: { [hidden]: {} } }));
+  const localId = "b2030915-b1fa-4039-89bd-d4387e608587";
+  const remote = "conversation://gateway/ac67927e-6266-46d4-a839-c742f9b63a47/" + hidden;
+  await writeFile(join(stateDir, "gateway-id"), localId);
   const prompt = "🧪 [网页](https://example.org/a) [原始会话](conversation://" + bare + ") [已有会话](conversation://CoDeX:Known.Id) " +
     "[隐藏](conversation://" + hidden.toUpperCase() + ") [D:/Users/Sample/Secret.txt](conversation://" + hidden + ") " +
-    "[未知](conversation://fake-platform:somewhere) [伪协议](javascript:alert) [路径](file:secret.txt)";
+    "[未知](conversation://fake-platform:somewhere) [伪协议](javascript:alert) [路径](file:secret.txt) " +
+    "[工位](" + remote + ") [本地](conversation://gateway/" + localId + "/" + hidden + ")";
   await writeFile(join(logs, "transcript.jsonl"), JSON.stringify({
     step_index: 27730, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", content: prompt,
     created_at: "2026-12-04T00:00:00.000Z",
@@ -90,10 +105,11 @@ test("gateway projects registered Markdown sessions at UTF-16 offsets and redact
     ["link", "https://example.org/a", "网页", 3, 5],
     ["link", "conversation://antigravity:" + bare, "原始会话", 6, 10],
     ["link", "conversation://codex:Known.Id", "已有会话", 11, 15],
+    ["link", remote, "工位", 32, 34],
   ]);
   assert.ok(shown.richRefs.every(ref => !Object.hasOwn(ref, "sessionId")));
   for (const ref of shown.richRefs) assert.equal(shown.text.slice(ref.start, ref.end), ref.label);
-  assert.equal(shown.text, "🧪 网页 原始会话 已有会话 隐藏 会话 未知 伪协议 路径");
+  assert.equal(shown.text, "🧪 网页 原始会话 已有会话 隐藏 会话 未知 伪协议 路径 工位 本地");
 });
 
 const explicitEvidence = process.env.AGENT_POCKET_EVIDENCE?.trim() || null;

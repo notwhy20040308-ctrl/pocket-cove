@@ -1,4 +1,4 @@
-import { conversationLinkPrefix, conversationLinkSessionKey } from "../contracts/session-key.mjs";
+import { conversationLinkPrefix, conversationReference } from "../contracts/session-key.mjs";
 import { proseLines } from "../shared/markdown-lines.mjs";
 
 // Offsets below are JavaScript string indexes, as used by Android String (UTF-16).
@@ -186,7 +186,12 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
       }
       if (depth && openLine) return nodes;
       const raw = line.slice(end + 2, depth ? tail : tail - 1).replace(/^<(.+)>$/, "$1");
-      const sessionId = marker === "[" && !depth ? conversationLinkSessionKey(raw) : undefined;
+      const sessionRef = marker === "[" && !depth ? conversationReference(raw) : undefined;
+      // Old clients auto-link bare platform IDs. A rejected link must not become a local jump.
+      const invalidTargetLabel = () => {
+        const label = safeLabel(line.slice(pos, end), "会话");
+        return /(?:conversation:\/\/|[a-z][a-z0-9_-]*:[0-9a-f]{8}-[0-9a-f-]{27})/i.test(label) ? "会话" : label;
+      };
       const docRef = marker === "[" && !depth && enabled && !protectedLine && !escapedMarker(line, i)
         ? documentTarget?.(raw, line.slice(pos, end))
         : undefined;
@@ -195,11 +200,14 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
       } else if (localStart.test(raw) || /^https:\/\//i.test(raw) ||
           (/^\/(?!\/)/.test(raw) && /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i.test(raw))) {
         nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
-      } else if (sessionId && (protectedLine || escapedMarker(line, i))) {
+      } else if (sessionRef && (protectedLine || escapedMarker(line, i))) {
         nodes.push(line.slice(i, tail));
-      } else if (sessionId) {
-        nodes.push({ label: safeLabel(line.slice(pos, end), "会话"),
-          ...(enabled && sessionTarget(sessionId) && { kind: "link", href: conversationLinkPrefix + sessionId }) });
+      } else if (sessionRef) {
+        const allowed = enabled && sessionTarget(sessionRef.sessionId, sessionRef.gatewayId);
+        nodes.push(allowed ? { label: safeLabel(line.slice(pos, end), "会话"), kind: "link", href: sessionRef.href }
+          : { label: invalidTargetLabel() });
+      } else if (raw.toLowerCase().startsWith(conversationLinkPrefix + "gateway/")) {
+        nodes.push(invalidTargetLabel());
       } else {
         nodes.push(safeLabel(line.slice(pos, end), "链接"));
       }

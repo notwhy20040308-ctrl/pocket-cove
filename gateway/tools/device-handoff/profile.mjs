@@ -2,6 +2,7 @@ import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
+import { conversationReference } from "../../contracts/session-key.mjs";
 import { deviceTarget } from "../../contracts/device-target.mjs";
 import { gatewayIdHeader } from "../../contracts/mobile-routes.mjs";
 
@@ -108,7 +109,21 @@ export async function profile(path) {
     if (!conn?.appKey || (conn.gatewayId && id!==conn.gatewayId.toLowerCase())) continue;
     peers[id] = {urls:value.urls,appKey:conn.appKey};
   }
+  const link = (gateway, session) => {
+    const matches = Object.entries(data.gateways).filter(([id, peer]) =>
+      id === gateway || peer.alias === gateway);
+    if (matches.length !== 1 || !session) throw Error("Specify one paired gateway and a session");
+    const [id] = matches[0];
+    const ref = conversationReference("conversation://gateway/" + id + "/" + session);
+    if (!ref?.gatewayId || !peers[ref.gatewayId]) throw Error("Unknown or unpaired target");
+    return ref;
+  };
   const target = alias=>{
+    if (/^conversation:\/\//i.test(alias)) {
+      const ref = conversationReference(alias);
+      if (!ref?.gatewayId || !peers[ref.gatewayId]) throw Error("Unknown or unpaired target");
+      return deviceTarget(ref.gatewayId, ref.sessionId);
+    }
     const endpoint = data.destinations[alias];
     if (!endpoint?.gatewayId || !peers[endpoint.gatewayId]) throw Error("Unknown or unpaired destination: " + alias);
     return endpoint;
@@ -119,5 +134,5 @@ export async function profile(path) {
     destinations:Object.entries(data.destinations).map(([alias,t])=>({alias,...t,
       ...(data.duties?.[alias] ? {duty:data.duties[alias]} : {})})),
   };
-  return {dir:resolve(root,data.outbox || "device-outbox"),peers,target,directory};
+  return {dir:resolve(root,data.outbox || "device-outbox"),peers,target,link,directory};
 }

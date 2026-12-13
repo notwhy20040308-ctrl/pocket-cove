@@ -298,6 +298,20 @@ ${SETUP_PAGE_CSS}
             </div>
           </div>
 
+          <section class="tile hidden" id="sshSetupTile" aria-labelledby="sshTitle">
+            <div class="tile-row">
+              <div class="tile-left">
+                <span class="tile-title" id="sshTitle"></span>
+                <span class="tag neutral" id="sshStatus"></span>
+              </div>
+              <div class="btn-group">
+                <a class="setup-action mini primary hidden" id="sshWindowsSettings" href="ms-settings:optionalfeatures"></a>
+                <button type="button" class="mini hidden" id="sshServicesCopy"></button>
+              </div>
+            </div>
+            <p class="field-hint" id="sshSetupHint"></p>
+          </section>
+
           <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
             <div class="tile-row">
               <span class="tile-title" id="studioTitle"></span>
