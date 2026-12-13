@@ -64,8 +64,9 @@ test("Codex immediate selection survives idle and a desktop owner that replies a
       return response(res, 200, { result: { turn: { id: "attachment-turn" } } });
     }
     if (method === "turn/steer") {
+      if (params.expectedTurnId !== nativeTurn) return response(res, 200, { error: { code: -32600 } });
       delivered.push(params);
-      return response(res, 200, { result: { turnId: params.expectedTurnId } });
+      return response(res, 200, { result: { turnId: nativeTurn } });
     }
     return response(res, 422, {});
   });
@@ -184,8 +185,9 @@ test("a loaded Codex turn can receive immediate input before its background roll
       return response(res, 200, { result: { data: turnVisible ? [{ id: nativeTurn, status: "inProgress" }] : [] } });
     }
     if (method === "turn/steer") {
+      if (!loaded || params.expectedTurnId !== nativeTurn) return response(res, 200, { error: { code: -32600 } });
       observedInput = params;
-      return response(res, 200, { result: { turnId: params.expectedTurnId } });
+      return response(res, 200, { result: { turnId: nativeTurn } });
     }
     return response(res, 422, {});
   });
@@ -224,6 +226,91 @@ test("a loaded Codex turn can receive immediate input before its background roll
   assert.equal(finished.session.sendModes.immediate.target, "new_turn");
   loaded = false;
   stream.close();
+});
+
+test("Codex desktop conditionally steers an unlisted turn and does not resend after losing its acknowledgement", async (t) => {
+  const f = await fixture(t);
+  const token = "c".repeat(64);
+  const controlFile = join(f.root, "condition-control.json");
+  const tokenFile = join(f.root, "condition-auth");
+  const session = "codex:" + id;
+  const first = "conditional-first-turn";
+  const replacement = "conditional-replacement-turn";
+  const race = "conditional-turn-changed";
+  const lost = "conditional-lost-ack";
+  const attempts = [];
+  const applied = [];
+  let switchedPort;
+  let active = first;
+  let turnVisible = false;
+  const owner = await local(async (req, res) => {
+    if (req.headers["x-pocket-probe"] !== token) return response(res, 401, {});
+    if (req.url === "/status") return response(res, 200, { initialized: true });
+    const bytes = [];
+    for await (const part of req) bytes.push(part);
+    const { method, params } = JSON.parse(Buffer.concat(bytes));
+    if (method === "thread/read") {
+      if (switchedPort) await writeFile(controlFile, JSON.stringify({ port: switchedPort }));
+      return response(res, 200, { result: { thread: { id, status: { type: "active" } } } });
+    }
+    if (method === "thread/turns/list") return response(res, 200, { result: {
+      data: turnVisible ? [{ id: active, status: "inProgress" }] : [],
+    } });
+    if (method !== "turn/steer") return response(res, 422, {});
+    const { threadId, expectedTurnId, clientUserMessageId } = params;
+    assert.equal(threadId, id);
+    attempts.push(clientUserMessageId);
+    if (clientUserMessageId === race) active = replacement;
+    if (expectedTurnId !== active) {
+      turnVisible = true;
+      return response(res, 200, { error: { code: -32600, message: "Expected turn does not match active turn" } });
+    }
+    applied.push([clientUserMessageId, active]);
+    if (clientUserMessageId === lost) return res.destroy();
+    return response(res, 200, { result: { turnId: active } });
+  });
+  t.after(owner.close);
+  await writeFile(tokenFile, token);
+  await writeFile(controlFile, JSON.stringify({ port: Number(new URL(owner.url).port) }));
+  const options = { codexNativeDesktop: { sessions: [id], controlFile, tokenFile } };
+  await f.close();
+  await f.start(options);
+  const send = (operationId, expectedTurnId) => f.fetcher(path(session), {
+    method: "POST", body: JSON.stringify({ operationId, expectedTurnId, text: "Steer this turn", mode: "steer" }),
+  });
+  const hit = await send("conditional-accepted", first);
+  assert.equal(hit.status, 202);
+  assert.equal((await hit.json()).nativeRef, first);
+  const refused = await send(race, first);
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).reasonCode, "TURN_CHANGED");
+
+  const failure = await send(lost, replacement);
+  assert.equal(failure.status, 502);
+  const readReceipt = async () => (await (await f.fetcher("/api/operations/" + lost)).json());
+  const original = await readReceipt();
+  assert.equal(original.receiptState, "uncertain");
+  assert.equal((await send(lost, replacement)).status, 502);
+  await f.close();
+  await f.start(options);
+  assert.equal((await send(lost, replacement)).status, 502);
+  const replayed = await readReceipt();
+  assert.equal(replayed.receiptState, "uncertain");
+  assert.equal(replayed.reference, original.reference);
+
+  let unexpectedSwitchRequests = 0;
+  const switched = await local((_req, res) => {
+    unexpectedSwitchRequests++;
+    return response(res, 422, {});
+  });
+  t.after(switched.close);
+  switchedPort = Number(new URL(switched.url).port);
+  const ownerChanged = await send("conditional-owner-changed", replacement);
+  assert.equal(ownerChanged.status, 409);
+  assert.equal((await ownerChanged.json()).reasonCode, "CODEX_OWNER_CHANGED");
+  assert.equal(unexpectedSwitchRequests, 0);
+  assert.deepEqual(attempts, ["conditional-accepted", race, lost]);
+  assert.deepEqual(applied, [["conditional-accepted", first], [lost, replacement]]);
 });
 
 test("Codex discovery enrolls the chosen live turn on first steer and clears stale activity", async (t) => {

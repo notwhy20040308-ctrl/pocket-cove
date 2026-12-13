@@ -96,10 +96,12 @@ export function writeDayTotal(db,source,platform,date,zone,stamp,job,fromContrib
     SUM(thinking_tokens) thinking_tokens,MAX(rules_version) rules_version FROM ${bucketTable}
     WHERE ${prefix}platform=? AND date=? AND time_zone=?`).get(...partition);
   if (totals?.requests == null) return;
+  // scope is always stored as a JSON string. Unary + drops the TEXT column's
+  // affinity so SQLite can probe the existing json_extract expression index.
   const states = job ? [source.coverage] : db.prepare(`
     SELECT DISTINCT json_extract(w.cursor_meta_json,'$.coverage') AS coverage
     FROM daily_rollup_buckets b JOIN session_summary s ON s.session_key=b.session_key
-      JOIN source_watermarks w ON json_extract(w.cursor_meta_json,'$.scope')=s.scope_key
+      JOIN source_watermarks w ON json_extract(w.cursor_meta_json,'$.scope') = +s.scope_key
     WHERE b.platform=? AND b.date=? AND b.time_zone=?`).all(platform,date,zone).map(row => row.coverage);
   const coverage = states.includes("stale") ? "stale" : states.includes("partial") ? "partial" : "complete";
   const basis = source.basis;

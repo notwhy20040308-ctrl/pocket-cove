@@ -13,6 +13,7 @@ import { createMetrics } from "./metrics.mjs";
 import { createOverloadGuard } from "./overload-guard.mjs";
 import { hiddenSessions } from "../storage/hidden-sessions.mjs";
 import { usageHeatmap } from "../application/usage-heatmap.mjs";
+import { openReadIndex } from "../storage/read-index/index.mjs";
 import { sessionModelProfiles } from "../storage/session-model-profiles.mjs";
 import { sessionModelSettings } from "../application/model-settings.mjs";
 import { sessionTelemetry } from "../application/session-telemetry.mjs";
@@ -36,7 +37,7 @@ import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHead
 
 import { fileTransferLimits } from "../contracts/transport-contract.mjs";
 
-const gatewayVersion = "0.1.0-coordination.246";
+const gatewayVersion = "0.1.0-coordination.254";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -51,7 +52,10 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
     hasPendingReference: (id) => sends.hasPendingAttachment(id),
     quotaBytes: config.attachmentsQuotaBytes, clock: config.attachmentClock, registry: directory, nativeMappingTable,
   });
-  const registry = assemble(config, { files, hidden, modelProfiles });
+  const readIndex = config.hostMode === "agentbus" || !config.stateDir
+    ? undefined
+    : openReadIndex({ path: join(config.stateDir, "read-index.sqlite"), mode: config.readIndexMode ?? "index" });
+  const registry = assemble(config, { files, hidden, modelProfiles, readIndex });
   const platformRoutes = registry.localRoutes();
   const accountReaders = Object.fromEntries(registry.accounts());
   const heatmap = usageHeatmap(registry, { timeZone: config.usageTimeZone, usageIndex });
@@ -90,7 +94,8 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
     config, registry, extensions, gatewayVersion, setupToken, close,
     ...(setupProvider ? { setupProvider } : {}),
   });
-  const catalogue = catalogueRoutes({ gatewayId, coordination, accountReaders, telemetry, heatmap, sessionCommands });
+  const projectDirectoryPage = extensions.find(extension => extension.projectDirectoryPage)?.projectDirectoryPage;
+  const catalogue = catalogueRoutes({ gatewayId, coordination, topology: sends.topology, accountReaders, telemetry, heatmap, sessionCommands, projectDirectoryPage });
   const sessionRoute = sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown: shutdown.signal, hidden });
   const acceptTransport = mobileTransport(config, gatewayId);
@@ -294,6 +299,7 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       if (closeProjectContext) await closeProjectContext();
       else await projectContext?.close();
       await registry.close();
+      await readIndex?.close();
       modelProfiles.close();
       await config.onHostClosed?.();
     })();

@@ -1,3 +1,5 @@
+import { codexUserImages } from "../../gateway/adapters/codex/input-media.mjs";
+import { generatedImageRecord } from "../../gateway/adapters/codex/generated-media.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 
@@ -285,5 +287,88 @@ test("P-1OK: safe two-segment directory labels preserve Option A/B and punctuati
     assert.equal(vNodes.some((n) => typeof n === "object" && n.kind), false);
     const out = vNodes.map((n) => (typeof n === "string" ? n : n.label)).join("");
     assert.doesNotMatch(out, /D:|%3A|file:|\\\\|host|private/i);
+  }
+});
+
+test("JPG aliases and canonical JPEG work in user and tool images", () => {
+  const bytes = Buffer.from("ffd8ffe000104a4649460001","hex");
+  for (const mime of ["jpg","JPG","jpeg"]) {
+    const data = "data:image/"+mime+";base64,"+bytes.toString("base64");
+    const part = {type:"input_image",image_url:data};
+    assert.equal(codexImageSlots({type:"custom_tool_call", name:"exec"},
+      {type:"custom_tool_call_output",output:[part]})[0]?.mime,"jpeg");
+    assert.equal(codexUserImages([part])[0]?.mime,"jpeg");
+  }
+});
+
+test("common images keep original dimensions through the mobile media route", {skip:process.platform !== "win32"}, async t => {
+  const uuid = "12345678-0000-4000-8000-0123456789ab";
+  const root = await mkdtemp(join(explicitEvidence ?? tmpdir(),"pocket-photo-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root,{recursive:true,force:true});
+  });
+  const brain = join(root,"brain"), assets = join(root,"assets");
+  const logs = join(brain,"fixture",".system_generated","logs");
+  await mkdir(logs,{recursive:true});
+  await mkdir(assets);
+  const names = ["photo.JPG","photo.jpeg","photo.webp","photo.bmp","photo.gif","animated.gif"];
+  await exec(python,["-I","-B","-c",[
+    "import sys,os",
+    "from PIL import Image",
+    "i=Image.new('RGB',(2701,12),'#7589ab')",
+    "for name in sys.argv[2:-1]: i.save(os.path.join(sys.argv[1],name))",
+    "i.save(os.path.join(sys.argv[1],sys.argv[-1]),save_all=True,append_images=[Image.new('RGB',i.size,'red')])",
+  ].join("\n"),assets,...names],{windowsHide:true});
+  const links = names.map(n=>"["+n+"]("+join(assets,n).replaceAll("\\","/")+")").join("\n");
+  await writeFile(join(logs,"transcript.jsonl"),rows([links]));
+  const appKey = "common-image-test";
+  gateway = await createGateway({stateDir:join(root,"state"), appKey, richMediaRoots:{[sessionId]:[assets]},
+    antigravityBrain:brain, antigravityUsageSnapshot:null, codexHome:root});
+  const port = await listen(gateway.server);
+  const get = path => fetch("http://127.0.0.1:"+port+prefix+path,{headers:{"X-Pocket-App-Key":appKey}});
+  const [message] = (await (await get("/messages?limit=1")).json()).messages;
+  const refs = message.richRefs.filter(ref=>ref.kind==="image");
+  assert.deepEqual(refs.map(ref=>ref.label),names);
+  for (const ref of refs) {
+    const route="/media/"+ref.mediaId+"/";
+    const thumb=await get(route+"thumb");
+    assert.equal(thumb.status,200);
+    assert.equal(thumb.headers.get("content-type"),"image/webp");
+    await thumb.arrayBuffer();
+    const source=await readFile(join(assets,ref.label));
+    const upload=await fetch("http://127.0.0.1:"+port+"/api/attachments", {
+      method:"POST", body:source, headers:{"X-Pocket-App-Key":appKey, "X-Attachment-Session":sessionId,
+        "X-Attachment-Name":ref.label, "Content-Type":"image/"+ref.label.split(".")[1] }
+    });
+    assert.equal(upload.status,201);
+    const {attachment}=await upload.json();
+    assert.equal(attachment.kind,"image");
+    if (/\.jpe?g$/i.test(ref.label)) assert.equal(attachment.mediaType,"image/jpeg");
+    const original=await fetch("http://127.0.0.1:"+port+attachment.url,{headers:{"X-Pocket-App-Key":appKey}});
+    assert.equal(original.status,200);
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()),source);
+    if (ref.label==="animated.gif") {
+      assert.ok(!ref.variants.includes("lossless"));
+      continue;
+    }
+    assert.ok(ref.variants.includes("lossless"),ref.label);
+    const response=await get(route+"lossless");
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("content-type"),"image/png");
+    const png=Buffer.from(await response.arrayBuffer());
+    assert.equal(png.readUInt32BE(16),2701);
+    assert.equal(png.readUInt32BE(20),12);
+    const output=join(root,ref.label+".png");
+    await writeFile(output,png);
+    await exec(python,["-I","-B","-c",[
+      "from PIL import Image", "import sys",
+      "a,b=[Image.open(p).convert('RGBA') for p in sys.argv[1:]]",
+      "assert a.size==b.size and a.tobytes()==b.tobytes()",
+    ].join("\n"),join(assets,ref.label),output],{windowsHide:true});
+    const generated=generatedImageRecord({type:"event_msg",payload:{thread_id:uuid, type:"item_completed",
+      item:{type:"Extension",kind:"image_gen.generation",status:"completed",generationId:uuid,result:source.toString("base64")}}},uuid);
+    assert.deepEqual(generated.message[nativeGeneratedImageSlots][0].bytes,source);
   }
 });

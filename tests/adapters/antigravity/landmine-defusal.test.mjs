@@ -18,7 +18,7 @@ import {
   antigravityPermissions,
   decodeIdePreferences,
 } from "../../../gateway/adapters/antigravity/permissions.mjs";
-import { readAgySqlite } from "../../../gateway/adapters/antigravity/sqlite-fallback.mjs";
+import { readAgySqlite, readAgyTurnSqlite } from "../../../gateway/adapters/antigravity/sqlite-fallback.mjs";
 
 function varint(value) {
   let n = BigInt(value);
@@ -311,6 +311,53 @@ test("P0-6: sqlite-fallback contextBreakdown accumulates unknown group types int
     systemPromptTokens: 1200,
     otherTokens: 500,
   });
+});
+
+test("ISS-405: an image-heavy final generation keeps usage, buckets and turn totals without promoting oversized steps", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ag-large-generation-"));
+  t.after(() => rm(dir, { recursive:true, force:true }));
+  const file = join(dir, "conv.db");
+  const id = "11111111-2222-3333-4444-555555555555";
+  const db = new DatabaseSync(file);
+  const cache = {};
+  const step = (index, generation) => fieldBytes(20, Buffer.concat([fieldVarint(2,index),fieldVarint(3,generation)]));
+  const group = (type, tokens) => fieldBytes(1, Buffer.concat([fieldVarint(2,type),fieldVarint(4,tokens)]));
+  const breakdown = Buffer.concat([group(1,4000),group(4,1078),group(7,300000)]);
+  const gen = (index, size) => Buffer.concat([fieldBytes(1, Buffer.concat([
+    fieldBytes(2, Buffer.alloc(size, 0x61)),
+    fieldBytes(4, Buffer.concat([fieldVarint(2,55078),fieldVarint(5,250000),fieldVarint(3,48)])),
+    fieldBytes(9, fieldBytes(10, Buffer.concat([fieldBytes(3,breakdown),fieldVarint(4,512000)]))),
+  ])),fieldVarint(2,index)]);
+  try {
+    db.exec("CREATE TABLE trajectory_meta(cascade_id TEXT); CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type,status,metadata BLOB); CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data BLOB)");
+    db.prepare("INSERT INTO trajectory_meta VALUES(?)").run(id);
+    const add = db.prepare("INSERT INTO steps VALUES(?,15,3,?)");
+    const save = db.prepare("INSERT INTO gen_metadata VALUES(?,?)");
+    add.run(0, Buffer.concat([step(0,91),fieldBytes(6,Buffer.alloc(4*1024*1024))]));
+    save.run(91,gen(0,0));
+    add.run(1,step(1,92));
+    save.run(92,gen(1,0));
+    assert.deepEqual((await readAgySqlite(file,id,cache)).steps.map(x=>x.stepIndex),[1]);
+    add.run(2,step(2,93));
+    save.run(93,gen(2,5*1024*1024));
+  } finally { db.close(); }
+
+  const full = await readAgySqlite(file,id);
+  assert.deepEqual(full.activeSteps.map(x=>x.stepIndex),[1,2]);
+  assert.equal(full.steps[0].contextBreakdown,undefined);
+  const latest = full.activeSteps.at(-1);
+  assert.equal(latest.contextBreakdown.systemPromptTokens,4000);
+  assert.equal(latest.contextBreakdown.mcpToolsTokens,1078);
+  assert.equal(latest.contextBreakdown.messagesTokens,300000);
+  for (const snap of [full,await readAgySqlite(file,id,cache),await readAgySqlite(file,id,{})]) {
+    const last = snap.activeSteps.at(-1);
+    assert.deepEqual([last.stepIndex,last.inputTokens,last.cacheReadTokens,last.outputTokens,last.reportedContextLimitTokens],
+      [2,55078,250000,48,512000]);
+  }
+  assert.equal(cache.gen_metadata.rows.get(93).decoded.breakdown,undefined);
+  const turns = await readAgyTurnSqlite(file,id);
+  assert.equal(turns.steps.at(-1).report.promptTokens,305078);
+  assert.equal(turns.steps.at(-1).report.outputTokens,48);
 });
 
 test("P1-12: firstDeliveries clears on startIdle/steer and expires stale entries after TTL", async t => {

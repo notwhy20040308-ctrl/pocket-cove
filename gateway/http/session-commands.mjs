@@ -3,7 +3,7 @@ import { HttpError } from "../shared/common.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
 import { safeCopies } from "../application/rich-text.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
-import { validOperationId } from "../storage/operations.mjs";
+import { admitSubmission, validOperationId } from "../storage/operations.mjs";
 import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
 import { matchOperationPath } from "../contracts/mobile-routes.mjs";
 import { validateRuntimeOperation } from "./runtime-routes.mjs";
@@ -135,7 +135,10 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
           throw new HttpError(422, "INVALID_STEER", "即时引导需要有效的当前轮编号");
         }
         const previous = delivery.receipt(operationId);
-        const receipt = await peer.steer({ operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds, relation });
+        const { submission } = await admitSubmission(() => peer.steer({
+          operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds, relation,
+        }));
+        const receipt = await submission;
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
         return;
       }
@@ -145,7 +148,7 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
       };
       if (lifecycle.receipt?.(operationId)) throw opConflict();
       const previous = delivery.receipt(operationId);
-      const submission = delivery.send(peer, input, peer.forceQueue || mode === "queue");
+      const { submission } = await admitSubmission(() => delivery.send(peer, input, peer.forceQueue || mode === "queue"));
       if (req.headers.prefer === "respond-async") {
         void Promise.resolve(submission).catch(() => { });
         json(res, 202, sendView({ ok: true, ...delivery.receipt(operationId), ...(runtime && previous ? { replayed: true } : {}) }, key, runtime, executionOnly));

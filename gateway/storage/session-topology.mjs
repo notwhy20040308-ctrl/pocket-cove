@@ -1,7 +1,8 @@
+import { relationWriter, writeHistory } from "./history-facts.mjs";
 import { edgeId, textRelations } from "../contracts/session-topology.mjs";
 
 // Only derived links and ticket membership survive the read. The operation store owns the connection.
-export function topologyStore(db) {
+export function topologyStore(db, scheduleMaintenance, history) {
   db.exec(`CREATE TABLE IF NOT EXISTS session_relation_edges(
     id TEXT NOT NULL, source TEXT NOT NULL, fromSessionId TEXT NOT NULL, toSessionId TEXT NOT NULL,
     kind TEXT NOT NULL, taskRef TEXT, label TEXT, messageRef TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL,
@@ -11,25 +12,19 @@ export function topologyStore(db) {
       PRIMARY KEY(taskRef,sessionId));
     CREATE INDEX IF NOT EXISTS session_task_recent ON session_relation_tasks(updatedAt);
     CREATE TABLE IF NOT EXISTS session_relation_backfill(id INTEGER PRIMARY KEY, since INTEGER NOT NULL)`);
-  const put = db.prepare(`INSERT INTO session_relation_edges VALUES (?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id,source) DO UPDATE SET createdAt=min(createdAt,excluded.createdAt),
-    label=CASE WHEN excluded.updatedAt>=updatedAt THEN coalesce(excluded.label,label) ELSE label END,
-    messageRef=CASE WHEN excluded.updatedAt>=updatedAt THEN excluded.messageRef ELSE messageRef END,
-    updatedAt=max(updatedAt,excluded.updatedAt)
-    WHERE excluded.createdAt<createdAt OR excluded.updatedAt>updatedAt`);
-  const membership = db.prepare(`INSERT INTO session_relation_tasks VALUES(?,?,?)
-    ON CONFLICT(taskRef,sessionId) DO UPDATE SET updatedAt=excluded.updatedAt WHERE excluded.updatedAt>updatedAt`);
   const edges = db.prepare(`SELECT e.*, o.outcome AS deliveryOutcome FROM session_relation_edges e
     LEFT JOIN operations o ON o.reference=e.messageRef AND o.session_id=e.toSessionId AND e.source='explicit_header'
     WHERE e.updatedAt>=? ORDER BY e.id,e.source`);
   const tasks = db.prepare("SELECT * FROM session_relation_tasks WHERE updatedAt>=? ORDER BY taskRef,sessionId");
 
-  function observe(session, { text = "", at, messageRef, relation, taskRef, link }) {
+  const durable = relationWriter(db);
+
+  function observe(session, { text = "", at, messageRef, relation, taskRef, link }, sink = durable) {
     if (!at || !Number.isFinite(Date.parse(at))) return;
     at = new Date(at).toISOString();
     function add(from, to, kind, source, task, label) {
       if (!from || !to || from === to) return;
-      put.run(edgeId(from,to,kind,task),source,from,to,kind,task ?? null,label ?? null,messageRef ?? null,at,at);
+      sink.edge(edgeId(from,to,kind,task),source,from,to,kind,task ?? null,label ?? null,messageRef ?? null,at,at);
     }
     const derived = textRelations(typeof text === "string" ? text : "");
     if (taskRef) derived.taskRefs.add(taskRef);
@@ -37,10 +32,10 @@ export function topologyStore(db) {
       add(relation.fromSessionId, session, relation.kind, "explicit_header", relation.taskRef, relation.label);
       if (relation.taskRef) {
         derived.taskRefs.add(relation.taskRef);
-        membership.run(relation.taskRef,relation.fromSessionId,at);
+        sink.task(relation.taskRef,relation.fromSessionId,at);
       }
     }
-    for (const ticket of derived.taskRefs) membership.run(ticket,session,at);
+    for (const ticket of derived.taskRefs) sink.task(ticket,session,at);
     const task = relation?.taskRef ?? taskRef ?? derived.assignmentTaskRef ?? (derived.taskRefs.size === 1 ? [...derived.taskRefs][0] : undefined);
     for (const target of derived.targets) add(session,target,derived.kind,"message_link",task);
     if (link?.targetSessionId) {
@@ -49,20 +44,57 @@ export function topologyStore(db) {
     }
   }
 
-  function indexPage(session, data) {
+  function indexRows(session, data) {
     for (const row of data?.messages ?? []) {
       if (!["user","assistant"].includes(row.role) || row.status === "streaming") continue;
-      observe(session, { text: row.text, at: row.createdAt, messageRef: row.reference ?? row.id, link: row.subagentLink });
+      observe(session, { text: row.text, at: row.createdAt, messageRef: row.reference ?? row.id, link: row.subagentLink }, history);
     }
     for (const row of data?.activities ?? []) {
-      if (row.subagentLink) observe(session, { link: row.subagentLink, at: row.at ?? data.session?.updatedAt, messageRef: row.id });
+      if (row.subagentLink) observe(session, { link: row.subagentLink, at: row.at ?? data.session?.updatedAt, messageRef: row.id }, history);
     }
+  }
+  function commit(write) {
+    db.exec("BEGIN");
+    try {
+      write();
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    scheduleMaintenance?.();
+  }
+  function indexBatch(session, pages) {
+    const collect = () => { for (const page of pages) indexRows(session, page); };
+    if (!history) return commit(collect);
+    collect();
+    if (history.size) scheduleMaintenance?.();
+  }
+  function flush() {
+    const batch = history?.snapshot();
+    if (!batch) return;
+    writeHistory(db, durable, batch);
+    history.ack(batch);
+    scheduleMaintenance?.();
+  }
+  function indexPage(session, page) {
+    if (page?.messages?.length || page?.activities?.length) indexBatch(session, [page]);
+  }
+  function indexEvents(session, events) {
+    const pages = [];
+    for (const event of events ?? []) {
+      if (event.message || event.activities?.length) {
+        pages.push({ messages: event.message ? [event.message] : [], activities: event.activities });
+      }
+    }
+    if (pages.length) indexBatch(session, pages);
   }
   const watermark = db.prepare("SELECT since FROM session_relation_backfill WHERE id=1");
   const save = db.prepare("INSERT OR REPLACE INTO session_relation_backfill VALUES (1,?)");
   const retained = db.prepare(`SELECT session_id,created,reference,coalesce(input_text,prepared_text) AS text,relation,work
     FROM operations WHERE created>=? AND created<? AND session_id IS NOT NULL`);
   function recent(cutoff) {
+    flush();
     // Older gateways already retained the accepted input. Index it once per newly requested time range.
     const since = Date.parse(cutoff);
     if (since < (watermark.get()?.since ?? Infinity)) {
@@ -84,5 +116,5 @@ export function topologyStore(db) {
     }
     return { edges: edges.all(cutoff), tasks: tasks.all(cutoff) };
   }
-  return { observe, indexPage, recent };
+  return { observe, indexPage, indexEvents, recent, flush };
 }

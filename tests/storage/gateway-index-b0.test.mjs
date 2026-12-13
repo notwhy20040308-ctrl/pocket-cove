@@ -1,4 +1,5 @@
 import test from "node:test";
+import { writeDayTotal } from "../../gateway/storage/gateway-index/projections.mjs";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
@@ -212,4 +213,34 @@ test("a source correction that fails validation cannot partially change receipts
   h.w.apply(src,{events:[{...a,inputTokens:12}],progress:progress(2)});
   assert.equal(h.r.summary("lumi:main").total_prompt,12);
   assert.throws(()=>h.w.apply({...src,parserRevision:2},{progress:progress(3)}),/rebuild/);
+});
+
+test("daily coverage reads only matching source scopes and preserves partial and stale priorities", t => {
+  const h = setup(t);
+  h.w.ingestion();
+  for (let i=0; i<64; i++) {
+    const key = "elsewhere-"+i;
+    h.w.apply({...source, sourceKey:key, scopeKey:key, coverage:"stale"}, {events:[],progress:progress(1)});
+  }
+  const db = new DatabaseSync(join(h.config.stateDir,"gateway-index.sqlite"));
+  try {
+    // Count actual JSON field evaluations, including any scan over unrelated cursors.
+    let reads = 0;
+    db.function("json_extract",{deterministic:true,varargs:true},(value,path) => {
+      reads++;
+      return JSON.parse(value)[path.slice(2)];
+    });
+    for (const [i,coverage] of ["complete","partial","stale"].entries()) {
+      const key = "day-"+i;
+      const input = {...source, sourceKey:key, scopeKey:key, coverage};
+      h.w.apply(input,{events:[point(key,10,{sessionId:key,key:codexUsageKey(key,"r")})],progress:progress(1)});
+      db.exec("DELETE FROM daily_platform_rollup");
+      reads = 0;
+      writeDayTotal(db,input,"codex",date,"UTC",at);
+      const result = db.prepare("SELECT requests,coverage FROM daily_platform_rollup").get();
+      assert.equal(result.coverage,coverage);
+      assert.equal(result.requests,i+1);
+      assert.ok(reads <= 2*(i+1),"read "+reads+" fields for "+(i+1)+" matching scopes");
+    }
+  } finally { db.close(); }
 });

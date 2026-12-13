@@ -2,6 +2,10 @@
 
 See [LAYOUT.md](LAYOUT.md) for module layout and [MODEL-SETTINGS-CONTRACT.md](MODEL-SETTINGS-CONTRACT.md) for per-session model configuration.
 
+## Connect two computers
+
+Open [the pairing utility](tools/device-handoff/pair.pyw) on the sending computer. Import a pairing link file from the other gateway, or select its gateway configuration and enter a reachable address. Save a contact with the full target session ID. Importing a profile does not send a message. See the [multi-device workspace guide](../docs/specs/multi-device-workspace.md).
+
 ## Requirements & Quick Start
 
 - **Runtime**: Node.js `>=22.13.0` (built-in `node:sqlite`). Optional Python 3 + Pillow (`gateway/storage/rich-media-requirements.txt`) for inline image thumbnails.

@@ -14,7 +14,7 @@ import { safeCopies, safeDisplay } from "../application/rich-text.mjs";
 import { activityExecutionQuery } from "../contracts/activity-execution.mjs";
 import { supportsQueuePromotion } from "../application/send-modes.mjs";
 import { activityOwner, progressPulse, running } from "../application/run-progress.mjs";
-import { streamRead } from "./stream-reads.mjs";
+import { streamRead, streamReads } from "./stream-reads.mjs";
 import { stream } from "./sse.mjs";
 import { body, number, searchQuery } from "./request.mjs";
 import { json, sendNotModified } from "./json-response.mjs";
@@ -84,10 +84,20 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     },
   });
   shutdown.addEventListener("abort", reviews.close, { once:true });
+  // Secondary reads share one short window per observed state. A stalled
+  // progress provider never takes a slot reserved for transcript deltas.
+  const supplemental = streamReads({ milliseconds: 120, concurrencyPerSource: 2 });
+  shutdown.addEventListener("abort", supplemental.close, { once: true });
+  function supplement(key, session, kind, read, signal = shutdown) {
+    const identity = JSON.stringify([key, kind, session.currentTurnId, session.updatedAt, session.status]);
+    return supplemental.read(identity, signal, read, key).catch(() => undefined);
+  }
+
   async function pendingSnapshot(key, session, history = {}) {
     const target = registry.parse(key);
     const adapter = target?.platform.session;
-    const nativeInputs = adapter?.queuedInputs && sends.hasReleasedQueue(key) ? await adapter.queuedInputs(target.id) : [];
+    const nativeInputs = adapter?.queuedInputs && sends.hasReleasedQueue(key)
+      ? await supplement(key, session, "queue", () => adapter.queuedInputs(target.id)) : [];
     const snapshot = sends.pendingSnapshot(key, nativeInputs, {
       writable: !config.holdSessionWrites,
       hasCancelNative: Boolean(adapter?.cancelNativeQueued),
@@ -95,6 +105,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       projectHistory: adapter?.historyDeliveryReferences === true,
       ...history,
     });
+    if (nativeInputs === undefined) snapshot.pendingOperationsTruncated = true;
     snapshot.pendingOperations = snapshot.pendingOperations.map(({ attachmentIds, ...pending }) => {
       if (!attachmentIds?.length) return pending;
       try { return { ...pending, attachments: attachmentSummaries(files.resolve(attachmentIds, key)) }; }
@@ -224,7 +235,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       const turnActions = await actions().capabilities();
       json(res, 200, { ok: true, ...detail, turnActions });
     } else if (req.method === "GET" && action === "status") {
-      const status = await peer.status();
+      const status = await peer.status({
+        readProgress: (session, read) => supplement(key, session, "status-progress", read),
+      });
       const scheduledTasks = !executionOnly && url.searchParams.get("include") === "scheduledTasks"
         ? await readTasks() : undefined;
       json(res, 200, { ok: true, ...copies(status), ...copies(await pendingSnapshot(key, status)), scheduledTasks });
@@ -404,8 +417,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       let progress;
       if (!url.searchParams.has("before")) {
         if (running(session) || session.extensions?.backgroundActive || session.goal || session.pastGoals?.length) {
-          progress = copies(await peer.progress(session));
-          if (running(session) || session.extensions?.backgroundActive) {
+          const report = await supplement(key, session, "progress", () => peer.progress(session));
+          progress = report && copies(report);
+          if (progress && (running(session) || session.extensions?.backgroundActive)) {
             Object.assign(session, progressPulse(progress));
           }
         }
@@ -519,7 +533,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         native = peer.watchTurn();
         const initialState = running(snapshot.session) ? "running" : snapshot.session.status;
         const initialProgress = initialState === "running" || snapshot.session.extensions?.backgroundActive || snapshot.session.goal || snapshot.session.pastGoals?.length
-          ? await readWithin(() => peer.progress(snapshot.session, native?.snapshot())).catch(() => undefined) : undefined;
+          ? await supplement(key, snapshot.session, "live-progress", () => peer.progress(snapshot.session, native?.snapshot()), lifetime.signal) : undefined;
         if (lifetime.signal.aborted) return;
         const provisional = new Set(snapshot.provisionalMessageIds);
         const replaying = after !== snapshot.latestEventId;

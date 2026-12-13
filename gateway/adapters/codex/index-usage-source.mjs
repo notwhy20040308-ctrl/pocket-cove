@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { dateShift, localDate } from "../../shared/usage-calendar.mjs";
-import { appendedRolloutDays, locateRollout, receiptRevision, recoverReceipts, rolloutPrefix,
+import { appendedRolloutDays, createReceiptRecovery, locateRollout, receiptRevision, rolloutPrefix,
   verifyRolloutSources } from "./index-rollout-receipts.mjs";
 import { sha } from "../../shared/common.mjs";
 import { digest, ledgerStamp, readLedger, readRowInventory, sessionPages } from "../index-usage-pages.mjs";
@@ -45,6 +45,7 @@ function homeSource(config, prefix = "") {
   const stateDir = config.indexSourceStateDir ?? config.stateDir;
   const files = [stateDir, join(stateDir, "recap-index")].map(dir => join(dir, "session-telemetry-v" + parserVersion + ".sqlite"));
   const paths = codexDatabaseSource(config);
+  const receiptRecovery = createReceiptRecovery(config.codexHome, paths);
   const findBase = codexHistoryBases(config.codexHome);
   // Provider IDs can appear in both a parent and a fork. Prefer the owning thread.
   let owners = new Map(), ledgerOwners = new Map(), candidates = new Map();
@@ -201,7 +202,7 @@ function homeSource(config, prefix = "") {
     let bytes = 0;
     for (const item of queue.slice(0,16)) {
       if (bytes && bytes + item.rollout.size > backfillBytes) break;
-      try { item.raw = await recoverReceipts(config.codexHome,paths,item.row,item.rollout); }
+      try { item.raw = await receiptRecovery.recover(item.row,item.rollout); }
       catch { item.raw = { steps: new Map(), verified: false }; }
       item.refresh = true;
       const inherited = item.raw.identities?.length > 1;
@@ -407,7 +408,8 @@ function homeSource(config, prefix = "") {
     return keys;
   },
     close() {
-    source.close(); paths.close(); owners.clear(); ledgerCatalogs.clear(); recoveredBySession.clear(); threads = savedCatalog = undefined;
+    source.close(); paths.close(); receiptRecovery.clear();
+    owners.clear(); ledgerCatalogs.clear(); recoveredBySession.clear(); threads = savedCatalog = undefined;
   } };
 }
 

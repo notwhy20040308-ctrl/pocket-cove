@@ -1,3 +1,4 @@
+import { transaction } from "./transaction.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { HttpError } from "../shared/common.mjs";
 import { splitSessionKey } from "../contracts/session-key.mjs";
@@ -20,15 +21,7 @@ export function sessionProjectOverrides(file, peers) {
     LEFT JOIN overrides o ON 1 ORDER BY o.session`);
   const migrate = db.prepare(`INSERT OR IGNORE INTO overrides SELECT ?,?,?
     WHERE NOT EXISTS (SELECT 1 FROM operations WHERE session=?)`);
-  function transaction(fn) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = fn();
-      db.exec("COMMIT");
-      return value;
-    } catch (error) { db.exec("ROLLBACK"); throw error; }
-  }
-  transaction(() => {
+  transaction(db, () => {
     for (const [key, project] of Object.entries(peers ?? {})) {
       const parsed = splitSessionKey(key, { ignorePlatformCase: true });
       if (!parsed) continue;
@@ -54,7 +47,7 @@ export function sessionProjectOverrides(file, peers) {
         [row.session, { id: row.project, name: row.name }])) };
     },
     commit(session, input, name, receipt) {
-      return transaction(() => {
+      return transaction(db, () => {
         const prior = replay(session, input);
         if (prior) return prior;
         const { operationId, action, projectId = null } = input;

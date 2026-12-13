@@ -7,7 +7,7 @@ import { nativeId } from "../shared/desktop.mjs";
 import { activityOwner } from "../../application/run-progress.mjs";
 import { accumulator, addModelSample, addSample, aggregate, alignedBuckets, count, finite, label, measurement, revision, summarizeCallRanges, summarizeModels, time, tokens } from "../../application/telemetry-metrics.mjs";
 import { antigravityTrajectorySource, snapshotStamp as stamp } from "./trajectory-source.mjs";
-import { readAgySqlite } from "./sqlite-fallback.mjs";
+import { generationRevision, readAgySqlite } from "./sqlite-fallback.mjs";
 import { antigravityTurnUsage } from "./turn-usage.mjs";
 import { antigravityStepKey } from "./usage.mjs";
 
@@ -432,7 +432,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     let native;
     if (file?.isFile()) {
       try {
-        const version = JSON.stringify([id, stamp(file), stamp(wal)]);
+        const version = JSON.stringify([id, stamp(file), stamp(wal), ...generationRevision(file, wal)]);
         const saved = nativeSnapshots.get(id);
         if (saved?.version === version) {
           nativeSnapshots.delete(id);

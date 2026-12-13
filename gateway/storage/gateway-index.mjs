@@ -1,7 +1,8 @@
+import { transaction } from "./transaction.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { sourceSpec, contribution, insert, transaction, observations, integer, nonempty } from "./gateway-index/rows.mjs";
+import { sourceSpec, contribution, insert, observations, integer, nonempty } from "./gateway-index/rows.mjs";
 import { affected, remember, project, nativeFields, writeDayTotal } from "./gateway-index/projections.mjs";
 import { localDate, localHour } from "../shared/usage-calendar.mjs";
 import { scanStore } from "./gateway-index/scan-store.mjs";

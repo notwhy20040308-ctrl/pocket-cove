@@ -1,3 +1,4 @@
+import { transaction } from "./transaction.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { HttpError } from "../shared/common.mjs";
@@ -62,14 +63,6 @@ export function sessionGroups(file) {
     const row = select.get();
     return { ...JSON.parse(row.value), canUndo: Boolean(row.canUndo) };
   }
-  function transaction(work) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = work();
-      db.exec("COMMIT");
-      return result;
-    } catch (e) { db.exec("ROLLBACK"); throw e; }
-  }
   function priorOperation(id, signature) {
     if (!validRuntimeOperationId(id)) invalid("请提供操作编号");
     const prior = db.prepare("SELECT signature,value FROM receipts WHERE id=?").get(id);
@@ -79,7 +72,7 @@ export function sessionGroups(file) {
     return { ...JSON.parse(prior.value), replayed: true };
   }
   function preview(rows, suggestions, expectedRevision, operationId) {
-    return transaction(() => {
+    return transaction(db, () => {
       const signature = JSON.stringify(["ai-plan", suggestions ?? null, expectedRevision ?? null]);
       if (operationId !== undefined) {
         const previous = priorOperation(operationId, signature);
@@ -125,7 +118,7 @@ export function sessionGroups(file) {
     });
   }
   function mutate(action, input) {
-    return transaction(() => {
+    return transaction(db, () => {
       const planWrite = action === "ai-apply" || action === "undo";
       const tracked = planWrite || input.operationId !== undefined;
       const signature = action === "undo" ? "undo" : planWrite

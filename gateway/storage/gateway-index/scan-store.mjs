@@ -1,7 +1,7 @@
 import { affected, project } from "./projections.mjs";
 import { dateRangeList, localDate } from "../../shared/usage-calendar.mjs";
 import { changedRecapDays, nativeBuckets } from "./native-rollups.mjs";
-import { transaction } from "./rows.mjs";
+import { transaction } from "../transaction.mjs";
 
 // Pending pages and the source cursor share a transaction. Readers use only the last published scan.
 export function scanStore(db, applyOne, watermark) {

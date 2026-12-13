@@ -39,17 +39,35 @@ export function createMetrics(windowMs, { stateDir } = {}) {
   const mb = (n) => Math.round(n / (1024 * 1024) * 10) / 10;
 
   let logPending = false;
+  const backlog = [];
+  async function flushAlerts() {
+    logPending = true;
+    try {
+      while (backlog.length) {
+        const batch = backlog.splice(0);
+        try {
+          const info = await stat(alertLogFile).catch(() => null);
+          if (info?.size >= MAX_ALERT_LOG_BYTES) await truncate(alertLogFile, 0);
+          await appendFile(alertLogFile, batch.map(row => JSON.stringify(row) + "\n").join(""), "utf8");
+        } catch { /* Diagnostic writes must not disrupt requests. */ }
+      }
+    } finally { logPending = false; }
+  }
   function recordAlert(alert) {
     alertCount++;
     recentAlerts.push(alert);
     if (recentAlerts.length > 20) recentAlerts.shift();
-    if (!alertLogFile || logPending) return;
-    logPending = true;
-    const line = JSON.stringify(alert) + "\n";
-    void stat(alertLogFile).then(
-      info => (info.size >= MAX_ALERT_LOG_BYTES ? truncate(alertLogFile, 0) : undefined),
-      () => undefined,
-    ).then(() => appendFile(alertLogFile, line, "utf8")).catch(() => {}).finally(() => { logPending = false; });
+    if (!alertLogFile) return;
+    // A stalled append can overlap the stall alert itself. Preserve the
+    // longest loop delay even when a burst of slow requests arrives with it.
+    if (backlog.length >= 20) {
+      const least = backlog.reduce((a, b) =>
+        (a.eventLoopMaxMs ?? 0) <= (b.eventLoopMaxMs ?? 0) ? a : b);
+      if ((alert.eventLoopMaxMs ?? 0) < (least.eventLoopMaxMs ?? 0)) return;
+      backlog.splice(backlog.indexOf(least), 1);
+    }
+    backlog.push(alert);
+    if (!logPending) void flushAlerts();
   }
 
   function sampleWatchdog() {

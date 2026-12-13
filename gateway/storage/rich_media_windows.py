@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 MAX_INPUT = 32 << 20
 MAX_PIXELS = 16_000_000
-FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".mp4": "MP4"}
+FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF", ".bmp": "BMP", ".mp4": "MP4"}
 kernel = c.WinDLL("kernel32", use_last_error=True)
 
 
@@ -206,7 +206,9 @@ def encode(image, variant):
 
 @contextmanager
 def native_result(request):
-    fmt = {"png": "PNG", "jpeg": "JPEG", "webp": "WEBP"}[request["mime"]]
+    fmt = FORMATS["." + request["mime"]]
+    if fmt == "MP4":
+        raise ValueError()
     raw = sys.stdin.buffer.read(MAX_INPUT + 1)
     if not 0 < len(raw) <= MAX_INPUT:
         raise ValueError()
@@ -276,6 +278,26 @@ def video_result(request, stream, cached):
     raise ValueError()
 
 
+def supports_pixels(image, fmt):
+    if getattr(image, "n_frames", 1) != 1:
+        return False
+    # Old clients decode the lossless route as PNG. Allow room for PNG rows
+    # and encoding overhead without producing a second image at listing time.
+    channels = 4 if image.has_transparency_data else 3
+    return fmt == "PNG" or (image.width * channels + 1) * image.height <= (31 << 20)
+
+
+def original_pixels(image):
+    # Only requested when opening the full-resolution view.
+    pixels = ImageOps.exif_transpose(image).convert("RGBA" if image.has_transparency_data else "RGB")
+    pixels.info.clear()
+    out = io.BytesIO()
+    pixels.save(out, "PNG", compress_level=1)
+    if out.tell() > MAX_INPUT:
+        raise ValueError()
+    return out.getvalue()
+
+
 def serve(request, peak, output):
     source = native_result if "mime" in request else verified
     with source(request) as (stream, fmt, identity, cached):
@@ -289,7 +311,7 @@ def serve(request, peak, output):
                     raise ValueError()
                 if variant == "probe":
                     variants = ["thumb", "full"]
-                    if fmt == "PNG" and getattr(image, "n_frames", 1) == 1:
+                    if supports_pixels(image, fmt):
                         variants.append("lossless")
                     meta = dict(width=image.width, height=image.height, variants=variants)
                     if not cached:
@@ -300,6 +322,8 @@ def serve(request, peak, output):
                 elif variant == "lossless" and fmt == "PNG":
                     image.verify()
                     data = png_pixels(stream)
+                elif variant == "lossless" and supports_pixels(image, fmt):
+                    data = original_pixels(image)
                 elif variant in ("thumb", "full"):
                     data = encode(image, variant)
                 else:

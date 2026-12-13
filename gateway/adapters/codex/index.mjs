@@ -50,7 +50,7 @@ function managedSession(regular, worker, instance) {
   const adapter = { ...regular };
   // Keep the gateway's public key stable and send only native IDs to the selected store.
   for (const method of ["archive", "unarchive", "describe", "directoryMember", "discoverSlashCommands", "page", "validateCursor", "changes", "progress",
-    "scheduledTasks", "canClearGoal", "clearGoal", "turnActionFacts", "rollbackTurn", "persistResetModel", "statusProgress", "activityDetail", "activitySource", "tools", "messageReferences", "mediaSource", "stop", "interrupt", "recallTurnInput", "prepareSend", "validateSend", "prepareImages", "send", "observe"]) {
+    "scheduledTasks", "canClearGoal", "clearGoal", "turnActionFacts", "rollbackTurn", "persistResetModel", "statusProgress", "activityDetail", "activitySource", "searchMessages", "tools", "messageReferences", "mediaSource", "stop", "interrupt", "recallTurnInput", "prepareSend", "validateSend", "prepareImages", "send", "observe"]) {
     adapter[method] = async (id, ...args) => {
       const [target, nativeId] = route(id);
       const raw = await target[method](nativeId, ...args);
@@ -110,11 +110,11 @@ function managedSession(regular, worker, instance) {
   } };
 }
 
-export function createCodexPlatform(config, { files, hidden }) {
+export function createCodexPlatform(config, { files, hidden, readIndex }) {
   const boundary = codexStop(join(config.stateDir, "codex-stop.sqlite"), config.codexStopSessions,
     config.codexStopDiscover ? config.configFile : undefined);
   const source = codexDatabaseSource(config);
-  const session = codexAdapter(config, files, boundary, source);
+  const session = codexAdapter(config, files, boundary, source, undefined, { readIndex });
   const observeBridge = desktopBridgeHealth(session.desktop);
   const account = config.codexAccount ? codexAccount(session.ensureRpc(), { key: config.appKey, stateDir: config.stateDir, fallback: codexAccountProbe(config) }) : null;
   const telemetry = codexTelemetry(config, source, config.codexManagedInstance ? session.ensureRpc() : undefined, session.permissions);
@@ -128,7 +128,7 @@ export function createCodexPlatform(config, { files, hidden }) {
       codexAccount: false, codexBridge: undefined, codexNativeDesktop: undefined, stateDir: join(config.stateDir, instance) };
     mkdirSync(workerConfig.stateDir, { recursive: true });
     const workerSource = codexDatabaseSource(workerConfig);
-    const workerSession = codexAdapter(workerConfig, files, undefined, workerSource, id => "codex:" + instance + "-" + id);
+    const workerSession = codexAdapter(workerConfig, files, undefined, workerSource, id => "codex:" + instance + "-" + id, { readIndex });
     worker = { config: workerConfig, source: workerSource, session: workerSession,
       telemetry: codexTelemetry(workerConfig, workerSource, workerSession.ensureRpc(), workerSession.permissions),
       rounds: codexTurnUsage(workerConfig, workerSource, hidden, instance + "-") };

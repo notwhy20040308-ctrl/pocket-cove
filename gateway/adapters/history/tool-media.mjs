@@ -1,3 +1,4 @@
+import { inlineImage } from "../native-images.mjs";
 import { createHash } from "node:crypto";
 import { win32 } from "node:path";
 import { toolArgs, toolText } from "./turn-changes.mjs";
@@ -5,7 +6,7 @@ import { toolArgs, toolText } from "./turn-changes.mjs";
 import { fileLabel } from "./command-summary.mjs";
 
 const digest = value => createHash("sha256").update(value).digest("hex");
-const formats = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const formats = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
 
 function inputFile(call, args, names) {
   if (!names.includes(call?.name)) return [];
@@ -41,15 +42,13 @@ export function codexImageSlots(call, result) {
   for (const [index, part] of result.output.entries()) {
     if (part?.type !== "input_image" || typeof part.image_url !== "string") continue;
     const url = part.image_url;
-    const header = /^data:image\/(png|jpeg|webp);base64,/.exec(url);
-    if (!header || url.length > 12 * 1024 * 1024) continue;
-    const b64 = url.slice(header[0].length);
-    if (b64.length % 4 || /[^A-Za-z0-9+/=]/.test(b64)) continue;
-    const bytes = Buffer.from(b64, "base64");
-    if (!bytes.length || bytes.toString("base64") !== b64) continue;
+    if (url.length > 12 * 1024 * 1024) continue;
+    const image = inlineImage(url);
+    if (!image) continue;
+    const { mime, bytes } = image;
     count++;
     slots.push({ slot:"output-" + index, role:"output", label:label && count === 1 ? label : "返回图片 " + count,
-      mime:header[1], bytes, digest:digest(bytes), source });
+      mime, bytes, digest:digest(bytes), source });
     if (count === 8) break;
   }
   return slots;

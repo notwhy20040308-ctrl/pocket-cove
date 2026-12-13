@@ -35,3 +35,24 @@ export async function nativeImages(items, makePart, byteBudget = imageBudget) {
   }
   return parts;
 }
+
+// Both tool results and native user inputs carry data URLs. Keep the same
+// canonical subtype at the decoder boundary regardless of producer spelling.
+export function inlineImage(url) {
+  const header = /^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.exec(url);
+  if (!header) return;
+  const encoded = url.slice(header[0].length);
+  if (!encoded || encoded.length % 4 || /[^A-Za-z0-9+/=]/.test(encoded)) return;
+  const bytes = Buffer.from(encoded, "base64");
+  if (!bytes.length || bytes.toString("base64") !== encoded) return;
+  const type = header[1].toLowerCase();
+  return { mime: type === "jpg" ? "jpeg" : type, bytes };
+}
+
+export function generatedImageType(bytes) {
+  if (bytes.length < 12) return;
+  for (const [mime, matches] of Object.entries(signatures)) {
+    if (matches(bytes)) return mime.slice(6);
+  }
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return "bmp";
+}

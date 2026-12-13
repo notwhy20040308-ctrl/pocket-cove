@@ -67,6 +67,8 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     throw new Error("Invalid apmProxyTimeoutMs");
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid gateway port");
+  const readIndexMode = cfg.readIndexMode === undefined ? "index" : cfg.readIndexMode;
+  if (!["index", "shadow", "legacy"].includes(readIndexMode)) throw new Error("Invalid readIndexMode");
   const lanHost = cfg.lanHost;
   if (lanHost !== undefined) {
     const parts = typeof lanHost === "string" && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(lanHost) ? lanHost.split(".").map(Number) : [];
@@ -105,6 +107,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     ...platformConfig(cfg, bridge, resolve(file)),
     usageTimeZone: cfg.usageTimeZone,
     usageIndexMode: cfg.usageIndexMode ?? "index",
+    readIndexMode,
     ...extensionConfig(cfg),
     projectPeers: parseProjectPeers(cfg.projectPeers),
     customAliases: parseAliases(cfg.customAliases),

@@ -2,6 +2,14 @@ import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
 import { DatabaseSync } from "node:sqlite";
 
 const maxBlob = 4 * 1024 * 1024;
+const maxGenMetadataBlob = 64 * 1024 * 1024;
+
+// Only databases large enough to contain a previously skipped generation
+// need a fresh usage snapshot. A row can span both the main DB and WAL.
+export function generationRevision(file, wal) {
+  return (file?.size ?? 0) + (wal?.size ?? 0) > maxBlob ? [maxGenMetadataBlob] : [];
+}
+
 const running = new Set([1, 2, 8, 9, 11]);
 const nativeStatus = { 3: "done", 4: "error", 6: "canceled", 7: "error", 12: "interrupted" };
 const modelSteps = new Set([15, 23]);
@@ -224,12 +232,13 @@ function modelStep(row, cascadeId) {
 }
 
 function* usageRows(db, table, fields, filter, decode, cache) {
+  const byteLimit = table === "gen_metadata" ? maxGenMetadataBlob : maxBlob;
   const sql = "SELECT idx," + fields + " FROM " + table + " WHERE (" + filter + ")";
   function parse(row) {
     try { return decode(row); } catch { return undefined; }
   }
   if (!cache) {
-    for (const row of db.prepare(sql + " ORDER BY idx").iterate(maxBlob)) {
+    for (const row of db.prepare(sql + " ORDER BY idx").iterate(byteLimit)) {
       const value = parse(row);
       if (value) yield value;
     }
@@ -242,7 +251,7 @@ function* usageRows(db, table, fields, filter, decode, cache) {
     const observed = new Set();
     let end = after;
     const query = db.prepare(sql + " AND idx>? AND idx<=? ORDER BY idx LIMIT ?");
-    for (const row of query.iterate(maxBlob,after,through,limit)) {
+    for (const row of query.iterate(byteLimit,after,through,limit)) {
       end = row.idx;
       observed.add(row.idx);
       const value = parse(row);
@@ -337,7 +346,8 @@ export async function readAgySqlite(file, cascadeId, indexCache) {
         totalDurationSec: match.durationNs === undefined ? undefined : Number(match.durationNs) / 1e9,
         hasToolCalls: toolMark.has(match.rowId) || match.nativeTool };
       if (!result.isCompactionStep && own.get(match.stepIndex) === match && decoded.breakdown?.length) {
-        freshestBreakdown = { target: result, data: decoded.breakdown };
+        // A protobuf subarray would retain the entire image-bearing generation.
+        freshestBreakdown = { target: result, data: Buffer.from(decoded.breakdown) };
       }
       models.set(match.rowId, result);
     }
@@ -454,7 +464,7 @@ export async function readAgyTurnSqlite(file, cascadeId, subagent) {
       calls.set(index, matches);
     }
     const hasGenerations = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'").get();
-    if (hasGenerations) for (const row of db.prepare(`SELECT idx,data FROM gen_metadata WHERE length(data)<=? ORDER BY idx`).iterate(maxBlob)) {
+    if (hasGenerations) for (const row of db.prepare(`SELECT idx,data FROM gen_metadata WHERE length(data)<=? ORDER BY idx`).iterate(maxGenMetadataBlob)) {
       const pause = checkpoint();
       if (pause) await pause;
       try {

@@ -1,4 +1,4 @@
-import { openLog, scanRecentRecords } from "./log-feed.mjs";
+import { openLog, scanRecentRecords, statLog } from "./log-feed.mjs";
 import { pocketAntigravityInput } from "../antigravity/native.mjs";
 import { antigravityTrace, codexTrace, foldTurn } from "./run-trace.mjs";
 import { toolActivity } from "./tool-activity.mjs";
@@ -96,11 +96,27 @@ async function* turnLines(fd, start, end) {
   }
 }
 
-export async function readTurnTools(file, platform, anchor, { located, restore, owner, threadId } = {}) {
+const fileStamp = info => [info.dev, info.ino, info.birthtimeNs, info.size, info.mtimeNs, info.ctimeNs].join(":");
+
+// verifyAnchor receives the native record, byte offset and explicit range's file stat.
+export async function readTurnTools(file, platform, anchor, { located, restore, owner, threadId, range, verifyAnchor } = {}) {
   const fd = await openLog(file);
   try {
+    if (range !== undefined) {
+      const { start, end } = range ?? {};
+      const before = await fd.stat({ bigint: true });
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > before.size) {
+        return { availability: "unavailable", tools: [] };
+      }
+      const verify = verifyAnchor && ((row, offset) => verifyAnchor(row, offset, before));
+      const result = await collectTurnTools(turnLines(fd, start, end), platform, anchor, {
+        restore, owner, threadId, range, verifyAnchor: verify,
+      });
+      const current = await (file?.open && !file.stat ? fd.stat({ bigint: true }) : statLog(file, { bigint: true })).catch(() => undefined);
+      return current && fileStamp(current) === fileStamp(before) ? result : { availability: "unavailable", tools: [] };
+    }
     const size = (await fd.stat()).size;
-    let range = { start: 0, end: size, partial: false };
+    range = { start: 0, end: size, partial: false };
     if (platform === "antigravity") {
       range = await antigravityTurnRange(fd, anchor, size);
       if (!range) return { availability: "unavailable", tools: [] };
@@ -109,18 +125,18 @@ export async function readTurnTools(file, platform, anchor, { located, restore, 
       if (!Number.isSafeInteger(offset) || offset < 0 || offset >= size) return { availability: "unavailable", tools: [] };
       range.start = await codexTurnStart(fd, offset, threadId);
     }
-    return await collectTurnTools(turnLines(fd, range.start, range.end), platform, anchor, { restore, owner, threadId, range });
+    return await collectTurnTools(turnLines(fd, range.start, range.end), platform, anchor, { restore, owner, threadId, range, verifyAnchor });
   } finally { await fd.close(); }
 }
 
-async function collectTurnTools(lines, platform, anchor, { restore, owner, threadId, range }) {
+async function collectTurnTools(lines, platform, anchor, { restore, owner, threadId, range, verifyAnchor }) {
   const items = new Map();
   const noticeCallId = platform === "codex" && anchor.startsWith(codexNoticePrefix)
     ? anchor.slice(codexNoticePrefix.length) : undefined;
   let noticeCallSeen = false;
   let evidence = foldTurn(undefined, Infinity);
   const codex = platform === "codex";
-  let matched = false, nativeBoundary = false, anchorTurn, complete = false, truncated = range.partial;
+  let matched = false, nativeBoundary = false, anchorTurn, complete = false, truncated = range.partial ?? false;
   function finish() {
     if (matched) {
       const { changes, steps, activities } = evidence.snapshot(Infinity);
@@ -152,6 +168,7 @@ async function collectTurnTools(lines, platform, anchor, { restore, owner, threa
   for await (const { line, offset } of lines) {
     let row;
     try { row = JSON.parse(line.toString("utf8")); } catch { continue; }
+    const nativeRow = row;
     if (restore) {
       const value = restore(row);
       row = value?.then ? await value : value;
@@ -182,6 +199,7 @@ async function collectTurnTools(lines, platform, anchor, { restore, owner, threa
             if (result) return result;
           }
           if (String(item.id ?? "codex-" + offset) === anchor) {
+            if (verifyAnchor && !await verifyAnchor(nativeRow, offset)) return { availability: "unavailable", tools: [] };
             matched = true;
             anchorTurn = item.internal_chat_message_metadata_passthrough?.turn_id ?? nativeBoundary;
           }
@@ -191,6 +209,7 @@ async function collectTurnTools(lines, platform, anchor, { restore, owner, threa
             status: "running", startedAt: row.timestamp });
         } else if (typeof item?.call_id === "string" && nativeResult.has(item.type)) {
           if (noticeCallSeen && item.call_id === noticeCallId && acceptedNoticeReceipt(item)) {
+            if (verifyAnchor && !await verifyAnchor(nativeRow, offset)) return { availability: "unavailable", tools: [] };
             matched = true;
             anchorTurn = item.internal_chat_message_metadata_passthrough?.turn_id ?? nativeBoundary;
           }
@@ -206,13 +225,19 @@ async function collectTurnTools(lines, platform, anchor, { restore, owner, threa
       if (signal?.boundary === "start" || pocketAntigravityInput(row)) {
         const result = finish();
         if (result) return result;
-        if ("ag-" + (row.step_index ?? offset) === anchor) matched = true;
+        if ("ag-" + (row.step_index ?? offset) === anchor) {
+          if (verifyAnchor && !await verifyAnchor(nativeRow, offset)) return { availability: "unavailable", tools: [] };
+          matched = true;
+        }
       } else if (row?.source === "MODEL" && row.type === "PLANNER_RESPONSE") {
         if (signal?.calls?.length || row.truncated_fields?.includes?.("tool_calls")) {
           complete = false;
           if (row.truncated_fields?.includes?.("tool_calls")) truncated = true;
         } else if (signal?.boundary === "end") complete = true;
-        if (row.status === "DONE" && "ag-" + (row.step_index ?? offset) === anchor) matched = true;
+        if (row.status === "DONE" && "ag-" + (row.step_index ?? offset) === anchor) {
+          if (verifyAnchor && !await verifyAnchor(nativeRow, offset)) return { availability: "unavailable", tools: [] };
+          matched = true;
+        }
       }
     }
   }

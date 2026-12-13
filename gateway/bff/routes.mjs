@@ -1,4 +1,4 @@
-import { performanceReports } from "../storage/performance-reports.mjs";
+import { performanceReportClient } from "./performance-report-client.mjs";
 import { join } from "node:path";
 import { HttpError, sameSecret } from "../shared/common.mjs";
 import { appUiConfigPath, appUpdatesCurrentPath, appV3CatalogPath, matchAppUpdateArtifact, matchSessionPath, performanceReportsPath, performanceReportLimit, projectsPath, themeFilePath, timelinePath } from "../contracts/mobile-routes.mjs";
@@ -30,7 +30,7 @@ export function mobileRoutes(config, { coordination, registry }) {
     if (url.search && url.search !== "?channel=dev")
       throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
   }
-  const reports = performanceReports(config.stateDir, { enableCompression: true });
+  const reports = performanceReportClient(config.stateDir);
   const notifications = taskNotifications(join(config.stateDir, "task-notifications.sqlite"));
   const v3CatalogDir = config.v3CatalogDirectory || (directory ? join(directory, "v3-catalog") : null);
   const v3Catalog = v3CatalogDir ? createV3CatalogStore(v3CatalogDir) : null;
@@ -71,7 +71,7 @@ export function mobileRoutes(config, { coordination, registry }) {
     },
     async handle(req, res, url) {
       if (req.method === "POST" && req.url === performanceReportsPath) {
-        const [status, result] = reports.accept(await bodyBytes(req, performanceReportLimit));
+        const [status, result] = await reports.accept(await bodyBytes(req, performanceReportLimit));
         json(res, status, result);
         return true;
       }
@@ -137,9 +137,9 @@ export function mobileRoutes(config, { coordination, registry }) {
     },
     close() {
       releases?.close();
-      reports.close();
       notifications.close();
       v3Catalog?.close();
+      return reports.close();
     },
   };
 }

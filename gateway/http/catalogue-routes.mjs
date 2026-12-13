@@ -96,8 +96,11 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
         } finally { res.off("close", abort); }
         if (res.destroyed) return true;
       } else {
+        const foreground = !runtime && agent === "all" && offset === 0 && filter === null &&
+          !query.includeSubagents && !query.includeExec && query.parentSessionId === undefined;
         page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
-          : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null, { offset, q, updatedAfterMs, hotAfterMs });
+          : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null,
+              { offset, q, updatedAfterMs, hotAfterMs, foreground });
       }
       const result = !runtime && projectDirectoryPage ? projectDirectoryPage(page) : page;
       json(res, 200, { ok: true, gatewayId, updatedAt: observedAt(page.sessions), ...result }, { validator: true });

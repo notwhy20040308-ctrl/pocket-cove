@@ -28,9 +28,9 @@ export const antigravityPlatform = {
   usage: { heatmapMeta: { source: "antigravity.usage_monitor", coverage: "local_measurements", inputBasis: "as_reported" }, recapInputBasis: "as_reported" },
 };
 
-export function createAntigravityPlatform(config, { files, hidden, modelProfiles }) {
+export function createAntigravityPlatform(config, { files, hidden, modelProfiles, readIndex }) {
   const trajectory = antigravityTrajectorySource(config);
-  const session = antigravityAdapter(config, files, hidden, modelProfiles, trajectory);
+  const session = antigravityAdapter(config, files, hidden, modelProfiles, trajectory, readIndex);
   for (const name of linkedSessionReads) {
     const read = session[name].bind(session);
     session[name] = async (...args) => projectToolLinks(await read(...args), link => namedToolLink(link, session.subagentTitle));

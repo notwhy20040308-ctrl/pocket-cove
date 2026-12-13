@@ -2,8 +2,8 @@ import { posix, win32 } from "node:path";
 import { needsFullContent } from "./full-transcript.mjs";
 
 const maxUserImages = 16;
-const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp"]);
-const imageMimes = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+const imageMimes = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp"]);
 const control = /[\x00-\x1f\x7f]/;
 const closedMetadata = /^<USER_REQUEST>(\r?\n)(?:[\s\S]*\1)?<\/USER_REQUEST>\r?\n<ADDITIONAL_METADATA>\r?\n([\s\S]*?)\r?\n<\/ADDITIONAL_METADATA>(?:\r?\n<USER_SETTINGS_CHANGE>[\s\S]*<\/USER_SETTINGS_CHANGE>)?\s*$/;
 const truncatedMetadata = /^<USER_REQUEST>(\r?\n)(?:[\s\S]*\1)?<\/USER_REQUEST>\r?\n<ADDITIONAL_METADATA>\r?\n([\s\S]*)$/;

@@ -8,7 +8,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
-import { firstPrompt, logChanges, logPage, logRecentRecords, validateLogCursor } from "../history/log-feed.mjs";
+import { firstPrompt, logChanges, logPage, logRecentRecords, statLog, validateLogCursor } from "../history/log-feed.mjs";
 import { createRawLineMatcher, scanJsonlBackwards } from "../history/log-search.mjs";
 import { matchMessageForSearch } from "../../application/session-search.mjs";
 import { antigravityActivityDetail, antigravityActivityDiff } from "../history/activity-detail.mjs";
@@ -29,6 +29,7 @@ import { plannerMeta } from "./planner-phase.mjs";
 import { hasCompletedCompact, nativeHistory as readNativeHistory, isNativeCursor, restoreCachedPhases } from "./native-history.mjs";
 import { attachMessageTurn, exportedHistoryTurns } from "./history-turns.mjs";
 import { antigravityReplyRepairs } from "./reply-repairs.mjs";
+import { createAntigravityReadIndex } from "./read-index-source.mjs";
 import { readAgyBackgroundTasks } from "./sqlite-fallback.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { checkHistoryCapacity, compactRecordAt, eventOffset, fullTranscriptReader, fullTranscriptStamp, needsFullContent, needsFullMedia, needsFullToolCalls, repairFingerprint, transcriptCursor, withPendingSteps } from "./full-transcript.mjs";
@@ -217,7 +218,13 @@ function transcriptStateReader(completed) {
   };
 }
 
-export function antigravityAdapter(config, files, hidden, modelProfiles, source = antigravityTrajectorySource(config)) {
+export function antigravityAdapter(config, files, hidden, modelProfiles, source = antigravityTrajectorySource(config), readIndex) {
+  const indexed = readIndex?.mode === "index" || readIndex?.mode === "shadow"
+    ? createAntigravityReadIndex(readIndex) : undefined;
+  const ensureIndex = (row, child) => indexed.ensure(row, {
+    projectMessage: (record, offset) => antigravityRecord(record, offset, undefined, child)?.message,
+    hasFiles: Boolean(files), child,
+  });
   const fullRecord = fullTranscriptReader(id => source.resolveFullTranscript(id));
   const replyRepairs = antigravityReplyRepairs(config.stateDir);
   const mediaRecord = mediaRecords((row, offset) =>
@@ -500,7 +507,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const file = await source.resolveTranscript(id).catch(error => {
       if (error.code !== "ENOENT") throw retainReadError ? error : missing();
     });
-    const exported = file && await stat(file);
+    const exported = file && await statLog(file);
     const database = await source.resolveNative(id).catch(error => {
       if (error.code !== "ENOENT") throw retainReadError ? error : missing();
     });
@@ -817,6 +824,28 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       let minStep = Infinity;
       let checkedUnexported = false;
 
+      const canMatchLine = line => line.includes("truncated_fields") || line.includes("<truncated ") ||
+        (Boolean(files) && line.includes('"USER_INPUT"') && (line.includes("AgentPocket") || line.includes("附件"))) ||
+        rawLineMayMatch(line);
+
+      async function searchMessage(record, offset) {
+        if (needsFullContent(record)) {
+          const patch = await fullRecord(id, record).catch(() => undefined);
+          record = restoreRecord(record, patch);
+          if (needsFullContent(record) && patch?.content === undefined && nativeSession) {
+            const repaired = replyRepairs.read(id, "ag-" + record.step_index);
+            if (repaired !== undefined) record = { ...record, content: repaired, truncated_fields: undefined };
+          }
+        }
+        return antigravityRecord(record, offset, decorate, child)?.message;
+      }
+
+      const result = truncated => ({
+        totalMatched,
+        truncated: !stopAtFirstMatch && (truncated || totalMatched > limit),
+        matches,
+      });
+
       function considerMessage(msg) {
         if (!msg || typeof msg.id !== "string" || seenIds.has(msg.id)) return false;
         seenIds.add(msg.id);
@@ -835,6 +864,38 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           if (considerMessage(unexported[i])) return true;
         }
         return false;
+      }
+
+      if (indexed) {
+        const watermark = await ensureIndex(row, child);
+        signal?.throwIfAborted();
+        if (readIndex.mode === "index" && watermark?.file_size <= maxBytes && timeBudgetMs > 0 &&
+            typeof query === "string" && query && query.trim() === query && !/\s{2,}|\0/.test(query)) {
+          try {
+            const hits = indexed.search(row.scope, query);
+            if (hits) {
+              if (await checkUnexported(hits.tailStep)) return result(false);
+              for (const hit of hits.candidates) {
+                signal?.throwIfAborted();
+                const entry = await indexed.readCandidate(row.file, hit);
+                if (entry.stale) {
+                  indexed.markStale(row.scope);
+                  throw new Error("Antigravity search locator is stale");
+                }
+                const msg = entry.message ?? (canMatchLine(entry.line)
+                  ? await searchMessage(entry.record, hit.byte_offset) : undefined);
+                if (considerMessage(msg)) break;
+              }
+              return result(false);
+            }
+          } catch {
+            signal?.throwIfAborted();
+            matches.length = 0;
+            seenIds.clear();
+            totalMatched = 0;
+            checkedUnexported = false;
+          }
+        }
       }
 
       const scan = await scanJsonlBackwards(
@@ -857,28 +918,11 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
             minStep = step;
           }
 
-          const maybeTruncated = lineStr.includes("truncated_fields") || lineStr.includes("<truncated ");
-          const maybeDesktopAttachment = Boolean(files) && lineStr.includes('"USER_INPUT"') &&
-            (lineStr.includes("AgentPocket") || lineStr.includes("附件"));
-          if (!maybeTruncated && !maybeDesktopAttachment && !rawLineMayMatch(lineStr)) {
-            return false;
-          }
+          if (!canMatchLine(lineStr)) return false;
 
           let record;
           try { record = JSON.parse(lineStr); } catch { return false; }
-          if (needsFullContent(record)) {
-            const patch = await fullRecord(id, record).catch(() => undefined);
-            record = restoreRecord(record, patch);
-            if (needsFullContent(record) && patch?.content === undefined && nativeSession) {
-              const repaired = replyRepairs.read(id, "ag-" + record.step_index);
-              if (repaired !== undefined) {
-                record = { ...record, content: repaired, truncated_fields: undefined };
-              }
-            }
-          }
-          const entry = antigravityRecord(record, offset, decorate, child);
-          if (entry?.message && considerMessage(entry.message)) return true;
-          return false;
+          return considerMessage(await searchMessage(record, offset));
         },
       );
 
@@ -886,11 +930,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         await checkUnexported(-1);
       }
 
-      return {
-        totalMatched,
-        truncated: !stopAtFirstMatch && (scan.truncated || totalMatched > limit),
-        matches,
-      };
+      return result(scan.truncated);
     },
     historyDeliveryReferences: true,
     async directoryMember(id, query, { overview = false } = {}) {
@@ -1209,10 +1249,23 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     async tools(id, anchor) {
       const row = await get(id);
       if (!row.file) throw new HttpError(404, "ACTIVITY_NOT_FOUND", "该会话尚无已导出的工具记录");
-      return readTurnTools(row.file, "antigravity", anchor, {
+      const options = {
         owner: activityOwner(titles.families().get(id)?.family),
         restore: row => needsFullToolCalls(row) ? fullRecord(id, row).then(patch => restoreRecord(row, patch)) : row,
-      });
+      };
+      if (indexed) {
+        let coordinates;
+        try {
+          const watermark = await ensureIndex(row, await childContext(id));
+          if (watermark && readIndex.mode === "index") coordinates = indexed.turn(row.scope, anchor);
+          if (coordinates) {
+            const tools = await readTurnTools(row.file, "antigravity", anchor, { ...options, ...coordinates });
+            if (tools.availability !== "unavailable") return tools;
+          }
+        } catch { /* The native transcript scan remains available. */ }
+        if (coordinates) indexed.markStale(row.scope);
+      }
+      return readTurnTools(row.file, "antigravity", anchor, options);
     },
     async stop(id) { await get(id); return { ...cleared, effective: "queue_only", clearedQueueCount: 0 }; },
     async interrupt(id, { expectedTurnId } = {}) {

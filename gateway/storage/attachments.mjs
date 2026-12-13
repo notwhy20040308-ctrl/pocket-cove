@@ -12,13 +12,14 @@ const limitError = () => new HttpError(413, "ATTACHMENT_TOO_LARGE", "单个附�
 const missing = () => new HttpError(404, "ATTACHMENT_NOT_FOUND", "找不到这个附件");
 const types = new Map([
   ["image/jpeg", ".jpg"], ["image/png", ".png"], ["image/webp", ".webp"],
-  ["image/gif", ".gif"], ["image/avif", ".avif"], ["application/pdf", ".pdf"],
+  ["image/gif", ".gif"], ["image/bmp", ".bmp"], ["image/avif", ".avif"], ["application/pdf", ".pdf"],
   ["text/plain", ".txt"], ["application/zip", ".zip"], ["video/mp4", ".mp4"],
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
 ]);
 const raster = (type) => types.has(type) && type.startsWith("image/");
 const mime = (value) => {
   const type = value?.split(";")[0].trim().toLowerCase();
+  if (type === "image/jpg") return "image/jpeg";
   return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type ?? "") ? type : "application/octet-stream";
 };
 

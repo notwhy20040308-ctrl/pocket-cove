@@ -1,4 +1,4 @@
-import { directorySnapshot, directoryWrite, invalidateDirectory } from "./directory-snapshots.mjs";
+import { directorySnapshot, directoryWrite, invalidateDirectory, readDirectoryBefore } from "./directory-snapshots.mjs";
 import { groupOverviewReads } from "./group-overview-reads.mjs";
 import { safeCopies, safeDisplay } from "./rich-text.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
@@ -65,7 +65,7 @@ async function idleForQueuedDelivery(platform, id, prepared, facts) {
 }
 
 function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, catalogs) {
-  return async (session) => {
+  return async (session, deadline) => {
     const { workspace, platformTitle, cleanedFirstPrompt, accountRef: nativeAccountRef, modelSettings, slashCatalogProfile, sessionContext, steerConfigured, steerSupported, steerOwnerOffline, immediateIdle, idleQueueStart, canInterruptTurn, ...publicSession } = session;
     const rawWorkspace = workspace ?? publicSession.cwd;
     const { workTitle, fields } = metadata?.(session) ?? {};
@@ -76,8 +76,11 @@ function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliv
     const nativeTitle = policy.preferSessionTitle ? session.title : platformTitle;
     const displayTitle = customAlias || nativeTitle || workTitle || cleanedFirstPrompt || session.title;
     const writable = session.writable && !holdSessionWrites;
-    const acceptsRunningQueue = writable && !policy.batchQueuedTextAtTurnEnd && await runningQueueSupport(platform, splitSessionKey(session.id)?.id, session)
-      .catch(() => undefined);
+    const queueSupport = () => runningQueueSupport(platform, splitSessionKey(session.id)?.id, session);
+    const acceptsRunningQueue = writable && !policy.batchQueuedTextAtTurnEnd &&
+      (deadline === undefined || session.acceptsRunningQueue !== undefined
+        ? await queueSupport().catch(() => undefined)
+        : (await readDirectoryBefore(queueSupport, deadline))?.value);
     const capabilities = ["read", "observe", ...(writable ? ["send"] : []),
       ...(writable && Object.values(policy.turnActions ?? {}).includes(true) ? ["turnActions"] : []),
       ...(writable && steerSupported ? ["steer"] : []),
@@ -106,10 +109,10 @@ function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliv
 
 export function createCoordination({ registry, catalogs, projectContext, pins, deliveries, files, hidden, customAliases = {}, defaultWorkspaces = [], holdSessionWrites = false }) {
   const aliases = new Map(Object.entries(customAliases));
-  async function projectSessions(sessions, metadata, includeCatalog = true) {
+  async function projectSessions(sessions, metadata, includeCatalog = true, deadline) {
     if (metadata === undefined) metadata = projectContext?.metadata(await projectContext.snapshot());
-    const rows = await Promise.all(sessions.map(sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries,
-      includeCatalog ? catalogs : undefined)));
+    const project = sessionProjection(registry, metadata, aliases, holdSessionWrites, deliveries, includeCatalog ? catalogs : undefined);
+    const rows = await Promise.all(sessions.map(session => project(session, deadline)));
     for (const row of rows) if (richMessageSource(row.id)) {
       for (const field of ["preview", "title", "platformTitle", "displayTitle", "headline"]) {
         if (row[field]) row[field] = safeDisplay(row[field]);
@@ -139,7 +142,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     return { adapter: peer.platform.session, ...peer };
   }
 
-  async function readSessions(agent, limit, query = {}) {
+  async function readSessionSources(agent, limit, query = {}, deadline) {
     if (agent !== "all" && !registry.get(agent)?.session) {
       throw new HttpError(400, "UNKNOWN_AGENT", "请选择支持的会话来源");
     }
@@ -151,18 +154,28 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     // /api/timeline, /api/agents/session-groups, and /api/workbench/projects regardless of requested
     // agent="all" vs single-agent or smaller limit slices.
     const snapshot = (source, scan) => directorySnapshot(registry, JSON.stringify([source, filters]), scan,
-      { liveInspection: agent !== "all" || query.parentSessionId !== undefined, limit });
+      { liveInspection: agent !== "all" || query.parentSessionId !== undefined, limit, deadline });
     if (query.parentSessionId !== undefined) {
       const parent = splitSessionKey(query.parentSessionId);
       if (!parent) throw new HttpError(400, "INVALID_SESSION", "父会话编号格式有误");
-      if (agent !== "all" && agent !== parent.platform) return [];
+      if (agent !== "all" && agent !== parent.platform) return { rows: [], missingPlatforms: new Set() };
       const session = registry.get(parent.platform)?.session;
-      return session?.listSubagents ? snapshot(parent.platform, () => session.listSubagents(limit, query)) : [];
+      const rows = session?.listSubagents ? await snapshot(parent.platform, () => session.listSubagents(limit, query)) : [];
+      return { rows, missingPlatforms: new Set() };
     }
     const listPlatform = ({ id, session }) => snapshot(id, () => session.list(limit, query));
-    if (agent !== "all") return listPlatform(registry.get(agent));
-    const results = await Promise.allSettled([...registry.values()].map(listPlatform));
-    return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    if (agent !== "all") return { rows: await listPlatform(registry.get(agent)), missingPlatforms: new Set() };
+    const platforms = [...registry.values()];
+    const results = await Promise.allSettled(platforms.map(listPlatform));
+    const rows = [], missingPlatforms = new Set();
+    for (const [index, result] of results.entries()) {
+      if (result.status === "fulfilled" && result.value) rows.push(...result.value);
+      else missingPlatforms.add(platforms[index].id);
+    }
+    return { rows, missingPlatforms };
+  }
+  async function readSessions(agent, limit, query) {
+    return (await readSessionSources(agent, limit, query)).rows;
   }
   async function rawSession(key) {
     const { adapter, id } = resolvePeer(key);
@@ -177,9 +190,9 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     });
   }
 
-  async function pinSnapshot(agent, strict = false) {
+  async function pinSnapshot(agent, strict = false, read = port => port.session.pinnedSessions?.()) {
     const ports = agent === "all" ? registry.values() : [registry.get(agent)].filter(Boolean);
-    const native = await Promise.allSettled([...ports].map(port => port.session.pinnedSessions?.()));
+    const native = await Promise.allSettled([...ports].map(read));
     if (strict && native.some(row => row.status === "rejected")) throw new HttpError(503, "PIN_UNAVAILABLE", "暂时无法核对原生置顶状态");
     const selected = new Map();
     for (const result of native) {
@@ -250,32 +263,60 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     }));
   }
 
-  async function projectDirectory(agent, limit, query = {}, groupMemberIds, relatedIds = new Set()) {
+  async function projectDirectory(agent, limit, query = {}, groupMemberIds, relatedIds = new Set(), deadline) {
     const groupMembers = new Set(groupMemberIds);
-    const [rows, state, pinState] = await Promise.all([readSessions(agent, limit, query), projectContext?.snapshot(), pinSnapshot(agent)]);
+    const unavailablePins = new Set();
+    const readPins = deadline === undefined ? undefined : async port => {
+      if (!port.session.pinnedSessions) return;
+      const observed = await readDirectoryBefore(() => port.session.pinnedSessions(), deadline);
+      if (!observed) unavailablePins.add(port.id);
+      return observed?.value;
+    };
+    const projectRead = deadline === undefined
+      ? projectContext?.snapshot()
+      : readDirectoryBefore(() => projectContext?.snapshot(), deadline).then(result => result?.value);
+    const [{ rows, missingPlatforms }, state, pinState] = await Promise.all([
+      readSessionSources(agent, limit, query, deadline), projectRead, pinSnapshot(agent, false, readPins),
+    ]);
     const candidates = new Map(rows.map(row => [row.id, row]));
     const bindings = state?.sessionProjectBindings ?? state?.bindings ?? [];
     const known = new Set([...relatedIds, ...groupMembers, ...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
     for (const [key, value] of pinState) if (value.pinned) known.add(key);
     const counts = Map.groupBy([...candidates.values()], row => row.agent);
+    const enrichmentDeadline = deadline === undefined ? undefined : deadline + 250;
+    const incompleteMembers = new Set();
     const extra = await Promise.allSettled([...known].map(async key => {
       const platform = splitSessionKey(key)?.platform;
-      if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent)) return;
+      if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent) ||
+          (deadline !== undefined && missingPlatforms.has(platform))) return;
       if (!groupMembers.has(key) && !relatedIds.has(key) && !pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
       const peer = resolvePeer(key);
-      return peer.adapter.directoryMember?.(peer.id, query);
+      if (!peer.adapter.directoryMember) return;
+      if (enrichmentDeadline === undefined) return peer.adapter.directoryMember(peer.id, query);
+      const observed = await readDirectoryBefore(async () => {
+        try { return await peer.adapter.directoryMember(peer.id, query); }
+        catch (error) { if (error?.status !== 404) throw error; }
+      }, enrichmentDeadline);
+      if (!observed) incompleteMembers.add(platform);
+      return observed?.value;
     }));
     for (const result of extra) {
       if (result.status === "fulfilled" && result.value) candidates.set(result.value.id, result.value);
     }
     const visible = [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && matchesSessionFamily(row, query));
-    const sessions = await projectSessions(visible, state && projectContext.metadata(state));
+    const projectUnavailable = deadline !== undefined && Boolean(projectContext) && !state;
+    const metadata = state ? projectContext.metadata(state) : projectUnavailable ? () => ({}) : undefined;
+    const sessions = await projectSessions(visible, metadata, true, enrichmentDeadline);
     for (const session of sessions) {
       Object.assign(session, pinFact(pinState, session.id));
       if (pins && !holdSessionWrites) session.capabilities.push("pin");
     }
     if (groupMemberIds) await enrichGroupActivity(sessions, groupMembers);
-    return { sessions, state };
+    if (deadline !== undefined) {
+      for (const platform of unavailablePins) missingPlatforms.add(platform);
+      for (const platform of incompleteMembers) missingPlatforms.add(platform);
+    }
+    return { sessions, state, missingPlatforms, projectUnavailable };
   }
 
   async function observeProgress(platform, id, session, live) {
@@ -284,11 +325,16 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       : undefined;
     return buildProgress(session, trace, live, platform.capabilities);
   }
-  async function attachProgressPulses(sessions) {
+  async function attachProgressPulses(sessions, deadline) {
     const active = sessions.filter(running);
     for (let i = 0; i < active.length; i += 6) await Promise.all(active.slice(i, i + 6).map(async session => {
       const { platform, id } = resolvePeer(session.id);
-      Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
+      const read = () => observeProgress(platform, id, session);
+      if (deadline === undefined) Object.assign(session, progressPulse(await read()));
+      else {
+        const observed = await readDirectoryBefore(read, deadline);
+        if (observed) Object.assign(session, progressPulse(observed.value));
+      }
     }));
   }
   const validateWork = projectContext?.validateWork ?? (() => {
@@ -376,13 +422,18 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       try { return await result; }
       finally { pinWrites.delete(operationId); }
     },
-    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal, directoryOnly = false } = {}) {
+    async listPage(agent, limit, query, projectId, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal,
+      directoryOnly = false, foreground = false } = {}) {
       // Read past the page boundary so that a full source slice never masquerades as a final page.
       const windowEnd = Math.min(offset + 500, 10001);
       const fetchLimit = directoryOnly && q ? windowEnd + 1 :
         q || offset > 0 || limit > 60 ? Math.max(300, offset + limit + 1) : 100;
       // Local archives are removed after the adapters have sliced their results.
-      const { sessions, state } = await projectDirectory(agent, fetchLimit + (hidden?.size ?? 0), query);
+      const deadline = foreground ? performance.now() + 1200 : undefined;
+      const { sessions, state, missingPlatforms, projectUnavailable } = await projectDirectory(
+        agent, fetchLimit + (hidden?.size ?? 0), query, undefined, undefined, deadline);
+      const incomplete = missingPlatforms.size > 0 || projectUnavailable;
+      const missing = missingPlatforms.size ? { missingPlatforms: [...missingPlatforms].sort() } : {};
       const sorted = sessions.filter(row => projectId === undefined || row.projectId === projectId)
         .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
           (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
@@ -398,10 +449,10 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           if (hit) matches.push({ ...row, searchMatchedIn: hit.matchedIn,
             ...(hit.snippet && {searchSnippet:hit.snippet}) });
         }
-        const hasMore = cursor < sorted.length && cursor <= 10000;
+        const hasMore = !incomplete && cursor < sorted.length && cursor <= 10000;
         return { sessions:matches, offset, limit, query:q, scope:"directory", hasMore,
           ...(hasMore && {nextOffset:cursor}), projectRevision:state?.projectRevision,
-          partial:true, apmStale:Boolean(state?.stale) };
+          partial:true, ...missing, apmStale:Boolean(state?.stale) };
       }
       const baseMatched = q
         ? await searchDirectorySessions(sorted, q, { peerFor: (id) => this.peer(id), sanitize: true, signal })
@@ -419,7 +470,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       const total = matched.length;
       const sliced = matched.slice(offset, offset + limit);
-      await attachProgressPulses(sliced);
+      await attachProgressPulses(sliced, foreground ? performance.now() + 150 : undefined);
       const visible = (hotAfterMs && !q) ? sliced.map(row => {
         const ts = Date.parse(row.updatedAt);
         if (row.pinned || running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
@@ -431,13 +482,14 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         total,
         offset,
         limit,
-        hasMore: offset + visible.length < total || olderCount > 0,
-        ...(olderCount > 0 ? { olderCount } : {}),
+        hasMore: !incomplete && (offset + visible.length < total || olderCount > 0),
+        ...(!incomplete && olderCount > 0 ? { olderCount } : {}),
         ...(updatedAfterMs ? { updatedAfterMs } : {}),
         ...(q ? { query: q } : {}),
         projectRevision: state?.projectRevision,
         partial: true,
-        apmStale: Boolean(state?.stale),
+        ...missing,
+        apmStale: projectUnavailable || Boolean(state?.stale),
       };
     },
     async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
@@ -570,11 +622,16 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           if (running(session)) Object.assign(session, progressPulse(await observeProgress(platform, id, session)));
           return withGoalCapability(session);
         },
-        async status() {
+        async status({ readProgress = (_session, read) => read() } = {}) {
           const raw = await adapter.describe(id, { preserveReplyOrder: true });
           const session = await withGoalCapability(await describeSession(raw, id));
-          const progress = await adapter.statusProgress?.(id, raw);
-          return { sessionKey: key, slashCatalogRevision: session.slashCatalogRevision, slashCatalog: session.slashCatalog,
+          const report = adapter.statusProgress && await readProgress(session, async () => ({
+            progress: await adapter.statusProgress(id, raw),
+          }));
+          const progress = report?.progress;
+          return {
+            ...(adapter.statusProgress && !report ? { progressUnavailable: true } : {}),
+            sessionKey: key, slashCatalogRevision: session.slashCatalogRevision, slashCatalog: session.slashCatalog,
             status: session.status, writable: session.writable, currentTurnId: session.currentTurnId, canClearGoal: session.canClearGoal,
             lastEventAt: progress?.lastEventAt ?? raw.lastEventAt ?? session.updatedAt,
             waitReason: progress?.waitReason ?? raw.waitReason,
@@ -611,23 +668,30 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
           signal?.throwIfAborted();
           const head = before == null;
           const readPage = adapter.page(id, before, limit);
-          const readMetadata = head && includeProject && projectContext ? projectContext.snapshot().then(projectContext.metadata) : null;
+          // Project labels are optional for a transcript. Keep null distinct from
+          // undefined (which tells projectSessions to fetch the snapshot again).
+          const wantsMetadata = head && includeProject && projectContext;
+          const readMetadata = wantsMetadata ? Promise.race([
+            Promise.resolve().then(() => projectContext.snapshot()).then(projectContext.metadata).catch(() => null),
+            delay(120, null, { ref: false }),
+          ]) : null;
           const [page, canClearGoal, metadata] = await Promise.all([
             readPage, head ? readPage.then(({ session }) => goalCapability(session, { browsing: true })) : false, readMetadata,
           ]);
           signal?.throwIfAborted();
           deliveries?.topology?.indexPage(key, page);
-          const session = includeProject ? (await projectSessions([page.session], metadata, head))[0]
-            : await (head ? projectExecution : projectHistory)(page.session);
+          const deadline = performance.now() + 40;
+          const session = includeProject ? (await projectSessions([page.session], metadata, head, deadline))[0]
+            : await (head ? projectExecution : projectHistory)(page.session, deadline);
           return { ...page, mediaWorkspace: page.session.workspace,
-            session: { ...await withGoalCapability(session, canClearGoal), ...(head && catalogs?.hint(page.session, true)) } };
+            session: { ...await withGoalCapability(session, canClearGoal),
+              ...(wantsMetadata && !metadata && { projectMetadataPending: true }),
+              ...(head && catalogs?.hint(page.session, true)) } };
         },
         async changes(after, signal) {
           signal?.throwIfAborted();
           const delta = await adapter.changes(id, after, signal);
-          for (const event of delta?.events ?? []) {
-            deliveries?.topology?.indexPage(key, { messages: event.message ? [event.message] : [], activities: event.activities });
-          }
+          deliveries?.topology?.indexEvents(key, delta?.events);
           return delta;
         },
         validateCursor(after) { return adapter.validateCursor(id, after); },
@@ -646,7 +710,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             }
             const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
             const fallback = desktopMedia ? filePrompt(text, items) : text;
-            if (desktopMedia && items.length) facts.expectText(fallback);
+            if (desktopMedia && items.length) await facts.expectText(fallback);
             let selection;
             if (start) {
               const session = await idleSession();
@@ -777,7 +841,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             async (profile, facts) => {
               const items = attachmentIds.length ? files.resolve(attachmentIds, key) : [];
               const fallback = desktopMedia ? filePrompt(text, items) : text;
-              if (desktopMedia) facts.expectText(fallback);
+              if (desktopMedia) await facts.expectText(fallback);
               const prepared = await adapter.prepareSend?.(id, { ...facts, operationId: clientOpId, attachments: items });
               let idleQueue = false;
               if (mode === "queue") {

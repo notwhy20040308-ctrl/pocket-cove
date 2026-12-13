@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { open, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { deserialize, serialize } from "node:v8";
 import zlib from "node:zlib";
 import { localDate } from "../../shared/usage-calendar.mjs";
 import { consume, parseRecord, parserVersion, telemetryRevision } from "./telemetry-records.mjs";
@@ -8,6 +10,9 @@ import { rolloutAnchor } from "./turn-usage-store.mjs";
 const chunkSize = 512 * 1024;
 const maxRecord = 4 * 1024 * 1024;
 const maxSegments = 64;
+const maxAncestorSnapshots = 4;
+const maxSnapshotBytes = 1024 * 1024;
+const maxPackInputBytes = 16 * maxSnapshotBytes;
 const accountFields = ["creator_user_id", "creator_account_id", "account_scoped"];
 const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
 const segmentId = new RegExp("^" + uuid + "$", "i");
@@ -28,21 +33,35 @@ export async function locateRollout(path) {
   }
 }
 
-async function withRollout(source, read) {
+// A large active file must still be checked for edits anywhere in its prefix.
+// Reuse one read buffer. scanSegment owns copies of any fragments it retains.
+async function* readBlocks(fd, size) {
+  const buffer = Buffer.allocUnsafe(Math.min(chunkSize, size));
+  for (let offset = 0; offset < size;) {
+    const { bytesRead } = await fd.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
+    if (!bytesRead) throw new Error("Codex rollout truncated during read");
+    yield buffer.subarray(0, bytesRead);
+    offset += bytesRead;
+  }
+}
+
+async function withRollout(source, read, header = false) {
   const compressed = source.file.toLowerCase().endsWith(".zst");
   if (compressed && !zlib.createZstdDecompress) return;
   const fd = await open(source.file);
-  const input = fd.createReadStream({ autoClose: false, highWaterMark: chunkSize });
+  const input = compressed || header
+    ? fd.createReadStream({ autoClose: false, highWaterMark: compressed ? chunkSize : 16384 })
+    : undefined;
   const decoder = compressed ? zlib.createZstdDecompress({ chunkSize }) : null;
   if (decoder) input.on("error", error => decoder.destroy(error));
   try {
     if (stamp(await fd.stat({ bigint: true })) !== source.stamp) return;
-    const result = await read(decoder ? input.pipe(decoder) : input);
+    const result = await read(decoder ? input.pipe(decoder) : input ?? readBlocks(fd, source.size));
     if (stamp(await fd.stat({ bigint: true })) !== source.stamp ||
         stamp(await stat(source.file, { bigint: true })) !== source.stamp) return;
     return result;
   } finally {
-    input.destroy();
+    input?.destroy();
     decoder?.destroy();
     await fd.close();
   }
@@ -63,7 +82,7 @@ async function firstRecord(source) {
       if (!/"type"\s*:\s*"session_meta"/.test(head.slice(0, 240))) return null;
       return JSON.parse(head);
     }
-  });
+  }, true);
 }
 
 async function findPredecessor(paths, home, leaf, id, parent) {
@@ -163,12 +182,16 @@ async function scanSegment({ source, fence }, state, steps) {
           chunks.push(piece);
         }
         if (needed === undefined && (newline >= 0 || size >= 512)) {
-          head = Buffer.concat(chunks, Math.min(size, 512)).toString("utf8");
+          head = chunks.length === 1 ? chunks[0].toString("utf8", 0, 512)
+            : Buffer.concat(chunks, Math.min(size, 512)).toString("utf8");
           needed = relevant(head);
           if (!needed) chunks = [];
         }
         if (needed && size > maxRecord) { valid = false; needed = false; chunks = []; }
-        if (newline < 0) break;
+        if (newline < 0) {
+          if (chunks.length) chunks[chunks.length - 1] = Buffer.from(chunks.at(-1));
+          break;
+        }
         if (needed) {
           const record = parseRecord((chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size)).toString("utf8"));
           if (!record) valid = false;
@@ -254,24 +277,82 @@ export async function appendedRolloutDays(source, prefix, zone) {
   } finally { await fd.close(); }
 }
 
-export async function recoverReceipts(home, paths, row, source) {
-  const file = await paths.rollout(source.file);
-  const { chain, complete, proof } = await historyChain(home, paths, row, { ...source, file });
-  const steps = new Map();
-  let state = { sessionId: row.id, model: row.model, effort: row.reasoning_effort };
-  let verified = complete;
-  for (const segment of chain.reverse()) {
-    const next = structuredClone(state);
+async function scanSegments(chain, recovery) {
+  for (const segment of chain) {
+    const next = structuredClone(recovery.state);
     const parsed = new Map();
     const result = await scanSegment(segment, next, parsed);
-    if (!result) { verified = false; continue; }
-    verified &&= result.complete;
-    state = next;
+    if (!result) { recovery.verified = false; continue; }
+    recovery.verified &&= result.complete;
+    recovery.state = next;
     for (const [key, step] of parsed)
-      if (!steps.has(key) || steps.get(key).detached && !step.detached) steps.set(key, step);
+      if (!recovery.steps.has(key) || recovery.steps.get(key).detached && !step.detached)
+        recovery.steps.set(key, step);
   }
-  const identities = chain.map(({ source }) => [source.file, source.stamp]);
-  if (proof) identities.push([proof.file, proof.stamp]);
-  verified &&= await verifyRolloutSources(identities);
-  return { steps, verified, retired: state.retiredTurns ?? [], identities };
+}
+
+function ancestorKey(seed, ancestors, proof) {
+  const segments = ancestors.map(({ source, fence }) => [
+    source.file, source.stamp, fence.thread_id, fence.end_ordinal_exclusive, fence.end_byte_offset,
+  ]);
+  return createHash("sha256").update(serialize([receiptRevision, seed, segments, proof?.file, proof?.stamp])).digest("hex");
+}
+
+function snapshotAncestors({ state, steps }) {
+  try {
+    const raw = serialize({ state, steps });
+    if (raw.buffer.byteLength <= maxSnapshotBytes) return { raw };
+    // Dense histories repeat field names and session IDs. Avoid raising the
+    // resident cap or spending CPU on smaller snapshots.
+    if (raw.byteLength > maxPackInputBytes) return;
+    const packed = zlib.deflateRawSync(raw, { level: 1 });
+    if (packed.buffer.byteLength <= maxSnapshotBytes) return { packed };
+  } catch { /* A snapshot is optional even if the parser state cannot be serialized. */ }
+}
+
+export function createReceiptRecovery(home, paths) {
+  const snapshots = new Map();
+  return {
+    async recover(row, source) {
+      const saved = snapshots.get(row.id);
+      snapshots.delete(row.id);
+      const file = await paths.rollout(source.file);
+      const { chain, complete, proof } = await historyChain(home, paths, row, { ...source, file });
+      chain.reverse();
+      const ancestors = chain.slice(0, -1);
+      const seed = { sessionId: row.id, model: row.model, effort: row.reasoning_effort };
+      const fresh = () => ({ state: seed, steps: new Map(), verified: true });
+      const key = complete && ancestors.length ? ancestorKey(seed, ancestors, proof) : undefined;
+      const reused = key && saved?.key === key;
+      let recovery = reused
+        ? { ...deserialize(saved.data.raw ?? zlib.inflateRawSync(saved.data.packed)), verified: true }
+        : fresh();
+      if (!reused) await scanSegments(ancestors, recovery);
+      const data = reused ? saved.data : key && recovery.verified ? snapshotAncestors(recovery) : undefined;
+
+      await scanSegments(chain.slice(-1), recovery);
+      const identities = chain.map(({ source }) => [source.file, source.stamp]);
+      const leaf = identities.at(-1);
+      const inherited = identities.slice(0, -1);
+      if (proof) {
+        identities.push([proof.file, proof.stamp]);
+        inherited.push(identities.at(-1));
+      }
+      // An active append may invalidate the leaf without changing the prefix.
+      // Keep the two checks separate so only a stable full chain can be published.
+      const parsed = complete && recovery.verified;
+      const stableParents = (parsed || reused) && await verifyRolloutSources(inherited);
+      const verified = Boolean(parsed && stableParents && await verifyRolloutSources([leaf]));
+      if (reused && !stableParents) {
+        recovery = fresh();
+        await scanSegments(chain, recovery);
+      }
+      if (stableParents && data) {
+        snapshots.set(row.id, { key, data });
+        if (snapshots.size > maxAncestorSnapshots) snapshots.delete(snapshots.keys().next().value);
+      }
+      return { steps: recovery.steps, verified, retired: recovery.state.retiredTurns ?? [], identities };
+    },
+    clear() { snapshots.clear(); },
+  };
 }

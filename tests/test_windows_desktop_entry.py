@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,74 @@ class WindowsDesktopEntryTest(unittest.TestCase):
         self.desktop = self.root / "Desktop"
         self.desktop.mkdir()
         self.node = Path(shutil.which("node"))
+
+    def test_shortcut_pairs_registered_msix_and_cli_after_update(self):
+        from windows_bridge import LAUNCH_FILES, SOURCE
+
+        old = self.root / "OpenAI.Codex_1.0.0.0_x64__2p2nqsd0c76g0"
+        current = self.root / "OpenAI.Codex_2.0.0.0_x64__2p2nqsd0c76g0"
+        for package in (old, current):
+            resources = package / "app/resources"
+            resources.mkdir(parents=True)
+            (resources.parent / "ChatGPT.exe").touch()
+            (resources / "codex.exe").touch()
+        cache = self.root / "OpenAI/Codex/bin/current/codex.exe"
+        cache.parent.mkdir(parents=True)
+        cache.touch()
+        bridge = self.root / "codex-desktop"
+        bridge.mkdir()
+        for name in LAUNCH_FILES:
+            shutil.copyfile(SOURCE / name, bridge / name)
+        config = {"gatewayConfig": str(self.profile), "desktopExe": str(old / "app/ChatGPT.exe"),
+                  "codexExe": str(old / "app/resources/codex.exe"), "codexHome": "profile",
+                  "nodeExe": str(self.node), "broker": "broker"}
+        desktop_json = bridge / "desktop.json"
+        desktop_json.write_text(json.dumps(config), encoding="utf-8")
+
+        def packages(_family, count, names, length, _buffer):
+            count._obj.value = 2
+            length._obj.value = len(current.name) + len(old.name) + 2
+            if names is None:
+                return 122
+            names[0] = current.name
+            names[1] = old.name
+            return 0
+
+        def package_path(name, length, path):
+            self.assertEqual(name, current.name)
+            length._obj.value = len(str(current)) + 1
+            if path is None:
+                return 122
+            path.value = str(current)
+            return 0
+
+        kernel = Mock(GetPackagesByPackageFamily=packages, GetPackagePathByFullName=package_path)
+        with patch.object(ctypes.windll, "kernel32", kernel), patch.dict(os.environ, LOCALAPPDATA=str(self.root)):
+            def verify_launch(desktop, cli):
+                before = desktop_json.read_bytes()
+                launcher = runpy.run_path(str(bridge / "start-native-desktop.pyw"))
+                with patch("subprocess.Popen") as spawn:
+                    launcher["start_desktop"]()
+                self.assertEqual(spawn.call_args.args[0], [str(desktop)])
+                self.assertEqual(spawn.call_args.kwargs["env"]["POCKET_PROBE_CODEX"], str(cli))
+                self.assertEqual(desktop_json.read_bytes(), before)
+
+            verify_launch(current / "app/ChatGPT.exe", current / "app/resources/codex.exe")
+            (current / "app/resources/codex.exe").unlink()
+            verify_launch(current / "app/ChatGPT.exe", cache)
+
+            custom_desktop = self.root / "ChatGPT.exe"
+            custom_cli = self.root / "codex.exe"
+            custom_desktop.touch()
+            custom_cli.touch()
+            (current / "app/resources/codex.exe").touch()
+            desktop_json.write_text(json.dumps({**config, "codexExe": str(custom_cli)}), encoding="utf-8")
+            verify_launch(current / "app/ChatGPT.exe", custom_cli)
+            desktop_json.write_text(json.dumps({**config, "codexExe": str(cache)}), encoding="utf-8")
+            verify_launch(current / "app/ChatGPT.exe", current / "app/resources/codex.exe")
+            desktop_json.write_text(json.dumps({**config, "desktopExe": str(custom_desktop),
+                                                "codexExe": str(custom_cli)}), encoding="utf-8")
+            verify_launch(custom_desktop, custom_cli)
 
     def test_create_restore_reuse_and_open_preserve_profile(self):
         # Use the system compiler and Shell Link COM against a temporary

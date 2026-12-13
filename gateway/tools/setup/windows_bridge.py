@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -18,7 +19,11 @@ from windows_shortcut import desktop_directory, ensure_shortcut
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "gateway/tools/codex-desktop-control"
 LAUNCH_FILES = ("open-native-desktop.pyw", "start-native-desktop.pyw", "desktop_recovery.py", "desktop_startup.py",
-                "launch_connectivity.py", "connectivity_notice.py", "desktop_taskbar.py", "desktop_process.py", "broker-entry.mjs")
+                "launch_connectivity.py", "connectivity_notice.py", "desktop_taskbar.py", "desktop_process.py",
+                "codex_installation.py", "broker-entry.mjs")
+INSTALLATION = runpy.run_path(str(SOURCE / "codex_installation.py"))
+find_codex = INSTALLATION["find_codex"]
+resolve_codex = INSTALLATION["resolve_codex"]
 
 
 def atomic_write(path, data):
@@ -71,37 +76,10 @@ def private_directory(path):
                     f"*{sid}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F"], check=True, stdout=subprocess.DEVNULL)
 
 
-def find_codex():
-    # Query the current user's registered package without enumerating WindowsApps.
-    kernel = ctypes.windll.kernel32
-    count, length = ctypes.c_uint32(), ctypes.c_uint32()
-    family = "OpenAI.Codex_2p2nqsd0c76g0"
-    find = kernel.GetPackagesByPackageFamily
-    if find(family, ctypes.byref(count), None, ctypes.byref(length), None) != 122:
-        return None
-    names = (ctypes.c_wchar_p * count.value)()
-    buffer = ctypes.create_unicode_buffer(length.value)
-    if find(family, ctypes.byref(count), names, ctypes.byref(length), buffer) != 0:
-        return None
-    for package in reversed(names):
-        length = ctypes.c_uint32()
-        locate = kernel.GetPackagePathByFullName
-        if locate(package, ctypes.byref(length), None) != 122:
-            continue
-        path = ctypes.create_unicode_buffer(length.value)
-        if locate(package, ctypes.byref(length), path) == 0:
-            exe = Path(path.value) / "app/ChatGPT.exe"
-            if exe.is_file():
-                return exe
-    return None
-
-
 def dependencies(desktop):
     if not desktop:
         raise ValueError("当前用户尚未安装 Codex 桌面版。安装后再双击 SETUP.cmd 即可启用手机审批。")
-    cache = Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin"
-    binaries = sorted(cache.glob("*/codex.exe"), key=lambda f:f.stat().st_mtime, reverse=True)
-    cli = next((p for p in [*binaries, desktop.parent / "resources/codex.exe"] if p.is_file()), None)
+    cli = INSTALLATION["find_codex_cli"](desktop)
     if not cli:
         raise ValueError("请先在这台电脑打开一次 Codex，完成首次安装后再运行 SETUP.cmd。")
     compilers = [Path(os.environ["SystemRoot"]) / "Microsoft.NET" / folder / "v4.0.30319/csc.exe"

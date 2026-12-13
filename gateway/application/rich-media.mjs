@@ -102,7 +102,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
         if (grant) dropGrant(grant);
         let preview;
-        if (generated && item.mime === "png" && storage.inspect) {
+        if (generated && storage.inspect) {
           deadline ??= signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
           try {
             const { identity:checked, ...details } = await storage.inspect({ ...request, bytes:item.bytes, identity }, deadline);
@@ -271,9 +271,14 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     for (const slot of eligible) {
       signal?.throwIfAborted();
       const request = { session:key, roots:allowed, ...(slot.file ? { file:slot.file } : { mime:slot.mime }) };
-      let identity;
+      let identity, preview;
       try {
-        identity = await storage.probe(slot.bytes ? { ...request, bytes:slot.bytes } : request, signal);
+        const input = slot.bytes ? { ...request, bytes:slot.bytes } : request;
+        if (storage.inspect) {
+          const { identity: checked, ...details } = await storage.inspect(input, signal);
+          identity = checked;
+          preview = details;
+        } else identity = await storage.probe(input, signal);
       } catch {
         signal?.throwIfAborted();
         continue;
@@ -284,12 +289,12 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
         if (grant) dropGrant(grant);
         const version = slotVersion(slot);
         grant = { id:randomBytes(16).toString("base64url"), key, activityId:detail.id, slot:slot.slot,
-          source:version, request, identity, until:state.until, tags:new Map(),
+          source:version, request, identity, preview, until:state.until, tags:new Map(),
           revision:revision(["activity", key, detail.id, version, identity]) };
         state.files.set(slot.slot, grant);
         grants.set(grant.id, grant);
       }
-      media.push({ slot:slot.slot, role:slot.role, label:slot.label, availability:"available",
+      media.push({ ...grant.preview, slot:slot.slot, role:slot.role, label:slot.label, availability:"available",
         mediaId:grant.id, revision:grant.revision, expiresAt:new Date(grant.until).toISOString() });
     }
     return media.length ? { ...publicDetail, media } : publicDetail;

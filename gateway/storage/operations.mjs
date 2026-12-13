@@ -1,3 +1,8 @@
+import { transaction } from "./transaction.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { historyReceipts } from "./history-receipts.mjs";
+import { backgroundCheckpoint } from "./wal-checkpoint.mjs";
+import { historyFacts } from "./history-facts.mjs";
 import { topologyStore } from "./session-topology.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -97,23 +102,37 @@ function applySelfHealRows(stmts, rows, at, onHeal) {
 
 export const validOperationId = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
-function transaction(db, fn) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const value = fn();
-    db.exec("COMMIT");
-    return value;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+const writeWaitMs = 100;
+const busy = error => (error.errcode & 255) === 5;
+function nonblocking(db, fn) {
+  db.exec("PRAGMA busy_timeout=0");
+  try { return fn(); }
+  finally { db.exec("PRAGMA busy_timeout=" + writeWaitMs); }
+}
+
+// Yield between attempts instead of blocking the HTTP event loop inside SQLite.
+// Only the supplied synchronous operation is retried, never its returned promise.
+async function withWriteBudget(attempt, canRetry) {
+  const until = performance.now() + writeWaitMs;
+  for (let pause = 8; ; pause *= 2) {
+    try { return attempt(); }
+    catch (error) {
+      const left = until - performance.now();
+      if (!canRetry(error) || left <= 0) throw error;
+      await delay(Math.min(left, pause));
+    }
   }
+}
+
+export function admitSubmission(start) {
+  return withWriteBudget(() => ({ submission: start() }), error => error.admissionBusy === true);
 }
 
 function open(file, clock, observesTicketlessSteer) {
   const db = new DatabaseSync(file);
   try {
     db.function("observes_ticketless_steer", { deterministic: true }, session => Number(observesTicketlessSteer(session)));
-    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=100");
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=" + writeWaitMs);
     transaction(db, () => {
       db.exec("CREATE TABLE IF NOT EXISTS operations (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, created INTEGER NOT NULL, receipt TEXT)");
       const columns = new Set(db.prepare("PRAGMA table_info(operations)").all().map(({ name }) => name));
@@ -228,16 +247,15 @@ function receiptView(row, attempt, id) {
 
 export function operations(file, clock = Date.now, { observesTicketlessSteer = () => false } = {}) {
   const db = open(file, clock, observesTicketlessSteer);
-  const topology = topologyStore(db);
+  const history = historyFacts();
+  const checkpoint = backgroundCheckpoint(db, file, "operations", history);
+  const topology = topologyStore(db, checkpoint.schedule, history);
   const bindRelation = db.prepare("UPDATE operations SET relation=? WHERE key=?");
   const batches = queueBatches(db);
   const nativeOperation = "(coalesced_batch_id IS NULL OR coalesced_batch_id=operation_id)";
   const read = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer FROM operations WHERE key=?`);
   const confirmQueuePresence = db.prepare("UPDATE operations SET updated=? WHERE key=?");
   const byReference = db.prepare("SELECT * FROM operations WHERE reference=?");
-  const confirmHistory = db.prepare(`UPDATE operations SET history_visible_at=?1
-    WHERE session_id=?2 AND history_visible_at IS NULL
-      AND (key=?3 OR coalesced_batch_id=?4)`);
   const nextReference = db.prepare("UPDATE operation_serial SET value=value+1 WHERE id=1 RETURNING value");
   const allocate = () => "P-" + nextReference.get().value.toString(36).toUpperCase();
   const due = db.prepare(`SELECT *, (${unconfirmedSteer}) AS unconfirmed_steer
@@ -308,7 +326,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   let nextWakeAt = 0;
   let lastWakeDataVersion = dataVersionQuery.get().data_version;
   let staleUnsettledUntil = 0;
-  const touchWake = () => { nextWakeAt = 0; };
+  const touchWake = () => { nextWakeAt = 0; checkpoint.schedule(); };
   const reconciled = db.prepare(`UPDATE operations SET receipt=?1,outcome=?2,updated=?3,next_check=?4,late_check=?5,
     next_observation_at=coalesce(?4,?5),admission_id=?6,input_id=?7,turn_id=?8,queue_disposition=?9,phase='recorded',
     wait_reason=NULL,waiting_ahead=NULL WHERE key=?10`);
@@ -345,7 +363,8 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
   const expire = db.prepare("DELETE FROM operations WHERE updated<=? AND outcome IN ('completed','rejected')");
   const expireSteering = db.prepare("DELETE FROM operations WHERE dispatch_mode='steer' AND outcome='applied' AND updated<=?");
   const recent = db.prepare(`SELECT * FROM operations WHERE session_id=?
-    AND (outcome IS NULL OR outcome NOT IN ('completed','rejected') OR updated>?)
+    AND (outcome IS NULL OR NOT (outcome IN ('completed','rejected')
+      OR (dispatch_mode IS 'steer' AND outcome='applied')) OR coalesce(updated,created)>?)
     ORDER BY updated DESC,operation_id DESC LIMIT ?`);
   const releasedQueue = `dispatch_mode='queue' AND outcome='uncertain'
     AND wait_reason='${lateReceiptReason}' AND queue_disposition='released'`;
@@ -423,11 +442,11 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     if (cancel.run(JSON.stringify(saved), at, row.key).changes) wake(row, at);
   }
 
-  function saveFailure(key, id, err, attempted, canReconcile) {
+  function saveFailure(key, err, attempted, canReconcile) {
     const saved = failureDetail(err, attempted);
     const at = clock();
     const row = read.get(key);
-    if (row.phase === "recorded") return replay(row, id);
+    if (row.phase === "recorded") return;
     if (attempted) {
       const disposition = row.dispatch_mode === "queue" ? "released" : undefined;
       finish(JSON.stringify(saved), "uncertain", at, canReconcile ? at : null, key, {}, disposition);
@@ -440,6 +459,22 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     } else {
       finish(JSON.stringify(saved), "rejected", at, null, key, {}, "cancelled");
       wake(row, at);
+    }
+  }
+
+  const writeStep = write => withWriteBudget(() => nonblocking(db, write), busy);
+  async function settle(key, id, write) {
+    try {
+      await writeStep(() => transaction(db, () => {
+        if (read.get(key).phase !== "recorded") write();
+      }));
+    } catch (error) {
+      if (!busy(error)) throw error;
+      const row = read.get(key);
+      if (row.phase === "recorded") return replay(row, id);
+      const uncertain = new HttpError(502, failure, uncertainMessage);
+      uncertain.receipt = receiptView(row, "uncertain", id);
+      throw uncertain;
     }
     return replay(read.get(key), id);
   }
@@ -483,6 +518,29 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     });
   }
 
+  function claimDue(select) {
+    try { return nonblocking(db, () => transaction(db, select)); }
+    catch (error) {
+      // Another writer won. The original due timestamps are still durable.
+      if (busy(error)) return [];
+      throw error;
+    }
+  }
+
+  function admit(claimInput) {
+    try { return nonblocking(db, () => transaction(db, claimInput)); }
+    catch (error) {
+      if (!busy(error)) throw error;
+      throw Object.assign(new HttpError(503, "QUEUE_BUSY", "网关暂时无法登记消息，请用原编号重试"), { admissionBusy: true });
+    }
+  }
+
+  const echoes = historyReceipts({
+    db, byReference, clock, busy, nonblocking, heal: healStmts.completeBatchFromHistory,
+    wake, schedule: checkpoint.schedule,
+    inFlight: row => pending.has(row.coalesced_batch_id ? sha(row.coalesced_batch_id) : row.key),
+  });
+
   return {
     topology,
     send(session, id, text, validate, dispatch, { work, canReconcile = false, attachmentIds = [], expectedText, mode, expectedTurnId, nativeTarget, modelProfile, isolated = false, relation, validateWork } = {}) {
@@ -499,12 +557,20 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (inFlight.fingerprint !== fingerprint) throw conflict();
         return inFlight.promise;
       }
-      const previous = transaction(db, () => {
+      function verify(row) {
+        if (row.fingerprint !== fingerprint || (nativeTarget && row.native_target !== nativeTarget)) throw conflict();
+      }
+      const existing = read.get(key);
+      if (existing?.reference && existing.session_id && existing.phase !== "prepared" && !expired(existing, clock())) {
+        verify(existing);
+        return replay(existing, id);
+      }
+      const previous = admit(() => {
         const at = clock();
         sweep(at, { inTransaction: true });
         const row = read.get(key);
         if (row && !expired(row, at)) {
-          if (row.fingerprint !== fingerprint || (nativeTarget && row.native_target !== nativeTarget)) throw conflict();
+          verify(row);
           associate.run(id, session, key);
           if (!row.reference) oldReference.run(allocate(),key);
           if (row.phase === "prepared" && (row.next_check === null || row.next_check <= at)) {
@@ -530,26 +596,26 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         const stored = read.get(key);
         if (stored.phase !== "prepared") return replay(stored, id);
         if (mode === "queue" && pausedQueues.has(session)) return replay(stored, id);
-        const pinNativeTarget = (target) => {
-          if (typeof target !== "string" || !target || !pinTarget.run(target, key).changes) {
+        const pinNativeTarget = async target => {
+          if (typeof target !== "string" || !target || !(await writeStep(() => pinTarget.run(target, key))).changes) {
             throw new HttpError(409, "NATIVE_TARGET_CHANGED", "该操作已绑定另一个原生收件目标");
           }
         };
         let checkedText = false;
-        const expectText = (value) => {
+        const expectText = async value => {
           const hash = sha(value);
-          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : pinExpectedText.run(hash, key).changes > 0;
+          const matches = stored.expected_text_hash ? stored.expected_text_hash === hash : (await writeStep(() => pinExpectedText.run(hash, key))).changes > 0;
           if (!matches) {
             throw Object.assign(new Error("Prepared transport text changed"), { code: "INPUT_RECOVERY_MISMATCH", retryPreparation: true });
           }
           checkedText = true;
         };
         try {
-          if (expectedText !== undefined) expectText(expectedText);
+          if (expectedText !== undefined) await expectText(expectedText);
           selection = await validate(stored.model_profile ?? undefined, { nativeTarget: stored.native_target ?? undefined, pinNativeTarget, expectText,
             batchPrefixLength: () => batches.prefix(session, key).length });
-          if (stored.expected_text_hash && !checkedText) expectText(text);
-          if (selection?.nativeTarget !== undefined) pinNativeTarget(selection.nativeTarget);
+          if (stored.expected_text_hash && !checkedText) await expectText(text);
+          if (selection?.nativeTarget !== undefined) await pinNativeTarget(selection.nativeTarget);
         }
         catch (error) {
           if (error?.retryPreparation === true || preparedWaitReasons.has(error?.code)) {
@@ -557,7 +623,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             deferPrepared(row, clock(), error.code ?? "WAITING_FOR_NATIVE_PREPARATION", error.waitingAhead ?? null);
             return replay(read.get(key), id);
           }
-          return saveFailure(key, id, error, false);
+          return settle(key, id, () => saveFailure(key, error, false));
         }
         // Work bindings are validated individually. A blocked follower stays at
         // the head of the next dispatch and reports its own preparation error.
@@ -570,7 +636,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             validWork.add(row.work);
           }
         }
-        const delivery = transaction(db, () => {
+        const delivery = await writeStep(() => transaction(db, () => {
           const head = read.get(key);
           if (head.phase !== "prepared" || mode === "queue" && pausedQueues.has(session)) return;
           const rows = [];
@@ -591,7 +657,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
             if (!claimed.changes) throw new Error("Queue claim changed during transaction");
           }
           return { combined };
-        });
+        }));
         if (!delivery) return replay(read.get(key), id);
         const { combined } = delivery;
         let result;
@@ -600,31 +666,32 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
           const rejectedByNative = error?.deliveryRejected === true ||
             (mode === "steer" && error instanceof HttpError && error.code === "TURN_CHANGED") ||
             isDefiniteRejectionError(error);
-          return saveFailure(key, id, error, !rejectedByNative, canReconcile);
+          return settle(key, id, () => saveFailure(key, error, !rejectedByNative, canReconcile));
         }
-        const saved = { ok: true, queued: true, messageId: randomUUID(), status: "waiting" };
-        const identity = nativeIdentity(result);
-        const ticket = result?.ticket ?? identity.admissionId ?? identity.inputId ?? identity.turnId;
-        if (typeof ticket === "string" && ticket) saved.ticket = ticket;
-        if (result?.startUnconfirmed) saved.startUnconfirmed = true;
-        const at = clock();
-        if (result?.idleStartUnconfirmed) {
-          const detail = { ...saved, ok: false, status: 409, error: failure, startUnconfirmed: true,
-            message: "原会话同时开始了新一轮。发信已提交，开轮结果待核对，请使用原回执查看。" };
-          finish(JSON.stringify(detail), "uncertain", at, canReconcile ? at : null, key, identity);
-          return replay(read.get(key), id);
-        }
-        let outcome = result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
-        if (combined && identity.turnId) outcome = "applied";
-        const acceptedByNative = result?.nativeAccepted === true || result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
-          (!canReconcile && saved.ticket && !saved.startUnconfirmed);
-        const disposition = mode === "queue"
-          ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
-          : mode == null ? defaultQueueDisposition(identity, outcome) : undefined;
-        finish(JSON.stringify(saved), outcome, at, canReconcile ? at : null, key, identity, disposition);
-        if (disposition === "awaiting_native") waitingForNative.run(key);
-        else wake(read.get(key), at);
-        return replay(read.get(key), id);
+        return settle(key, id, () => {
+          const saved = { ok: true, queued: true, messageId: randomUUID(), status: "waiting" };
+          const identity = nativeIdentity(result);
+          const ticket = result?.ticket ?? identity.admissionId ?? identity.inputId ?? identity.turnId;
+          if (typeof ticket === "string" && ticket) saved.ticket = ticket;
+          if (result?.startUnconfirmed) saved.startUnconfirmed = true;
+          const at = clock();
+          if (result?.idleStartUnconfirmed) {
+            const detail = { ...saved, ok: false, status: 409, error: failure, startUnconfirmed: true,
+              message: "原会话同时开始了新一轮。发信已提交，开轮结果待核对，请使用原回执查看。" };
+            finish(JSON.stringify(detail), "uncertain", at, canReconcile ? at : null, key, identity);
+            return;
+          }
+          let outcome = result?.deferred ? "accepted" : result?.applied ? "applied" : "queued";
+          if (combined && identity.turnId) outcome = "applied";
+          const acceptedByNative = result?.nativeAccepted === true || result?.queueDisposition === "accepted" || identity.admissionId || identity.inputId ||
+            (!canReconcile && saved.ticket && !saved.startUnconfirmed);
+          const disposition = mode === "queue"
+            ? outcome === "applied" ? "consumed" : acceptedByNative ? "native_queued" : "awaiting_native"
+            : mode == null ? defaultQueueDisposition(identity, outcome) : undefined;
+          finish(JSON.stringify(saved), outcome, at, canReconcile ? at : null, key, identity, disposition);
+          if (disposition === "awaiting_native") waitingForNative.run(key);
+          else wake(read.get(key), at);
+        });
       }).finally(() => pending.delete(key));
       pending.set(key, { fingerprint, promise });
       const tail = promise.then(() => {}, () => {});
@@ -712,30 +779,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         JSON.parse(row?.receipt ?? "{}").lateObservation === true;
     },
     hasReleasedQueue(session) { return Boolean(hasReleasedQueue.get(session)); },
-    confirmHistory(session, messages) {
-      // The persisted native reference retires every member of the same delivered input.
-      const references = [], batches = [];
-      const operationIds = new Map();
-      for (const message of messages) {
-        if (message.role !== "user" || !message.reference) continue;
-        const row = byReference.get(message.reference);
-        if (row?.session_id !== session || row.submitted_at == null) continue;
-        references.push(row.reference);
-        if (row.coalesced_batch_id) batches.push(row.coalesced_batch_id);
-        else if (row.operation_id) operationIds.set(row.reference, row.operation_id);
-        if (row.history_visible_at == null) confirmHistory.run(clock(), session, row.key, row.coalesced_batch_id);
-        const interrupted = row.phase === "dispatching" && row.receipt == null;
-        if ((row.outcome === "uncertain" || interrupted) && row.next_check == null && row.late_check == null &&
-            !pending.has(row.coalesced_batch_id ? sha(row.coalesced_batch_id) : row.key)) {
-          if (healStmts.completeBatchFromHistory.run(session, row.key, row.coalesced_batch_id, clock()).changes) {
-            wake(row, clock());
-          }
-        }
-      }
-      return { references, batches, operationIds };
-    },
+    confirmHistory: echoes.confirm,
     pendingSnapshot(session, nativeInputs = [], { writable = true, hasCancelNative = false, canSteer = false,
         projectHistory = false, readStartedAt = null, visibleHistory } = {}) {
+      visibleHistory = echoes.visible(session, visibleHistory, readStartedAt);
       const confirmed = [];
       for (const { reference, text } of nativeInputs) {
         const row = byReference.get(reference);
@@ -796,7 +843,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         nextWakeAt = 0;
         return true;
       }
-      return clock() >= nextWakeAt;
+      return echoes.pending || clock() >= nextWakeAt;
     },
     scheduleIdleWake() {
       const at = clock();
@@ -838,6 +885,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         }));
     },
     takeDue(limit, inObservation = new Set()) {
+      echoes.retry();
       const at = clock();
       if (at >= nextSelfHeal) healStale(at, inObservation);
       if (at >= staleUnsettledUntil) {
@@ -848,7 +896,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         if (anyUnsettled) staleUnsettledUntil = at + 5000;
       }
       if (!due.get(at,1) && !lateDue.get(at)) return [];
-      return transaction(db, () => {
+      return claimDue(() => {
         const work = [];
         for (const row of due.all(at, limit + inObservation.size + pending.size)) {
           if (work.length >= limit) break;
@@ -1000,19 +1048,16 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
       });
     },
     get(id) {
-      sweep(clock());
       const row = read.get(sha(id));
       if (!row || expired(row, clock())) return undefined;
       return receiptView(row, stateOfAttempt(row), id);
     },
     getReference(reference) {
-      sweep(clock());
       const row = byReference.get(reference);
       return row && !expired(row, clock()) ? receiptView(row, stateOfAttempt(row)) : undefined;
     },
     list(session, limit) {
       const at = clock();
-      sweep(at);
       return recent.all(session, at - day, limit)
         .map((row) => receiptView(row, stateOfAttempt(row)));
     },
@@ -1020,7 +1065,7 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     hasPendingAttachment(id) { return Boolean(usingAttachment.get(id)); },
     async close() {
       await Promise.allSettled([...pending.values()].map(({ promise }) => promise));
-      db.close();
+      await checkpoint.close(() => { echoes.close(); topology.flush(); });
     },
   };
 }

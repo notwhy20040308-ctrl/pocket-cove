@@ -121,7 +121,7 @@ function reference(raw, caption, enabled) {
   const fallback = safeLabel(target?.segments.at(-1), "本地文件");
   // Plain local file links lose their destination in the mobile projection.
   // Keep the author's caption and a recognizable suffix without granting file access.
-  if (caption && file && /\.[a-z0-9]{1,10}$/i.test(file) && !/\.(?:png|jpe?g|webp|mp4|md|markdown|html?)$/i.test(file) &&
+  if (caption && file && /\.[a-z0-9]{1,10}$/i.test(file) && !/\.(?:png|jpe?g|webp|gif|bmp|mp4|md|markdown|html?)$/i.test(file) &&
       !target.segments.some(isSensitiveDirSegment)) {
     const suffix = safeLabel(target.segments.slice(-2).join("/"));
     const label = safeLabel(caption);
@@ -130,7 +130,7 @@ function reference(raw, caption, enabled) {
     }
   }
   return { label: safeLabel(caption, fallback),
-    ...(enabled && file && /\.(?:png|jpe?g|webp|mp4)$/i.test(file) && { kind: /\.mp4$/i.test(file) ? "video" : "image", file }) };
+    ...(enabled && file && /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i.test(file) && { kind: /\.mp4$/i.test(file) ? "video" : "image", file }) };
 }
 
 // Scan a bare local target while respecting balanced ASCII () and fullwidth （）
@@ -193,7 +193,7 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
       if (docRef && Number.isSafeInteger(docRef.refIndex) && docRef.refIndex >= 0 && docRef.refIndex <= 63) {
         nodes.push(`[${safeLabel(docRef.label, "文档")}](pocket-doc://ref/${docRef.refIndex})`);
       } else if (localStart.test(raw) || /^https:\/\//i.test(raw) ||
-          (/^\/(?!\/)/.test(raw) && /\.(?:png|jpe?g|webp|mp4)$/i.test(raw))) {
+          (/^\/(?!\/)/.test(raw) && /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i.test(raw))) {
         nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
       } else if (sessionId && (protectedLine || escapedMarker(line, i))) {
         nodes.push(line.slice(i, tail));
@@ -237,8 +237,8 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
     const delimiter = scanBareDelimiter(rest);
     const delimited = delimiter.trimEnd();
     const first = delimited.split(/\s/, 1)[0];
-    const imageMatch = /^(?:[^\r\n]*?\.(?:png|jpe?g|webp|mp4))(?=$|[\s),.;!?])/i.exec(delimited)?.[0];
-    let raw = /\.(?:png|jpe?g|webp|mp4)(?:[),.;!?]*$)/i.test(first) || /[\\/]$/.test(first)
+    const imageMatch = /^(?:[^\r\n]*?\.(?:png|jpe?g|webp|gif|bmp|mp4))(?=$|[\s),.;!?])/i.exec(delimited)?.[0];
+    let raw = /\.(?:png|jpe?g|webp|gif|bmp|mp4)(?:[),.;!?]*$)/i.test(first) || /[\\/]$/.test(first)
       ? first
       : imageMatch ?? delimited;
     raw = raw.replace(/[.,;!?]+$/, "");

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { localDate } from "../../shared/usage-calendar.mjs";
 import { digest, ledgerStamp as databaseStamp, readLedger, readRowInventory, sessionPages } from "../index-usage-pages.mjs";
 import { antigravityUsageKey } from "../usage-identities.mjs";
-import { readAgySqlite } from "./sqlite-fallback.mjs";
+import { generationRevision, readAgySqlite } from "./sqlite-fallback.mjs";
 import { antigravityTitles } from "./titles.mjs";
 import { antigravityTrajectorySource, snapshotStamp } from "./trajectory-source.mjs";
 import { monitorReceipts, parseAgyEffortFromDisplay, parseAgyModelName } from "./usage.mjs";
@@ -69,7 +69,7 @@ export function createIndexUsageSource(config) {
         if (!/^[\w-]+\.db$/i.test(file)) continue;
         const id = file.slice(0, -3);
         const [main, wal] = await trajectories.nativeStats(id);
-        get(id).native = [snapshotStamp(main), snapshotStamp(wal)];
+        get(id).native = [snapshotStamp(main), snapshotStamp(wal), ...generationRevision(main, wal)];
         get(id).fileIdentity = main && [main.dev,main.ino,main.birthtimeMs].join(":");
       }
     }

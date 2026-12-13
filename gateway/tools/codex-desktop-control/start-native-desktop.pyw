@@ -97,15 +97,16 @@ def wait_for_idle():
     return False
 
 def start_desktop():
+    installation = runpy.run_path(str(ROOT / "codex_installation.py"))
+    exe, cli = installation["resolve_codex"](CFG["desktopExe"], CFG["codexExe"])
     launcher = ROOT / "codex-native-dispatch.exe"
     if not launcher.is_file():
         launcher = ROOT / "codex-native-control.exe"
     env={**os.environ, "CODEX_CLI_PATH":str(launcher),"POCKET_PROBE_MODE":"desktop",
-      "POCKET_PROBE_ROOT":str(ROOT),"CODEX_HOME":CFG["codexHome"],"POCKET_PROBE_NODE":CFG["nodeExe"],"POCKET_PROBE_CODEX":CFG["codexExe"],
+      "POCKET_PROBE_ROOT":str(ROOT),"CODEX_HOME":CFG["codexHome"],"POCKET_PROBE_NODE":CFG["nodeExe"],"POCKET_PROBE_CODEX":str(cli),
       "POCKET_PROBE_MODULE":CFG["broker"],"POCKET_PROBE_GATEWAY_CONFIG":str(GATEWAY)}
     for key in ("CODEX_APP_SERVER_WS_URL","CODEX_APP_SERVER_FORCE_CLI","CODEX_APP_SERVER_USE_LOCAL_DAEMON"):
         env.pop(key,None)
-    exe=Path(CFG["desktopExe"])
     return subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
        stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
 

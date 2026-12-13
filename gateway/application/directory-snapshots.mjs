@@ -2,7 +2,27 @@
 const snapshots = new WeakMap();
 const ttlMs = 2500;
 
-export async function directorySnapshot(registry, key, scan, { liveInspection, cacheMs = ttlMs, copy = rows => rows.slice(), limit } = {}) {
+export async function readDirectoryBefore(read, deadline, onDeadline) {
+  if (performance.now() >= deadline) {
+    onDeadline?.();
+    return;
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(read).then(value => ({ value }), () => undefined),
+      new Promise(resolve => {
+        timer = setTimeout(() => {
+          onDeadline?.();
+          resolve(undefined);
+        }, Math.max(0, deadline - performance.now()));
+      }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function directorySnapshot(registry, key, scan, { liveInspection, cacheMs = ttlMs, copy = rows => rows.slice(), limit, deadline } = {}) {
+  if (deadline !== undefined && performance.now() >= deadline) return;
   let entries = snapshots.get(registry);
   if (!entries) {
     entries = new Map();
@@ -32,7 +52,17 @@ export async function directorySnapshot(registry, key, scan, { liveInspection, c
     });
   }
   // Timeline enrichment appends bound sessions and the directory sorts its own list.
-  const rows = await entry.rows;
+  let rows;
+  if (deadline === undefined) rows = await entry.rows;
+  else {
+    const observed = await readDirectoryBefore(() => entry.rows, deadline, () => {
+      // Keep existing exact readers on this promise. A new request may retry the source.
+      entry.discarded = true;
+      if (entries.get(key) === entry) entries.delete(key);
+    });
+    if (!observed || entry.discarded || snapshots.get(registry) !== entries) return;
+    rows = observed.value;
+  }
   return copy(limit !== undefined && rows.length > limit ? rows.slice(0, limit) : rows);
 }
 

@@ -4,6 +4,7 @@ import { codexScheduledTasks } from "./scheduled-tasks.mjs";
 import { codexImages, hasCodexImages, imagesNeedDesktop } from "./input.mjs";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { codexDatabaseSource } from "./database-source.mjs";
@@ -41,6 +42,9 @@ import { activityOwner } from "../../application/run-progress.mjs";
 import { codexActiveCounter, codexFamily, codexThreadFamily, familyColumns } from "./session-family.mjs";
 import { countSubagents, matchesSessionFamily, sessionFamily } from "../../contracts/session-family.mjs";
 import { acceptedNoticeReceipt, codexNoticePrefix, codexNoticeText, codexNoticeTool } from "./notice.mjs";
+import {
+  canSearchCodexIndex, createCodexReadIndex, indexableCodexRollout, indexedCodexMessage, verifyCodexIndexAnchor,
+} from "./read-index-source.mjs";
 
 const exec = promisify(execFile);
 const pocketNotice = /^【AgentPocket(?: 协作)? (P-[0-9A-Z]+)】\r?\n/;
@@ -189,7 +193,12 @@ function createWorkFactScanner(sessionId, operationId, reference, expectedTurn, 
     if (state.targetFinished) return { operationId, sessionId, state: offer.claimed ? "unconfirmed" : "missed" };
     return undefined;
   }
-  return { state, feedLine, result };
+  function fork() {
+    const scanner = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
+    Object.assign(scanner.state, state, { fact: cloneWorkFact(state.fact) });
+    return scanner;
+  }
+  return { state, feedLine, result, fork };
 }
 
 function sliceBufferLines(buf, dropLeadingPartial) {
@@ -215,6 +224,38 @@ function anchorSlice(buf, committedBytes) {
   if (committedBytes <= 0) return Buffer.alloc(0);
   const len = Math.min(64, committedBytes);
   return Buffer.from(buf.subarray(committedBytes - len, committedBytes));
+}
+
+function extendWorkFactAnchor(anchor, bytes) {
+  if (bytes.length >= 64) return anchorSlice(bytes, bytes.length);
+  return Buffer.concat([anchor.subarray(Math.max(0, anchor.length + bytes.length - 64)), bytes]);
+}
+
+async function scanWorkFactDelta(handle, start, end, anchor, scanner) {
+  const block = Buffer.allocUnsafe(Math.min(256 * 1024, end - start));
+  const decoder = new StringDecoder("utf8");
+  let trailingPartial = "", committedEnd = start, tailAnchor = anchor, readTail = anchor;
+
+  for (let position = start; position < end;) {
+    const { bytesRead } = await handle.read(block, 0, Math.min(block.length, end - position), position);
+    if (!bytesRead) break;
+    const bytes = block.subarray(0, bytesRead);
+    const committedBytes = bytes.lastIndexOf(10) + 1;
+    if (committedBytes) {
+      const firstNewline = bytes.indexOf(10);
+      scanner.feedLine(trailingPartial + decoder.end(bytes.subarray(0, firstNewline)));
+      const { lines } = sliceBufferLines(bytes.subarray(firstNewline + 1, committedBytes), false);
+      for (const line of lines) scanner.feedLine(line);
+      trailingPartial = "";
+      committedEnd = position + committedBytes;
+      tailAnchor = extendWorkFactAnchor(readTail, bytes.subarray(0, committedBytes));
+    }
+    trailingPartial += decoder.write(bytes.subarray(committedBytes));
+    readTail = committedBytes === bytesRead ? tailAnchor : extendWorkFactAnchor(readTail, bytes);
+    position += bytesRead;
+  }
+
+  return { committedEnd, tailAnchor, trailingPartial: trailingPartial + decoder.end() };
 }
 
 const staleExecRunningMs = 3 * 60 * 1000;
@@ -316,34 +357,22 @@ export async function codexWorkFact(file, id, operationId, reference, offer, nat
     if (cached && cached.identity === identity && size > cached.size && cached.scanner && cached.nextOffset <= size) {
       const anchor = cached.tailAnchor ?? Buffer.alloc(0);
       const readStart = Math.max(0, cached.nextOffset - anchor.length);
-      const checkLen = cached.nextOffset - readStart;
-      const deltaBuf = await readHandleRange(handle, readStart, size - readStart);
-      const anchorOk = checkLen === anchor.length && deltaBuf.subarray(0, checkLen).equals(anchor);
-      if (anchorOk) {
-        const freshBuf = deltaBuf.subarray(checkLen);
-        const { lines, trailingPartial, committedBytes } = sliceBufferLines(freshBuf, false);
-        const committedEnd = cached.nextOffset + committedBytes;
-        const nextAnchor = committedBytes > 0
-          ? anchorSlice(deltaBuf, checkLen + committedBytes)
-          : anchor;
-        for (const line of lines) cached.scanner.feedLine(line);
-        let result = cached.scanner.result();
+      const check = await readHandleRange(handle, readStart, cached.nextOffset - readStart);
+      if (check.equals(anchor)) {
+        const scanner = cached.scanner.fork();
+        const { committedEnd, tailAnchor, trailingPartial } =
+          await scanWorkFactDelta(handle, cached.nextOffset, size, anchor, scanner);
+        let result = scanner.result();
         if (!result && trailingPartial) {
-          const probe = createWorkFactScanner(sessionId, operationId, reference, expectedTurn, expectedInput, offer, nativeDesktop, fromDesktop);
-          Object.assign(probe.state, {
-            fact: cached.scanner.state.fact ? { ...cached.scanner.state.fact } : undefined,
-            turnId: cached.scanner.state.turnId,
-            targetFinished: cached.scanner.state.targetFinished,
-            ambiguous: cached.scanner.state.ambiguous,
-          });
+          const probe = scanner.fork();
           probe.feedLine(trailingPartial);
           result = probe.result();
         }
         return saveCache({
           identity, size, mtimeKey,
           nextOffset: committedEnd,
-          tailAnchor: nextAnchor,
-          scanner: cached.scanner,
+          tailAnchor,
+          scanner,
           result,
         });
       }
@@ -528,8 +557,15 @@ import { isInternalGoalInput } from "./internal-input.mjs";
 import { nativeTurnInputId } from "../../contracts/turn-actions.mjs";
 import { codexTurnFacts, revertCodexHistory } from "./turn-actions.mjs";
 
-export function codexAdapter(config, files, stop, sourcePort, publicSession = id => "codex:" + id) {
+export function codexAdapter(config, files, stop, sourcePort, publicSession = id => "codex:" + id, { readIndex } = {}) {
   const data = sourcePort ?? codexDatabaseSource(config);
+  const indexed = ["index", "shadow"].includes(readIndex?.mode) && createCodexReadIndex(readIndex);
+  const decorateFor = id => files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined;
+  function ensureReadIndex(row, reader) {
+    const decorate = decorateFor(row.id);
+    return indexed.ensure(publicSession(row.id), row, reader,
+      (record, offset) => codexRecord(record, offset, decorate, row.id)?.message);
+  }
   const findParents = codexHistoryBases(config.codexHome);
   const historyParents = row => findParents(row.file, row.id, Boolean(row.archived));
   async function inheritedLookup(row, read) {
@@ -1028,16 +1064,28 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         if (useStop(id)) return (await boundaryState(row, row.file)).turn ?? null;
         return desktop?.activeTurn(id);
       },
+      async prepareSteer(id, turn) {
+        const row = await get(id);
+        if (row.archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+        if (useStop(id)) {
+          if ((await boundaryState(row, row.file)).turn !== turn) {
+            throw new HttpError(409, "TURN_CHANGED", "原轮已变化，请刷新后选择发送方式");
+          }
+          return;
+        }
+        if (!desktop) throw new HttpError(422, "CODEX_OWNER_UNAVAILABLE", "暂时无法连接这个会话所属的 Codex 进程");
+        return desktop.prepareSteer(id);
+      },
       canReconcile: (id) => useStop(id) || desktop?.controls(id),
       canStartIdle: (id) => Boolean(desktop?.controls(id)),
       prepareIdle: (id) => desktop.prepareIdle(id),
       startIdle: (id, ...args) => desktop.startIdle(id, ...args),
-      prepareImages(id, items, _selection, start) {
-        if (desktop?.controls(id) && (start || !useStop(id))) return codexImages(items);
+      prepareImages(id, items, selection, start) {
+        if (start ? desktop?.controls(id) : selection) return codexImages(items);
         if (hasCodexImages(items)) throw imagesNeedDesktop();
       },
-      steer: (id, turn, text, operation, reference, _selection, images) => !images?.length && useStop(id)
-        ? stop.offer(id, turn, text, operation, reference) : desktop.steer(id, turn, text, operation, reference, images),
+      steer: (id, turn, text, operation, reference, owner, images) => owner
+        ? desktop.steer(id, turn, text, operation, reference, owner, images) : stop.offer(id, turn, text, operation, reference),
     } : undefined,
     ensureRpc,
     async health(options) {
@@ -1211,8 +1259,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       signal?.throwIfAborted();
       const row = await get(id);
       if (!row.file) return undefined;
-      const startedAt = performance.now();
-      const decorate = files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined;
+      const reader = data.rolloutReader(row.file);
+      let startedAt = performance.now();
+      const decorate = decorateFor(id);
       const rawLineMayMatch = createRawLineMatcher(query);
       const matches = [];
       const seenIds = new Set();
@@ -1221,10 +1270,10 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       let hitCap = false;
       let remainingBytes = maxBytes;
 
-      function considerMessage(msg) {
+      function considerMessage(msg, scrub = sanitize) {
         if (!msg || typeof msg.id !== "string" || seenIds.has(msg.id)) return false;
         seenIds.add(msg.id);
-        const hit = matchMessageForSearch(msg, query, { sanitize, maxSnippetLength });
+        const hit = matchMessageForSearch(msg, query, { sanitize: scrub, maxSnippetLength });
         if (!hit) return false;
         totalMatched += 1;
         if (matches.length < limit) matches.push(hit);
@@ -1248,6 +1297,27 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
               kind: "retained_partial",
             };
             if (considerMessage(msg)) break;
+          }
+        }
+      }
+
+      let indexedRows;
+      if (indexed && indexableCodexRollout(row)) {
+        if (readIndex.mode === "shadow") {
+          void ensureReadIndex(row, reader);
+        } else if (!stoppedEarly && canSearchCodexIndex(query)) {
+          const ingestStartedAt = performance.now();
+          const watermark = await ensureReadIndex(row, reader);
+          startedAt += performance.now() - ingestStartedAt;
+          signal?.throwIfAborted();
+          if (watermark) {
+            try {
+              const key = publicSession(id);
+              const current = readIndex.getWatermark(key);
+              if (current?.state === "ready" && current.source_stamp === watermark.source_stamp) {
+                indexedRows = readIndex.searchSession(key, query, { limit: Number.MAX_SAFE_INTEGER });
+              }
+            } catch { /* The rollout remains readable when SQLite is unavailable. */ }
           }
         }
       }
@@ -1289,12 +1359,19 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         if (scan.truncated) hitCap = true;
       }
 
-      await scanReader(data.rolloutReader(row.file));
-      if (!stoppedEarly && !hitCap) {
-        for (const { reader } of await historyParents(row)) {
+      if (indexedRows) {
+        for (const candidate of indexedRows) {
           signal?.throwIfAborted();
-          await scanReader(reader);
-          if (stoppedEarly || hitCap) break;
+          if (candidate.kind !== "tool_label" && considerMessage(indexedCodexMessage(candidate, sanitize), false)) break;
+        }
+      } else {
+        await scanReader(reader);
+        if (!stoppedEarly && !hitCap) {
+          for (const { reader } of await historyParents(row)) {
+            signal?.throwIfAborted();
+            await scanReader(reader);
+            if (stoppedEarly || hitCap) break;
+          }
         }
       }
 
@@ -1393,8 +1470,27 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     async tools(id, anchor) {
       const row = await get(id);
       const options = { threadId: id, owner: activityOwner(codexThreadFamily(database(), row)) };
+      const reader = data.rolloutReader(row.file);
+      if (indexed && indexableCodexRollout(row)) {
+        if (readIndex.mode === "shadow") {
+          void ensureReadIndex(row, reader);
+        } else if (await ensureReadIndex(row, reader)) {
+          const key = publicSession(id);
+          try {
+            const range = readIndex.locateTurnRange(key, anchor);
+            const locator = readIndex.locateMessage(key, anchor);
+            if (range && locator) {
+              const tools = await readTurnTools(reader, "codex", anchor, { ...options, range,
+                verifyAnchor: (record, offset, info) => verifyCodexIndexAnchor(anchor, locator, record, offset, info) })
+                .catch(() => undefined);
+              if (tools && tools.availability !== "unavailable") return tools;
+              if (readIndex.getWatermark(key)?.source_stamp === locator.source_stamp) readIndex.markStale(key);
+            }
+          } catch { /* Retry through the native rollout reader. */ }
+        }
+      }
       const read = reader => readTurnTools(reader, "codex", anchor, options);
-      const tools = await read(data.rolloutReader(row.file));
+      const tools = await read(reader);
       if (tools.availability !== "unavailable") return tools;
       return await inheritedLookup(row, async reader => {
         const result = await read(reader);

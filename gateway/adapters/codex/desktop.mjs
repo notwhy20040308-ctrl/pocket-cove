@@ -695,6 +695,13 @@ export function codexDesktop(config, lookup, options = {}) {
     },
     enqueue: (id, text, operationId, owner, images) => enqueueInput(id, codexInput(text, images), operationId, owner),
     prepareIdle,
+    async prepareSteer(id) {
+      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
+      const thread = await ownedThread(id, owner);
+      if (thread.status?.type === "idle") throw turnChanged();
+      if (thread.status?.type !== "active") throw ownerUnavailable();
+      return owner;
+    },
     async startIdle(id, text, operationId, reference, selection, images) {
       const owner = selection ?? await native.binding().catch(() => undefined);
       if (!owner) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
@@ -742,17 +749,16 @@ export function codexDesktop(config, lookup, options = {}) {
       // Admission is final. The receipt ledger links the later user item to this ticket.
       return { admissionId: ticket, queueDisposition: "accepted", nativeAccepted: true, idleAdmissionConfirmed: true, startUnconfirmed: true };
     },
-    async steer(id, expectedTurnId, text, operationId, reference, images) {
-      const owner = await native.binding().catch(() => { throw Object.assign(ownerUnavailable(), { deliveryRejected: true }); });
-      await ownedThread(id, owner).catch(error => { throw Object.assign(error, { deliveryRejected: true }); });
+    async steer(id, expectedTurnId, text, operationId, reference, owner, images) {
       let result;
       try {
+        // App Server validates expectedTurnId at input delivery. The history listing may lag the active turn.
         result = await rpc.call("turn/steer", { threadId: id, expectedTurnId, clientUserMessageId: operationId,
           input: codexInput(`【AgentPocket ${reference}】\n${text}`, images) }, owner);
       } catch (error) {
         if (error.message === "Codex rejected turn/steer") {
-          const active = await activeTurn(id).catch(() => undefined);
-          if (active !== undefined && active !== expectedTurnId) throw turnChanged();
+          const observed = await observeTurn(id, owner).catch(() => undefined);
+          if (observed?.status === "idle" || (observed?.turn && observed.turn !== expectedTurnId)) throw turnChanged();
           throw Object.assign(new HttpError(422, "CODEX_STEER_REJECTED", "原 Codex 进程拒绝了即时输入，请查看会话状态"),
             { deliveryRejected: true });
         }
