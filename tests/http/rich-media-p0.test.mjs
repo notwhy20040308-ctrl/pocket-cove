@@ -309,7 +309,7 @@ test("common images keep original dimensions through the mobile media route", {s
     await gateway?.close();
     await rm(root,{recursive:true,force:true});
   });
-  const brain = join(root,"brain"), assets = join(root,"assets");
+  const brain = join(root,"brain"), assets = join(root,"artifacts");
   const logs = join(brain,"fixture",".system_generated","logs");
   await mkdir(logs,{recursive:true});
   await mkdir(assets);
