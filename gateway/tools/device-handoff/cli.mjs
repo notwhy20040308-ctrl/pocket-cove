@@ -1,13 +1,16 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
 import { bind, pair, profile, profilePath } from "./profile.mjs";
 import { startWatcher } from "./resume.mjs";
 import { setTimeout as delay } from "node:timers/promises";
-import { openOutbox, runOne } from "./outbox.mjs";
 
 const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <file>]
   directory | discover
+  request-terminal --gateway <computer-name|gateway-id> [--config <gateway.json>]
+  terminal --gateway <gateway-id> [--config <gateway.json>]
+  terminal --ssh-host <existing-host> [--ssh-config <OpenSSH-config>]
   pair --alias <pc> --connection-file <path> [--url <base>]
   link --gateway <pc> --session <platform:id>
   bind --alias <destination> --gateway <pc> --session <platform:id> [--duty <description>]
@@ -27,12 +30,36 @@ function summary(job) {
 
 async function main() {
   const {values:v,positionals:[cmd]} = parseArgs({allowPositionals:true, options:{
+    config:{type:"string"}, "ssh-host":{type:"string"}, "ssh-config":{type:"string"},
     alias:{type:"string"}, "connection-file":{type:"string"}, url:{type:"string"}, duty:{type:"string"},
     gateway:{type:"string"}, session:{type:"string"}, profile:{type:"string"}, id:{type:"string"}, to:{type:"string"}, from:{type:"string"},
     text:{type:"string"}, file:{type:"string",multiple:true}, stage:{type:"boolean"},
     once:{type:"boolean"}, help:{type:"boolean"},
   }});
   if (v.help || !cmd) return console.log(usage);
+  let connection;
+  if (cmd==="request-terminal" || (cmd==="terminal" && v.gateway)) {
+    if (!v.gateway || v["ssh-host"] || v["ssh-config"]) throw Error("Specify --gateway only");
+    const { readConfig } = await import("../../config.mjs");
+    const { terminalLink } = await import("./terminal-link.mjs");
+    const link = terminalLink(await readConfig(v.config));
+    if (cmd==="request-terminal") return console.log(JSON.stringify(await link.offer(v.gateway)));
+    connection = await link.connection(v.gateway);
+  }
+  if (cmd==="terminal") {
+    const host = connection ? connection.pop() : v["ssh-host"];
+    if (!host || host.startsWith("-") || /\s/.test(host)) throw Error("Specify --ssh-host with an existing SSH destination");
+    const args = connection ?? (v["ssh-config"] ? ["-F",v["ssh-config"]] : []);
+    // The OS SSH client owns the terminal. No gateway request, app key or new listener.
+    if (!process.stdin.isTTY) args.push("-T", "-o", "BatchMode=yes");
+    args.push(host);
+    await new Promise((resolve, reject) => {
+      const ssh = spawn("ssh", args, {stdio:"inherit"});
+      ssh.once("error",reject);
+      ssh.once("exit",code=>{ process.exitCode = code ?? 1; resolve(); });
+    });
+    return;
+  }
   if (cmd==="discover") {
     const { discoveredPeers } = await import("./discover.mjs");
     return console.log(JSON.stringify({peers:await discoveredPeers()}));
@@ -43,6 +70,7 @@ async function main() {
   const {dir,peers,target,link,directory} = await profile(path);
   if (cmd==="link") return console.log(JSON.stringify(link(v.gateway,v.session)));
   if (cmd==="directory") return console.log(JSON.stringify(directory));
+  const { openOutbox, runOne } = await import("./outbox.mjs");
   const box = openOutbox(dir);
   const print = value=>console.log(JSON.stringify(value));
   try {

@@ -163,6 +163,15 @@ ${SETUP_PAGE_CSS}
   </section>
 
   <main id="appMain" class="stack hidden">
+    <section id="terminalConsent" class="surface-card hidden" aria-labelledby="terminalTitle">
+      <div class="tile-row">
+        <h2 class="card-title" id="terminalTitle"></h2>
+        <span id="terminalAccount"></span>
+      </div>
+      <p id="terminalImpact" class="sheet-body"></p>
+      <div id="terminalRequests" aria-live="polite"></div>
+    </section>
+
     <!-- ABOVE THE FOLD: FLAGSHIP PAIRING STUDIO -->
     <section class="surface-card">
       <div class="hero-grid">

@@ -5,6 +5,7 @@ import { HttpError, now } from "../../shared/common.mjs";
 import { body } from "../request.mjs";
 import { json } from "../json-response.mjs";
 import { discoverPlatforms } from "../runtime-routes.mjs";
+import { enrollment } from "../../tools/setup/terminal-enrollment.mjs";
 import { firewallInventory } from "../../tools/setup/setup-provider.mjs";
 import { firewallHistory } from "../../tools/setup/firewall-history.mjs";
 import { assertLocalOrigin, assertSetupAuth, maskSecret } from "./security.mjs";
@@ -155,6 +156,7 @@ export function createSetupApiHandler({
   hostLabel,
   ifaces,
 }) {
+  const terminal = enrollment(config);
   const bridge = setupProvider.browserBridge;
   const extraFields = setupProvider.extraFields ?? [];
   let firewallQueue = Promise.resolve();
@@ -300,6 +302,18 @@ export function createSetupApiHandler({
     assertSetupAuth(req, { setupToken: token, controlToken: config?.controlToken });
     const path = url.pathname;
     const livePort = actualPort ?? (Number.isInteger(config?.port) && config.port > 0 ? config.port : 8899);
+
+    if (path === "/__agent_pocket/setup/terminal") {
+      if (req.method === "GET") {
+        json(res, 200, {ok:true,...await terminal.pending()});
+      } else if (req.method === "POST") {
+        assertLocalOrigin(req, actualPort);
+        const input = await body(req, 2048);
+        const result = await terminal.confirm(input).catch(() => ({ok:false, code:"REQUEST_CHANGED"}));
+        json(res, 200, result);
+      } else throw new HttpError(405,"METHOD_NOT_ALLOWED","Use GET or POST");
+      return true;
+    }
 
     if (path === "/__agent_pocket/setup/peers") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET only");

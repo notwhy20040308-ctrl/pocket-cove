@@ -1,3 +1,4 @@
+import { terminalCardPath, terminalLink } from "../tools/device-handoff/terminal-link.mjs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { HttpError, now, sha } from "../shared/common.mjs";
@@ -37,7 +38,7 @@ import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHead
 
 import { fileTransferLimits } from "../contracts/transport-contract.mjs";
 
-const gatewayVersion = "0.1.0-coordination.256";
+const gatewayVersion = "0.1.0-coordination.257";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -123,6 +124,15 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       const local = !mobile && isLoopback(req);
       if (!runtime && !mobile && req.headers["x-pocket-edge"] && !gatewayPermitted(req.method, req.url)) {
         throw new HttpError(404, "NOT_FOUND", "移动入口未开放此接口");
+      }
+      if (!runtime && !mobile && !local && req.method==="POST" && url.pathname===terminalCardPath) {
+        const socketAddress = ip => ip?.replace(/^::ffff:/, "");
+        const card = await terminalLink(config).card(await body(req, 1024),
+          socketAddress(req.socket.remoteAddress), socketAddress(req.socket.localAddress)).catch(() => null);
+        if (!card) throw new HttpError(404,"NOT_FOUND","No terminal invitation");
+        res.setHeader("Cache-Control","no-store");
+        json(res,200,card);
+        return;
       }
       if (runtime) {
         if (!local || !requestAuth(req.headers, config, true)) {

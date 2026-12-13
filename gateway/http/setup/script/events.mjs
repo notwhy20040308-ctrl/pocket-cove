@@ -1,4 +1,6 @@
-export const eventsScript = `  async function submitFirewallAction(action) {
+import { terminalConsentScript } from "./terminal-consent.mjs";
+
+export const eventsScript = terminalConsentScript + `  async function submitFirewallAction(action) {
     const port = Number(state?.port) || 8899;
     const btn = action === "allow" ? $("fwAllowConfirmBtn") : $("fwRemoveConfirmBtn");
     btn.disabled = true;
@@ -105,6 +107,7 @@ export const eventsScript = `  async function submitFirewallAction(action) {
       $("stoppedStatusBanner").classList.add("hidden");
       $("stopConfirmSheet").classList.add("hidden");
       $("appMain").classList.remove("hidden");
+      void loadTerminalRequests(state);
       renderAll();
       const current = state;
       void api("/__agent_pocket/setup/peers").then(result => {

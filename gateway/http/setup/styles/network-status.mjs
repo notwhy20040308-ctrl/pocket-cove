@@ -83,6 +83,15 @@ export const networkStatusCss = `  /* Conditional blocking firewall rules card (
   #studioCommands .mini { margin: 4px 0 8px; }
   #studioCommands .field-hint { margin-bottom: 6px; }
 
+  #terminalConsent { overflow-wrap: anywhere; }
+  #terminalAccount { font-weight: 600; }
+  #terminalImpact { margin-top: 8px; font-size: 13px; }
+  #terminalRequests .tile-row { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
+  #terminalRequests strong { flex: 1 1 200px; }
+  #terminalRequests label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  #terminalRequests input { accent-color: var(--accent); }
+  #terminalRequests .banner { flex-basis: 100%; }
+
   .tile-row {
     display: flex;
     align-items: center;

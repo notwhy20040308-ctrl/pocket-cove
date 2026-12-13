@@ -21,7 +21,7 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
   }
 
   function renderSshSetup() {
-    const ssh = state.sshSetup;
+    const ssh = terminalSetup?.requests.length ? null : state.sshSetup;
     $("sshSetupTile").classList.toggle("hidden", !ssh);
     if (!ssh) return;
     const missing = ssh.state === "missing";
@@ -261,6 +261,7 @@ export const renderAllScript = `  function renderAll() {
     renderTailscaleRow();
     renderPeers();
     renderSshSetup();
+    renderTerminalRequests();
     renderStudio();
     renderAdapters();
     renderDiagnostics();

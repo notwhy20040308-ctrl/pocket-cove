@@ -8,8 +8,10 @@ import { gatewayIdHeader, platformsPath } from "../../contracts/mobile-routes.mj
 import { probeGatewayHealth } from "./up.mjs";
 
 const usage = [
-  "node gateway/tools/setup/maintenance.mjs preflight|verify --config <gateway.json> --gateway-id <UUID> --version <service-version> --commit <local-commit-SHA> [--repo <checkout>]",
-  "Read-only. Run verify again from an independent shell after closing the original session.",
+  "node gateway/tools/setup/maintenance.mjs preflight|verify|update|recover --config <gateway.json> --gateway-id <UUID> --version <service-version> --commit <local-commit-SHA> [--repo <checkout>]",
+  "preflight and verify are read-only. update uses a local fast-forward commit on a standalone checkout.",
+  "recover restarts an offline standalone gateway only at the current local commit.",
+  "Run verify from a fresh shell after the updating session has closed.",
   "Exit 0 = checks passed, 1 = blocked or unverified, 2 = usage error.",
   "Preflight does not check active tasks, launch method, rollback availability or phone access.",
 ].join("\n");
@@ -116,15 +118,37 @@ async function main() {
   if (args.values.help) return console.log(usage);
   const [phase] = args.positionals;
   const { config, repo, "gateway-id": id, version, commit } = args.values;
-  if (args.positionals.length !== 1 || !["preflight", "verify"].includes(phase) || !config ||
+  if (args.positionals.length !== 1 || !["preflight", "verify", "update", "recover"].includes(phase) || !config ||
       !repo || !uuid.test(id) || !serviceVersion.test(version) || !/^[0-9a-f]{7,64}$/i.test(commit)) {
     throw new Error("Invalid arguments");
   }
-  const git = inspectCheckout(repo, commit);
+  const checkout = () => inspectCheckout(repo, commit);
+  const git = checkout();
   const gateway = await inspectGateway(config, id.toLowerCase()).catch(() => ({ state: "probe_failed" }));
-  const status = outcome(phase, git, gateway, version);
-  const ok = ["verified", "already_current", "update_pending"].includes(status);
-  console.log(JSON.stringify({ phase, checkedAt: new Date().toISOString(), ok, status, git, gateway,
+  let status = outcome(phase, git, gateway, version);
+  let update;
+  if (phase === "update" && status === "update_pending") {
+    const {updateStandalone} = await import("./standalone-update.mjs");
+    update = await updateStandalone({repo,config:await readConfig(config),git,gateway,version,checkout,
+      inspect:()=>inspectGateway(config,id.toLowerCase())}).catch(()=>({status:"update_unconfirmed"}));
+    status = update.status;
+  }
+  if (phase === "recover") {
+    if (git.relation !== "current") status = "commit_mismatch";
+    if (status === "unreachable" && gateway.localId === id.toLowerCase()) {
+      const {recoverStandalone} = await import("./standalone-update.mjs");
+      update = await recoverStandalone({repo,config:await readConfig(config),version,
+        inspect:()=>inspectGateway(config,id.toLowerCase())}).catch(()=>({status:"recovery_unconfirmed"}));
+      status = update.status;
+    }
+  }
+  const current = update ? await inspectGateway(config, id.toLowerCase()).catch(()=>({state:"probe_failed"})) : gateway;
+  const finalCheckout = update ? checkout() : git;
+  if (update && ["updated","recovered"].includes(status) && outcome("verify",finalCheckout,current,version)!=="verified") {
+    status = "result_unconfirmed";
+  }
+  const ok = ["verified", "already_current", "update_pending", "updated", "recovered"].includes(status);
+  console.log(JSON.stringify({ phase, checkedAt: new Date().toISOString(), ok, status, git:finalCheckout, gateway:current, update,
     expected: { gatewayId: id, version, commit }, unchecked: ["active_tasks", "launch_method", "rollback", "independent_session", "phone"] }));
   process.exitCode = ok ? 0 : 1;
 }

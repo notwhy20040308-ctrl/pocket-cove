@@ -8,7 +8,7 @@ const exec = promisify(execFile);
 const gatewayUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const tailAddress = ip => isIPv4(ip) && ip.startsWith("100.") && +ip.split(".")[1] >= 64 && +ip.split(".")[1] <= 127;
 
-async function readLocalStatus() {
+export async function readLocalStatus() {
   if (!detectTailscaleEnvironment().connected) return null;
   const file = tailscaleCommand();
   if (!file) return null;
@@ -37,19 +37,23 @@ async function identify(ip, request) {
   }
 }
 
-export async function discoverGateways({ readStatus = readLocalStatus, request = fetch } = {}) {
-  const data = await readStatus();
+export function personalPeers(data) {
   const self = data?.Self;
   if (data?.BackendState !== "Running" || !self?.UserID || !self.ID) return [];
   const targets = new Map();
   for (const peer of Object.values(data.Peer ?? {})) {
     if (!peer?.ID || peer.ID === self.ID || !peer.Online || peer.UserID !== self.UserID ||
-        peer.OS !== "windows" || peer.ShareeNode || peer.Tags?.length) continue;
+        !["windows","linux","macos","darwin"].includes(peer.OS?.toLowerCase()) || peer.ShareeNode || peer.Tags?.length) continue;
     const ip = peer.TailscaleIPs?.find(tailAddress);
     if (!ip || self.TailscaleIPs?.includes(ip)) continue;
-    targets.set(ip, peer.HostName || "PC");
+    targets.set(ip, {ip, name:peer.HostName || "PC", node:peer.ID});
   }
-  const found = await Promise.all([...targets].map(async ([ip, name]) => {
+  return [...targets.values()];
+}
+
+export async function discoverGateways({ readStatus = readLocalStatus, request = fetch } = {}) {
+  const targets = personalPeers(await readStatus());
+  const found = await Promise.all(targets.map(async ({ip, name}) => {
     const gatewayId = await identify(ip, request).catch(error => {
       if (error.name === "TimeoutError" || error.cause?.code === "ECONNRESET") {
         return identify(ip, request).catch(() => undefined);
