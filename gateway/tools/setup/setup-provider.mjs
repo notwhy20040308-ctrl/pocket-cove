@@ -13,6 +13,7 @@ import { runSentinel } from "../upstream-sentinel.mjs";
 import { desktopEntry } from "./desktop-entry.mjs";
 import { historyInventory, safeRuleName } from "./firewall-history.mjs";
 import { detectTailscaleEnvironment } from "./tailscale-env.mjs";
+import { applyAutostart, inspectAutostart } from "./autostart.mjs";
 
 // Detailed local observation used only by the authenticated setup history.
 export const firewallInventory = Symbol("firewallInventory");
@@ -248,7 +249,7 @@ export function enumerateSetupAddresses({
     });
   }
 
-  // 3. Primary physical LAN (192.168.x.x / 10.x.x.x first; fallback to 172.16-31 only if no preferred physical LAN exists)
+  // 3. Primary physical LAN (RFC1918 class C / 10.x first; fallback to 172.16-31 only if no preferred physical LAN exists)
   if (hasPreferredLan) {
     pushAddr(lanPrimaryEntries[0].ip, "lan", {
       primary: true,
@@ -859,6 +860,8 @@ export const defaultSetupProvider = Object.freeze({
   runDiagnostics: runSetupDiagnostics,
   inspectFirewall: inspectFirewallStatus,
   applyFirewall: applyFirewallAction,
+  inspectAutostart,
+  applyAutostart,
   inspectTailscale: detectTailscaleEnvironment,
   inspectSshSetup,
   discoveredPeers,

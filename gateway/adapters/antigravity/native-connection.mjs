@@ -84,7 +84,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
     if (!Number.isSafeInteger(info.pid)) return true;
     if (info.pid <= 0) return false;
     try { process.kill(info.pid, 0); return true; }
-    catch { return false; }
+    catch (error) { return error?.code === "EPERM"; }
   }
 
   async function probe(info, daemon) {

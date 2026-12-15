@@ -38,6 +38,81 @@ export function createLanListener(handle) {
   });
 }
 
+export async function attachLanListener(server, {
+  lanHost,
+  port,
+  retryMs = 10_000,
+  createListener = createLanListener,
+  log = console.warn,
+} = {}) {
+  const [handle] = server.listeners("request");
+  let closed = false;
+  let activeLan = null;
+  let retryTimer = null;
+
+  const stop = () => {
+    closed = true;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (activeLan) {
+      activeLan.close();
+      activeLan.closeAllConnections?.();
+      activeLan = null;
+    }
+  };
+  server.once("close", stop);
+
+  const attempt = async (initial) => {
+    if (closed) return false;
+    const lan = createListener(handle);
+    try {
+      await listen(lan, port, lanHost);
+      if (closed) {
+        lan.close();
+        lan.closeAllConnections?.();
+        return false;
+      }
+      activeLan = lan;
+      if (!initial) {
+        log(`AgentPocket gateway LAN listener attached on ${lanHost}:${port}`);
+      }
+      return true;
+    } catch (error) {
+      lan.close?.();
+      if (error?.code === "EADDRNOTAVAIL") {
+        if (initial) {
+          log(`AgentPocket gateway LAN address ${lanHost}:${port} is not available yet (EADDRNOTAVAIL); keeping primary host online and retrying in background.`);
+        }
+        if (!closed) {
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            void attempt(false);
+          }, retryMs);
+          retryTimer.unref?.();
+        }
+        return false;
+      }
+      if (initial) {
+        stop();
+        throw error;
+      }
+      if (!closed) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          void attempt(false);
+        }, retryMs);
+        retryTimer.unref?.();
+      }
+      return false;
+    }
+  };
+
+  const bound = await attempt(true);
+  return { bound, stop };
+}
+
 export async function startGatewayHost(factory, entry, mode) {
   const config = await readConfig();
   const busOnly = mode === "agentbus";
@@ -68,10 +143,7 @@ export async function startGatewayHost(factory, entry, mode) {
       await listen(server, config.port, config.host);
       const address = server.address();
       if (config.lanHost && config.lanHost !== config.host) {
-        const [handle] = server.listeners("request");
-        const lan = createLanListener(handle);
-        server.once("close", () => { lan.close(); lan.closeAllConnections(); });
-        await listen(lan, address.port, config.lanHost);
+        await attachLanListener(server, { lanHost: config.lanHost, port: address.port });
       }
     }
     const address = (busOnly ? runtimeServer : server).address();

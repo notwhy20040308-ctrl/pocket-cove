@@ -358,6 +358,22 @@ ${SETUP_PAGE_CSS}
             <div id="studioError" class="banner hidden"></div>
           </section>
 
+          <!-- 2.8 AUTOSTART ON LOGIN -->
+          <section class="tile hidden" id="autostartTile" aria-labelledby="autostartTitle">
+            <div class="tile-row">
+              <div class="tile-left">
+                <span class="dot neutral" id="autostartDot"></span>
+                <span class="tile-title" id="autostartTitle"></span>
+                <span class="tag neutral" id="autostartStatusTag"></span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="mini" id="autostartToggleBtn"></button>
+              </div>
+            </div>
+            <p class="field-hint" id="autostartHint"></p>
+            <div id="autostartToast" class="banner hidden"></div>
+          </section>
+
           <!-- 3. LOCAL SERVICES & QUICK DIAGNOSTICS -->
           <div class="tile">
             <div class="tile-row">

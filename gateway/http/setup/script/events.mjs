@@ -275,6 +275,30 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       renderStudio();
     }
   }
+  async function setAutostartEnabled(enabled) {
+    const btn = $("autostartToggleBtn");
+    if (!state?.configWritable || !state?.autostart?.supported || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = t("autostartWorking");
+    $("autostartToast").classList.add("hidden");
+    try {
+      const res = await api("/__agent_pocket/setup/autostart", {
+        method: "POST",
+        body: { enabled },
+      });
+      if (res.autostart) state.autostart = res.autostart;
+      renderAutostart();
+      if (res.applied) {
+        showToast($("autostartToast"), t(enabled ? "autostartEnabledOk" : "autostartDisabledOk"), "ok");
+      } else {
+        showToast($("autostartToast"), localizedError(res), "warn");
+      }
+    } catch (error) {
+      renderAutostart();
+      showToast($("autostartToast"), localizedError(error), "err");
+    }
+  }
+  $("autostartToggleBtn").addEventListener("click", () => void setAutostartEnabled(!state?.autostart?.enabled));
   $("sshServicesCopy").addEventListener("click", () => void copyText("services.msc", $("sshServicesCopy")));
   $("studioToggleBtn").addEventListener("click", () => void setStudioEnabled(!state.browserBridge.configured));
   $("studioDynamicBtn").addEventListener("click", () => void setStudioEnabled(true));

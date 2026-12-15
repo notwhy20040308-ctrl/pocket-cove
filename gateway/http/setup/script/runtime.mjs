@@ -55,6 +55,7 @@ export const runtimeScript = `  const TOKEN_STORE_KEY = "pocket_cove_setup_token
     if (err?.code === "CONFIRMATION_REQUIRED") return t("errConfirmRequired");
     if (err?.code === "HISTORY_UNAVAILABLE") return t("errHistoryUnavailable");
     if (err?.code === "SHUTDOWN_UNSUPPORTED") return t("errShutdownUnsupported");
+    if (err?.code === "AUTOSTART_UNSUPPORTED") return t("errAutostartUnsupported");
     const msg = err?.message || "";
     if (!msg || (lang === "en" && CJK_RE.test(msg))) return t("reqFailed");
     return msg;

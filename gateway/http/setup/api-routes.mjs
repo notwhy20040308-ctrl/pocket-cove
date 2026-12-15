@@ -229,6 +229,13 @@ export function createSetupApiHandler({
   const bridge = setupProvider.browserBridge;
   const extraFields = setupProvider.extraFields ?? [];
   let firewallQueue = Promise.resolve();
+  let autostartQueue = Promise.resolve();
+
+  function sequenceAutostart(task) {
+    const result = autostartQueue.then(task);
+    autostartQueue = result.catch(() => {});
+    return result;
+  }
 
   let configWrites = Promise.resolve();
   function updateConfig(path, mutate) {
@@ -450,10 +457,13 @@ export function createSetupApiHandler({
         ? setupProvider.inspectTailscale({ ...(ifaces !== undefined ? { ifaces } : {}) })
         : null;
       const tsAddr = addresses.find((a) => a.kind === "tailscale")?.url || (tailscale?.primaryIp ? `http://${tailscale.primaryIp}:${livePort}` : "");
-      const [adapters, sshSetup, localGatewayId] = await Promise.all([
+      const [adapters, sshSetup, localGatewayId, autostart] = await Promise.all([
         collectAdapters(rawDisk),
         setupProvider.inspectSshSetup?.(),
         resolveGatewayId(),
+        typeof setupProvider.inspectAutostart === "function"
+          ? setupProvider.inspectAutostart({ configPath, stateDir: config?.stateDir }).catch(() => null)
+          : null,
       ]);
       const pairing = setupProvider.buildPairing({
         address: defaultAddress,
@@ -498,6 +508,7 @@ export function createSetupApiHandler({
         },
         firewall,
         firewallHistory: historySummary,
+        autostart,
         desktopLauncherSupported: process.platform === "win32" && Boolean(configPath),
         adapters,
         browserBridge: bridgeStatus(rawDisk ?? config, adapters),
@@ -688,6 +699,34 @@ export function createSetupApiHandler({
       }
       const result = await sequenceFirewall(() => history({ seen: payload.revision }));
       json(res, result.available ? 200 : 503, result);
+      return true;
+    }
+
+    if (path === "/__agent_pocket/setup/autostart") {
+      if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 POST 设置开机自启动");
+      assertLocalOrigin(req, actualPort);
+      const configPath = configPathOf();
+      if (!configPath || !existsSync(configPath)) {
+        throw new HttpError(409, "CONFIG_PATH_UNAVAILABLE", "当前网关未绑定可写的配置文件");
+      }
+      const payload = await body(req, 4 * 1024);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.enabled !== "boolean" || Object.keys(payload).length !== 1) {
+        throw new HttpError(422, "INVALID_AUTOSTART_ACTION", "请提供布尔值 enabled 参数");
+      }
+      if (typeof setupProvider.applyAutostart !== "function") {
+        throw new HttpError(501, "AUTOSTART_UNSUPPORTED", "当前环境不支持自动配置开机自启动");
+      }
+      const result = await sequenceAutostart(() => setupProvider.applyAutostart({
+        enabled: payload.enabled,
+        configPath,
+        stateDir: config?.stateDir,
+      }));
+      json(res, 200, {
+        ok: true,
+        applied: Boolean(result?.applied),
+        ...(result?.error ? { error: result.error } : {}),
+        autostart: result?.autostart ?? null,
+      });
       return true;
     }
 

@@ -61,6 +61,23 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     $("studioLaunchCopy").textContent = t("studioLaunch");
   }
 
+  function renderAutostart() {
+    const auto = state?.autostart;
+    const supported = Boolean(auto && auto.supported);
+    $("autostartTile").classList.toggle("hidden", !supported);
+    if (!supported) return;
+    const enabled = Boolean(auto.enabled);
+    $("autostartDot").className = "dot " + (enabled ? "ready" : "neutral");
+    $("autostartTitle").textContent = t("autostartTitle");
+    $("autostartStatusTag").className = "tag " + (enabled ? "ready" : "neutral");
+    $("autostartStatusTag").textContent = t(enabled ? "autostartOn" : "autostartOff");
+    const btn = $("autostartToggleBtn");
+    btn.className = "mini " + (enabled ? "danger-soft" : "primary");
+    btn.textContent = t(enabled ? "autostartDisableBtn" : "autostartEnableBtn");
+    btn.disabled = !state.configWritable;
+    $("autostartHint").textContent = t(enabled ? "autostartHintOn" : "autostartHintOff");
+  }
+
   function renderAdapters() {
     const list = $("adapterList");
     list.textContent = "";
@@ -264,6 +281,7 @@ export const renderAllScript = `  function renderAll() {
     renderSshSetup();
     renderTerminalRequests();
     renderStudio();
+    renderAutostart();
     renderAdapters();
     renderDiagnostics();
     renderConfigForm();
