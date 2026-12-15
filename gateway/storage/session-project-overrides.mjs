@@ -8,6 +8,9 @@ export function sessionProjectOverrides(file, peers) {
   db.exec(`PRAGMA journal_mode=WAL;
     PRAGMA busy_timeout=2000;
     CREATE TABLE IF NOT EXISTS overrides (session TEXT PRIMARY KEY, project TEXT, name TEXT);
+    CREATE TABLE IF NOT EXISTS local_projects (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL UNIQUE,
+      coordinator TEXT, archived INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS operations (revision INTEGER PRIMARY KEY, operation TEXT UNIQUE,
       session TEXT NOT NULL, action TEXT NOT NULL, project TEXT, receipt TEXT);
     CREATE INDEX IF NOT EXISTS operations_session ON operations(session);`);
@@ -39,8 +42,20 @@ export function sessionProjectOverrides(file, peers) {
     return { ...JSON.parse(row.receipt), replayed: true };
   }
 
+  const projects = db.prepare("SELECT id,name,workspace,coordinator,archived FROM local_projects ORDER BY rowid");
   return {
     replay,
+    localProjects: () => projects.all(),
+    registerLocal({id,name,workspace,coordinator}) {
+      db.prepare(`INSERT INTO local_projects(id,name,workspace,coordinator) VALUES (?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,workspace=excluded.workspace,
+        coordinator=coalesce(excluded.coordinator,local_projects.coordinator),archived=0`)
+        .run(id,name,workspace,coordinator ?? null);
+    },
+    archiveLocal(id) {
+      if (!db.prepare("UPDATE local_projects SET archived=1 WHERE id=?").run(id).changes)
+        throw Error("Unknown local project");
+    },
     snapshot() {
       const rows = all.all();
       return { revision: rows[0].revision, manual: new Map(rows.filter(row => row.session !== null).map(row =>

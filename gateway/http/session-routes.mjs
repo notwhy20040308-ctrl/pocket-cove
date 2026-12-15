@@ -1,3 +1,4 @@
+import { timed } from "../runtime/request-timing.mjs";
 import { join } from "node:path";
 import { fileReview, reviewLocator } from "../application/file-review.mjs";
 import { reviewObservations } from "../storage/review-observations.mjs";
@@ -5,6 +6,7 @@ import { attachmentSummaries } from "../storage/attachments.mjs";
 import { reviewFile, reviewTime } from "../contracts/review-file.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMedia } from "../application/rich-media.mjs";
+import { imageStorage } from "../storage/rich-media.mjs";
 import { documentPreview } from "../application/document-preview.mjs";
 import { downloadMedia } from "./rich-media.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
@@ -52,6 +54,7 @@ function scheduledTaskUpdates(readTasks) {
 export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden }) {
   const media = richMedia({ gatewayId, appKey: config.appKey, rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
+    storage: imageStorage({ previewCacheDir: config.stateDir ? join(config.stateDir, "rich-media-previews") : undefined }),
     toolResultAllowed:key => !Object.hasOwn(config.richMediaRoots ?? {}, key) || mediaRoots(config, key).length > 0,
     sessionTargetAllowed: key => Boolean(registry.parse(key)),
     referencesFor: (key, message) => {
@@ -201,7 +204,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     const readTasks = async () => {
       const { platform, id } = registry.parse(key);
       const snapshot = await sessionScheduledTasks(platform.session, id);
-      return { ...snapshot, tasks: snapshot.tasks.map(task => ({ ...task, name: safeDisplay(task.name) })) };
+      return { ...snapshot, tasks: snapshot.tasks.map(task => ({ ...task, name: safeDisplay(task.name),
+        ...(task.lastRun?.summary && { lastRun:{ ...task.lastRun, summary:safeDisplay(task.lastRun.summary) } }),
+      })) };
     };
     if (action === "goal/clear" && req.method === "POST") {
       const input = await body(req, requestLimit(req.method, path));
@@ -289,7 +294,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         try {
           const signal = AbortSignal.any([closed.signal,shutdown,AbortSignal.timeout(11000)]);
           const source = reviewLocator(key,url.searchParams);
-          json(res,200,await reviews.read(source,url.searchParams,signal));
+          json(res,200,await timed("review", () => reviews.read(source,url.searchParams,signal)));
         } finally { res.off("close",abort); }
         return;
       }
@@ -314,7 +319,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           let diff;
           try {
             const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-            diff = await peer.activityDiff(activityId, { childId, includeDiff }, signal);
+            diff = await timed("diff", () => peer.activityDiff(activityId, { childId, includeDiff }, signal));
           } finally { res.off("close", abort); }
           if (!diff) throw new HttpError(404, "DIFF_UNAVAILABLE", "当前记录没有该文件的差异内容");
           json(res, 200, {
@@ -341,7 +346,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           res.once("close", abort);
           try {
             const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-            const view = await peer.activitySource(activityId, signal, execution);
+            const view = await timed("activity", () => peer.activitySource(activityId, signal, execution));
             detail = await media.projectActivity(key, view, signal);
           } finally { res.off("close", abort); }
         } else detail = await target?.platform.session.activityDetail?.(target.id, activityId, { execution });
@@ -364,7 +369,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         let result;
         try {
           const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
-          result = await documents.readDocument(
+          result = await timed("document", () => documents.readDocument(
             key,
             {
               messageId,
@@ -374,7 +379,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               acceptEncoding: req.headers["accept-encoding"],
             },
             signal
-          );
+          ));
         } finally { res.off("close", abort); }
         if (result.notModified) {
           sendNotModified(res, result.etag, { varies: result.varies, alwaysVary: true });
@@ -386,11 +391,11 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       if (url.searchParams.get("view") === "tools") {
         const messageId = url.searchParams.get("messageId") ?? "";
         if (!/^[\w.:|-]{1,200}$/.test(messageId)) throw new HttpError(400, "INVALID_TURN", "请选择实际消息");
-        json(res, 200, { ok: true, sessionId: key, messageId, ...await turnTools(key, messageId, runtime) });
+        json(res, 200, { ok: true, sessionId: key, messageId, ...await timed("tools", () => turnTools(key, messageId, runtime)) });
         return;
       }
       const readStartedAt = Date.now();
-      const page = await peer.page(url.searchParams.get("before"), number(url.searchParams, "limit", 20, 50), pageOptions);
+      const page = await timed("history", () => peer.page(url.searchParams.get("before"), number(url.searchParams, "limit", 20, 50), pageOptions));
       const { session, nextBefore, latestEventId } = page;
       const messages = [];
       const lifetime = new AbortController();
@@ -408,16 +413,16 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           const { refs: documentRefs, resolveLink } = documents.projectMessage(
             key, session, message, page.mediaWorkspace, { provisional }
           );
-          const projected = await media.project(key, session, message, {
+          const projected = await timed("media", () => media.project(key, session, message, {
             workspace: page.mediaWorkspace, provisional, signal, documentTarget: resolveLink,
-          });
+          }));
           messages.push(documentRefs.length ? { ...projected, documentRefs } : projected);
         }
       } finally { res.off("close", abort); }
       let progress;
       if (!url.searchParams.has("before")) {
         if (running(session) || session.extensions?.backgroundActive || session.goal || session.pastGoals?.length) {
-          const report = await supplement(key, session, "progress", () => peer.progress(session));
+          const report = await timed("progress", () => supplement(key, session, "progress", () => peer.progress(session)));
           progress = report && copies(report);
           if (progress && (running(session) || session.extensions?.backgroundActive)) {
             Object.assign(session, progressPulse(progress));
@@ -427,8 +432,9 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         for (const message of delivered) messages.push(runtime ? message : await media.project(key, session, message, { delivery: true }));
         if (delivered.length) messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       }
-      const visibleHistory = sends.confirmHistory(key, page.messages);
-      const pending = !url.searchParams.has("before") ? await pendingSnapshot(key, session, { readStartedAt, visibleHistory }) : undefined;
+      const visibleHistory = timed("confirmHistory", () => sends.confirmHistory(key, page.messages));
+      const pending = !url.searchParams.has("before") ? await timed("pending", () =>
+        pendingSnapshot(key, session, { readStartedAt, visibleHistory })) : undefined;
       json(res, 200, { ok: true, session, messages: messages.map(m => withReceiptIdentity(m, visibleHistory)), nextBefore, latestEventId, progress,
         ...(page.activities?.length && { activities: copies(page.activities) }), ...copies(pending) });
     } else if (req.method === "GET" && action === "messages/search") {

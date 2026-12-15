@@ -15,6 +15,17 @@ export { isUsableAppKey };
 const pairingExtension = browserBridge?.pairing;
 
 const VIRTUAL_ADAPTER_RE = /(?:vethernet|wsl|hyper-v|docker|virtualbox|vmware|vbox|loopback|teredo|isatap)/i;
+const GATEWAY_UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function readGatewayIdFromStateDir(stateDir) {
+  if (!stateDir) return "";
+  try {
+    const raw = (await readFile(join(stateDir, "gateway-id"), "utf8")).trim().toLowerCase();
+    return GATEWAY_UUID_RE.test(raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
 
 function isPrivateLanIpv4(ip) {
   const parts = String(ip).split(".").map(Number);
@@ -128,6 +139,7 @@ export async function initGatewayConfig({
   ifaces = networkInterfaces(),
   hostLabel = hostname(),
   home = homedir(),
+  gatewayId = "",
   ...extensionOptions
 } = {}) {
   const targetPath = resolve(configPath);
@@ -233,12 +245,17 @@ export async function initGatewayConfig({
       : primaryLanUrl;
   const qrTailscaleUrl = (runtimeHost === "0.0.0.0" || runtimeHost === "::") ? (tailscaleUrls[0] ?? "") : "";
 
+  const stateDir = resolve(dirname(targetPath), nextConfig.runtimeDirectory ?? "gateway-runtime");
+  const resolvedGatewayId = String(gatewayId ?? "").trim().toLowerCase()
+    || await readGatewayIdFromStateDir(stateDir);
+
   const pairingUri = buildPairingUri({
     lanUrl: qrLanUrl,
     tailscaleUrl: qrTailscaleUrl,
     publicUrl,
     appKey,
     hostLabel,
+    gatewayId: resolvedGatewayId,
   });
 
   return {
@@ -248,6 +265,7 @@ export async function initGatewayConfig({
     host,
     port: effectivePort,
     appKey,
+    gatewayId: resolvedGatewayId,
     loopbackUrl,
     lanUrls,
     tailscaleUrls,

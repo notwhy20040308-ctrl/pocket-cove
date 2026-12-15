@@ -1,4 +1,5 @@
 import { createProjectContext } from "./project-context.mjs";
+import { timed } from "../../runtime/request-timing.mjs";
 import { readApmConnection } from "./project-source.mjs";
 import { ledgerProjects } from "./ledger-projects.mjs";
 import { jsonUpstream } from "../../shared/common.mjs";
@@ -47,15 +48,18 @@ export function createApmWorkbenchProvider({
   const projectContext = existingContext ?? createProjectContext(config, overrides);
   const proxy = workbenchProxy(config, {
     forceUpstreamIncludeNative: "0",
-    async mergeMissions(apmSnapshot, searchParams, routeContext) {
-      if (!wantsNativeMissions(searchParams)) return apmSnapshot;
+    readNative(searchParams, routeContext) {
+      if (!wantsNativeMissions(searchParams) || proxyOptions?.mergeMissions) return;
       const activeCoordination = routeContext?.coordination ?? coordination;
-      if (!activeCoordination?.projectDirectory) return apmSnapshot;
-      const nativeSnapshot = await readNativeMissions({
+      if (!activeCoordination?.projectDirectory) return;
+      return timed("nativeDirectory", () => readNativeMissions({
         coordination: activeCoordination,
         config,
         searchParams,
-      });
+      }));
+    },
+    mergeMissions(apmSnapshot, searchParams, _routeContext, nativeSnapshot) {
+      if (!nativeSnapshot) return apmSnapshot;
       return mergeMissionsSnapshots(apmSnapshot, nativeSnapshot, {
         state: searchParams?.get("state") || null,
         includeEnded: wantsEndedMissions(searchParams),
@@ -71,6 +75,10 @@ export function createApmWorkbenchProvider({
       return { ...caps };
     },
     projectContext,
+    invalidateReads() {
+      proxy.invalidate();
+      projectContext.projectState?.invalidate?.();
+    },
     async readCoordinators(gatewayId) {
       try {
         const { origin, headers } = await readApmConnection(config.apmConnectionFile);

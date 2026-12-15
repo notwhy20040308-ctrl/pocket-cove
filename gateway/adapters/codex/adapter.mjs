@@ -1,3 +1,4 @@
+import { timed } from "../../runtime/request-timing.mjs";
 import { versionedRead } from "../shared/versioned-read.mjs";
 import { codexSessionReferences } from "./session-references.mjs";
 import { codexScheduledTasks } from "./scheduled-tasks.mjs";
@@ -990,7 +991,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     ensureRpc, nativeId, get, recordFor, titles, project, bridge, desktop, stop, codexWorkFact, config, runCli, queueReady, permissions,
   });
   return {
-    desktop, permissions, scheduledTasks: codexScheduledTasks(config.codexHome),
+    desktop, permissions, scheduledTasks: codexScheduledTasks(config.codexHome, {
+      rollout: async id => data.rolloutReader((await get(id)).file),
+    }),
     async canClearGoal(id, options) {
       if (managed || !desktopCandidate(id)) return false;
       const row = await get(id).catch(() => undefined);
@@ -1089,8 +1092,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     } : undefined,
     ensureRpc,
     async health(options) {
-      database().prepare("SELECT id FROM threads LIMIT 1").get();
-      const owner = await desktop?.lifecycleCapabilities(true, options);
+      timed("sqlite.codex", () => database().prepare("SELECT id FROM threads LIMIT 1").get());
+      const owner = await timed("desktop.codex", () => desktop?.lifecycleCapabilities(true, options));
       const ready = managed || owner?.initialized === true || await queueReady();
       return { ready, detail: owner?.initialized || managed ? "本机会话索引与原生写入就绪"
         : ready ? "本机会话可读，等待消息可进入原 Codex 队列" : "本机会话可读，等待原 Codex 桌面连接恢复",

@@ -4,6 +4,7 @@ import { readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/pro
 import { createServer } from "node:http";
 import { relative, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 
 const root = process.env.POCKET_PROBE_ROOT;
 const threadKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -199,7 +200,13 @@ function forwardDesktopInput(line, packet) {
   child.stdin.write(line + "\n");
 }
 
-// This bridge is installed as a standalone file alongside the Desktop launcher.
+// Older standalone bridges have no contracts directory. Keep explicit
+// workspaces working there, without inventing a second project matcher.
+const { workspaceProject } = await import("../../contracts/document-roots.mjs").catch(error => {
+  if (error.code === "ERR_MODULE_NOT_FOUND") return {};
+  throw error;
+});
+
 function validThreadConfig(config) {
   if (config === null || typeof config !== "object" || Object.getPrototypeOf(config) !== Object.prototype) return false;
   const keys = Object.keys(config);
@@ -223,11 +230,19 @@ async function createParams(input) {
   const actual = await realpath(cwd);
   const authorized = await Promise.all(roots.map(path => realpath(path).catch(() => undefined)));
   // Resolve junctions and symlinks before applying the explicitly configured workspace boundary.
-  if (!authorized.some(path => {
+  const registered = authorized.some(path => {
     if (!path) return false;
     const child = relative(path, actual);
     return child === "" || (!isAbsolute(child) && child !== ".." && !/^\.\.[/\\]/.test(child));
-  }) || !(await stat(actual)).isDirectory()) return;
+  });
+  if (!registered) {
+    const opts = { platform: process.platform };
+    // Neither a path outside a project nor a junction out of one can
+    // acquire project status by resolving to a different directory.
+    if (!workspaceProject?.(config, cwd, opts) || !workspaceProject(config, actual, opts) ||
+        relative(cwd, actual) !== "") return;
+  }
+  if (!(await stat(actual)).isDirectory()) return;
   return { ...input, cwd: actual };
 }
 
@@ -422,6 +437,31 @@ async function checkModelWrite(res, params) {
   }
 }
 
+function hasStoredGoal(threadId) {
+  const home = process.env.CODEX_HOME;
+  if (!home) return false;
+  let db;
+  try {
+    db = new DatabaseSync(join(home, "goals_1.sqlite"), { readOnly: true });
+    db.exec("PRAGMA busy_timeout=20");
+    const row = db.prepare("SELECT objective FROM thread_goals WHERE thread_id=?").get(threadId);
+    return typeof row?.objective === "string";
+  } catch {
+    return false;
+  } finally {
+    try { db?.close(); } catch {}
+  }
+}
+
+async function resumeGoalThread(threadId, deadline) {
+  const ready = thread => thread?.id === threadId && ["idle", "active"].includes(thread.status?.type);
+  const resumed = await childRpc("thread/resume", { threadId, excludeTurns: true }, deadline, threadId);
+  if (!resumed || resumed.error) return undefined;
+  if (ready(resumed.result?.thread)) return resumed.result.thread;
+  const reloaded = await childRpc("thread/read", { threadId, includeTurns: false }, deadline);
+  return ready(reloaded?.result?.thread) ? reloaded.result.thread : undefined;
+}
+
 async function controlGoal(res, method, params, handlers) {
   const create = method === "thread/goal/create";
   const clear = method === "thread/goal/clear-checked";
@@ -451,10 +491,19 @@ async function controlGoal(res, method, params, handlers) {
   try {
     const deadline = Date.now() + 4800;
     const nativeRead = await childRpc("thread/read", { threadId, includeTurns: false }, deadline);
-    const thread = nativeRead?.result?.thread;
-    if (thread?.id !== threadId || !["idle", "active"].includes(thread.status?.type)) {
+    let thread = nativeRead?.result?.thread;
+    const isLoaded = value => value?.id === threadId && ["idle", "active"].includes(value.status?.type);
+    const notLoaded = thread?.id === threadId && thread.status?.type === "notLoaded";
+    if (!isLoaded(thread) && !(notLoaded && permitted.has("thread/resume"))) {
       reject("CODEX_GOAL_UNAVAILABLE");
       return;
+    }
+    if (write && notLoaded) {
+      thread = await resumeGoalThread(threadId, deadline);
+      if (!isLoaded(thread)) {
+        reject("CODEX_GOAL_UNAVAILABLE");
+        return;
+      }
     }
     let canSet = false;
     const readGoal = async () => {
@@ -463,8 +512,12 @@ async function controlGoal(res, method, params, handlers) {
       return current;
     };
     if (method === "thread/goal/clear-status") {
-      const current = (await readGoal())?.result;
-      reply({ result: { canClear: Boolean(current?.goal && goalProtocol.validGoalSnapshot(current, threadId)) } });
+      const packet = await readGoal();
+      if (packet?.result !== undefined) {
+        reply({ result: { canClear: Boolean(packet.result?.goal && goalProtocol.validGoalSnapshot(packet.result, threadId)) } });
+        return;
+      }
+      reply({ result: { canClear: Boolean(notLoaded && hasStoredGoal(threadId)) } });
       return;
     }
     if (clear) {

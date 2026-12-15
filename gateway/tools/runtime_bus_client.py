@@ -9,6 +9,7 @@ from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import ProxyHandler, Request, build_opener
+import uuid
 
 OPENER = build_opener(ProxyHandler({}))
 DEFAULT_AGENTBUS_URL = "http://127.0.0.1:8898"
@@ -16,6 +17,18 @@ DEFAULT_ROUTE_PREFIX = "/api/runtime/v1"
 STEER_FALLBACK_CODES = {"STEER_UNAVAILABLE", "TURN_IDLE", "TURN_SYNCING", "NO_ACTIVE_TURN", "TURN_MISMATCH", "TURN_CHANGED"}
 RUNNING_STATES = {"running", "busy", "streaming", "in_progress", "waiting_approval", "active"}
 TERMINAL_RECEIPT_STATES = {"applied", "completed", "rejected", "failed"}
+QUEUE_ACTION_ALIASES = {
+    "promote": "promote",
+    "send-now": "promote",
+    "send_now": "promote",
+    "now": "promote",
+    "cancel": "cancel",
+    "delete": "cancel",
+    "remove": "cancel",
+    "drop": "cancel",
+    "skip": "skip",
+    "check": "check",
+}
 
 
 @dataclass(frozen=True)
@@ -69,6 +82,21 @@ class ModelSettingsView:
             "provider": self.provider,
             "options": self.options,
         }
+
+
+def _read_http_error_body(error: HTTPError) -> dict[str, Any]:
+    try:
+        raw = error.read().decode("utf-8", errors="replace")
+    except Exception:
+        raw = ""
+    try:
+        body = json.loads(raw)
+    except Exception:
+        body = {"error": "http_error", "detail": raw or str(error)}
+    if not isinstance(body, dict):
+        body = {"error": "http_error", "detail": body}
+    body.setdefault("http_status", error.code)
+    return body
 
 
 def _http_error_code(error: HTTPError) -> str | None:
@@ -501,6 +529,196 @@ class RuntimeBusClient:
                 error.close()
                 return None
             raise
+
+    def list_operations(self, session_key: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        encoded = quote(session_key, safe="")
+        bounded = max(1, min(100, int(limit)))
+        qs = urlencode({"limit": bounded})
+        data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/operations?{qs}")
+        ops = data.get("operations", [])
+        return ops if isinstance(ops, list) else []
+
+    def get_operation_by_ref(self, reference: str) -> dict[str, Any] | None:
+        ref = str(reference or "").strip()
+        if not ref:
+            return None
+        encoded = quote(ref, safe="")
+        try:
+            data, _ = self._request_raw(f"{self.route_prefix}/operations/by-ref/{encoded}")
+            return data
+        except HTTPError as error:
+            if error.code == 404:
+                error.close()
+                return None
+            raise
+
+    def list_queued(self, session_key: str) -> dict[str, Any]:
+        status = self.get_status(session_key)
+        pending = status.get("pendingOperations")
+        if not isinstance(pending, list):
+            pending = []
+        return {
+            "sessionKey": status.get("sessionKey") or status.get("sessionId") or session_key,
+            "status": status.get("status"),
+            "currentTurnId": status.get("currentTurnId"),
+            "writable": status.get("writable"),
+            "pendingOperations": pending,
+            "pendingOperationsTruncated": bool(status.get("pendingOperationsTruncated", False)),
+        }
+
+    def resolve_queued_operation_id(
+        self,
+        session_key: str,
+        *,
+        operation_id: str | None = None,
+        reference: str | None = None,
+    ) -> str:
+        op_id = str(operation_id or "").strip()
+        if op_id:
+            return op_id
+        ref = str(reference or "").strip()
+        if not ref:
+            raise ValueError("请指定目标排队消息的 --op <operationId> 或 --ref <短编号，如 P-3Q5>")
+        ref_cf = ref.casefold()
+        snapshot = self.list_queued(session_key)
+        for item in snapshot.get("pendingOperations") or []:
+            item_ref = str(item.get("reference") or "").strip()
+            if item_ref and item_ref.casefold() == ref_cf:
+                found = item.get("operationId") or item.get("id")
+                if found:
+                    return str(found)
+        receipt = self.get_operation_by_ref(ref)
+        if receipt is None and ref.upper() != ref:
+            receipt = self.get_operation_by_ref(ref.upper())
+        if isinstance(receipt, dict) and receipt.get("operationId"):
+            op_session = receipt.get("sessionId") or receipt.get("sessionKey")
+            if op_session and op_session != session_key:
+                raise ValueError(f"引用 {ref} 属于会话 {op_session}，不属于目标会话 {session_key}")
+            return str(receipt["operationId"])
+        raise ValueError(f"未在会话 {session_key} 中找到引用为 {ref} 的排队消息")
+
+    def queue_action(
+        self,
+        session_key: str,
+        *,
+        target_operation_id: str,
+        action: str,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        canonical = QUEUE_ACTION_ALIASES.get(str(action or "").strip().lower())
+        if not canonical:
+            raise ValueError(f"不支持的队列操作: {action}（可选: promote/send-now, cancel/delete, skip, check）")
+        target_op = str(target_operation_id or "").strip()
+        if not target_op:
+            raise ValueError("缺少目标排队消息的 operationId")
+        if operation_id is not None:
+            outer_op = str(operation_id).strip()
+            if not outer_op:
+                raise ValueError("外层 operationId 不能为空")
+            if outer_op == target_op:
+                raise ValueError("外层 operationId 不能与目标排队消息的 operationId 相同")
+        else:
+            outer_op = f"queue-{canonical}-{uuid.uuid4().hex[:12]}"
+            while outer_op == target_op:
+                outer_op = f"queue-{canonical}-{uuid.uuid4().hex[:12]}"
+        encoded = quote(session_key, safe="")
+        payload = {
+            "operationId": outer_op,
+            "queueAction": {
+                "operationId": target_op,
+                "action": canonical,
+            },
+        }
+        data, _ = self._request_raw(f"{self.route_prefix}/sessions/{encoded}/messages", method="POST", payload=payload)
+        return {
+            **data,
+            "sessionKey": session_key,
+            "targetOperationId": target_op,
+            "queueAction": canonical,
+            "outerOperationId": outer_op,
+        }
+
+    def cancel_all_queued(
+        self,
+        session_key: str,
+        *,
+        operation_prefix: str | None = None,
+    ) -> dict[str, Any]:
+        snapshot = self.list_queued(session_key)
+        pending = snapshot.get("pendingOperations") or []
+        cancelled: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        prefix = str(operation_prefix or "").strip()
+        for idx, item in enumerate(pending):
+            target_op = item.get("operationId") or item.get("id")
+            if not target_op:
+                continue
+            target_op = str(target_op)
+            if item.get("canCancel") is False:
+                skipped.append(
+                    {
+                        "operationId": target_op,
+                        "reference": item.get("reference"),
+                        "receiptState": item.get("receiptState"),
+                        "reason": "NOT_CANCELABLE",
+                    }
+                )
+                continue
+            if prefix:
+                outer_op = f"{prefix}-{idx + 1}"
+                if len(outer_op) < 8:
+                    outer_op = f"qcancel-{outer_op}"
+            else:
+                outer_op = f"queue-cancel-{uuid.uuid4().hex[:12]}"
+            if outer_op == target_op:
+                outer_op = f"{outer_op}-x"
+            try:
+                res = self.queue_action(
+                    session_key,
+                    target_operation_id=target_op,
+                    action="cancel",
+                    operation_id=outer_op,
+                )
+                entry: dict[str, Any] = {
+                    "operationId": target_op,
+                    "reference": item.get("reference"),
+                    "outerOperationId": outer_op,
+                    "operation": res.get("operation"),
+                }
+                if res.get("recalledInput"):
+                    entry["recalledInput"] = res["recalledInput"]
+                cancelled.append(entry)
+            except HTTPError as error:
+                body = _read_http_error_body(error)
+                error.close()
+                errors.append(
+                    {
+                        "operationId": target_op,
+                        "reference": item.get("reference"),
+                        "http_status": error.code,
+                        "error": body.get("error") or body.get("code") or f"HTTP_{error.code}",
+                        "message": body.get("message") or body.get("detail") or str(error),
+                    }
+                )
+            except OSError as error:
+                errors.append(
+                    {
+                        "operationId": target_op,
+                        "reference": item.get("reference"),
+                        "error": "transport_error",
+                        "message": str(error),
+                    }
+                )
+        return {
+            "ok": len(errors) == 0,
+            "sessionKey": snapshot.get("sessionKey") or session_key,
+            "totalPending": len(pending),
+            "pendingOperationsTruncated": bool(snapshot.get("pendingOperationsTruncated", False)),
+            "cancelled": cancelled,
+            "skipped": skipped,
+            "errors": errors,
+        }
 
     def get_status(self, session_key: str) -> dict[str, Any]:
         encoded = quote(session_key, safe="")

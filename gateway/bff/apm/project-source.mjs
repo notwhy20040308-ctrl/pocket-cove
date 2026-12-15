@@ -16,14 +16,13 @@ export async function readApmConnection(file) {
 export function apmServiceProjectSource(connectionFile, {
   ttlMs = 2000, timeoutMs = 2500, staleGraceMs = 15000, clock = Date.now,
 } = {}) {
-  const targetFile = typeof connectionFile === "string" && connectionFile.trim() ? connectionFile.trim() : undefined;
   let cached;
   let lastGood;
   let activeRead;
   const lifecycle = new AbortController();
 
   async function get(path) {
-    const { origin, headers } = await readApmConnection(targetFile);
+    const { origin, headers } = await readApmConnection(connectionFile);
     return jsonUpstream(origin, path, { headers, timeout: timeoutMs, signal: lifecycle.signal });
   }
 
@@ -51,17 +50,19 @@ export function apmServiceProjectSource(connectionFile, {
     return lastGood ? { ...lastGood.value, stale: true, available: clock() < lastGood.until } : unavailable;
   }
 
-  function snapshot({ fresh = false } = {}) {
-    if (!targetFile || lifecycle.signal.aborted) return unavailable;
+  function snapshot({ fresh = false, refresh = false } = {}) {
+    if (!connectionFile || lifecycle.signal.aborted) return unavailable;
     if (!activeRead) {
-      if (!fresh && cached && clock() < cached.until) return cached.value ?? stale();
-      activeRead = read().then((value) => {
+      if (!fresh && !refresh && cached && clock() < cached.until) return cached.value ?? stale();
+      const flight = read().then((value) => {
         if (lifecycle.signal.aborted) return unavailable;
+        if (activeRead !== flight) return value;
         const now = clock();
         cached = { until: now + ttlMs, value };
         if (value !== undefined) lastGood = value.available ? { until: now + staleGraceMs, value } : undefined;
         return value;
-      }).finally(() => { activeRead = undefined; });
+      }).finally(() => { if (activeRead === flight) activeRead = undefined; });
+      activeRead = flight;
     }
     // Write validation requires a live result even when it shares a read with browsing.
     return activeRead.then(value => value ?? (fresh ? unavailable : stale()));
@@ -69,6 +70,9 @@ export function apmServiceProjectSource(connectionFile, {
 
   return {
     snapshot,
+    invalidate() {
+      cached = activeRead = undefined;
+    },
     cached() {
       snapshot();
       return cached?.value && clock() < cached.until ? cached.value : stale();

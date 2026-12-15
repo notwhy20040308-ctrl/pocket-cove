@@ -24,7 +24,10 @@ RESULT = {
     5: "ADMIN_CONFIRMATION_REQUIRED",
     6: "ACCOUNT_CHANGED",
     7: "INSTALL_FAILED",
+    8: "SERVICE_MISSING",
+    9: "INSTALL_STATE_UNKNOWN",
 }
+SERVER_CAPABILITY = "/CapabilityName:OpenSSH.Server~~~~0.0.1.0"
 
 
 def settings(account, destination, source, key, privilege):
@@ -84,6 +87,28 @@ def host_key():
     return " ".join(fields[:2])
 
 
+def install_server():
+    # SCM may still report "missing" between capability installation and reboot.
+    # A retry must not start another install while Windows is servicing the first.
+    info = run(system("dism.exe"), "/Online", "/English", "/Get-CapabilityInfo",
+               SERVER_CAPABILITY, timeout=60)
+    field = re.search(rb"(?im)^[ \t]*State[ \t]*:[ \t]*([^\r\n]+)", info.stdout)
+    if info.returncode or not field:
+        return 9
+    state = field[1].lower().replace(b" ", b"").strip()
+    if state in (b"installpending", b"uninstallpending", b"removepending"):
+        return 3
+    if state == b"installed":
+        return 8 if service() == "missing" else 0
+    if state not in (b"notpresent", b"staged"):
+        return 9
+    proc = run(system("dism.exe"), "/Online", "/Add-Capability",
+               SERVER_CAPABILITY, "/NoRestart", timeout=480)
+    if proc.returncode == 3010:
+        return 3
+    return 7 if proc.returncode else 0
+
+
 def configure(args):
     config, line = settings(*args)
     directory = root()
@@ -98,12 +123,9 @@ def configure(args):
     if status == "running":
         return 0 if ssh_config.exists() and authorized.exists() else 2
     if status == "missing":
-        proc = run(system("dism.exe"), "/Online", "/Add-Capability",
-                   "/CapabilityName:OpenSSH.Server~~~~0.0.1.0", "/NoRestart", timeout=480)
-        if proc.returncode == 3010:
-            return 3
-        if proc.returncode:
-            return 7
+        result = install_server()
+        if result:
+            return result
         status = service()
     if status != "stopped":
         return 1

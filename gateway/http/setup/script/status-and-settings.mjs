@@ -10,6 +10,7 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
 
   function renderPeers() {
     const peers = state.peers || [];
+    renderOutbound();
     $("peerTile").classList.toggle("hidden", !peers.length);
     if (!peers.length) return;
     $("peerTitle").textContent = t("peerTitle");

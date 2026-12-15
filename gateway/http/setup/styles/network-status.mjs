@@ -91,6 +91,10 @@ export const networkStatusCss = `  /* Conditional blocking firewall rules card (
   #terminalRequests label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   #terminalRequests input { accent-color: var(--accent); }
   #terminalRequests .banner { flex-basis: 100%; }
+  #terminalReverse .tile-row, #peerTerminalActions .tile-row {
+    flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
+  #terminalReverse strong, #peerTerminalActions strong { flex: 1 1 160px; overflow-wrap: anywhere; }
 
   .tile-row {
     display: flex;

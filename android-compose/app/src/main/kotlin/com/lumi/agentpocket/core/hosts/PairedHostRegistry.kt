@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -56,14 +57,69 @@ internal data class HostEntry(
     }
 }
 
+internal data class HostConnectionSnapshot(
+    val appKey: String = "",
+    val lanBase: String = "",
+    val publicBase: String = "",
+    val tailscaleBase: String = "",
+    val relayBase: String = "",
+) {
+    fun normalizedUrls(): Set<String> = buildSet {
+        listOf(lanBase, publicBase, tailscaleBase, relayBase).forEach { raw ->
+            val cleaned = PocketHttp.cleanUrl(raw)
+            if (cleaned.isNotEmpty() && !isLoopbackEndpoint(cleaned)) add(cleaned)
+        }
+    }
+
+    companion object {
+        internal fun isLoopbackEndpoint(url: String): Boolean {
+            val host = runCatching { URI(url).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
+            return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+        }
+    }
+}
+
 internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
     fun pairingMatch(gatewayId: String, sameConnection: (HostEntry) -> Boolean): HostEntry? {
         val incoming = gatewayId.trim()
         if (incoming.isNotEmpty()) {
             val identified = hosts.filter { it.gatewayId.equals(incoming, ignoreCase = true) }
-            if (identified.isNotEmpty()) return identified.singleOrNull()
+            if (identified.size == 1) return identified.first()
+            if (identified.size > 1) {
+                return identified.firstOrNull { it.hostId == active }
+                    ?: identified.minWithOrNull(
+                        compareByDescending<HostEntry> { it.shortLabel.isNotBlank() || it.alias.isNotBlank() }
+                            .thenBy { it.slotNumber }
+                    )
+            }
+            return hosts.singleOrNull { it.gatewayId.isBlank() && sameConnection(it) }
         }
-        return hosts.singleOrNull { it.gatewayId.isBlank() && sameConnection(it) }
+        return hosts.singleOrNull { sameConnection(it) }
+    }
+
+    fun resolvePairingTarget(
+        payload: AgentPocketPairingPayload,
+        snapshotOf: (HostEntry) -> HostConnectionSnapshot,
+    ): HostEntry? {
+        val incomingUrls = HostConnectionSnapshot(
+            lanBase = payload.lanBase,
+            publicBase = payload.publicBase,
+            tailscaleBase = payload.tailscaleUrl,
+            relayBase = payload.relayBase,
+        ).normalizedUrls()
+        val cache = HashMap<String, HostConnectionSnapshot>(hosts.size)
+        fun snap(entry: HostEntry): HostConnectionSnapshot = cache.getOrPut(entry.hostId) { snapshotOf(entry) }
+
+        val byIdentityOrKey = pairingMatch(payload.gatewayId) { host ->
+            val savedKey = snap(host).appKey
+            payload.appKey.isNotEmpty() && savedKey.isNotEmpty() && savedKey == payload.appKey
+        }
+        if (byIdentityOrKey != null) return byIdentityOrKey
+
+        if (incomingUrls.isEmpty()) return null
+        return pairingMatch(payload.gatewayId) { host ->
+            snap(host).normalizedUrls().any { it in incomingUrls }
+        }
     }
 
     fun activeEntry(): HostEntry =
@@ -262,6 +318,22 @@ internal class PairedHostRegistry(private val context: Context) {
         })
     }
 
+    private fun connectionSnapshot(host: HostEntry): HostConnectionSnapshot =
+        PocketStore(context, host.hostId).use { store ->
+            val defaultLan = if (host.hostId == HostIndex.DEFAULT) BuildConfigLocal.LAN_BASE_URL else ""
+            val defaultPublic = if (host.hostId == HostIndex.DEFAULT) BuildConfigLocal.PUBLIC_BASE_URL else ""
+            HostConnectionSnapshot(
+                appKey = PocketHttp.activeAppKey(store),
+                lanBase = store.get("lan_base", defaultLan),
+                publicBase = store.get("public_base", defaultPublic),
+                tailscaleBase = store.get("tailscale_base", ""),
+                relayBase = store.get("relay_base", ""),
+            )
+        }
+
+    fun findMatchingHost(payload: AgentPocketPairingPayload, hostIndex: HostIndex = index()): HostEntry? =
+        hostIndex.resolvePairingTarget(payload, ::connectionSnapshot)
+
     fun pair(payload: AgentPocketPairingPayload): String = synchronized(lock) {
         require(
             payload.lanBase.isNotBlank() ||
@@ -270,17 +342,7 @@ internal class PairedHostRegistry(private val context: Context) {
                 payload.relayBase.isNotBlank()
         ) { context.getString(R.string.groups_need_url) }
         val index = index()
-        val known = index.pairingMatch(payload.gatewayId) { host ->
-            PocketStore(context, host.hostId).use { store ->
-                val key = PocketHttp.activeAppKey(store)
-                key.isNotEmpty() && key == payload.appKey && (
-                    payload.lanBase.isNotEmpty() && store.get("lan_base", BuildConfigLocal.LAN_BASE_URL) == payload.lanBase ||
-                        payload.publicBase.isNotEmpty() && store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL) == payload.publicBase ||
-                        payload.tailscaleUrl.isNotEmpty() && store.get("tailscale_base", "") == payload.tailscaleUrl ||
-                        payload.relayBase.isNotEmpty() && store.get("relay_base", "") == payload.relayBase
-                    )
-            }
-        }
+        val known = findMatchingHost(payload, index)
         require(payload.appKey.isNotEmpty()) { context.getString(R.string.groups_need_key) }
         val blank = index.hosts.singleOrNull()?.takeIf { entry ->
             entry.gatewayId.isBlank() && entry.hostId != HostIndex.DEFAULT && PocketStore(context, entry.hostId).use {
@@ -290,19 +352,32 @@ internal class PairedHostRegistry(private val context: Context) {
         }
         val id = known?.hostId ?: blank?.hostId ?: UUID.randomUUID().toString()
         PocketStore(context, id).use { store ->
+            val defaultLan = if (id == HostIndex.DEFAULT) BuildConfigLocal.LAN_BASE_URL else ""
+            val defaultPublic = if (id == HostIndex.DEFAULT) BuildConfigLocal.PUBLIC_BASE_URL else ""
+            val mergedLan = payload.lanBase.ifEmpty { if (known == null) "" else store.get("lan_base", defaultLan) }
+            val mergedPublic = payload.publicBase.ifEmpty { if (known == null) "" else store.get("public_base", defaultPublic) }
+            val mergedTailscale = payload.tailscaleUrl.ifEmpty { if (known == null) "" else store.get("tailscale_base", "") }
+            val mergedRelay = payload.relayBase.ifEmpty { if (known == null) "" else store.get("relay_base", "") }
+            val mergedInvite = payload.relayInvite.ifEmpty { if (known == null) "" else store.get("relay_invite", "") }
+            val mergedMode = if (known != null && payload.mode == "lan" && (mergedPublic.isNotBlank() || mergedRelay.isNotBlank())) {
+                "auto"
+            } else {
+                payload.mode
+            }
             val updates = linkedMapOf(
-                "lan_base" to payload.lanBase.ifEmpty { if (known == null) "" else store.get("lan_base", BuildConfigLocal.LAN_BASE_URL) },
-                "public_base" to payload.publicBase.ifEmpty { if (known == null) "" else store.get("public_base", BuildConfigLocal.PUBLIC_BASE_URL) },
-                "tailscale_base" to payload.tailscaleUrl.ifEmpty { if (known == null) "" else store.get("tailscale_base", "") },
-                "relay_base" to payload.relayBase.ifEmpty { if (known == null) "" else store.get("relay_base", "") },
-                "relay_invite" to payload.relayInvite.ifEmpty { if (known == null) "" else store.get("relay_invite", "") },
+                "lan_base" to mergedLan,
+                "public_base" to mergedPublic,
+                "tailscale_base" to mergedTailscale,
+                "relay_base" to mergedRelay,
+                "relay_invite" to mergedInvite,
                 "app_key" to payload.appKey,
-                "net_mode" to payload.mode,
+                "net_mode" to mergedMode,
                 "last_good_base" to "",
                 "last_good_channel" to ""
             )
             store.putAll(updates)
         }
+        if (known != null) PocketHttp.clearRouteCooldowns()
         val fallbackHost = runCatching {
             URI(payload.lanBase.ifEmpty { payload.tailscaleUrl }.ifEmpty { payload.publicBase }.ifEmpty { payload.relayBase }).host.orEmpty()
         }.getOrDefault("")

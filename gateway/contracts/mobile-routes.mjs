@@ -33,6 +33,39 @@ export function acceptsLegacyReleaseChannel(params) {
 }
 
 export const attachmentUploadPath = "/api/attachments/relay";
+export const collaborationPath = "/api/device/collaboration";
+export const delegationsPath = "/api/device/delegations";
+export const deviceFilesPath = "/api/device/files";
+const deviceFilesActions = new Set(["roots", "list", "preview"]);
+const deviceFileRootId = /^[a-z0-9_-]{1,64}$/i;
+export function deviceFilesRoute(method, target) {
+  if (method !== "GET" || typeof target !== "string") return;
+  if (target.length > 3000 || target.includes("#") || !/^\/api\/[!#$&'()*+,./0-9:;=?@A-Z_%~-]+$/i.test(target)) return;
+  const [path, query] = target.split(/\?(.*)/s);
+  if (!path.startsWith(deviceFilesPath + "/")) return;
+  const action = path.slice(deviceFilesPath.length + 1);
+  if (!deviceFilesActions.has(action)) return;
+  if (action === "roots") return query === undefined ? { action } : undefined;
+  if (query === undefined) return;
+  const params = new URLSearchParams(query);
+  for (const key of params.keys()) {
+    if ((key !== "root" && key !== "path") || params.getAll(key).length !== 1) return;
+  }
+  const root = params.get("root");
+  if (!root || !deviceFileRootId.test(root)) return;
+  const relPath = params.get("path") ?? "";
+  if (action === "preview" && !relPath) return;
+  if (relPath.length > 1024) return;
+  return { action, root, path: relPath };
+}
+export function delegationOperation(method, target) {
+  if (method === "GET" && target.startsWith(delegationsPath + "?")) return { action: "list" };
+  if (method !== "POST") return;
+  if (target === delegationsPath) return { action: "submit" };
+  const cancel = /^\/api\/device\/delegations\/([A-Za-z0-9_-]{1,128})\/cancel$/.exec(target);
+  if (cancel) return { action: "cancel", id: cancel[1] };
+}
+export const handoffPath = "/api/device/handoff";
 export const attachmentDownload = (target) => /^\/api\/attachments\/att-\d{8}-[a-f0-9-]{36}(?:\?thumb=1)?$/.test(target);
 const mediaRoute = /^\/api\/agents\/sessions\/(([a-z][a-z0-9_-]{0,31})(?::|%3[Aa])[a-zA-Z0-9_-]{1,128})\/media\/([A-Za-z0-9_-]{22})\/(thumb|full|poster|clip|lossless)$/;
 export const mediaDownloadProfiles = Object.freeze({
@@ -275,6 +308,9 @@ export function classifyMobileTransfer(target) {
 
 // Pairing terminates at the relay connector. Forwarded routes continue to the gateway.
 export function gatewayPermitted(method, target) {
+  if (typeof target === "string" && delegationOperation(method, target)) return true;
+  if (method === "POST" && target === collaborationPath) return true;
+  if (typeof target === "string" && deviceFilesRoute(method, target)) return true;
   return target !== pairPath && permitted(method, target);
 }
 

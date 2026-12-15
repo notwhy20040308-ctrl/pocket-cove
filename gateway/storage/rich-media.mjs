@@ -1,4 +1,9 @@
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, readdir, rename, stat, unlink, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { HttpError } from "../shared/common.mjs";
@@ -6,9 +11,17 @@ import { HttpError } from "../shared/common.mjs";
 const worker = fileURLToPath(new URL("./rich_media_windows.py", import.meta.url));
 const capacity = 2;
 const maxBytes = 4 << 20;
+const clipPreviewProfile = "m720-v1";
+const clipPreviewMaxBytes = 24 << 20;
 export const busy = () => new HttpError(429, "MEDIA_BUSY", "图片处理中，请稍后重试");
 
-export function imageStorage({ python = process.env.AGENT_POCKET_MEDIA_PYTHON || "python", timeoutMs = 8000 } = {}) {
+export function imageStorage({
+  python = process.env.AGENT_POCKET_MEDIA_PYTHON || "python",
+  timeoutMs = 8000,
+  transcodeTimeoutMs = 60000,
+  previewCacheDir = join(tmpdir(), "agent-pocket-rich-media-previews"),
+  previewCacheMaxBytes = 512 << 20,
+} = {}) {
   let active = 0;
   const queue = [];
   function wake() {
@@ -40,7 +53,37 @@ export function imageStorage({ python = process.env.AGENT_POCKET_MEDIA_PYTHON ||
   }
   const cache = new Map();
   const hints = new Map();
+  const inFlightTranscodes = new Map();
+  let previewDirReady;
   let cachedBytes = 0;
+  async function ensurePreviewDir() {
+    previewDirReady ??= (async () => {
+      await mkdir(previewCacheDir, { recursive: true });
+      const entries = await readdir(previewCacheDir).catch(() => []);
+      await Promise.all(entries.filter(n => n.endsWith(".part")).map(n => unlink(join(previewCacheDir, n)).catch(() => {})));
+    })();
+    return previewDirReady;
+  }
+  async function prunePreviewCache() {
+    const entries = await readdir(previewCacheDir).catch(() => []);
+    const files = [];
+    let total = 0;
+    for (const name of entries) {
+      if (!name.endsWith(".mp4")) continue;
+      const full = join(previewCacheDir, name);
+      const info = await stat(full).catch(() => null);
+      if (!info?.isFile()) continue;
+      total += info.size;
+      files.push({ full, size: info.size, mtimeMs: info.mtimeMs });
+    }
+    if (total <= previewCacheMaxBytes) return;
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const item of files) {
+      if (total <= previewCacheMaxBytes) break;
+      await unlink(item.full).catch(() => {});
+      total -= item.size;
+    }
+  }
   async function run(request, signal) {
     await acquire(request.variant, signal);
     try {
@@ -52,7 +95,8 @@ export function imageStorage({ python = process.env.AGENT_POCKET_MEDIA_PYTHON ||
         const abort = () => proc.kill();
         signal?.addEventListener("abort", abort, { once: true });
         let timedOut = false;
-        const deadline = setTimeout(() => { timedOut = true; abort(); }, timeoutMs);
+        const limitMs = request.variant === "transcode-clip" ? transcodeTimeoutMs : timeoutMs;
+        const deadline = setTimeout(() => { timedOut = true; abort(); }, limitMs);
         const chunks = [];
         let size = 0;
         proc.stdout.on("data", chunk => {
@@ -186,8 +230,57 @@ export function imageStorage({ python = process.env.AGENT_POCKET_MEDIA_PYTHON ||
       return stream;
     } catch (error) { abort(); throw error; }
   }
+  async function prepareClip(request, signal) {
+    signal?.throwIfAborted();
+    await ensurePreviewDir();
+    const keyHash = createHash("sha256").update(clipPreviewProfile + "\0" + request.identity).digest("hex");
+    const target = join(previewCacheDir, keyHash + ".mp4");
+    const cached = await stat(target).catch(() => null);
+    if (cached?.isFile() && cached.size > 0 && cached.size <= clipPreviewMaxBytes) {
+      // Always verify live source handle + identity before serving cached preview bytes.
+      await run({ ...request, variant: "probe" }, signal);
+      const now = new Date();
+      await utimes(target, now, now).catch(() => {});
+      return { file: target, size: cached.size, profile: clipPreviewProfile };
+    }
+    let job = inFlightTranscodes.get(keyHash);
+    if (!job) {
+      const part = join(previewCacheDir, `${keyHash}.${randomBytes(6).toString("hex")}.part`);
+      job = (async () => {
+        try {
+          await run({ ...request, variant: "transcode-clip", output_file: part });
+          const built = await stat(part);
+          if (!built.isFile() || built.size <= 0 || built.size > clipPreviewMaxBytes) {
+            throw new Error("Invalid transcoded clip size");
+          }
+          await rename(part, target);
+          await prunePreviewCache().catch(() => {});
+          return { file: target, size: built.size, profile: clipPreviewProfile };
+        } catch (error) {
+          await unlink(part).catch(() => {});
+          throw error;
+        } finally {
+          inFlightTranscodes.delete(keyHash);
+        }
+      })();
+      inFlightTranscodes.set(keyHash, job);
+    }
+    if (!signal) return job;
+    return await new Promise((resolve, reject) => {
+      if (signal.aborted) return reject(signal.reason);
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+      job.then(
+        value => { signal.removeEventListener("abort", onAbort); resolve(value); },
+        err => { signal.removeEventListener("abort", onAbort); reject(err); },
+      );
+    });
+  }
+  function openPreparedClip(file, start, end) {
+    return createReadStream(file, { start, end });
+  }
   return {
-    inspect, inspectFiles, openClip,
+    inspect, inspectFiles, openClip, prepareClip, openPreparedClip,
     async probe(request, signal) {
       return (await inspect(request, signal)).identity;
     },

@@ -152,10 +152,12 @@ export function createAntigravityReadIndex(store) {
         verify: record => matchesLocator(record, locator.byte_offset, locator),
       });
     },
-    turn(scope, anchor) {
+    turn(scope, anchor, info) {
       if (!/^ag-\d+$/.test(anchor)) return;
       const range = store.locateTurnRange(scope, anchor);
       const locator = range && store.locateMessage(scope, anchor);
+      if (info && locator && (readIndexFileIdentity(info) !== locator.file_identity ||
+          readIndexSourceStamp(info) !== locator.source_stamp)) return;
       if (locator) return { range, verifyAnchor: (record, offset, stat) =>
         matchesLocator(record, offset, locator) &&
         range.start === locator.turn_start_offset && range.end === locator.turn_end_offset &&

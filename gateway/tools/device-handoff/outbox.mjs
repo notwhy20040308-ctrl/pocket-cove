@@ -15,8 +15,11 @@ const digest = value => createHash("sha256").update(value).digest("hex");
 const targetOf = value => deviceTarget(value.gatewayId, value.sessionId);
 const ageLimit = 24 * 3600000;
 
-async function snapshot(root, path) {
+async function snapshot(root, input) {
+  const original = typeof input === "string" ? undefined : input;
+  const path = original ? original.localPath : input;
   const meta = await stat(path);
+  if (original && meta.size !== original.byteLength) throw Error("SOURCE_CHANGED");
   if (!meta.isFile() || !meta.size || meta.size > fileTransferLimits.maxFileBytes) throw Error("File must be 1 byte to 64 MiB");
   const temp = join(root, "." + randomUUID());
   try {
@@ -24,11 +27,12 @@ async function snapshot(root, path) {
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(temp)) hash.update(chunk);
     const current = await stat(path);
-    if (current.size !== meta.size || current.mtimeMs !== meta.mtimeMs) throw Error("File changed during submission");
+    if (current.size !== meta.size || current.mtimeMs !== meta.mtimeMs) throw Error("SOURCE_CHANGED");
     const sha256 = hash.digest("hex");
+    if (original && sha256 !== original.sha256) throw Error("SOURCE_CHANGED");
     const dest = join(root,sha256);
     if (!await stat(dest).catch(()=>null)) await rename(temp,dest);
-    return {name:basename(path), mediaType:types[extname(path).toLowerCase()] ?? "application/octet-stream",
+    return {name:original?.name ?? basename(path), mediaType:original?.mediaType ?? types[extname(path).toLowerCase()] ?? "application/octet-stream",
       byteLength:meta.size, sha256};
   } finally { await unlink(temp).catch(error=>{if(error.code!=="ENOENT") throw error;}); }
 }
@@ -57,13 +61,17 @@ export function openOutbox(root) {
   let closed = false;
   return {
     get, save,
+    find: id => read.get(id) ? get(id) : undefined,
+    mobileJobs: source => db.prepare("SELECT body FROM jobs WHERE json_extract(body,'$.mobileKey') IS NOT NULL " +
+      "AND json_extract(body,'$.source.gatewayId')=? AND json_extract(body,'$.source.sessionId')=? ORDER BY rowid DESC")
+      .all(source.gatewayId,source.sessionId).map(row=>JSON.parse(row.body)),
     file: hash=>join(root,hash),
     list: ()=>db.prepare("SELECT body FROM jobs ORDER BY rowid DESC").all().map(row=>JSON.parse(row.body)),
     resumable(now=Date.now()) {
       return db.prepare("SELECT id FROM jobs WHERE json_extract(body,'$.watchUntil') > ?").all(now)
         .map(row=>get(row.id)).filter(job=>!final.has(job.state));
     },
-    async submit({id=randomUUID(), target, source, text, files=[], automatic=false}) {
+    async submit({id=randomUUID(), target, source, text, files=[], automatic=false, mobileKey,sourceProjectId}) {
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || typeof text !== "string" || !text.trim() || files.length>8) {
         throw Error("Specify an operation ID, non-empty text, and at most eight files");
       }
@@ -79,11 +87,12 @@ export function openOutbox(root) {
       }
       const fingerprint = digest(JSON.stringify([target,source,text,attachments]));
       const job = {id, target, source, text, files:attachments, fingerprint, revision:0, state:"staged",
+        ...(mobileKey && {mobileKey,sourceProjectId}),
         marker:"[Pocket " + randomUUID() + "]", returnId:randomUUID(), created:Date.now(), updated:Date.now(),
         ...(automatic ? {watchUntil:Date.now()+ageLimit} : {})};
       db.prepare("INSERT OR IGNORE INTO jobs VALUES(?,0,?)").run(id,JSON.stringify(job));
       const existing = get(id);
-      if (existing.fingerprint !== fingerprint) throw Error("Operation ID already used");
+      if (existing.fingerprint !== fingerprint || existing.mobileKey !== mobileKey) throw Error("Operation ID already used");
       return existing;
     },
     cancel(id) {
@@ -134,6 +143,11 @@ async function deliver(box, job, peer, returning) {
     }
   }
   let text = job.marker + "\n" + job.text;
+  if (!returning && job.source && job.sourceProjectId) {
+    const url = conversationReference("conversation://gateway/" + job.source.gatewayId + "/" + job.source.sessionId);
+    const origin = url && "\n\n[来源会话](" + url.href + ") · " + JSON.stringify(job.sourceProjectId);
+    if (origin && text.length + origin.length <= 12000) text += origin;
+  }
   if (returning) {
     const ref = conversationReference("conversation://gateway/" + job.target.gatewayId + "/" + job.target.sessionId);
     const jump = ref ? "[查看目标会话](" + ref.href + ")\n" : "";
@@ -171,10 +185,18 @@ export async function runOne(box,id,peers,request=fetch,runner) {
   try {
     const returning = job.state.startsWith("return_");
     const peer = await connectPeer(returning ? job.source : job.target, peers, request);
-    if (job.state === "staged" || job.state === "return_staged") {
+    if (job.state === "staged" || job.state === "sending" || job.state === "return_staged") {
+      if (job.mobileKey && job.state === "staged") box.save(job,{state:"sending",reason:null});
       await deliver(box,job,peer,returning);
     } else if (returning) {
-      box.save(job,receipt(job,await peer.lookup(job.returnId),true));
+      const result = receipt(job,await peer.lookup(job.returnId),true);
+      // A desktop queue can still say queued after the native input is
+      // visible. Only the source gateway's exact return operation proves it.
+      if (job.mobileKey && result.state==="return_accepted" && result.returnReference &&
+          await peer.returnVisible?.(job.returnId,result.returnReference)) {
+        result.state="returned";
+      }
+      box.save(job,result);
     } else {
       const value = await peer.lookup(job.id).catch(error=>{
         if (error.status!==404) throw error;
@@ -184,30 +206,30 @@ export async function runOne(box,id,peers,request=fetch,runner) {
       if (value && !unconfirmed) box.save(job,receipt(job,value,false));
       else if (!value && job.state!=="checking") box.save(job,{state:"checking",reason:"MISSING_RECEIPT"});
       if (final.has(job.state)) return job;
-      const {seen,reply,unbound,cursor,reference} = await matchingAnswer(peer,job);
+      const {seen,reply,unbound,cursor,reference} = peer.answer ? await peer.answer(job.id) : await matchingAnswer(peer,job);
       if (cursor || job.historyCursor) box.save(job,{historyCursor:cursor});
       if (unconfirmed && value && reference && reference===value.reference) {
         box.save(job,receipt(job,value,false));
         if (final.has(job.state)) return job;
       }
-      if (reply) {
+      if (reply?.turnId && !unbound) {
         box.save(job,{state:job.source?"return_staged":"completed",targetState:"completed",
           answer:reply.text,answerId:reply.id,turnId:reply.turnId, truncated:!!reply.truncated});
         if (job.source) await deliver(box,job,await connectPeer(job.source,peers,request),true);
-      } else if (unbound) box.save(job,{state:"checking",reason:"AMBIGUOUS_TURN"});
+      } else if (unbound || reply) box.save(job,{state:"checking",reason:"AMBIGUOUS_TURN"});
       else if (seen && job.targetState!=="completed") box.save(job,{state:"running"});
     }
     return job;
   } catch(error) {
     if (error.message==="JOB_CHANGED") return box.get(id);
     const returnLeg = job.state.startsWith("return_");
-    const checking = job.state !== "staged" && job.state !== "return_staged";
+    const checking = !["staged","sending","return_staged"].includes(job.state);
     const changes = {reason:error.message};
     if (job.historyCursor && [400,404,409,410].includes(error.status)) changes.historyCursor=undefined;
     if (checking && (error.status===404 || Date.now()-job.attempted>=ageLimit)) {
       changes.state=returnLeg?"return_checking":"checking";
     }
-    if (!checking && [400,413,422].includes(error.status)) changes.state="rejected";
+    if (!checking && [400,413,422].includes(error.status)) changes.state=returnLeg?"return_rejected":"rejected";
     try { return box.save(job,changes); }
     catch (e) { if (e.message==="JOB_CHANGED") return box.get(id); throw e; }
   }

@@ -1,3 +1,5 @@
+import { Worker } from "node:worker_threads";
+import { receiveWorkerPhases, timed } from "../../runtime/request-timing.mjs";
 import { hash } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -7,7 +9,7 @@ import { nativeId } from "../shared/desktop.mjs";
 import { activityOwner } from "../../application/run-progress.mjs";
 import { accumulator, addModelSample, addSample, aggregate, alignedBuckets, count, finite, label, measurement, revision, summarizeCallRanges, summarizeModels, time, tokens } from "../../application/telemetry-metrics.mjs";
 import { antigravityTrajectorySource, snapshotStamp as stamp } from "./trajectory-source.mjs";
-import { generationRevision, readAgySqlite } from "./sqlite-fallback.mjs";
+import { generationRevision, readAgyModelTail, readAgySqlite } from "./sqlite-fallback.mjs";
 import { antigravityTurnUsage } from "./turn-usage.mjs";
 import { antigravityStepKey } from "./usage.mjs";
 
@@ -23,10 +25,13 @@ function serializeSnapshot(value) {
 }
 
 function deserializeSnapshot(raw) {
-  return JSON.parse(raw, (_key, item) => (
-    item && typeof item === "object" && Object.keys(item).length === 1 && typeof item.__agBigInt === "string"
-      ? BigInt(item.__agBigInt) : item
-  ));
+  const snapshot = JSON.parse(raw);
+  // Only the native duration is a bigint. A JSON reviver would visit
+  // hundreds of thousands of unrelated fields even on a version miss.
+  for (const step of snapshot?.native?.steps ?? []) {
+    if (typeof step.durationNs?.__agBigInt === "string") step.durationNs = BigInt(step.durationNs.__agBigInt);
+  }
+  return snapshot;
 }
 
 function packNativeSnapshot(snapshot) {
@@ -175,7 +180,10 @@ function project(entry, source, fallbackTime, identity, stale = false, modelLabe
     if (step.purpose === "compaction" && step.status === "done") acc.lastCompactedAt = step.createdAt ?? acc.lastCompactedAt;
   }
   const active = entry.activeSteps ?? records;
-  const activeSteps = entry.activeSteps ? active.map(row => agStep(row, identity, modelLabels)) : currentSteps;
+  // Active native rows generally reference the exact same objects. Reuse
+  // their converted measurements; merged monitor rows can differ.
+  const converted = entry.activeSteps && new Map(records.map((row, i) => [row, currentSteps[i]]));
+  const activeSteps = converted ? active.map(row => converted.get(row) ?? agStep(row, identity, modelLabels)) : currentSteps;
   const latest = activeSteps.at(-1);
   const raw = active.at(-1);
   const group = contextGroups(active, activeSteps);
@@ -363,13 +371,103 @@ function combine(main, children, complete, hasAgentLinks) {
   };
 }
 
-export function antigravityTelemetry(config, trajectories = antigravityTrajectorySource(config), ownerFor = () => activityOwner(), familiesFor = () => undefined, permissions = undefined, readModelLabels = undefined, usage = undefined) {
+// Native decoding, synchronous SQLite and snapshot compression run in a
+// short-lived worker. Reuse it across the family, release its heap on idle.
+function projectionWorker(stateDir) {
+  let next = 0, active, idle;
+  // Workers retire between interactions. Keep only compact, verified pages
+  // in the host, never native blobs or a worker heap per open session.
+  const recent = new Map();
+  let bytes = 0;
+  const budget = 8 * 1024 * 1024;
+  function remember(id,pages) {
+    if (!pages?.steps || !pages?.gen_metadata) return;
+    const size = [...pages.steps,...pages.gen_metadata].reduce((n,page) => n + page.bytes.byteLength,0);
+    if (recent.has(id)) {
+      bytes -= recent.get(id).size;
+      recent.delete(id);
+    }
+    if (size > budget) return;
+    recent.set(id,{size,pages});
+    bytes += size;
+    while (bytes > budget || recent.size > 8) {
+      const first = recent.keys().next().value;
+      bytes -= recent.get(first).size;
+      recent.delete(first);
+    }
+  }
+  function start() {
+    const worker = new Worker(new URL("./telemetry-worker.mjs", import.meta.url), {
+      workerData: { stateDir }, resourceLimits: { maxYoungGenerationSizeMb: 8 },
+    });
+    const jobs = new Map();
+    function finish(seq) {
+      jobs.delete(seq);
+      if (!jobs.size && active?.worker === worker) {
+        idle=setTimeout(stop,1500).unref();
+        worker.unref();
+      }
+    }
+    function fail(error) {
+      if (active?.worker === worker) active=undefined;
+      for (const job of jobs.values()) job.reject(error);
+      jobs.clear();
+    }
+    worker.on("message", ({seq,catalog,value,error,phasesMs,pages}) => {
+      const job = jobs.get(seq);
+      if (!job) return;
+      if (catalog) {
+        job.loadCatalog().then(labels => worker.postMessage({seq,labels}))
+          .catch(() => worker.postMessage({seq,labels:{labels:new Map(),version:""}}));
+        return;
+      }
+      finish(seq);
+      if (pages) remember(job.id,pages);
+      job.receive(phasesMs);
+      if (error) job.reject(new Error(error));
+      else job.resolve(value);
+    });
+    worker.once("error",fail);
+    worker.once("exit",() => fail(new Error("Telemetry worker exited")));
+    return {worker,jobs,finish};
+  }
+  function stop() {
+    clearTimeout(idle);
+    const group=active;
+    if (!group) return;
+    active=undefined;
+    if (group.jobs.size) void group.worker.terminate();
+    else group.worker.postMessage({stop:true});
+  }
+  const request = (job,loadCatalog) => new Promise((resolve,reject) => {
+    clearTimeout(idle);
+    const {worker,jobs,finish}=active ??= start();
+    worker.ref();
+    const seq=++next;
+    jobs.set(seq, { id:job.id, loadCatalog, resolve, reject, receive: receiveWorkerPhases() });
+    const pages = recent.get(job.id)?.pages;
+    try { worker.postMessage({...job,seq,pages}); }
+    catch (error) { finish(seq); reject(error); }
+  });
+  request.close=() => { recent.clear(); bytes=0; stop(); };
+  return request;
+}
+
+export function sessionProjector(config, trajectories, usage, offload) {
   const memo = new Map();
   const pendingNative = new Map();
+  const pendingLarge = new Map();
   const nativeSnapshots = new Map();
   const nativeCacheDir = typeof config?.stateDir === "string" && config.stateDir
     ? join(config.stateDir, "ag-telemetry-cache") : undefined;
   let nativeWriteSeq = 0;
+
+  function retainSnapshot(id, version, native) {
+    if (config.transientProjection) return;
+    nativeSnapshots.delete(id);
+    nativeSnapshots.set(id, { version, native });
+    if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
+  }
 
   async function readPersistedNative(id, expectedVersion) {
     if (!nativeCacheDir) return undefined;
@@ -402,18 +500,7 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       await rm(tmp, { force: true }).catch(() => {});
     }
   }
-  const readCache = () => trajectories.read(trajectories.telemetryFile, maxCache);
-  const readTurnUsage = antigravityTurnUsage(trajectories, ownerFor, (id, entries) => {
-    const families = familiesFor();
-    const members = familyMembers(id, entries, families, true);
-    const native = families?.get(id);
-    const candidate = entries && Object.hasOwn(entries, id) ? entries[id]?.parentConversationId : undefined;
-    const parent = native?.family.parentSessionId?.slice("antigravity:".length)
-      ?? (typeof candidate === "string" && candidate !== id && nativeId.test(candidate) &&
-        familyMembers(candidate, entries, families, true)?.has(id) ? candidate : undefined);
-    return { members: members ?? new Map(), known: members !== undefined, parent, mainActivity: native?.lastActiveAt };
-  }, readCache, { stateDir: config?.stateDir });
-  async function readOne(id, cache, identity, loadCatalog) {
+  async function readOne(id, cache, identity, loadCatalog, modelOnly = false, pages) {
     const [file, wal] = await trajectories.nativeStats(id);
     const nativeMtime = Math.max(file?.mtimeMs ?? 0, wal?.mtimeMs ?? 0);
     const entry = cache?.entries && Object.hasOwn(cache.entries, id) ? cache.entries[id] : undefined;
@@ -429,8 +516,50 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       const catalog = await loadCatalog();
       if (catalog.version === previous.catalogVersion) return previous.value;
     }
+    if (offload && file?.isFile() && (identity.agentKind === "subagent" ||
+        file.size + (wal?.size ?? 0) >= 8 * 1024 * 1024)) {
+      const version = id + ":" + key + (modelOnly ? ":model" : "");
+      if (!pendingLarge.has(version)) {
+        const task = (async () => {
+          let path;
+          try { path = await trajectories.resolveNative(id); }
+          catch { /* A vanished native file can still have a monitor snapshot. */ }
+          let needsCatalog = false, catalogVersion = "";
+          const value = await timed("nativeWorker", () => offload({
+            id, path, identity, entry, info: entry && cache.info, withCatalog: !!loadCatalog, modelOnly,
+          },async () => {
+            const catalog=await loadCatalog();
+            needsCatalog=true;
+            catalogVersion=catalog.version;
+            return catalog;
+          }));
+          if (value && value.view.status !== "stale" && value.sourceKey?.startsWith(key + ":")) {
+            memo.delete(id);
+            if (memo.size >= 256) memo.delete(memo.keys().next().value);
+            memo.set(id,{key,needsCatalog,catalogVersion,value});
+          }
+          return value;
+        })().finally(() => pendingLarge.delete(version));
+        pendingLarge.set(version,task);
+      }
+      return pendingLarge.get(version);
+    }
     let native;
     if (file?.isFile()) {
+      if (modelOnly && !fresh) {
+        try {
+          const path = await trajectories.resolveNative(id);
+          const tail = timed("modelTail", () => readAgyModelTail(path, id));
+          if (tail) {
+            const catalog = loadCatalog && needsModelCatalog({ steps:[tail] }) ? await loadCatalog() : undefined;
+            const latest = agStep(tail, identity, catalog?.labels);
+            // No sourceKey: a model observation must never fill the full-view memo.
+            return { view: { source:"antigravity.sqlite", inputBasis:basis, latest,
+              observedAt:latest.createdAt ?? time(nativeMtime), actualModel:latest.responseModel,
+              modelId:latest.modelId, modelLabel:latest.modelLabel, effort:latest.thinkingEffort } };
+          }
+        } catch { /* Resolve incomplete or legacy tails through the full reader. */ }
+      }
       try {
         const version = JSON.stringify([id, stamp(file), stamp(wal), ...generationRevision(file, wal)]);
         const saved = nativeSnapshots.get(id);
@@ -442,22 +571,20 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
           let reading = pendingNative.get(version);
           if (!reading) {
             reading = (async () => {
-              const persisted = await readPersistedNative(id, version);
+              const persisted = await timed("snapshotRead", () => readPersistedNative(id, version));
               if (persisted) {
-                nativeSnapshots.delete(id);
-                nativeSnapshots.set(id, { version, native: persisted });
-                if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
+                retainSnapshot(id, version, persisted);
                 return persisted;
               }
               const path = await trajectories.resolveNative(id);
-              const snapshot = await readAgySqlite(path, id);
+              const snapshot = await timed("sqliteDecode", () => readAgySqlite(path, id, undefined, pages));
               if (!snapshot || snapshot.steps.length > 16_384) return snapshot;
               const [after, afterWal] = await trajectories.nativeStats(id);
               if (stamp(after) === stamp(file) && stamp(afterWal) === stamp(wal)) {
-                nativeSnapshots.delete(id);
-                nativeSnapshots.set(id, { version, native: snapshot });
-                if (nativeSnapshots.size > 8) nativeSnapshots.delete(nativeSnapshots.keys().next().value);
-                void writePersistedNative(id, version, snapshot);
+                retainSnapshot(id, version, snapshot);
+                const writing = timed("snapshotWrite", () => writePersistedNative(id, version, snapshot));
+                if (config.transientProjection) await writing;
+                else void writing.catch(() => {});
               }
               return snapshot;
             })().finally(() => pendingNative.delete(version));
@@ -529,19 +656,36 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
     }
     const needsCatalog = Boolean(chosen && needsModelCatalog(chosen));
     const catalog = needsCatalog && loadCatalog ? await loadCatalog() : undefined;
-    const observe = usage && (steps => usage.observeSessionSteps(id, steps));
+    const observe = usage && (steps => timed("receiptSqlite", () => usage.observeSessionSteps(id, steps)));
     const value = chosen && project(chosen, useNative ? "antigravity.sqlite" : "antigravity.usage_monitor",
       useNative ? nativeMtime : cache.info.mtimeMs, identity, !useNative && !fresh, catalog?.labels, observe);
     const catalogVersion = catalog?.version ?? "";
     if (value) value.sourceKey = key + ":" + value.view.source + ":" + value.view.status + ":" + catalogVersion;
-    if (value && value.view.status !== "stale") {
+    if (value && value.view.status !== "stale" && !config.transientProjection) {
       memo.delete(id);
       if (memo.size >= 256) memo.delete(memo.keys().next().value);
       memo.set(id, { key, needsCatalog, catalogVersion, value });
     }
     return value;
   }
-  return async function read(id, { turnUsageOnly, mainOnly } = {}) {
+  return readOne;
+}
+
+export function antigravityTelemetry(config, trajectories = antigravityTrajectorySource(config), ownerFor = () => activityOwner(), familiesFor = () => undefined, permissions = undefined, readModelLabels = undefined, usage = undefined) {
+  const offload = usage?.nativeReceipts && projectionWorker(config.stateDir);
+  const readOne = sessionProjector(config, trajectories, usage, offload);
+  const readCache = () => trajectories.read(trajectories.telemetryFile, maxCache);
+  const readTurnUsage = antigravityTurnUsage(trajectories, ownerFor, (id, entries) => {
+    const families = familiesFor();
+    const members = familyMembers(id, entries, families, true);
+    const native = families?.get(id);
+    const candidate = entries && Object.hasOwn(entries, id) ? entries[id]?.parentConversationId : undefined;
+    const parent = native?.family.parentSessionId?.slice("antigravity:".length)
+      ?? (typeof candidate === "string" && candidate !== id && nativeId.test(candidate) &&
+        familyMembers(candidate, entries, families, true)?.has(id) ? candidate : undefined);
+    return { members: members ?? new Map(), known: members !== undefined, parent, mainActivity: native?.lastActiveAt };
+  }, readCache, { stateDir: config?.stateDir });
+  async function read(id, { turnUsageOnly, mainOnly, observedModelOnly } = {}) {
     const rounds = { readTurnUsage: query => readTurnUsage(id, query) };
     if (turnUsageOnly) return rounds;
     const cache = await readCache();
@@ -551,7 +695,8 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       : undefined;
     const owner = ownerFor(id);
     const main = await readOne(id, cache, { ...owner, agentId: "main",
-      agentLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理", agentKind: owner.isSubagent ? "subagent" : "main" }, loadCatalog);
+      agentLabel: owner.isSubagent ? owner.subagentRole ?? "子代理" : "主代理", agentKind: owner.isSubagent ? "subagent" : "main" },
+      loadCatalog, mainOnly && observedModelOnly);
     if (!main) return { status: "unavailable", ...rounds };
     if (mainOnly) return { ...main.view, ...rounds };
     const members = familyMembers(id, cache?.entries, familiesFor());
@@ -573,4 +718,6 @@ export function antigravityTelemetry(config, trajectories = antigravityTrajector
       sourceKey: JSON.stringify([main.sourceKey, list, children.map(child => child.sourceKey), environment]),
       cursorIdentity: "agy-family-v2", ...rounds };
   };
+  read.close = () => offload?.close?.();
+  return read;
 }

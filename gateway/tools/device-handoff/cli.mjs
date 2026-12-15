@@ -7,7 +7,7 @@ import { startWatcher } from "./resume.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 
 const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <file>]
-  directory | discover
+  directory | discover [--config <gateway.json>]
   request-terminal --gateway <computer-name|gateway-id> [--config <gateway.json>]
   terminal --gateway <gateway-id> [--config <gateway.json>]
   terminal --ssh-host <existing-host> [--ssh-config <OpenSSH-config>]
@@ -18,7 +18,7 @@ const usage = `node gateway/tools/device-handoff/cli.mjs <command> [--profile <f
   status [--id <id>] | cancel --id <id> | result --id <id>
   run [--id <id>] [--once]`;
 
-const pending = new Set(["staged","accepted","running","checking","return_staged","return_checking","return_accepted"]);
+const pending = new Set(["staged","sending","accepted","running","checking","return_staged","return_checking","return_accepted"]);
 
 function summary(job) {
   const {id,state,target,source,reference,returnReference,reason,updated,turnId,files,truncated} = job;
@@ -62,12 +62,19 @@ async function main() {
   }
   if (cmd==="discover") {
     const { discoveredPeers } = await import("./discover.mjs");
-    return console.log(JSON.stringify({peers:await discoveredPeers()}));
+    const { enrollment } = await import("../setup/terminal-enrollment.mjs");
+    const { readConfig } = await import("../../config.mjs");
+    const config = await readConfig(v.config).catch(error => {
+      if (!v.config && error.code === "ENOENT") return null;
+      throw error;
+    });
+    const peers = config ? await enrollment(config).peers(discoveredPeers) : await discoveredPeers();
+    return console.log(JSON.stringify({peers}));
   }
   const path = profilePath(v.profile);
   if (cmd==="pair") return console.log(JSON.stringify(await pair(path,v)));
   if (cmd==="bind") return console.log(JSON.stringify(await bind(path,v)));
-  const {dir,peers,target,link,directory} = await profile(path);
+  const {dir,currentPeer,target,link,directory} = await profile(path);
   if (cmd==="link") return console.log(JSON.stringify(link(v.gateway,v.session)));
   if (cmd==="directory") return console.log(JSON.stringify(directory));
   const { openOutbox, runOne } = await import("./outbox.mjs");
@@ -102,7 +109,7 @@ async function main() {
         catch (error) { if (error.message==="JOB_CHANGED") return; throw error; }
       }
       while (Date.now()<until) {
-        const next = await runOne(box,job.id,peers,fetch,runner);
+        const next = await runOne(box,job.id,currentPeer,fetch,runner);
         if (runner && next.runner!==runner) return;
         print(summary(next));
         if (v.once || !pending.has(next.state)

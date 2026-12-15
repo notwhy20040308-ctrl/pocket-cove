@@ -111,6 +111,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     attachmentsDirectory: resolve(dirname(file), cfg.attachmentsDirectory ?? "attachments"),
     ...platformConfig(cfg, bridge, resolve(file)),
     usageTimeZone: cfg.usageTimeZone,
+    apiPriceSync: cfg.apiPriceSync !== false,
     usageIndexMode: cfg.usageIndexMode ?? "index",
     readIndexMode,
     ...extensionConfig(cfg),

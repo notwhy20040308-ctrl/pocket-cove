@@ -1,3 +1,4 @@
+import { timed } from "../runtime/request-timing.mjs";
 import { readTopology } from "../application/session-topology.mjs";
 import { HttpError, sha } from "../shared/common.mjs";
 import { telemetryReply } from "../application/session-telemetry.mjs";
@@ -12,7 +13,7 @@ async function batchAccount([accountRef, reader]) {
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("Account overview deadline")), 2500);
     });
-    return [accountRef, await Promise.race([reader(), deadline])];
+    return [accountRef, await timed("account."+accountRef.split(":")[0], () => Promise.race([reader(), deadline]))];
   } catch {
     return [accountRef, { accountRef, platform: accountRef.split(":")[0], source: "gateway",
       status: "unavailable", observedAt: new Date().toISOString() }];
@@ -107,7 +108,7 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
       return true;
     }
     if (req.method === "GET" && path === timelinePath && url.searchParams.get("view") === "usage-heatmap") {
-      json(res, 200, { ok: true, ...await heatmap.read(number(url.searchParams, "days", 28, 90)) }, { validator: true });
+      json(res, 200, { ok: true, ...await timed("heatmap", () => heatmap.read(number(url.searchParams, "days", 28, 90))) }, { validator: true });
       return true;
     }
     const accountView = path === timelinePath && url.searchParams.get("view") === "account";
@@ -125,7 +126,7 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
       }
       const reader = Object.hasOwn(accountReaders, ref) ? accountReaders[ref] : undefined;
       if (!reader) throw new HttpError(404, "ACCOUNT_NOT_FOUND", "此账号的额度尚未接入");
-      json(res, 200, { ok: true, ...await reader() });
+      json(res, 200, { ok: true, ...await timed("account", () => reader()) });
       return true;
     }
     const view = path === timelinePath ? url.searchParams.get("view") : undefined;
@@ -150,13 +151,13 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
         }
         tzOffsetMinutes = parsedTz;
       }
-      const value = detail ? await telemetry.readL2(sid, {
+      const value = await timed("telemetry", () => detail ? telemetry.readL2(sid, {
         include,
         agentScope: query.get("agentScope") ?? (roundsOnly ? "main" : "all"),
         limit: number(query, "limit", 20, compact ? 20 : 50),
         beforeStep: query.get("beforeStep"), beforeRound: query.get("beforeRound"),
         beforeAgent: query.get("beforeAgent"), compact, tzOffsetMinutes,
-      }) : await telemetry.readL1(sid);
+      }) : telemetry.readL1(sid));
       telemetryReply(req, res, query, value);
       return true;
     }

@@ -1,4 +1,6 @@
 import { gzip } from "node:zlib";
+import { createHash } from "node:crypto";
+import { timed } from "../runtime/request-timing.mjs";
 import { etagForValidator, gzipAccepted, matchesEtag, sha } from "../shared/common.mjs";
 
 export { etagForValidator, gzipAccepted, matchesEtag };
@@ -28,7 +30,7 @@ export function json(res, status, data, { validator, conditional = true, alwaysV
     };
     errorHeaders = { "x-pocket-hop": hop, "x-pocket-error-code": code };
   }
-  return jsonBytes(res, status, Buffer.from(JSON.stringify(data)), {
+  return jsonBytes(res, status, timed("serialize", () => Buffer.from(JSON.stringify(data))), {
     validator, conditional, alwaysVary, errorHeaders,
   });
 }
@@ -47,7 +49,7 @@ export function jsonBytes(res, status, body, { validator, conditional = true, al
   };
   if (validator && status === 200) {
     const tag = useGzip
-      ? sha(Buffer.concat([Buffer.from("gzip\0"), typeof validator === "string" ? Buffer.from(validator) : body])).slice(0, 32)
+      ? createHash("sha256").update("gzip\0").update(typeof validator === "string" ? validator : body).digest("hex").slice(0,32)
       : typeof validator === "string" ? undefined : sha(body).slice(0, 32);
     headers.etag = tag ? '"' + tag + '"' : validator;
     if (conditional && req?.method === "GET" && matchesEtag(req.headers["if-none-match"], headers.etag)) {

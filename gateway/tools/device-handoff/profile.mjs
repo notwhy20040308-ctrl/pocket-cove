@@ -1,4 +1,4 @@
-import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -11,12 +11,25 @@ export function profilePath(path) {
     resolve(homedir(), ".agent-pocket", "device-handoff.json"));
 }
 
+// A service launcher may still use an older directory junction for the
+// identical config. Registration and restart must agree on its owner.
+async function sameConfig(root,owner,file) {
+  const registered=resolve(root,owner.connectionFile);
+  if (registered===resolve(file)) return true;
+  try {
+    const [left,right]=await Promise.all([realpath(registered),realpath(file)]);
+    return left===right;
+  } catch {
+    return false;
+  }
+}
+
 export async function outboxForHost(path, {stateDir,configFile}) {
   const data = await config(path);
   const root = dirname(path);
   const gatewayId = await load(resolve(stateDir,"gateway-id"));
   const owner = data.gateways[gatewayId];
-  if (!owner || resolve(root,owner.connectionFile)!==resolve(configFile)) return;
+  if (!owner || !await sameConfig(root,owner,configFile)) return;
   return resolve(root,data.outbox || "device-outbox");
 }
 
@@ -45,7 +58,7 @@ async function config(path,create=false) {
 async function save(path,data) {
   await mkdir(dirname(path),{recursive:true});
   const tmp = path+"."+randomUUID();
-  await writeFile(tmp,JSON.stringify(data,null,2)+"\n");
+  await writeFile(tmp,JSON.stringify(data,null,2)+"\n",{mode:0o600});
   await rename(tmp,path);
 }
 
@@ -100,14 +113,58 @@ export async function bind(path,{alias,gateway,session,duty}) {
   return {alias,...target};
 }
 
+async function readPeer(root,id,value) {
+  if (!value) return;
+  const conn = await readConnection(resolve(root,value.connectionFile)).catch(()=>null);
+  if (value.scoped) {
+    if (conn?.gatewayId!==id || !conn.sourceId || !conn.linkKey) return;
+    return {urls:value.urls,sourceId:conn.sourceId,linkKey:conn.linkKey};
+  }
+  if (!conn?.appKey || (conn.gatewayId && id!==conn.gatewayId.toLowerCase())) return;
+  return {urls:value.urls,appKey:conn.appKey};
+}
+
+// The local return route keeps using this PC's own config. A remote PC only
+// receives its dedicated handoff credential, never another gateway's app key.
+export async function registerHandoff(path, host, peer, connection) {
+  const data = await config(path,true);
+  const previous = data.gateways[peer.gatewayId];
+  if (!connection) {
+    if (previous?.scoped) {
+      delete data.gateways[peer.gatewayId];
+      await save(path,data);
+    }
+    return;
+  }
+  if (previous && !previous.scoped) throw Error("MANUAL_PAIRING");
+  const owner = data.gateways[host.gatewayId];
+  if (owner && !await sameConfig(dirname(path),owner,host.configFile)) throw Error("PROFILE_CONFLICT");
+  data.gateways[host.gatewayId] ??= {
+    alias:host.gatewayId,urls:["http://127.0.0.1:"+host.port],connectionFile:host.configFile,
+  };
+  data.gateways[peer.gatewayId] = {
+    alias:previous?.alias || (namedPeer(data,peer.name) ? peer.gatewayId : peer.name),
+    urls:connection.urls,connectionFile:connection.file,scoped:true,
+  };
+  await save(connection.file,{gatewayId:peer.gatewayId,sourceId:host.gatewayId,linkKey:connection.linkKey});
+  await save(path,data);
+}
+
 export async function profile(path) {
   const data = await config(path);
   const root = dirname(path);
+  const dir = resolve(root,data.outbox || "device-outbox");
   const peers = {};
   for (const [id, value] of Object.entries(data.gateways)) {
-    const conn = await readConnection(resolve(root,value.connectionFile)).catch(()=>null);
-    if (!conn?.appKey || (conn.gatewayId && id!==conn.gatewayId.toLowerCase())) continue;
-    peers[id] = {urls:value.urls,appKey:conn.appKey};
+    const peer = await readPeer(root,id,value);
+    if (peer) peers[id] = peer;
+  }
+  // Keep the submitted destination fixed. Only refresh its route when a job
+  // actually needs a connection, including on the return leg.
+  async function currentPeer(id) {
+    const latest = await config(path).catch(()=>null);
+    if (!latest || resolve(root,latest.outbox || "device-outbox") !== dir) return;
+    return readPeer(root,id,latest.gateways?.[id]);
   }
   const link = (gateway, session) => {
     const matches = Object.entries(data.gateways).filter(([id, peer]) =>
@@ -134,5 +191,5 @@ export async function profile(path) {
     destinations:Object.entries(data.destinations).map(([alias,t])=>({alias,...t,
       ...(data.duties?.[alias] ? {duty:data.duties[alias]} : {})})),
   };
-  return {dir:resolve(root,data.outbox || "device-outbox"),peers,target,link,directory};
+  return {dir,peers,currentPeer,target,link,directory};
 }

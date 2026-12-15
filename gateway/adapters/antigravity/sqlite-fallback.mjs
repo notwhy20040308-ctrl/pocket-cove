@@ -1,5 +1,8 @@
 import { eventLoopSlice } from "../../shared/event-loop-slice.mjs";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { serialize, deserialize } from "node:v8";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 const maxBlob = 4 * 1024 * 1024;
 const maxGenMetadataBlob = 64 * 1024 * 1024;
@@ -16,6 +19,14 @@ const modelSteps = new Set([15, 23]);
 const toolSteps = new Set([5,7,8,9,21,25,28,31,33,38,51,52,85,91,100,127,132]);
 
 function unsigned(data, p) {
+  // Most tags and lengths are one or two bytes. Preserve BigInt for the
+  // protobuf API, including nanosecond timestamps and 64-bit values.
+  const first = data[p.offset];
+  if (first < 128) { p.offset++; return BigInt(first); }
+  if (data[p.offset + 1] < 128) {
+    p.offset += 2;
+    return BigInt((first & 127) | (data[p.offset - 1] << 7));
+  }
   let number = 0n;
   for (let shift = 0n; shift < 70n && p.offset < data.length; shift += 7n) {
     const byte = data[p.offset++];
@@ -56,21 +67,27 @@ const nested = (data, n) => bytes(field(data, n));
 
 function nanos(data) {
   if (!data?.length) return undefined;
-  const s = field(data, 1);
-  const ns = field(data, 2);
+  const [,s,ns] = fields(data);
   return (typeof s === "bigint" ? s : 0n) * 1_000_000_000n + (typeof ns === "bigint" ? ns : 0n);
 }
 
-function metadata(data) {
-  const t = nested(data, 20);
-  const created = nanos(nested(data, 1));
-  const completed = nanos(nested(data, 7) ?? nested(data, 8));
+// Match field()'s first-occurrence rule with one pass per metadata row.
+function fields(data) {
+  const values = [];
+  for (const [n, value] of wire(data)) if (n <= 21) values[n] ??= value;
+  return values;
+}
+
+function metadata(data, values = fields(data), t = fields(bytes(values[20]))) {
+  const created = nanos(bytes(values[1]));
+  const completed = nanos(bytes(values[7]) ?? bytes(values[8]));
   return {
-    sourceIndex: numeric(t, 2),
-    origin: text(field(t, 4))?.toLowerCase(),
+    sourceIndex: number(t[2]),
+    origin: text(t[4])?.toLowerCase(),
+    generationIndex: number(t[3]),
     createdAtMs: created === undefined ? undefined : Number(created / 1_000_000n),
     durationNs: created !== undefined && completed !== undefined && completed >= created ? completed - created : undefined,
-    nativeTool: Boolean(nested(data, 4)),
+    nativeTool: Boolean(bytes(values[4])),
   };
 }
 
@@ -80,10 +97,11 @@ function model(raw) {
 }
 
 function usageCounts(usage) {
+  const values = fields(usage);
   return {
-    inputTokens: numeric(usage, 2) ?? 0, cacheReadTokens: numeric(usage, 5) ?? 0,
-    outputTokens: numeric(usage, 3) ?? 0, thinkingTokens: numeric(usage, 9),
-    responseTokens: numeric(usage, 10),
+    inputTokens: number(values[2]) ?? 0, cacheReadTokens: number(values[5]) ?? 0,
+    outputTokens: number(values[3]) ?? 0, thinkingTokens: number(values[9]),
+    responseTokens: number(values[10]),
   };
 }
 
@@ -99,18 +117,21 @@ function generator(data) {
       while (p.offset < value.length) indices.push(Number(unsigned(value, p)));
     }
   }
-  const usage = nested(chat, 4);
-  if (!usage) return undefined;
-  const reported = nested(nested(chat, 9), 10);
-  let modelKey = model(field(chat, 3)) ?? model(field(usage, 1));
+  const values = [];
+  let namedModel;
   for (const [n, map] of wire(chat)) {
+    if (n <= 21) values[n] ??= map;
     if (n !== 20 || !bytes(map) || text(field(map, 1)) !== "model_enum") continue;
     const name = text(field(map, 2));
-    if (name && name !== "MODEL_UNSPECIFIED") modelKey = name;
+    if (name && name !== "MODEL_UNSPECIFIED") namedModel = name;
   }
-  const ttf = nanos(nested(chat, 11));
+  const usage = bytes(values[4]);
+  if (!usage) return undefined;
+  const reported = nested(bytes(values[9]), 10);
+  const modelKey = namedModel ?? model(values[3]) ?? model(field(usage, 1));
+  const ttf = nanos(bytes(values[11]));
   return { indices, breakdown: nested(reported, 3), modelKey, report: {
-    modelKey, responseModel: text(field(chat, 19)), modelDisplayName: text(field(chat, 21)),
+    modelKey, responseModel: text(values[19]), modelDisplayName: text(values[21]),
     ...usageCounts(usage), reportedContextLimitTokens: numeric(reported, 4),
     nativeTtftSec: ttf === undefined ? undefined : Number(ttf) / 1e9,
   } };
@@ -210,20 +231,29 @@ function putActiveStep(steps, step, withdrawn) {
 }
 
 function modelStep(row, cascadeId) {
-  const m = metadata(row.metadata);
-  if (m.origin && m.origin !== cascadeId.toLowerCase()) return;
-  const runId = turnRunId(field(row.metadata, 12));
-  const generationIndex = numeric(nested(row.metadata, 20), 3);
+  const values = fields(row.metadata);
+  const source = fields(bytes(values[20]));
+  const origin = text(source[4])?.toLowerCase();
+  if (origin && origin !== cascadeId.toLowerCase()) return;
+  const runId = turnRunId(values[12]);
+  // Inputs and tools carry branch/turn boundaries but never contribute
+  // generation timings. Do not decode or cache two timestamps per tool.
+  if (!modelSteps.has(row.step_type)) {
+    return { stepIndex:number(source[2]) ?? row.idx, rowId:row.idx, type:row.step_type,
+      kind:row.step_type === 14 ? "input" : "step:" + row.step_type,
+      runId, generationIndex:number(source[3]), cleared:row.status === 5 };
+  }
+  const m = metadata(row.metadata, values, source);
   let embedded;
   if (row.step_type === 23) {
-    const usage = nested(row.metadata, 9);
+    const usage = bytes(values[9]);
     if (usage && [2, 3, 5, 9, 10].some(key => numeric(usage, key) !== undefined)) {
       embedded = { ...usageCounts(usage), modelKey: model(field(usage, 1)) };
     }
   }
   const step = { ...m, stepIndex: m.sourceIndex ?? row.idx, rowId: row.idx, type: row.step_type,
-    kind: row.step_type === 14 ? "input" : row.step_type === 15 ? "generation" : "step:" + row.step_type,
-    runId, cleared: row.status === 5, generationIndex, embedded,
+    kind: row.step_type === 15 ? "generation" : "step:" + row.step_type,
+    runId, cleared: row.status === 5, embedded,
     status: nativeStatus[row.status] ?? (running.has(row.status) ? "running" : undefined),
     isCompactionStep: row.step_type === 23 };
   if (step.isCompactionStep && step.cleared && embedded?.outputTokens > 0) step.status = "done";
@@ -231,14 +261,83 @@ function modelStep(row, cascadeId) {
   return step;
 }
 
-function* usageRows(db, table, fields, filter, decode, cache) {
+// A settings read needs the observed model, not the session's billing history.
+// Use only an unambiguous, bidirectionally linked terminal pair. An unfinished
+// turn, rewind, compaction or legacy trajectory takes the normal projection.
+export function readAgyModelTail(file, cascadeId) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout=75; BEGIN");
+    const actual = db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id;
+    if (actual?.toLowerCase() !== cascadeId.toLowerCase()) return;
+    const last = db.prepare(`SELECT idx,step_type,status,
+      CASE WHEN length(metadata)<=? THEN metadata END metadata FROM steps ORDER BY idx DESC LIMIT 1`).get(maxBlob);
+    if (last?.step_type !== 15 || last.status !== 3 || !last.metadata) return;
+    const step = modelStep(last,cascadeId);
+    if (!step || step.sourceIndex !== last.idx || step.generationIndex === undefined) return;
+    const row = db.prepare(`SELECT idx,CASE WHEN length(data)<=? THEN data END data
+      FROM gen_metadata ORDER BY idx DESC LIMIT 1`).get(maxGenMetadataBlob);
+    if (row?.idx !== step.generationIndex || !row.data) return;
+    const run = turnRunId(field(row.data,4));
+    if (run && step.runId && step.runId !== run) return;
+    const decoded = generator(row.data);
+    if (decoded?.indices.length !== 1 || decoded.indices[0] !== last.idx) return;
+    return { ...step, ...decoded.report };
+  } finally { db.close(); }
+}
+
+// Unlike the background index, an interactive read must see edits anywhere
+// in the trajectory immediately. Validate every selected column in the same
+// SQLite snapshot, but decode only the pages whose contents changed.
+function* verifiedRows(statement, byteLimit, table, parse, pages) {
+  const previous = pages[table] ?? [];
+  const updated = [];
+  const isStep = table === "steps";
+  let rows = [], size = 0;
+  function* flush() {
+    const digest = createHash("sha256");
+    for (const row of rows) {
+      const data = row.at(-1);
+      digest.update(isStep ? `${row[0]}:${row[1]}:${row[2]}:${data?.length ?? -1}:` : `${row[0]}:${data.length}:`);
+      if (data) digest.update(data);
+    }
+    const key = digest.digest("base64url");
+    const old = previous[updated.length];
+    if (old?.key === key) {
+      updated.push(old);
+      yield* deserialize(inflateRawSync(old.bytes));
+    } else {
+      const values = [];
+      for (const [idx,a,b,c] of rows) {
+        const value = parse(isStep ? {idx,step_type:a,status:b,metadata:c} : {idx,data:a});
+        if (value) values.push(value);
+      }
+      updated.push({ key, bytes:Buffer.from(deflateRawSync(serialize(values),{level:1})) });
+      yield* values;
+    }
+    rows = [];
+    size = 0;
+  }
+  statement.setReturnArrays(true);
+  for (const row of statement.iterate(byteLimit)) {
+    rows.push(row);
+    size += row.at(-1)?.length ?? 0;
+    if (rows.length === 256 || size >= 1024 * 1024) yield* flush();
+  }
+  if (rows.length) yield* flush();
+  pages[table] = updated;
+}
+
+function* usageRows(db, table, fields, filter, decode, cache, pages) {
   const byteLimit = table === "gen_metadata" ? maxGenMetadataBlob : maxBlob;
   const sql = "SELECT idx," + fields + " FROM " + table + " WHERE (" + filter + ")";
   function parse(row) {
     try { return decode(row); } catch { return undefined; }
   }
   if (!cache) {
-    for (const row of db.prepare(sql + " ORDER BY idx").iterate(byteLimit)) {
+    const statement = db.prepare(sql + " ORDER BY idx");
+    if (pages) return yield* verifiedRows(statement,byteLimit,table,parse,pages);
+    for (const row of statement.iterate(byteLimit)) {
       const value = parse(row);
       if (value) yield value;
     }
@@ -276,7 +375,7 @@ function* usageRows(db, table, fields, filter, decode, cache) {
   for (const key of [...state.rows.keys()].sort((a,b) => a-b)) yield state.rows.get(key);
 }
 
-export async function readAgySqlite(file, cascadeId, indexCache) {
+export async function readAgySqlite(file, cascadeId, indexCache, pages) {
   const yieldIfBusy = eventLoopSlice();
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -284,16 +383,18 @@ export async function readAgySqlite(file, cascadeId, indexCache) {
     const actual = db.prepare("SELECT cascade_id FROM trajectory_meta LIMIT 1").get()?.cascade_id;
     if (actual && actual.toLowerCase() !== cascadeId.toLowerCase()) return undefined;
     const own = new Map(), models = new Map(), generations = new Map(), byIndex = new Map();
+    const ordered = []; // usageRows yields both native and cached rows in idx order.
     let turnIndex = 0;
     let replaced = false;
     const stepsInput = usageRows(db,"steps","step_type,status,metadata","length(metadata)<=? OR metadata IS NULL",
-      row => modelStep(row,cascadeId), indexCache);
+      row => modelStep(row,cascadeId), indexCache,pages);
     for (const input of stepsInput) {
       const pause = yieldIfBusy();
       if (pause) await pause;
       const step = indexCache ? { ...input } : input, idx = step.stepIndex;
       replaced = putActiveStep(own, step) || replaced;
       if (own.get(idx) !== step) continue;
+      ordered.push(step);
       if (step.kind === "input") turnIndex++;
       step.turnIndex = turnIndex || undefined;
       const history = byIndex.get(idx) ?? [];
@@ -308,7 +409,7 @@ export async function readAgySqlite(file, cascadeId, indexCache) {
     let freshestBreakdown;
     const toolMark = new Set();
     let prevModel;
-    for (const row of [...byIndex.values()].flat().sort((a,b) => a.rowId - b.rowId)) {
+    for (const row of ordered) {
       const pause = yieldIfBusy();
       if (pause) await pause;
       if (row.embedded && row.status === "done") {
@@ -323,9 +424,10 @@ export async function readAgySqlite(file, cascadeId, indexCache) {
       if (!decoded) return;
       // The materialized usage index does not publish context breakdowns. Drop the raw protobuf
       // slice here so that one retained usage receipt cannot pin a large generation blob.
-      if (indexCache) delete decoded.breakdown;
+      if (pages) decoded.hasBreakdown = Boolean(decoded.breakdown?.length);
+      if (indexCache || pages) delete decoded.breakdown;
       return { idx: row.idx, decoded, run: turnRunId(field(row.data, 4)) };
-    },indexCache);
+    },indexCache,pages);
     for (const row of generationInput) {
       const pause = yieldIfBusy();
       if (pause) await pause;
@@ -333,25 +435,31 @@ export async function readAgySqlite(file, cascadeId, indexCache) {
       const checkpoint = own.get(row.idx);
       const matchesRun = step => !run || !step.runId || step.runId === run;
       const linked = generations.get(row.idx)?.filter(matchesRun) ?? [];
-      const matched = [...new Set(decoded.indices)].flatMap(i => (byIndex.get(i) ?? [])
-        .filter(step => modelSteps.has(step.type) && matchesRun(step)));
-      const unambiguous = matched.find(step => byIndex.get(step.stepIndex)
-        .filter(candidate => modelSteps.has(candidate.type) && matchesRun(candidate)).length === 1);
       // A checkpoint generation may list the input step range rather than its own idx.
-      const match = linked.length === 1 ? linked[0] : checkpoint?.isCompactionStep && checkpoint.rowId === row.idx ? checkpoint
-        : linked.length === 0 ? unambiguous : undefined;
+      let match = linked.length === 1 ? linked[0]
+        : checkpoint?.isCompactionStep && checkpoint.rowId === row.idx ? checkpoint : undefined;
+      if (!match && !linked.length) {
+        for (const i of decoded.indices) {
+          const candidates = byIndex.get(i)?.filter(step => modelSteps.has(step.type) && matchesRun(step));
+          if (candidates?.length === 1) { match = candidates[0]; break; }
+        }
+      }
       if (!match || models.has(match.rowId)) continue;
       if (match.isCompactionStep && match.status === undefined && decoded.report.outputTokens > 0) match.status = "done";
       const result = { ...match, ...decoded.report, isComplete: match.status && match.status !== "running",
         totalDurationSec: match.durationNs === undefined ? undefined : Number(match.durationNs) / 1e9,
         hasToolCalls: toolMark.has(match.rowId) || match.nativeTool };
-      if (!result.isCompactionStep && own.get(match.stepIndex) === match && decoded.breakdown?.length) {
+      if (!result.isCompactionStep && own.get(match.stepIndex) === match && (decoded.hasBreakdown || decoded.breakdown?.length)) {
         // A protobuf subarray would retain the entire image-bearing generation.
-        freshestBreakdown = { target: result, data: Buffer.from(decoded.breakdown) };
+        freshestBreakdown = { target: result, idx:row.idx, data:pages ? undefined : Buffer.from(decoded.breakdown) };
       }
       models.set(match.rowId, result);
     }
-    if (freshestBreakdown) freshestBreakdown.target.contextBreakdown = contextBreakdown(freshestBreakdown.data);
+    if (freshestBreakdown) {
+      const data = freshestBreakdown.data ?? generator(db.prepare("SELECT data FROM gen_metadata WHERE idx=?")
+        .get(freshestBreakdown.idx).data)?.breakdown;
+      freshestBreakdown.target.contextBreakdown = contextBreakdown(data);
+    }
     const checkpoints = [...own.values()].filter(step => step.isCompactionStep && step.status === "done");
     const steps = [...models.values()].sort((a,b) => a.rowId - b.rowId).map(step =>
       byIndex.get(step.stepIndex).length > 1 ? { ...step, receiptKey: step.stepIndex + "-" + step.rowId } : step);

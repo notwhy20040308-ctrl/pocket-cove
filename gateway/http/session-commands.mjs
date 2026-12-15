@@ -1,3 +1,4 @@
+import { timed } from "../runtime/request-timing.mjs";
 import { relationHeader } from "../contracts/session-topology.mjs";
 import { HttpError } from "../shared/common.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
@@ -135,10 +136,10 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
           throw new HttpError(422, "INVALID_STEER", "即时引导需要有效的当前轮编号");
         }
         const previous = delivery.receipt(operationId);
-        const { submission } = await admitSubmission(() => peer.steer({
+        const { submission } = await timed("admission", () => admitSubmission(() => peer.steer({
           operationId, expectedTurnId: start ? null : expectedTurnId, text, attachmentIds, relation,
-        }));
-        const receipt = await submission;
+        })));
+        const receipt = await timed("submit", () => submission);
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
         return;
       }
@@ -148,12 +149,12 @@ export function sessionCommandsHttp({ body, json, delivery, lifecycle, sends, ho
       };
       if (lifecycle.receipt?.(operationId)) throw opConflict();
       const previous = delivery.receipt(operationId);
-      const { submission } = await admitSubmission(() => delivery.send(peer, input, peer.forceQueue || mode === "queue"));
+      const { submission } = await timed("admission", () => admitSubmission(() => delivery.send(peer, input, peer.forceQueue || mode === "queue")));
       if (req.headers.prefer === "respond-async") {
         void Promise.resolve(submission).catch(() => { });
         json(res, 202, sendView({ ok: true, ...delivery.receipt(operationId), ...(runtime && previous ? { replayed: true } : {}) }, key, runtime, executionOnly));
       } else {
-        const receipt = await submission;
+        const receipt = await timed("submit", () => submission);
         json(res, 202, sendView(runtime && previous ? { ...receipt, replayed: true } : receipt, key, runtime, executionOnly));
       }
     },

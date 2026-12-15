@@ -8,6 +8,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { HttpError, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
+import { timed } from "../../runtime/request-timing.mjs";
 import { firstPrompt, logChanges, logPage, logRecentRecords, statLog, validateLogCursor } from "../history/log-feed.mjs";
 import { createRawLineMatcher, scanJsonlBackwards } from "../history/log-search.mjs";
 import { matchMessageForSearch } from "../../application/session-search.mjs";
@@ -378,6 +379,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   const firstPrompts = versionedRead();
   const backgroundTasksCache = versionedRead();
   const messagePages = new Map();
+  const coalescePage = createInFlightCoalescer();
   const fileStamp = info => snapshotStamp(info) + ":" + (info?.ctimeMs ?? "");
   async function readBackgroundTasks(id, row) {
     const database = row?.database ?? await source.resolveNative(id).catch(() => undefined);
@@ -657,7 +659,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         messagePages.set(cacheKey, hit);
         result = hit.value;
       } else {
-        result = await readPage();
+        result = await timed("historyRead", () =>
+          coalescePage(JSON.stringify([cacheKey, cacheVer]), undefined, readPage));
         // Never cache degraded pages (e.g. transient SQLITE_BUSY on native Q&A / history-turns DB).
         // Pending truncated companion offsets ARE safe to cache because compRev + directoryVersion
         // are already part of cacheVer and immediately invalidate the entry when companion writes.
@@ -1253,11 +1256,12 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         owner: activityOwner(titles.families().get(id)?.family),
         restore: row => needsFullToolCalls(row) ? fullRecord(id, row).then(patch => restoreRecord(row, patch)) : row,
       };
-      if (indexed) {
+      // Search owns index ingestion. Opening one turn must never wait for
+      // projecting the entire transcript, even immediately after an append.
+      if (indexed && readIndex.mode === "index") {
         let coordinates;
         try {
-          const watermark = await ensureIndex(row, await childContext(id));
-          if (watermark && readIndex.mode === "index") coordinates = indexed.turn(row.scope, anchor);
+          coordinates = indexed.turn(row.scope, anchor, await statLog(row.file, { bigint: true }));
           if (coordinates) {
             const tools = await readTurnTools(row.file, "antigravity", anchor, { ...options, ...coordinates });
             if (tools.availability !== "unavailable") return tools;

@@ -85,6 +85,22 @@ def build_parser() -> argparse.ArgumentParser:
     send.add_argument("--wait", dest="wait_receipt_sec", type=float, default=0.0, help="等待回执终态秒数")
     send.add_argument("--operation", dest="operation_id", help="显式幂等 operationId")
 
+    que = _decorate(sub.add_parser("queue", help="查看或处理会话的已入队消息（list/promote/send-now/cancel/delete/skip/check）"))
+    que.add_argument("session_key", help="目标会话键")
+    que.add_argument(
+        "queue_op",
+        nargs="?",
+        default="list",
+        choices=["list", "promote", "send-now", "cancel", "delete", "skip", "check"],
+        help="队列操作：list(默认)/promote|send-now(立即发送)/cancel|delete(取消删除)/skip(标记跳过)/check(强制核验)",
+    )
+    que.add_argument("--op", "--target-op", dest="target_operation_id", help="目标排队消息的 operationId")
+    que.add_argument("--ref", dest="target_reference", help="目标排队消息的短编号（如 P-3Q5）")
+    que.add_argument("--all", dest="cancel_all", action="store_true", help="与 cancel/delete 搭配，取消该会话全部可取消的排队消息")
+    que.add_argument("--include-recent", dest="include_recent", action="store_true", help="list 时附带最近操作回执")
+    que.add_argument("--limit", type=int, default=20, help="--include-recent 返回条数（1..100，默认 20）")
+    que.add_argument("--operation", dest="operation_id", help="外层幂等 operationId（必须与目标排队消息 --op 不同）")
+
     intr = _decorate(sub.add_parser("interrupt", help="打断当前轮次或紧急止损"))
     intr.add_argument("session_key", help="目标会话键")
     intr.add_argument("--mode", default="interrupt_turn", choices=["interrupt_turn", "emergency_stop"])
@@ -184,6 +200,45 @@ def execute_action(args: argparse.Namespace, bus: RuntimeBusClient) -> dict:
             wait_receipt_sec=float(args.wait_receipt_sec or 0.0),
         )
         return {"ok": True, "action": "send", "sessionKey": args.session_key, **res}
+    if action == "queue":
+        queue_op = getattr(args, "queue_op", None) or "list"
+        explicit_outer = getattr(args, "operation_id", None)
+        if queue_op == "list":
+            snapshot = bus.list_queued(args.session_key)
+            pending = snapshot.get("pendingOperations") or []
+            out = {
+                "ok": True,
+                "action": "queue_list",
+                "sessionKey": snapshot.get("sessionKey") or args.session_key,
+                "status": snapshot.get("status"),
+                "currentTurnId": snapshot.get("currentTurnId"),
+                "writable": snapshot.get("writable"),
+                "pendingOperations": pending,
+                "total": len(pending),
+                "pendingOperationsTruncated": bool(snapshot.get("pendingOperationsTruncated", False)),
+            }
+            if bool(getattr(args, "include_recent", False)):
+                out["recentOperations"] = bus.list_operations(args.session_key, limit=int(getattr(args, "limit", 20)))
+            return out
+        if bool(getattr(args, "cancel_all", False)):
+            if queue_op not in {"cancel", "delete"}:
+                raise ValueError("--all 仅支持与 cancel / delete 搭配使用")
+            if getattr(args, "target_operation_id", None) or getattr(args, "target_reference", None):
+                raise ValueError("--all 不能与 --op 或 --ref 同时使用")
+            res = bus.cancel_all_queued(args.session_key, operation_prefix=explicit_outer)
+            return {"action": "queue_cancel_all", **res}
+        target_op = bus.resolve_queued_operation_id(
+            args.session_key,
+            operation_id=getattr(args, "target_operation_id", None),
+            reference=getattr(args, "target_reference", None),
+        )
+        res = bus.queue_action(
+            args.session_key,
+            target_operation_id=target_op,
+            action=queue_op,
+            operation_id=explicit_outer,
+        )
+        return {"ok": bool(res.get("ok", True)), "action": "queue_action", **res}
     if action == "interrupt":
         res = bus.interrupt(
             args.session_key,
@@ -276,6 +331,59 @@ def format_text(result: dict) -> str:
             f"Session {result.get('sessionKey')} | mode={result.get('effective_mode')}{fb} | "
             f"receipt={result.get('receiptState', 'unknown')} | op={result.get('operationId', '-')}"
         )
+    if action == "queue_list":
+        pending = result.get("pendingOperations") or []
+        trunc = " (truncated)" if result.get("pendingOperationsTruncated") else ""
+        lines = [
+            f"Queue ({len(pending)}{trunc}) for {result.get('sessionKey')} "
+            f"[status={result.get('status') or '-'}, turn={result.get('currentTurnId') or '-'}]:"
+        ]
+        if not pending:
+            lines.append("- (empty)")
+        for item in pending:
+            ref = item.get("reference") or "-"
+            op_id = item.get("operationId") or item.get("id") or "-"
+            state = item.get("receiptState") or "-"
+            mode = item.get("requestedMode") or "-"
+            flags = []
+            if item.get("canPromote"):
+                flags.append("promote")
+            if item.get("canCancel"):
+                flags.append("cancel")
+            flag_str = ",".join(flags) or "readonly"
+            preview = str(item.get("text") or "").replace("\r", " ").replace("\n", " ").strip()[:80]
+            if item.get("textTruncated"):
+                preview += "..."
+            lines.append(f"- {ref} | op={op_id} | state={state} | mode={mode} | actions={flag_str} | {preview or '(no text)'}")
+        recent = result.get("recentOperations")
+        if isinstance(recent, list):
+            lines.append(f"Recent operations ({len(recent)}):")
+            for rec in recent:
+                ref = rec.get("reference") or "-"
+                op_id = rec.get("operationId") or "-"
+                state = rec.get("receiptState") or "-"
+                disp = rec.get("queueDisposition") or "-"
+                lines.append(f"- {ref} | op={op_id} | state={state} | disp={disp}")
+        return "\n".join(lines)
+    if action == "queue_action":
+        op_obj = result.get("operation") or {}
+        ref = op_obj.get("reference") or "-"
+        state = op_obj.get("receiptState") or "-"
+        disp = op_obj.get("queueDisposition") or "-"
+        promoted = result.get("promoted") or {}
+        promo_part = f" | promotedOp={promoted.get('operationId')} ({promoted.get('receiptState', '-')})" if promoted else ""
+        recalled = result.get("recalledInput")
+        recall_part = f" | recalled={len(str(recalled.get('text') or ''))}ch" if isinstance(recalled, dict) else ""
+        return (
+            f"Session {result.get('sessionKey')} | action={result.get('queueAction')} | "
+            f"target={result.get('targetOperationId')} ({ref}) | state={state} | disp={disp}{promo_part}{recall_part}"
+        )
+    if action == "queue_cancel_all":
+        return (
+            f"Session {result.get('sessionKey')} | cancel_all | total={result.get('totalPending', 0)} | "
+            f"cancelled={len(result.get('cancelled') or [])} | skipped={len(result.get('skipped') or [])} | "
+            f"errors={len(result.get('errors') or [])}"
+        )
     if action == "interrupt":
         return f"Session {result.get('sessionKey')} interrupted | effective={result.get('effective', '-')}"
     if action == "create":
@@ -284,10 +392,12 @@ def format_text(result: dict) -> str:
     if action == "wait":
         return f"Operation {result.get('operationId')} | terminal={result.get('terminal')} | state={result.get('receiptState') or 'not_found'}"
     if action == "status":
+        pending = result.get("pendingOperations")
+        q_part = f" | queued={len(pending)}" if isinstance(pending, list) else ""
         return (
             f"Session {result.get('sessionKey')} | status={result.get('status')} | "
             f"turn={result.get('currentTurnId') or '-'} | wait={result.get('waitReason') or '-'} | "
-            f"approval={'YES' if result.get('pendingApproval') else 'no'}"
+            f"approval={'YES' if result.get('pendingApproval') else 'no'}{q_part}"
         )
     if action == "telemetry":
         tel = result.get("telemetry") or {}

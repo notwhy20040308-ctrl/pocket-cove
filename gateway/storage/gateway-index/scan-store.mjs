@@ -35,7 +35,14 @@ export function scanStore(db, applyOne, watermark) {
   const state = db.prepare("SELECT zone,ready_json,observed_ms,checked_ms,stale FROM ingest_state WHERE platform=?");
   const readCursor=db.prepare("SELECT cursor_json FROM ingest_state WHERE platform=?");
   const resumed=new Map();
-  const pending = db.prepare("SELECT payload FROM ingest_pending WHERE platform=? ORDER BY page");
+  const pending = db.prepare("SELECT page,payload FROM ingest_pending WHERE platform=? AND page>=? ORDER BY page");
+  const multiple = db.prepare("SELECT 1 FROM ingest_pending WHERE platform=? LIMIT 1 OFFSET 1");
+  // A source can span pages. Find its final page without bringing all event
+  // bodies into V8. Works for existing interrupted scans as well as new ones.
+  const manifest = db.prepare(`SELECT page,json_extract(payload,'$.reset') AS reset,
+      (SELECT json_group_array(json_extract(value,'$.source.sourceKey'))
+       FROM json_each(payload,'$.changes')) AS sources
+    FROM ingest_pending WHERE platform=? ORDER BY page`);
   const oldKeys = db.prepare("SELECT contrib_key,counted_request,visible_in_branch FROM usage_contributions WHERE source_key=?");
   const scopes = db.prepare("SELECT * FROM source_watermarks WHERE platform=?");
   const lookup = db.prepare("SELECT contrib_key FROM usage_contributions WHERE source_key=? AND contrib_key>? ORDER BY contrib_key LIMIT ?");
@@ -95,18 +102,8 @@ export function scanStore(db, applyOne, watermark) {
       }
       for (const s of change.summaries ?? []) entry.summaries.set(s.sessionId,s);
     }
-    for (const {payload} of pending.iterate(platform)) {
-      const page=JSON.parse(payload);
-      if (page.reset) {bySource.clear();reset=true;}
-      for (const c of page.changes) add(c);
-    }
-    if (reset) for (const old of scopes.all(platform)) {
-      if (bySource.has(old.source_key)) continue;
-      const meta=JSON.parse(old.cursor_meta_json);
-      add({source:{platform,sourceKey:old.source_key,scopeKey:meta.scope,basis:meta.basis},replace:true});
-    }
     const dates=new Map();
-    for (const [key,entry] of bySource) {
+    function publish(key,entry) {
       const prior=watermark(key);
       const meta=prior && JSON.parse(prior.cursor_meta_json);
       const source={...entry.source,timeZone:zone,generation:prior?.active_generation ?? 1};
@@ -119,6 +116,40 @@ export function scanStore(db, applyOne, watermark) {
       }
       applyOne(source,{events:[...entry.events.values()],remove:[...entry.remove],hide:[...entry.hide],
         summaries:[...entry.summaries.values()],progress:{sequence:(meta?.sequence ?? 0)+1}},dates);
+    }
+    const lastPage = new Map();
+    let start = 0;
+    if (multiple.get(platform)) {
+      for (const row of manifest.iterate(platform)) {
+        if (row.reset) {
+          start = row.page;
+          lastPage.clear();
+        }
+        for (const key of JSON.parse(row.sources)) lastPage.set(key,row.page);
+      }
+    }
+    for (const row of pending.iterate(platform,start)) {
+      const page=JSON.parse(row.payload);
+      if (page.reset) reset=true;
+      for (const c of page.changes) {
+        add(c);
+        if (reset && !lastPage.has(c.source.sourceKey)) lastPage.set(c.source.sourceKey,row.page);
+      }
+      // Preserve first-appearance order across overlapping pages. All writes
+      // remain in the original transaction; day totals still publish last.
+      for (const [key,entry] of bySource) {
+        if (lastPage.get(key)>row.page) break;
+        publish(key,entry);
+        bySource.delete(key);
+      }
+    }
+    if (reset) for (const old of scopes.all(platform)) {
+      if (lastPage.has(old.source_key)) continue;
+      const meta=JSON.parse(old.cursor_meta_json);
+      const source={platform,sourceKey:old.source_key,scopeKey:meta.scope,basis:meta.basis};
+      add({source,replace:true});
+      publish(old.source_key,bySource.get(old.source_key));
+      bySource.delete(old.source_key);
     }
     const priorDays=saved.fallbackDates ?? (saved.legacyHeatmapAt ? dateRangeList(saved.heatmapFrom,saved.heatmapTo) : []);
     const adoptsLedger=priorDays.length && scan.ready?.heatmap && !scan.heatmapSnapshot;

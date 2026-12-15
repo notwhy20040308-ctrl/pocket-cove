@@ -1,3 +1,4 @@
+import { timed } from "../runtime/request-timing.mjs";
 import { HttpError, sameSecret } from "../shared/common.mjs";
 import { validRuntimeOperationId } from "../contracts/operation-key.mjs";
 import { bearerToken } from "../contracts/runtime-token.mjs";
@@ -33,18 +34,20 @@ export function isRuntimePath(path) {
 export async function discoverPlatforms(registry, mobilePins, options) {
   return Promise.all(registry.catalog().map(async ({ id, label, iconKey, accentColor, telemetry, capabilities }) => {
     const active = registry.get(id);
-    let health = { ready: false, detail: "当前未启用" };
-    if (active) {
-      try { health = await active.session.health(options); }
-      catch { health = { ready: false, detail: "本机适配器暂不可用" }; }
-    }
-    const { canCreate, canSteer, canInterrupt, canArchive, supportsModelSwitch, attachmentMode, modelSettingsScope, firstMessage } = { ...capabilities, ...health.capabilities };
+    const check = async () => {
+      if (!active) return { ready:false,detail:"当前未启用" };
+      try { return await timed("probe."+id, () => active.session.health(options)); }
+      catch { return { ready: false, detail: "本机适配器暂不可用" }; }
+    };
     const descriptor = platformDescriptor({ label, capabilities }, active?.account?.ref);
     const nativePin = mobilePins !== undefined && Boolean(active?.session.ownsNativePin?.());
-    const [platformStatus, nativePinWrite] = await Promise.all([
-      active?.platformStatus?.(options),
+    const [health, platformStatus, nativePinWrite, pending] = await Promise.all([
+      check(),
+      active?.platformStatus && timed("status."+id, () => active.platformStatus(options)),
       nativePin && (active.session.canWriteNativePin?.() ?? true),
+      active?.pendingInteractions?.capabilities && timed("pending."+id, () => active.pendingInteractions.capabilities(options)),
     ]);
+    const { canCreate, canSteer, canInterrupt, canArchive, supportsModelSwitch, attachmentMode, modelSettingsScope, firstMessage } = { ...capabilities, ...health.capabilities };
     return {
       id,
       label,
@@ -69,7 +72,7 @@ export async function discoverPlatforms(registry, mobilePins, options) {
       turnActions: turnActionCapabilities(capabilities.turnActions, Object.fromEntries(
         Object.keys(capabilities.turnActions ?? {}).map(key => [key, active && health.ready ? "打开会话核对当前轮次" : "平台当前未连接"]))),
       slashCatalogSchema: 1,
-      pendingInteractions: await active?.pendingInteractions?.capabilities?.(options) ?? active?.capabilities.pendingInteractions ?? unsupportedPending,
+      pendingInteractions: pending ?? active?.capabilities.pendingInteractions ?? unsupportedPending,
       attachmentMode, modelSettingsScope, firstMessage: firstMessage ?? null, firstMessageMode: firstMessage ?? null,
     } };
   }));

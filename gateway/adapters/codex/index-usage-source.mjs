@@ -11,6 +11,7 @@ import { codexHistoryBases } from "./history-base.mjs";
 import { latestUsage, parserVersion, telemetryRevision } from "./telemetry-records.mjs";
 import { roundRollout } from "./turn-usage-store.mjs";
 import { sessionFacts } from "./usage.mjs";
+import { receiptKey, responseId, recoveredReceipts } from "./receipt-owners.mjs";
 
 const basis = "includes_cache_read";
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -52,12 +53,11 @@ function homeSource(config, prefix = "") {
   let savedCatalog;
   let threads;
   const ledgerCatalogs = new Map();
-  const recoveredBySession = new Map();
+  const recovered = recoveredReceipts();
 
-  function recoveredKeys(id, scope, previousKeys) {
-    if (!scope?.recovery && !scope?.rawStamp) return new Map();
-    const cached = recoveredBySession.get(id);
-    if (cached) return cached;
+  function restore(id, scope, previousKeys) {
+    if (!scope?.recovery && !scope?.rawStamp) return recovered.remove(id);
+    if (recovered.sessions.has(id)) return;
     const keys = new Map(scope.rawKeys);
     if (scope.rawTail) for (const [key, explicit] of scope.rawTail) keys.set(key, explicit);
     else if (scope.rawKeyFormat && previousKeys) {
@@ -73,8 +73,7 @@ function homeSource(config, prefix = "") {
         after = page.at(-1);
       }
     }
-    recoveredBySession.set(id,keys);
-    return keys;
+    recovered.replace(id,keys);
   }
 
   function threadRows(file, stamp) {
@@ -110,14 +109,20 @@ function homeSource(config, prefix = "") {
     const previous = ledgerCatalogs.get(file);
     if (previous?.stamp === stamp && previous.expires > Date.now()) return previous;
     const db = readLedger(file);
-    if (!db) return;
+    if (!db) {
+      ledgerCatalogs.delete(file);
+      return;
+    }
     try {
       const identity = stamp.split(":").slice(0,2).join(":");
       const prior = previous?.identity === identity ? previous : undefined;
       const watermarks = readRowInventory(db,"codex_cursors","session_id,file_identity,byte_offset,sampled_size",
         row => row.session_id, prior?.watermarks);
       const receipts = readRowInventory(db,"codex_steps","session_id,response_id",row => JSON.stringify([row.session_id,row.response_id]),
-        prior?.receipts);
+        prior?.receipts, row => ({
+          ordinal:row.ordinal, session_id:threads.rows.get(row.session_id)?.id ?? row.session_id,
+          key:receiptKey(row.response_id),
+        }));
       const result = { stamp, identity, watermarks, receipts, expires: Date.now() + 60000 };
       ledgerCatalogs.set(file,result);
       return result;
@@ -140,15 +145,15 @@ function homeSource(config, prefix = "") {
         sessions.get(row.session_id)?.watermarks.push([file, row.file_identity, row.byte_offset, row.sampled_size]);
       }
       // The native primary-key index covers this query, without fetching the usage payloads.
-      for (const { session_id: id, response_id: response } of ledger.receipts.rows.values()) {
+      for (const { session_id: id, key } of ledger.receipts.rows.values()) {
         if (!sessions.has(id)) continue;
         sessions.get(id).captured = (sessions.get(id).captured ?? 0) + 1;
-        const prior = candidates.get(response);
-        if (!prior) candidates.set(response, id);
+        const prior = candidates.get(key);
+        if (!prior) candidates.set(key, id);
         else if (prior !== id) {
           const ids = Array.isArray(prior) ? prior : [prior];
           if (!ids.includes(id)) ids.push(id);
-          candidates.set(response, ids);
+          candidates.set(key, ids);
         }
       }
     }
@@ -156,14 +161,15 @@ function homeSource(config, prefix = "") {
     const handles = files.map(readLedger).filter(Boolean);
     try {
       const lookups = handles.map(db => db.prepare("SELECT json_extract(payload,'$.providerThreadId') owner FROM codex_steps WHERE session_id=? AND response_id=?"));
-      for (const [response, ids] of candidates) {
+      for (const [key, ids] of candidates) {
         if (!Array.isArray(ids)) continue;
+        const response = responseId(key);
         const sorted = ids.sort();
         owners.set(response, sorted.find(id => lookups.some(query => query.get(id, response)?.owner === id)) ?? sorted[0]);
       }
     } finally { for (const db of handles) db.close(); }
     const conflicts = new Map();
-    for (const [response, owner] of owners) for (const id of candidates.get(response)) {
+    for (const [response, owner] of owners) for (const id of candidates.get(receiptKey(response))) {
       if (!conflicts.has(id)) conflicts.set(id, []);
       conflicts.get(id).push([response, owner]);
     }
@@ -212,29 +218,23 @@ function homeSource(config, prefix = "") {
     // Provider response IDs shared by a fork count once in this home. Include recovered
     // receipts in the same election as the two telemetry ledgers.
     owners = new Map(ledgerOwners);
-    const seen = new Map(), duplicates = new Map(), conflicts = new Map();
+    for (const id of recovered.sessions.keys()) if (!sessions.has(id)) recovered.remove(id);
     for (const [id,item] of sessions) {
-      const scope = state.scopes[id];
-      const keys = item.raw ? new Map([...item.raw.steps].map(([key,step]) => [key,step.providerThreadId === id])) :
-        recoveredKeys(id,scope,previousKeys);
-      item.rawKeys = item.raw && keys;
-      for (const [key,explicit] of keys) {
-        const prior = seen.get(key), native = candidates.get(key);
-        if (!prior) {
-          seen.set(key,[id,explicit]);
-          if (native && native !== id) duplicates.set(key,new Map([[id,explicit]]));
-        } else {
-          const ids = duplicates.get(key) ?? new Map([prior]);
-          ids.set(id,explicit);
-          duplicates.set(key,ids);
-        }
+      if (!item.raw) {
+        restore(id,state.scopes[id],previousKeys);
+        continue;
       }
+      const keys = new Map();
+      for (const [key,step] of item.raw.steps) keys.set(key,step.providerThreadId === id);
+      item.rawKeys = keys;
+      recovered.replace(id,keys);
     }
+    const duplicates = recovered.conflicts(candidates), conflicts = new Map();
     const handles = duplicates.size ? files.map(readLedger).filter(Boolean) : [];
     try {
       const lookups = handles.map(db => db.prepare("SELECT json_extract(payload,'$.providerThreadId') owner FROM codex_steps WHERE session_id=? AND response_id=?"));
       for (const [key,ids] of duplicates) {
-        const native = candidates.get(key);
+        const native = candidates.get(receiptKey(key));
         for (const id of Array.isArray(native) ? native : native ? [native] : [])
           if (!ids.get(id)) ids.set(id,lookups.some(query=>query.get(id,key)?.owner === id));
         if (ids.size < 2) continue;
@@ -254,7 +254,6 @@ function homeSource(config, prefix = "") {
         scope.rawKeyFormat = 1;
       }
     }
-    for (const id of recoveredBySession.keys()) if (!sessions.has(id)) recoveredBySession.delete(id);
     return sessions;
   }
 
@@ -332,8 +331,7 @@ function homeSource(config, prefix = "") {
       return { defer: { exact:false, gap, needsRepair:Boolean(unstable), failedRecoveryStamp:item.nativeStamp } };
     if (!current && !item.raw && previous?.recovery && item.rollout)
       return { defer: { exact:false, needsRepair:true, gap } };
-    if (item.rawKeys) recoveredBySession.set(id,item.rawKeys);
-    else recoveredBySession.delete(id);
+    if (!item.rawKeys) recovered.remove(id);
     if (raw) for (const [response,step] of raw.steps) {
       const key = codexUsageKey(prefix + id,response);
       if (owners.has(response) && owners.get(response) !== id || current && events.has(key)) continue;
@@ -379,11 +377,24 @@ function homeSource(config, prefix = "") {
       checkpoint: item.rawKeys && {rawTail:[...item.rawKeys]},
       rollbackMarker: retired?.length ? digest(retired) : undefined };
   }
-  const source = sessionPages("codex", basis, catalog, load, (state,inventory) => {
+  async function loadPage(id, item, previous, audit) {
+    let result;
+    try {
+      result = await load(id,item,previous,audit);
+      return result;
+    } finally {
+      // An incomplete scan must recover from its committed cursor next time.
+      if (item.raw && (!result || result.defer)) recovered.remove(id);
+    }
+  }
+  const source = sessionPages("codex", basis, catalog, loadPage, (state,inventory) => {
     const today = localDate(Date.now(),state.timeZone), from = dateShift(today,-89);
     const gaps = [], pending = [];
     let measured = false;
     for (const [id,item] of inventory) {
+      // Preserve staged material for page retries, but never pin full
+      // recovery results in the long-lived native catalog between sweeps.
+      item.raw = item.rawKeys = undefined;
       const scope = state.scopes[id];
       if (scope) delete scope.rawTail;
       measured ||= scope?.count > 0;
@@ -400,17 +411,26 @@ function homeSource(config, prefix = "") {
       heatmapGaps:missing, recapGaps:missing, heatmapPending:repairing, recapPending:repairing },
       backfillPending:repairing.some(range => inRange(range,from,today)) };
   }, prefix);
-  return { ...source, async receiptKeys(cursor, previousKeys) {
+  async function membership(cursor, previousKeys) {
     await nativeCatalog();
-    const keys = new Set(candidates.keys());
     for (const [id,scope] of Object.entries(cursor?.scopes ?? {}))
-      for (const key of recoveredKeys(id,scope,previousKeys).keys()) keys.add(key);
-    return keys;
-  },
+      restore(id,scope,previousKeys);
+    return [candidates, recovered.members];
+  }
+  return { ...source, membership,
+    // Only materialize a set for callers explicitly requesting it.
+    async receiptKeys(cursor, previousKeys) {
+      const keys = new Set();
+      for (const index of await membership(cursor, previousKeys))
+        for (const key of index.keys()) keys.add(responseId(key));
+      return keys;
+    },
     close() {
-    source.close(); paths.close(); receiptRecovery.clear();
-    owners.clear(); ledgerCatalogs.clear(); recoveredBySession.clear(); threads = savedCatalog = undefined;
-  } };
+      source.close(); paths.close(); receiptRecovery.clear();
+      owners.clear(); ledgerOwners.clear(); candidates.clear(); ledgerCatalogs.clear(); recovered.clear();
+      threads = savedCatalog = undefined;
+    },
+  };
 }
 
 export function createIndexUsageSource(config) {
@@ -419,12 +439,18 @@ export function createIndexUsageSource(config) {
   if (!config.codexManagedHome) return desktop;
   const path = process.platform === "win32" ? config.codexManagedHome.toLowerCase() : config.codexManagedHome;
   const instance = "managed-" + sha(path).slice(0, 12);
-  const managed = homeSource({ ...config, codexHome: config.codexManagedHome,
-    indexSourceStateDir: join(config.indexSourceStateDir ?? config.stateDir, instance) }, instance + "-");
+  let managed;
   return {
     platform: "codex",
     async scan(options = {}) {
       const active = existsSync(join(config.codexManagedHome, "state_5.sqlite"));
+      if (active) {
+        managed ??= homeSource({ ...config, codexHome:config.codexManagedHome,
+          indexSourceStateDir:join(config.indexSourceStateDir ?? config.stateDir,instance) },instance+"-");
+      } else if (managed) {
+        managed.close();
+        managed = undefined;
+      }
       const membership = active ? instance : "desktop";
       const reset = options.cursor?.membership !== membership || options.cursor?.timeZone !== options.timeZone;
       const state = reset ? { membership, timeZone: options.timeZone, next: 0, homes: [] } : structuredClone(options.cursor);
@@ -437,9 +463,13 @@ export function createIndexUsageSource(config) {
       if (!done) return { ...part, cursor:state, done, reset, backfillPending:false };
       if (!active) return { ...part, cursor:state, done, reset };
       const homes = state.readiness;
-      const [desktopKeys, managedKeys] = await Promise.all([desktop.receiptKeys(state.homes[0],options.previousKeys),
-        managed.receiptKeys(state.homes[1],options.previousKeys)]);
-      const overlapping = [...managedKeys].some(key => desktopKeys.has(key));
+      const [desktopKeys, managedKeys] = await Promise.all([desktop.membership(state.homes[0],options.previousKeys),
+        managed.membership(state.homes[1],options.previousKeys)]);
+      const overlapping = managedKeys.some(left => desktopKeys.some(right => {
+        const [small,large] = left.size < right.size ? [left,right] : [right,left];
+        for (const key of small.keys()) if (large.has(key)) return true;
+        return false;
+      }));
       const ready = { ...homes[0], recapExcludeSessionPrefix:"codex:" + instance + "-",
         heatmap:!overlapping && homes.some(home => home.heatmap),
         heatmapGaps:mergedRanges(homes.flatMap(home => home.heatmapGaps ?? [])),
@@ -448,6 +478,6 @@ export function createIndexUsageSource(config) {
       return { ...part, cursor:state, done, reset, ready,
         backfillPending:ready.heatmapPending.some(range => inRange(range, from, ready.to)) };
     },
-    close() { desktop.close(); managed.close(); },
+    close() { desktop.close(); managed?.close(); },
   };
 }

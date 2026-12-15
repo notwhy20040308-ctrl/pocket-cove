@@ -26,9 +26,36 @@ export async function confirmedGoalClear(threadId, readGoal, clearGoal) {
   return { error: { code: "CODEX_GOAL_UNCONFIRMED" } };
 }
 
+async function resumeNotLoadedThread(native, owner, threadId) {
+  const current = await native.call("thread/read", { threadId, includeTurns: false }, owner).catch(() => undefined);
+  const thread = current?.thread;
+  if (thread?.id !== threadId) return false;
+  if (["idle", "active"].includes(thread.status?.type)) return true;
+  if (thread.status?.type !== "notLoaded") return false;
+  const resumed = await native.call("thread/resume", { threadId, excludeTurns: true }, owner).catch(() => undefined);
+  if (resumed?.thread?.id === threadId && ["idle", "active"].includes(resumed.thread.status?.type)) return true;
+  const reloaded = await native.call("thread/read", { threadId, includeTurns: false }, owner).catch(() => undefined);
+  return reloaded?.thread?.id === threadId && ["idle", "active"].includes(reloaded.thread.status?.type);
+}
+
 export async function clearDesktopGoal(native, owner, threadId) {
+  const clearChecked = () => native.call("thread/goal/clear-checked", { threadId }, owner);
   try {
-    const result = await native.call("thread/goal/clear-checked", { threadId }, owner);
+    let result;
+    try {
+      result = await clearChecked();
+    } catch (error) {
+      if (error?.code === "CODEX_GOAL_UNAVAILABLE" && typeof native.status === "function") {
+        const status = await native.status(owner).catch(() => undefined);
+        if (status?.canResumeThread === true && await resumeNotLoadedThread(native, owner, threadId)) {
+          result = await clearChecked();
+        } else {
+          throw error;
+        }
+      } else {
+        throw error;
+      }
+    }
     if (result?.cleared === true && result.goal === null) return { cleared: true, goal: null };
   } catch (error) {
     if (error instanceof HttpError) throw error;
@@ -59,9 +86,22 @@ const rejections = {
 
 export async function discoverGoalCommand({ native, owner, ownerRevision, status, thread, lookup }) {
   const id = thread?.id;
-  if (status?.goalCommandVersion !== 1 || !["idle", "active"].includes(thread?.status?.type)) return desktopGoalEntry;
-  const snapshot = await native.call("thread/goal/get", { threadId: id }, owner).catch(() => undefined);
-  if (!validGoalSnapshot(snapshot, id)) return desktopGoalEntry;
+  if (status?.goalCommandVersion !== 1 || !id) return desktopGoalEntry;
+  const session = lookup ? await lookup(id).catch(() => undefined) : undefined;
+  if (session?.archived) return { ...desktopGoalEntry, description: "会话已归档，当前仅支持只读查看" };
+  if (session?.writable === false) return { ...desktopGoalEntry, description: "当前会话仅支持只读查看，请在 Codex 桌面设置目标" };
+  const threadType = thread?.status?.type;
+  const loaded = threadType === "idle" || threadType === "active";
+  const resumable = threadType === "notLoaded" && status?.canResumeThread === true;
+  if (!loaded && !resumable) {
+    return threadType === "notLoaded"
+      ? { ...desktopGoalEntry, description: "当前桌面连接无法唤醒未载入会话，请在 Codex 桌面设置目标" }
+      : desktopGoalEntry;
+  }
+  if (loaded) {
+    const snapshot = await native.call("thread/goal/get", { threadId: id }, owner).catch(() => undefined);
+    if (!validGoalSnapshot(snapshot, id)) return desktopGoalEntry;
+  }
   return {
     ...desktopGoalEntry, description: "设置并开始 Codex 目标", executionKind: "rpc_action",
     definition: ["thread/goal/create", status.goalCommandVersion, ownerRevision],
@@ -70,11 +110,24 @@ export async function discoverGoalCommand({ native, owner, ownerRevision, status
       if (!validGoalObjective(objective)) {
         throw new HttpError(422, "INVALID_COMMAND_ARGS", "请输入 1 至 4000 个字符的目标");
       }
-      if ((await lookup(id)).archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+      const meta = await lookup(id);
+      if (meta?.archived) throw new HttpError(409, "SESSION_READ_ONLY", "会话已归档");
+      if (meta?.writable === false) throw new HttpError(409, "SESSION_READ_ONLY", "当前会话仅支持只读查看");
       const anchor = { ownerRevision, nativeId: id };
       checkpoint(anchor);
+      const createGoal = () => native.call("thread/goal/create", { threadId: id, objective }, owner, status.commandPackRevision);
       try {
-        const result = await native.call("thread/goal/create", { threadId: id, objective }, owner, status.commandPackRevision);
+        let result;
+        try {
+          result = await createGoal();
+        } catch (error) {
+          if (error?.code === "CODEX_GOAL_UNAVAILABLE" && status?.canResumeThread === true &&
+              await resumeNotLoadedThread(native, owner, id)) {
+            result = await createGoal();
+          } else {
+            throw error;
+          }
+        }
         const goal = result?.goal;
         if (goal?.threadId === id && goal.objective === objective && goal.status === "active") {
           return { ...anchor, receiptState: "accepted" };

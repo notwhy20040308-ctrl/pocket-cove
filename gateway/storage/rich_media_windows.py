@@ -16,8 +16,15 @@ import sys
 from PIL import Image, ImageOps
 
 MAX_INPUT = 32 << 20
+MAX_VIDEO_INPUT = 512 << 20
+MAX_VIDEO_DURATION_MS = 300_000
+CLIP_DIRECT_MAX_BYTES = 4 << 20
+CLIP_PREVIEW_MAX_BYTES = 24 << 20
+CLIP_PREVIEW_PROFILE = "m720-v1"
+TRANSCODE_PROCESS_MEMORY = 1536 << 20
 MAX_PIXELS = 16_000_000
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF", ".bmp": "BMP", ".mp4": "MP4"}
+TRANSCODE_VIDEO_CODECS = {"h264", "hevc", "vp9", "av1", "mpeg4"}
 kernel = c.WinDLL("kernel32", use_last_error=True)
 
 
@@ -139,7 +146,9 @@ def verified(request):
             raise
         stream = stack.enter_context(os.fdopen(fd, "rb"))
         size = info.size_high << 32 | info.size_low
-        if info.links != 1 or not 0 < size <= MAX_INPUT:
+        fmt = FORMATS[file.suffix.lower()]
+        max_size = MAX_VIDEO_INPUT if fmt == "MP4" else MAX_INPUT
+        if info.links != 1 or not 0 < size <= max_size:
             raise ValueError()
         file_id = FileId()
         if not file_info_ex(handle, 18, c.byref(file_id), c.sizeof(file_id)) or not any(file_id.id):
@@ -160,7 +169,7 @@ def verified(request):
         yield stream, FORMATS[file.suffix.lower()], identity, cached
 
 
-def limit_process_memory():
+def limit_process_memory(process_limit=320 << 20):
     # Keep the commit limit in force across the decoder and the native WebP encoder.
     # The job handle lives for this short-lived worker's entire lifetime.
     class BasicLimits(c.Structure):
@@ -179,7 +188,7 @@ def limit_process_memory():
     query = winfunc("QueryInformationJobObject", w.BOOL, w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p)
     limits = Limits()
     limits.basic.flags = 0x100 | 0x2000  # PROCESS_MEMORY and KILL_ON_JOB_CLOSE for decoder children
-    limits.process_limit = 320 << 20
+    limits.process_limit = process_limit
     if not job or not set_limit(job, 9, c.byref(limits), c.sizeof(limits)) or not assign(job, w.HANDLE(-1)):
         raise ValueError()
     def peak():
@@ -242,12 +251,44 @@ def png_pixels(stream):
             return out
 
 
+def _run_ffmpeg_transcode(ffmpeg, source, dest, max_kbps, tighter=False):
+    scale = "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    common_tail = [
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", scale, "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "64k", "-ac", "2",
+        "-movflags", "+faststart", "-f", "mp4", dest,
+    ]
+    nvenc_cq = "35" if tighter else "32"
+    x264_crf = "32" if tighter else "29"
+    attempts = [
+        [ffmpeg, "-y", "-v", "error", "-nostdin", *source,
+         "-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", nvenc_cq,
+         "-maxrate", f"{max_kbps}k", "-bufsize", f"{max_kbps * 2}k", *common_tail],
+        [ffmpeg, "-y", "-v", "error", "-nostdin", *source,
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", x264_crf, "-threads", "2",
+         "-maxrate", f"{max_kbps}k", "-bufsize", f"{max_kbps * 2}k", *common_tail],
+    ]
+    for cmd in attempts:
+        try:
+            if os.path.exists(dest):
+                os.remove(dest)
+            proc = subprocess.run(cmd, timeout=50, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if proc.returncode == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0:
+                return os.path.getsize(dest)
+        except Exception:
+            pass
+    raise ValueError()
+
+
 def video_result(request, stream, cached):
     variant = request["variant"]
     total = os.fstat(stream.fileno()).st_size
     if stream.read(8)[4:] != b"ftyp":
         raise ValueError()
     if variant == "clip":
+        if total > CLIP_DIRECT_MAX_BYTES:
+            raise ValueError()
         return {}, None
     if variant == "probe" and cached:
         return {}, b""
@@ -256,17 +297,47 @@ def video_result(request, stream, cached):
     source = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
               "-use_absolute_path", "0", "-i", request["file"]]
     if variant == "probe":
+        ffmpeg = shutil.which("ffmpeg")
         cmd = [shutil.which("ffprobe"), "-v", "error", *source, "-select_streams", "v:0",
                "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "json"]
         result = json.loads(subprocess.check_output(cmd, timeout=4, stderr=subprocess.DEVNULL))
         video = result["streams"][0]
+        codec = str(video.get("codec_name", "")).lower()
         width, height = video["width"], video["height"]
         duration = round(float(result["format"]["duration"]) * 1000)
-        if not (video["codec_name"] == "h264" and width > 0 and height > 0
-                and width * height <= MAX_PIXELS and 0 < duration <= 120000):
+        needs_transcode = total > CLIP_DIRECT_MAX_BYTES or codec != "h264"
+        allowed_codec = (codec in TRANSCODE_VIDEO_CODECS and bool(ffmpeg)) if needs_transcode else (codec == "h264")
+        if not (allowed_codec and width > 0 and height > 0
+                and width * height <= MAX_PIXELS and 0 < duration <= MAX_VIDEO_DURATION_MS):
             raise ValueError()
-        variants = ["poster", "clip"] if shutil.which("ffmpeg") else ["clip"]
-        return dict(width=width, height=height, durationMs=duration, sizeBytes=total, variants=variants), b""
+        variants = ["poster", "clip"] if ffmpeg else ["clip"]
+        meta = dict(width=width, height=height, durationMs=duration, sizeBytes=total, variants=variants)
+        if needs_transcode:
+            meta["transcode"] = True
+        return meta, b""
+    if variant == "transcode-clip":
+        ffmpeg = shutil.which("ffmpeg")
+        dest = request.get("output_file", "")
+        if (not ffmpeg or not isinstance(dest, str) or len(dest) > 2048
+                or not dest.endswith(".part") or any(ch in dest for ch in "\x00\r\n")
+                or not os.path.isdir(os.path.dirname(dest))):
+            raise ValueError()
+        dur_ms = int(request.get("durationMs") or 0)
+        if dur_ms <= 0:
+            probe_cmd = [shutil.which("ffprobe"), "-v", "error", *source, "-show_entries", "format=duration", "-of", "json"]
+            probe_out = json.loads(subprocess.check_output(probe_cmd, timeout=4, stderr=subprocess.DEVNULL))
+            dur_ms = round(float(probe_out["format"]["duration"]) * 1000)
+        if not 0 < dur_ms <= MAX_VIDEO_DURATION_MS:
+            raise ValueError()
+        dur_s = max(1.0, dur_ms / 1000.0)
+        max_kbps = min(1000, max(250, int((20 * 8 * 1024) / dur_s) - 64))
+        out_size = _run_ffmpeg_transcode(ffmpeg, source, dest, max_kbps, tighter=False)
+        if out_size > CLIP_PREVIEW_MAX_BYTES:
+            tighter_kbps = max(200, int(max_kbps * 0.65))
+            out_size = _run_ffmpeg_transcode(ffmpeg, source, dest, tighter_kbps, tighter=True)
+        if not 0 < out_size <= CLIP_PREVIEW_MAX_BYTES:
+            raise ValueError()
+        return dict(previewBytes=out_size, previewProfile=CLIP_PREVIEW_PROFILE), b""
     if variant == "poster":
         cmd = [shutil.which("ffmpeg"), "-v", "error", "-nostdin", "-threads", "1",
                *source, "-map", "0:v:0", "-frames:v", "1", "-vf",
@@ -350,8 +421,9 @@ def serve(request, peak, output):
 
 
 def main():
-    peak = limit_process_memory()
     request = json.loads(sys.stdin.buffer.readline(65536))
+    mem_limit = TRANSCODE_PROCESS_MEMORY if request.get("variant") == "transcode-clip" else (320 << 20)
+    peak = limit_process_memory(mem_limit)
     if request.get("variant") != "probe-files":
         serve(request, peak, sys.stdout.buffer)
         return

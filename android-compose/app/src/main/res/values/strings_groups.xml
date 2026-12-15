@@ -23,6 +23,7 @@
     <string name="groups_summary">New groups · %1$d     Sessions to move · %2$d</string>
     <string name="groups_pair">Pair computer</string>
     <string name="groups_confirm_pair">Pair and switch</string>
+    <string name="groups_confirm_update">Update and switch</string>
     <string name="groups_bad_link">Invalid pairing link. Scan the code again.</string>
     <string name="groups_cancel">Cancel</string>
     <string name="groups_need_url">The pairing link needs a computer address.</string>
@@ -118,4 +119,5 @@
     <string name="device_hub_pair_short_label">Short slot badge (optional, e.g. H / W)</string>
     <string name="device_hub_pair_alias_label">Custom alias (hub &amp; notifications)</string>
     <string name="device_hub_pair_window_hint">Creates an isolated local DB and loads recent 21d sessions progressively (7d hot, 8-21d index, older on demand).</string>
+    <string name="device_hub_pair_update_hint">Recognized existing computer "%1$s". Confirming will keep its local history and cache, updating only its address and key.</string>
 </resources>

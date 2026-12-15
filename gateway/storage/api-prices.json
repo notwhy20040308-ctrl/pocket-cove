@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "unit": "USD per million text tokens",
+  "columns": ["input", "cachedInput", "output"],
+  "fx": {
+    "date": "2026-12-11",
+    "usdPerEur": 1.082,
+    "cnyPerEur": 7.2284
+  },
+  "sources": {
+    "openai": "https://developers.openai.com/api/docs/pricing.md",
+    "google": "https://aistudio.google.com/docs/pricing",
+    "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing.md",
+    "fx": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+  },
+  "checked": {
+    "openai": "2026-12-14",
+    "google": "2026-12-14",
+    "anthropic": "2026-12-14"
+  },
+  "models": {
+    "gpt-6.3-astra": [8, 0.4, 40],
+    "gpt-6.2-astra": [8, 0.4, 40],
+    "gpt-6.2-sol": [2, 0.1, 10],
+    "gpt-6.1-sol": [2, 0.1, 10],
+    "gpt-6.1-terra": [1, 0.05, 5],
+    "gpt-6-astra": [10, 1, 50],
+    "gpt-6-sol": [2, 0.2, 10],
+    "gpt-6-luna": [0.1, 0.01, 0.5],
+    "gemini-4-neon": [3, 0.15, 15],
+    "gemini-4-hydrogen": [1.5, 0.075, 7.5],
+    "claude-opus-5-5": [4, 0.2, 20],
+    "claude-sonnet-5-5": [2, 0.1, 10]
+  },
+  "aliases": {
+    "gemini-4-hydrogen-tiered-high": "gemini-4-hydrogen",
+    "gemini-4-hydrogen-tiered-xhigh": "gemini-4-hydrogen",
+    "claude-opus-5-5-high": "claude-opus-5-5"
+  },
+  "longContext": {
+    "prefix": "gpt-6",
+    "above": 272000,
+    "multipliers": [2, 2, 1.5]
+  }
+}

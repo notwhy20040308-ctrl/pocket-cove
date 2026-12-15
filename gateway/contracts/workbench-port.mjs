@@ -1,7 +1,7 @@
 import { basename, resolve } from "node:path";
 import { matchWorkbenchRoute } from "./mobile-routes.mjs";
 import { HttpError, sha } from "../shared/common.mjs";
-import { containsWorkspace, realWorkspace } from "../shared/workspace-path.mjs";
+import { containsWorkspace, realWorkspace, workspaceKey } from "../shared/workspace-path.mjs";
 
 export const WORKBENCH_CAPABILITY_KEYS = Object.freeze(["projects", "issues", "ideas", "batches", "missions"]);
 export const WORKBENCH_PROVIDER_HOP = "workbench_provider";
@@ -197,6 +197,19 @@ function defaultLocalPathIndex(projects) {
 
 export function createLocalWorkspaceProjectContext({ config = {}, overrides, createPathIndex } = {}) {
   const configuredProjects = buildLocalWorkspaceProjects(config);
+  function currentProjects() {
+    const registered = overrides?.localProjects?.() ?? [];
+    if (!registered.length) return configuredProjects;
+    const roots = new Set(registered.map(row=>workspaceKey(row.workspace)));
+    const ids = new Set(registered.map(row=>row.id));
+    return [
+      ...configuredProjects.filter(p => !ids.has(p.id) && !roots.has(workspaceKey(p.workspace))),
+      ...registered.map(({id,name,workspace,archived,coordinator}) => ({
+        id,name,workspace,workspaceRoots:[workspace],selectable:!archived,registered:true,
+        source:"local_workspace",color:DEFAULT_PROJECT_COLOR,coordinator,
+      })),
+    ];
+  }
   const pathBuilder = createPathIndex ? createPathIndex() : async projects => defaultLocalPathIndex(projects);
   let closed = false;
 
@@ -204,7 +217,7 @@ export function createLocalWorkspaceProjectContext({ config = {}, overrides, cre
     schemaVersion: 1,
     available: true,
     stale: false,
-    projects: configuredProjects,
+    projects: currentProjects(),
     tasks: [],
     bindings: [],
     sessionProjectBindings: [],
@@ -254,7 +267,7 @@ export function createLocalWorkspaceProjectContext({ config = {}, overrides, cre
   }
 
   async function workspaces() {
-    return configuredProjects.flatMap(project =>
+    return currentProjects().filter(p=>p.selectable!==false).flatMap(project =>
       Array.isArray(project.workspaceRoots) ? project.workspaceRoots : [project.workspace].filter(Boolean));
   }
 
@@ -369,6 +382,12 @@ export function createLocalWorkspaceProvider({
 
   return validateWorkbenchProvider({
     id,
+    async readCoordinators() {
+      const projects = await projectContext.projects();
+      return {available:true,items:projects.filter(p=>p.selectable && p.coordinator).map(p=>({
+        project:p.name,sessionId:p.coordinator,label:p.name,aliases:[],roles:[],
+      }))};
+    },
     capabilities() {
       return { ...caps };
     },

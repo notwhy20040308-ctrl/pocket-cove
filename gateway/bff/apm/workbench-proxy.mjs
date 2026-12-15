@@ -1,4 +1,5 @@
-import { HttpError } from "../../shared/common.mjs";
+import { HttpError, createInFlightCoalescer } from "../../shared/common.mjs";
+import { timed } from "../../runtime/request-timing.mjs";
 import { roleCollection, validRoleChange } from "../../contracts/coordinator-roles.mjs";
 import { json } from "../../http/json-response.mjs";
 import { matchWorkbenchRoute, maxRequest, workbenchCollectionNames, workbenchRoot } from "../../contracts/mobile-routes.mjs";
@@ -126,6 +127,8 @@ export function workbenchTarget(method, { pathname, search, searchParams }, opti
   return "/api/" + match.area + "/" + match.item + "/" + match.action;
 }
 
+const target = workbenchTarget;
+
 async function requestBody(req) {
   const chunks = [];
   let size = 0;
@@ -139,8 +142,10 @@ async function requestBody(req) {
 
 export function workbenchProxy(config, options = {}) {
   const projects = ledgerProjects(config.apmProjectRefs ?? config.apmIdeaProjectRefs);
-  return async (req, res, url, routeContext = {}) => {
-    const path = workbenchTarget(req.method, url, options);
+  let join = createInFlightCoalescer();
+  function invalidate() { join = createInFlightCoalescer(); }
+  async function handle(req, res, url, routeContext = {}) {
+    const path = target(req.method, url, options);
     if (!path) return false;
     if (req.method !== "GET" && config.holdSessionWrites) {
       throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
@@ -169,20 +174,18 @@ export function workbenchProxy(config, options = {}) {
       }
       payload = JSON.stringify(input);
     }
-    let connection;
-    try { if (config.apmConnectionFile) connection = await readApmConnection(config.apmConnectionFile); }
-    catch { /* An invalid or absent connection file is reported as missing configuration. */ }
     function forward({ status, body, retry }) {
       if (retry !== undefined) res.setHeader("retry-after", retry);
       const validateList = req.method === "GET" && status === 200 && collections.has(url.pathname.slice(root.length + 1));
       json(res, status, body, { validator: validateList });
     }
-    if (!connection) {
-      forward(failure(503, "APM_NOT_CONFIGURED", "尚未配置本机 APM 服务"));
-      return true;
+    const unavailable = () => failure(503, "APM_NOT_CONFIGURED", "尚未配置本机 APM 服务");
+    async function connect() {
+      if (!config.apmConnectionFile) return;
+      return readApmConnection(config.apmConnectionFile).catch(() => undefined);
     }
-    const signal = AbortSignal.timeout(config.apmProxyTimeoutMs ?? 10000);
-    async function call(upstreamPath) {
+    async function call(upstreamPath, connection) {
+      const signal = AbortSignal.timeout(config.apmProxyTimeoutMs ?? 10000);
       let response;
       try {
         response = await fetch(connection.origin + upstreamPath, {
@@ -202,6 +205,34 @@ export function workbenchProxy(config, options = {}) {
         return failure(503, "APM_OFFLINE", "本机 APM 服务暂未连通");
       }
     }
+    if (req.method === "GET" && (path === missions || path.startsWith(missions + "?"))) {
+      // The upstream query can be identical with or without the local native
+      // projection. Include the caller's filter in the shared response key.
+      const key = JSON.stringify([routeContext.gatewayId, path, url.searchParams.get("include_native")]);
+      const result = await timed("missions", () => join(key, undefined, async () => {
+        const connection = await connect();
+        if (!connection) return unavailable();
+        const native = options.readNative?.(url.searchParams, routeContext);
+        // A failed APM request still owns the HTTP error and Retry-After.
+        const observed = native && Promise.resolve(native).then(value => ({ value }), error => ({ error }));
+        const result = await timed("apm", () => call(path, connection));
+        if (result.status >= 400) return result;
+        const value = result.body;
+        if (!(value.ok === true && Array.isArray(value.missions) && Array.isArray(value.alerts) &&
+            plainObject(value.summary) && Number.isSafeInteger(value.next_cursor) && value.next_cursor >= 0)) {
+          return invalidResponse(result.status);
+        }
+        if (!options.mergeMissions) return result;
+        const snapshot = await observed;
+        if (snapshot?.error) throw snapshot.error;
+        const body = await options.mergeMissions(value, url.searchParams, routeContext, snapshot?.value);
+        return { ...result, body };
+      }));
+      forward(result);
+      return true;
+    }
+    const connection = await connect();
+    if (!connection) { forward(unavailable()); return true; }
     const ledger = ["issues", "ideas"].find(name => url.pathname === root + "/" + name);
     const ledgerList = req.method === "GET" && ledger;
     const group = ledgerList && projects.groupFor(url.searchParams.getAll("project").at(-1));
@@ -209,7 +240,7 @@ export function workbenchProxy(config, options = {}) {
       const pages = await Promise.all(group.refs.map(ref => {
         const params = new URLSearchParams(url.searchParams);
         params.set("project", ref);
-        return call("/api/" + ledger + "?" + params);
+        return call("/api/" + ledger + "?" + params, connection);
       }));
       const error = pages.find(page => page.status >= 400);
       if (error) forward(error);
@@ -219,7 +250,8 @@ export function workbenchProxy(config, options = {}) {
       else forward({ ...pages[0], body: projects.merge(group, pages.map(page => page.body)) });
       return true;
     }
-    const result = await call(path);
+    const result = await call(path, connection);
+    if (req.method !== "GET") invalidate();
     if (result.status < 400) {
       if (ledgerList && Array.isArray(result.body.items)) result.body.items = result.body.items.map(projects.projectRecord);
       for (const kind of ["issue", "idea"]) {
@@ -228,22 +260,9 @@ export function workbenchProxy(config, options = {}) {
           result.body[kind] = projects.projectRecord(result.body[kind]);
       }
     }
-    if (req.method === "GET" && (path === missions || path.startsWith(missions + "?")) && result.status < 400) {
-      const value = result.body;
-      const valid = value.ok === true && Array.isArray(value.missions) && Array.isArray(value.alerts) &&
-        value.summary && typeof value.summary === "object" && !Array.isArray(value.summary) &&
-        Number.isSafeInteger(value.next_cursor) && value.next_cursor >= 0;
-      if (!valid) {
-        forward(invalidResponse(result.status));
-      } else if (typeof options.mergeMissions === "function") {
-        const merged = await options.mergeMissions(value, url.searchParams, routeContext);
-        forward({ ...result, body: merged });
-      } else {
-        forward(result);
-      }
-    } else {
-      forward(result);
-    }
+    forward(result);
     return true;
-  };
+  }
+  handle.invalidate = invalidate;
+  return handle;
 }

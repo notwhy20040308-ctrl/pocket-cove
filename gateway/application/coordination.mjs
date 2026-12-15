@@ -387,6 +387,14 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
 
   return {
     validateWork, readSessions, projectSessions, projectDirectory, groupMembers, rawSession, formatRecalledInput,
+    async sourceProjectId(key) {
+      if (!projectContext) return;
+      // Optional provenance must not turn a slow project service into a
+      // blocking dependency for durable handoff.
+      const result = await readDirectoryBefore(async () =>
+        projectContext.classify(await rawSession(key)), performance.now() + 150);
+      return result?.value?.projectId ?? undefined;
+    },
     invalidateDirectory() { invalidateDirectory(registry); },
     async readPin(encoded, strict = false) {
       const peer = pinPeer(encoded);
@@ -535,8 +543,9 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     },
     async runtimeList(agent, limit, query) { return (await this.runtimeListPage(agent, limit, query)).sessions; },
     async workspaces({ includeProject = true } = {}) {
+      const registered = includeProject ? await projectContext?.workspaces() ?? [] : [];
       const candidates = [
-        ...(includeProject ? await projectContext?.workspaces() ?? [] : []),
+        ...registered,
         ...defaultWorkspaces,
         ...[...registry.values()].flatMap(({ session }) => session.workspaces?.() ?? []),
       ];
@@ -556,7 +565,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
             out.push(normalized.replaceAll("\\", "/"));
           }
         } catch { /* skip missing paths */ }
-        if (out.length >= 16) break;
+        if (out.length >= Math.max(16,registered.length)) break;
       }
       return out;
     },

@@ -3,6 +3,7 @@ import { lstat, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { emptyTaskSnapshot } from "../../contracts/scheduled-tasks.mjs";
+import { taskRunReceipts } from "./heartbeat.mjs";
 
 const exec = promisify(execFile);
 const pythonCmd = process.platform === "win32" ? "python" : "python3";
@@ -57,7 +58,22 @@ function automationRevision(home) {
   };
 }
 
-export function codexScheduledTasks(home, { read = readIndex, now = Date.now, revision = automationRevision(home) } = {}) {
+export function codexScheduledTasks(home, { read = readIndex, now = Date.now, revision = automationRevision(home), rollout } = {}) {
+  const receipts = new Map(), projected = new WeakMap();
+  async function enrich(id, tasks) {
+    const key = t => JSON.stringify([id,t.id,t.lastRun.triggeredAt]);
+    const missing = tasks.filter(t => t.lastRun && !receipts.has(key(t)));
+    if (missing.length) {
+      const results = await taskRunReceipts(await rollout(id), missing);
+      for (const task of missing) {
+        if (results.has(task.id)) receipts.set(key(task),results.get(task.id));
+        else if (now()-Date.parse(task.lastRun.triggeredAt)>86400000) receipts.set(key(task),null);
+      }
+      while (receipts.size>256) receipts.delete(receipts.keys().next().value);
+    }
+    return tasks.map(task => task.lastRun && receipts.get(key(task))
+      ? {...task,lastRun:{...task.lastRun,...receipts.get(key(task))}} : task);
+  }
   let index, indexedVersion, pending, expires = 0;
   async function refresh() {
     let version = await revision();
@@ -79,6 +95,10 @@ export function codexScheduledTasks(home, { read = readIndex, now = Date.now, re
   return async id => {
     pending ??= refresh().finally(() => { pending = undefined; });
     const result = await pending;
-    return result ? { availability: "available", tasks: result.get(id) ?? [] } : emptyTaskSnapshot("unavailable");
+    if (!result) return emptyTaskSnapshot("unavailable");
+    const tasks = result.get(id) ?? [];
+    if (!rollout || !tasks.some(t => t.lastRun)) return {availability:"available",tasks};
+    if (!projected.has(tasks)) projected.set(tasks,enrich(id,tasks).catch(()=>tasks));
+    return { availability:"available", tasks:await projected.get(tasks) };
   };
 }

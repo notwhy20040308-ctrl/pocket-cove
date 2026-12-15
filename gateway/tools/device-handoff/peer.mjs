@@ -1,16 +1,16 @@
-import { attachmentUploadPath, gatewayIdHeader } from "../../contracts/mobile-routes.mjs";
+import { attachmentUploadPath, gatewayIdHeader, handoffPath } from "../../contracts/mobile-routes.mjs";
 import { open } from "node:fs/promises";
 import { fileTransferLimits, peerFileLimit } from "../../contracts/transport-contract.mjs";
 
 export async function connectPeer(target, peers, request) {
-  const peer = peers[target.gatewayId];
+  const peer = typeof peers === "function" ? await peers(target.gatewayId) : peers[target.gatewayId];
   if (!peer) throw Error("TARGET_NOT_CONFIGURED");
   let reason = "TARGET_UNREACHABLE";
   for (const url of peer.urls) {
     const base = url.replace(/\/$/, "");
     async function call(path, body) {
       const response = await request(base + path, {
-        headers:{ "x-pocket-app-key": peer.appKey, "content-type":"application/json" },
+        headers:{ ...(peer.linkKey ? {"x-pocket-handoff":peer.linkKey} : {"x-pocket-app-key":peer.appKey}), "content-type":"application/json" },
         redirect:"error", signal:AbortSignal.timeout(15000),
         ...(body ? {method:"POST",body:JSON.stringify(body)} : {}),
       });
@@ -24,9 +24,10 @@ export async function connectPeer(target, peers, request) {
       }
       return value;
     }
+    const exchange = (action, args) => call(handoffPath,{...target,sourceId:peer.sourceId,action,...args});
     let health;
     try {
-      health = await call("/api/health?readonly=1");
+      health = peer.linkKey ? await exchange("hello") : await call("/api/health?readonly=1");
       if (health.gatewayId?.toLowerCase() !== target.gatewayId) {
         reason = "GATEWAY_MISMATCH";
         continue;
@@ -36,11 +37,23 @@ export async function connectPeer(target, peers, request) {
       if (error.message==="GATEWAY_MISMATCH") reason=error.message;
       continue;
     }
+    if (peer.linkKey) return {
+      maxFileBytes:peerFileLimit(health),
+      post:input=>exchange("post",{input}),
+      lookup:operationId=>exchange("lookup",{operationId}),
+      answer:operationId=>exchange("result",{operationId}),
+      upload:input=>exchange("upload",{input}),
+    };
     const messages = "/api/agents/sessions/" + encodeURIComponent(target.sessionId) + "/messages";
     return {
       maxFileBytes: peerFileLimit(health),
       post: body => call(messages, body),
       lookup: id => call("/api/operations/" + encodeURIComponent(id)),
+      returnVisible: async (operationId, reference) => {
+        const page = await call(messages + "?limit=5");
+        return page.messages?.some(row => row.role === "user" && row.operationId === operationId &&
+          row.reference === reference);
+      },
       page: before => call(messages + "?limit=50" + (before ? "&before=" + encodeURIComponent(before) : "")),
       upload: body => call(attachmentUploadPath, body),
     };

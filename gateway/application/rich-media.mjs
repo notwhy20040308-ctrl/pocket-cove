@@ -244,7 +244,8 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
         state.files.set(slot, grant);
         grants.set(grant.id, grant);
       }
-      richRefs.push({ ...ref, ...preview, mediaId: grant.id, revision: grant.revision, expiresAt: new Date(grant.until).toISOString() });
+      const { transcode: _transcode, ...publicPreview } = preview;
+      richRefs.push({ ...ref, ...publicPreview, mediaId: grant.id, revision: grant.revision, expiresAt: new Date(grant.until).toISOString() });
     }
     return { ...base, text: output, ...(richRefs.length || state ? { richRefs } : {}) };
   }
@@ -381,14 +382,23 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     const request = Buffer.isBuffer(evidence) ? { ...grant.request, bytes:evidence } : grant.request;
     if (grant.until <= clock()) throw gone();
     if (variant === "clip") {
-      const etag = '"' + revision(["clip", grant.identity]) + '"';
-      const total = grant.preview.sizeBytes;
-      const span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
+      let etag = '"' + revision(["clip", grant.identity]) + '"';
+      let total = grant.preview.sizeBytes;
+      let prepared;
+      let span;
       let stream;
       try {
+        if (grant.preview.transcode && storage.prepareClip) {
+          prepared = await storage.prepareClip({ ...request, identity: grant.identity, durationMs: grant.preview.durationMs }, signal);
+          etag = '"' + revision(["clip", prepared.profile, grant.identity]) + '"';
+          total = prepared.size;
+        }
+        span = clipRange(!ifRange || ifRange === etag ? range : undefined, total);
         if (span && validator !== etag) {
-          stream = await storage.openClip({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
-        } else {
+          stream = prepared
+            ? storage.openPreparedClip(prepared.file, span.start, span.end)
+            : await storage.openClip({ ...request, identity:grant.identity, start:span.start, end:span.end }, signal);
+        } else if (!prepared) {
           await storage.probe({ ...request, identity:grant.identity }, signal);
         }
       } catch (error) {

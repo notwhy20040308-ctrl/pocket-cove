@@ -124,7 +124,7 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
             )
     }
 
-    val tailscaleUrl = params["tailscale"]?.takeIf { it.isNotBlank() }?.let {
+    val tailscaleUrl = (params["tailscale"] ?: params["ts"])?.takeIf { it.isNotBlank() }?.let {
         normalizePairingEndpointUrl(it, httpsOnly = false)
             ?: return PairingParseResult.Invalid("Invalid Tailscale URL", PairingErrorCode.INVALID_LAN_URL)
     }.orEmpty()
@@ -175,8 +175,8 @@ fun parseAgentPocketPairingUri(raw: String): PairingParseResult {
     val rawMode = params["mode"]?.trim()?.lowercase(Locale.ROOT).orEmpty()
     val mode = if (rawMode.isEmpty()) {
         when {
-            lanBase.isNotEmpty() && (publicBase.isNotEmpty() || relayBase.isNotEmpty()) -> "auto"
-            lanBase.isNotEmpty() -> "lan"
+            (lanBase.isNotEmpty() || tailscaleUrl.isNotEmpty()) && (publicBase.isNotEmpty() || relayBase.isNotEmpty()) -> "auto"
+            lanBase.isNotEmpty() || tailscaleUrl.isNotEmpty() -> "lan"
             publicBase.isNotEmpty() || relayBase.isNotEmpty() -> "public"
             else -> "auto"
         }
@@ -219,6 +219,9 @@ fun buildAgentPocketPairingSummary(payload: AgentPocketPairingPayload): String {
     }
     if (payload.lanBase.isNotEmpty()) {
         lines += "LAN: ${payload.lanBase}"
+    }
+    if (payload.tailscaleUrl.isNotEmpty() && payload.tailscaleUrl != payload.lanBase) {
+        lines += "Tailscale: ${payload.tailscaleUrl}"
     }
     if (payload.publicBase.isNotEmpty()) {
         lines += "Public: ${payload.publicBase}"

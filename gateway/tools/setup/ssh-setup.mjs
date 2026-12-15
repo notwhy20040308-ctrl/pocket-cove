@@ -6,6 +6,29 @@ import { promisify } from "node:util";
 const system = name => join(process.env.SystemRoot, "System32", name);
 const run = promisify(execFile);
 
+const NETWORK_STATES = new Set(["reachable", "offline", "unknown"]);
+const NETWORK_ROUTES = new Set(["direct", "relay", "local", "unknown"]);
+const GATEWAY_STATES = new Set(["online", "offline", "unknown"]);
+const SSH_STATES = new Set(["running", "stopped", "missing", "granted", "pending", "unavailable", "unknown"]);
+
+function normalizeObservedAt(value, fallback) {
+  if (typeof value === "string" && value.trim() && !Number.isNaN(Date.parse(value))) {
+    return new Date(value).toISOString();
+  }
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return new Date(value).toISOString();
+  }
+  return fallback ?? new Date().toISOString();
+}
+
+function normalizeRttMs(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+}
+
+function normalizeText(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 // Query only the local SCM. No service configuration, remote probes or credential reads.
 export async function inspectSshSetup({ platform = process.platform, query = run } = {}) {
   if (platform !== "win32") return null;
@@ -22,6 +45,67 @@ export async function inspectSshSetup({ platform = process.platform, query = run
   } catch (error) {
     return { state: error.code === 1060 ? "missing" : "unknown" };
   }
+}
+
+// Read-only local SSH observation with explicit availability and timestamp.
+export async function observeSshStatus({ platform = process.platform, query = run, observedAt } = {}) {
+  const result = await inspectSshSetup({ platform, query });
+  const ts = normalizeObservedAt(observedAt);
+  const state = result && SSH_STATES.has(result.state) ? result.state : (result ? "unknown" : "unavailable");
+  return {
+    state,
+    available: state === "running",
+    authorized: null,
+    observedAt: ts,
+  };
+}
+
+// Assemble strictly independent network, gateway, and ssh observations without cross-masking.
+export function buildMaintenanceStatus({ network = {}, gateway = {}, ssh = {}, observedAt } = {}) {
+  const defaultTs = normalizeObservedAt(observedAt);
+
+  const netState = NETWORK_STATES.has(network?.state) ? network.state : "unknown";
+  const netRoute = NETWORK_ROUTES.has(network?.route) ? network.route : "unknown";
+  const netObservedAt = normalizeObservedAt(network?.observedAt, defaultTs);
+
+  const gwState = GATEWAY_STATES.has(gateway?.state) ? gateway.state : "unknown";
+  const gwVersion = gwState === "online" ? normalizeText(gateway?.version) : null;
+  const gwId = normalizeText(gateway?.gatewayId)?.toLowerCase() ?? null;
+  const gwObservedAt = normalizeObservedAt(gateway?.observedAt, defaultTs);
+
+  const sshState = SSH_STATES.has(ssh?.state) ? ssh.state : "unknown";
+  const sshAvailable = sshState === "running" || sshState === "granted";
+  const sshAuthorized = typeof ssh?.authorized === "boolean"
+    ? ssh.authorized
+    : sshState === "granted"
+      ? true
+      : sshState === "pending"
+        ? false
+        : null;
+  const sshObservedAt = normalizeObservedAt(ssh?.observedAt, defaultTs);
+
+  return {
+    observedAt: defaultTs,
+    network: {
+      state: netState,
+      route: netRoute,
+      rttMs: netState === "reachable" ? normalizeRttMs(network?.rttMs) : null,
+      address: normalizeText(network?.address),
+      observedAt: netObservedAt,
+    },
+    gateway: {
+      state: gwState,
+      version: gwVersion,
+      gatewayId: gwId,
+      observedAt: gwObservedAt,
+    },
+    ssh: {
+      state: sshState,
+      available: sshAvailable,
+      authorized: sshAuthorized,
+      observedAt: sshObservedAt,
+    },
+  };
 }
 
 function launch(exe, args) {

@@ -55,6 +55,17 @@ function matches(record, binding) {
   return record?.gatewayId===binding.gatewayId && record.node===binding.node && record.localNode===binding.localNode;
 }
 
+// A local grant identifies a live tailnet peer even when its gateway has no
+// inbound route. Keep this display-only record out of offer() and routing.
+export function knownTerminalPeers(discovered, incoming) {
+  const rows = [...discovered];
+  for (const peer of incoming) {
+    if (!peer.accepted || rows.some(r => r.gatewayId === peer.gatewayId || r.address === peer.ip)) continue;
+    rows.push({name:peer.name, gatewayId:peer.gatewayId, incomingOnly:true});
+  }
+  return rows;
+}
+
 export function terminalLink(config, {readStatus=readLocalStatus, discover=discoveredPeers, request=fetch}={}) {
   // Public material travels directly between the two named PCs on their existing tailnet.
   // No password, private key, shell or management endpoint is exposed to remote callers.
@@ -195,5 +206,14 @@ export function terminalLink(config, {readStatus=readLocalStatus, discover=disco
       void attempt();
     }
   }
-  return {card,offer,incoming,approve,connection,resume};
+  async function outgoing() {
+    const rows = await records("request.json");
+    return Promise.all(rows.map(async row => {
+      const saved = await readJson(join(folder(config,row.gatewayId),"connection.json"));
+      const status = saved?.fingerprint === row.fingerprint ? "configured" :
+        Date.now()-row.at < 86400000 ? "requested" : "expired";
+      return {gatewayId:row.gatewayId,status};
+    }));
+  }
+  return {card,offer,incoming,outgoing,approve,connection,resume};
 }

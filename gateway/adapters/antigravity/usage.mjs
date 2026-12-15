@@ -146,7 +146,8 @@ export function createAntigravityUsage(config, source = antigravityTrajectorySou
       for (const [key, step] of measured) history.set(key, { ...history.get(key), ...step });
       sessions.set(id, history);
     }
-    return [...new Map([...observed, ...history]).values(), ...unkeyed];
+    for (const [key, step] of history) observed.set(key, step);
+    return [...observed.values(), ...unkeyed];
   }
   async function readReceipts(from, to) {
     const cached = await source.read(source.defaultFile, 64 * 1024 * 1024);
@@ -190,7 +191,7 @@ export function createAntigravityUsage(config, source = antigravityTrajectorySou
         });
       } catch { return { events: [], complete: false }; }
     },
-    observeSessionSteps,
+    nativeReceipts: Boolean(file), observeSessionSteps,
     close() { db?.close(); db = sampled = undefined; sessions.clear(); },
   };
 }

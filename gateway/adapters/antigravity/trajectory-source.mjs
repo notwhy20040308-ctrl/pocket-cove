@@ -5,7 +5,7 @@ import { defaultAntigravityUsageFile } from "./account.mjs";
 
 export const snapshotStamp = info => info ? [info.dev, info.ino, info.mtimeMs, info.size].join(":") : "-";
 
-export function antigravityTrajectorySource(config) {
+export function antigravityTrajectorySource(config, projectBytes) {
   const defaultFile = config.antigravityUsageSnapshot === null ? undefined
     : join(dirname(config.antigravityUsageSnapshot ?? defaultAntigravityUsageFile()), "trajectory_usage_cache.json");
   const telemetryFile = config.antigravityTelemetryCache === null || !defaultFile ? undefined
@@ -33,7 +33,10 @@ export function antigravityTrajectorySource(config) {
           offset += bytesRead;
         }
         if (offset !== info.size || snapshotStamp(await handle.stat()) !== key) return undefined;
-        const entries = JSON.parse(data.toString("utf8", 0, offset).replace(/^\uFEFF/, ""));
+        // Index scans project one session at a time. History consumers still
+        // need the complete document with the original fields.
+        const entries = projectBytes ? projectBytes(data.subarray(0,offset))
+          : JSON.parse(data.toString("utf8", 0, offset).replace(/^\uFEFF/, ""));
         if (!entries || typeof entries !== "object" || Array.isArray(entries)) return undefined;
         return { entries, info };
       } catch { return undefined; }
@@ -49,6 +52,7 @@ export function antigravityTrajectorySource(config) {
   const statMaybe = file => stat(file).catch(() => undefined);
   return {
     defaultFile, telemetryFile, read,
+    clear() { snapshots.clear(); },
     transcript, resolveTranscript: id => safePath(transcript(id), brain),
     resolveFullTranscript: id => safePath(join(dirname(transcript(id)), "transcript_full.jsonl"), brain),
     resolveNative: id => safePath(native(id), conversations()),

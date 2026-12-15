@@ -108,9 +108,26 @@ class AgentPocketViewModel private constructor(
     private val _hostIndex = MutableStateFlow(hosts.index())
     internal val hostIndex: StateFlow<HostIndex> = _hostIndex.asStateFlow()
 
+    internal fun probePairingGatewayId(payload: AgentPocketPairingPayload): String {
+        if (payload.gatewayId.isNotBlank()) return payload.gatewayId
+        return PocketHttp.probeGatewayIdForPairing(
+            appContext,
+            payload.appKey,
+            listOf(payload.lanBase, payload.tailscaleUrl, payload.publicBase),
+        )
+    }
+
     internal suspend fun pairHost(payload: AgentPocketPairingPayload): String {
         initReady.await()
-        val id = withContext(Dispatchers.IO) { hosts.pair(payload) }
+        val id = withContext(Dispatchers.IO) {
+            val resolved = if (payload.gatewayId.isNotBlank()) {
+                payload
+            } else {
+                val probed = probePairingGatewayId(payload)
+                if (probed.isNotBlank()) payload.copy(gatewayId = probed) else payload
+            }
+            hosts.pair(resolved)
+        }
         _hostIndex.value = hosts.index()
         leaveHost()
         return id

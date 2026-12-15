@@ -170,6 +170,7 @@ ${SETUP_PAGE_CSS}
       </div>
       <p id="terminalImpact" class="sheet-body"></p>
       <div id="terminalRequests" aria-live="polite"></div>
+      <div id="terminalReverse" aria-live="polite"></div>
     </section>
 
     <!-- ABOVE THE FOLD: FLAGSHIP PAIRING STUDIO -->
@@ -316,6 +317,7 @@ ${SETUP_PAGE_CSS}
             </div>
             <p class="sheet-body" id="peerNames"></p>
             <p class="field-hint" id="peerHint"></p>
+            <div id="peerTerminalActions"></div>
           </section>
 
           <section class="tile hidden" id="sshSetupTile" aria-labelledby="sshTitle">

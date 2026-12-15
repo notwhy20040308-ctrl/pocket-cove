@@ -280,7 +280,21 @@ export async function stopRunningGateway({
   return { stopped: finalProbe.state === "unreachable", usedKill: false };
 }
 
+function withGatewayIdInPairingUri(pairingUri, gatewayId) {
+  const cleanGid = String(gatewayId ?? "").trim();
+  if (!pairingUri || !cleanGid) return pairingUri;
+  try {
+    const parsed = new URL(pairingUri);
+    if (!parsed.searchParams.get("gid")) {
+      parsed.searchParams.set("gid", cleanGid);
+      return parsed.toString();
+    }
+  } catch { /* keep original URI */ }
+  return pairingUri;
+}
+
 export function formatPairingOutput(setup, health, { showQr = true, alreadyRunning = false, isTTY = Boolean(process.stdout.isTTY), setupUrl = "" } = {}) {
+  const effectivePairingUri = withGatewayIdInPairingUri(setup.pairingUri, health?.gatewayId);
   const lines = [];
   lines.push("");
   lines.push(alreadyRunning
@@ -314,12 +328,12 @@ export function formatPairingOutput(setup, health, { showQr = true, alreadyRunni
     lines.push("Scan QR with your phone's system camera (opens Pocket Cove directly), or copy the pairing URI below and paste it in Pocket Cove → Settings → Connection.");
     if (showQr) {
       lines.push("");
-      lines.push(renderQrUnicode(setup.pairingUri));
+      lines.push(renderQrUnicode(effectivePairingUri));
     }
     if (isTTY || !showQr) {
       lines.push("");
       lines.push("Pairing URI:");
-      lines.push(`  ${setup.pairingUri}`);
+      lines.push(`  ${effectivePairingUri}`);
     }
   } else {
     lines.push("");
@@ -486,6 +500,13 @@ export async function runUp(opts = {}, deps = {}) {
     const existingToken = marker.setupToken;
     await ensureDesktopShortcut(setup.configPath);
     const setupUrl = buildSetupUiUrl(setup.port, existingToken);
+    if (existing.health?.gatewayId) {
+      setup = {
+        ...setup,
+        gatewayId: setup.gatewayId || existing.health.gatewayId,
+        pairingUri: withGatewayIdInPairingUri(setup.pairingUri, existing.health.gatewayId),
+      };
+    }
     write(formatPairingOutput(setup, existing.health, { showQr: opts.showQr !== false, alreadyRunning: true, isTTY: deps.isTTY, setupUrl }));
     if (opts.open === true) openBrowser(setupUrl);
     return { started: false, alreadyRunning: true, ...(opts.restart ? { restarted: false } : {}), setup, health: existing.health, setupToken: existingToken, setupUrl };
@@ -583,6 +604,13 @@ export async function runUp(opts = {}, deps = {}) {
     throw error;
   }
 
+  if (health?.gatewayId) {
+    setup = {
+      ...setup,
+      gatewayId: setup.gatewayId || health.gatewayId,
+      pairingUri: withGatewayIdInPairingUri(setup.pairingUri, health.gatewayId),
+    };
+  }
   const setupUrl = buildSetupUiUrl(setup.port, setupToken);
   write(formatPairingOutput(setup, health, { showQr: opts.showQr !== false, alreadyRunning: false, isTTY: deps.isTTY, setupUrl }));
   if (opts.open === true) openBrowser(setupUrl);

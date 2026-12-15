@@ -50,16 +50,18 @@ export function createAntigravityPlatform(config, { files, hidden, modelProfiles
       })
     : null;
   const usage = createAntigravityUsage(config, trajectory);
+  const readTelemetry = antigravityTelemetry(config, trajectory, session.activityOwner, session.telemetryFamilies, session.permissions, session.modelLabels, usage);
   return {
     ...antigravityPlatform, session, pendingInteractions: session.pendingInteractions,
     capabilities: { ...antigravityPlatform.capabilities, canSteer: Boolean(config.antigravityAgentApi),
       supportsModelSwitch: Boolean(config.antigravityAgentApi),
       ...(config.antigravityAgentApi?.connectionFile || config.antigravityAgentApi?.createIdeVersion
         ? { firstMessage: FirstMessage.AFTER_CREATE } : {}) },
-    telemetry: { ...antigravityPlatform.telemetry, read: antigravityTelemetry(config, trajectory, session.activityOwner, session.telemetryFamilies, session.permissions, session.modelLabels, usage) },
+    telemetry: { ...antigravityPlatform.telemetry, read: readTelemetry },
     usage,
     account: account ? { ref: "antigravity:local", read: () => account.read() } : null,
     close() {
+      readTelemetry.close();
       usage.close();
       return session.close?.();
     },

@@ -68,8 +68,10 @@ export function createProjectContext(config, overrides, projectState = apmServic
     };
   }
 
-  async function workspaces() {
-    return (await projectState.snapshot()).projects.flatMap(projectRoots);
+  async function workspaces({refresh = true, registeredOnly = false} = {}) {
+    const state = await projectState.snapshot({refresh});
+    return state.projects.filter(p => p.selectable !== false && !p.archived &&
+      (!registeredOnly || p.registered === true)).flatMap(projectRoots);
   }
 
   const pending = new Map();

@@ -75,4 +75,25 @@ HTTP 200 返回 `ok`、`savedPath`、`bytes`、`mode`、`receivedAt`。`bytes` �
 
 在网关配置文件中可用 `workspaceRoots` 列出项目父目录，例如 `"workspaceRoots": ["/srv/projects"]`。Windows 使用本机绝对路径。会话原生工作目录必须正好是父目录的一级子目录。不会遍历所有项目，也不能从消息里的路径选择另一个项目。单独登记的 `defaultWorkspaces` 仍然有效。
 
+Codex 桌面桥新建会话时同样识别 `workspaceRoots` 的一级项目，要求请求路径与实际目录一致。未指定目录时仍使用 `defaultWorkspaces` 首项。已运行的旧桥在下次桌面启动时加载新规则，期间可在 `defaultWorkspaces` 单独登记所需项目。登记项目也会按原配置参与设备文件浏览的目录选择。
+
+### API 等价费用
+
+会话用量面板和日、周、月回顾采用最新可用的标准文本 Token 单价。按当前会话自身或选定周期的物化调用逐次判断长上下文，再累计输入、缓存读取和输出。思考 Token 已含在输出中。历史回顾按当前价格重算，不含工具、图片、独立缓存写入、加速服务、订阅折扣等费用。部分计价时显示小计和覆盖数。未知价格、缺用量和实际零元分开处理。
+
+网关启动约一分钟后检查本机状态目录 `api-prices.json`，每 24 小时尝试更新。[OpenAI](https://developers.openai.com/api/docs/pricing.md)、[Google](https://aistudio.google.com/docs/pricing)、[Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) 分别更新，无法解析时沿用可用快照。美元按[欧洲央行](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml)同日 CNY/EUR 与 USD/EUR 的比值换算。只读取公共页面，不发送会话或用量。设置 `apiPriceSync: false` 可关闭后台检查。内置初始价表和模型别名在 `gateway/storage/api-prices.json`，同步结果见状态目录中同名文件的 `status` 和 `checked`。
+
+### 一次登记工作区
+
+在网关所在电脑运行以下命令。配置过项目父目录时可省略 `--cwd`，默认在第一个父目录下创建同名文件夹。
+
+```sh
+node gateway/tools/project-workspace.mjs --config gateway.json --name Art --cwd /srv/projects/Art --platform antigravity
+```
+
+* 已接入 APM 的新项目还要传入已有的 `--source` 和 `--approval` 引用。直接使用 APM 登记的项目也会参与工作区和设备目录读取。主统筹已存在时复用原会话。更名、迁移、交接和归档以 APM 为准。
+* 未接入 APM 时登记在本机项目库。可传稳定的 `--id`，另一台电脑沿用同一 ID 并指定自己的目录。更名或迁移时带上原 ID 和新目录重新执行，只更新登记，不搬移文件。`--archive <id>` 从活跃项目列表移除登记，保留历史和原文件。
+* 省略 `--platform` 只登记，或用 `--session <平台:编号>` 绑定本机同目录的已有会话。新建使用原生平台和既有操作编号机制，不发送首条消息。创建成功但绑定中断时按原参数重试。
+* 设备只读文件页按需合并已登记的一级项目，显式配置的 `documentRoots` 仍优先。APM 短时不可用时读取最近有效快照。跨机委托保留来源网关、会话和可解析的项目 ID，不同步主机绝对路径。
+
 匹配的项目支持 `.evidence`、`docs`、`assets`、`artifacts`、`outputs` 和 `var/previews` 下的图片，以及项目内可预览的 Markdown 和 HTML。显式的媒体和文档范围设置仍优先。配置修改后需重启网关。

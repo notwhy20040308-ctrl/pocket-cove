@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { estimateReader } from "../storage/api-pricing.mjs";
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { collectRangeEvents, recapCatalog } from "./collectors.mjs";
@@ -55,6 +56,7 @@ async function readJsonSafe(filePath) {
 }
 
 export function createUsageRecapService(config, options = {}) {
+  const quote = options.indexedUsage && config.usageIndexMode!=="legacy" && estimateReader(config.stateDir);
   const timeZone = config.usageTimeZone ?? "Asia/Shanghai";
   const rootDir = config.recapDirectory ?? join(config.stateDir, "..", "recaps");
   const nowFn = options.now ?? (() => Date.now());
@@ -504,6 +506,16 @@ export function createUsageRecapService(config, options = {}) {
 
     const keys = await availableKeys();
     const payload = { ok: true, ...publicSnapshot(raw, keys) };
+    if (quote && raw?.from && raw?.to) {
+      const prices=quote({from:raw.from,to:raw.to,timeZone});
+      const priced=(slice,price)=>price && slice?.summary ? {...slice,summary:{...slice.summary,
+        apiEstimate:{...price,total:Math.max(price.total,slice.summary.totalRequests)}}} : slice;
+      if (prices?.overall) {
+        payload.summary=priced(raw,prices.overall).summary;
+        payload.byPlatform=Object.fromEntries(Object.entries(raw.byPlatform ?? {})
+          .map(([id,slice])=>[id,priced(slice,prices.byPlatform[id])]));
+      }
+    }
     const etag = computeEtag(payload);
     return { payload, etag };
   }

@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -241,6 +242,10 @@ public final class PocketHttp {
 
     public static String probeGatewayIdFast(Context context, PocketStore store) {
         return PocketHttpRouting.probeGatewayIdFast(context, store);
+    }
+
+    public static String probeGatewayIdForPairing(Context context, String appKey, List<String> candidateUrls) {
+        return PocketHttpRouting.probeGatewayIdForPairing(context, appKey, candidateUrls);
     }
 
     public static PingResult pingActiveEndpoint(Context context, PocketStore store) {

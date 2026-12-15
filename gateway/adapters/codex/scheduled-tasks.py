@@ -39,6 +39,12 @@ def cadence(rule):
         return {"unit": unit, "interval": int(interval)}
 
 
+def instant(ms):
+    if type(ms) is int and 1_000_000_000_000 <= ms <= 253402300799999:
+        when = datetime.fromtimestamp(ms // 1000, timezone.utc).replace(microsecond=ms % 1000 * 1000)
+        return when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def next_runs(home, records):
     clock_file = home / "sqlite" / "codex.db"
     try:
@@ -47,17 +53,19 @@ def next_runs(home, records):
         with closing(sqlite3.connect(clock_file.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
             db.execute("PRAGMA query_only=ON")
             columns = {row[1] for row in db.execute("PRAGMA table_info(automations)")}
-            query = ("SELECT next_run_at FROM automations WHERE id=? AND target_thread_id=?"
-                     " AND kind='heartbeat' AND status='ACTIVE' AND rrule=?")
+            last = "last_run_at" if "last_run_at" in columns else "NULL"
+            query = (f"SELECT next_run_at,{last} FROM automations WHERE id=? AND target_thread_id=?"
+                     " AND kind='heartbeat' AND status=? AND rrule=?")
             if "remote_host" in columns:
                 query += " AND remote_host IS NULL"
             for owner, rule, task in records:
-                if task["state"] != "active":
+                if task["state"] not in ("active", "paused"):
                     continue
-                row = db.execute(query, (task["id"], owner, rule)).fetchone()
-                if row and type(row[0]) is int and 1_000_000_000_000 <= row[0] <= 253402300799999:
-                    when = datetime.fromtimestamp(row[0] // 1000, timezone.utc).replace(microsecond=row[0] % 1000 * 1000)
-                    task["nextRunAt"] = when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+                row = db.execute(query, (task["id"], owner, task["state"].upper(), rule)).fetchone()
+                if row and task["state"] == "active" and (upcoming := instant(row[0])):
+                    task["nextRunAt"] = upcoming
+                if row and (trigger := instant(row[1])):
+                    task["lastRun"] = {"triggeredAt": trigger}
     except (OSError, sqlite3.Error, ValueError, OverflowError):
         # The native TOML definition remains readable when the optional clock is absent.
         return

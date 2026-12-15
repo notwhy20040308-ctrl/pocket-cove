@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { HttpError, now } from "../../shared/common.mjs";
 import { body } from "../request.mjs";
 import { json } from "../json-response.mjs";
 import { discoverPlatforms } from "../runtime-routes.mjs";
+import { buildMaintenanceStatus } from "../../tools/setup/ssh-setup.mjs";
 import { enrollment } from "../../tools/setup/terminal-enrollment.mjs";
 import { firewallInventory } from "../../tools/setup/setup-provider.mjs";
 import { firewallHistory } from "../../tools/setup/firewall-history.mjs";
@@ -12,6 +14,62 @@ import { assertLocalOrigin, assertSetupAuth, maskSecret } from "./security.mjs";
 
 const VALID_BIND_HOSTS = new Set(["0.0.0.0", "127.0.0.1", "::1", "::"]);
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
+const GATEWAY_UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+async function readLocalGatewayId(stateDir) {
+  if (!stateDir) return null;
+  try {
+    const raw = (await readFile(join(stateDir, "gateway-id"), "utf8")).trim().toLowerCase();
+    return GATEWAY_UUID_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildLocalMaintenanceStatus({
+  addresses = [],
+  tailscale = null,
+  sshSetup,
+  gatewayVersion,
+  localGatewayId,
+  observedAt,
+}) {
+  const tsAddr = addresses.find((a) => a.kind === "tailscale")?.ip ?? null;
+  const lanAddr = addresses.find((a) => a.kind === "lan" && !a.virtual)?.ip
+    ?? addresses.find((a) => a.kind === "lan")?.ip
+    ?? null;
+  let network;
+  if (tailscale?.connected) {
+    network = { state: "reachable", route: "direct", rttMs: null, address: tailscale.primaryIp || tsAddr, observedAt };
+  } else if (lanAddr) {
+    network = { state: "reachable", route: "direct", rttMs: null, address: lanAddr, observedAt };
+  } else if (tailscale?.status === "installed_offline") {
+    network = { state: "offline", route: "unknown", rttMs: null, address: null, observedAt };
+  } else {
+    network = { state: "unknown", route: "unknown", rttMs: null, address: null, observedAt };
+  }
+
+  const sshState = sshSetup && typeof sshSetup.state === "string"
+    ? sshSetup.state
+    : sshSetup === null
+      ? "unavailable"
+      : "unknown";
+
+  return buildMaintenanceStatus({
+    observedAt,
+    network,
+    gateway: {
+      state: "online",
+      version: gatewayVersion,
+      gatewayId: localGatewayId,
+      observedAt,
+    },
+    ssh: {
+      state: sshState,
+      observedAt,
+    },
+  });
+}
 
 async function readRawConfigFile(configPath) {
   if (!configPath || !existsSync(configPath)) return null;
@@ -149,6 +207,7 @@ export function createSetupApiHandler({
   config,
   registry,
   extensions = [],
+  gatewayId = "",
   gatewayVersion = "0.0.0",
   token,
   close,
@@ -156,7 +215,17 @@ export function createSetupApiHandler({
   hostLabel,
   ifaces,
 }) {
-  const terminal = enrollment(config);
+  async function resolveGatewayId() {
+    const live = typeof gatewayId === "string" ? gatewayId.trim().toLowerCase() : "";
+    if (GATEWAY_UUID_RE.test(live)) return live;
+    return await readLocalGatewayId(config?.stateDir);
+  }
+  const terminal = enrollment(config, {
+    ...(setupProvider.terminalLink ? { link: setupProvider.terminalLink } : {}),
+    ...(setupProvider.readTailscaleStatus ? { readStatus: setupProvider.readTailscaleStatus } : {}),
+    ...(setupProvider.probeGateway ? { probeGateway: setupProvider.probeGateway } : {}),
+    ...(setupProvider.probeSsh ? { probeSsh: setupProvider.probeSsh } : {}),
+  });
   const bridge = setupProvider.browserBridge;
   const extraFields = setupProvider.extraFields ?? [];
   let firewallQueue = Promise.resolve();
@@ -309,6 +378,10 @@ export function createSetupApiHandler({
       } else if (req.method === "POST") {
         assertLocalOrigin(req, actualPort);
         const input = await body(req, 2048);
+        if (input?.action === "request") {
+          json(res, 200, await terminal.request(input.gatewayId));
+          return true;
+        }
         const result = await terminal.confirm(input).catch(() => ({ok:false, code:"REQUEST_CHANGED"}));
         json(res, 200, result);
       } else throw new HttpError(405,"METHOD_NOT_ALLOWED","Use GET or POST");
@@ -317,13 +390,54 @@ export function createSetupApiHandler({
 
     if (path === "/__agent_pocket/setup/peers") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET only");
-      const rows = await setupProvider.discoveredPeers?.();
-      json(res, 200, { ok: true, peers: (rows ?? []).map(({ name, gatewayId }) => ({ name, gatewayId })) });
+      const rows = await terminal.peers(() => setupProvider.discoveredPeers?.());
+      json(res, 200, { ok: true, peers: rows.map(({ name, gatewayId, incomingOnly }) =>
+        ({ name, gatewayId, ...(incomingOnly ? {incomingOnly:true} : {}) })) });
+      return true;
+    }
+
+    if (path === "/__agent_pocket/setup/maintenance-status") {
+      if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "GET only");
+      const observedAt = now();
+      const { addresses } = typeof setupProvider.enumerateAddresses === "function"
+        ? setupProvider.enumerateAddresses({
+          ...(ifaces !== undefined ? { ifaces } : {}),
+          bindHost: config?.host ?? "127.0.0.1",
+          lanHost: config?.lanHost,
+          port: livePort,
+        })
+        : { addresses: [] };
+      const tailscale = typeof setupProvider.inspectTailscale === "function"
+        ? setupProvider.inspectTailscale({ ...(ifaces !== undefined ? { ifaces } : {}) })
+        : null;
+      const [sshSetup, localGatewayId, peerSnapshot] = await Promise.all([
+        Promise.resolve().then(() => setupProvider.inspectSshSetup?.()).catch(() => undefined),
+        readLocalGatewayId(config?.stateDir),
+        terminal.maintenanceStatus({
+          discover: typeof setupProvider.discoveredPeers === "function" ? () => setupProvider.discoveredPeers() : undefined,
+          now: () => observedAt,
+        }),
+      ]);
+      const local = buildLocalMaintenanceStatus({
+        addresses,
+        tailscale,
+        sshSetup,
+        gatewayVersion,
+        localGatewayId,
+        observedAt,
+      });
+      json(res, 200, {
+        ok: true,
+        observedAt,
+        local,
+        peers: peerSnapshot.peers,
+      });
       return true;
     }
 
     if (path === "/__agent_pocket/setup/state") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 读取配置状态");
+      const observedAt = now();
       const configPath = configPathOf();
       const rawDisk = await readRawConfigFile(configPath).catch(() => null);
       const { addresses, defaultAddress } = setupProvider.enumerateAddresses({
@@ -336,14 +450,27 @@ export function createSetupApiHandler({
         ? setupProvider.inspectTailscale({ ...(ifaces !== undefined ? { ifaces } : {}) })
         : null;
       const tsAddr = addresses.find((a) => a.kind === "tailscale")?.url || (tailscale?.primaryIp ? `http://${tailscale.primaryIp}:${livePort}` : "");
+      const [adapters, sshSetup, localGatewayId] = await Promise.all([
+        collectAdapters(rawDisk),
+        setupProvider.inspectSshSetup?.(),
+        resolveGatewayId(),
+      ]);
       const pairing = setupProvider.buildPairing({
         address: defaultAddress,
         port: livePort,
         appKey: config?.appKey ?? "",
         tailscaleUrl: tsAddr,
         hostLabel,
+        gatewayId: localGatewayId ?? "",
       });
-      const [adapters, sshSetup] = await Promise.all([collectAdapters(rawDisk), setupProvider.inspectSshSetup?.()]);
+      const maintenanceStatus = buildLocalMaintenanceStatus({
+        addresses,
+        tailscale,
+        sshSetup,
+        gatewayVersion,
+        localGatewayId,
+        observedAt,
+      });
       const sanitizedConfig = await collectSanitizedConfig(rawDisk);
       const restartReasons = computeRestartReasons(rawDisk);
       const { firewall, firewallHistory: historySummary } = await inspectWithHistory(livePort);
@@ -361,6 +488,7 @@ export function createSetupApiHandler({
         defaultAddress,
         tailscale,
         sshSetup,
+        maintenanceStatus,
         pairing: {
           appKeyMasked: maskSecret(config?.appKey ?? ""),
           appKey: config?.appKey ?? "",
@@ -396,12 +524,14 @@ export function createSetupApiHandler({
       const tsAddr = requested === "127.0.0.1" || requested === "::1"
         ? ""
         : (addresses.find((a) => a.kind === "tailscale")?.url || "");
+      const localGatewayId = await resolveGatewayId();
       const pairing = setupProvider.buildPairing({
         address: requested,
         port: livePort,
         appKey: config?.appKey ?? "",
         tailscaleUrl: tsAddr,
         hostLabel,
+        gatewayId: localGatewayId ?? "",
       });
       json(res, 200, {
         ok: true,
@@ -481,7 +611,7 @@ export function createSetupApiHandler({
         throw new HttpError(409, "CONFIG_PATH_UNAVAILABLE", "当前网关未绑定可写的配置文件");
       }
       const payload = await body(req, 16 * 1024, {});
-      const { defaultAddress } = setupProvider.enumerateAddresses({
+      const { addresses, defaultAddress } = setupProvider.enumerateAddresses({
         ...(ifaces !== undefined ? { ifaces } : {}),
         bindHost: config?.host ?? "127.0.0.1",
         lanHost: config?.lanHost,
@@ -499,11 +629,17 @@ export function createSetupApiHandler({
       });
       // Request auth checks config.appKey dynamically on every request, so the rotated key applies immediately.
       config.appKey = nextKey;
+      const tsAddr = requestedAddress === "127.0.0.1" || requestedAddress === "::1"
+        ? ""
+        : (addresses.find((a) => a.kind === "tailscale")?.url || "");
+      const localGatewayId = await resolveGatewayId();
       const pairing = setupProvider.buildPairing({
         address: requestedAddress,
         port: livePort,
         appKey: nextKey,
+        tailscaleUrl: tsAddr,
         hostLabel,
+        gatewayId: localGatewayId ?? "",
       });
       json(res, 200, {
         ok: true,

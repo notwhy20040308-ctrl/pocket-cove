@@ -224,6 +224,59 @@ final class PocketHttpRouting {
         return null;
     }
 
+    static String probeGatewayIdForPairing(Context context, String appKey, List<String> candidateUrls) {
+        if (candidateUrls == null || candidateUrls.isEmpty()) return "";
+        String cleanKey = appKey == null ? "" : appKey.trim();
+        long deadlineMs = System.currentTimeMillis() + 4_500L;
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String raw : candidateUrls) {
+            String cleaned = cleanUrl(raw);
+            if (!cleaned.isEmpty()) unique.add(cleaned);
+        }
+        for (String baseUrl : unique) {
+            long remainingMs = deadlineMs - System.currentTimeMillis();
+            if (remainingMs < 400L) break;
+            String channel = baseUrl.startsWith("https://") && !isTailscaleUrl(baseUrl) ? "direct_mtls" : "lan";
+            if (!PocketHttpTls.isEndpointTransportPermitted(channel, baseUrl)) continue;
+            HttpURLConnection conn = null;
+            try {
+                int connectMs = (int) Math.min(remainingMs, isPrivateLanUrl(baseUrl) ? 1400 : 2500);
+                int readMs = (int) Math.min(Math.max(500L, remainingMs), 2500);
+                conn = (HttpURLConnection) URI.create(baseUrl + MobileWireRoutes.HEALTH).toURL().openConnection();
+                conn.setConnectTimeout(connectMs);
+                conn.setReadTimeout(readMs);
+                conn.setRequestMethod("GET");
+                conn.setUseCaches(false);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Connection", "close");
+                if (!cleanKey.isEmpty()) {
+                    conn.setRequestProperty("X-Pocket-App-Key", cleanKey);
+                }
+                if (conn instanceof javax.net.ssl.HttpsURLConnection && "direct_mtls".equals(channel) && context != null) {
+                    try {
+                        ((javax.net.ssl.HttpsURLConnection) conn).setSSLSocketFactory(PocketHttp.mtlsSocketFactory(context));
+                    } catch (Exception ignored) {
+                        // Public HTTPS without custom mTLS cert falls back to platform trust store.
+                    }
+                }
+                int code = conn.getResponseCode();
+                if (code == 200) {
+                    JSONObject health = PocketHttpJsonAndCrypto.readJsonResponse(conn, channel);
+                    if (health.optBoolean("ok", false) && "agent-pocket-gateway".equals(health.optString("app"))) {
+                        String id = stampGateway(MobileWireRoutes.HEALTH, conn, health);
+                        if (!id.isEmpty()) return id;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Best-effort probe; caller falls back to appKey/endpoint matching.
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return "";
+    }
+
     static PocketHttp.PingResult pingActiveEndpoint(Context context, PocketStore store) {
         PocketHttp.Endpoint ep = activeEndpoint(store);
         if (ep == null) {

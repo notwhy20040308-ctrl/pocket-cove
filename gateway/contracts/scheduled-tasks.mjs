@@ -6,6 +6,9 @@ export const emptyTaskSnapshot = availability => ({ availability, tasks: [] });
 // cadence: {unit: 'minute'|'hour'|'day'|'week'|'month', interval: positive integer},
 // and nextRunAt: an ISO instant supplied by the scheduler. 'recorded' describes a native
 // scheduling receipt when the platform cannot confirm the task's current state.
+// Optional lastRun.triggeredAt is the scheduler's ISO time, never proof of
+// success. finishedAt, summary and silent are present only for a matched
+// terminal receipt. Reading a silent receipt must not dispatch a notification.
 export async function sessionScheduledTasks(session, id) {
   if (typeof session.scheduledTasks !== "function") return emptyTaskSnapshot("unsupported");
   try {

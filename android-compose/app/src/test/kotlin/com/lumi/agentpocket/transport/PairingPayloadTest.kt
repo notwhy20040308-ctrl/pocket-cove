@@ -50,6 +50,19 @@ class PairingPayloadTest {
         val httpsRes = parseAgentPocketPairingUri(httpsTail) as PairingParseResult.Valid
         assertEquals("https://dev-host.tail1234.ts.net", httpsRes.payload.lanBase)
         assertEquals("lan", httpsRes.payload.mode)
+
+        // Gateway buildPairingUri encodes Tailscale as `ts=` and gateway identity as `gid=`
+        val gwUri = "agentpocket://pair?v=1&lan=${enc("http://10.0.0.42:8899")}&ts=${enc("http://100.64.12.34:8899/")}&key=$key&host=WORK-PC&gid=11111111-2222-4333-8444-555555555555"
+        val gwRes = parseAgentPocketPairingUri(gwUri) as PairingParseResult.Valid
+        assertEquals("http://10.0.0.42:8899", gwRes.payload.lanBase)
+        assertEquals("http://100.64.12.34:8899", gwRes.payload.tailscaleUrl)
+        assertEquals("11111111-2222-4333-8444-555555555555", gwRes.payload.gatewayId)
+        assertTrue(buildAgentPocketPairingSummary(gwRes.payload).contains("Tailscale: http://100.64.12.34:8899"))
+
+        val tsOnly = parseAgentPocketPairingUri("agentpocket://pair?ts=${enc("http://100.64.12.34:8899")}&key=$key") as PairingParseResult.Valid
+        assertEquals("", tsOnly.payload.lanBase)
+        assertEquals("http://100.64.12.34:8899", tsOnly.payload.tailscaleUrl)
+        assertEquals("lan", tsOnly.payload.mode)
     }
 
     @Test

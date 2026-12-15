@@ -21,7 +21,9 @@ import com.lumi.agentpocket.ui.components.controls.PocketButton
 import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.components.controls.PocketTextField
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PairHostSheet(
@@ -66,12 +68,31 @@ internal fun PairHostSheet(
             }
             if (result is PairingParseResult.Valid) {
                 val pc = result.payload
-                LaunchedEffect(pc.hostLabel) {
-                    if (customAlias.isEmpty() && pc.hostLabel.isNotBlank()) customAlias = pc.hostLabel
+                var probedGatewayId by remember(pc) { mutableStateOf("") }
+                val effectivePayload = remember(pc, probedGatewayId) {
+                    if (pc.gatewayId.isNotBlank() || probedGatewayId.isBlank()) pc else pc.copy(gatewayId = probedGatewayId)
+                }
+                val known = remember(effectivePayload, vm.hostIndex.value) {
+                    vm.hosts.findMatchingHost(effectivePayload, vm.hostIndex.value)
+                }
+                LaunchedEffect(pc) {
+                    if (pc.gatewayId.isBlank() && known == null) {
+                        val probed = withContext(Dispatchers.IO) { vm.probePairingGatewayId(pc) }
+                        if (probed.isNotBlank()) probedGatewayId = probed
+                    }
+                }
+                LaunchedEffect(pc.hostLabel, known?.hostId) {
+                    if (known != null) {
+                        if (shortLabel.isEmpty() && known.shortLabel.isNotBlank()) shortLabel = known.shortLabel
+                        if (customAlias.isEmpty()) customAlias = known.alias.ifBlank { pc.hostLabel }
+                    } else if (customAlias.isEmpty() && pc.hostLabel.isNotBlank()) {
+                        customAlias = pc.hostLabel
+                    }
                 }
                 Text(
                     text = listOf(pc.hostLabel, pc.lanBase, pc.tailscaleUrl, pc.relayBase, pc.publicBase)
                         .filter { it.isNotBlank() }
+                        .distinct()
                         .joinToString("\n"),
                     color = uiTokens.colors.inkSecondary,
                     fontSize = 12.5.sp
@@ -91,12 +112,16 @@ internal fun PairHostSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = stringResource(R.string.device_hub_pair_window_hint),
+                    text = if (known != null) {
+                        stringResource(R.string.device_hub_pair_update_hint, known.displayTitle())
+                    } else {
+                        stringResource(R.string.device_hub_pair_window_hint)
+                    },
                     fontSize = 11.5.sp,
-                    color = uiTokens.colors.inkSecondary
+                    color = if (known != null) uiTokens.colors.accent else uiTokens.colors.inkSecondary
                 )
                 PocketButton(
-                    text = stringResource(R.string.groups_confirm_pair),
+                    text = stringResource(if (known != null) R.string.groups_confirm_update else R.string.groups_confirm_pair),
                     tone = PocketButtonTone.PRIMARY,
                     enabled = !saving,
                     modifier = Modifier.fillMaxWidth(),
@@ -104,7 +129,7 @@ internal fun PairHostSheet(
                         saving = true
                         scope.launch {
                             try {
-                                val enriched = pc.copy(hostLabel = customAlias.ifBlank { pc.hostLabel })
+                                val enriched = effectivePayload.copy(hostLabel = customAlias.ifBlank { pc.hostLabel })
                                 val pairedId = vm.pairHost(enriched)
                                 if (shortLabel.isNotBlank() || customAlias.isNotBlank()) {
                                     vm.hosts.updateIdentity(pairedId, shortLabel, customAlias.ifBlank { pc.hostLabel })

@@ -51,7 +51,7 @@ export function personalPeers(data) {
   return [...targets.values()];
 }
 
-export async function discoverGateways({ readStatus = readLocalStatus, request = fetch } = {}) {
+export async function discoverGateways({ readStatus = readLocalStatus, request = fetch, onPeer } = {}) {
   const targets = personalPeers(await readStatus());
   const found = await Promise.all(targets.map(async ({ip, name}) => {
     const gatewayId = await identify(ip, request).catch(error => {
@@ -59,7 +59,10 @@ export async function discoverGateways({ readStatus = readLocalStatus, request =
         return identify(ip, request).catch(() => undefined);
       }
     });
-    if (gatewayId) return { name, gatewayId, address: ip };
+    if (!gatewayId) return;
+    const peer={ name, gatewayId, address: ip };
+    onPeer?.(peer);
+    return peer;
   }));
   return found.filter(Boolean);
 }
@@ -67,16 +70,29 @@ export async function discoverGateways({ readStatus = readLocalStatus, request =
 // Startup and the local setup page share the same short observation. No background timer.
 export function discoveryReader(scan = discoverGateways, now = Date.now) {
   let pending, snapshot, at;
-  return () => {
+  // A device check may join a directory refresh before or after its own
+  // gateway responds. Keep partial results only for this scan.
+  const arrivals = new Map();
+  function arrival(id) {
+    if (!arrivals.has(id)) arrivals.set(id,Promise.withResolvers());
+    return arrivals.get(id);
+  }
+  function read() {
     if (pending) return pending;
     if (snapshot && now() - at < 5000) return Promise.resolve(snapshot);
-    pending = Promise.resolve().then(scan).then(peers => {
+    const onPeer = peer => arrival(peer.gatewayId).resolve(peer);
+    pending = Promise.resolve().then(() => scan({onPeer})).then(peers => {
       snapshot = peers;
       at = now();
       return peers;
-    }).finally(() => { pending = undefined; });
+    }).finally(() => { pending = undefined; arrivals.clear(); });
     return pending;
+  }
+  read.findGateway = id => {
+    const complete = read().then(peers => peers.find(peer => peer.gatewayId===id));
+    return pending ? Promise.race([arrival(id).promise, complete]) : complete;
   };
+  return read;
 }
 
 export const discoveredPeers = discoveryReader();

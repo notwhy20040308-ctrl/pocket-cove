@@ -3,12 +3,14 @@ import { createApmWorkbenchProvider, createWorkbenchProvider } from "./workbench
 import { hubEnablePath, hubStatusPath } from "../../contracts/workbench-hub.mjs";
 import { readProjectTimeline } from "../project-timeline.mjs";
 import { isWorkbenchPath, matchSessionPath, projectsPath, requestLimit } from "../../contracts/mobile-routes.mjs";
-import { HttpError } from "../../shared/common.mjs";
+import { HttpError, createInFlightCoalescer } from "../../shared/common.mjs";
+import { timed } from "../../runtime/request-timing.mjs";
 import { body } from "../../http/request.mjs";
 import { json } from "../../http/json-response.mjs";
 
 export function projectRoutes(config, context = {}, hub, injectedProvider) {
   const ownedProvider = !hub && !injectedProvider;
+  let join = createInFlightCoalescer();
   const externalProvider = injectedProvider ?? (ownedProvider
     ? createWorkbenchProvider({
         config,
@@ -34,9 +36,12 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
   };
   async function projectCatalogue(url) {
     const [page, coordinators] = await Promise.all([
-      readProjectTimeline(context, "project", undefined, 0, { catalogue: true }),
+      timed("projectDirectory", () => join("projects", undefined,
+        () => readProjectTimeline(context, "project", undefined, 0, { catalogue: true }))),
       url.searchParams.get("include_coordinators") === "1"
-        ? externalProvider?.readCoordinators?.(context.gatewayId) : undefined,
+        ? timed("coordinators", () => join("coordinators", undefined,
+          () => externalProvider?.readCoordinators?.(context.gatewayId)))
+        : undefined,
     ]);
     return { ...page, workbench: workbenchDescriptor(), coordinators };
   }
@@ -63,69 +68,88 @@ export function projectRoutes(config, context = {}, hub, injectedProvider) {
     healthFields: () => ({ workbench: workbenchDescriptor() }),
     setupService,
     async handle(req, res, url) {
-    if (!hub) {
+      if (!hub) {
+        if (req.method === "GET" && url.pathname === projectsPath) {
+          const page = await projectCatalogue(url);
+          json(res, 200, { ok: true, enabled: true, apmAvailable: true, ...page }, { validator: true });
+          return true;
+        }
+        const route = matchSessionPath(url.pathname);
+        const updateProject = req.method === "PATCH" && route?.action === "project";
+        try {
+          if (!updateProject) return Boolean(await externalProvider.handleRoute(req, res, url, context));
+          if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+          let key;
+          try { key = decodeURIComponent(route.key); }
+          catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
+          const input = await body(req, requestLimit(req.method, url.pathname));
+          const result = await context.projectContext.update(key, input, context.coordination.rawSession);
+          json(res, 200, { ok: true, ...result });
+          return true;
+        } finally {
+          if (updateProject || (req.method !== "GET" && isWorkbenchPath(url.pathname))) {
+            join = createInFlightCoalescer();
+            externalProvider?.invalidateReads?.();
+          }
+        }
+      }
+      const expectedMode = req.headers["x-pocket-expected-hub-mode"];
+      if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
+          expectedMode !== (hub.external ? "external" : "local")) {
+        throw new HttpError(409, "HUB_MODE_CHANGED", "工程中枢的账本已切换，请重新打开");
+      }
+      if (url.pathname === hubStatusPath || url.pathname === hubEnablePath) {
+        const enable = url.pathname === hubEnablePath;
+        if (url.search || req.method !== (enable ? "POST" : "GET")) throw new HttpError(405, "METHOD_NOT_ALLOWED", "Unsupported hub action");
+        if (enable) {
+          if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+          const input = await body(req, 1024, {});
+          if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) {
+            throw new HttpError(422, "INVALID_HUB_REQUEST", "Expected an empty object");
+          }
+        }
+        const state = await hub.status(context.gatewayId, enable);
+        if (enable) join = createInFlightCoalescer();
+        res.setHeader("Cache-Control", "no-store");
+        json(res, 200, state);
+        return true;
+      }
+      if (!hub.configured()) return false;
       if (req.method === "GET" && url.pathname === projectsPath) {
         const page = await projectCatalogue(url);
-        json(res, 200, { ok: true, enabled: true, apmAvailable: true, ...page }, { validator: true });
+        json(res, 200, { ok: true, enabled: true, ...page }, { validator: true });
         return true;
       }
       const route = matchSessionPath(url.pathname);
-      if (req.method === "PATCH" && route?.action === "project") {
-        if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
-        let key;
-        try { key = decodeURIComponent(route.key); }
-        catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
-        const input = await body(req, requestLimit(req.method, url.pathname));
-        const result = await context.projectContext.update(key, input, context.coordination.rawSession);
-        json(res, 200, { ok: true, ...result });
+      const updateProject = req.method === "PATCH" && route?.action === "project";
+      try {
+        if (updateProject) {
+          if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+          let key;
+          try { key = decodeURIComponent(route.key); }
+          catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
+          const input = await body(req, requestLimit(req.method, url.pathname));
+          const result = await context.projectContext.update(key, input, context.coordination.rawSession);
+          json(res, 200, { ok: true, ...result });
+          return true;
+        }
+        if (externalProvider) return Boolean(await externalProvider.handleRoute(req, res, url, context));
+        const path = workbenchTarget(req.method, url);
+        if (!path) return false;
+        const write = req.method !== "GET";
+        if (write && config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
+        const result = hub.handleLocal(req.method, path, write ? await body(req, 128 * 1024, {}) : undefined);
+        json(res, result.status, result.body, { validator: !write && result.status === 200 });
         return true;
-      }
-      return Boolean(await externalProvider.handleRoute(req, res, url, context));
-    }
-    const expectedMode = req.headers["x-pocket-expected-hub-mode"];
-    if (expectedMode !== undefined && url.pathname.startsWith("/api/workbench/") &&
-        expectedMode !== (hub.external ? "external" : "local")) {
-      throw new HttpError(409, "HUB_MODE_CHANGED", "工程中枢的账本已切换，请重新打开");
-    }
-    if (url.pathname === hubStatusPath || url.pathname === hubEnablePath) {
-      const enable = url.pathname === hubEnablePath;
-      if (url.search || req.method !== (enable ? "POST" : "GET")) throw new HttpError(405, "METHOD_NOT_ALLOWED", "Unsupported hub action");
-      if (enable) {
-        if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
-        const input = await body(req, 1024, {});
-        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) {
-          throw new HttpError(422, "INVALID_HUB_REQUEST", "Expected an empty object");
+      } finally {
+        if (updateProject || (req.method !== "GET" && isWorkbenchPath(url.pathname))) {
+          join = createInFlightCoalescer();
+          externalProvider?.invalidateReads?.();
         }
       }
-      const state = await hub.status(context.gatewayId, enable);
-      res.setHeader("Cache-Control", "no-store");
-      json(res, 200, state);
-      return true;
-    }
-    if (!hub.configured()) return false;
-    if (req.method === "GET" && url.pathname === projectsPath) {
-      const page = await projectCatalogue(url);
-      json(res, 200, { ok: true, enabled: true, ...page }, { validator: true });
-      return true;
-    }
-    const route = matchSessionPath(url.pathname);
-    if (req.method === "PATCH" && route?.action === "project") {
-      if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
-      let key;
-      try { key = decodeURIComponent(route.key); }
-      catch { throw new HttpError(400, "INVALID_SESSION", "会话编号格式有误"); }
-      const input = await body(req, requestLimit(req.method, url.pathname));
-      const result = await context.projectContext.update(key, input, context.coordination.rawSession);
-      json(res, 200, { ok: true, ...result });
-      return true;
-    }
-    if (externalProvider) return externalProvider.handleRoute(req, res, url, context);
-    const path = workbenchTarget(req.method, url);
-    if (!path) return false;
-    const write = req.method !== "GET";
-    if (write && config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后提交");
-    const result = hub.handleLocal(req.method, path, write ? await body(req, 128 * 1024, {}) : undefined);
-    json(res, result.status, result.body, {validator:!write && result.status === 200});
-    return true;
-  } };
+    },
+    close() {
+      if (ownedProvider) externalProvider?.close?.();
+    },
+  };
 }

@@ -207,7 +207,9 @@ export function sessionTelemetry(registry, hidden, usageIndex) {
     if (!entry || hidden?.has(sessionId)) return readL1(sessionId);
     const { platform: module, id } = entry;
     if (module.telemetry?.supportsMainOnly && module.telemetry?.read) {
-      const raw = await Promise.resolve().then(() => module.telemetry.read(id, { mainOnly: true })).catch(() => undefined);
+      const raw = await Promise.resolve().then(() => module.telemetry.read(id, {
+        mainOnly: true, observedModelOnly: true,
+      })).catch(() => undefined);
       if (raw) {
         return overview(sessionId, module, raw, raw.observedAt ?? new Date().toISOString());
       }
@@ -280,6 +282,10 @@ export function sessionTelemetry(registry, hidden, usageIndex) {
       const projected = scopedView === view ? l1 : overview(sessionId, module, scopedView, observedAt);
       const { ok, schemaVersion, platform: _platform, sessionId: ignored, indexing: progress, environment, alerts, ...fields } = projected;
       response.overview = { ...fields, totals: scopedView?.totals };
+      if (main && usageIndex?.estimate) {
+        const estimate=await usageIndex.estimate(sessionId);
+        if (estimate) response.overview.cost={...response.overview.cost,apiEstimate:estimate};
+      }
     }
     if (include.includes("buckets")) {
       const scoped = main || view?.bucketScope !== "session";
