@@ -633,4 +633,67 @@ class ArchivedSessionsRecoveryTest {
         assertTrue(afterRestore.visibleItems.isEmpty())
         assertTrue(afterRestore.remoteSearchEntries.isEmpty())
     }
+
+    @Test
+    fun offlineDemoArchivedGatewayListsFiltersRestoresAndResetsCleanly() = runBlocking {
+        for (isZh in listOf(false, true)) {
+            val store = OfflineDemoArchivedSessionStore()
+            val gateway = OfflineDemoArchivedGateway(
+                context = null,
+                isZhOverride = isZh,
+                store = store,
+            )
+            val controller = ArchivedSessionsController(
+                scope = this,
+                gateway = gateway,
+                ioDispatcher = Dispatchers.Unconfined,
+                remoteSearchDebounceMs = 0L,
+            )
+
+            controller.refresh()
+            val initial = withTimeout(3_000L) { controller.state.first { !it.loading } }
+            assertEquals(ArchivedListPhase.CONTENT, initial.phase)
+            assertTrue(initial.hasDeviceFilter)
+            assertEquals(2, initial.hosts.size)
+            assertTrue(initial.entries.size >= 4)
+
+            // Search query filters cleanly through gateway & controller
+            val sqlHost = initial.hosts.first()
+            val directQueryHit = gateway.fetchArchived(sqlHost, "SQLite", 20)
+            assertEquals(1, directQueryHit.entries.size)
+            assertEquals("fixture:demo:archived-codex-sqlite", directQueryHit.entries.single().item.id)
+
+            controller.updateQuery("SQLite")
+            assertEquals(listOf("fixture:demo:archived-codex-sqlite"), controller.state.value.visibleItems.map { it.item.id })
+
+            // Restore removes entry from archived list and emits a writable active session
+            val targetEntry = controller.state.value.visibleItems.single()
+            controller.restore(targetEntry)
+            val afterRestore = withTimeout(3_000L) {
+                controller.state.first { it.lastRestoredTarget == targetEntry.target }
+            }
+            assertEquals(initial.entries.size - 1, afterRestore.entries.size)
+            assertFalse(afterRestore.entries.any { it.item.id == targetEntry.item.id })
+            assertTrue(store.isRestored(targetEntry.item.id))
+
+            val promoted = store.restoredSessions.value.single()
+            assertEquals(targetEntry.item.id, promoted.id)
+            assertFalse(promoted.archived)
+            assertTrue(promoted.writable)
+            assertTrue("send" in promoted.capabilities)
+
+            // Subsequent refresh keeps restored session out until store.reset()
+            controller.updateQuery("")
+            controller.refresh()
+            val afterReopen = withTimeout(3_000L) { controller.state.first { !it.loading } }
+            assertEquals(initial.entries.size - 1, afterReopen.entries.size)
+
+            // Reset brings all archived sessions back
+            store.reset()
+            controller.refresh()
+            val afterReset = withTimeout(3_000L) { controller.state.first { !it.loading } }
+            assertEquals(initial.entries.size, afterReset.entries.size)
+            assertTrue(store.restoredSessions.value.isEmpty())
+        }
+    }
 }

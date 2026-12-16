@@ -370,9 +370,29 @@
       {
         "id": "demo-agy-m4",
         "role": "assistant",
-        "text": "Applied Editorial Serif headings with tabular numerals across Paper Journal directory, chat stream, and settings sheets. `SkinCouplingRatchetTest` reports **0 coupling violations**.\n\nTwo subagents ran in parallel (**Token Auditor** & **Motion Reviewer** — tap the subagent badge in the top bar to inspect their reports). Answer the pending decision card below or open **Settings** to toggle **Liquid Glass ↔ Paper Journal** live.",
+        "text": "Applied Editorial Serif headings with tabular numerals across Paper Journal directory, chat stream, and settings sheets. `SkinCouplingRatchetTest` reports **0 coupling violations**.\n\n> [!NOTE]\n> Dual-skin surfaces share identical headless state presenters while isolating AGSL refraction and cotton-paper shaders in separate skin modules.\n\n> [!TIP]\n> Swipe the visual carousel below (or tap any diagram) to open the full-screen pinch-to-zoom lightbox offline, then tap `liquid-glass-optics-report.html` for the interactive sandboxed report.\n\n> [!WARNING]\n> Keep `feature/` and `ui/` strictly token-driven — never branch on skin names or import backdrop shaders outside `:skins:skin-glass`.\n\n````carousel\n![Liquid Glass 3D Curved Bevel Optics — Snell rim refraction & dual-layer backdrop sampling](file:///android_asset/offline-demo/media/liquid-glass-optics.png)\n<!-- slide -->\n![Pocket Cove Zero-Drop Failover Pipeline — LAN to Relay handoff & scoped ETag 304 cache](file:///android_asset/offline-demo/media/architecture-pipeline.png)\n<!-- slide -->\n![120Hz Frame-Time & Reader Latency Benchmark — 2.8x faster scroll with 0% dropped frames](file:///android_asset/offline-demo/media/perf-frame-time.png)\n<!-- slide -->\n### Token Injection Contract (Slide 4)\n\n```kotlin\nPocketSurface(role = UiSurfaceRole.CARD) {\n    AdaptiveMetricsStrip(p95FrameMs = 6.2f, contrastRatio = 7.4f)\n}\n```\n````\n\nTwo subagents ran in parallel (**Token Auditor** & **Motion Reviewer** — tap the subagent badge in the top bar to inspect their reports). Open [liquid-glass-optics-report.html](reports/liquid-glass-optics-report.html) or answer the pending decision card below.",
         "offsetSec": -120,
-        "status": "final"
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "liquid-glass-optics-report.html",
+            "ext": "html",
+            "docKind": "html",
+            "fileName": "liquid-glass-optics-report.html",
+            "displayPath": "reports/liquid-glass-optics-report.html",
+            "rev": "demo-optics-html-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "DESIGN_NOTES.md",
+            "ext": "md",
+            "docKind": "markdown",
+            "fileName": "DESIGN_NOTES.md",
+            "displayPath": "docs/DESIGN_NOTES.md",
+            "rev": "demo-design-v2"
+          }
+        ]
       }
     ],
     "fixture:demo:codex-auth": [
@@ -474,7 +494,7 @@
       {
         "id": "demo-reader-m2",
         "role": "assistant",
-        "text": "Implemented the native File & Diff Reader across both skins with zero upfront prefetch:\n\n- **Bounded LRU Cache**: Identity-scoped `4 MiB` UTF-8 byte-capped cache keyed by `gatewayScope|sessionId|itemId|subKey|rev`.\n- **ETag 304 Revalidation**: Reuses cached payload on `304 Not Modified` without re-downloading large specs.\n- **Native Diff Highlighting**: Low-saturation semantic tints with tabular line-number gutters.\n\nOpen [READER_CONTRACT.md](docs/READER_CONTRACT.md) to test live **Rendered | Raw** switching, or expand the tool trace below to inspect real unified diffs.",
+        "text": "Implemented the native File & Diff Reader across both skins with zero upfront prefetch:\n\n- **Bounded LRU Cache**: Identity-scoped `4 MiB` UTF-8 byte-capped cache keyed by `gatewayScope|sessionId|itemId|subKey|rev`.\n- **ETag 304 Revalidation**: Reuses cached payload on `304 Not Modified` without re-downloading large specs.\n- **Offline HTML Sandbox**: Renders interactive HTML/SVG reports under strict CSP with Mobile/Desktop viewport and zoom controls.\n\nOpen [READER_CONTRACT.md](docs/READER_CONTRACT.md) or [v0.1.13-bench-report.html](reports/v0.1.13-bench-report.html) below, or expand the tool trace to inspect unified diffs.",
         "offsetSec": -820,
         "status": "final",
         "documentRefs": [
@@ -482,9 +502,19 @@
             "refIndex": 0,
             "label": "READER_CONTRACT.md",
             "ext": "md",
+            "docKind": "markdown",
             "fileName": "READER_CONTRACT.md",
             "displayPath": "docs/READER_CONTRACT.md",
             "rev": "demo-r19-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "v0.1.13-bench-report.html",
+            "ext": "html",
+            "docKind": "html",
+            "fileName": "v0.1.13-bench-report.html",
+            "displayPath": "reports/v0.1.13-bench-report.html",
+            "rev": "demo-bench-html-v1"
           }
         ],
         "toolStats": {
@@ -946,8 +976,8 @@
       "fileName": "DESIGN_NOTES.md",
       "displayPath": "docs/DESIGN_NOTES.md",
       "title": "DESIGN_NOTES.md",
-      "revision": "demo-design-v1",
-      "content": "# Dual-Skin Reader Architecture\n\nThis offline demo document previews both **Rendered** and **Raw** modes inside the native sheet.\n\n## Visual Craft Rules\n\n- **Liquid Glass**: Opaque frosted sheet (`FROSTED_SHEET`) so underlying chat prose never bleeds through.\n- **Paper Journal**: Warm cotton card (`JournalPaper.card`) with hairline rules and strictly zero glass probes.\n- **Restrained Diff Tints**: Low-saturation green/rose wash with fixed tabular line numbers.\n\n| Skin | Container | Added Tint | Removed Tint |\n| --- | --- | --- | --- |\n| Liquid Glass | Frosted sheet | Muted emerald veil | Muted rose veil |\n| Paper Journal | Warm cotton card | Botanical pine tint | Editorial margin tint |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
+      "revision": "demo-design-v2",
+      "content": "# Dual-Skin Reader & Optics Architecture\n\nThis offline demo document previews **Rendered** and **Raw** modes with GitHub Alerts and an interactive visual carousel.\n\n> [!NOTE]\n> Both Liquid Glass and Paper Journal read identical headless state projections (`HomePort`, `ChatPort`) and swap only surface tokens.\n\n> [!TIP]\n> Tap any slide image below to enter the full-screen pinch-to-zoom lightbox and swipe across all three architecture graphics.\n\n> [!WARNING]\n> Never lift a floating surface above its merged backdrop layer (`bgBackdrop` + `contentBackdrop`), or sharp prose will bleed through frosted islands.\n\n## Visual Architecture Slides\n\n````carousel\n![Liquid Glass 3D Curved Bevel Optics — AGSL lens cross-section & contrast guardrails](file:///android_asset/offline-demo/media/liquid-glass-optics.png)\n<!-- slide -->\n![Pocket Cove Multi-Host Failover Pipeline — LAN, Relay, and scoped ETag cache](file:///android_asset/offline-demo/media/architecture-pipeline.png)\n<!-- slide -->\n![120Hz Frame-Time Comparison — v0.1.9 baseline vs v0.1.13 optimized](file:///android_asset/offline-demo/media/perf-frame-time.png)\n````\n\n## Visual Craft Rules\n\n- **Liquid Glass**: Opaque frosted sheet (`FROSTED_SHEET`) so underlying chat prose never bleeds through.\n- **Paper Journal**: Warm cotton card (`JournalPaper.card`) with hairline rules and strictly zero glass probes.\n- **Restrained Diff Tints**: Low-saturation green/rose wash with fixed tabular line numbers.\n\n| Skin | Container | Added Tint | Removed Tint |\n| --- | --- | --- | --- |\n| Liquid Glass | Frosted sheet | Muted emerald veil | Muted rose veil |\n| Paper Journal | Warm cotton card | Botanical pine tint | Editorial margin tint |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
     },
     "SURFACE_TOKENS.md": {
       "fileName": "SURFACE_TOKENS.md",
@@ -962,6 +992,24 @@
       "title": "READER_CONTRACT.md",
       "revision": "demo-r19-v1",
       "content": "# R19 Native File & Diff Reader Contract\n\nPocket Cove renders diffs and Markdown artifacts on demand inside a dual-skin native sheet without prefetching workspace files.\n\n## Payload & Cache Rules\n\n- **64 KiB Server Bound**: Oversized diffs or documents clip cleanly with `truncated = true` and a subtle header banner.\n- **4 MiB Byte-Capped LRU**: Keyed by `gatewayScope|sessionId|itemId|subKey|rev` so switching gateways never mixes caches.\n- **ETag 304 Revalidation**: Reopening a document sends `If-None-Match` and reuses cached payloads in `0ms`.\n\n| Mode | Trigger | Cache Key |\n| --- | --- | --- |\n| Unified Diff | Tool file child tap | `gateway\\|session\\|activity\\|child` |\n| Markdown Doc | Message doc chip tap | `gateway\\|session\\|message\\|refIndex\\|rev` |"
+    },
+    "liquid-glass-optics-report.html": {
+      "fileName": "liquid-glass-optics-report.html",
+      "displayPath": "reports/liquid-glass-optics-report.html",
+      "title": "liquid-glass-optics-report.html",
+      "revision": "demo-optics-html-v1",
+      "docKind": "html",
+      "ext": "html",
+      "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Liquid Glass Optics & Dual-Skin Audit</title>\n<style>\n  :root {\n    --card: rgba(148, 163, 184, 0.10);\n    --border: rgba(148, 163, 184, 0.26);\n    --muted: rgba(100, 116, 139, 0.92);\n    --ok: #0d9488;\n    --sky: #0284c7;\n    --amber: #d97706;\n  }\n  html[data-pocket-theme=\"dark\"] {\n    --card: rgba(30, 41, 59, 0.72);\n    --border: rgba(148, 163, 184, 0.22);\n    --muted: rgba(148, 163, 184, 0.92);\n    --ok: #2dd4bf;\n    --sky: #38bdf8;\n    --amber: #fbbf24;\n  }\n  * { box-sizing: border-box; }\n  body {\n    font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif;\n    background: var(--pocket-bg, #f8fafc);\n    color: var(--pocket-ink, #0f172a);\n    margin: 0;\n    padding: 18px 16px 40px;\n    line-height: 1.55;\n  }\n  .wrap { max-width: 860px; margin: 0 auto; }\n  .eyebrow {\n    display: inline-block;\n    font-size: 11px;\n    font-weight: 700;\n    letter-spacing: 0.08em;\n    text-transform: uppercase;\n    padding: 4px 10px;\n    border-radius: 999px;\n    border: 1px solid var(--border);\n    color: var(--pocket-accent, var(--ok));\n    margin-bottom: 10px;\n  }\n  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -0.02em; }\n  .lead { margin: 0 0 18px; color: var(--muted); font-size: 14px; }\n  .kpis {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));\n    gap: 10px;\n    margin-bottom: 18px;\n  }\n  .kpi {\n    background: var(--card);\n    border: 1px solid var(--border);\n    border-radius: 14px;\n    padding: 12px 14px;\n  }\n  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }\n  .kpi-val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }\n  .kpi-sub { font-size: 12px; color: var(--muted); }\n  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }\n  .tab {\n    appearance: none;\n    border: 1px solid var(--border);\n    background: var(--card);\n    color: inherit;\n    border-radius: 999px;\n    padding: 6px 14px;\n    font-size: 12.5px;\n    font-weight: 600;\n    cursor: pointer;\n  }\n  .tab[aria-pressed=\"true\"] {\n    background: var(--pocket-accent, var(--ok));\n    border-color: transparent;\n    color: #ffffff;\n  }\n  .card {\n    background: var(--card);\n    border: 1px solid var(--border);\n    border-radius: 16px;\n    padding: 16px;\n    margin-bottom: 14px;\n  }\n  .card h2 { font-size: 15px; margin: 0 0 10px; }\n  table { width: 100%; border-collapse: collapse; font-size: 13px; }\n  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }\n  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }\n  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }\n  .badge {\n    display: inline-block;\n    padding: 2px 8px;\n    border-radius: 999px;\n    font-size: 11px;\n    font-weight: 700;\n    background: rgba(13, 148, 136, 0.18);\n    color: var(--ok);\n  }\n  .hidden { display: none; }\n  svg text { fill: currentColor; font-family: inherit; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <span class=\"eyebrow\">Pocket Cove · Offline Sandbox HTML Report</span>\n  <h1>Liquid Glass Optics &amp; Dual-Skin Contrast Audit</h1>\n  <p class=\"lead\">Self-contained verification report rendered inside Pocket Cove's zero-network HTML sandbox. Tap filter chips below to inspect skin-specific contrast ratios and refraction budgets.</p>\n\n  <div class=\"kpis\">\n    <div class=\"kpi\"><div class=\"kpi-label\">Min Ink Contrast</div><div class=\"kpi-val\" style=\"color:var(--ok)\">7.4:1</div><div class=\"kpi-sub\">WCAG AAA target >= 7.0</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Bevel IOR</div><div class=\"kpi-val\" style=\"color:var(--sky)\">1.48</div><div class=\"kpi-sub\">18dp curved rim shader</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Skin Leaks</div><div class=\"kpi-val\" style=\"color:var(--ok)\">0</div><div class=\"kpi-sub\">42 composables locked</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">Sheet Open p95</div><div class=\"kpi-val\" style=\"color:var(--amber)\">6.4ms</div><div class=\"kpi-sub\">120Hz frame budget 8.3ms</div></div>\n  </div>\n\n  <div class=\"tabs\" role=\"group\" aria-label=\"Filter skin metrics\">\n    <button class=\"tab\" type=\"button\" data-filter=\"all\" aria-pressed=\"true\">All Surfaces</button>\n    <button class=\"tab\" type=\"button\" data-filter=\"glass\" aria-pressed=\"false\">Liquid Glass</button>\n    <button class=\"tab\" type=\"button\" data-filter=\"paper\" aria-pressed=\"false\">Paper Journal</button>\n  </div>\n\n  <div class=\"card\">\n    <h2>Contrast Ratio by Surface Role (Higher Is Better)</h2>\n    <svg viewBox=\"0 0 640 210\" width=\"100%\" role=\"img\" aria-label=\"Contrast ratio bar chart\">\n      <line x1=\"170\" y1=\"18\" x2=\"170\" y2=\"180\" stroke=\"currentColor\" stroke-opacity=\"0.22\" stroke-width=\"1\"/>\n      <line x1=\"355\" y1=\"18\" x2=\"355\" y2=\"180\" stroke=\"#0d9488\" stroke-dasharray=\"4 4\" stroke-opacity=\"0.7\" stroke-width=\"1.5\"/>\n      <text x=\"355\" y=\"196\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.75\">WCAG AA 4.5:1</text>\n      <line x1=\"458\" y1=\"18\" x2=\"458\" y2=\"180\" stroke=\"#0284c7\" stroke-dasharray=\"4 4\" stroke-opacity=\"0.6\" stroke-width=\"1.5\"/>\n      <text x=\"458\" y=\"196\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.75\">AAA 7.0:1</text>\n\n      <text x=\"160\" y=\"42\" font-size=\"12\" text-anchor=\"end\">Glass Floating Bar</text>\n      <rect x=\"170\" y=\"28\" width=\"322\" height=\"18\" rx=\"6\" fill=\"#2dd4bf\"/>\n      <text x=\"500\" y=\"42\" font-size=\"12\" font-weight=\"700\">7.8:1</text>\n\n      <text x=\"160\" y=\"82\" font-size=\"12\" text-anchor=\"end\">Glass Frosted Sheet</text>\n      <rect x=\"170\" y=\"68\" width=\"352\" height=\"18\" rx=\"6\" fill=\"#38bdf8\"/>\n      <text x=\"530\" y=\"82\" font-size=\"12\" font-weight=\"700\">8.5:1</text>\n\n      <text x=\"160\" y=\"122\" font-size=\"12\" text-anchor=\"end\">Paper Cotton Card</text>\n      <rect x=\"170\" y=\"108\" width=\"388\" height=\"18\" rx=\"6\" fill=\"#818cf8\"/>\n      <text x=\"566\" y=\"122\" font-size=\"12\" font-weight=\"700\">9.4:1</text>\n\n      <text x=\"160\" y=\"162\" font-size=\"12\" text-anchor=\"end\">Paper Stamp Accent</text>\n      <rect x=\"170\" y=\"148\" width=\"305\" height=\"18\" rx=\"6\" fill=\"#f59e0b\"/>\n      <text x=\"483\" y=\"162\" font-size=\"12\" font-weight=\"700\">7.4:1</text>\n    </svg>\n  </div>\n\n  <div class=\"card\">\n    <h2>Audited Surface Token Matrix</h2>\n    <table>\n      <thead>\n        <tr><th>Surface</th><th>Skin</th><th>Sampling Layer</th><th class=\"num\">Contrast</th><th>Gate</th></tr>\n      </thead>\n      <tbody>\n        <tr data-skin=\"glass\"><td>Floating Composer</td><td>Liquid Glass</td><td>bgBackdrop + contentBackdrop</td><td class=\"num\">7.8:1</td><td><span class=\"badge\">PASS</span></td></tr>\n        <tr data-skin=\"glass\"><td>Reader Sheet</td><td>Liquid Glass</td><td>Opaque frosted shell</td><td class=\"num\">8.5:1</td><td><span class=\"badge\">PASS</span></td></tr>\n        <tr data-skin=\"paper\"><td>Session Folio Card</td><td>Paper Journal</td><td>Cotton fiber shader</td><td class=\"num\">9.4:1</td><td><span class=\"badge\">PASS</span></td></tr>\n        <tr data-skin=\"paper\"><td>Editorial Stamp Chip</td><td>Paper Journal</td><td>Flat vermilion token</td><td class=\"num\">7.4:1</td><td><span class=\"badge\">PASS</span></td></tr>\n      </tbody>\n    </table>\n  </div>\n</div>\n<script>\n  document.querySelectorAll('.tab').forEach(function(btn) {\n    btn.addEventListener('click', function() {\n      var filter = btn.getAttribute('data-filter');\n      document.querySelectorAll('.tab').forEach(function(b) {\n        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');\n      });\n      document.querySelectorAll('tbody tr').forEach(function(row) {\n        var skin = row.getAttribute('data-skin');\n        row.classList.toggle('hidden', filter !== 'all' && skin !== filter);\n      });\n    });\n  });\n</script>\n</body>\n</html>"
+    },
+    "v0.1.13-bench-report.html": {
+      "fileName": "v0.1.13-bench-report.html",
+      "displayPath": "reports/v0.1.13-bench-report.html",
+      "title": "v0.1.13-bench-report.html",
+      "revision": "demo-bench-html-v1",
+      "docKind": "html",
+      "ext": "html",
+      "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>v0.1.13 Reader & Frame-Time Benchmark Report</title>\n<style>\n  :root {\n    --card: rgba(148, 163, 184, 0.10);\n    --border: rgba(148, 163, 184, 0.26);\n    --muted: rgba(100, 116, 139, 0.92);\n    --ok: #0d9488;\n    --base: #64748b;\n  }\n  html[data-pocket-theme=\"dark\"] {\n    --card: rgba(30, 41, 59, 0.72);\n    --border: rgba(148, 163, 184, 0.22);\n    --muted: rgba(148, 163, 184, 0.92);\n    --ok: #2dd4bf;\n    --base: #94a3b8;\n  }\n  * { box-sizing: border-box; }\n  body {\n    font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif;\n    background: var(--pocket-bg, #f8fafc);\n    color: var(--pocket-ink, #0f172a);\n    margin: 0;\n    padding: 18px 16px 40px;\n    line-height: 1.55;\n  }\n  .wrap { max-width: 860px; margin: 0 auto; }\n  .pill {\n    display: inline-block;\n    font-size: 11px;\n    font-weight: 700;\n    padding: 4px 10px;\n    border-radius: 999px;\n    border: 1px solid var(--border);\n    color: var(--pocket-accent, var(--ok));\n    margin-bottom: 10px;\n  }\n  h1 { font-size: 22px; margin: 0 0 6px; }\n  .sub { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }\n  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }\n  .box { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }\n  .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }\n  .val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; color: var(--ok); }\n  .note { font-size: 12px; color: var(--muted); }\n  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }\n  .card h2 { font-size: 15px; margin: 0 0 10px; }\n  .seg { display: flex; gap: 8px; margin-bottom: 14px; }\n  .seg button {\n    border: 1px solid var(--border);\n    background: var(--card);\n    color: inherit;\n    border-radius: 999px;\n    padding: 6px 14px;\n    font-size: 12.5px;\n    font-weight: 600;\n    cursor: pointer;\n  }\n  .seg button[aria-selected=\"true\"] { background: var(--pocket-accent, var(--ok)); color: #fff; border-color: transparent; }\n  .panel.hidden { display: none; }\n  svg text { fill: currentColor; font-family: inherit; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <span class=\"pill\">BENCHMARK · v0.1.13 OFFLINE REPORT</span>\n  <h1>120Hz Scroll, Reader &amp; HTML Sandbox Latency</h1>\n  <p class=\"sub\">Switch tabs below or toggle Mobile/Desktop viewport and zoom in the sheet toolbar to test Pocket Cove's offline HTML report sandbox.</p>\n\n  <div class=\"grid\">\n    <div class=\"box\"><div class=\"lbl\">200-Turn Scroll p95</div><div class=\"val\">6.2 ms</div><div class=\"note\">Down from 18.4 ms (-66%)</div></div>\n    <div class=\"box\"><div class=\"lbl\">64KiB Diff Open</div><div class=\"val\">7.8 ms</div><div class=\"note\">Off-thread segment prepare</div></div>\n    <div class=\"box\"><div class=\"lbl\">ETag 304 Reopen</div><div class=\"val\">0 ms</div><div class=\"note\">4 MiB scoped LRU hit</div></div>\n    <div class=\"box\"><div class=\"lbl\">Sandbox Egress</div><div class=\"val\">0 B</div><div class=\"note\">Strict connect-src none</div></div>\n  </div>\n\n  <div class=\"seg\" role=\"tablist\">\n    <button type=\"button\" role=\"tab\" data-panel=\"frames\" aria-selected=\"true\">Frame-Time Chart</button>\n    <button type=\"button\" role=\"tab\" data-panel=\"security\" aria-selected=\"false\">Sandbox Guardrails</button>\n  </div>\n\n  <div class=\"card panel\" id=\"panel-frames\">\n    <h2>p95 Frame Time: v0.1.9 Baseline vs v0.1.13 (ms, lower is better)</h2>\n    <svg viewBox=\"0 0 640 220\" width=\"100%\" role=\"img\" aria-label=\"Frame time comparison chart\">\n      <line x1=\"175\" y1=\"14\" x2=\"175\" y2=\"190\" stroke=\"currentColor\" stroke-opacity=\"0.22\" stroke-width=\"1\"/>\n      <line x1=\"324\" y1=\"14\" x2=\"324\" y2=\"190\" stroke=\"#10b981\" stroke-dasharray=\"4 4\" stroke-width=\"1.5\"/>\n      <text x=\"324\" y=\"206\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.8\">8.3ms (120Hz)</text>\n      <line x1=\"474\" y1=\"14\" x2=\"474\" y2=\"190\" stroke=\"#f59e0b\" stroke-dasharray=\"4 4\" stroke-width=\"1.5\"/>\n      <text x=\"474\" y=\"206\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.8\">16.6ms (60Hz)</text>\n\n      <text x=\"165\" y=\"42\" font-size=\"12\" text-anchor=\"end\">200-Turn Fling</text>\n      <rect x=\"175\" y=\"22\" width=\"331\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"38\" width=\"112\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"295\" y=\"48\" font-size=\"11\" font-weight=\"700\">6.2ms</text>\n\n      <text x=\"165\" y=\"96\" font-size=\"12\" text-anchor=\"end\">Markdown Carousel</text>\n      <rect x=\"175\" y=\"76\" width=\"382\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"92\" width=\"128\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"311\" y=\"102\" font-size=\"11\" font-weight=\"700\">7.1ms</text>\n\n      <text x=\"165\" y=\"150\" font-size=\"12\" text-anchor=\"end\">64KiB Diff Sheet</text>\n      <rect x=\"175\" y=\"130\" width=\"353\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"146\" width=\"140\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"323\" y=\"156\" font-size=\"11\" font-weight=\"700\">7.8ms</text>\n    </svg>\n  </div>\n\n  <div class=\"card panel hidden\" id=\"panel-security\">\n    <h2>HTML Report Sandbox Policy</h2>\n    <ul>\n      <li><strong>Origin Isolation</strong>: Served from synthetic <code>https://report.invalid/report</code> with zero file/content URI access.</li>\n      <li><strong>Zero Network Egress</strong>: CSP locks <code>connect-src 'none'</code>, <code>frame-src 'none'</code>, and <code>form-action 'none'</code>.</li>\n      <li><strong>Theme Bridge</strong>: Automatically inherits Pocket Cove day/night palette tokens and supports pinch-zoom &amp; fullscreen.</li>\n    </ul>\n  </div>\n</div>\n<script>\n  document.querySelectorAll('.seg button').forEach(function(btn) {\n    btn.addEventListener('click', function() {\n      var target = btn.getAttribute('data-panel');\n      document.querySelectorAll('.seg button').forEach(function(b) {\n        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');\n      });\n      document.querySelectorAll('.panel').forEach(function(p) {\n        p.classList.toggle('hidden', p.id !== 'panel-' + target);\n      });\n    });\n  });\n</script>\n</body>\n</html>"
     }
   },
   "queuedOperationsBySession": {
@@ -2518,5 +2566,243 @@
   "simulatedReplies": {
     "codex": "**[Offline Demo · Codex]** Received your prompt:\n\n> %1$s\n\nIn a live setup, Codex executes this directly in your desktop workspace with streaming tool traces and real git diffs. Here in Offline Demo Mode, you can explore:\n- Tap **Reset Demo** anytime on Home or Settings to restore the initial sandbox\n- Manage **queued follow-up messages** (promote, recall to edit, or cancel)\n- Tap the top bar for **Session Info, Telemetry, Permissions & Model Settings**",
     "antigravity": "**[Offline Demo · Antigravity]** Got your note:\n\n> %1$s\n\nWhen paired with your PC gateway, Antigravity streams real multi-step artifacts, diffs, and interactive approvals here. While exploring Offline Demo Mode, try switching **Liquid Glass ↔ Paper Journal** in Settings, inspecting **Subagents**, or tapping **Reset Demo** to restore initial cards."
+  },
+  "archivedHosts": [
+    {
+      "hostId": "demo-host-studio",
+      "gatewayId": "demo-gw-studio-01",
+      "deviceBadge": "PC1",
+      "deviceName": "Workstation-Studio",
+      "isActiveHost": true,
+      "slotNumber": 1
+    },
+    {
+      "hostId": "demo-host-laptop",
+      "gatewayId": "demo-gw-laptop-02",
+      "deviceBadge": "PC2",
+      "deviceName": "Laptop-Dev",
+      "isActiveHost": false,
+      "slotNumber": 2
+    }
+  ],
+  "archivedSessions": [
+    {
+      "id": "fixture:demo:archived-codex-sqlite",
+      "agent": "codex",
+      "hostId": "demo-host-studio",
+      "nativeId": "demo-archived-codex-sqlite",
+      "displayTitle": "Migrate SQLite journal mode to WAL & benchmark writes",
+      "preview": "WAL checkpoint tuned to 500 pages · 3.4x burst write throughput verified",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -10800,
+      "updatedOffsetSec": -11400,
+      "turnCount": 4,
+      "projectId": "demo-gateway",
+      "projectName": "pocket-cove-gateway",
+      "projectColorHex": "#0E9F8A",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/pocket-cove-gateway",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-agy-shader",
+      "agent": "antigravity",
+      "hostId": "demo-host-studio",
+      "nativeId": "demo-archived-agy-shader",
+      "displayTitle": "Tune curved bevel specular rim falloff for dark theme",
+      "preview": "Clamped specular peak to 0.24 alpha · WCAG AA contrast verified",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -86400,
+      "updatedOffsetSec": -88200,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-codex-ci",
+      "agent": "codex",
+      "hostId": "demo-host-laptop",
+      "nativeId": "demo-archived-codex-ci",
+      "displayTitle": "Cache Gradle build outputs in release CI workflow",
+      "preview": "Warm CI build dropped from 6m 40s to 1m 52s with deterministic inputs",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -172800,
+      "updatedOffsetSec": -176400,
+      "turnCount": 4,
+      "projectId": "demo-auth-service",
+      "projectName": "auth-service",
+      "projectColorHex": "#2ABAAA",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/auth-service",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-agy-a11y",
+      "agent": "antigravity",
+      "hostId": "demo-host-laptop",
+      "nativeId": "demo-archived-agy-a11y",
+      "displayTitle": "Audit TalkBack semantics & 360dp narrow font scaling",
+      "preview": "All 28 action pills expose explicit Role.Button labels at 1.3x font scale",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -432000,
+      "updatedOffsetSec": -436000,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    }
+  ],
+  "archivedMessagesBySession": {
+    "fixture:demo:archived-codex-sqlite": [
+      {
+        "id": "demo-arch-sql-m1",
+        "role": "user",
+        "text": "Our local receipt SQLite store hits brief write locks during SSE bursts. Can we switch to WAL mode and verify checkpoint behavior?",
+        "offsetSec": -12000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m2",
+        "role": "assistant",
+        "text": "Enabled `PRAGMA journal_mode=WAL`, `PRAGMA synchronous=NORMAL`, and set `wal_autocheckpoint=500` in `ReceiptLedgerStore.mjs`.\n\n| Metric | Rollback Journal | WAL Mode |\n| --- | --- | --- |\n| 1,000-op burst write | 412 ms | 118 ms |\n| Concurrent reader stall | 24 ms p95 | 0 ms |\n\n> [!NOTE]\n> This archived session is read-only until restored back to your active session list.",
+        "offsetSec": -11700,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m3",
+        "role": "user",
+        "text": "Great, did crash-recovery tests confirm zero lost operation receipts?",
+        "offsetSec": -11500,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m4",
+        "role": "assistant",
+        "text": "Confirmed — 16/16 simulated abrupt-close tests replayed the WAL cleanly with zero duplicate or missing `operationId` rows.",
+        "offsetSec": -11400,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-agy-shader": [
+      {
+        "id": "demo-arch-shd-m1",
+        "role": "user",
+        "text": "The top bevel highlight on Liquid Glass cards feels slightly bright on OLED night screens. Can we soften the rim falloff?",
+        "offsetSec": -89000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m2",
+        "role": "assistant",
+        "text": "Adjusted the AGSL curved bevel specular curve in `:skins:skin-glass` so night-mode peak rim brightness caps at `0.24` alpha while keeping the 3D edge crisp.\n\n```glsl\nfloat rimSpec = pow(clamp(1.0 - edgeDist, 0.0, 1.0), 2.4) * mix(0.42, 0.24, uNight);\n```",
+        "offsetSec": -88600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m3",
+        "role": "user",
+        "text": "Does day mode still keep the crisp frosted border over bright backgrounds?",
+        "offsetSec": -88400,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m4",
+        "role": "assistant",
+        "text": "Yes — day mode retains `0.42` specular peak and Beer-Lambert ink attenuation holds `>= 7.4:1` contrast across light and dark themes.",
+        "offsetSec": -88200,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-codex-ci": [
+      {
+        "id": "demo-arch-ci-m1",
+        "role": "user",
+        "text": "Release checks spend too long recompiling unchanged Kotlin modules. Can we enable deterministic Gradle build caching?",
+        "offsetSec": -177200,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m2",
+        "role": "assistant",
+        "text": "Enabled `org.gradle.caching=true`, pinned JVM toolchain metadata, and normalized timestamp inputs so unchanged `:core:*` modules hit remote cache cleanly.",
+        "offsetSec": -176900,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m3",
+        "role": "user",
+        "text": "How much time did that save on a warm PR run?",
+        "offsetSec": -176600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m4",
+        "role": "assistant",
+        "text": "Warm builds dropped from **6m 40s** to **1m 52s** with 100% cache hits on unchanged modules.",
+        "offsetSec": -176400,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-agy-a11y": [
+      {
+        "id": "demo-arch-a11y-m1",
+        "role": "user",
+        "text": "Audit compact icon buttons and session rows for TalkBack labels and 1.3x font scaling on 360dp devices.",
+        "offsetSec": -437000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m2",
+        "role": "assistant",
+        "text": "Audited 28 interactive controls across Home, Archived Sessions, and Reader Sheet:\n\n- Added explicit `Role.Button` and localized `contentDescription` on all stepper and filter pills.\n- Verified zero clipped text at `360dp` width with `1.3x` system font scale.",
+        "offsetSec": -436600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m3",
+        "role": "user",
+        "text": "Were touch targets kept at least 44dp where appropriate?",
+        "offsetSec": -436300,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m4",
+        "role": "assistant",
+        "text": "Yes — composer actions and primary navigation pills keep generous hit boxes without inflating visual chrome.",
+        "offsetSec": -436000,
+        "status": "final"
+      }
+    ]
   }
 }

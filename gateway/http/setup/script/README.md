@@ -9,4 +9,5 @@
 | `pairing.mjs` | 扫码配对、连接码生成与安全引导流程 |
 | `status-and-settings.mjs` | 服务健康状态展示、监听地址与偏好设置读写 |
 | `firewall.mjs` | Windows 防火墙规则检测、引导与端口预检交互 |
+| `terminal-consent.mjs` | 配对电脑间远端终端接入申请、管理员审批确认与状态轮询交互 |
 | `events.mjs` | DOM 事件绑定、页面交互协调与入口启动 |

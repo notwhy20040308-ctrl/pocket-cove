@@ -27,3 +27,8 @@ APM 的 /swarm 任务与原生子代理关系分开读取。跨平台蜂群的�
 | Antigravity | subagents.list/select、workflow.steps、media.budget | 按父会话读取可切换子会话、工作流步骤与本次剩余媒体预算 |
 
 上述 ID 为二期设计名。现行交互继续使用会话目录、模型设置与遥测入口。
+
+### v0.1.12–v0.1.13 开源能力增量
+- **已归档会话检索与跨设备恢复**：Codex 与 Antigravity 均支持 `GET /api/agents/sessions?archivedOnly=true` 与 `POST S/unarchive`，客户端可按标题检索、按电脑筛选、只读回看历史并一键恢复至原主机。
+- **性能与大库隔离**：SQLite 读索引采用后台发布线程 + Node 22 空 `BLOB` 安全绑定（`COALESCE(?, X'')`），独立索引 Worker 内存与慢读隔离，避免主请求循环阻塞。
+- **开机自启与统一配置页**：`/setup` 配置页内置跨平台开机自启（Start on Login）开关与扫码配对持久 `gatewayId` 继承。

@@ -370,9 +370,29 @@
       {
         "id": "demo-agy-m4",
         "role": "assistant",
-        "text": "已将刊物衬线标题与等宽数字应用到纸质手账的首页目录、对话流与设置面板，耦合检查 `SkinCouplingRatchetTest` 保持 **0 违规**。\n\n当前有 2 个子代理并行协作（**令牌审计员**与**动效评估员**，点顶栏子代理徽章即可查看任务报告）。你可以直接作答下方的交互确认卡片，或打开**设置**在这条对话里实时切换**液态玻璃 ↔ 纸质手账**。",
+        "text": "已将刊物衬线标题与等宽数字应用到纸质手账的首页目录、对话流与设置面板，耦合检查 `SkinCouplingRatchetTest` 保持 **0 违规**。\n\n> [!NOTE]\n> 液态玻璃与纸质手账共用同一套无头状态端口，将 AGSL 折光着色器与棉纸材质彻底隔离在各自皮肤模块内部。\n\n> [!TIP]\n> 左右滑动下方图集轮播（或点按任意示意图）可离线打开全屏双指缩放灯箱；点按下方 `liquid-glass-optics-report.html` 胶囊可直接体验离线沙盒 HTML 报告。\n\n> [!WARNING]\n> `feature/` 与 `ui/` 层严禁按皮肤名写条件分支，也不得直接引用 `:skins:skin-glass` 的背景采样着色器。\n\n````carousel\n![液态玻璃 3D 曲面光学 — 双层背景采样与 Snell 边缘折射](file:///android_asset/offline-demo/media/liquid-glass-optics.png)\n<!-- slide -->\n![Pocket Cove 零丢帧切路管线 — 局域网与中继无感交接及 ETag 304 缓存](file:///android_asset/offline-demo/media/architecture-pipeline.png)\n<!-- slide -->\n![120Hz 帧耗时与阅览器延迟对比 — 滚动提速 2.8 倍且零掉帧](file:///android_asset/offline-demo/media/perf-frame-time.png)\n<!-- slide -->\n### 语义表面令牌注入示例（第 4 页）\n\n```kotlin\nPocketSurface(role = UiSurfaceRole.CARD) {\n    AdaptiveMetricsStrip(p95FrameMs = 6.2f, contrastRatio = 7.4f)\n}\n```\n````\n\n当前有 2 个子代理并行协作（**令牌审计员**与**动效评估员**，点顶栏子代理徽章即可查看任务报告）。你可以点开 [liquid-glass-optics-report.html](reports/liquid-glass-optics-report.html) 或直接作答下方的交互确认卡片。",
         "offsetSec": -120,
-        "status": "final"
+        "status": "final",
+        "documentRefs": [
+          {
+            "refIndex": 0,
+            "label": "liquid-glass-optics-report.html",
+            "ext": "html",
+            "docKind": "html",
+            "fileName": "liquid-glass-optics-report.html",
+            "displayPath": "reports/liquid-glass-optics-report.html",
+            "rev": "demo-optics-html-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "DESIGN_NOTES.md",
+            "ext": "md",
+            "docKind": "markdown",
+            "fileName": "DESIGN_NOTES.md",
+            "displayPath": "docs/DESIGN_NOTES.md",
+            "rev": "demo-design-v2"
+          }
+        ]
       }
     ],
     "fixture:demo:codex-auth": [
@@ -474,7 +494,7 @@
       {
         "id": "demo-reader-m2",
         "role": "assistant",
-        "text": "已完成双皮肤原生文件与差异阅览器，全程零预取：\n\n- **字节封顶 LRU 缓存**：按 `gatewayScope|sessionId|itemId|subKey|rev` 隔离的 `4 MiB` UTF-8 缓存。\n- **ETag 304 复用**：命中 `304 Not Modified` 直接回读本地缓存，避免重复拉取长文档。\n- **原生差异着色**：低饱和度增删色带配等宽行号槽，暗色与纸质模式均清晰耐读。\n\n点击 [READER_CONTRACT.md](docs/READER_CONTRACT.md) 可立即体验**渲染 / 源码**切换，或展开下方工具轨迹查看真实代码 Diff。",
+        "text": "已完成双皮肤原生文件与差异阅览器，全程零预取：\n\n- **字节封顶 LRU 缓存**：按 `gatewayScope|sessionId|itemId|subKey|rev` 隔离的 `4 MiB` UTF-8 缓存。\n- **ETag 304 复用**：命中 `304 Not Modified` 直接回读本地缓存，避免重复拉取长文档。\n- **离线 HTML 沙盒**：在严格 CSP 隔离环境内渲染交互式 HTML/SVG 报告，支持移动适配/桌面全景与缩放。\n\n点击 [READER_CONTRACT.md](docs/READER_CONTRACT.md) 或 [v0.1.13-bench-report.html](reports/v0.1.13-bench-report.html) 即可体验，或展开下方工具轨迹查看真实代码 Diff。",
         "offsetSec": -820,
         "status": "final",
         "documentRefs": [
@@ -482,9 +502,19 @@
             "refIndex": 0,
             "label": "READER_CONTRACT.md",
             "ext": "md",
+            "docKind": "markdown",
             "fileName": "READER_CONTRACT.md",
             "displayPath": "docs/READER_CONTRACT.md",
             "rev": "demo-r19-v1"
+          },
+          {
+            "refIndex": 1,
+            "label": "v0.1.13-bench-report.html",
+            "ext": "html",
+            "docKind": "html",
+            "fileName": "v0.1.13-bench-report.html",
+            "displayPath": "reports/v0.1.13-bench-report.html",
+            "rev": "demo-bench-html-v1"
           }
         ],
         "toolStats": {
@@ -946,8 +976,8 @@
       "fileName": "DESIGN_NOTES.md",
       "displayPath": "docs/DESIGN_NOTES.md",
       "title": "DESIGN_NOTES.md",
-      "revision": "demo-design-v1",
-      "content": "# 双皮肤原生阅览架构\n\n本离线示例文档支持在原生底部面板内实时切换 **渲染态** 与 **源码态**。\n\n## 材质隔离准则\n\n- **液态玻璃**：使用不透明磨砂底板（`FROSTED_SHEET`），确保正文与差异内容不被背后对话透字干扰。\n- **纸质手账**：采用暖调棉纸卡片（`JournalPaper.card`）配细墨分隔线，严格保持零玻璃探针。\n- **克制差异着色**：低饱和度增删色带配等宽行号，长代码审阅不刺眼。\n\n| 皮肤 | 面板容器 | 新增着色 | 删除着色 |\n| --- | --- | --- | --- |\n| 液态玻璃 | 磨砂玻璃面板 | 低饱和松石绿 | 低饱和柔玫瑰 |\n| 纸质手账 | 暖棉纸卡片 | 植物松针墨绿 | 刊物批注绛红 |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
+      "revision": "demo-design-v2",
+      "content": "# 双皮肤原生阅览与光学架构\n\n本离线示例文档支持在原生底部面板内实时切换 **渲染态** 与 **源码态**，并内置 GitHub Alerts 与可滑动图集轮播。\n\n> [!NOTE]\n> 液态玻璃与纸质手账消费完全一致的无头状态投影（`HomePort`、`ChatPort`），仅通过表面令牌注入切换质感。\n\n> [!TIP]\n> 点击下方轮播中的任意架构图即可进入全屏灯箱，支持双指缩放与左右连滑对比。\n\n> [!WARNING]\n> 悬浮玻璃浮岛必须严格位于 `bgBackdrop` 与 `contentBackdrop` 合并采样层之上，禁止挪出采样层外导致锐利透字。\n\n## 光学与性能架构图集\n\n````carousel\n![液态玻璃 3D 曲面光学 — 透镜截面与对比度护栏](file:///android_asset/offline-demo/media/liquid-glass-optics.png)\n<!-- slide -->\n![Pocket Cove 多主机切路管线 — 局域网、中继与作用域缓存](file:///android_asset/offline-demo/media/architecture-pipeline.png)\n<!-- slide -->\n![120Hz 帧耗时对比 — v0.1.9 基线 vs v0.1.13 优化版](file:///android_asset/offline-demo/media/perf-frame-time.png)\n````\n\n## 材质隔离准则\n\n- **液态玻璃**：使用不透明磨砂底板（`FROSTED_SHEET`），确保正文与差异内容不被背后对话透字干扰。\n- **纸质手账**：采用暖调棉纸卡片（`JournalPaper.card`）配细墨分隔线，严格保持零玻璃探针。\n- **克制差异着色**：低饱和度增删色带配等宽行号，长代码审阅不刺眼。\n\n| 皮肤 | 面板容器 | 新增着色 | 删除着色 |\n| --- | --- | --- | --- |\n| 液态玻璃 | 磨砂玻璃面板 | 低饱和松石绿 | 低饱和柔玫瑰 |\n| 纸质手账 | 暖棉纸卡片 | 植物松针墨绿 | 刊物批注绛红 |\n\n```kotlin\nfun formatDiffBadge(added: Int, removed: Int): String =\n    \"+$added -$removed\"\n```"
     },
     "SURFACE_TOKENS.md": {
       "fileName": "SURFACE_TOKENS.md",
@@ -962,6 +992,24 @@
       "title": "READER_CONTRACT.md",
       "revision": "demo-r19-v1",
       "content": "# R19 原生代码差异与 Markdown 阅览器契约\n\nPocket Cove 仅在用户点击具体文件或文档胶囊时按需加载载荷，全程零预取。\n\n## 限幅与缓存护栏\n\n- **64 KiB 服务端限幅**：超大差异或文档优雅截断并返回 `truncated = true`，顶部提示条清晰标明。\n- **4 MiB 字节封顶 LRU**：按 `gatewayScope|sessionId|itemId|subKey|rev` 隔离，切网关不串缓存。\n- **ETag 304 复用**：再次点开同一文档携带 `If-None-Match`，命中 304 时 0ms 瞬开。\n\n| 阅览类型 | 触发入口 | 缓存键 |\n| --- | --- | --- |\n| 统一 Diff | 工具文件子项 | `gateway\\|session\\|activity\\|child` |\n| Markdown 文档 | 消息文档胶囊 | `gateway\\|session\\|message\\|refIndex\\|rev` |"
+    },
+    "liquid-glass-optics-report.html": {
+      "fileName": "liquid-glass-optics-report.html",
+      "displayPath": "reports/liquid-glass-optics-report.html",
+      "title": "liquid-glass-optics-report.html",
+      "revision": "demo-optics-html-v1",
+      "docKind": "html",
+      "ext": "html",
+      "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<title>液态玻璃光学与双皮肤对比度报告</title>\n<style>\n  :root {\n    --card: rgba(148, 163, 184, 0.10);\n    --border: rgba(148, 163, 184, 0.26);\n    --muted: rgba(100, 116, 139, 0.92);\n    --ok: #0d9488;\n    --sky: #0284c7;\n    --amber: #d97706;\n  }\n  html[data-pocket-theme=\"dark\"] {\n    --card: rgba(30, 41, 59, 0.72);\n    --border: rgba(148, 163, 184, 0.22);\n    --muted: rgba(148, 163, 184, 0.92);\n    --ok: #2dd4bf;\n    --sky: #38bdf8;\n    --amber: #fbbf24;\n  }\n  * { box-sizing: border-box; }\n  body {\n    font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif;\n    background: var(--pocket-bg, #f8fafc);\n    color: var(--pocket-ink, #0f172a);\n    margin: 0;\n    padding: 18px 16px 40px;\n    line-height: 1.6;\n  }\n  .wrap { max-width: 860px; margin: 0 auto; }\n  .eyebrow {\n    display: inline-block;\n    font-size: 11px;\n    font-weight: 700;\n    letter-spacing: 0.06em;\n    padding: 4px 10px;\n    border-radius: 999px;\n    border: 1px solid var(--border);\n    color: var(--pocket-accent, var(--ok));\n    margin-bottom: 10px;\n  }\n  h1 { font-size: 21px; margin: 0 0 6px; }\n  .lead { margin: 0 0 18px; color: var(--muted); font-size: 13.5px; }\n  .kpis {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));\n    gap: 10px;\n    margin-bottom: 18px;\n  }\n  .kpi {\n    background: var(--card);\n    border: 1px solid var(--border);\n    border-radius: 14px;\n    padding: 12px 14px;\n  }\n  .kpi-label { font-size: 11px; color: var(--muted); }\n  .kpi-val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }\n  .kpi-sub { font-size: 12px; color: var(--muted); }\n  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }\n  .tab {\n    appearance: none;\n    border: 1px solid var(--border);\n    background: var(--card);\n    color: inherit;\n    border-radius: 999px;\n    padding: 6px 14px;\n    font-size: 12.5px;\n    font-weight: 600;\n    cursor: pointer;\n  }\n  .tab[aria-pressed=\"true\"] {\n    background: var(--pocket-accent, var(--ok));\n    border-color: transparent;\n    color: #ffffff;\n  }\n  .card {\n    background: var(--card);\n    border: 1px solid var(--border);\n    border-radius: 16px;\n    padding: 16px;\n    margin-bottom: 14px;\n  }\n  .card h2 { font-size: 15px; margin: 0 0 10px; }\n  table { width: 100%; border-collapse: collapse; font-size: 13px; }\n  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }\n  th { font-size: 11.5px; color: var(--muted); }\n  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }\n  .badge {\n    display: inline-block;\n    padding: 2px 8px;\n    border-radius: 999px;\n    font-size: 11px;\n    font-weight: 700;\n    background: rgba(13, 148, 136, 0.18);\n    color: var(--ok);\n  }\n  .hidden { display: none; }\n  svg text { fill: currentColor; font-family: inherit; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <span class=\"eyebrow\">Pocket Cove · 离线沙盒 HTML 报告</span>\n  <h1>液态玻璃 3D 曲面光学与双皮肤对比度审计</h1>\n  <p class=\"lead\">本报告零外链、零网络加载，直接在 Pocket Cove 隔离 HTML 沙盒内交互渲染。点按下方筛选标签可分别核查两套皮肤的对比度与采样层级。</p>\n\n  <div class=\"kpis\">\n    <div class=\"kpi\"><div class=\"kpi-label\">最低墨色对比度</div><div class=\"kpi-val\" style=\"color:var(--ok)\">7.4:1</div><div class=\"kpi-sub\">超过 WCAG AAA 7.0 标准</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">曲面折射率 IOR</div><div class=\"kpi-val\" style=\"color:var(--sky)\">1.48</div><div class=\"kpi-sub\">18dp 倒角高光着色器</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">跨皮肤耦合泄漏</div><div class=\"kpi-val\" style=\"color:var(--ok)\">0</div><div class=\"kpi-sub\">42 个组件已零残留锁死</div></div>\n    <div class=\"kpi\"><div class=\"kpi-label\">面板打开 p95</div><div class=\"kpi-val\" style=\"color:var(--amber)\">6.4ms</div><div class=\"kpi-sub\">稳居 120Hz 8.3ms 帧预算内</div></div>\n  </div>\n\n  <div class=\"tabs\" role=\"group\" aria-label=\"按皮肤筛选\">\n    <button class=\"tab\" type=\"button\" data-filter=\"all\" aria-pressed=\"true\">全部表面</button>\n    <button class=\"tab\" type=\"button\" data-filter=\"glass\" aria-pressed=\"false\">液态玻璃</button>\n    <button class=\"tab\" type=\"button\" data-filter=\"paper\" aria-pressed=\"false\">纸质手账</button>\n  </div>\n\n  <div class=\"card\">\n    <h2>核心表面角色对比度（数值越高越清晰）</h2>\n    <svg viewBox=\"0 0 640 210\" width=\"100%\" role=\"img\" aria-label=\"表面对比度柱状图\">\n      <line x1=\"170\" y1=\"18\" x2=\"170\" y2=\"180\" stroke=\"currentColor\" stroke-opacity=\"0.22\" stroke-width=\"1\"/>\n      <line x1=\"355\" y1=\"18\" x2=\"355\" y2=\"180\" stroke=\"#0d9488\" stroke-dasharray=\"4 4\" stroke-opacity=\"0.7\" stroke-width=\"1.5\"/>\n      <text x=\"355\" y=\"196\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.75\">WCAG AA 4.5:1</text>\n      <line x1=\"458\" y1=\"18\" x2=\"458\" y2=\"180\" stroke=\"#0284c7\" stroke-dasharray=\"4 4\" stroke-opacity=\"0.6\" stroke-width=\"1.5\"/>\n      <text x=\"458\" y=\"196\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.75\">AAA 7.0:1</text>\n\n      <text x=\"160\" y=\"42\" font-size=\"12\" text-anchor=\"end\">悬浮玻璃底栏</text>\n      <rect x=\"170\" y=\"28\" width=\"322\" height=\"18\" rx=\"6\" fill=\"#2dd4bf\"/>\n      <text x=\"500\" y=\"42\" font-size=\"12\" font-weight=\"700\">7.8:1</text>\n\n      <text x=\"160\" y=\"82\" font-size=\"12\" text-anchor=\"end\">磨砂玻璃阅览板</text>\n      <rect x=\"170\" y=\"68\" width=\"352\" height=\"18\" rx=\"6\" fill=\"#38bdf8\"/>\n      <text x=\"530\" y=\"82\" font-size=\"12\" font-weight=\"700\">8.5:1</text>\n\n      <text x=\"160\" y=\"122\" font-size=\"12\" text-anchor=\"end\">手账暖棉纸卡片</text>\n      <rect x=\"170\" y=\"108\" width=\"388\" height=\"18\" rx=\"6\" fill=\"#818cf8\"/>\n      <text x=\"566\" y=\"122\" font-size=\"12\" font-weight=\"700\">9.4:1</text>\n\n      <text x=\"160\" y=\"162\" font-size=\"12\" text-anchor=\"end\">刊物朱印徽章</text>\n      <rect x=\"170\" y=\"148\" width=\"305\" height=\"18\" rx=\"6\" fill=\"#f59e0b\"/>\n      <text x=\"483\" y=\"162\" font-size=\"12\" font-weight=\"700\">7.4:1</text>\n    </svg>\n  </div>\n\n  <div class=\"card\">\n    <h2>已验收表面令牌明细</h2>\n    <table>\n      <thead>\n        <tr><th>组件表面</th><th>所属皮肤</th><th>采样与材质层级</th><th class=\"num\">对比度</th><th>门禁</th></tr>\n      </thead>\n      <tbody>\n        <tr data-skin=\"glass\"><td>悬浮输入岛</td><td>液态玻璃</td><td>bgBackdrop + contentBackdrop</td><td class=\"num\">7.8:1</td><td><span class=\"badge\">通过</span></td></tr>\n        <tr data-skin=\"glass\"><td>原生阅览面板</td><td>液态玻璃</td><td>不透明磨砂底板</td><td class=\"num\">8.5:1</td><td><span class=\"badge\">通过</span></td></tr>\n        <tr data-skin=\"paper\"><td>会话卷宗卡片</td><td>纸质手账</td><td>棉纸纤维着色器</td><td class=\"num\">9.4:1</td><td><span class=\"badge\">通过</span></td></tr>\n        <tr data-skin=\"paper\"><td>刊物朱印胶囊</td><td>纸质手账</td><td>平铺低饱和令牌</td><td class=\"num\">7.4:1</td><td><span class=\"badge\">通过</span></td></tr>\n      </tbody>\n    </table>\n  </div>\n</div>\n<script>\n  document.querySelectorAll('.tab').forEach(function(btn) {\n    btn.addEventListener('click', function() {\n      var filter = btn.getAttribute('data-filter');\n      document.querySelectorAll('.tab').forEach(function(b) {\n        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');\n      });\n      document.querySelectorAll('tbody tr').forEach(function(row) {\n        var skin = row.getAttribute('data-skin');\n        row.classList.toggle('hidden', filter !== 'all' && skin !== filter);\n      });\n    });\n  });\n</script>\n</body>\n</html>"
+    },
+    "v0.1.13-bench-report.html": {
+      "fileName": "v0.1.13-bench-report.html",
+      "displayPath": "reports/v0.1.13-bench-report.html",
+      "title": "v0.1.13-bench-report.html",
+      "revision": "demo-bench-html-v1",
+      "docKind": "html",
+      "ext": "html",
+      "content": "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<title>v0.1.13 阅览器与帧耗时基准报告</title>\n<style>\n  :root {\n    --card: rgba(148, 163, 184, 0.10);\n    --border: rgba(148, 163, 184, 0.26);\n    --muted: rgba(100, 116, 139, 0.92);\n    --ok: #0d9488;\n    --base: #64748b;\n  }\n  html[data-pocket-theme=\"dark\"] {\n    --card: rgba(30, 41, 59, 0.72);\n    --border: rgba(148, 163, 184, 0.22);\n    --muted: rgba(148, 163, 184, 0.92);\n    --ok: #2dd4bf;\n    --base: #94a3b8;\n  }\n  * { box-sizing: border-box; }\n  body {\n    font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif;\n    background: var(--pocket-bg, #f8fafc);\n    color: var(--pocket-ink, #0f172a);\n    margin: 0;\n    padding: 18px 16px 40px;\n    line-height: 1.6;\n  }\n  .wrap { max-width: 860px; margin: 0 auto; }\n  .pill {\n    display: inline-block;\n    font-size: 11px;\n    font-weight: 700;\n    padding: 4px 10px;\n    border-radius: 999px;\n    border: 1px solid var(--border);\n    color: var(--pocket-accent, var(--ok));\n    margin-bottom: 10px;\n  }\n  h1 { font-size: 21px; margin: 0 0 6px; }\n  .sub { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }\n  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }\n  .box { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }\n  .lbl { font-size: 11px; color: var(--muted); }\n  .val { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; color: var(--ok); }\n  .note { font-size: 12px; color: var(--muted); }\n  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }\n  .card h2 { font-size: 15px; margin: 0 0 10px; }\n  .seg { display: flex; gap: 8px; margin-bottom: 14px; }\n  .seg button {\n    border: 1px solid var(--border);\n    background: var(--card);\n    color: inherit;\n    border-radius: 999px;\n    padding: 6px 14px;\n    font-size: 12.5px;\n    font-weight: 600;\n    cursor: pointer;\n  }\n  .seg button[aria-selected=\"true\"] { background: var(--pocket-accent, var(--ok)); color: #fff; border-color: transparent; }\n  .panel.hidden { display: none; }\n  svg text { fill: currentColor; font-family: inherit; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <span class=\"pill\">性能基准 · v0.1.13 离线报告</span>\n  <h1>120Hz 滚动、阅览器与 HTML 沙盒延迟实测</h1>\n  <p class=\"sub\">点击下方页签即可切换图表与安全边界说明，也可在面板顶栏一键切换移动适配 / 桌面全景、字号缩放与沉浸全屏。</p>\n\n  <div class=\"grid\">\n    <div class=\"box\"><div class=\"lbl\">200 轮快滑 p95</div><div class=\"val\">6.2 ms</div><div class=\"note\">较 18.4 ms 下降 66%</div></div>\n    <div class=\"box\"><div class=\"lbl\">64KiB 差异首开</div><div class=\"val\">7.8 ms</div><div class=\"note\">后台线程完成分段准备</div></div>\n    <div class=\"box\"><div class=\"lbl\">ETag 304 复用</div><div class=\"val\">0 ms</div><div class=\"note\">4 MiB 隔离 LRU 命中</div></div>\n    <div class=\"box\"><div class=\"lbl\">沙盒外连流量</div><div class=\"val\">0 B</div><div class=\"note\">CSP 强锁 connect-src none</div></div>\n  </div>\n\n  <div class=\"seg\" role=\"tablist\">\n    <button type=\"button\" role=\"tab\" data-panel=\"frames\" aria-selected=\"true\">帧耗时对比图</button>\n    <button type=\"button\" role=\"tab\" data-panel=\"security\" aria-selected=\"false\">离线沙盒护栏</button>\n  </div>\n\n  <div class=\"card panel\" id=\"panel-frames\">\n    <h2>p95 帧耗时：v0.1.9 基线 vs v0.1.13 优化版（毫秒，越低越流畅）</h2>\n    <svg viewBox=\"0 0 640 220\" width=\"100%\" role=\"img\" aria-label=\"帧耗时对比图\">\n      <line x1=\"175\" y1=\"14\" x2=\"175\" y2=\"190\" stroke=\"currentColor\" stroke-opacity=\"0.22\" stroke-width=\"1\"/>\n      <line x1=\"324\" y1=\"14\" x2=\"324\" y2=\"190\" stroke=\"#10b981\" stroke-dasharray=\"4 4\" stroke-width=\"1.5\"/>\n      <text x=\"324\" y=\"206\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.8\">8.3ms (120Hz)</text>\n      <line x1=\"474\" y1=\"14\" x2=\"474\" y2=\"190\" stroke=\"#f59e0b\" stroke-dasharray=\"4 4\" stroke-width=\"1.5\"/>\n      <text x=\"474\" y=\"206\" font-size=\"11\" text-anchor=\"middle\" opacity=\"0.8\">16.6ms (60Hz)</text>\n\n      <text x=\"165\" y=\"42\" font-size=\"12\" text-anchor=\"end\">200 轮快速滚动</text>\n      <rect x=\"175\" y=\"22\" width=\"331\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"38\" width=\"112\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"295\" y=\"48\" font-size=\"11\" font-weight=\"700\">6.2ms</text>\n\n      <text x=\"165\" y=\"96\" font-size=\"12\" text-anchor=\"end\">Markdown 轮播图</text>\n      <rect x=\"175\" y=\"76\" width=\"382\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"92\" width=\"128\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"311\" y=\"102\" font-size=\"11\" font-weight=\"700\">7.1ms</text>\n\n      <text x=\"165\" y=\"150\" font-size=\"12\" text-anchor=\"end\">64KiB 差异面板</text>\n      <rect x=\"175\" y=\"130\" width=\"353\" height=\"12\" rx=\"4\" fill=\"#64748b\" opacity=\"0.72\"/>\n      <rect x=\"175\" y=\"146\" width=\"140\" height=\"12\" rx=\"4\" fill=\"#2dd4bf\"/>\n      <text x=\"323\" y=\"156\" font-size=\"11\" font-weight=\"700\">7.8ms</text>\n    </svg>\n  </div>\n\n  <div class=\"card panel hidden\" id=\"panel-security\">\n    <h2>HTML 报告沙盒隔离策略</h2>\n    <ul>\n      <li><strong>合成源隔离</strong>：主文档托管于合成域 <code>https://report.invalid/report</code>，彻底阻断本地文件 URI 访问。</li>\n      <li><strong>零外网请求</strong>：CSP 强约束 <code>connect-src 'none'</code>、<code>frame-src 'none'</code> 与 <code>form-action 'none'</code>。</li>\n      <li><strong>主题色桥接</strong>：自动注入当前日夜背景、文字与强调色令牌，原生支持双指缩放与沉浸全屏。</li>\n    </ul>\n  </div>\n</div>\n<script>\n  document.querySelectorAll('.seg button').forEach(function(btn) {\n    btn.addEventListener('click', function() {\n      var target = btn.getAttribute('data-panel');\n      document.querySelectorAll('.seg button').forEach(function(b) {\n        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');\n      });\n      document.querySelectorAll('.panel').forEach(function(p) {\n        p.classList.toggle('hidden', p.id !== 'panel-' + target);\n      });\n    });\n  });\n</script>\n</body>\n</html>"
     }
   },
   "queuedOperationsBySession": {
@@ -2518,5 +2566,243 @@
   "simulatedReplies": {
     "codex": "**[离线体验 · Codex]** 已收到你的测试消息：\n\n> %1$s\n\n配对电脑网关后，Codex 会直接在你的桌面工作区执行命令并实时回传工具轨迹与代码差异。当前处于离线体验模式，你可以继续试用：\n- 首页或设置随时点**重置示例**一键恢复初始状态\n- 体验**多条排队消息**（立即插入、撤回编辑、撤销排队）\n- 点顶栏查看**会话信息、按轮用量、权限与模型切换**",
     "antigravity": "**[离线体验 · Antigravity]** 已收到你的测试消息：\n\n> %1$s\n\n连接电脑网关后，Antigravity 会在此实时推送多步任务产物、差异审阅与交互确认卡片。当前处于离线体验模式，欢迎在设置实时切换**液态玻璃 ↔ 纸质手账**、点开**子代理报告**，或点**重置示例**一键还原。"
+  },
+  "archivedHosts": [
+    {
+      "hostId": "demo-host-studio",
+      "gatewayId": "demo-gw-studio-01",
+      "deviceBadge": "主力",
+      "deviceName": "开发机 #1",
+      "isActiveHost": true,
+      "slotNumber": 1
+    },
+    {
+      "hostId": "demo-host-laptop",
+      "gatewayId": "demo-gw-laptop-02",
+      "deviceBadge": "便携",
+      "deviceName": "便携本 #2",
+      "isActiveHost": false,
+      "slotNumber": 2
+    }
+  ],
+  "archivedSessions": [
+    {
+      "id": "fixture:demo:archived-codex-sqlite",
+      "agent": "codex",
+      "hostId": "demo-host-studio",
+      "nativeId": "demo-archived-codex-sqlite",
+      "displayTitle": "将 SQLite 日志模式迁移至 WAL 并完成写入压测",
+      "preview": "WAL 检查点调优至 500 页 · 突发写入吞吐提升 3.4 倍",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -10800,
+      "updatedOffsetSec": -11400,
+      "turnCount": 4,
+      "projectId": "demo-gateway",
+      "projectName": "pocket-cove-gateway",
+      "projectColorHex": "#0E9F8A",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/pocket-cove-gateway",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-agy-shader",
+      "agent": "antigravity",
+      "hostId": "demo-host-studio",
+      "nativeId": "demo-archived-agy-shader",
+      "displayTitle": "调优暗色模式液态玻璃曲面高光衰减曲线",
+      "preview": "夜间边缘高光封顶 0.24 透明度 · WCAG AA 对比度达标",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -86400,
+      "updatedOffsetSec": -88200,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-codex-ci",
+      "agent": "codex",
+      "hostId": "demo-host-laptop",
+      "nativeId": "demo-archived-codex-ci",
+      "displayTitle": "优化发布流水线 Gradle 构建缓存与产物校验",
+      "preview": "热构建由 6 分 40 秒缩短至 1 分 52 秒，输入完全确定",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -172800,
+      "updatedOffsetSec": -176400,
+      "turnCount": 4,
+      "projectId": "demo-auth-service",
+      "projectName": "auth-service",
+      "projectColorHex": "#2ABAAA",
+      "accountRef": "demo:codex",
+      "modelId": "gpt-5.4",
+      "cwd": "~/workspace/auth-service",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    },
+    {
+      "id": "fixture:demo:archived-agy-a11y",
+      "agent": "antigravity",
+      "hostId": "demo-host-laptop",
+      "nativeId": "demo-archived-agy-a11y",
+      "displayTitle": "核查无障碍语义标签与 360dp 窄屏字体缩放",
+      "preview": "28 个交互胶囊全部补齐语义标签，1.3 倍字号下零裁切",
+      "status": "idle",
+      "writable": false,
+      "archived": true,
+      "archivedOffsetSec": -432000,
+      "updatedOffsetSec": -436000,
+      "turnCount": 4,
+      "projectId": "demo-mobile-ui",
+      "projectName": "mobile-ui-kit",
+      "projectColorHex": "#4A9AEC",
+      "accountRef": "demo:antigravity",
+      "modelId": "gemini-3.5-pro",
+      "cwd": "~/workspace/mobile-ui-kit",
+      "capabilities": [
+        "read",
+        "unarchive"
+      ]
+    }
+  ],
+  "archivedMessagesBySession": {
+    "fixture:demo:archived-codex-sqlite": [
+      {
+        "id": "demo-arch-sql-m1",
+        "role": "user",
+        "text": "本地回执 SQLite 在 SSE 突发推送时偶尔出现写锁等待，能切到 WAL 模式并验证 checkpoint 策略吗？",
+        "offsetSec": -12000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m2",
+        "role": "assistant",
+        "text": "已在 `ReceiptLedgerStore.mjs` 开启 `PRAGMA journal_mode=WAL` 与 `PRAGMA synchronous=NORMAL`，并将 `wal_autocheckpoint` 调整为 `500`。\n\n| 指标 | 回滚日志模式 | WAL 模式 |\n| --- | --- | --- |\n| 1000 条突发写入 | 412 ms | 118 ms |\n| 并发读阻塞 p95 | 24 ms | 0 ms |\n\n> [!NOTE]\n> 当前为只读归档历史；返回「已归档」列表点击「恢复」即可重新变为可交互会话。",
+        "offsetSec": -11700,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m3",
+        "role": "user",
+        "text": "很好，异常中断恢复测试确认过不会丢操作回执吗？",
+        "offsetSec": -11500,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-sql-m4",
+        "role": "assistant",
+        "text": "已核实——16/16 项模拟断电关闭用例均完整重放 WAL，零重复或丢失 `operationId` 记录。",
+        "offsetSec": -11400,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-agy-shader": [
+      {
+        "id": "demo-arch-shd-m1",
+        "role": "user",
+        "text": "OLED 夜间模式下液态玻璃卡片顶部倒角高光略显刺眼，能把衰减曲线调柔和一点吗？",
+        "offsetSec": -89000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m2",
+        "role": "assistant",
+        "text": "已微调 `:skins:skin-glass` 的 AGSL 曲面高光曲线，夜间模式边缘峰值透明度收口至 `0.24`，同时保留清晰的立体倒角边界。\n\n```glsl\nfloat rimSpec = pow(clamp(1.0 - edgeDist, 0.0, 1.0), 2.4) * mix(0.42, 0.24, uNight);\n```",
+        "offsetSec": -88600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m3",
+        "role": "user",
+        "text": "日间模式在浅色壁纸上的磨砂边界还清晰吗？",
+        "offsetSec": -88400,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-shd-m4",
+        "role": "assistant",
+        "text": "保持清晰——日间仍保留 `0.42` 峰值高光，配合 Beer-Lambert 墨色守卫，日夜对比度均稳定在 `>= 7.4:1`。",
+        "offsetSec": -88200,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-codex-ci": [
+      {
+        "id": "demo-arch-ci-m1",
+        "role": "user",
+        "text": "发布检查每次都会重编未改动的 Kotlin 模块，能开启确定性的 Gradle 构建缓存吗？",
+        "offsetSec": -177200,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m2",
+        "role": "assistant",
+        "text": "已启用 `org.gradle.caching=true`、锁定 JVM 工具链元信息并归一化打包时间戳，未改动的 `:core:*` 模块均可直接命中缓存。",
+        "offsetSec": -176900,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m3",
+        "role": "user",
+        "text": "热构建实测能省多少时间？",
+        "offsetSec": -176600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-ci-m4",
+        "role": "assistant",
+        "text": "热构建总耗时从 **6 分 40 秒** 降至 **1 分 52 秒**，未改动模块缓存命中率 100%。",
+        "offsetSec": -176400,
+        "status": "final"
+      }
+    ],
+    "fixture:demo:archived-agy-a11y": [
+      {
+        "id": "demo-arch-a11y-m1",
+        "role": "user",
+        "text": "巡检一遍紧凑图标按钮和会话行，确认 TalkBack 语义标签和 360dp 屏幕 1.3 倍字号下不裁切。",
+        "offsetSec": -437000,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m2",
+        "role": "assistant",
+        "text": "已完成首页、已归档与阅览面板共 28 处交互控件巡检：\n\n- 为所有翻页步进器与设备筛选胶囊补齐 `Role.Button` 与本地化 `contentDescription`。\n- 在 `360dp` 窄屏与 `1.3x` 系统字体缩放下验证零文字截断。",
+        "offsetSec": -436600,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m3",
+        "role": "user",
+        "text": "触控热区有没有守住最小尺寸？",
+        "offsetSec": -436300,
+        "status": "final"
+      },
+      {
+        "id": "demo-arch-a11y-m4",
+        "role": "assistant",
+        "text": "守住了——输入栏动作与主导航胶囊保持充裕热区，同时视觉体积依然克制轻盈。",
+        "offsetSec": -436000,
+        "status": "final"
+      }
+    ]
   }
 }

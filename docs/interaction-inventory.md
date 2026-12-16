@@ -1,4 +1,4 @@
-# AgentPocket Android Interaction Inventory
+# Pocket Cove Android Interaction Inventory
 
 This document summarizes the main interactive flows supported by the Android Compose client (`android-compose/`).
 
@@ -18,7 +18,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | H06 | Connection diagnostics | Tap the connection status pill to inspect active link latency and health (also in Settings). |
 | H07 | App update banner | Tap an available update banner to inspect release metadata or dismiss it. |
 | H08 | Quick session peek | Long-press a platform card with recent sessions to slide and jump directly into a session. |
-| H09 | Offline demo showcase sandbox | Tap "Try Offline Demo" from the home empty state or toggle Offline Demo Mode in Settings to explore the data-driven showcase sandbox (`assets/offline-demo/pack-{en,zh}.json`) covering live progress & goals, queued operations, approvals & Q&A cards, subagents, code diffs, Markdown docs, usage heatmaps, and round breakdowns; tap "Reset Demo" to restore initial mock state or exit back to the live connection. |
+| H09 | Offline demo showcase sandbox | Tap "Try Offline Demo" from the home empty state or toggle Offline Demo Mode in Settings to explore the data-driven showcase sandbox (`assets/offline-demo/pack-{en,zh}.json`) covering live progress & goals, queued operations, approvals & Q&A cards, subagents, code diffs, rich Markdown (`carousel` + GitHub Alerts), offline `.html` sandboxed reports, multi-host archived session recovery, usage heatmaps, and round breakdowns; tap "Reset Demo" to restore initial mock state or exit back to the live connection. |
 
 <a id="sessions"></a>
 
@@ -34,6 +34,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | S06 | Rename display alias | Use the chat overflow menu to assign a custom display title. |
 | S07 | Load more sessions | When more sessions exist on the gateway, tap "Load more sessions" at the bottom of the home screen or full session list (Liquid Glass & Paper Journal) to paginate up to 300 sessions with deduplication, cache sync, and loaded/total progress. |
 | S08 | Search home sessions | Tap the search icon in the Liquid Glass or Paper Journal home top bar to filter local sessions immediately by title, ID, workspace, project, or preview, and query the gateway after debounce to merge older history past the initial 60 sessions (graceful offline/legacy fallback). |
+| S09 | Browse & restore archived sessions | Open "Archived" from the home sessions card or All Sessions view (phone & tablet) to search archived threads by title, filter by paired PC, inspect read-only history, and restore any thread back to its original host with one tap. |
 
 <a id="reading"></a>
 
@@ -47,13 +48,14 @@ This document summarizes the main interactive flows supported by the Android Com
 | R04 | Expand / collapse messages | Tap folded messages or swipe horizontally to tuck a message bubble into an inline tab. |
 | R05 | Turn details & copy | Tap a message to inspect full text and copy content. |
 | R06 | Inspect turn process | Open turn process details to view reasoning, tool calls, and phase progress. |
-| R07 | Image preview | Tap thumbnails to open pinch-to-zoom full previews with retry on error. |
+| R07 | Immersive media lightbox | Tap inline Markdown, Codex/Antigravity, or attachment image/video thumbnails to open the full-screen black-canvas gallery with pinch-to-zoom, swipeable filmstrip, rotation-safe playback, and local disk caching. |
 | R08 | Attachments | Open image, PDF, or video previews and save or share via system apps. |
 | R09 | Open HTTPS links | Tap links in messages to launch the system browser or copy on fallback. |
 | R10 | Distraction-free mode | Toggle clean reading mode from the chat top bar. |
 | R11 | 2D conversation map | Switch to 2D map view to pan, zoom, and jump across conversation chapters. |
 | R12 | Code block controls | Toggle line wrap or copy full code blocks directly from the code toolbar. |
 | R13 | Search in-chat history | Choose "Search chat history" from the chat top bar overflow menu (Liquid Glass & Paper Journal) to open the floating search bar with instant local match counts, up/down cycling with message highlight, and debounced server-side (or offline demo) full-history snippet search with jump-to-message support. |
+| R14 | Rich Markdown & offline HTML report reader | View GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!WARNING]`) and swipeable multi-image `carousel` blocks inline, or tap Markdown/HTML document chips to open the unified `Rendered | Raw | Diff` reader including zero-network sandboxed `.html` reports with bundled Mermaid and Tailwind. |
 
 <a id="composer"></a>
 
@@ -82,9 +84,9 @@ This document summarizes the main interactive flows supported by the Android Com
 | --- | --- | --- |
 | T01 | Open settings | Access connection, appearance, updates, diagnostics, and cache controls from the top bar or chat menu. |
 | T02 | Configure connection | Enter gateway URL and App Key, then run a connection probe. |
-| T03 | Theme & appearance | Switch light/dark mode, accent palette, and visual skin (Liquid Glass / Paper Journal). |
+| T03 | Theme & appearance | Switch light/dark mode, accent palette, Snowglobe Winter backdrop, fullscreen immersive mode, and visual skin (3D curved-bevel Liquid Glass / Paper Journal). |
 | T04 | Streaming cadence | Adjust streaming text cadence for comfortable reading. |
-| T05 | Preview cache | Inspect and clear cached rich-media previews. |
+| T05 | Split image & video cache | Inspect storage usage, adjust independent image and video cache quotas, or clear either cache pool directly from Settings. |
 | T06 | Task notifications | Toggle completion notifications and tap notifications to jump back to the relevant session. |
 | T07 | Diagnostics | View, copy, share, or clear local diagnostic logs. |
-| T13 | One-command startup & in-app QR pairing | Run `npm run up` (or double-click `START.cmd` on Windows) to verify `/api/health` and display the `/setup` web console or terminal QR code (`agentpocket://pair` / `pocketcove://pair`); tap **Scan QR Code** inside Pocket Cove (home empty state, Settings, or Connection dialog) to launch the pure open-source CameraX + ZXing scanner, or paste the pairing link to save runtime credentials and verify connectivity. |
+| T13 | One-command startup, Start on Login & QR pairing | Run `npm run up` (or double-click `START.cmd` on Windows) to verify `/api/health`, toggle Start on Login in `/setup`, and display the QR code (`pocketcove://pair`); tap **Scan QR Code** inside Pocket Cove to launch the CameraX + ZXing scanner, re-inheriting existing host identity and caches automatically via persistent `gatewayId`. |

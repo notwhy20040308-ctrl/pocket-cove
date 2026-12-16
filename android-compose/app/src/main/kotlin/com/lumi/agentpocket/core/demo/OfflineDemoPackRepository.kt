@@ -95,6 +95,18 @@ internal object OfflineDemoPackRepository {
     fun sessions(context: Context): List<PocketModels.SessionItem> =
         OfflineDemoSessionParser.buildSessions(loadPack(context))
 
+    fun archivedHosts(isZh: Boolean): List<ArchivedHostDescriptor> =
+        OfflineDemoSessionParser.buildArchivedHosts(loadPack(isZh))
+
+    fun archivedHosts(context: Context): List<ArchivedHostDescriptor> =
+        OfflineDemoSessionParser.buildArchivedHosts(loadPack(context))
+
+    fun archivedSessions(isZh: Boolean): List<ArchivedSessionEntry> =
+        OfflineDemoSessionParser.buildArchivedSessions(loadPack(isZh))
+
+    fun archivedSessions(context: Context): List<ArchivedSessionEntry> =
+        OfflineDemoSessionParser.buildArchivedSessions(loadPack(context))
+
     fun accounts(isZh: Boolean): Map<String, AccountQuotaOverview> =
         OfflineDemoWorkbenchFixtures.buildAccounts(loadPack(isZh))
 

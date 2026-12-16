@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +68,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class OfflineDemoAssetGalleryHost(
+    val entries: List<OfflineDemoAssetMediaEntry>,
+    val onOpenAsset: (String) -> Unit,
+)
+
+private val LocalOfflineDemoAssetGallery = compositionLocalOf<OfflineDemoAssetGalleryHost?> { null }
 
 @Composable
 internal fun PocketMarkdownImageCard(
@@ -79,6 +90,7 @@ internal fun PocketMarkdownImageCard(
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val mediaHost = LocalMarkdownRichMedia.current
+    val offlineAssetPath = remember(target) { resolveOfflineDemoAssetPath(target) }
     val ref = remember(mediaHost, target) { mediaHost?.resolve(target) }
     val displayCaption = remember(alt, ref, target) {
         alt.trim()
@@ -90,7 +102,15 @@ internal fun PocketMarkdownImageCard(
     }
 
     DisableSelection {
-        if (mediaHost != null && ref != null) {
+        if (offlineAssetPath != null) {
+            PocketOfflineDemoAssetImageCard(
+                assetPath = offlineAssetPath,
+                caption = displayCaption,
+                nightMode = nightMode,
+                embeddedInCarousel = embeddedInCarousel,
+                modifier = modifier,
+            )
+        } else if (mediaHost != null && ref != null) {
             PocketResolvedMarkdownImageCard(
                 host = mediaHost,
                 ref = ref,
@@ -350,6 +370,222 @@ private fun PocketResolvedMarkdownImageCard(
 }
 
 @Composable
+private fun PocketOfflineDemoAssetImageCard(
+    assetPath: String,
+    caption: String,
+    nightMode: Boolean,
+    embeddedInCarousel: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val skinTokens = LocalUiSkinTokens.current
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    val galleryHost = LocalOfflineDemoAssetGallery.current
+    val accent = skinTokens.colors.accent
+    val inkSub = skinTokens.colors.inkSecondary
+
+    var bmp by remember(assetPath) { mutableStateOf<Bitmap?>(OfflineDemoAssetBitmapCache.get(assetPath)) }
+    var loading by remember(assetPath) { mutableStateOf(bmp == null) }
+    var failed by remember(assetPath) { mutableStateOf(false) }
+    var retryNonce by remember(assetPath) { mutableIntStateOf(0) }
+    var captionExpanded by rememberSaveable("offline:$assetPath") { mutableStateOf(false) }
+    var captionOverflowed by remember(caption) { mutableStateOf(false) }
+    var standaloneLightbox by remember(assetPath) { mutableStateOf<OpenedRichMediaImage?>(null) }
+
+    LaunchedEffect(assetPath, retryNonce) {
+        if (retryNonce == 0 && bmp != null) {
+            loading = false
+            failed = false
+            return@LaunchedEffect
+        }
+        loading = true
+        failed = false
+        val decoded = withContext(Dispatchers.IO) {
+            decodeOfflineDemoAssetBitmap(context.applicationContext, assetPath)
+        }
+        if (decoded != null) {
+            bmp = decoded
+            failed = false
+        } else if (bmp == null) {
+            failed = true
+        }
+        loading = false
+    }
+
+    val loadedRatio = bmp?.let { if (it.height > 0) it.width.toFloat() / it.height.toFloat() else null }
+    val aspect = (loadedRatio ?: (16f / 9f)).coerceIn(0.65f, 2.2f)
+    val openDesc = stringResource(R.string.rich_media_view_hd_cd, caption)
+    val retryDesc = stringResource(R.string.rich_media_retry_thumb_cd)
+    val imageShape = skinTokens.shapes.card
+    val placeholderBg = skinTokens.colors.insetBg
+
+    val containerMod = if (embeddedInCarousel) {
+        modifier.fillMaxWidth()
+    } else {
+        with(surfaceProvider) {
+            modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .codeBlockSurface(tokens = skinTokens, shape = imageShape)
+        }
+    }
+
+    Column(modifier = containerMod) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(imageShape)
+                .background(placeholderBg)
+                .aspectRatio(aspect)
+                .heightIn(min = 124.dp, max = 320.dp)
+                .semantics { contentDescription = openDesc }
+                .clickable(role = Role.Button) {
+                    if (failed && bmp == null) {
+                        retryNonce++
+                    } else if (galleryHost != null && galleryHost.entries.any { it.assetPath == assetPath }) {
+                        galleryHost.onOpenAsset(assetPath)
+                    } else {
+                        val ref = buildOfflineDemoAssetMediaRef(
+                            assetPath = assetPath,
+                            label = caption,
+                            aspectRatio = aspect,
+                        )
+                        standaloneLightbox = OpenedRichMediaImage(
+                            sessionId = "fixture:demo:offline-media",
+                            messageId = "offline-asset:$assetPath",
+                            ref = ref,
+                            gallery = listOf(ref),
+                            initialIndex = 0,
+                        )
+                    }
+                }
+        ) {
+            when {
+                bmp != null -> {
+                    Image(
+                        bitmap = bmp!!.asImageBitmap(),
+                        contentDescription = caption,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(skinTokens.shapes.chip)
+                            .background(skinTokens.colors.scrimColor.copy(alpha = if (nightMode) 0.56f else 0.46f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = skinTokens.colors.onAccent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.chat_markdown_image_tap_zoom),
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = skinTokens.colors.onAccent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                loading -> {
+                    CircularProgressIndicator(
+                        color = accent.copy(alpha = 0.78f),
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                else -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(skinTokens.colors.cardBg)
+                            .border(0.8.dp, skinTokens.colors.divider, CircleShape)
+                            .semantics { contentDescription = retryDesc }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = skinTokens.colors.inkPrimary.copy(alpha = 0.80f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (caption.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (embeddedInCarousel) 4.dp else 10.dp,
+                        vertical = 7.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = caption,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = inkSub,
+                    maxLines = if (captionExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout ->
+                        if (!captionExpanded) {
+                            captionOverflowed = layout.hasVisualOverflow
+                        }
+                    },
+                )
+                if (captionOverflowed || captionExpanded) {
+                    Text(
+                        text = stringResource(
+                            if (captionExpanded) R.string.chat_markdown_image_collapse_caption
+                            else R.string.chat_markdown_image_expand_caption
+                        ),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        modifier = Modifier
+                            .clip(skinTokens.shapes.chip)
+                            .clickable(role = Role.Button) { captionExpanded = !captionExpanded }
+                            .padding(vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    val activeStandalone = standaloneLightbox
+    if (activeStandalone != null) {
+        val resources = remember(context, assetPath, activeStandalone.ref.mediaId) {
+            OfflineDemoAssetChatResources(
+                context = context,
+                assetPathsByMediaId = mapOf(activeStandalone.ref.mediaId to assetPath),
+            )
+        }
+        RichMediaLightboxDialog(
+            item = activeStandalone,
+            resources = resources,
+            onDismiss = { standaloneLightbox = null },
+        )
+    }
+}
+
+@Composable
 internal fun PocketMarkdownCarouselCard(
     slides: List<String>,
     nightMode: Boolean,
@@ -359,6 +595,7 @@ internal fun PocketMarkdownCarouselCard(
     modifier: Modifier = Modifier,
 ) {
     if (slides.isEmpty()) return
+    val context = LocalContext.current
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val inkMain = skinTokens.colors.inkPrimary
@@ -366,6 +603,28 @@ internal fun PocketMarkdownCarouselCard(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { slides.size })
     val scope = rememberCoroutineScope()
     val currentPage = pagerState.currentPage.coerceIn(0, slides.lastIndex)
+    val offlineAssets = remember(slides) { extractOfflineDemoCarouselAssets(slides) }
+    var openedOfflineLightbox by remember(slides) { mutableStateOf<OpenedRichMediaImage?>(null) }
+    val offlineGalleryHost = remember(offlineAssets) {
+        if (offlineAssets.isEmpty()) {
+            null
+        } else {
+            val refs = offlineAssets.map { it.ref }
+            OfflineDemoAssetGalleryHost(
+                entries = offlineAssets,
+                onOpenAsset = { tappedAssetPath ->
+                    val idx = offlineAssets.indexOfFirst { it.assetPath == tappedAssetPath }.coerceAtLeast(0)
+                    openedOfflineLightbox = OpenedRichMediaImage(
+                        sessionId = "fixture:demo:offline-carousel",
+                        messageId = "offline-carousel:${slides.hashCode()}",
+                        ref = refs[idx],
+                        gallery = refs,
+                        initialIndex = idx,
+                    )
+                },
+            )
+        }
+    }
 
     DisableSelection {
         val cardMod = with(surfaceProvider) {
@@ -437,34 +696,36 @@ internal fun PocketMarkdownCarouselCard(
             }
 
             // Swipeable slide pager
-            HorizontalPager(
-                state = pagerState,
-                pageSpacing = 10.dp,
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.fillMaxWidth(),
-            ) { pageIndex ->
-                val slideMd = slides[pageIndex]
-                val segments = remember(slideMd) { splitMarkdownParagraphImages(slideMd) }
-                val singleImage = segments.size == 1 && segments.first() is MarkdownParagraphSegment.Image
-                if (singleImage) {
-                    val img = segments.first() as MarkdownParagraphSegment.Image
-                    PocketMarkdownImageCard(
-                        alt = img.alt,
-                        target = img.target,
-                        nightMode = nightMode,
-                        embeddedInCarousel = true,
-                    )
-                } else {
-                    ChatMarkdown(
-                        content = slideMd,
-                        modifier = Modifier.fillMaxWidth(),
-                        nightMode = nightMode,
-                        accent = accent,
-                        onAccentSurface = onAccentSurface,
-                        stableKey = "carousel-slide:$pageIndex:${slideMd.hashCode()}",
-                        isStreaming = false,
-                        onOpenExternalLink = onOpenExternalLink,
-                    )
+            CompositionLocalProvider(LocalOfflineDemoAssetGallery provides offlineGalleryHost) {
+                HorizontalPager(
+                    state = pagerState,
+                    pageSpacing = 10.dp,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { pageIndex ->
+                    val slideMd = slides[pageIndex]
+                    val segments = remember(slideMd) { splitMarkdownParagraphImages(slideMd) }
+                    val singleImage = segments.size == 1 && segments.first() is MarkdownParagraphSegment.Image
+                    if (singleImage) {
+                        val img = segments.first() as MarkdownParagraphSegment.Image
+                        PocketMarkdownImageCard(
+                            alt = img.alt,
+                            target = img.target,
+                            nightMode = nightMode,
+                            embeddedInCarousel = true,
+                        )
+                    } else {
+                        ChatMarkdown(
+                            content = slideMd,
+                            modifier = Modifier.fillMaxWidth(),
+                            nightMode = nightMode,
+                            accent = accent,
+                            onAccentSurface = onAccentSurface,
+                            stableKey = "carousel-slide:$pageIndex:${slideMd.hashCode()}",
+                            isStreaming = false,
+                            onOpenExternalLink = onOpenExternalLink,
+                        )
+                    }
                 }
             }
 
@@ -494,6 +755,21 @@ internal fun PocketMarkdownCarouselCard(
                 }
             }
         }
+    }
+
+    val activeOfflineLightbox = openedOfflineLightbox
+    if (activeOfflineLightbox != null && offlineAssets.isNotEmpty()) {
+        val offlineResources = remember(context, offlineAssets) {
+            OfflineDemoAssetChatResources(
+                context = context,
+                assetPathsByMediaId = offlineAssets.associate { it.ref.mediaId to it.assetPath },
+            )
+        }
+        RichMediaLightboxDialog(
+            item = activeOfflineLightbox,
+            resources = offlineResources,
+            onDismiss = { openedOfflineLightbox = null },
+        )
     }
 }
 

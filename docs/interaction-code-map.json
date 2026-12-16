@@ -12,8 +12,7 @@
   "items": [
     {
       "id": "H01",
-      "title": "切换首页视角",
-      "intents": [],
+      "title": "Switch views",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt",
@@ -31,10 +30,7 @@
     },
     {
       "id": "H02",
-      "title": "刷新首页",
-      "intents": [
-        "Refresh"
-      ],
+      "title": "Refresh home",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeScreen.kt",
@@ -48,12 +44,14 @@
             "AdaptivePollingPolicy"
           ]
         }
+      ],
+      "intents": [
+        "Refresh"
       ]
     },
     {
       "id": "H03",
-      "title": "返回原浏览位置",
-      "intents": [],
+      "title": "Preserve scroll position",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/state/HomePositionMemory.kt",
@@ -66,8 +64,7 @@
     },
     {
       "id": "H04",
-      "title": "看平台与额度",
-      "intents": [],
+      "title": "Inspect platforms & quota",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomePlatformQuotaCards.kt",
@@ -85,10 +82,7 @@
     },
     {
       "id": "H05",
-      "title": "查用量与回顾",
-      "intents": [
-        "OpenUsageHeatmap"
-      ],
+      "title": "Usage heatmap & recap",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/UsageHeatmapSheet.kt",
@@ -102,12 +96,14 @@
             "UsageRecapContent"
           ]
         }
+      ],
+      "intents": [
+        "OpenUsageHeatmap"
       ]
     },
     {
       "id": "H06",
-      "title": "看链路状态",
-      "intents": [],
+      "title": "Connection diagnostics",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/WorkbenchHomeHeader.kt",
@@ -119,11 +115,7 @@
     },
     {
       "id": "H07",
-      "title": "处理首页更新提示",
-      "intents": [
-        "OpenUpdate",
-        "DismissUpdate"
-      ],
+      "title": "App update banner",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/AppUpdateUi.kt",
@@ -131,12 +123,15 @@
             "AppUpdateBanner"
           ]
         }
+      ],
+      "intents": [
+        "OpenUpdate",
+        "DismissUpdate"
       ]
     },
     {
       "id": "H08",
-      "title": "快捷翻阅平台会话",
-      "intents": [],
+      "title": "Quick session peek",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/cards/HomePlatformQuotaCards.kt",
@@ -154,12 +149,7 @@
     },
     {
       "id": "H09",
-      "title": "离线体验与全场景展示沙盒",
-      "intents": [
-        "EnterOfflineDemo",
-        "ExitOfflineDemo",
-        "ResetOfflineDemo"
-      ],
+      "title": "Offline demo showcase sandbox",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeOfflineDemo.kt",
@@ -180,12 +170,16 @@
             "OfflineDemoPackRepository"
           ]
         }
+      ],
+      "intents": [
+        "EnterOfflineDemo",
+        "ExitOfflineDemo",
+        "ResetOfflineDemo"
       ]
     },
     {
       "id": "S01",
-      "title": "浏览置顶、最近与运行中",
-      "intents": [],
+      "title": "Browse pinned, recent & active",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeSessions.kt",
@@ -210,10 +204,7 @@
     },
     {
       "id": "S02",
-      "title": "打开会话",
-      "intents": [
-        "OpenSession"
-      ],
+      "title": "Open session",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeSessions.kt",
@@ -221,12 +212,14 @@
             "UnifiedHomeSessionRow"
           ]
         }
+      ],
+      "intents": [
+        "OpenSession"
       ]
     },
     {
       "id": "S03",
-      "title": "置顶会话",
-      "intents": [],
+      "title": "Pin / unpin session",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/SessionPinMenu.kt",
@@ -246,10 +239,7 @@
     },
     {
       "id": "S04",
-      "title": "归档会话",
-      "intents": [
-        "RequestArchiveSession"
-      ],
+      "title": "Archive session",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/SessionPinMenu.kt",
@@ -263,33 +253,14 @@
             "ArchiveSessionConfirmDialog"
           ]
         }
+      ],
+      "intents": [
+        "RequestArchiveSession"
       ]
     },
     {
       "id": "S05",
-      "title": "归类会话",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/SessionPinMenu.kt",
-          "symbols": [
-            "SessionPinRow"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/JournalProjectHomeScreen.kt",
-          "symbols": [
-            "JournalProjectHomeScreen"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "S06",
-      "title": "新建会话",
-      "intents": [
-        "OpenCreateSession"
-      ],
+      "title": "Create session",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/CreateSessionDialog.kt",
@@ -297,14 +268,14 @@
             "CreateSessionDialog"
           ]
         }
+      ],
+      "intents": [
+        "OpenCreateSession"
       ]
     },
     {
-      "id": "S07",
-      "title": "改会话显示名",
-      "intents": [
-        "Rename"
-      ],
+      "id": "S06",
+      "title": "Rename display alias",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatScreen.kt",
@@ -312,28 +283,14 @@
             "UnifiedChatScreen"
           ]
         }
-      ]
-    },
-    {
-      "id": "S08",
-      "title": "新建 Codex 会话预设审批与沙盒",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/actions/CreateSessionDialog.kt",
-          "symbols": [
-            "CodexCreateSessionPolicySection",
-            "CodexPolicyChoiceChip"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "S09",
-      "title": "加载更多会话",
-      "intents": [
-        "LoadMoreSessions"
       ],
+      "intents": [
+        "Rename"
+      ]
+    },
+    {
+      "id": "S07",
+      "title": "Load more sessions",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/state/SessionDirectorySearchAndPaging.kt",
@@ -348,14 +305,14 @@
             "UnifiedHomeLoadMoreFooter"
           ]
         }
+      ],
+      "intents": [
+        "LoadMoreSessions"
       ]
     },
     {
-      "id": "S10",
-      "title": "搜索首页会话",
-      "intents": [
-        "SearchSessions"
-      ],
+      "id": "S08",
+      "title": "Search home sessions",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/state/SessionDirectorySearchAndPaging.kt",
@@ -375,12 +332,33 @@
             "HomeDirectoryResults"
           ]
         }
+      ],
+      "intents": [
+        "SearchSessions"
+      ]
+    },
+    {
+      "id": "S09",
+      "title": "Browse & restore archived sessions",
+      "anchors": [
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/archived/ArchivedSessionsPane.kt",
+          "symbols": [
+            "ArchivedSessionsPane"
+          ]
+        },
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/archived/ArchivedSessionsGatewayClient.kt",
+          "symbols": [
+            "parseArchivedSessionsResponse",
+            "verifyUnarchiveReceipt"
+          ]
+        }
       ]
     },
     {
       "id": "R01",
-      "title": "滚动与续读",
-      "intents": [],
+      "title": "Scroll & resume position",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/stream/StreamViewportController.kt",
@@ -399,10 +377,7 @@
     },
     {
       "id": "R02",
-      "title": "往前翻历史",
-      "intents": [
-        "LoadOlder"
-      ],
+      "title": "Load older history",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedMessageStream.kt",
@@ -410,15 +385,14 @@
             "UnifiedStreamLoadOlder"
           ]
         }
+      ],
+      "intents": [
+        "LoadOlder"
       ]
     },
     {
       "id": "R03",
-      "title": "用目录找原文",
-      "intents": [
-        "FetchOutline",
-        "JumpToUnloadedAnchor"
-      ],
+      "title": "Session outline",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/stream/StreamViewportController.kt",
@@ -450,12 +424,15 @@
             "ListFastScroller"
           ]
         }
+      ],
+      "intents": [
+        "FetchOutline",
+        "JumpToUnloadedAnchor"
       ]
     },
     {
       "id": "R04",
-      "title": "展开或收起消息",
-      "intents": [],
+      "title": "Expand / collapse messages",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/stream/MessageSideTuck.kt",
@@ -468,8 +445,7 @@
     },
     {
       "id": "R05",
-      "title": "查轮次全文",
-      "intents": [],
+      "title": "Turn details & copy",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/turnactions/TurnActionMenu.kt",
@@ -500,11 +476,7 @@
     },
     {
       "id": "R06",
-      "title": "看本轮过程",
-      "intents": [
-        "OpenProcess",
-        "CloseProcess"
-      ],
+      "title": "Inspect turn process",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/engine/TurnProcessPage.kt",
@@ -513,18 +485,28 @@
             "TurnProcessContent"
           ]
         }
+      ],
+      "intents": [
+        "OpenProcess",
+        "CloseProcess"
       ]
     },
     {
       "id": "R07",
-      "title": "打开图片",
-      "intents": [],
+      "title": "Immersive media lightbox",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/media/RichMediaUi.kt",
           "symbols": [
             "RichMediaImageGallery",
+            "ChatRichMediaBlocksColumn",
             "RichMediaLightboxDialog"
+          ]
+        },
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/media/ImmersiveMediaLightbox.kt",
+          "symbols": [
+            "ImmersiveRichMediaGalleryDialog"
           ]
         },
         {
@@ -537,8 +519,7 @@
     },
     {
       "id": "R08",
-      "title": "打开消息附件",
-      "intents": [],
+      "title": "Attachments",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/attachments/AttachmentPreview.kt",
@@ -551,8 +532,7 @@
     },
     {
       "id": "R09",
-      "title": "打开链接",
-      "intents": [],
+      "title": "Open HTTPS links",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/media/RichMediaUi.kt",
@@ -564,8 +544,7 @@
     },
     {
       "id": "R10",
-      "title": "纯净阅读",
-      "intents": [],
+      "title": "Distraction-free mode",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatScreen.kt",
@@ -577,11 +556,7 @@
     },
     {
       "id": "R11",
-      "title": "浏览 2D 地图",
-      "intents": [
-        "ToggleMapMode",
-        "ToggleLandscape"
-      ],
+      "title": "2D conversation map",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/ArchipelagoCanvas.kt",
@@ -590,43 +565,15 @@
             "AtlasWorld"
           ]
         }
+      ],
+      "intents": [
+        "ToggleMapMode",
+        "ToggleLandscape"
       ]
     },
     {
       "id": "R12",
-      "title": "设置 XML 标记规则",
-      "intents": [
-        "SaveXmlTagRules",
-        "ResetXmlTagRules"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/tags/XmlTagRulesSheet.kt",
-          "symbols": [
-            "XmlTagRulesSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "R13",
-      "title": "返回聊天来源",
-      "intents": [
-        "Back"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatTopBar.kt",
-          "symbols": [
-            "UnifiedChatTopBar"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "R14",
-      "title": "收起聊天控制栏",
-      "intents": [],
+      "title": "Code block controls",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ImmersiveChromeTuck.kt",
@@ -637,70 +584,37 @@
       ]
     },
     {
-      "id": "R15",
-      "title": "阅读和复制代码块",
-      "intents": [],
+      "id": "R13",
+      "title": "Search in-chat history",
       "anchors": [
         {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/markdown/ChatMarkdownView.kt",
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatMessageSearchModels.kt",
           "symbols": [
-            "sanitizeMarkdownForDisplay"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "R16",
-      "title": "查看问答历史已选卡片",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/tags/QuestionAnswerHistoryCard.kt",
-          "symbols": [
-            "QuestionAnswerHistoryCard"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "R17",
-      "title": "点击会话引用交互卡",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/tags/SessionReferenceBody.kt",
-          "symbols": [
-            "ReferenceBodyPart",
-            "extractFallbackCreatedThreadRefs"
+            "ChatMessageSearchEngine",
+            "ChatRemoteSearchState"
           ]
         },
         {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedMessageBubble.kt",
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatInChatSearchBar.kt",
           "symbols": [
-            "UnifiedMessageBubble"
+            "ChatInChatSearchBar",
+            "rememberInChatSearchController"
           ]
-        }
-      ]
-    },
-    {
-      "id": "R18",
-      "title": "查看工具详情与关联会话",
-      "intents": [],
-      "anchors": [
+        },
         {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/timeline/ProgressToolTimeline.kt",
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/chrome/ChatOverflowMenu.kt",
           "symbols": [
-            "ProgressToolTimeline",
-            "ToolActivityRow",
-            "SubagentLinkRow"
+            "ChatOverflowMenu"
           ]
         }
+      ],
+      "intents": [
+        "SearchSessionMessages"
       ]
     },
     {
-      "id": "R19",
-      "title": "按需阅读代码 Diff 与 Markdown 文档",
-      "intents": [],
+      "id": "R14",
+      "title": "Rich Markdown & offline HTML report reader",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/reader/FileAndDiffReaderSheet.kt",
@@ -723,41 +637,8 @@
       ]
     },
     {
-      "id": "R20",
-      "title": "搜索聊天记录",
-      "intents": [
-        "SearchSessionMessages"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatMessageSearchModels.kt",
-          "symbols": [
-            "ChatMessageSearchEngine",
-            "ChatRemoteSearchState"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/ChatInChatSearchBar.kt",
-          "symbols": [
-            "ChatInChatSearchBar",
-            "rememberInChatSearchController"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/chrome/ChatOverflowMenu.kt",
-          "symbols": [
-            "ChatOverflowMenu"
-          ]
-        }
-      ]
-    },
-    {
       "id": "C01",
-      "title": "写草稿与长文",
-      "intents": [
-        "DraftEditor",
-        "UpdateDraft"
-      ],
+      "title": "Draft & full-screen editor",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/WorkbenchDraftEditorSheet.kt",
@@ -771,19 +652,15 @@
             "SessionSendDrafts"
           ]
         }
+      ],
+      "intents": [
+        "DraftEditor",
+        "UpdateDraft"
       ]
     },
     {
       "id": "C02",
-      "title": "选择发送方式并发送",
-      "intents": [
-        "SelectSendMode",
-        "Send",
-        "ClearSteerConflict",
-        "RefreshSession",
-        "RetryFailedSend",
-        "DismissFailedSend"
-      ],
+      "title": "Queue vs. immediate steer",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/SessionSendController.kt",
@@ -797,16 +674,19 @@
             "UnifiedChatComposer"
           ]
         }
+      ],
+      "intents": [
+        "SelectSendMode",
+        "Send",
+        "ClearSteerConflict",
+        "RefreshSession",
+        "RetryFailedSend",
+        "DismissFailedSend"
       ]
     },
     {
       "id": "C03",
-      "title": "添加、检查和移除附件",
-      "intents": [
-        "PickAttachment",
-        "RetryAttachment",
-        "RemoveAttachment"
-      ],
+      "title": "Attachments",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedComposerAttachments.kt",
@@ -820,12 +700,16 @@
             "ComposerAttachment"
           ]
         }
+      ],
+      "intents": [
+        "PickAttachment",
+        "RetryAttachment",
+        "RemoveAttachment"
       ]
     },
     {
       "id": "C04",
-      "title": "使用斜杠命令",
-      "intents": [],
+      "title": "Slash commands",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/slash/SlashCommandPalette.kt",
@@ -843,8 +727,7 @@
     },
     {
       "id": "C05",
-      "title": "引用原话追问",
-      "intents": [],
+      "title": "Quote reply",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoComposerLogic.kt",
@@ -862,10 +745,7 @@
     },
     {
       "id": "C06",
-      "title": "重新编辑与撤回输入",
-      "intents": [
-        "EditTurnAndResend"
-      ],
+      "title": "Re-edit input",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/map/chat/ArchipelagoComposerLogic.kt",
@@ -879,18 +759,14 @@
             "SessionPauseActions"
           ]
         }
+      ],
+      "intents": [
+        "EditTurnAndResend"
       ]
     },
     {
       "id": "C07",
-      "title": "浏览和处理排队消息",
-      "intents": [
-        "CancelQueuedOp",
-        "PromoteQueuedOp",
-        "CancelQueuedOnly",
-        "SkipPendingOp",
-        "PollReceipt"
-      ],
+      "title": "Manage queued inputs",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/queue/QueuedOperationsTray.kt",
@@ -904,16 +780,18 @@
             "SessionSendReceipts"
           ]
         }
+      ],
+      "intents": [
+        "CancelQueuedOp",
+        "PromoteQueuedOp",
+        "CancelQueuedOnly",
+        "SkipPendingOp",
+        "PollReceipt"
       ]
     },
     {
       "id": "C08",
-      "title": "中断当前轮次与中断重编",
-      "intents": [
-        "Stop",
-        "ClearGoal",
-        "PauseAndEditLastInput"
-      ],
+      "title": "Interrupt active turn",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/send/SessionPauseActions.kt",
@@ -922,12 +800,16 @@
             "buildInterruptForReeditRequestBody"
           ]
         }
+      ],
+      "intents": [
+        "Stop",
+        "ClearGoal",
+        "PauseAndEditLastInput"
       ]
     },
     {
       "id": "C09",
-      "title": "看实时进度与阶段摘要",
-      "intents": [],
+      "title": "Live progress & pending approvals",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/run/WorkbenchRunProgress.kt",
@@ -939,10 +821,7 @@
     },
     {
       "id": "C10",
-      "title": "查看子代理",
-      "intents": [
-        "OpenSubagentSession"
-      ],
+      "title": "Inspect subagents",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/progress/subagent/SubagentInspectorSheet.kt",
@@ -950,16 +829,14 @@
             "SubagentInspectorModels"
           ]
         }
+      ],
+      "intents": [
+        "OpenSubagentSession"
       ]
     },
     {
       "id": "C11",
-      "title": "查会话运行数据",
-      "intents": [
-        "OpenTelemetry",
-        "FetchSessionTelemetry",
-        "LoadMoreTelemetrySteps"
-      ],
+      "title": "Session telemetry",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextSheet.kt",
@@ -985,15 +862,16 @@
             "ContextBucketsTabContent"
           ]
         }
+      ],
+      "intents": [
+        "OpenTelemetry",
+        "FetchSessionTelemetry",
+        "LoadMoreTelemetrySteps"
       ]
     },
     {
       "id": "C12",
-      "title": "切换会话模型与思考强度",
-      "intents": [
-        "FetchModelSettings",
-        "SaveModelSettings"
-      ],
+      "title": "Model & thinking settings",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/telemetry/sheet/WorkbenchQuotaContextSheet.kt",
@@ -1002,509 +880,15 @@
             "ModelThinkingSelectorCard"
           ]
         }
-      ]
-    },
-    {
-      "id": "C13",
-      "title": "调整 AI Studio 运行配置",
-      "intents": [
-        "FetchAiStudioConfig",
-        "PatchAiStudioConfig"
       ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/aistudio/AiStudioControlSheet.kt",
-          "symbols": [
-            "AiStudioControlSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "C14",
-      "title": "处理 AI Studio 已有轮次",
       "intents": [
-        "PerformAiStudioTurnAction",
-        "ReadAiStudioTurnReceipt"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/turnactions/NativeTurnInspector.kt",
-          "symbols": [
-            "RemoteTurnConfirmationDialog",
-            "RemoteTurnReceiptRow",
-            "NativeRemoteTurnReceiptMenuItems"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "C15",
-      "title": "处理待办审批与问答卡片",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/pending/PendingInteractionCard.kt",
-          "symbols": [
-            "PendingInteractionChatDock",
-            "PendingInteractionHomeBanner"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/pending/PendingInteractionFocusCard.kt",
-          "symbols": [
-            "PendingInteractionFocusCard"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/pending/PendingApprovalCard.kt",
-          "symbols": [
-            "PendingApprovalCardBody"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "C16",
-      "title": "实时切换权限与一屏分段权限面板",
-      "intents": [
-        "OpenAntigravityPermissions"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/permissions/CodexSessionPermissionsModels.kt",
-          "symbols": [
-            "CodexSessionPermissionsSnapshot"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/permissions/AntigravityPermissionsModels.kt",
-          "symbols": [
-            "AntigravityGlobalPermissionsStore"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "C17",
-      "title": "长按输入栏按钮查看微提示",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/chrome/ComposerMicroTooltip.kt",
-          "symbols": [
-            "ComposerMicroTooltipAnchor"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "C18",
-      "title": "聊天顶栏快捷导航与三区菜单",
-      "intents": [
-        "SessionMenu"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/unified/UnifiedChatTopBar.kt",
-          "symbols": [
-            "UnifiedChatTopBar"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P01",
-      "title": "浏览项目视角",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/JournalProjectHomeScreen.kt",
-          "symbols": [
-            "JournalProjectHomeScreen"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P02",
-      "title": "查项目会话和里程碑",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/journal/JournalProjectHomeScreen.kt",
-          "symbols": [
-            "JournalProjectHomeScreen"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/screen/ProjectHubSheet.kt",
-          "symbols": [
-            "HubSheetFrame"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P03",
-      "title": "进入工程中枢",
-      "intents": [
-        "OpenProjectHub"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/screen/ProjectHubSheet.kt",
-          "symbols": [
-            "HubSheetFrame",
-            "HubBackStack"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubOverviewSection.kt",
-          "symbols": [
-            "HubOverviewSection"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P04",
-      "title": "找问题",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIssuesSection.kt",
-          "symbols": [
-            "IssuesAndBatchesTab",
-            "IssueCard"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P05",
-      "title": "创建或编辑问题",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubIssueEditorSheets.kt",
-          "symbols": [
-            "EditIssueSheet"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubEditorForm.kt",
-          "symbols": [
-            "HubEditorForm"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P06",
-      "title": "处理问题",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubDetailCards.kt",
-          "symbols": [
-            "HubCardPrimarySpec"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P07",
-      "title": "浏览与记录灵感",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIdeasSection.kt",
-          "symbols": [
-            "IdeaCard",
-            "QuickCaptureIdeaSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P08",
-      "title": "处理灵感",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubIdeaPool.kt",
-          "symbols": [
-            "IdeasPoolTab"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P09",
-      "title": "更换接续目标",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/components/HubCoordinatorPickerSheet.kt",
-          "symbols": [
-            "HubCoordinatorPickerSheet"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/ui/HandoffDraftAccessory.kt",
-          "symbols": [
-            "HandoffDraftAccessory"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P10",
-      "title": "查批次与交付",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubBatchesSection.kt",
-          "symbols": [
-            "BatchProgressRow"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubOverviewSection.kt",
-          "symbols": [
-            "ReleaseRow"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P11",
-      "title": "查并行任务与成员",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubMissionsSection.kt",
-          "symbols": [
-            "SwarmMonitorTab"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubMissionMembers.kt",
-          "symbols": [
-            "localizedMemberState"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P12",
-      "title": "结项或急停并行任务",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/hub/sections/HubMissionsSection.kt",
-          "symbols": [
-            "SwarmMonitorTab"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P13",
-      "title": "打开开发者架构阅读器",
-      "intents": [
-        "OpenArchitecture",
-        "ToggleDeveloperArchitecture"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/reader/architecture/ArchitectureViewerSheet.kt",
-          "symbols": [
-            "ArchitectureViewerSheet"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/reader/architecture/ArchitectureController.kt",
-          "symbols": [
-            "ArchitectureController"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P14",
-      "title": "从聊天打开侧边灵感与工程中枢",
-      "intents": [
-        "SelectEdgeHandleSide"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/ideas/ProjectIdeasEdge.kt",
-          "symbols": [
-            "ProjectIdeasEdge",
-            "EdgeArcCaptureLayer"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/ideas/QuickIdeaCaptureCard.kt",
-          "symbols": [
-            "QuickIdeaCaptureOverlay",
-            "QuickIdeaCaptureCardContainer"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/designsystem/sidebar/handle/NativeSidebar.kt",
-          "symbols": [
-            "NativeSidebar"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P15",
-      "title": "保存或复用灵感",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/ideas/QuickIdeaCaptureCard.kt",
-          "symbols": [
-            "QuickIdeaCaptureOverlay",
-            "QuickIdeaCaptureCardContainer"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "P16",
-      "title": "管理项目的中枢侧边把手",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/ideas/ProjectIdeasEdge.kt",
-          "symbols": [
-            "ProjectIdeasEdge"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F01",
-      "title": "打开和关闭小冰箱",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeScreen.kt",
-          "symbols": [
-            "FridgeGlassScreen"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeController.kt",
-          "symbols": [
-            "openSheet",
-            "closeSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F02",
-      "title": "浏览和筛选账本",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeScreen.kt",
-          "symbols": [
-            "FridgeGlassContent"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F03",
-      "title": "同步待写记录",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeController.kt",
-          "symbols": [
-            "FridgeController"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F04",
-      "title": "添库存或待买",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeEntryEditorSheet.kt",
-          "symbols": [
-            "FridgeEntryEditorSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F05",
-      "title": "看和改食材详情",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeItemDetailSheet.kt",
-          "symbols": [
-            "FridgeItemDetailSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F06",
-      "title": "待买转入库或移除",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeItemDetailSheet.kt",
-          "symbols": [
-            "FridgeItemDetailSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F07",
-      "title": "记录库存增减",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeItemDetailSheet.kt",
-          "symbols": [
-            "FridgeItemDetailSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "F08",
-      "title": "撤回账本记录",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/fridge/FridgeController.kt",
-          "symbols": [
-            "FridgePayloadBuilder"
-          ]
-        }
+        "FetchModelSettings",
+        "SaveModelSettings"
       ]
     },
     {
       "id": "T01",
-      "title": "打开设置和返回",
-      "intents": [
-        "OpenSettings"
-      ],
+      "title": "Open settings",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
@@ -1524,15 +908,30 @@
             "JournalBottomSheet"
           ]
         }
+      ],
+      "intents": [
+        "OpenSettings",
+        "Back",
+        "Fixtures",
+        "OpenAntigravityPermissions",
+        "OpenAppUpdate",
+        "OpenArchitecture",
+        "OpenProjectHub",
+        "RefreshStatus",
+        "ResetXmlTagRules",
+        "SaveXmlTagRules",
+        "SelectEdgeHandleSide",
+        "SelectFixtureScenario",
+        "SelectSessionCacheRetention",
+        "SessionMenu",
+        "Telemetry",
+        "ToggleDeveloperArchitecture",
+        "Updates"
       ]
     },
     {
       "id": "T02",
-      "title": "配对与切换线路",
-      "intents": [
-        "OpenConnectionSettings",
-        "Connection"
-      ],
+      "title": "Configure connection",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/connection/ConnectionDialog.kt",
@@ -1540,52 +939,15 @@
             "ConnectionDialog"
           ]
         }
+      ],
+      "intents": [
+        "OpenConnectionSettings",
+        "Connection"
       ]
     },
     {
       "id": "T03",
-      "title": "查连接观测",
-      "intents": [
-        "Telemetry",
-        "RefreshStatus"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
-          "symbols": [
-            "PocketSettingsSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T04",
-      "title": "检查与安装 App 更新",
-      "intents": [
-        "OpenAppUpdate",
-        "Updates"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/AppUpdateUi.kt",
-          "symbols": [
-            "AppUpdateSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T05",
-      "title": "切换深浅、主题色与皮肤",
-      "intents": [
-        "ToggleNight",
-        "CyclePalette",
-        "Night",
-        "Palette",
-        "SelectTheme",
-        "SelectSkin",
-        "PaperJournal"
-      ],
+      "title": "Theme & appearance",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsAppearance.kt",
@@ -1623,95 +985,74 @@
             "BrandStarburstNodePhase"
           ]
         }
+      ],
+      "intents": [
+        "ToggleNight",
+        "CyclePalette",
+        "Night",
+        "Palette",
+        "SelectTheme",
+        "SelectSkin",
+        "PaperJournal"
+      ]
+    },
+    {
+      "id": "T04",
+      "title": "Streaming cadence",
+      "anchors": [
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
+          "symbols": [
+            "PocketSettingsSheet"
+          ]
+        }
+      ],
+      "intents": [
+        "CycleStreamPace",
+        "SelectStreamPace"
+      ]
+    },
+    {
+      "id": "T05",
+      "title": "Split image & video cache",
+      "anchors": [
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
+          "symbols": [
+            "PocketSettingsSheet"
+          ]
+        }
+      ],
+      "intents": [
+        "SelectRichMediaCacheQuota",
+        "SelectRichMediaVideoCacheQuota",
+        "ClearRichMediaCache",
+        "ClearRichMediaImageCache",
+        "ClearRichMediaVideoCache",
+        "RefreshRichMediaCacheUsage"
       ]
     },
     {
       "id": "T06",
-      "title": "调整流式渲染",
-      "intents": [
-        "CycleStreamPace",
-        "SelectStreamPace"
+      "title": "Task notifications",
+      "anchors": [
+        {
+          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/TaskNotifications.kt",
+          "symbols": [
+            "CompletedAlert"
+          ]
+        }
       ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
-          "symbols": [
-            "PocketSettingsSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T07",
-      "title": "恢复或跟随 UI 版本",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/v3/V3DynamicHost.kt",
-          "symbols": [
-            "V3CatalogRuntime"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T08",
-      "title": "管理预览缓存",
-      "intents": [
-        "SelectRichMediaCacheQuota",
-        "ClearRichMediaCache",
-        "RefreshRichMediaCacheUsage"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/PocketSettingsSheet.kt",
-          "symbols": [
-            "PocketSettingsSheet"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T09",
-      "title": "开关任务完成提醒",
       "intents": [
         "ToggleNotifications",
         "TaskNotifications",
         "SystemNotifications",
         "TestNotification"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/TaskNotifications.kt",
-          "symbols": [
-            "CompletedAlert"
-          ]
-        }
       ]
     },
     {
-      "id": "T10",
-      "title": "从系统通知回会话",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/TaskNotifications.kt",
-          "symbols": [
-            "CompletedAlert"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/MainActivity.kt",
-          "symbols": [
-            "MainActivity"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T11",
-      "title": "查看和按范围导出日志",
-      "intents": [],
+      "id": "T07",
+      "title": "Diagnostics",
       "anchors": [
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/diagnostics/PocketDiagnosticsSheet.kt",
@@ -1728,27 +1069,8 @@
       ]
     },
     {
-      "id": "T12",
-      "title": "切换开发示例",
-      "intents": [
-        "Fixtures",
-        "SelectFixtureScenario"
-      ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/screen/WorkbenchDraftEditorSheet.kt",
-          "symbols": [
-            "FixtureScenarioSheet"
-          ]
-        }
-      ]
-    },
-    {
       "id": "T13",
-      "title": "一键启动与 30 秒本地扫码配对",
-      "intents": [
-        "OpenQrScanner"
-      ],
+      "title": "One-command startup, Start on Login & QR pairing",
       "anchors": [
         {
           "file": "gateway/tools/setup/up.mjs",
@@ -1777,68 +1099,9 @@
             "PairingQrScannerOverlay"
           ]
         }
-      ]
-    },
-    {
-      "id": "T14",
-      "title": "原地实时切换界面语言",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/prefs/AppLanguage.kt",
-          "symbols": [
-            "AppLanguage",
-            "LocalizedAlertDialog"
-          ]
-        },
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsRows.kt",
-          "symbols": [
-            "GlassLanguageRow"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T15",
-      "title": "配置会话本地缓存保留时长",
-      "intents": [
-        "SelectSessionCacheRetention"
       ],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/prefs/SessionCacheRetention.kt",
-          "symbols": [
-            "SessionCacheRetention"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T16",
-      "title": "显隐工程中枢模块",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/theme/prefs/EngineeringHubPreference.kt",
-          "symbols": [
-            "EngineeringHubStore",
-            "EngineeringHubController"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "T17",
-      "title": "切换应用更新发布通道",
-      "intents": [],
-      "anchors": [
-        {
-          "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/settings/screen/SettingsAppUpdatePage.kt",
-          "symbols": [
-            "SettingsAppUpdatePage"
-          ]
-        }
+      "intents": [
+        "OpenQrScanner"
       ]
     }
   ]

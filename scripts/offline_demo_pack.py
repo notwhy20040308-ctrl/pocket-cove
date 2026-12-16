@@ -33,10 +33,8 @@ FORBIDDEN_TOKENS = [
     "d:\\workspace",
     "c:/users/",
     "c:\\users\\",
-    "d:/ai/",
-    "d:\\ai\\",
-    "d:/videoworkspace",
-    "d:\\videoworkspace",
+    "/users/",
+    "videoworkspace",
 ]
 
 PATH_SANITIZE_RULES = [
@@ -71,7 +69,13 @@ REQUIRED_TOP_KEYS = [
     "modelSettingsByPlatform",
     "permissions",
     "simulatedReplies",
+    "archivedHosts",
+    "archivedSessions",
+    "archivedMessagesBySession",
 ]
+
+OFFLINE_ASSET_URI_RE = re.compile(r"file:///android_asset/offline-demo/([A-Za-z0-9._/-]+)")
+HTML_EXTERNAL_RESOURCE_RE = re.compile(r"""(?:src|href)\s*=\s*["']https?://""", re.IGNORECASE)
 
 
 def sanitize_text(text: str) -> str:
@@ -187,6 +191,76 @@ def validate_pack(pack_path: Path) -> list[str]:
                 if fname not in doc_keys:
                     errors.append(f"{pack_path.name}: documentRef '{fname}' in {sid}/{msg.get('id')} missing from markdownDocs")
 
+    # Verify v0.1.12-v0.1.13 offline showcase capabilities:
+    all_msg_texts = [
+        str(m.get("text", ""))
+        for msgs in data["messagesBySession"].values()
+        for m in msgs
+        if isinstance(m, dict)
+    ]
+    all_doc_texts = [
+        str(doc.get("content", ""))
+        for doc in data["markdownDocs"].values()
+        if isinstance(doc, dict)
+    ]
+    combined_md = "\n".join(all_msg_texts + all_doc_texts)
+    for alert_tag in ("[!NOTE]", "[!TIP]", "[!WARNING]"):
+        if alert_tag not in combined_md:
+            errors.append(f"{pack_path.name}: missing GitHub Alert showcase '{alert_tag}'")
+    if "carousel" not in combined_md or "<!-- slide -->" not in combined_md:
+        errors.append(f"{pack_path.name}: missing Markdown carousel showcase block with '<!-- slide -->'")
+
+    asset_refs = sorted(set(OFFLINE_ASSET_URI_RE.findall(combined_md)))
+    if len(asset_refs) < 2:
+        errors.append(f"{pack_path.name}: expected >= 2 bundled offline-demo asset image URIs in Markdown")
+    for rel in asset_refs:
+        if ".." in rel.split("/"):
+            errors.append(f"{pack_path.name}: illegal traversal in asset URI '{rel}'")
+            continue
+        asset_file = ASSETS_DIR / rel
+        if not asset_file.is_file():
+            errors.append(f"{pack_path.name}: referenced offline-demo asset missing on disk: {rel}")
+
+    html_docs = [
+        (k, doc)
+        for k, doc in data["markdownDocs"].items()
+        if isinstance(doc, dict) and (k.lower().endswith(".html") or doc.get("docKind") == "html")
+    ]
+    if not html_docs:
+        errors.append(f"{pack_path.name}: missing offline .html report entry in markdownDocs")
+    for k, doc in html_docs:
+        content = str(doc.get("content", ""))
+        if "<html" not in content.lower() or "<svg" not in content.lower():
+            errors.append(f"{pack_path.name}: HTML report '{k}' should be a rich self-contained HTML+SVG document")
+        if HTML_EXTERNAL_RESOURCE_RE.search(content):
+            errors.append(f"{pack_path.name}: HTML report '{k}' must not reference external http(s) resources")
+
+    archived_hosts = data["archivedHosts"]
+    archived_sessions = data["archivedSessions"]
+    archived_msgs = data["archivedMessagesBySession"]
+    if not isinstance(archived_hosts, list) or len(archived_hosts) < 2:
+        errors.append(f"{pack_path.name}: expected >= 2 mock hosts in archivedHosts")
+    host_ids = {h.get("hostId", "") for h in archived_hosts if isinstance(h, dict) and h.get("hostId")}
+    if not isinstance(archived_sessions, list) or len(archived_sessions) < 3:
+        errors.append(f"{pack_path.name}: expected >= 3 mock sessions in archivedSessions")
+    archived_agents = {s.get("agent") for s in archived_sessions if isinstance(s, dict)}
+    for req_agent in ("codex", "antigravity"):
+        if req_agent not in archived_agents:
+            errors.append(f"{pack_path.name}: archivedSessions missing platform '{req_agent}'")
+    for s in archived_sessions:
+        if not isinstance(s, dict):
+            continue
+        asid = s.get("id", "")
+        if not asid.startswith("fixture:demo:"):
+            errors.append(f"{pack_path.name}: archived session id '{asid}' must start with 'fixture:demo:'")
+        if s.get("hostId") not in host_ids:
+            errors.append(f"{pack_path.name}: archived session '{asid}' references unknown hostId '{s.get('hostId')}'")
+        if s.get("archived") is not True or s.get("writable") is not False:
+            errors.append(f"{pack_path.name}: archived session '{asid}' must have archived=true and writable=false")
+        amsgs = archived_msgs.get(asid) if isinstance(archived_msgs, dict) else None
+        if not isinstance(amsgs, list) or len(amsgs) < 2:
+            errors.append(f"{pack_path.name}: archived session '{asid}' must have >= 2 messages in archivedMessagesBySession")
+
     # Verify zero personal or local path leaks
     errors.extend(find_leaks(data, pack_path.name))
     return errors
@@ -255,6 +329,8 @@ API_COVERAGE_RULES = [
     ("GET /api/pending-interactions", "pendingInteractions", "Interactive pending approval & Q&A cards"),
     ("GET /api/timeline?view=usage-heatmap", "usageHeatmap", "28-day usage heatmap"),
     ("GET /api/timeline?view=usage-recap", "usageRecapByPeriod", "Day/week/month usage recap"),
+    ("GET /api/agents/sessions?archivedOnly=true", "archivedSessions", "Multi-host archived sessions list, search, and one-tap restore"),
+    ("GET /api/agents/sessions/:id/messages?view=document (html)", "markdownDocs", "Offline sandboxed HTML report & rich Markdown carousel preview"),
     ("POST /api/agents/sessions/:id/messages (queue/steer/promote/cancel)", "queuedOperationsBySession", "Multi-message queue tray & mid-run submission"),
 ]
 

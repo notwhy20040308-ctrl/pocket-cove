@@ -109,6 +109,12 @@ internal object OfflineDemoSessionParser {
         val agentName = obj.optString("agent", "codex")
         val updatedTs = nowMs + obj.optLong("updatedOffsetSec", -60L) * 1000L
         val updatedIso = formatIsoUtc(updatedTs)
+        val isArchived = obj.optBoolean("archived", false)
+        val archivedIso = when {
+            !isArchived -> ""
+            obj.has("archivedOffsetSec") -> offsetIso(nowMs, obj.optLong("archivedOffsetSec", -3_600L))
+            else -> obj.optString("archivedAt", "").ifBlank { updatedIso }
+        }
         val turnStartIso = if (obj.has("turnStartedOffsetSec")) {
             offsetIso(nowMs, obj.optLong("turnStartedOffsetSec", -30L))
         } else ""
@@ -157,9 +163,13 @@ internal object OfflineDemoSessionParser {
             obj.optString("accountRef", "").takeIf { it.isNotBlank() }?.let { put("accountRef", it) }
             put("modelId", obj.optString("modelId", ""))
             obj.optString("cwd", "").takeIf { it.isNotBlank() }?.let { put("cwd", it) }
-            put("writable", obj.optBoolean("writable", true))
+            put("writable", obj.optBoolean("writable", !isArchived))
             put("updatedAt", updatedIso)
             put("timestampMs", updatedTs)
+            if (isArchived) {
+                put("archived", true)
+                if (archivedIso.isNotBlank()) put("archivedAt", archivedIso)
+            }
             if (obj.optBoolean("isSubagent", false)) {
                 put("isSubagent", true)
                 put("parentSessionId", obj.optString("parentSessionId", ""))
@@ -195,7 +205,9 @@ internal object OfflineDemoSessionParser {
             runHeadline = obj.optString("runHeadline", "")
             turnStartedAt = turnStartIso
             currentTurnId = obj.optString("currentTurnId", "")
-            writable = obj.optBoolean("writable", true)
+            writable = obj.optBoolean("writable", !isArchived)
+            archived = isArchived
+            archivedAt = archivedIso
             updatedAt = updatedIso
             timestampMs = updatedTs
             turnCount = obj.optInt("turnCount", 0)
@@ -378,6 +390,70 @@ internal object OfflineDemoSessionParser {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 runCatching { decodePendingCard(item) }.getOrNull()?.let(::add)
+            }
+        }
+    }
+
+    fun buildArchivedHosts(pack: JSONObject): List<ArchivedHostDescriptor> {
+        val arr = pack.optJSONArray("archivedHosts") ?: return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val h = arr.optJSONObject(i) ?: continue
+                val hostId = h.optString("hostId", "").trim()
+                val gatewayId = h.optString("gatewayId", "").trim()
+                if (hostId.isEmpty() || gatewayId.isEmpty()) continue
+                add(
+                    ArchivedHostDescriptor(
+                        hostId = hostId,
+                        gatewayId = gatewayId,
+                        deviceBadge = h.optString("deviceBadge", "").trim(),
+                        deviceName = h.optString("deviceName", "").trim().ifBlank { hostId },
+                        isActiveHost = h.optBoolean("isActiveHost", i == 0),
+                        slotNumber = h.optInt("slotNumber", i + 1),
+                    )
+                )
+            }
+        }
+    }
+
+    fun buildArchivedSessions(pack: JSONObject): List<ArchivedSessionEntry> {
+        val arr = pack.optJSONArray("archivedSessions") ?: return emptyList()
+        val hosts = buildArchivedHosts(pack)
+        if (hosts.isEmpty()) return emptyList()
+        val hostsById = hosts.associateBy { it.hostId }
+        val fallbackHost = hosts.first()
+        val nowMs = System.currentTimeMillis()
+        val isZh = pack.optString("locale", "en") == "zh"
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val src = arr.optJSONObject(i) ?: continue
+                val host = hostsById[src.optString("hostId", "").trim()] ?: fallbackHost
+                val normalized = JSONObject(src.toString()).apply {
+                    put("archived", true)
+                    put("writable", false)
+                    if (!has("capabilities")) {
+                        put("capabilities", JSONArray(listOf("read", "unarchive")))
+                    }
+                }
+                val item = parseSessionObject(normalized, nowMs, isZh)
+                if (item.id.isBlank()) continue
+                val targetSessionKey = if (item.id.startsWith("fixture:demo:")) {
+                    "demo:${item.id.removePrefix("fixture:demo:")}"
+                } else {
+                    item.id
+                }
+                val target = runCatching { DeviceSessionTarget(host.gatewayId, targetSessionKey) }.getOrNull()
+                    ?: continue
+                add(
+                    ArchivedSessionEntry(
+                        target = target,
+                        hostId = host.hostId,
+                        deviceBadge = host.deviceBadge,
+                        deviceName = host.deviceName,
+                        isActiveHost = host.isActiveHost,
+                        item = item,
+                    )
+                )
             }
         }
     }

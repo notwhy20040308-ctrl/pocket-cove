@@ -9,6 +9,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,12 +32,42 @@ internal class PocketOfflineDemo(
 ) {
     private var preDemoProjectHub: BacklogModels.ProjectHubState? = null
     private val autoEnabledDemoHandleKeys = Collections.synchronizedSet(HashSet<String>())
+    private var archivedRestoreObserverJob: Job? = null
+
+    private fun observeOfflineDemoArchivedRestores() {
+        archivedRestoreObserverJob?.cancel()
+        archivedRestoreObserverJob = scope.launch {
+            OfflineDemoArchivedSessionStore.shared.restoredSessions.collect { restored ->
+                if (restored.isEmpty()) return@collect
+                state.update { st ->
+                    if (!st.offlineDemoMode) {
+                        st
+                    } else {
+                        val existingIds = st.sessions.mapTo(HashSet(st.sessions.size)) { it.id }
+                        val toAdd = restored.filter { it.id !in existingIds }
+                        if (toAdd.isEmpty()) {
+                            st
+                        } else {
+                            val nextSessions = toAdd + st.sessions
+                            st.copy(
+                                sessions = nextSessions,
+                                totalSessionCount = nextSessions.size,
+                                projects = WorkbenchFixtures.offlineDemoProjects(nextSessions),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun enterOfflineDemo() {
         val wasInDemo = state.value.offlineDemoMode
         if (!wasInDemo) {
             preDemoProjectHub = state.value.projectHub
         }
+        OfflineDemoArchivedSessionStore.shared.reset()
+        observeOfflineDemoArchivedRestores()
         history.clearOfflineDemoConversations()
         sender.clearOfflineDemoDrafts()
         slashCommands.clearOfflineDemoState()
@@ -62,6 +93,7 @@ internal class PocketOfflineDemo(
         val demoHub = OfflineDemoPackRepository.projectHub(appContext)
         directory.resetOfflineDemo(
             onClearDemoState = {
+                OfflineDemoArchivedSessionStore.shared.reset()
                 history.clearOfflineDemoConversations()
                 sender.clearOfflineDemoDrafts()
                 slashCommands.clearOfflineDemoState()
@@ -89,6 +121,9 @@ internal class PocketOfflineDemo(
     }
 
     fun exitOfflineDemo() {
+        archivedRestoreObserverJob?.cancel()
+        archivedRestoreObserverJob = null
+        OfflineDemoArchivedSessionStore.shared.reset()
         val restoredHub = preDemoProjectHub
         preDemoProjectHub = null
         restoreAutoEnabledDemoEdgeHandles()

@@ -181,6 +181,13 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     }
 
     internal fun inspectArchivedSession(entry: ArchivedSessionEntry): Boolean {
+        val current = activeRuntime()
+        if (current.state.value.offlineDemoMode &&
+            WorkbenchFixtures.isOfflineDemoSessionId(entry.item.id)
+        ) {
+            current.openChat(entry.item)
+            return true
+        }
         val owner = resolveArchivedSessionOwner(hosts.index(), entry) ?: return false
         if (owner.hostId != _activeHostId.value && !switchHost(owner.hostId)) return false
         activeRuntime().openChat(entry.item)

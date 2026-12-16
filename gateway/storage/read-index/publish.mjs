@@ -23,11 +23,11 @@ const watermarkFields = [
   "source_stamp", "wal_generation", "parser_version", "state", "updated_at_ms",
 ];
 
-function upsert(db, table, fields, key, returning = "") {
+function upsert(db, table, fields, key, returning = "", placeholders = {}) {
   const columns = ["session_key", ...fields];
   const updates = fields.filter(field => !key.includes(field)).map(field => field + "=excluded." + field);
   return db.prepare("INSERT INTO " + table + " (" + columns.join(",") + ") VALUES (" +
-    columns.map(() => "?").join(",") + ") ON CONFLICT (" + key.join(",") + ") DO UPDATE SET " +
+    columns.map(col => placeholders[col] ?? "?").join(",") + ") ON CONFLICT (" + key.join(",") + ") DO UPDATE SET " +
     updates.join(",") + returning);
 }
 
@@ -49,7 +49,9 @@ export function createPublisher(db) {
   const deleteFts = db.prepare("DELETE FROM message_fts WHERE rowid=?");
   const insertFts = db.prepare("INSERT INTO message_fts(rowid, session_key, msg_id, body) VALUES (?,?,?,?)");
   const saveRow = upsert(db, "message_index", messageFields, ["session_key", "seq"], " RETURNING rowid, msg_id");
-  const saveWatermark = upsert(db, "session_watermarks", watermarkFields, ["session_key"]);
+  const saveWatermark = upsert(db, "session_watermarks", watermarkFields, ["session_key"], "", {
+    tail_anchor: "COALESCE(?, X'')",
+  });
 
   function applyEdit(sessionKey, { hideTurn, turnRange, fields, body }) {
     if (hideTurn !== undefined) {
@@ -77,6 +79,12 @@ export function createPublisher(db) {
       applyEdit(sessionKey, JSON.parse(edit));
     }
     const ready = { ...watermark, state: "ready", updated_at_ms: Date.now() };
+    if (ready.tail_anchor instanceof Uint8Array && ready.tail_anchor.byteLength === 0) {
+      // Node 22 node:sqlite binds empty structured-cloned Uint8Array(0) as SQL NULL (nullptr data ptr).
+      ready.tail_anchor = null;
+    } else if (ready.tail_anchor == null) {
+      throw new TypeError("watermark.tail_anchor must be a Buffer or Uint8Array");
+    }
     saveWatermark.run(sessionKey, ...watermarkFields.map(field => ready[field] ?? null));
     return true;
   });

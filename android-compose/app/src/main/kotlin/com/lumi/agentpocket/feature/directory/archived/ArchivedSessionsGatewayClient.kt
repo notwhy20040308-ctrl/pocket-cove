@@ -244,14 +244,67 @@ internal class PocketArchivedSessionsGateway(
     }
 }
 
-internal object EmptyOfflineDemoArchivedGateway : ArchivedSessionsGateway {
-    override fun listHosts(): List<ArchivedHostDescriptor> = emptyList()
+internal class OfflineDemoArchivedGateway(
+    private val context: Context? = null,
+    private val isZhOverride: Boolean? = null,
+    private val store: OfflineDemoArchivedSessionStore = OfflineDemoArchivedSessionStore.shared,
+) : ArchivedSessionsGateway {
+
+    private fun resolveHosts(): List<ArchivedHostDescriptor> = when {
+        isZhOverride != null -> OfflineDemoPackRepository.archivedHosts(isZhOverride)
+        context != null -> OfflineDemoPackRepository.archivedHosts(context)
+        else -> OfflineDemoPackRepository.archivedHosts(isZh = false)
+    }
+
+    private fun resolveEntries(): List<ArchivedSessionEntry> = when {
+        isZhOverride != null -> OfflineDemoPackRepository.archivedSessions(isZhOverride)
+        context != null -> OfflineDemoPackRepository.archivedSessions(context)
+        else -> OfflineDemoPackRepository.archivedSessions(isZh = false)
+    }
+
+    override fun listHosts(): List<ArchivedHostDescriptor> = resolveHosts()
 
     override suspend fun fetchArchived(
         host: ArchivedHostDescriptor,
         query: String,
         limit: Int,
-    ): ArchivedHostFetchResult = ArchivedHostFetchResult(host = host)
+    ): ArchivedHostFetchResult {
+        val trimmed = query.trim()
+        val tokens = if (trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            trimmed.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        }
+        val filtered = resolveEntries()
+            .asSequence()
+            .filter { it.hostId == host.hostId && !store.isRestored(it.item.id) }
+            .filter { entry ->
+                if (tokens.isEmpty()) {
+                    true
+                } else {
+                    val haystack = buildString {
+                        append(entry.projection.displayTitle.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.projection.preview.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.projection.projectName.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.projection.agent.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.deviceName.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.deviceBadge.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.item.id.lowercase(Locale.ROOT)).append(' ')
+                        append(entry.target.sessionId.lowercase(Locale.ROOT))
+                    }
+                    tokens.all { it in haystack }
+                }
+            }
+            .take(limit.coerceAtLeast(1))
+            .toList()
+        return ArchivedHostFetchResult(
+            host = host,
+            entries = filtered,
+            hasMore = false,
+        )
+    }
 
-    override suspend fun unarchive(entry: ArchivedSessionEntry, operationId: String) = Unit
+    override suspend fun unarchive(entry: ArchivedSessionEntry, operationId: String) {
+        store.markRestored(entry)
+    }
 }

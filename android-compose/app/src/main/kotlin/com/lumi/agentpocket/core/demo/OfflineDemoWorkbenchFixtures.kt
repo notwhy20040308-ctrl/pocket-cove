@@ -84,6 +84,7 @@ internal object OfflineDemoWorkbenchFixtures {
         val nowMs = System.currentTimeMillis()
         val arr = pack.optJSONObject("messagesBySession")?.optJSONArray(sessionId)
             ?: pack.optJSONObject("subagentMessagesById")?.optJSONArray(sessionId)
+            ?: pack.optJSONObject("archivedMessagesBySession")?.optJSONArray(sessionId)
             ?: return emptyList()
         return buildList(arr.length()) {
             for (i in 0 until arr.length()) {
@@ -209,13 +210,33 @@ internal object OfflineDemoWorkbenchFixtures {
                 if (iter.hasNext()) entry = docs.optJSONObject(iter.next())
             }
         }
+        val resolvedFileName = entry?.optString("fileName", targetName)?.ifBlank { targetName } ?: targetName
+        val rawDocKind = entry?.optString("docKind", "").orEmpty()
+        val rawExt = entry?.optString("ext", "").orEmpty()
+        val resolvedDocKind = resolveDocumentKind(
+            docKind = rawDocKind,
+            ext = rawExt,
+            fileName = resolvedFileName
+        )
+        val resolvedExt = rawExt.ifBlank {
+            if (resolvedDocKind == ReaderDocumentKind.HTML) "html" else "md"
+        }
+        val (embeddedMedia, embeddedMediaGallery) = parseEmbeddedDocumentMedia(
+            entry?.optJSONArray("embeddedMedia")
+        )
         return MarkdownDocPayload(
-            fileName = entry?.optString("fileName", targetName) ?: targetName,
+            fileName = resolvedFileName,
             content = entry?.optString("content", "").orEmpty(),
             truncated = false,
             revision = request.rev.ifBlank { entry?.optString("revision", "demo-rev-1") ?: "demo-rev-1" },
-            displayPath = request.fallbackPath.ifBlank { entry?.optString("displayPath", "docs/$targetName") ?: "docs/$targetName" },
-            title = entry?.optString("title", targetName) ?: targetName
+            displayPath = request.fallbackPath.ifBlank {
+                entry?.optString("displayPath", "docs/$resolvedFileName") ?: "docs/$resolvedFileName"
+            },
+            title = entry?.optString("title", resolvedFileName)?.ifBlank { resolvedFileName } ?: resolvedFileName,
+            docKind = resolvedDocKind,
+            ext = resolvedExt,
+            embeddedMedia = embeddedMedia,
+            embeddedMediaGallery = embeddedMediaGallery
         )
     }
 

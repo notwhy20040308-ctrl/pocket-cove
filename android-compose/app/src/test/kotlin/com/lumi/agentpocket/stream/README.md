@@ -14,3 +14,4 @@
 - [StreamSemanticFreezeTest.kt](StreamSemanticFreezeTest.kt) 覆盖原生阶段、平台思考和状态变化在历史读位下的合并与尾行提示。
 - [TurnWritePublicationTest.kt](TurnWritePublicationTest.kt) 核对状态发布和条件更新、恢复旧快照、可变网关模型及纯外观更新时的授权修订。
 - [NativeTurnPublicationTest.kt](NativeTurnPublicationTest.kt) 覆盖原生轮次动作状态发布与修订校验。
+- [TestRemoteTurnExtension.kt](TestRemoteTurnExtension.kt) 提供 JVM 契约测试专用的伪远程轮次动作扩展（实现 `ChatPlatformExtension` 与 `ExtensionRemoteTurnPolicy`），用于验证动作路由、目标身份核验与回执语义。

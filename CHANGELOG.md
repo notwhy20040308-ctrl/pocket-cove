@@ -1,6 +1,28 @@
 # Changelog
 
-All notable changes to **AgentPocket** are documented in this file.
+All notable changes to **Pocket Cove** are documented in this file.
+
+## [0.1.13] - 2026-12-16
+
+### Added
+- **Liquid Glass 3D Curved-Bevel Optical Overhaul & Snowglobe Winter Theme**:
+  - Android 13+ phones combine live GPU curved-lens refraction across bars, bottom dock, floating orbs, cards, and crystal-drop user bubbles with a per-pixel `C∞` AGSL curved-bevel shader (`glassCurvedBevelFinish`) and zero-FBO 3D float elevation (saving 2 offscreen FBO passes per control while eliminating harsh white wireframes and flat card edges), paired with pure-code **Snowglobe** Winter crystal optics, **Star River** backdrop, and zero-backdrop **Paper Journal** parity.
+- **Native Markdown Rich Media, `carousel`, Alerts & Codex Inline Images**:
+  - Native embedded local image previews (with collapsible long captions), Antigravity `carousel` (`<!-- slide -->`) multi-image swipe pagers, and GitHub Alerts (`NOTE` / `TIP` / `IMPORTANT` / `WARNING` / `CAUTION`) across both chat replies and the Markdown reader.
+  - Inline local image rendering in Codex commentary & async notices (including nested `.worktrees` parent asset roots), opening into a pure-black full-screen immersive image & video lightbox with 6× zoom, lossless PNG view, on-demand 720p video preview transcoding, and split persistent Image & Video LRU cache pools.
+- **Archived Sessions Browser & 1-Tap Cross-Device Recovery**:
+  - Browse, search, filter by paired computer, inspect read-only history, and unarchive Codex & Antigravity sessions cleanly across Phone (1-tap Home card footer & All Sessions topbar) and Tablet.
+- **Multi-Project Engineering Hub Switcher & Multi-PC Setup Polish**:
+  - Persistent Engineering Hub project switcher with alias normalization and last-project memory.
+  - Stable host identity (`gid`) & Tailscale preservation on QR re-scan (updating existing PC profiles without creating duplicates), `/setup` **Start on Login** toggle, and Windows/Linux Node 22 gateway CI hardening.
+
+## [0.1.12] - 2026-12-11
+
+### Added
+- **Offline Sandboxed HTML Report Reader & Bidirectional Pin Sync**:
+  - Zero-network sandboxed HTML report preview (bundled Mermaid & Tailwind) inside the unified `Rendered | Raw | Diff` reader, plus bidirectional native session pin sync for Codex & Antigravity.
+- **Plugin Decoupling, Unified Brand Config & Portable PC Gateway**:
+  - `ServiceLoader` skin & extension SPI decoupling, declarative `config/brand.json`, deep full-history outline search with centered snippet highlights, Antigravity background task status drawer, Codex `notLoaded` self-healing, stale uncertain receipt recovery, and zero-dependency Portable PC Gateway ZIP release bundle.
 
 ## [1.0.0] - 2026-12-02
 

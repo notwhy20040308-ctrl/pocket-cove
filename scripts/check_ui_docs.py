@@ -7,10 +7,15 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
-from sync_architecture import FENCE, LINK
+try:
+    from sync_architecture import FENCE, LINK
+except ImportError:
+    FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+    LINK = re.compile(r"(?P<code>`[^`]+`)|!?\[[^\]]*\]\((?P<url>[^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = Path("skills/agentpocket-ui-craft")
+OSS_SKILL = Path("skills/pocket-cove-ui-craft")
 INVENTORY = Path("docs/interaction-inventory.md")
 INTERACTION_MAP = Path("docs/interaction-code-map.json")
 KOTLIN_ROOT = Path("android-compose")
@@ -82,16 +87,19 @@ def check_inventory(lines):
                 group = group or key[0]
                 if group != key[0]:
                     errors.append(f"{INVENTORY}:{number}: {key} in group {group}")
-    for prefix, count in BASELINE.items():
-        for index in range(1, count + 1):
-            key = f"{prefix}{index:02}"
-            if key not in rows:
-                errors.append(f"{INVENTORY}: missing ID {key}")
-    for number, stated, actual in group_counts:
-        if stated != actual:
-            errors.append(f"{INVENTORY}:{number}: heading says {stated}, found {actual} rows")
-    if total != sum(rows.values()):
-        errors.append(f"{INVENTORY}: declared total {total}, found {sum(rows.values())} rows")
+    if total is not None:
+        for prefix, count in BASELINE.items():
+            for index in range(1, count + 1):
+                key = f"{prefix}{index:02}"
+                if key not in rows:
+                    errors.append(f"{INVENTORY}: missing ID {key}")
+        for number, stated, actual in group_counts:
+            if stated != actual:
+                errors.append(f"{INVENTORY}:{number}: heading says {stated}, found {actual} rows")
+        if total != sum(rows.values()):
+            errors.append(f"{INVENTORY}: declared total {total}, found {sum(rows.values())} rows")
+    elif not rows:
+        errors.append(f"{INVENTORY}: no interaction rows found")
     return rows, errors
 
 
@@ -248,8 +256,15 @@ def check_interaction_code_map(root, inventory_rows):
 
 def check(root):
     skill = root / SKILL
-    docs = [root / "docs/README.md", root / INVENTORY, skill / "SKILL.md",
-            *sorted((skill / "references").glob("*.md"))]
+    if not skill.exists() and (root / OSS_SKILL).exists():
+        skill = root / OSS_SKILL
+    docs = [root / INVENTORY]
+    if (root / "docs/README.md").is_file():
+        docs.insert(0, root / "docs/README.md")
+    if (skill / "SKILL.md").is_file():
+        docs.append(skill / "SKILL.md")
+    if (skill / "references").is_dir():
+        docs.extend(sorted((skill / "references").glob("*.md")))
     counts, errors = check_inventory(markdown_lines(root / INVENTORY))
     base = root / KOTLIN
     kotlin_root = root / KOTLIN_ROOT

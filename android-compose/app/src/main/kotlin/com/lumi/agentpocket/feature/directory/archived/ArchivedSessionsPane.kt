@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lumi.agentpocket.core.theme.AppLanguageStore
 import com.lumi.agentpocket.ui.components.controls.PocketButton
 import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.components.controls.PocketTextField
@@ -156,42 +158,67 @@ internal fun ArchivedSessionsPane(
     val deskPool = LocalDeskPool.current
     val hostIndex = LocalHostHubController.current.index
     val scope = rememberCoroutineScope()
+    val activeHostId by if (deskPool != null) {
+        deskPool.activeHostId.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf("") }
+    }
+    val activeRuntime = remember(deskPool, activeHostId) { deskPool?.activeRuntime() }
+    val activeUiState = activeRuntime?.state?.collectAsStateWithLifecycle()?.value
+    val isOfflineDemo = deskPool == null || activeUiState?.offlineDemoMode == true
+    val demoResetNonce by OfflineDemoArchivedSessionStore.shared.resetNonce.collectAsStateWithLifecycle()
+    val appLanguage by AppLanguageStore.languageFlow.collectAsStateWithLifecycle()
 
-    val controller = remember(deskPool, context) {
-        val gateway: ArchivedSessionsGateway = if (deskPool != null) {
-            PocketArchivedSessionsGateway(context, deskPool)
+    val controller = remember(deskPool, context, isOfflineDemo) {
+        val gateway: ArchivedSessionsGateway = if (isOfflineDemo) {
+            OfflineDemoArchivedGateway(context = context)
         } else {
-            EmptyOfflineDemoArchivedGateway
+            PocketArchivedSessionsGateway(context, deskPool)
         }
         ArchivedSessionsController(
             scope = scope,
             gateway = gateway,
             onRestored = { restored ->
                 if (deskPool != null) {
-                    val owner = resolveArchivedSessionOwner(deskPool.hosts.index(), restored)
-                    val ownerHostId = owner?.hostId ?: restored.hostId
-                    withContext(Dispatchers.Main.immediate) {
-                        deskPool.refreshHostDirectoryAfterUnarchive(
-                            hostId = ownerHostId,
-                            restoredTimestampMs = restored.projection.timestampMs,
-                        )
-                        val toast = context.getString(
-                            R.string.home_archived_toast_restored,
-                            restored.projection.displayTitle,
-                            restored.deviceName,
-                        )
-                        deskPool.showActiveToast(toast)
+                    if (isOfflineDemo) {
+                        withContext(Dispatchers.Main.immediate) {
+                            val toast = context.localizedString(
+                                R.string.home_archived_toast_restored,
+                                restored.projection.displayTitle,
+                                restored.deviceName,
+                            )
+                            deskPool.showActiveToast(toast)
+                        }
+                    } else {
+                        val owner = resolveArchivedSessionOwner(deskPool.hosts.index(), restored)
+                        val ownerHostId = owner?.hostId ?: restored.hostId
+                        withContext(Dispatchers.Main.immediate) {
+                            deskPool.refreshHostDirectoryAfterUnarchive(
+                                hostId = ownerHostId,
+                                restoredTimestampMs = restored.projection.timestampMs,
+                            )
+                            val toast = context.localizedString(
+                                R.string.home_archived_toast_restored,
+                                restored.projection.displayTitle,
+                                restored.deviceName,
+                            )
+                            deskPool.showActiveToast(toast)
+                        }
                     }
                 }
             },
         )
     }
 
-    val hostSignature = remember(hostIndex) {
-        hostIndex.hosts.joinToString("|") { "${it.hostId}:${it.gatewayId}:${it.alias}:${it.shortCode}" } +
-            "#${hostIndex.active}"
+    val hostSignature = remember(hostIndex, isOfflineDemo, appLanguage) {
+        if (isOfflineDemo) {
+            "offline-demo:${appLanguage.name}"
+        } else {
+            hostIndex.hosts.joinToString("|") { "${it.hostId}:${it.gatewayId}:${it.alias}:${it.shortCode}" } +
+                "#${hostIndex.active}"
+        }
     }
-    LaunchedEffect(controller, hostSignature, refreshNonce) {
+    LaunchedEffect(controller, hostSignature, refreshNonce, demoResetNonce) {
         controller.refresh()
     }
     LaunchedEffect(controller, externalQuery) {

@@ -1,11 +1,17 @@
 package com.lumi.agentpocket
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import java.io.File
 import java.net.URLDecoder
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -62,6 +68,192 @@ internal data class MarkdownAlertSpec(
 private val CAROUSEL_SLIDE_DIVIDER_REGEX = Regex("""^\s*<!--\s*slide\s*-->\s*$""", RegexOption.IGNORE_CASE)
 private val ALERT_HEADER_REGEX = Regex("""^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]\s*(.*)$""", RegexOption.IGNORE_CASE)
 private val DEST_TITLE_SUFFIX_REGEX = Regex("""\s+(?:"[^"]*"|'[^']*')\s*$""")
+
+internal const val OFFLINE_DEMO_ASSET_URI_PREFIX = "file:///android_asset/offline-demo/"
+private const val ANDROID_ASSET_URI_PREFIX = "file:///android_asset/"
+private const val OFFLINE_DEMO_ASSET_ROOT = "offline-demo/"
+private val OFFLINE_DEMO_ASSET_SEGMENT_REGEX = Regex("^[A-Za-z0-9._-]+$")
+private val OFFLINE_DEMO_IMAGE_EXTENSIONS = setOf(".png", ".webp", ".jpg", ".jpeg")
+
+internal data class OfflineDemoAssetMediaEntry(
+    val assetPath: String,
+    val ref: PocketModels.RichMediaRef,
+)
+
+/**
+ * Strictly resolves bundled APK offline-demo image URIs (`file:///android_asset/offline-demo/...`)
+ * to their relative Android asset path (`offline-demo/...`). Rejects arbitrary local paths,
+ * path traversal segments, percent-encoding, and non-image extensions.
+ */
+internal fun resolveOfflineDemoAssetPath(rawTarget: String): String? {
+    val dest = parseMarkdownImageDestination(rawTarget)
+    if (dest.isEmpty() || dest.contains('\\') || dest.contains('\u0000') || dest.contains('%')) {
+        return null
+    }
+    if (!dest.startsWith(ANDROID_ASSET_URI_PREFIX, ignoreCase = true)) return null
+    val afterAssetRoot = dest.substring(ANDROID_ASSET_URI_PREFIX.length)
+    if (!afterAssetRoot.startsWith(OFFLINE_DEMO_ASSET_ROOT)) return null
+    val stripped = afterAssetRoot.substringBefore('#').substringBefore('?')
+    val relativeAfterDemo = stripped.removePrefix(OFFLINE_DEMO_ASSET_ROOT)
+    if (relativeAfterDemo.isEmpty() || relativeAfterDemo.endsWith('/')) return null
+    val segments = relativeAfterDemo.split('/')
+    if (segments.any { seg ->
+            seg.isEmpty() || seg == "." || seg == ".." || !OFFLINE_DEMO_ASSET_SEGMENT_REGEX.matches(seg)
+        }
+    ) {
+        return null
+    }
+    val lower = stripped.lowercase(Locale.ROOT)
+    if (OFFLINE_DEMO_IMAGE_EXTENSIONS.none { lower.endsWith(it) }) return null
+    return stripped
+}
+
+internal fun buildOfflineDemoAssetMediaRef(
+    assetPath: String,
+    label: String,
+    aspectRatio: Float = 16f / 9f,
+): PocketModels.RichMediaRef {
+    val slug = assetPath.replace(Regex("[^A-Za-z0-9_-]"), "_").takeLast(80)
+    val mediaId = "demo_asset_$slug".padEnd(20, '0')
+    val revision = "offline-demo-asset-v1:$assetPath"
+    val resolvedLabel = label.trim().ifBlank { assetPath.substringAfterLast('/') }
+    return PocketModels.RichMediaRef(
+        0,
+        1,
+        "image",
+        resolvedLabel,
+        mediaId,
+        revision,
+        "2099-01-01T00:00:00Z",
+        0L,
+        aspectRatio,
+        assetPath,
+        true,
+    )
+}
+
+internal fun extractOfflineDemoCarouselAssets(slides: List<String>): List<OfflineDemoAssetMediaEntry> {
+    val entries = ArrayList<OfflineDemoAssetMediaEntry>()
+    val seenPaths = LinkedHashSet<String>()
+    for (slide in slides) {
+        for (segment in splitMarkdownParagraphImages(slide)) {
+            val img = segment as? MarkdownParagraphSegment.Image ?: continue
+            val assetPath = resolveOfflineDemoAssetPath(img.target) ?: continue
+            if (seenPaths.add(assetPath)) {
+                entries.add(
+                    OfflineDemoAssetMediaEntry(
+                        assetPath = assetPath,
+                        ref = buildOfflineDemoAssetMediaRef(assetPath = assetPath, label = img.alt),
+                    )
+                )
+            }
+        }
+    }
+    return entries
+}
+
+internal object OfflineDemoAssetBitmapCache {
+    private val cache = LruCache<String, Bitmap>(12)
+
+    fun get(assetPath: String): Bitmap? = cache.get(assetPath)
+
+    fun put(assetPath: String, bitmap: Bitmap) {
+        cache.put(assetPath, bitmap)
+    }
+
+    fun clear() {
+        cache.evictAll()
+    }
+}
+
+internal fun decodeOfflineDemoAssetBitmap(context: Context, assetPath: String): Bitmap? {
+    OfflineDemoAssetBitmapCache.get(assetPath)?.let { return it }
+    val decoded = runCatching {
+        context.assets.open(assetPath).use { stream ->
+            BitmapFactory.decodeStream(stream)
+        }
+    }.getOrNull() ?: return null
+    OfflineDemoAssetBitmapCache.put(assetPath, decoded)
+    return decoded
+}
+
+internal class OfflineDemoAssetChatResources(
+    context: Context,
+    private val assetPathsByMediaId: Map<String, String>,
+) : ChatResources {
+    private val appContext = context.applicationContext
+
+    override fun initialMode(canSteer: Boolean): WorkbenchModels.SendActionKind =
+        WorkbenchModels.SendActionKind.QUEUE
+
+    override fun camera(): String = ""
+
+    override fun saveCamera(value: String) = Unit
+
+    override fun thumbnail(url: String): Bitmap? = null
+
+    override fun attachment(url: String): File =
+        throw UnsupportedOperationException("Offline demo assets do not expose remote attachments")
+
+    override fun children(): List<PocketModels.SessionItem> = emptyList()
+
+    override fun childDetail(id: String): SubagentInspectorModels.SubagentDetailView =
+        throw UnsupportedOperationException("Offline demo asset resources do not serve subagents")
+
+    override fun cachedRichMediaThumb(ref: PocketModels.RichMediaRef): Bitmap? {
+        val path = resolveAssetPath(ref) ?: return null
+        return OfflineDemoAssetBitmapCache.get(path)
+    }
+
+    override suspend fun richMediaThumb(
+        messageId: String,
+        ref: PocketModels.RichMediaRef,
+    ): Pair<Bitmap?, RichMediaOutcome> = loadAsset(ref)
+
+    override suspend fun richMediaFull(
+        messageId: String,
+        ref: PocketModels.RichMediaRef,
+    ): Pair<Bitmap?, RichMediaOutcome> = loadAsset(ref)
+
+    override suspend fun richMediaLossless(
+        messageId: String,
+        ref: PocketModels.RichMediaRef,
+    ): Pair<Bitmap?, RichMediaOutcome> = loadAsset(ref)
+
+    private fun resolveAssetPath(ref: PocketModels.RichMediaRef): String? {
+        assetPathsByMediaId[ref.mediaId]?.let { return it }
+        val href = ref.href.trim()
+        if (href.isEmpty()) return null
+        return resolveOfflineDemoAssetPath(ANDROID_ASSET_URI_PREFIX + href)
+    }
+
+    private suspend fun loadAsset(ref: PocketModels.RichMediaRef): Pair<Bitmap?, RichMediaOutcome> =
+        withContext(Dispatchers.IO) {
+            val path = resolveAssetPath(ref)
+                ?: return@withContext null to RichMediaOutcome.Failed("Asset unavailable")
+            val bmp = decodeOfflineDemoAssetBitmap(appContext, path)
+                ?: return@withContext null to RichMediaOutcome.Failed("Asset decode failed")
+            val cachedFile = materializeCacheFile(path)
+            if (cachedFile != null) {
+                bmp to RichMediaOutcome.Success(file = cachedFile, fromCache = true)
+            } else {
+                bmp to RichMediaOutcome.Failed("Cache unavailable")
+            }
+        }
+
+    private fun materializeCacheFile(assetPath: String): File? = runCatching {
+        val dir = File(appContext.cacheDir, "offline-demo-media")
+        if (!dir.exists()) dir.mkdirs()
+        val safeName = assetPath.substringAfterLast('/')
+        val target = File(dir, safeName)
+        if (!target.isFile || target.length() == 0L) {
+            appContext.assets.open(assetPath).use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        target
+    }.getOrNull()
+}
 
 internal fun parseMarkdownImageDestination(raw: String): String {
     var s = raw.trim()

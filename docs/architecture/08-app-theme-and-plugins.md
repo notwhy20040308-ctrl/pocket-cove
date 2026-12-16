@@ -144,3 +144,8 @@ flowchart TD
 | 3. 稳定主题包协议 | 用两套主题中已证实的变化点定义声明式格式，支持单面板与整页范围 | 更换整页骨架时，长回复停在原消息，键盘中的草稿与选区保留，流式回复继续，待发送操作只投递一次。弱网中断后能继续下载，强制结束 App 后仍启动到一套完整可用的主题 |
 
 架构负责人交付状态与动作契约、主题覆盖表、安装生命周期及自动检查。视觉设计者交付组件和关键状态的设计，再用真机连续操作核对观感。两边共用同一份路径覆盖表。
+
+### v0.1.12–v0.1.13 开源插件化与液态玻璃光学演进
+- **SPI 解耦与开源双皮肤**：通过 `ServiceLoader` 自动发现 `UiSkinPluginProvider`（`:skins:skin-glass` / `:skins:skin-paper`）与 `PocketFeatureExtension` 扩展槽位，统一单份业务组件加皮肤 Token/材质注入。
+- **Android 13+ 真实曲边透镜与 C∞ 光学重构**：`:skins:skin-glass` 升级为 `kyant-backdrop` 无色透明实时折射 + `GlassMeniscus.kt`（`glassCurvedBevelFinish` / `resolveSafeGlassBevelPx`）与 `GlassEdgeOpticsShader.kt` 连续渐变曲边高光 + 零离屏 FBO 立体浮空层次，彻底消除色卡贴片与生硬白边，并新增圣诞/冬日水晶球（`SnowglobeBackdrop.kt`）与沉浸全屏切换。
+- **富媒体与 5 秒离线沙盒**：离线体验数据包（`assets/offline-demo/pack-{en,zh}.json`）现已内置 GitHub Alerts、`carousel` 本地免网多图轮播、零联网 `.html` 沙盒报告以及可只读回看和一键恢复的已归档会话样本。

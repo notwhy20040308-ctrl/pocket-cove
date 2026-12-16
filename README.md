@@ -1,13 +1,15 @@
 # Pocket Cove
 
-> Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, dual native Android skins (**Liquid Glass** & **Paper Journal**), resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE) [![Android](https://img.shields.io/badge/Android-10%2B%20%7C%20Jetpack%20Compose-3DDC84.svg)](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) [![Node.js](https://img.shields.io/badge/Gateway-Node.js%2022.13%2B%20(Zero--Dep)-339933.svg)](#quick-start)
 
-[中文说明](#中文简介) · [**Download APK (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
+> Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, 3D curved-bevel **Liquid Glass** & **Paper Journal** dual skins (with **Snowglobe** Winter & **Star River** themes), rich Markdown & offline sandboxed HTML report reader, 1-tap archived session recovery, resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
+
+[中文说明](#中文简介) · [**Download APK & Portable Gateway ZIP (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [What's New (v0.1.13)](#whats-new-in-v0112--v0113) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
 
 ---
 
 > **Try in 5 Seconds (No PC or Build Required)**
-> Download the latest official signed APK from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest), install `Pocket Cove` on your Android phone or tablet, and tap **Try Offline Demo** to explore both skins, landscape tablet dual-pane split view, interactive queues & approvals, Engineering Hub edge handle, Active/Past Goals, and `/` slash commands immediately.
+> Download the latest official signed APK from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest), install `Pocket Cove` on your Android phone or tablet, and tap **Try Offline Demo** to explore both **Liquid Glass** (including **Snowglobe** Winter optics) & **Paper Journal** skins, landscape tablet dual-pane split view, rich Markdown / HTML preview, interactive queues & approvals, Engineering Hub edge handle, Active/Past Goals, and `/` slash commands immediately.
 
 <p align="center">
   <img src="docs/assets/hero-showcase.png" alt="Pocket Cove — Phone Liquid Glass & Paper Journal Showcase (Home, Approvals, Goals, Queue, and Slash Commands)" width="100%" />
@@ -17,9 +19,9 @@
 
 On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a full **Command Workbench** (`PadWorkbenchShell`) across both **Liquid Glass** and **Paper Journal**:
 
-- **Bento Command Dashboard**: Sessions directory on the left alongside live **Codex** & **Antigravity** quota rings, 28-day heatmap entry, and **Project Hub** status cards on the right.
+- **Bento Command Dashboard**: Sessions directory (with 1-tap **Archived** toggle) on the left alongside live **Codex** & **Antigravity** quota rings, 28-day heatmap entry, and **Project Hub** status cards on the right.
 - **Dual-Agent Resizable Split Screen**: Run **Codex** and **Antigravity** side by side with a live draggable center divider (double-tap to snap back to 50/50).
-- **Chat + Native 64 KiB Code / Diff Dock**: Keep your agent conversation on the left while docking unified red/green diffs or Markdown specs (`Rendered | Raw`) on the right.
+- **Chat + Native Code / Diff / Markdown / Offline HTML Dock**: Keep your agent conversation on the left while docking unified red/green diffs, rich Markdown specs (with embedded images, `carousel` pagers, & GitHub Alerts), or offline sandboxed HTML reports (`Rendered | Raw | Diff`) on the right.
 
 <p align="center">
   <img src="docs/assets/tablet-workbench-showcase.png" alt="Pocket Cove — Landscape Tablet Command Workbench (Bento Dashboard, Dual-Agent Split, Chat + Native 64 KiB Diff Docked, Paper Journal Dual-Pane)" width="100%" />
@@ -31,12 +33,27 @@ On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a ful
   <sub><em>Live Android tablet recording: Bento Command Dashboard → Dual-Agent Split with draggable divider → Docked 64 KiB Diff</em></sub>
 </p>
 
+## What's New in v0.1.12 – v0.1.13
+
+- **Liquid Glass 3D Curved-Bevel Optics, Snowglobe Winter Theme & Paper Journal Parity**:
+  Android 13+ phones combine live GPU curved-lens refraction across bars, bottom dock, floating orbs, cards, and crystal-drop chat bubbles with a continuous `C∞` AGSL curved-bevel shader (`glassCurvedBevelFinish`) and zero-FBO 3D float elevation (eliminating flat card edges and harsh white borders), alongside the pure-code **Snowglobe** Winter crystal theme, **Star River** interactive backdrop, and zero-backdrop **Paper Journal** stationery parity.
+- **Rich Markdown Renderer & Immersive Image/Video Gallery**:
+  Native GitHub Alerts (`NOTE` / `TIP` / `IMPORTANT` / `WARNING` / `CAUTION`), Antigravity multi-image `carousel` swipe pagers, and inline **Codex** / **Antigravity** local image previews across chat replies, commentary/async notices, and documents — opening into a pure-black full-screen lightbox with 6× zoom, lossless PNG toggle, on-demand 720p video preview transcoding, and split persistent Image & Video LRU cache pools.
+- **Offline Sandboxed HTML Report Reader**:
+  Inspect agent-generated interactive HTML reports directly inside `Rendered | Raw | Diff` via a strict zero-network sandboxed WebView with bundled **Mermaid** & **Tailwind** (mobile fit / desktop panorama toggle, outline drawer, and zoomable Mermaid/SVG lightbox).
+- **Archived Sessions Browser & 1-Tap Cross-Device Recovery**:
+  Search archived **Codex** & **Antigravity** sessions, filter by paired computer, read history in read-only mode, and unarchive cleanly in one tap from the Phone Home footer, All Sessions topbar, or Tablet directory header.
+- **Multi-Project Local Engineering Hub & Persistent Project Switcher**:
+  Switch across all registered projects with alias normalization and automatic last-project memory, paired with bidirectional native session pin sync and deep full-history outline search.
+- **Zero-Dependency Portable PC Gateway ZIP & Identity-Preserving QR Pairing**:
+  Download the standalone portable PC Gateway ZIP from Releases (`START.cmd` on Windows or `node gateway/tools/setup/up.mjs --open` on macOS/Linux), enable optional **Start on Login** in `/setup`, and re-scan QR codes without creating duplicate PC profiles (`gid` + Tailscale preservation).
+
 ## Why Pocket Cove
 
 - **Phone & Landscape Tablet Native Android Experience (Jetpack Compose)**
-  Switch seamlessly between **Liquid Glass** (GPU backdrop refraction, fingertip touch lumen, fullscreen immersive toggle) and **Paper Journal** (warm cotton-paper stationery, serif ink typography, zero GPU backdrop overhead), on both portrait phones and landscape tablets, in English and Simplified Chinese.
+  Switch seamlessly between **Liquid Glass** (Android 13+ curved-lens refraction, `C∞` curved-bevel optics, Snowglobe Winter & Star River themes, fingertip touch lumen, fullscreen immersive toggle) and **Paper Journal** (warm cotton-paper stationery, serif ink typography, zero GPU backdrop overhead), on both portrait phones and landscape tablets, in English and Simplified Chinese.
 - **Full Mobile & Tablet Control Over Local AI Agents**
-  Stream replies, run dual-agent split panes on tablets, steer or queue follow-ups, approve tool actions & structured multi-choice prompts, inspect native 64 KiB Diff / Markdown readers, switch models & permissions, track long-running Goals, and browse `/` slash commands for **Codex** and **Antigravity**.
+  Stream replies, run dual-agent split panes on tablets, steer or queue follow-ups, approve tool actions & structured multi-choice prompts, inspect native Diff / rich Markdown / offline HTML report readers, recover archived sessions, switch models & permissions, track long-running Goals, and browse `/` slash commands for **Codex** and **Antigravity**.
 - **Local-First & Zero-Cloud Security**
   Your code, sessions, and API keys stay strictly on your own machine. Pair over private LAN or Tailscale in 30 seconds by scanning a QR code with the built-in open-source CameraX + ZXing scanner (zero GMS / zero cloud relay).
 
@@ -74,16 +91,18 @@ On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a ful
 
 ### 2. Start & Pair the Local PC Gateway (30 Seconds)
 
-Requires **Node.js 22.13+** and a local **Codex** or **Antigravity** installation.
+Requires **Node.js 22.13+** (zero `npm install` dependencies needed) and a local **Codex** or **Antigravity** installation.
 
-- **Windows**: Double-click **`START.cmd`** in the repository root.
+- **Portable ZIP (Zero Clone / Zero Build)**: Download the zero-dependency **Portable PC Gateway ZIP** from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) and extract it anywhere.
+- **Windows**: Double-click **`START.cmd`** in the portable bundle or repository root.
 - **macOS / Linux / CLI**:
 
 ```bash
-npm run up -- --open
+node gateway/tools/setup/up.mjs --open
+# (or from the repository root: npm run up -- --open)
 ```
 
-The local `/setup` console opens automatically in your browser with a scannable QR code (and auto-enables writable Antigravity & Codex adapters when detected). Open **Pocket Cove → Scan QR Code** to connect and verify.
+The local `/setup` console opens automatically in your browser with a scannable QR code (auto-enabling writable Antigravity & Codex adapters when detected, plus an optional **Start on Login** toggle). Open **Pocket Cove → Scan QR Code** to connect and verify — re-scanning the same computer preserves its host identity, alias, and local cache automatically.
 
 <details>
 <summary><strong>Advanced Setup: Build APK from Source, USB Loopback, & Security Details</strong></summary>
@@ -176,9 +195,10 @@ cd android-compose && ./gradlew :app:testDebugUnitTest
 
 **Pocket Cove** 是一款开源、本地优先的手机与平板端 AI 编程助手工作台，让你在 Android 手机或横屏平板上直接遥控本机运行的 **Codex** 与 **Antigravity**，全程零云端中转：
 
-- **手机 & 平板横屏双栏工作台**：平板横屏（`≥ 840 dp`）自动切换为 Bento 总览台与双栏工作台，支持 **Codex + Antigravity 双会话并排实时拖拽分屏**、**左侧对话 + 右侧原生 64 KiB Diff/代码常驻对照**，同样完整支持 **液态玻璃（Liquid Glass）** 与 **纸质手账（Paper Journal）** 双皮肤。
-- **5 秒零门槛体验**：直接从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 安装，在欢迎页或设置页点 **离线体验**，无需配置电脑即可完整体验手机与平板双皮肤、工程把手与中枢、当前/历史 Goal、`/` 指令集、Diff/Markdown 阅读器及待发队列交互。
-- **30 秒扫码连电脑**：Windows 双击根目录 **`START.cmd`**（macOS / Linux 运行 `npm run up -- --open`），自动拉起本机 `/setup` 配置页与配对二维码（检测到本机 Antigravity / Codex 时自动开启可写能力），在 App 内点击 **扫码配对** 即可局域网或 Tailscale 直连。
+- **液态玻璃 3D 曲边光学 + 纸质手账双皮肤 + 冬日水晶球 & 平板横屏驾驶舱**：Android 13+ 手机搭载真实 GPU 曲边透镜折射、`C∞` 连续曲边倒角光学与零 FBO 3D 悬浮层次，内置纯代码 **冬日水晶球（Snowglobe）** 与 **梦幻星河** 主题，并完整保留零模糊开销的 **纸质手账（Paper Journal）** 皮肤；平板横屏（`≥ 840 dp`）自动切入 Bento 总览台、**Codex + Antigravity 双会话可拖拽分屏**与右侧阅读停靠栏。
+- **富媒体 Markdown、离线沙盒 HTML 报告与沉浸式图影画廊**：聊天与文档原生支持 **GitHub Alerts** 语义提示卡、多图 **`carousel`** 轮播、Codex / Antigravity 原位本地图片预览、纯黑全屏灯箱与视频按需转码（图片/视频双池独立 LRU 缓存），以及内置离线 **Mermaid + Tailwind** 的零外网沙盒 HTML 报告预览（`渲染 | 源码 | 变更`）。
+- **已归档会话一触找回与多项目本地工程中枢**：手机首页与平板目录均支持一键查看、搜索、按电脑筛选、只读回看与跨机恢复已归档会话；内置多项目工程中枢顶部项目切换器（别名归一化 + 自动记忆上次项目）与双向原生置顶同步。
+- **5 秒零电脑离线体验 + 零依赖便携网关 ZIP**：从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 后点 **离线体验** 即可 5 秒全场景试用；连接电脑可直接下载零依赖便携 PC 网关 ZIP，Windows 双击 **`START.cmd`**（macOS / Linux 运行 `node gateway/tools/setup/up.mjs --open`）拉起 `/setup`（支持开机自启与重扫继承原电脑档案），30 秒局域网或 Tailscale 扫码直连。
 - **隐私与开源协议**：项目以 **Apache License 2.0 (`Apache-2.0`)** 开源，允许个人与商业自由使用和二次开发；数据、密钥与会话记录全部留在本机，详细架构与安全边界见 [docs/](docs/) 与 [SECURITY.md](SECURITY.md)。
 
 ---

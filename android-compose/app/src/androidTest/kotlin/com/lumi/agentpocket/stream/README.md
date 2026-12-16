@@ -11,3 +11,4 @@
 - [StreamProcessOpticsInteractionTest.kt](StreamProcessOpticsInteractionTest.kt) 从正式聊天开合过程控件，逐张采集双皮肤、日夜、四种构图下的箭头、标题和计数字面，记录画面坐标与相邻底色。
 - [NativeTurnTransportInteractionTest.kt](NativeTurnTransportInteractionTest.kt) 在专用配对存储上运行正式 AI Studio 控制器，用两个本机 HTTP 入口核对协议探测超时、备用入口的单次投递，以及正文已发出后回包丢失时的处理。
 - [NativeTurnLifecycleInteractionTest.kt](NativeTurnLifecycleInteractionTest.kt) 通过正式聊天按钮暂停配对入口的能力协商，在离开重进、撤权恢复及换肤时核对两个入口实际收到的原生写入与回执。
+- [AndroidTestRemoteTurnExtension.kt](AndroidTestRemoteTurnExtension.kt) 提供设备端集成测试专用的远程轮次扩展替身（实现 `ExtensionRemoteTurnPolicy`），支撑原生轮次确认、撤权恢复与回执联调。

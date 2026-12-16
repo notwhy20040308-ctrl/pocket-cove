@@ -90,7 +90,7 @@ Codex 对本机已迁移的会话读取线程索引 `is_pinned`，旧版桌面 I
 
 本机配置 `apmIdeaProjectRefs` 以手机项目目录的 ID 为键，值为该项目在 APM 灵感账本中的其他引用数组。已登记项目的灵感在列表和写入回执中以 `project` 返回目录 ID，以 `apmProjectRef` 保留原值。按任一登记引用查询时，网关保留其余筛选条件，合并同项目的记录并按灵感 ID 去重排序。
 
-[工程代理](../../gateway/bff/apm/workbench-proxy.mjs) · [中继白名单](../../relay/protocol.mjs)
+[工程代理](../../gateway/bff/apm/workbench-proxy.mjs)
 
 **架构读取接口**　`GET /api/workbench/architecture?project=agent-pocket`，可加 `section` 和 `audience=all`、`human` 或 `agent`（默认 `all`）。目录模式返回 `{ok:true,manifest}`，manifest 保留 schemaVersion、stage、baseline、syncTargets，sections 按 order 排序。human 与 agent 均包含 both。单节返回 `{ok:true,section,markdown}`，section 为该节 manifest 项，markdown 为 UTF-8 切片原文。客户端按 renderKind 选展示组件，按 sha256 校验正文。
 
@@ -114,3 +114,8 @@ Codex 对本机已迁移的会话读取线程索引 `is_pinned`，旧版桌面 I
 | GET /api/app/themes/{sha256}.json | 已签 UI 的 layout.themeFile 引用本频道不可变主题文件。dev 带 ?channel=dev；沿用 App Key 和设备签名，200 返回最多 65536 字节的原始 UTF-8 JSON，ETag 为带双引号的文件 SHA-256，304 正文为空 |
 
 [移动路由](../../gateway/bff/routes.mjs) · [下载处理](../../gateway/bff/app-releases.mjs) · [端侧更新](../../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/)
+
+### v0.1.13 接口补充
+- `GET /api/agents/sessions?archivedOnly=true`：返回已归档会话分页列表，支持 `q` 标题搜索与跨主机聚合。
+- `GET S/messages?view=document`：同步支持 Markdown 内嵌本地图片与离线 `.html` 沙盒报告读取，图片/视频预览采用独立 LRU 缓存池并支持大视频自动转码流式透传。
+- `GET /api/agents/sessions/:id/messages`：支持 Codex 回复内联图片引用与 Antigravity `carousel` 多图/GitHub Alerts 富文本投影。
