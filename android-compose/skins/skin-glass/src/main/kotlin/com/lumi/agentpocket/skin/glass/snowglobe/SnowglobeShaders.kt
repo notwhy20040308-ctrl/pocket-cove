@@ -28,6 +28,7 @@ public class CompiledAgslShader(
     val hasSurfaceRole: Boolean = false,
     val hasInteraction: Boolean = false,
     val hasResizeVel: Boolean = false,
+    internal val cachedBrush: ShaderBrush? = null,
 ) {
     companion object {
         fun compileOrNull(source: String): CompiledAgslShader? {
@@ -50,6 +51,7 @@ public class CompiledAgslShader(
                 hasSurfaceRole = hasUniform("uSurfaceRole"),
                 hasInteraction = hasUniform("uInteraction"),
                 hasResizeVel = hasUniform("uResizeVel"),
+                cachedBrush = ShaderBrush(runtimeShader),
             )
         }
     }
@@ -215,7 +217,7 @@ public object SnowglobeAtmosphereShader {
                     param1?.getOrNull(3) ?: 0f,
                 )
             }
-            ShaderBrush(shader)
+            compiled.cachedBrush ?: ShaderBrush(shader)
         }.getOrNull()
     }
 }
@@ -262,8 +264,7 @@ public object FrozenGlassIceShader {
             float v = 0.50 * valueNoise(p);
             v += 0.25 * valueNoise(p * 2.03 + float2(7.1, 3.4));
             v += 0.14 * valueNoise(p * 4.11 + float2(13.7, 9.2));
-            v += 0.08 * valueNoise(p * 8.30 + float2(21.3, 17.8));
-            return v / 0.97;
+            return v / 0.89;
         }
 
         float microBubble(float2 pDp, float2 centerDp, float radiusDp) {
@@ -312,43 +313,61 @@ public object FrozenGlassIceShader {
             float d1 = length((frostCoord - c1) / float2(reach * 1.22, reach * 0.86));
             float d2 = length((frostCoord - c2) / float2(reach * 0.94, reach * 0.72));
 
-            // Corner-anchored physical-dp FBM noise: resizing height NEVER stretches or slides ice crystals
-            float2 seedOff = float2(uSeed * 2.1, uSeed * 1.7);
-            float nSoft = fbmFrost(frostCoord / 19.0 + seedOff);
-            float nMicro = valueNoise(frostCoord / 1.7 + seedOff * 2.4);
-            float sparkle = smoothstep(0.86, 0.985, nMicro) * smoothstep(0.35, 0.78, nSoft);
-
-            float mist1 = 1.0 - smoothstep(0.08, 1.05, d1 + (nSoft - 0.5) * 0.42);
-            float mist2 = (1.0 - smoothstep(0.06, 0.92, d2 + (nSoft - 0.5) * 0.36)) * 0.65;
-            float edgeSoft = 1.0 - smoothstep(3.5, 18.0 + nSoft * 12.0, edgeDepthDp);
-            float frostMist = clamp(max(mist1, mist2) * (0.42 + 0.58 * edgeSoft), 0.0, 1.0);
-            // Pure frost crystals, micro-bubbles, warm candlelight kiss, and chrome top snow-lip only.
-            // Omit duplicate full-perimeter iceBevel & outerRim strokes so snowglobe never double-frames
-            // pure colorless crystal glass (ISS-428).
-            float frostAlpha = clamp((frostMist * (0.11 + 0.20 * nSoft + 0.05 * nMicro) + frostMist * sparkle * 0.34) * k, 0.0, 0.32);
-
-            // 4 delicate glossy frozen micro-bubbles anchored in physical dp from the frozen corner
-            float bubbles = 0.0;
-            if (sDp.x >= 90.0 && sDp.y >= 34.0) {
-                bubbles = max(bubbles, microBubble(frostCoord, float2(11.0, 11.0), 2.1));
-                bubbles = max(bubbles, microBubble(frostCoord, float2(19.5, 7.5), 1.4));
-                bubbles = max(bubbles, microBubble(frostCoord, float2(7.8, 20.0), 1.25));
-                bubbles = max(bubbles, microBubble(frostCoord, float2(28.0, 9.5), 1.05));
-                bubbles *= 0.58 * k * (1.0 - calmMix * 0.20);
-            }
-
-            // Soft warm Christmas candlelight ambient kiss at opposite corner (no duplicate hard rim)
             float warmReachX = clamp(sDp.x * 0.54, 42.0, 175.0);
             float warmReachY = clamp(sDp.y * 0.58, 36.0, 160.0);
             float dWarm = length((pDp - warmAnchor) / float2(warmReachX, warmReachY));
-            float warmMask = 1.0 - smoothstep(0.0, 1.05, dWarm);
-            float warmLift = 1.0 + calmMix * 0.16;
-            float warmGlow = warmMask * exp(-edgeDepthDp / 14.0) * (uNight > 0.5 ? 0.11 : 0.065) * k * warmLift;
+            bool inSnowLip = uSnowLip > 0.5 && pDp.y < 14.0 && sDp.x >= 110.0 && sDp.y >= 32.0;
+            bool inFrost = d1 <= 1.32 || d2 <= 1.22;
+
+            // Fast early-out: skip ALL noise/bubble math outside active frost & snow-lip zones,
+            // and exit immediately when also outside warm candlelight support (P-40E).
+            if (!inFrost && !inSnowLip && (dWarm > 1.08 || edgeDepthDp > 42.0)) {
+                return half4(0.0);
+            }
+
+            // Corner-anchored physical-dp FBM noise: resizing height NEVER stretches or slides ice crystals
+            float nSoft = 0.0;
+            float frostAlpha = 0.0;
+            float bubbles = 0.0;
+            if (inFrost || inSnowLip) {
+                float2 seedOff = float2(uSeed * 2.1, uSeed * 1.7);
+                nSoft = fbmFrost(frostCoord / 19.0 + seedOff);
+                if (inFrost) {
+                    float nMicro = valueNoise(frostCoord / 1.7 + seedOff * 2.4);
+                    float sparkle = smoothstep(0.86, 0.985, nMicro) * smoothstep(0.35, 0.78, nSoft);
+
+                    float mist1 = 1.0 - smoothstep(0.08, 1.05, d1 + (nSoft - 0.5) * 0.42);
+                    float mist2 = (1.0 - smoothstep(0.06, 0.92, d2 + (nSoft - 0.5) * 0.36)) * 0.65;
+                    float edgeSoft = 1.0 - smoothstep(3.5, 18.0 + nSoft * 12.0, edgeDepthDp);
+                    float frostMist = clamp(max(mist1, mist2) * (0.42 + 0.58 * edgeSoft), 0.0, 1.0);
+                    // Pure frost crystals, micro-bubbles, warm candlelight kiss, and chrome top snow-lip only.
+                    // Omit duplicate full-perimeter iceBevel & outerRim strokes so snowglobe never double-frames
+                    // pure colorless crystal glass (ISS-428).
+                    frostAlpha = clamp((frostMist * (0.11 + 0.20 * nSoft + 0.05 * nMicro) + frostMist * sparkle * 0.34) * k, 0.0, 0.32);
+
+                    // 4 delicate glossy frozen micro-bubbles anchored in physical dp from the frozen corner
+                    if (sDp.x >= 90.0 && sDp.y >= 34.0 && frostCoord.x < 32.0 && frostCoord.y < 25.0) {
+                        bubbles = max(bubbles, microBubble(frostCoord, float2(11.0, 11.0), 2.1));
+                        bubbles = max(bubbles, microBubble(frostCoord, float2(19.5, 7.5), 1.4));
+                        bubbles = max(bubbles, microBubble(frostCoord, float2(7.8, 20.0), 1.25));
+                        bubbles = max(bubbles, microBubble(frostCoord, float2(28.0, 9.5), 1.05));
+                        bubbles *= 0.58 * k * (1.0 - calmMix * 0.20);
+                    }
+                }
+            }
+
+            // Soft warm Christmas candlelight ambient kiss at opposite corner (no duplicate hard rim)
+            float warmGlow = 0.0;
+            if (dWarm <= 1.08 && edgeDepthDp <= 42.0) {
+                float warmMask = 1.0 - smoothstep(0.0, 1.05, dWarm);
+                float warmLift = 1.0 + calmMix * 0.16;
+                warmGlow = warmMask * exp(-edgeDepthDp / 14.0) * (uNight > 0.5 ? 0.11 : 0.065) * k * warmLift;
+            }
 
             // Sculpted soft snow-dust top lip exclusively on floating Chrome bars
             float snowLip = 0.0;
             float snowShadow = 0.0;
-            if (uSnowLip > 0.5 && sDp.x >= 110.0 && sDp.y >= 32.0) {
+            if (inSnowLip) {
                 float ux = clamp(pDp.x / sDp.x, 0.0, 1.0);
                 float arch = smoothstep(0.54, 0.68, ux) * (1.0 - smoothstep(0.84, 0.96, ux));
                 if (arch > 0.001) {
@@ -438,7 +457,7 @@ public object FrozenGlassIceShader {
                     param1?.getOrNull(3) ?: 0f,
                 )
             }
-            ShaderBrush(shader)
+            compiled.cachedBrush ?: ShaderBrush(shader)
         }.getOrNull()
     }
 }

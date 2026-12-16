@@ -649,6 +649,24 @@ fun Modifier.chatBubbleGlass(
                     layoutDirection = layoutDirection,
                     density = this,
                 )
+                val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
+                val rimWidthPx = (if (isUser) 1.45.dp else 1.25.dp).toPx()
+                val bevelStrips = resolvePerimeterStripRects(
+                    widthPx = w,
+                    heightPx = h,
+                    stripPx = resolveCornerSafePerimeterStripPx(
+                        reachPx = maxOf(bevelPx * 3.5f, 24f),
+                        maxCornerRadiusPx = maxCornerRadiusPx,
+                    ),
+                )
+                val rimStrips = resolvePerimeterStripRects(
+                    widthPx = w,
+                    heightPx = h,
+                    stripPx = resolveCornerSafePerimeterStripPx(
+                        reachPx = maxOf(rimWidthPx * 4.8f, 10f),
+                        maxCornerRadiusPx = maxCornerRadiusPx,
+                    ),
+                )
                 val rimColor = if (night) grazingCrystal else Color.White
                 val agslBevel = GlassEdgeOpticsShader.createBodyAndBevelBrush(
                     size = size,
@@ -668,7 +686,7 @@ fun Modifier.chatBubbleGlass(
                 val agslRim = GlassEdgeOpticsShader.createSpecularRimBrush(
                     size = size,
                     cornerRadiiPx = radiiPx,
-                    rimWidthPx = (if (isUser) 1.45.dp else 1.25.dp).toPx(),
+                    rimWidthPx = rimWidthPx,
                     jewelTint = atmosphericEdge,
                     rimColor = rimColor,
                     rimPeak = if (isUser) (if (night) 0.46f else 0.54f) else (if (night) 0.26f else 0.36f),
@@ -684,9 +702,9 @@ fun Modifier.chatBubbleGlass(
                             drawOutline(outline = outline, brush = highlightWashBrush)
                         }
                         drawOutline(outline = outline, brush = topSheenBrush)
-                        drawRect(brush = agslBevel)
+                        drawPerimeterStrips(bevelStrips, agslBevel)
                         drawContent()
-                        drawRect(brush = agslRim)
+                        drawPerimeterStrips(rimStrips, agslRim)
                     }
                 }
             }

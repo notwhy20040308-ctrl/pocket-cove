@@ -97,7 +97,7 @@ def allowed(file, root, session):
     names = [p.lower() for p in root.parts[1:]]
     if names == ["ai", "outputs"]:
         return False
-    return ("artifacts" in names or "outputs" in names or names[-1] in {".evidence", "docs", "assets"} or
+    return ("artifacts" in names or "outputs" in names or names[-1] in {".evidence", "docs", "assets", "exports", "review_bundle"} or
             names[-2:] == ["var", "previews"] or names[:2] == ["ai", "tests"] or
             len(names) >= 4 and names[:2] == ["ai", "data"] and names[3] == "designs")
 

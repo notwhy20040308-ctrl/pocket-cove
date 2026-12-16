@@ -171,7 +171,7 @@ test("formal message fixture, source scope, current source, expiry and streaming
     assert.equal(permitted("GET",invalid),false);
   }
   assert.equal(permitted("POST",path),false);
-  assert.deepEqual(mediaRoots({defaultWorkspaces:["D:/project"]},"codex:fixture","d:/Project"),["D:\\project\\artifacts","D:\\project\\outputs","D:\\project\\var\\previews","D:\\project\\.evidence","D:\\project\\docs","D:\\project\\assets"]);
+  assert.deepEqual(mediaRoots({defaultWorkspaces:["D:/project"]},"codex:fixture","d:/Project"),["D:\\project\\artifacts","D:\\project\\outputs","D:\\project\\var\\previews","D:\\project\\.evidence","D:\\project\\docs","D:\\project\\assets","D:\\project\\exports","D:\\project\\review_bundle"]);
   assert.deepEqual(mediaRoots({defaultWorkspaces:["D:/project"]},"codex:fixture","d:/other"),[]);
   assert.equal((await project()).richRefs[0].mediaId, ref.mediaId);
   const duplicate = await project(formal(source.text + "\n" + source.text));

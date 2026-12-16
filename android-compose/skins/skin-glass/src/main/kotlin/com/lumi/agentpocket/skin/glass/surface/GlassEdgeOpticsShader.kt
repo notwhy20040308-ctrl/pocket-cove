@@ -108,6 +108,11 @@ half4 main(float2 coord) {
         return half4(0.0);
     }
     float depthIn = max(-sd, 0.0);
+    float bodyAlpha = uBodyTop.a + uBodyMid.a + uBodyBot.a;
+    float maxBevelReach = max(uBevelPx * 3.5, 24.0);
+    if (bodyAlpha <= 0.002 && uParams.y <= 0.002 && depthIn > maxBevelReach) {
+        return half4(0.0);
+    }
     float2 lightN = blendedGlassNormal(p, halfSize, r);
 
     float4 acc = float4(0.0);

@@ -16,7 +16,9 @@ import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassSkinManifest
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.skin.glass.resolveGlassUiSkinTokens
+import com.lumi.agentpocket.skin.glass.snowglobe.SnowglobeAtmosphereSky
 import com.lumi.agentpocket.skin.glass.snowglobe.SnowglobeSeasonalBackdrop
+import com.lumi.agentpocket.skin.glass.snowglobe.isSnowglobeSeasonalBackdrop
 import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
 import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
 
@@ -127,8 +129,34 @@ fun DreamyStaticBackdrop(
     val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = nightMode)
     if (palette == GlassSkinManifest.RIVER) {
         Box(modifier.fillMaxSize()) { RiverBackdrop(rememberRiverScene(nightMode, preview = true)) }
-    } else if (GlassSkinManifest.meta.palette(palette, nightMode)?.seasonalBackdrop == true || liveMode?.hasCustomBackdrop == true) {
+    } else if (isSnowglobeSeasonalBackdrop(nightMode = nightMode, palette = palette, liveMode = liveMode)) {
         SnowglobeSeasonalBackdrop(
+            nightMode = nightMode,
+            palette = palette,
+            liveMode = liveMode,
+            liveRevision = liveRev,
+            modifier = modifier.fillMaxSize(),
+        )
+    } else {
+        Box(modifier.fillMaxSize().dreamyStaticBackdropMaterial(nightMode, palette))
+    }
+}
+
+/**
+ * Static Layer-A sky backdrop (zero per-frame invalidation) rendered inside `bgKyantBackdrop` and
+ * shared shell `GraphicsLayer` captures so seasonal particles (`SnowglobeParticleOverlay`) can draw
+ * above the cached sky without invalidating `LayerBackdrop` lenses 30 times/sec (P-40E).
+ */
+@Composable
+internal fun DreamyStaticSkyBackdrop(
+    nightMode: Boolean,
+    palette: String = "mint",
+    modifier: Modifier = Modifier,
+) {
+    val liveRev = GlassLiveOverrides.composeRevision
+    val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = nightMode)
+    if (isSnowglobeSeasonalBackdrop(nightMode = nightMode, palette = palette, liveMode = liveMode)) {
+        SnowglobeAtmosphereSky(
             nightMode = nightMode,
             palette = palette,
             liveMode = liveMode,

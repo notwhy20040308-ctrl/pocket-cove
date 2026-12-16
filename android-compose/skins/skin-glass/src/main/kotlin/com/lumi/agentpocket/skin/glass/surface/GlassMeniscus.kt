@@ -5,17 +5,21 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousCapsule
 import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnostics
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
 
 public fun Modifier.glassInlay(fill: Color, shape: Shape = ContinuousCapsule): Modifier {
     UiSkinDiagnostics.hit("glassInlay")
@@ -296,6 +300,24 @@ public fun Modifier.dayGlassSurface(
             layoutDirection = layoutDirection,
             density = this,
         )
+        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
+        val rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx()
+        val hasAgslBody = resolvedBodyTriple != null
+        val bevelStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(bevelPx * 3.5f, 24f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val rimStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val bevelStrips = if (!hasAgslBody) resolvePerimeterStripRects(w, h, bevelStripPx) else null
+        val rimStrips = resolvePerimeterStripRects(w, h, rimStripPx)
+        val hwSkylightBrush = if (bevelStrips != null && peakSheen > 0.002f) {
+            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = peakSheen)
+        } else {
+            null
+        }
         val agslBodyTop = resolvedBodyTriple?.first ?: Color.Transparent
         val agslBodyMid = resolvedBodyTriple?.second ?: Color.Transparent
         val agslBodyBot = resolvedBodyTriple?.third ?: Color.Transparent
@@ -310,14 +332,14 @@ public fun Modifier.dayGlassSurface(
             chromaticDepth = resolvedSpec.curvatureShadeAlpha,
             rimColor = Color.White,
             shoulderPeak = resolvedSpec.cushionPeakAlpha,
-            skylightPeak = peakSheen,
+            skylightPeak = if (bevelStrips != null) 0f else peakSheen,
             grazingWrap = resolvedSpec.rimMinGrazingFactor,
             night = false,
         )
         val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
             size = size,
             cornerRadiiPx = radiiPx,
-            rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx(),
+            rimWidthPx = rimWidthPx,
             jewelTint = atmosphericEdge,
             rimColor = Color.White,
             rimPeak = peakRim,
@@ -331,9 +353,12 @@ public fun Modifier.dayGlassSurface(
                 if (drawBody && bodyBrushOverride != null && resolvedBodyTriple == null) {
                     drawOutline(outline, bodyBrushOverride)
                 }
-                drawRect(brush = agslBodyBrush)
+                if (hwSkylightBrush != null) {
+                    drawOutline(outline, hwSkylightBrush)
+                }
+                drawPerimeterStrips(bevelStrips, agslBodyBrush)
                 drawContent()
-                drawRect(brush = agslRimBrush)
+                drawPerimeterStrips(rimStrips, agslRimBrush)
             }
         }
     }
@@ -502,6 +527,23 @@ public fun Modifier.nightCurvedGlassSurface(
             layoutDirection = layoutDirection,
             density = this,
         )
+        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
+        val rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx()
+        val bevelStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(bevelPx * 3.5f, 24f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val rimStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val bevelStrips = if (!drawBody) resolvePerimeterStripRects(w, h, bevelStripPx) else null
+        val rimStrips = resolvePerimeterStripRects(w, h, rimStripPx)
+        val hwSkylightBrush = if (bevelStrips != null && sheenAlpha > 0.002f) {
+            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = sheenAlpha)
+        } else {
+            null
+        }
         val agslBodyBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
             size = size,
             cornerRadiiPx = radiiPx,
@@ -513,14 +555,14 @@ public fun Modifier.nightCurvedGlassSurface(
             chromaticDepth = resolvedSpec.chromaticDepth,
             rimColor = crystalRim,
             shoulderPeak = resolvedSpec.cushionPeakAlpha,
-            skylightPeak = sheenAlpha,
+            skylightPeak = if (bevelStrips != null) 0f else sheenAlpha,
             grazingWrap = resolvedSpec.rimMinGrazingFactor,
             night = true,
         )
         val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
             size = size,
             cornerRadiiPx = radiiPx,
-            rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx(),
+            rimWidthPx = rimWidthPx,
             jewelTint = jewelTint,
             rimColor = crystalRim,
             rimPeak = rimPeakAlpha.coerceIn(0f, 0.60f),
@@ -531,9 +573,12 @@ public fun Modifier.nightCurvedGlassSurface(
         )
         if (agslBodyBrush != null && agslRimBrush != null) {
             return@drawWithCache onDrawWithContent {
-                drawRect(brush = agslBodyBrush)
+                if (hwSkylightBrush != null) {
+                    drawOutline(outline, hwSkylightBrush)
+                }
+                drawPerimeterStrips(bevelStrips, agslBodyBrush)
                 drawContent()
-                drawRect(brush = agslRimBrush)
+                drawPerimeterStrips(rimStrips, agslRimBrush)
             }
         }
     }
@@ -666,6 +711,119 @@ internal fun resolveSafeGlassBevelPx(
     return requestedPx.coerceIn(safeMinPx, maxBevelPx)
 }
 
+internal data class PerimeterStripRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val width: Float
+        get() = (right - left).coerceAtLeast(0f)
+
+    val height: Float
+        get() = (bottom - top).coerceAtLeast(0f)
+
+    val area: Float
+        get() = width * height
+}
+
+/**
+ * Computes the exact minimum perimeter strip thickness `S` that covers 100% of every rounded-rect
+ * pixel with SDF inward depth `depthIn <= reachPx`, including the 45° diagonal rounded corner arc
+ * where `depthIn(S, S) = S * sqrt(2) - r * (sqrt(2) - 1) >= reachPx` (P-40E).
+ */
+internal fun resolveCornerSafePerimeterStripPx(
+    reachPx: Float,
+    maxCornerRadiusPx: Float,
+): Float {
+    val safeReach = reachPx.coerceAtLeast(1f)
+    val safeRadius = maxCornerRadiusPx.coerceAtLeast(0f)
+    val cornerBound = 0.7072f * safeReach + 0.2929f * safeRadius
+    return maxOf(safeReach, cornerBound) + 2f
+}
+
+/**
+ * Splits a `[0..widthPx] x [0..heightPx]` surface into 4 pairwise-disjoint perimeter rectangles
+ * (`top`, `bottom`, `left`, `right`) of thickness `>= stripPx` whenever the interior hole is large
+ * enough (`widthPx > strip * 2.2f && heightPx > strip * 2.2f`); returns `null` on small/tiny
+ * widgets so callers fall back to a single `drawRect(brush)` with zero overlap and zero crash.
+ */
+internal fun resolvePerimeterStripRects(
+    widthPx: Float,
+    heightPx: Float,
+    stripPx: Float,
+): List<PerimeterStripRect>? {
+    if (widthPx <= 0f || heightPx <= 0f || stripPx <= 0f) return null
+    val s = ceil(stripPx).coerceAtLeast(1f)
+    if (widthPx <= s * 2.2f || heightPx <= s * 2.2f) return null
+    val topBottom = s
+    val bottomTop = floor(heightPx - s)
+    val leftRight = s
+    val rightLeft = floor(widthPx - s)
+    if (bottomTop <= topBottom || rightLeft <= leftRight) return null
+    return listOf(
+        PerimeterStripRect(left = 0f, top = 0f, right = widthPx, bottom = topBottom),
+        PerimeterStripRect(left = 0f, top = bottomTop, right = widthPx, bottom = heightPx),
+        PerimeterStripRect(left = 0f, top = topBottom, right = leftRight, bottom = bottomTop),
+        PerimeterStripRect(left = rightLeft, top = topBottom, right = widthPx, bottom = bottomTop),
+    )
+}
+
+internal fun DrawScope.drawPerimeterStrips(
+    strips: List<PerimeterStripRect>?,
+    brush: Brush,
+) {
+    if (strips == null) {
+        drawRect(brush = brush)
+        return
+    }
+    for (i in strips.indices) {
+        val r = strips[i]
+        drawRect(
+            brush = brush,
+            topLeft = Offset(r.left, r.top),
+            size = Size(r.width, r.height),
+        )
+    }
+}
+
+internal fun DrawScope.drawPerimeterStrips(
+    w: Float,
+    h: Float,
+    stripPx: Float,
+    brush: Brush,
+) {
+    drawPerimeterStrips(
+        strips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = stripPx),
+        brush = brush,
+    )
+}
+
+/**
+ * Hardware linear-gradient equivalent of `BODY_AND_BEVEL_AGSL`'s soft diagonal top-left skylight
+ * (`uParams.y * max(1 - diag * 1.40, 0)^2`, where `diag = (x/w + y/h) * 0.5`), allowing large
+ * cards and chat bubbles to run zero-AGSL skylight + 4-strip perimeter bevel rasterization (P-40E).
+ */
+private fun createDiagonalSkylightBrush(
+    w: Float,
+    h: Float,
+    skylightPeak: Float,
+): Brush {
+    val peak = skylightPeak.coerceIn(0f, 0.45f)
+    val normal = Offset(1f / w.coerceAtLeast(1f), 1f / h.coerceAtLeast(1f))
+    val lightAxis = normal * (2f / normal.getDistanceSquared())
+    return Brush.linearGradient(
+        0.00f to Color.White.copy(alpha = peak),
+        0.18f to Color.White.copy(alpha = peak * 0.56f),
+        0.36f to Color.White.copy(alpha = peak * 0.25f),
+        0.54f to Color.White.copy(alpha = peak * 0.06f),
+        0.72f to Color.Transparent,
+        1.00f to Color.Transparent,
+        start = Offset.Zero,
+        end = lightAxis,
+    )
+}
+
 /**
  * Unified cached AGSL curved-glass bevel & unclipped directional Fresnel edge finish for
  * `kyant-backdrop`-powered surfaces (`CHROME` bars/dock/orbs, `SURFACE` wallpaper-lens cards,
@@ -710,6 +868,22 @@ internal fun Modifier.glassCurvedBevelFinish(
             layoutDirection = layoutDirection,
             density = this,
         )
+        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
+        val bevelStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(bevelPx * 3.5f, 24f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val rimStripPx = resolveCornerSafePerimeterStripPx(
+            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
+            maxCornerRadiusPx = maxCornerRadiusPx,
+        )
+        val bevelStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = bevelStripPx)
+        val rimStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = rimStripPx)
+        val hwSkylightBrush = if (bevelStrips != null && skylightPeak > 0.002f) {
+            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = skylightPeak)
+        } else {
+            null
+        }
         val bevelBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
             size = size,
             cornerRadiiPx = radiiPx,
@@ -721,7 +895,7 @@ internal fun Modifier.glassCurvedBevelFinish(
             chromaticDepth = if (night) 0f else curvatureShadeAlpha,
             rimColor = resolvedRim,
             shoulderPeak = cushionPeak,
-            skylightPeak = skylightPeak,
+            skylightPeak = if (bevelStrips != null) 0f else skylightPeak,
             grazingWrap = rimMinGrazing,
             night = night,
         )
@@ -739,9 +913,12 @@ internal fun Modifier.glassCurvedBevelFinish(
         )
         if (bevelBrush != null && rimBrush != null) {
             return@drawWithCache onDrawWithContent {
-                drawRect(brush = bevelBrush)
+                if (hwSkylightBrush != null) {
+                    drawRect(brush = hwSkylightBrush)
+                }
+                drawPerimeterStrips(bevelStrips, bevelBrush)
                 drawContent()
-                drawRect(brush = rimBrush)
+                drawPerimeterStrips(rimStrips, rimBrush)
             }
         }
     }

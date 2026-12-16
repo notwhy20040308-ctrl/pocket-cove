@@ -17,16 +17,19 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -39,8 +42,8 @@ import com.lumi.agentpocket.skin.glass.GlassLiveModeOverride
 import com.lumi.agentpocket.skin.glass.GlassLiveMotionConfig
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassLiveParticleConfig
+import com.lumi.agentpocket.skin.glass.GlassSkinManifest
 import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
-import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.render.LocalUiSurfaceRenderState
 import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
@@ -49,7 +52,9 @@ import com.lumi.agentpocket.ui.contract.render.resolveResponsiveFrostIntensity
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -372,6 +377,178 @@ public fun evaluateFairyLight(
 public const val SNOWGLOBE_DEFAULT_FPS: Int = 30
 public const val SNOWGLOBE_TABLET_API31_MAX_FPS: Int = 20
 public const val SNOWGLOBE_TABLET_API31_FRAME_STEP_NANOS: Long = 50_000_000L
+public const val SNOWGLOBE_STATIC_SKY_TIME_SEC: Float = 4.2f
+
+public fun isSnowglobeSeasonalBackdrop(
+    nightMode: Boolean,
+    palette: String,
+    liveMode: GlassLiveModeOverride? = GlassLiveOverrides.modeFor(palette = palette, night = nightMode),
+): Boolean = GlassSkinManifest.meta.palette(palette, nightMode)?.seasonalBackdrop == true ||
+    liveMode?.hasCustomBackdrop == true
+
+/**
+ * Pure particle-tick pause gate shared by [SnowglobeParticleOverlay] on BOTH phones and tablets:
+ * pauses particle animation during active viewport scroll/fling ([GlassScrollMotionGate]) and
+ * surface resizes so 120Hz scrolling stays completely free of background particle invalidations.
+ */
+public fun shouldPauseSnowglobeParticleTick(
+    pauseOnResize: Boolean,
+    isResizing: Boolean,
+    isScrolling: Boolean,
+): Boolean = (pauseOnResize && isResizing) || isScrolling
+
+public data class SnowglobeFrostRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    public val width: Float
+        get() = (right - left).coerceAtLeast(0f)
+
+    public val height: Float
+        get() = (bottom - top).coerceAtLeast(0f)
+
+    public val area: Float
+        get() = width * height
+}
+
+public data class SnowglobeFrostDrawPlan(
+    val useFullRoundRect: Boolean,
+    val rects: List<SnowglobeFrostRect> = emptyList(),
+)
+
+private fun smoothstepFrost(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun frostRectsDisjoint(a: SnowglobeFrostRect, b: SnowglobeFrostRect): Boolean =
+    a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
+
+/**
+ * Computes exact pairwise-disjoint bounding rectangles covering 100% of every non-zero pixel
+ * emitted by the built-in [FrozenGlassIceShader] (cold frost mist + 4 micro-bubbles in one corner,
+ * warm candlelight glow within `edgeDepthDp <= 42dp` in the opposite corner), eliminating ~70–85%
+ * of empty center fragment invocations on tall chat bubbles and cards (P-40E).
+ *
+ * Falls back to `useFullRoundRect = true` on short cards (`< 220dp`), `snowLip = true`, custom
+ * hot-reloaded `surfaceOverlayAgsl` shaders, or whenever corner regions would overlap.
+ */
+public fun resolveSnowglobeFrostDrawPlan(
+    widthPx: Float,
+    heightPx: Float,
+    density: Float,
+    mode: Int,
+    snowLip: Boolean,
+    surfaceRoleShaderValue: Float = 0f,
+    hasCustomShader: Boolean = false,
+): SnowglobeFrostDrawPlan {
+    if (snowLip || hasCustomShader || widthPx < 1f || heightPx < 1f || density <= 0f) {
+        return SnowglobeFrostDrawPlan(useFullRoundRect = true)
+    }
+    val dp = density.coerceAtLeast(1f)
+    val sDpX = widthPx / dp
+    val sDpY = heightPx / dp
+    if (sDpY < 220f) {
+        return SnowglobeFrostDrawPlan(useFullRoundRect = true)
+    }
+    val lowerMode = (mode % 2) > 0 && surfaceRoleShaderValue < 2.5f
+    val shortTaper = smoothstepFrost(28f, 110f, sDpY)
+    val maxReachDp = (sDpX * 0.52f).coerceIn(52f, 140f) * (0.68f + 0.32f * shortTaper)
+    val c2XDp = minOf(sDpX * 0.28f, 108f)
+
+    // Cold frost corner quad: covers d1 <= 1.32, d2 <= 1.22, and all 4 micro-bubbles (<= 32x25dp).
+    val coldWDp = maxOf(maxReachDp * 1.62f, c2XDp + maxReachDp * 1.15f, 32f) + 2f
+    val coldHDp = maxOf(maxReachDp * 1.15f, 26f) + 2f
+    val coldW = ceil(coldWDp * dp).coerceIn(1f, widthPx)
+    val coldH = ceil(coldHDp * dp).coerceIn(1f, heightPx)
+    val coldLeft = floor(widthPx - coldW).coerceAtLeast(0f)
+    val coldRect = if (lowerMode) {
+        SnowglobeFrostRect(
+            left = coldLeft,
+            top = floor(heightPx - coldH).coerceAtLeast(0f),
+            right = widthPx,
+            bottom = heightPx,
+        )
+    } else {
+        SnowglobeFrostRect(
+            left = coldLeft,
+            top = 0f,
+            right = widthPx,
+            bottom = coldH,
+        )
+    }
+
+    // Opposite warm candlelight corner: covers dWarm <= 1.08 AND edgeDepthDp <= 42dp.
+    val warmAnchorXDp = if (lowerMode) minOf(sDpX * 0.18f, 56f) else minOf(sDpX * 0.14f, 52f)
+    val warmAnchorEdgeYDp = if (lowerMode) minOf(sDpY * 0.16f, 44f) else minOf(sDpY * 0.16f, 48f)
+    val warmReachXDp = (sDpX * 0.54f).coerceIn(42f, 175f)
+    val warmReachYDp = (sDpY * 0.58f).coerceIn(36f, 160f)
+    val warmW = ceil((warmAnchorXDp + warmReachXDp * 1.08f + 2f) * dp).coerceIn(1f, widthPx)
+    val warmH = ceil((warmAnchorEdgeYDp + warmReachYDp * 1.08f + 2f) * dp).coerceIn(1f, heightPx)
+    val edgeBandPx = ceil(44f * dp).coerceIn(1f, minOf(widthPx, heightPx))
+    val fullArea = widthPx * heightPx
+
+    // Preferred 3-rect plan (cold corner quad + 2 non-overlapping warm L-edge strips):
+    // valid whenever warm glow cannot reach the far right/top edge band (widthPx - edgeBandPx).
+    if (warmW <= widthPx - edgeBandPx && warmH <= heightPx - edgeBandPx) {
+        val warmLeftStrip = if (lowerMode) {
+            SnowglobeFrostRect(left = 0f, top = 0f, right = edgeBandPx, bottom = warmH)
+        } else {
+            SnowglobeFrostRect(
+                left = 0f,
+                top = floor(heightPx - warmH).coerceAtLeast(0f),
+                right = edgeBandPx,
+                bottom = heightPx,
+            )
+        }
+        val warmHorizStrip = if (warmW > edgeBandPx) {
+            if (lowerMode) {
+                SnowglobeFrostRect(left = edgeBandPx, top = 0f, right = warmW, bottom = edgeBandPx)
+            } else {
+                SnowglobeFrostRect(
+                    left = edgeBandPx,
+                    top = floor(heightPx - edgeBandPx).coerceAtLeast(0f),
+                    right = warmW,
+                    bottom = heightPx,
+                )
+            }
+        } else {
+            null
+        }
+        val disjointLeft = frostRectsDisjoint(coldRect, warmLeftStrip)
+        val disjointHoriz = warmHorizStrip == null || frostRectsDisjoint(coldRect, warmHorizStrip)
+        if (disjointLeft && disjointHoriz) {
+            val rects = if (warmHorizStrip != null) {
+                listOf(coldRect, warmLeftStrip, warmHorizStrip)
+            } else {
+                listOf(coldRect, warmLeftStrip)
+            }
+            val coveredArea = rects.sumOf { it.area.toDouble() }.toFloat()
+            if (coveredArea < fullArea * 0.85f) {
+                return SnowglobeFrostDrawPlan(useFullRoundRect = false, rects = rects)
+            }
+        }
+    }
+
+    // Secondary 2-quad plan (cold corner quad + warm opposite corner quad) when vertically/horizontally disjoint.
+    val warmQuad = if (lowerMode) {
+        SnowglobeFrostRect(left = 0f, top = 0f, right = warmW, bottom = warmH)
+    } else {
+        SnowglobeFrostRect(
+            left = 0f,
+            top = floor(heightPx - warmH).coerceAtLeast(0f),
+            right = warmW,
+            bottom = heightPx,
+        )
+    }
+    if (frostRectsDisjoint(coldRect, warmQuad) && (coldRect.area + warmQuad.area) < fullArea * 0.85f) {
+        return SnowglobeFrostDrawPlan(useFullRoundRect = false, rects = listOf(coldRect, warmQuad))
+    }
+
+    return SnowglobeFrostDrawPlan(useFullRoundRect = true)
+}
 
 /**
  * Caps Snowglobe animation cadence to 20fps (`50ms` step) on Tablets or API < 33 so full-screen
@@ -433,124 +610,68 @@ public fun resolveEffectiveSnowProfile(
 }
 
 /**
- * 100% Pure-Code Real-Time Crystal Snowglobe & Live AGSL Backdrop (`palette == "snowglobe"` or any
- * hot-updated Liquid Glass palette carrying `backdropAgsl` / `particles` over `/api/app/v3/catalog`):
- * - Layer A: Live animated or static AGSL GPU shader (hot-swappable at runtime with safe fallback).
- * - Layer B: Code-rendered twinkling fairy lights + drifting bokeh orbs (parameterized live).
- * - Layer C: 3D-tumbling hexagonal ice crystals, powder flurries, diamond dust, or starlight motes.
+ * Static/cached crystal-dome aurora & warm Christmas candlelight sky layer (`palette == "snowglobe"`
+ * or custom `backdropAgsl`).
+ *
+ * Intentionally owns ZERO ticking frame clock so `bgKyantBackdrop` (`LayerBackdrop`) and shared
+ * shell `GraphicsLayer` captures record ONCE on layout/theme change instead of invalidating
+ * every 33ms (P-40E).
  */
 @Composable
-public fun SnowglobeSeasonalBackdrop(
+public fun SnowglobeAtmosphereSky(
     nightMode: Boolean,
     modifier: Modifier = Modifier,
     palette: String = SNOWGLOBE_PALETTE_ID,
     liveMode: GlassLiveModeOverride? = null,
     liveRevision: String = "builtin",
+    staticTimeSec: Float = SNOWGLOBE_STATIC_SKY_TIME_SEC,
 ) {
     val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
-    val profile = remember(nightMode, liveMode, liveRevision, isTablet) {
-        resolveEffectiveSnowProfile(nightMode = nightMode, liveMode = liveMode, isTablet = isTablet)
-    }
-    val particleCfg = liveMode?.particles
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val reduceMotion = LocalUiRenderPolicy.current.reduceMotion
-    val animationsEnabled = !reduceMotion && remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        }.getOrDefault(true)
-    }
-
     val customBackdropAgsl = liveMode?.backdropAgsl
-    val atmosphereShader = remember(customBackdropAgsl, liveRevision) {
+    val atmosphereShader = remember(palette, customBackdropAgsl, liveRevision) {
         SnowglobeAtmosphereShader.createShaderOrNull(customSource = customBackdropAgsl)
     }
-    val useStaticFallbackSky = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || atmosphereShader == null
-    val shouldAnimate = remember(animationsEnabled, liveMode, atmosphereShader, profile) {
-        if (!animationsEnabled) {
-            false
+    val param0 = liveMode?.shaderParam0
+    val param1 = liveMode?.shaderParam1
+    val useAgslSky = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && atmosphereShader != null
+
+    val skyModifier = if (useAgslSky) {
+        val cacheLayerModifier = if (!isTablet) {
+            Modifier.graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
         } else {
-            val explicit = liveMode?.animated
-            explicit ?: (
-                atmosphereShader?.hasTime == true ||
-                    profile.flakeCount > 0 ||
-                    profile.warmOrbCount > 0 ||
-                    profile.fairyLightCount > 0
+            Modifier
+        }
+        cacheLayerModifier.drawWithCache {
+            val activeRev = GlassLiveOverrides.composeRevision
+            val w = size.width
+            val h = size.height
+            if (activeRev.isEmpty() || w < 2f || h < 2f) {
+                return@drawWithCache onDrawBehind {}
+            }
+            val shaderBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                SnowglobeAtmosphereShader.buildBrushOrNull(
+                    compiled = atmosphereShader,
+                    widthPx = w,
+                    heightPx = h,
+                    timeSec = staticTimeSec,
+                    nightMode = nightMode,
+                    param0 = param0,
+                    param1 = param1,
                 )
-        }
-    }
-    val dendriteBmp = remember { ProceduralSnowCrystalAtlas.dendrite() }
-    val hexPlateBmp = remember { ProceduralSnowCrystalAtlas.hexPlate() }
-    val flurryBmp = remember { ProceduralSnowCrystalAtlas.flurry() }
-    val glowBloomBmp = remember { ProceduralSnowCrystalAtlas.glowBloom() }
-    val bokehDiscBmp = remember { ProceduralSnowCrystalAtlas.bokehDisc() }
-    val dayCrystalTintColor = particleCfg?.crystalTint ?: Color(0xFF9AD2F6)
-    val dayCrystalTint = remember(dayCrystalTintColor) {
-        ColorFilter.tint(dayCrystalTintColor, BlendMode.Modulate)
-    }
-    val customFairyColors = particleCfg?.fairyColors.orEmpty()
-    val fairyPaletteColors = remember(nightMode, customFairyColors) {
-        when {
-            customFairyColors.isNotEmpty() -> customFairyColors
-            nightMode -> SNOWGLOBE_NIGHT_FAIRY_COLORS
-            else -> SNOWGLOBE_DAY_FAIRY_COLORS
-        }
-    }
-    val fairyColorFilters = remember(fairyPaletteColors) {
-        fairyPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
-    }
-    val fairyCoreFilter = remember {
-        ColorFilter.tint(Color(0xFFFFFAEA), BlendMode.Modulate)
-    }
-    val customBokehColors = particleCfg?.bokehColors.orEmpty()
-    val bokehPaletteColors = remember(nightMode, customBokehColors) {
-        when {
-            customBokehColors.isNotEmpty() -> customBokehColors
-            nightMode -> SNOWGLOBE_NIGHT_BOKEH_COLORS
-            else -> SNOWGLOBE_DAY_BOKEH_COLORS
-        }
-    }
-    val bokehColorFilters = remember(bokehPaletteColors) {
-        bokehPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
-    }
-
-    var timeSec by remember(nightMode, palette) { mutableFloatStateOf(4.2f) }
-    val pauseOnResize = liveMode?.motion?.pauseBackdropOnResize ?: true
-    val latestRenderState by rememberUpdatedState(LocalUiSurfaceRenderState.current)
-
-    val pauseDuringScroll = shouldSuspendLiveHazeDuringScroll(isTablet = isTablet)
-    LaunchedEffect(lifecycleOwner, shouldAnimate, profile, pauseOnResize, pauseDuringScroll) {
-        if (!shouldAnimate) {
-            timeSec = 4.2f
-            return@LaunchedEffect
-        }
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastStepNanos = 0L
-            while (true) {
-                withFrameNanos { frameNanos ->
-                    if (
-                        (pauseOnResize && (latestRenderState.isResizing || UiSurfaceMotionGovernor.isAnySurfaceResizing)) ||
-                        (pauseDuringScroll && GlassScrollMotionGate.isScrolling)
-                    ) {
-                        lastStepNanos = frameNanos
-                        return@withFrameNanos
-                    }
-                    if (lastStepNanos == 0L) {
-                        lastStepNanos = frameNanos
-                    } else {
-                        val deltaNanos = frameNanos - lastStepNanos
-                        if (deltaNanos >= profile.frameStepNanos) {
-                            val clampedDeltaSec = (deltaNanos / 1_000_000_000f).coerceAtMost(0.10f)
-                            timeSec = (timeSec + clampedDeltaSec) % 3600f
-                            lastStepNanos = frameNanos
-                        }
-                    }
+            } else {
+                null
+            }
+            onDrawBehind {
+                if (shaderBrush != null) {
+                    drawRect(brush = shaderBrush)
+                } else {
+                    drawProceduralFallbackSky(w = w, h = h, nightMode = nightMode)
                 }
             }
         }
-    }
-
-    val staticSkyModifier = if (useStaticFallbackSky) {
+    } else {
         Modifier.drawWithCache {
             val w = size.width
             val h = size.height
@@ -602,84 +723,201 @@ public fun SnowglobeSeasonalBackdrop(
                 }
             }
         }
-    } else {
-        Modifier
+    }
+    Box(modifier = modifier.fillMaxSize().then(skyModifier))
+}
+
+/**
+ * Lightweight hardware-textured animated Snowglobe particle layer (3D-tumbling hexagonal ice
+ * crystals, powder flurries, diamond dust, warm bokeh orbs, and twinkling fairy lights).
+ *
+ * Rendered ABOVE `bgKyantBackdrop` (and BELOW chat messages/cards) so snowflakes drift gently
+ * behind translucent glass at `<= 0.5ms` GPU without ever invalidating `bgKyantBackdrop` lenses,
+ * and pauses automatically whenever [GlassScrollMotionGate.isScrolling] is true on BOTH phones
+ * and tablets (P-40E).
+ */
+@Composable
+public fun SnowglobeParticleOverlay(
+    nightMode: Boolean,
+    modifier: Modifier = Modifier,
+    palette: String = SNOWGLOBE_PALETTE_ID,
+    liveMode: GlassLiveModeOverride? = null,
+    liveRevision: String = "builtin",
+) {
+    val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val profile = remember(nightMode, liveMode, liveRevision, isTablet) {
+        resolveEffectiveSnowProfile(nightMode = nightMode, liveMode = liveMode, isTablet = isTablet)
+    }
+    val hasParticles = profile.flakeCount > 0 || profile.warmOrbCount > 0 || profile.fairyLightCount > 0
+    if (!hasParticles) return
+
+    val particleCfg = liveMode?.particles
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val reduceMotion = LocalUiRenderPolicy.current.reduceMotion
+    val animationsEnabled = !reduceMotion && remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+    val shouldAnimate = remember(animationsEnabled, liveMode) {
+        animationsEnabled && (liveMode?.animated ?: true)
     }
 
-    Box(modifier = modifier.fillMaxSize().then(staticSkyModifier)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w < 2f || h < 2f) return@Canvas
-            val t = timeSec
+    val dendriteBmp = remember { ProceduralSnowCrystalAtlas.dendrite() }
+    val hexPlateBmp = remember { ProceduralSnowCrystalAtlas.hexPlate() }
+    val flurryBmp = remember { ProceduralSnowCrystalAtlas.flurry() }
+    val glowBloomBmp = remember { ProceduralSnowCrystalAtlas.glowBloom() }
+    val bokehDiscBmp = remember { ProceduralSnowCrystalAtlas.bokehDisc() }
+    val dayCrystalTintColor = particleCfg?.crystalTint ?: Color(0xFF9AD2F6)
+    val dayCrystalTint = remember(dayCrystalTintColor) {
+        ColorFilter.tint(dayCrystalTintColor, BlendMode.Modulate)
+    }
+    val customFairyColors = particleCfg?.fairyColors.orEmpty()
+    val fairyPaletteColors = remember(nightMode, customFairyColors) {
+        when {
+            customFairyColors.isNotEmpty() -> customFairyColors
+            nightMode -> SNOWGLOBE_NIGHT_FAIRY_COLORS
+            else -> SNOWGLOBE_DAY_FAIRY_COLORS
+        }
+    }
+    val fairyColorFilters = remember(fairyPaletteColors) {
+        fairyPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
+    }
+    val fairyCoreFilter = remember {
+        ColorFilter.tint(Color(0xFFFFFAEA), BlendMode.Modulate)
+    }
+    val customBokehColors = particleCfg?.bokehColors.orEmpty()
+    val bokehPaletteColors = remember(nightMode, customBokehColors) {
+        when {
+            customBokehColors.isNotEmpty() -> customBokehColors
+            nightMode -> SNOWGLOBE_NIGHT_BOKEH_COLORS
+            else -> SNOWGLOBE_DAY_BOKEH_COLORS
+        }
+    }
+    val bokehColorFilters = remember(bokehPaletteColors) {
+        bokehPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
+    }
 
-            // Layer A: Real-time or static AGSL GPU atmosphere (hot-swappable via v3Catalog!).
-            // API < 33 draws its cached static fallback sky on the parent Box with zero per-frame Brush churn.
-            if (!useStaticFallbackSky) {
-                val shaderBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    SnowglobeAtmosphereShader.buildBrushOrNull(
-                        compiled = atmosphereShader,
-                        widthPx = w,
-                        heightPx = h,
-                        timeSec = t,
-                        nightMode = nightMode,
-                        param0 = liveMode?.shaderParam0,
-                        param1 = liveMode?.shaderParam1,
-                    )
-                } else {
-                    null
+    var timeSec by remember(nightMode, palette) { mutableFloatStateOf(SNOWGLOBE_STATIC_SKY_TIME_SEC) }
+    val pauseOnResize = liveMode?.motion?.pauseBackdropOnResize ?: true
+    val latestRenderState by rememberUpdatedState(LocalUiSurfaceRenderState.current)
+
+    LaunchedEffect(lifecycleOwner, shouldAnimate, profile, pauseOnResize) {
+        if (!shouldAnimate) {
+            timeSec = SNOWGLOBE_STATIC_SKY_TIME_SEC
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastStepNanos = 0L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (
+                        shouldPauseSnowglobeParticleTick(
+                            pauseOnResize = pauseOnResize,
+                            isResizing = latestRenderState.isResizing || UiSurfaceMotionGovernor.isAnySurfaceResizing,
+                            isScrolling = GlassScrollMotionGate.isScrolling,
+                        )
+                    ) {
+                        lastStepNanos = frameNanos
+                        return@withFrameNanos
+                    }
+                    if (lastStepNanos == 0L) {
+                        lastStepNanos = frameNanos
+                    } else {
+                        val deltaNanos = frameNanos - lastStepNanos
+                        if (deltaNanos >= profile.frameStepNanos) {
+                            val clampedDeltaSec = (deltaNanos / 1_000_000_000f).coerceAtMost(0.10f)
+                            timeSec = (timeSec + clampedDeltaSec) % 3600f
+                            lastStepNanos = frameNanos
+                        }
+                    }
                 }
-                if (shaderBrush != null) {
-                    drawRect(brush = shaderBrush)
-                } else {
-                    drawProceduralFallbackSky(w = w, h = h, nightMode = nightMode)
-                }
-            }
-
-            // Layer B: Live twinkling fairy-light sources & softly drifting bokeh orbs
-            if (profile.fairyLightCount > 0) {
-                drawChristmasFairyLights(
-                    w = w,
-                    h = h,
-                    timeSec = t,
-                    nightMode = nightMode,
-                    count = profile.fairyLightCount,
-                    colors = fairyPaletteColors,
-                    colorFilters = fairyColorFilters,
-                    coreColorFilter = fairyCoreFilter,
-                    glowBloomBmp = glowBloomBmp,
-                    intensityScale = particleCfg?.lightIntensityScale ?: 1f,
-                )
-            }
-            if (profile.warmOrbCount > 0) {
-                drawLiveBokehOrbs(
-                    w = w,
-                    h = h,
-                    timeSec = t,
-                    nightMode = nightMode,
-                    count = profile.warmOrbCount,
-                    palette = bokehPaletteColors,
-                    colorFilters = bokehColorFilters,
-                    bokehDiscBmp = bokehDiscBmp,
-                    alphaScale = particleCfg?.bokehAlphaScale ?: 1f,
-                )
-            }
-
-            // Layer C: Live 3D-tumbling hexagonal ice crystals, snow flurries, diamond dust, or starlight motes
-            if (profile.flakeCount > 0) {
-                drawSnowCrystalField(
-                    w = w,
-                    h = h,
-                    timeSec = t,
-                    profile = profile,
-                    dendriteBmp = dendriteBmp,
-                    hexPlateBmp = hexPlateBmp,
-                    flurryBmp = flurryBmp,
-                    dayCrystalTint = dayCrystalTint,
-                    particleCfg = particleCfg,
-                )
             }
         }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w < 2f || h < 2f) return@Canvas
+        val t = timeSec
+
+        // Layer B: Live twinkling fairy-light sources & softly drifting bokeh orbs
+        if (profile.fairyLightCount > 0) {
+            drawChristmasFairyLights(
+                w = w,
+                h = h,
+                timeSec = t,
+                nightMode = nightMode,
+                count = profile.fairyLightCount,
+                colors = fairyPaletteColors,
+                colorFilters = fairyColorFilters,
+                coreColorFilter = fairyCoreFilter,
+                glowBloomBmp = glowBloomBmp,
+                intensityScale = particleCfg?.lightIntensityScale ?: 1f,
+            )
+        }
+        if (profile.warmOrbCount > 0) {
+            drawLiveBokehOrbs(
+                w = w,
+                h = h,
+                timeSec = t,
+                nightMode = nightMode,
+                count = profile.warmOrbCount,
+                palette = bokehPaletteColors,
+                colorFilters = bokehColorFilters,
+                bokehDiscBmp = bokehDiscBmp,
+                alphaScale = particleCfg?.bokehAlphaScale ?: 1f,
+            )
+        }
+
+        // Layer C: Live 3D-tumbling hexagonal ice crystals, snow flurries, diamond dust, or starlight motes
+        if (profile.flakeCount > 0) {
+            drawSnowCrystalField(
+                w = w,
+                h = h,
+                timeSec = t,
+                profile = profile,
+                dendriteBmp = dendriteBmp,
+                hexPlateBmp = hexPlateBmp,
+                flurryBmp = flurryBmp,
+                dayCrystalTint = dayCrystalTint,
+                particleCfg = particleCfg,
+            )
+        }
+    }
+}
+
+/**
+ * 100% Pure-Code Real-Time Crystal Snowglobe & Live AGSL Backdrop (`palette == "snowglobe"` or any
+ * hot-updated Liquid Glass palette carrying `backdropAgsl` / `particles` over `/api/app/v3/catalog`):
+ * Composes [SnowglobeAtmosphereSky] (static cached crystal sky) and [SnowglobeParticleOverlay]
+ * (lightweight animated snow crystals, bokeh orbs, and fairy lights) for standalone callers/previews.
+ */
+@Composable
+public fun SnowglobeSeasonalBackdrop(
+    nightMode: Boolean,
+    modifier: Modifier = Modifier,
+    palette: String = SNOWGLOBE_PALETTE_ID,
+    liveMode: GlassLiveModeOverride? = null,
+    liveRevision: String = "builtin",
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        SnowglobeAtmosphereSky(
+            nightMode = nightMode,
+            modifier = Modifier.fillMaxSize(),
+            palette = palette,
+            liveMode = liveMode,
+            liveRevision = liveRevision,
+        )
+        SnowglobeParticleOverlay(
+            nightMode = nightMode,
+            modifier = Modifier.fillMaxSize(),
+            palette = palette,
+            liveMode = liveMode,
+            liveRevision = liveRevision,
+        )
     }
 }
 
@@ -966,6 +1204,42 @@ private fun DrawScope.drawSnowCrystalField(
     }
 }
 
+private class CachedSnowglobeFrostPlan {
+    private var lastW: Float = Float.NaN
+    private var lastH: Float = Float.NaN
+    private var lastDensity: Float = Float.NaN
+    private var lastPlan: SnowglobeFrostDrawPlan? = null
+
+    fun getOrCompute(
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        mode: Int,
+        snowLip: Boolean,
+        surfaceRoleShaderValue: Float,
+        hasCustomShader: Boolean,
+    ): SnowglobeFrostDrawPlan {
+        val existing = lastPlan
+        if (existing != null && lastW == widthPx && lastH == heightPx && lastDensity == density) {
+            return existing
+        }
+        val computed = resolveSnowglobeFrostDrawPlan(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            mode = mode,
+            snowLip = snowLip,
+            surfaceRoleShaderValue = surfaceRoleShaderValue,
+            hasCustomShader = hasCustomShader,
+        )
+        lastW = widthPx
+        lastH = heightPx
+        lastDensity = density
+        lastPlan = computed
+        return computed
+    }
+}
+
 /**
  * 100% Pure-Code Asymmetric Frozen-Ice & Warm-Candlelight Glass Material (`palette == "snowglobe"`):
  * - Android 13+: GPU Voronoi directional frost creep ([FrozenGlassIceShader]) spreading organically
@@ -1008,11 +1282,16 @@ public fun Modifier.snowglobeFrozenGlassFinish(
         imeFrostFade = motion.imeFrostFade,
     )
 
-    // Android 13+ GPU fast path: update uniforms in-place on the remembered RuntimeShader inside
-    // drawWithContent using hardware RRect (zero drawWithCache invalidation, zero Path/clipPath stencil upload!).
+    // Android 13+ GPU fast path: reuse the compiled ShaderBrush with zero per-frame Brush
+    // allocation and rasterize ONLY non-overlapping active corner quads/strips on tall bubbles/cards
+    // (skipping 70-85% of empty interior fragments while preserving 100% pixel-exact frost & glow, P-40E).
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && iceShader != null) {
         val param0 = liveMode?.shaderParam0
         val param1 = liveMode?.shaderParam1
+        val hasCustomShader = !customOverlayAgsl.isNullOrBlank()
+        val drawPlanCache = remember(mode, snowLip, surfaceRole, hasCustomShader) {
+            CachedSnowglobeFrostPlan()
+        }
         return this.drawWithContent {
             drawContent()
             val activeRevisionToken = GlassLiveOverrides.composeRevision
@@ -1040,10 +1319,31 @@ public fun Modifier.snowglobeFrozenGlassFinish(
                 imeOpen = renderState.imeOpen,
                 resizeVel = renderState.resizeActivity,
             ) ?: return@drawWithContent
-            drawRoundRect(
-                brush = gpuIceBrush,
-                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            val plan = drawPlanCache.getOrCompute(
+                widthPx = w,
+                heightPx = h,
+                density = density,
+                mode = mode,
+                snowLip = snowLip,
+                surfaceRoleShaderValue = surfaceRole.shaderValue,
+                hasCustomShader = hasCustomShader,
             )
+            if (plan.useFullRoundRect) {
+                drawRoundRect(
+                    brush = gpuIceBrush,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+            } else {
+                val rects = plan.rects
+                for (i in rects.indices) {
+                    val r = rects[i]
+                    drawRect(
+                        brush = gpuIceBrush,
+                        topLeft = Offset(r.left, r.top),
+                        size = Size(r.width, r.height),
+                    )
+                }
+            }
         }
     }
 

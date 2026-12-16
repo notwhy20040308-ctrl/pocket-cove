@@ -7,7 +7,7 @@ const drivePath = path => path.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
 const isWinDrive = path => typeof path === "string" && /^[a-z]:[\\/]/i.test(drivePath(path));
 const joinPath = (base, ...rest) => (isWinDrive(base) ? win32 : posix).join(drivePath(base), ...rest);
 const normalize = path => win32.normalize(drivePath(path)).replace(/[\\]+$/, "").toLowerCase();
-const PREVIEW_SUBDIRS = ["artifacts", "outputs", "var/previews", ".evidence", "docs", "assets"];
+const PREVIEW_SUBDIRS = ["artifacts", "outputs", "var/previews", ".evidence", "docs", "assets", "exports", "review_bundle"];
 
 // Recognize project-nested worktrees (`<project>/.worktrees/<name>`) while
 // rejecting traversal, sensitive names, and drive/filesystem roots.

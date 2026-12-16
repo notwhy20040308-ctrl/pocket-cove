@@ -9,21 +9,26 @@ import com.kyant.capsule.ContinuousCapsule
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.skin.glass.backdrop.shouldUseOffscreenChromeContentFade
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_DEFAULT_FPS
+import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_TABLET_API31_FRAME_STEP_NANOS
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_TABLET_API31_MAX_FPS
+import com.lumi.agentpocket.skin.glass.snowglobe.isSnowglobeSeasonalBackdrop
 import com.lumi.agentpocket.skin.glass.snowglobe.resolveEffectiveSnowProfile
 import com.lumi.agentpocket.skin.glass.snowglobe.resolveSnowglobeSnowProfile
 import com.lumi.agentpocket.skin.glass.snowglobe.resolveSnowglobeTargetFps
+import com.lumi.agentpocket.skin.glass.snowglobe.shouldPauseSnowglobeParticleTick
 import com.lumi.agentpocket.skin.glass.surface.GlassHazeSourceBackingMode
 import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
 import com.lumi.agentpocket.skin.glass.surface.GlassSheetPreset
 import com.lumi.agentpocket.skin.glass.surface.HazeScrollBlurStateMachine
 import com.lumi.agentpocket.skin.glass.surface.HazeScrollTransitionAction
+import com.lumi.agentpocket.skin.glass.surface.PerimeterStripRect
 import com.lumi.agentpocket.skin.glass.surface.PocketHazeDefaults
 import com.lumi.agentpocket.skin.glass.surface.UnifiedGlassLevel
 import com.lumi.agentpocket.skin.glass.surface.chatBubbleGlass
 import com.lumi.agentpocket.skin.glass.surface.exteriorDropShadow
 import com.lumi.agentpocket.skin.glass.surface.resolveBlurredDialogVeilStops
+import com.lumi.agentpocket.skin.glass.surface.resolveCornerSafePerimeterStripPx
 import com.lumi.agentpocket.skin.glass.surface.resolveDayGlassEdgeColor
 import com.lumi.agentpocket.skin.glass.surface.resolveDaySurfaceCrystalStops
 import com.lumi.agentpocket.skin.glass.surface.resolveExteriorDropShadowBands
@@ -33,14 +38,16 @@ import com.lumi.agentpocket.skin.glass.surface.resolveGlassHazeSourceBacking
 import com.lumi.agentpocket.skin.glass.surface.resolveGlassSheetOpticalSpec
 import com.lumi.agentpocket.skin.glass.surface.resolveHazeInputScale
 import com.lumi.agentpocket.skin.glass.surface.resolveHazeScrollFallbackTint
-import com.lumi.agentpocket.skin.glass.surface.resolveSafeGlassBevelPx
 import com.lumi.agentpocket.skin.glass.surface.resolveLiveHazeDayTint
+import com.lumi.agentpocket.skin.glass.surface.resolvePerimeterStripRects
 import com.lumi.agentpocket.skin.glass.surface.resolveReducedDayGlassBevelBands
+import com.lumi.agentpocket.skin.glass.surface.resolveSafeGlassBevelPx
 import com.lumi.agentpocket.skin.glass.surface.resolveShellBackdropReplayOffset
 import com.lumi.agentpocket.skin.glass.surface.resolveUnblurredChromeCrystalStops
 import com.lumi.agentpocket.skin.glass.surface.resolveUnblurredDialogVeilStops
 import com.lumi.agentpocket.skin.glass.surface.shouldAllocateGlassTouchLumen
 import com.lumi.agentpocket.skin.glass.surface.shouldEnableLiveHazeBackdrop
+import com.lumi.agentpocket.skin.glass.surface.shouldObserveGlassScrollMotionGate
 import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.skin.glass.surface.shouldUseKyantOpticalBackdrop
 import com.lumi.agentpocket.skin.glass.surface.unblurredModalVeilAlpha
@@ -54,6 +61,8 @@ import com.lumi.agentpocket.ui.contract.sheet.UiSheetPreset
 import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
 import androidx.compose.ui.graphics.compositeOver
 import dev.chrisbanes.haze.HazeTint
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -918,6 +927,156 @@ class GlassSkinPluginTest {
         assertEquals(28f, resolveSafeGlassBevelPx(requestedPx = 31f, minBevelPx = 7.5f, minDimensionPx = 100f), 0.001f)
         assertEquals(29.5f, resolveSafeGlassBevelPx(requestedPx = 29.5f, minBevelPx = 7.5f, minDimensionPx = 300f), 0.001f)
     }
+
+    @Test
+    fun perimeterStripRasterizationCoversFullRoundedRingWithZeroOverlapAndSafeTinyFallback() {
+        // 1. Tiny, zero, and narrow widgets fall back cleanly to null (single drawRect) with zero crash.
+        assertEquals(null, resolvePerimeterStripRects(widthPx = 0f, heightPx = 0f, stripPx = 20f))
+        assertEquals(null, resolvePerimeterStripRects(widthPx = 21f, heightPx = 21f, stripPx = 12f))
+        assertEquals(null, resolvePerimeterStripRects(widthPx = 100f, heightPx = 40f, stripPx = 20f))
+        assertEquals(null, resolvePerimeterStripRects(widthPx = 500f, heightPx = 500f, stripPx = 0f))
+        assertEquals(null, resolvePerimeterStripRects(widthPx = -10f, heightPx = 100f, stripPx = 10f))
+        assertEquals(null, resolvePerimeterStripRects(widthPx = 2.25f, heightPx = 2.25f, stripPx = 1f))
+
+        // 2. Exhaustive SDF corner-arc coverage & strict pairwise disjointness across real bubble/card sizes.
+        data class Case(val w: Float, val h: Float, val cornerR: Float, val reachPx: Float, val maxAreaFraction: Float)
+        val cases = listOf(
+            // Giant 1000x1800 AI chat bubble (density 3x): rim (~18px) & bevel (~95px), 22dp corner = 66px
+            Case(w = 1000f, h = 1800f, cornerR = 66f, reachPx = 18f, maxAreaFraction = 0.14f),
+            Case(w = 1000f, h = 1800f, cornerR = 66f, reachPx = 95f, maxAreaFraction = 0.34f),
+            // Medium card (1000x520, 20dp corner = 60px)
+            Case(w = 1000f, h = 520f, cornerR = 60f, reachPx = 22f, maxAreaFraction = 0.28f),
+            // Large circle / capsule (500x500, r = 250px)
+            Case(w = 500f, h = 500f, cornerR = 250f, reachPx = 20f, maxAreaFraction = 0.65f),
+            // Sharp rectangle (800x1200, r = 0px)
+            Case(w = 800f, h = 1200f, cornerR = 0f, reachPx = 24f, maxAreaFraction = 0.16f),
+        )
+        for (c in cases) {
+            val stripPx = resolveCornerSafePerimeterStripPx(reachPx = c.reachPx, maxCornerRadiusPx = c.cornerR)
+            val strips = resolvePerimeterStripRects(widthPx = c.w, heightPx = c.h, stripPx = stripPx)
+            assertTrue("Expected 4 perimeter strips for $c (stripPx=$stripPx)", strips != null && strips.size == 4)
+            val rects = strips!!
+
+            // Pairwise disjoint + strictly positive dimensions within bounds.
+            for (i in rects.indices) {
+                val a = rects[i]
+                assertTrue("Strip $i must have positive width & height", a.width > 0f && a.height > 0f)
+                assertTrue("Strip $i must lie inside [0..w]x[0..h]", a.left >= 0f && a.top >= 0f && a.right <= c.w && a.bottom <= c.h)
+                for (j in i + 1 until rects.size) {
+                    assertTrue(
+                        "Strips $i and $j must not overlap for $c: $a vs ${rects[j]}",
+                        perimeterRectsDisjoint(a, rects[j]),
+                    )
+                }
+            }
+
+            // Area savings verification.
+            val coveredArea = rects.sumOf { it.area.toDouble() }.toFloat()
+            val fraction = coveredArea / (c.w * c.h)
+            assertTrue(
+                "Expected perimeter strip area fraction ($fraction) <= ${c.maxAreaFraction} for $c",
+                fraction <= c.maxAreaFraction,
+            )
+
+            // Every pixel inside the rounded rect with depthIn <= reachPx (including 45° corners!) must be covered.
+            val halfW = c.w * 0.5f
+            val halfH = c.h * 0.5f
+            val r = c.cornerR.coerceIn(0f, minOf(halfW, halfH))
+            val step = 4
+            var y = 0
+            while (y < c.h.toInt()) {
+                val py = y + 0.5f
+                var x = 0
+                while (x < c.w.toInt()) {
+                    val px = x + 0.5f
+                    val qx = abs(px - halfW) - (halfW - r)
+                    val qy = abs(py - halfH) - (halfH - r)
+                    val sd = hypot(maxOf(qx, 0f), maxOf(qy, 0f)) + minOf(maxOf(qx, qy), 0f) - r
+                    if (sd <= 0.75f) {
+                        val depthIn = maxOf(-sd, 0f)
+                        if (depthIn <= c.reachPx) {
+                            val covered = rects.any { px >= it.left && px < it.right && py >= it.top && py < it.bottom }
+                            assertTrue(
+                                "Active perimeter/corner pixel ($px,$py) with depthIn=$depthIn <= ${c.reachPx} missed in $c",
+                                covered,
+                            )
+                        }
+                    }
+                    x += step
+                }
+                y += step
+            }
+        }
+    }
+
+    @Test
+    fun phoneKyantScrollMotionGatePausesSnowglobeParticlesWithoutSuspendingPhoneBlur() {
+        // API 33+ Phones do NOT suspend Haze blur, yet MUST observe GlassScrollMotionGate so Snowglobe particles pause.
+        assertFalse(shouldSuspendLiveHazeDuringScroll(isTablet = false, sdkInt = 35))
+        assertTrue(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = false, useKyantOptical = true))
+        assertTrue(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = true, useKyantOptical = false))
+        assertFalse(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = false, useKyantOptical = false))
+
+        // Snowglobe particle tick pauses whenever GlassScrollMotionGate.isScrolling is true (both phones & tablets).
+        GlassScrollMotionGate.reset()
+        try {
+            assertFalse(
+                shouldPauseSnowglobeParticleTick(
+                    pauseOnResize = true,
+                    isResizing = false,
+                    isScrolling = GlassScrollMotionGate.isScrolling,
+                ),
+            )
+            GlassScrollMotionGate.beginScroll()
+            assertTrue(
+                shouldPauseSnowglobeParticleTick(
+                    pauseOnResize = true,
+                    isResizing = false,
+                    isScrolling = GlassScrollMotionGate.isScrolling,
+                ),
+            )
+            GlassScrollMotionGate.endScroll()
+            assertFalse(
+                shouldPauseSnowglobeParticleTick(
+                    pauseOnResize = true,
+                    isResizing = false,
+                    isScrolling = GlassScrollMotionGate.isScrolling,
+                ),
+            )
+            assertTrue(
+                shouldPauseSnowglobeParticleTick(
+                    pauseOnResize = true,
+                    isResizing = true,
+                    isScrolling = false,
+                ),
+            )
+            assertFalse(
+                shouldPauseSnowglobeParticleTick(
+                    pauseOnResize = false,
+                    isResizing = true,
+                    isScrolling = false,
+                ),
+            )
+        } finally {
+            GlassScrollMotionGate.reset()
+        }
+
+        // Seasonal backdrop classifier splits Snowglobe sky + particle overlay cleanly from static silk palettes.
+        assertTrue(isSnowglobeSeasonalBackdrop(nightMode = true, palette = SNOWGLOBE_PALETTE_ID, liveMode = null))
+        assertTrue(isSnowglobeSeasonalBackdrop(nightMode = false, palette = SNOWGLOBE_PALETTE_ID, liveMode = null))
+        assertFalse(isSnowglobeSeasonalBackdrop(nightMode = true, palette = "mint", liveMode = null))
+        assertFalse(isSnowglobeSeasonalBackdrop(nightMode = false, palette = "sky", liveMode = null))
+        assertTrue(
+            isSnowglobeSeasonalBackdrop(
+                nightMode = true,
+                palette = "mint",
+                liveMode = GlassLiveModeOverride(particles = GlassLiveParticleConfig(enabled = true)),
+            ),
+        )
+    }
+
+    private fun perimeterRectsDisjoint(a: PerimeterStripRect, b: PerimeterStripRect): Boolean =
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
 
     private fun wcagContrastRatio(fg: Color, bg: Color): Double {
         val l1 = relativeLuminance(fg)

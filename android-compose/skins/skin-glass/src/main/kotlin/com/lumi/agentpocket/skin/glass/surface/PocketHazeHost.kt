@@ -183,9 +183,20 @@ public class HazeScrollBlurStateMachine {
 }
 
 /**
+ * Pure policy deciding whether `ViewportBackdropHost` attaches a lightweight scroll observer:
+ * - Tablets / API < 33 (`suspendHazeOnScroll == true`): suspends Haze blur AND drives [GlassScrollMotionGate].
+ * - API 33+ Phones (`useKyantOptical == true`): drives ONLY [GlassScrollMotionGate] so Snowglobe
+ *   particles pause cleanly during active 120Hz scroll/fling without ever turning off `kyant-backdrop` glass.
+ */
+public fun shouldObserveGlassScrollMotionGate(
+    suspendHazeOnScroll: Boolean,
+    useKyantOptical: Boolean,
+): Boolean = suspendHazeOnScroll || useKyantOptical
+
+/**
  * Lightweight refcounted scroll-activity gate inside `:skins:skin-glass` so animated backdrops
- * (`SnowglobeSeasonalBackdrop`, `RiverBackdrop`) pause frame ticks during active scroll/fling on
- * tablets / API < 33 and resume seamlessly on settle without triggering Compose recomposition.
+ * (`SnowglobeParticleOverlay`, `RiverBackdrop`) pause frame ticks during active scroll/fling
+ * and resume seamlessly on settle without triggering Compose recomposition.
  */
 internal object GlassScrollMotionGate {
     private val activeScrollHosts = AtomicInteger(0)

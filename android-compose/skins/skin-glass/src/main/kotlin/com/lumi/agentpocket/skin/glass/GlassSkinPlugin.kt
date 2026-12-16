@@ -59,15 +59,17 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.capsule.ContinuousRoundedRectangle
-import com.lumi.agentpocket.skin.glass.backdrop.DreamyStaticBackdrop
+import com.lumi.agentpocket.skin.glass.backdrop.DreamyStaticSkyBackdrop
 import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeBottom
 import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeTop
 import com.lumi.agentpocket.skin.glass.backdrop.SilkBackdropBitmapCache
 import com.lumi.agentpocket.skin.glass.backdrop.chromeEdgeContentFadeMask
 import com.lumi.agentpocket.skin.glass.backdrop.shouldUseOffscreenChromeContentFade
-import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
-import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
 import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
+import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
+import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
+import com.lumi.agentpocket.skin.glass.snowglobe.SnowglobeParticleOverlay
+import com.lumi.agentpocket.skin.glass.snowglobe.isSnowglobeSeasonalBackdrop
 import com.lumi.agentpocket.skin.glass.snowglobe.snowglobeFrozenGlassFinish
 import com.lumi.agentpocket.skin.glass.surface.AppliedGlassWindowBlur
 import com.lumi.agentpocket.skin.glass.surface.GlassChromeIndication
@@ -97,6 +99,7 @@ import com.lumi.agentpocket.skin.glass.surface.resolveGlassHazeSourceBacking
 import com.lumi.agentpocket.skin.glass.surface.resolveGlassSheetOpticalSpec
 import com.lumi.agentpocket.skin.glass.surface.resolveShellBackdropReplayOffset
 import com.lumi.agentpocket.skin.glass.surface.shouldEnableLiveHazeBackdrop
+import com.lumi.agentpocket.skin.glass.surface.shouldObserveGlassScrollMotionGate
 import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.skin.glass.surface.shouldUseKyantOpticalBackdrop
 import com.lumi.agentpocket.skin.glass.surface.toGlassSheetPreset
@@ -156,6 +159,15 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         )
         val bgKyantBackdrop = if (useBgKyantOptical) rememberLayerBackdrop() else null
         val recordForShellReuse = !insideHazeSource && liveBackdropEnabled
+        val liveRev = GlassLiveOverrides.composeRevision
+        val liveMode = remember(tokens.night, tokens.palette, liveRev) {
+            GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
+        }
+        val showSnowglobeParticles = river == null && isSnowglobeSeasonalBackdrop(
+            nightMode = tokens.night,
+            palette = tokens.palette,
+            liveMode = liveMode,
+        )
         if (!recordForShellReuse) {
             Box(modifier = shellModifier) {
                 Box(
@@ -163,9 +175,22 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         .fillMaxSize()
                         .then(if (bgKyantBackdrop != null) Modifier.layerBackdrop(bgKyantBackdrop) else Modifier),
                 ) {
-                    if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
+                    if (river != null) {
+                        RiverBackdrop(river)
+                    } else {
+                        DreamyStaticSkyBackdrop(
+                            nightMode = tokens.night,
+                            palette = tokens.palette,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                if (showSnowglobeParticles) {
+                    SnowglobeParticleOverlay(
                         nightMode = tokens.night,
                         palette = tokens.palette,
+                        liveMode = liveMode,
+                        liveRevision = liveRev,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -200,9 +225,11 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                     .drawWithContent {
                         // Observe SilkBackdropBitmapCache.revision so API < 33 async silk mesh
                         // completion re-records the shared shell GraphicsLayer once (ISS-379).
+                        // Because Layer A1 (DreamyStaticSkyBackdrop) is static, this records ONCE
+                        // on layout/theme change instead of 30 times/sec (P-40E).
                         val silkRev = SilkBackdropBitmapCache.revision
-                        val liveRev = GlassLiveOverrides.composeRevision
-                        if (silkRev >= 0 && liveRev.isNotEmpty() && size.width >= 1f && size.height >= 1f) {
+                        val activeLiveRev = GlassLiveOverrides.composeRevision
+                        if (silkRev >= 0 && activeLiveRev.isNotEmpty() && size.width >= 1f && size.height >= 1f) {
                             backdropLayer.record {
                                 this@drawWithContent.drawContent()
                             }
@@ -212,9 +239,22 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         }
                     },
             ) {
-                if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
+                if (river != null) {
+                    RiverBackdrop(river)
+                } else {
+                    DreamyStaticSkyBackdrop(
+                        nightMode = tokens.night,
+                        palette = tokens.palette,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            if (showSnowglobeParticles) {
+                SnowglobeParticleOverlay(
                     nightMode = tokens.night,
                     palette = tokens.palette,
+                    liveMode = liveMode,
+                    liveRevision = liveRev,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -251,10 +291,16 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         val kyantBackdrop = if (useKyantOptical) rememberLayerBackdrop() else null
         val hazeState = if (hazeEnabled && !useKyantOptical) rememberHazeState() else null
         val suspendHazeOnScroll = hazeState != null && shouldSuspendLiveHazeDuringScroll(isTablet = isTablet)
-        val onScrollChanged: ((Boolean) -> Unit)? = if (hazeState != null && suspendHazeOnScroll) {
+        val suspendableHaze = if (suspendHazeOnScroll) hazeState else null
+        val observeScrollMotion = shouldObserveGlassScrollMotionGate(
+            suspendHazeOnScroll = suspendHazeOnScroll,
+            useKyantOptical = kyantBackdrop != null,
+        )
+        val onScrollChanged: ((Boolean) -> Unit)? = if (observeScrollMotion) {
             val scrollScope = rememberCoroutineScope()
-            val holder = remember(hazeState) { GlassViewportScrollBlurHolder() }
-            DisposableEffect(hazeState, holder) {
+            val holderKey: Any = suspendableHaze ?: kyantBackdrop ?: Unit
+            val holder = remember(holderKey) { GlassViewportScrollBlurHolder() }
+            DisposableEffect(suspendableHaze, holder) {
                 onDispose {
                     holder.resumeJob?.cancel()
                     holder.resumeJob = null
@@ -263,12 +309,12 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         holder.gateHeld = false
                         GlassScrollMotionGate.endScroll()
                     }
-                    if (!hazeState.blurEnabled) {
-                        hazeState.blurEnabled = true
+                    if (suspendableHaze != null && !suspendableHaze.blurEnabled) {
+                        suspendableHaze.blurEnabled = true
                     }
                 }
             }
-            remember(hazeState, scrollScope, holder) {
+            remember(suspendableHaze, scrollScope, holder) {
                 { scrolling: Boolean ->
                     when (holder.machine.onScrollChanged(scrolling)) {
                         HazeScrollTransitionAction.SUSPEND_BLUR -> {
@@ -278,8 +324,8 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                                 holder.gateHeld = true
                                 GlassScrollMotionGate.beginScroll()
                             }
-                            if (hazeState.blurEnabled) {
-                                hazeState.blurEnabled = false
+                            if (suspendableHaze != null && suspendableHaze.blurEnabled) {
+                                suspendableHaze.blurEnabled = false
                             }
                         }
                         HazeScrollTransitionAction.SCHEDULE_RESUME_BLUR -> {
@@ -291,8 +337,8 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                                         holder.gateHeld = false
                                         GlassScrollMotionGate.endScroll()
                                     }
-                                    if (!hazeState.blurEnabled) {
-                                        hazeState.blurEnabled = true
+                                    if (suspendableHaze != null && !suspendableHaze.blurEnabled) {
+                                        suspendableHaze.blurEnabled = true
                                     }
                                 }
                             }
@@ -342,9 +388,19 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                     GlassHazeSourceBackingMode.REPLAY_SHELL_BACKDROP_LAYER -> {
                         var hostRootOrigin by remember { mutableStateOf(Offset.Zero) }
                         val liveRev = GlassLiveOverrides.composeRevision
+                        val liveMode = remember(tokens.night, tokens.palette, liveRev) {
+                            GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
+                        }
                         val fallbackRecipe = remember(tokens.night, tokens.palette, liveRev) {
                             GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
                         }
+                        val replaySnowglobeParticles = provideScreenBackdrop &&
+                            tokens.palette != GlassSkinManifest.RIVER &&
+                            isSnowglobeSeasonalBackdrop(
+                                nightMode = tokens.night,
+                                palette = tokens.palette,
+                                liveMode = liveMode,
+                            )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -388,6 +444,15 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                                     }
                                 },
                         ) {
+                            if (replaySnowglobeParticles) {
+                                SnowglobeParticleOverlay(
+                                    nightMode = tokens.night,
+                                    palette = tokens.palette,
+                                    liveMode = liveMode,
+                                    liveRevision = liveRev,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             CompositionLocalProvider(
                                 LocalPocketHazeState provides null,
                                 LocalKyantBackdrop provides null,
