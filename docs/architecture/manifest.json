@@ -116,9 +116,9 @@
       ],
       "summary": "四平台逐项差异和拟议动作声明",
       "hasDiagrams": false,
-      "sha256": "c6049de2c1d9d4cd60f8a723406273e40f58c57d8ae809554a6652e3fe280a72",
-      "bytes": 4951,
-      "lineCount": 29
+      "sha256": "94a0392241258126015127c17473e5e83a539b1bbd5b3e00ecbf51c0a5a2fe40",
+      "bytes": 5600,
+      "lineCount": 34
     },
     {
       "id": "05-core-api-contracts",
@@ -133,9 +133,9 @@
       ],
       "summary": "七个接口域及二期架构读取契约",
       "hasDiagrams": false,
-      "sha256": "8824780d14ea04bfa3fbb5f1febb96f6afb19d695656b2d7a7dea7313572c806",
-      "bytes": 16913,
-      "lineCount": 116
+      "sha256": "7f9f4635d18862235098ee6bcdb9cbc78eb02a556a35a31710b00dcc68f824a3",
+      "bytes": 17375,
+      "lineCount": 121
     },
     {
       "id": "06-human-guide",
@@ -186,9 +186,9 @@
       ],
       "summary": "页面归属、换肤、独立更新与故障恢复",
       "hasDiagrams": true,
-      "sha256": "64f854ec8c65fd403669efa16ab789248092ddb71d4f9a0f51462158e601aefb",
-      "bytes": 21681,
-      "lineCount": 146
+      "sha256": "ba5c9e08548d2b14bfd6d2bea478939e01d63e6ca8f16df7fe98d7623a34424f",
+      "bytes": 22684,
+      "lineCount": 151
     }
   ]
 }
