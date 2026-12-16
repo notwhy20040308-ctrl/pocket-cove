@@ -4,7 +4,7 @@
 
 > Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, 3D curved-bevel **Liquid Glass** & **Paper Journal** dual skins (with **Snowglobe** Winter & **Star River** themes), rich Markdown & offline sandboxed HTML report reader, 1-tap archived session recovery, resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
 
-[中文说明](#中文简介) · [**Download APK & Portable Gateway ZIP (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [What's New (v0.1.13)](#whats-new-in-v0112--v0113) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Quick Start](#quick-start) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Roadmap](ROADMAP.md) · [Security](#security)
+[中文说明](#中文简介) · [**Download APK & Portable Gateway (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [What's New (v0.1.14)](#whats-new-in-v0113--v0114) · [Quick Start](#quick-start) · [5G Remote Access (Tailscale)](docs/guides/remote-access-tailscale.md) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Security](#security)
 
 ---
 
@@ -33,7 +33,14 @@ On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a ful
   <sub><em>Live Android tablet recording: Bento Command Dashboard → Dual-Agent Split with draggable divider → Docked 64 KiB Diff</em></sub>
 </p>
 
-## What's New in v0.1.12 – v0.1.13
+## What's New in v0.1.13 – v0.1.14
+
+- **60fps Snowglobe GPU Overhaul & ~60% Smaller R8-Optimized APK (`v0.1.14`)**:
+  Decoupled static offscreen Snowglobe sky from lightweight particles (pausing ticks during phone scroll), optimized AGSL ice & bevel shaders (`FrozenGlassIceShader` / `glassCurvedBevelFinish`), and enabled R8 release minification (`~72 MB → ~27 MB` APK) for full parity and faster cold starts.
+- **Streamlined 3-Step Onboarding, Live Phone Handshake & Instant Archived Cache (`v0.1.14`)**:
+  Android Home empty states adapt cleanly across Fresh Unpaired, Paired Offline (with 5G Tailscale guidance), and Connected Empty (ready engine chips + 1-tap **Start First Session**); PC `/setup` focuses above the fold on a 3-step flow with a live **"Phone Connected!"** celebration banner, collapsible advanced ops drawer, and editable **Project & Media Workspaces**; Archived Sessions now cache for 60s with instant 0ms revisit and pull-to-refresh.
+- **Zero-Install Windows Standalone Bundle, 2 MB Self-Updater & 5G Tailscale Guide (`v0.1.14`)**:
+  Releases ship both a **Windows Zero-Install Standalone ZIP (`~35 MB`, bundled official signed `node.exe` — double-click `START.cmd`, no Node.js install required)** and a **Lite Gateway ZIP (`~2 MB`)** that powers 1-click SHA-256 verified updates via `/setup` or `START.cmd --update`. See the bilingual [**3-Step 5G Remote Access Guide (Tailscale)**](docs/guides/remote-access-tailscale.md).
 
 - **Liquid Glass 3D Curved-Bevel Optics, Snowglobe Winter Theme & Paper Journal Parity**:
   Android 13+ phones combine live GPU curved-lens refraction across bars, bottom dock, floating orbs, cards, and crystal-drop chat bubbles with a continuous `C∞` AGSL curved-bevel shader (`glassCurvedBevelFinish`) and zero-FBO 3D float elevation (eliminating flat card edges and harsh white borders), alongside the pure-code **Snowglobe** Winter crystal theme, **Star River** interactive backdrop, and zero-backdrop **Paper Journal** stationery parity.
@@ -91,18 +98,31 @@ On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a ful
 
 ### 2. Start & Pair the Local PC Gateway (30 Seconds)
 
-Requires **Node.js 22.13+** (zero `npm install` dependencies needed) and a local **Codex** or **Antigravity** installation.
+Pick the download that fits your machine from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) (zero `git clone` or `npm install` needed):
 
-- **Portable ZIP (Zero Clone / Zero Build)**: Download the zero-dependency **Portable PC Gateway ZIP** from [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) and extract it anywhere.
-- **Windows**: Double-click **`START.cmd`** in the portable bundle or repository root.
-- **macOS / Linux / CLI**:
+- **Windows Zero-Install Standalone ZIP (`pocket-cove-gateway-win-x64-standalone-*.zip`, ~35 MB — Recommended for Beginners)**:
+  Includes an unmodified official signed `runtime\node.exe` (MIT). Unzip anywhere and double-click **`START.cmd`** — no Node.js installation needed; the console auto-closes cleanly 3 seconds after `/setup` opens.
+- **Lite Gateway ZIP (`pocket-cove-gateway-*.zip`, ~2 MB — Already Have Node.js 22.13+ / macOS & Linux)**:
+  Pure JS zero-dependency bundle. Windows double-click **`START.cmd`**; macOS / Linux run:
 
 ```bash
 node gateway/tools/setup/up.mjs --open
 # (or from the repository root: npm run up -- --open)
 ```
 
-The local `/setup` console opens automatically in your browser with a scannable QR code (auto-enabling writable Antigravity & Codex adapters when detected, plus an optional **Start on Login** toggle). Open **Pocket Cove → Scan QR Code** to connect and verify — re-scanning the same computer preserves its host identity, alias, and local cache automatically.
+- **1-Click 2 MB Updates**: Later upgrades never require re-downloading `node.exe` or cloning the repo — click **Check Update** in `/setup` or run `START.cmd --update` to download and SHA-256 verify only the `~2 MB` lite bundle while preserving your `gateway.json`.
+
+The local `/setup` console opens automatically in your browser with a clean 3-step flow and scannable QR code. Open **Pocket Cove → Scan QR Code** — `/setup` immediately confirms **"Phone Connected!"** and offers 1-click **Start on Login**. Re-scanning the same computer preserves its host identity, alias, and local cache automatically.
+
+### 3. Control Your PC Over 5G / Away From Home (Tailscale, Free & Zero Server)
+
+Pocket Cove has **no central cloud server** — your code and keys stay strictly on your own devices. To control your PC outside home Wi-Fi:
+
+1. Install [**Tailscale**](https://tailscale.com/download) (free personal plan) on both your PC and Android phone and sign into the **same account** (both get a private `100.x.y.z` IP).
+2. Open PC `/setup` (`START.cmd`) — Pocket Cove automatically detects and prioritizes **`Tailscale · 100.x.y.z`** above the QR code.
+3. Scan the QR code once in Pocket Cove — it **merges automatically into your existing PC profile** (LAN at home, Tailscale automatically over 5G).
+
+Full troubleshooting tips (Windows Firewall `8899`, preventing PC sleep, corporate NAT fallback): [**Remote Access Over 5G with Tailscale (中文 / English)**](docs/guides/remote-access-tailscale.md).
 
 <details>
 <summary><strong>Advanced Setup: Build APK from Source, USB Loopback, & Security Details</strong></summary>
@@ -198,7 +218,7 @@ cd android-compose && ./gradlew :app:testDebugUnitTest
 - **液态玻璃 3D 曲边光学 + 纸质手账双皮肤 + 冬日水晶球 & 平板横屏驾驶舱**：Android 13+ 手机搭载真实 GPU 曲边透镜折射、`C∞` 连续曲边倒角光学与零 FBO 3D 悬浮层次，内置纯代码 **冬日水晶球（Snowglobe）** 与 **梦幻星河** 主题，并完整保留零模糊开销的 **纸质手账（Paper Journal）** 皮肤；平板横屏（`≥ 840 dp`）自动切入 Bento 总览台、**Codex + Antigravity 双会话可拖拽分屏**与右侧阅读停靠栏。
 - **富媒体 Markdown、离线沙盒 HTML 报告与沉浸式图影画廊**：聊天与文档原生支持 **GitHub Alerts** 语义提示卡、多图 **`carousel`** 轮播、Codex / Antigravity 原位本地图片预览、纯黑全屏灯箱与视频按需转码（图片/视频双池独立 LRU 缓存），以及内置离线 **Mermaid + Tailwind** 的零外网沙盒 HTML 报告预览（`渲染 | 源码 | 变更`）。
 - **已归档会话一触找回与多项目本地工程中枢**：手机首页与平板目录均支持一键查看、搜索、按电脑筛选、只读回看与跨机恢复已归档会话；内置多项目工程中枢顶部项目切换器（别名归一化 + 自动记忆上次项目）与双向原生置顶同步。
-- **5 秒零电脑离线体验 + 零依赖便携网关 ZIP**：从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载官方签名 APK 后点 **离线体验** 即可 5 秒全场景试用；连接电脑可直接下载零依赖便携 PC 网关 ZIP，Windows 双击 **`START.cmd`**（macOS / Linux 运行 `node gateway/tools/setup/up.mjs --open`）拉起 `/setup`（支持开机自启与重扫继承原电脑档案），30 秒局域网或 Tailscale 扫码直连。
+- **5 秒零电脑离线体验 + 双档便携网关 + 出门 5G 远程直连**：从 [**GitHub Releases**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) 下载 R8 瘦身官方签名 APK（~27 MB）点 **离线体验** 即可 5 秒全场景试用；连接电脑提供 **Windows 免装 Node 绿色包（~35 MB，内嵌官方签名 `node.exe`，解压双击 `START.cmd` 即出码并自动收起黑框）** 与 **2 MB 轻量网关包**（支持 `/setup` 与 `START.cmd --update` 一键 2 MB SHA-256 校验热更）；电脑和手机同登免费个人版 **Tailscale** 再扫一次码即可合并入原电脑档案，在家走局域网、出门 5G 自动直连（详见 [5G 远程访问指南](docs/guides/remote-access-tailscale.md)）。
 - **隐私与开源协议**：项目以 **Apache License 2.0 (`Apache-2.0`)** 开源，允许个人与商业自由使用和二次开发；数据、密钥与会话记录全部留在本机，详细架构与安全边界见 [docs/](docs/) 与 [SECURITY.md](SECURITY.md)。
 
 ---

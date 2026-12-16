@@ -129,6 +129,7 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     internal val activeHostId: StateFlow<String> = _activeHostId.asStateFlow()
 
     internal val desk = androidx.compose.runtime.mutableStateMapOf<Pair<String, String>, DeskSnapshot>()
+    internal val archivedSessionsCache = ArchivedSessionsCache()
     private var deskGeneration = 0L
 
     internal suspend fun refreshDeskHosts(entries: List<HostEntry>, includeReviews: Boolean) {
@@ -238,6 +239,9 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     private fun createRuntime(id: String): AgentPocketViewModel =
         AgentPocketViewModel.createForHost(getApplication(), id).also { vm ->
             vm.syncHostIndexFromPool(_hostIndex.value)
+            vm.onArchivedSessionsMutated = { hostId ->
+                archivedSessionsCache.invalidate(hostId)
+            }
             vm.activateReferenceHost = activate@{ target, generation ->
                 if (id != _activeHostId.value || pool.peek(id) !== vm) return@activate null
                 val destination = hosts.index().resolveDeskHost(target) ?: return@activate null
@@ -302,6 +306,7 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
             pool.peek(prevId)?.suspendForHostSwitch()
         }
         pool.evict(targetId) { it.releasePooledRuntime() }
+        archivedSessionsCache.invalidate(targetId)
         broadcastHostIndex(latestIndex)
         val nextVm = runtimeFor(targetId)
         _activeHostId.value = targetId
@@ -330,6 +335,7 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     internal fun removeHost(hostId: String): Boolean {
         val wasActive = hostId == _activeHostId.value
         pool.evict(hostId) { it.releasePooledRuntime() }
+        archivedSessionsCache.invalidate(hostId)
         synchronized(lastSecondaryPrewarmMs) { lastSecondaryPrewarmMs.remove(hostId) }
         val updated = hosts.remove(hostId)
         broadcastHostIndex(updated)
@@ -474,6 +480,7 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
     override fun onCleared() {
         foregroundWatchJob?.cancel()
         foregroundWatchJob = null
+        archivedSessionsCache.clear()
         pool.clear { _, vm -> vm.releasePooledRuntime() }
         super.onCleared()
     }

@@ -145,7 +145,7 @@ flowchart TD
 
 架构负责人交付状态与动作契约、主题覆盖表、安装生命周期及自动检查。视觉设计者交付组件和关键状态的设计，再用真机连续操作核对观感。两边共用同一份路径覆盖表。
 
-### v0.1.12–v0.1.13 开源插件化与液态玻璃光学演进
-- **SPI 解耦与开源双皮肤**：通过 `ServiceLoader` 自动发现 `UiSkinPluginProvider`（`:skins:skin-glass` / `:skins:skin-paper`）与 `PocketFeatureExtension` 扩展槽位，统一单份业务组件加皮肤 Token/材质注入。
-- **Android 13+ 真实曲边透镜与 C∞ 光学重构**：`:skins:skin-glass` 升级为 `kyant-backdrop` 无色透明实时折射 + `GlassMeniscus.kt`（`glassCurvedBevelFinish` / `resolveSafeGlassBevelPx`）与 `GlassEdgeOpticsShader.kt` 连续渐变曲边高光 + 零离屏 FBO 立体浮空层次，彻底消除色卡贴片与生硬白边，并新增圣诞/冬日水晶球（`SnowglobeBackdrop.kt`）与沉浸全屏切换。
-- **富媒体与 5 秒离线沙盒**：离线体验数据包（`assets/offline-demo/pack-{en,zh}.json`）现已内置 GitHub Alerts、`carousel` 本地免网多图轮播、零联网 `.html` 沙盒报告以及可只读回看和一键恢复的已归档会话样本。
+### v0.1.12–v0.1.14 开源插件化、液态玻璃光学与新手引导演进
+- **SPI 解耦与开源双皮肤**：通过 `ServiceLoader` 自动发现 `UiSkinPluginProvider`（`:skins:skin-glass` / `:skins:skin-paper`）与 `PocketFeatureExtension` 扩展槽位，统一单份业务组件加皮肤 Token/材质注入；`config/brand.json` 默认启用 `androidMinifyRelease: true` 实现 R8 瘦身与性能对齐。
+- **Android 13+ 真实曲边透镜、C∞ 光学与 Snowglobe 60fps 性能优化**：`:skins:skin-glass` 升级为 `kyant-backdrop` 无色透明实时折射 + `GlassMeniscus.kt`（`glassCurvedBevelFinish` / `resolveSafeGlassBevelPx`）与 `GlassEdgeOpticsShader.kt` 四边条周界光栅化 + 零离屏 FBO 立体浮空层次，并将圣诞/冬日水晶球静态离屏缓存天空（`SnowglobeAtmosphereSky`）与滚动期暂停粒子层（`SnowglobeParticleOverlay`）解耦。
+- **三态空态信息流、60s 已归档缓存与 5 秒离线沙盒**：首页空态收拢为 `UnifiedHomeEmptyStateCard`（未配对隐藏空额度骨架 / 已配对离线附 Tailscale 5G 指引 / 已连上 0 会话直接展示就绪引擎与发起首条对话）；已归档会话池级 60s 秒开缓存并支持下拉刷新；离线体验数据包（`assets/offline-demo/pack-{en,zh}.json`）内置 GitHub Alerts、`carousel` 本地免网多图轮播、零联网 `.html` 沙盒报告以及多电脑已归档恢复样本。

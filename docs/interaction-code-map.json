@@ -154,7 +154,7 @@
         {
           "file": "android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/directory/unified/UnifiedHomeOfflineDemo.kt",
           "symbols": [
-            "UnifiedOfflineDemoEmptyActions",
+            "UnifiedHomeEmptyStateCard",
             "UnifiedOfflineDemoActivePill"
           ]
         },

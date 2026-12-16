@@ -111,6 +111,7 @@ internal fun AgentPocketUiState.directoryProjection() = DirectoryProjection(
     sessionSearchQuery = sessionSearchQuery,
     sessionSearchRemoteResults = sessionSearchRemoteResults.map { it.forTheme() },
     sessionSearchLoading = sessionSearchLoading,
+    hasPairedHost = hasPairedHost,
 )
 
 internal fun AgentPocketUiState.settingsProjection(

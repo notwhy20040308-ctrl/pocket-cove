@@ -76,6 +76,101 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     btn.textContent = t(enabled ? "autostartDisableBtn" : "autostartEnableBtn");
     btn.disabled = !state.configWritable;
     $("autostartHint").textContent = t(enabled ? "autostartHintOn" : "autostartHintOff");
+    renderPairSuccessBanner();
+  }
+
+  function renderPairSuccessBanner() {
+    const banner = $("pairSuccessBanner");
+    if (!banner) return;
+    banner.classList.toggle("hidden", !pairSuccessDetected);
+    if (!pairSuccessDetected) return;
+    $("pairSuccessText").textContent = t("pairSuccessText");
+    const auto = state?.autostart;
+    const showQuickAutostart = Boolean(auto && auto.supported && !auto.enabled && state?.configWritable);
+    const btn = $("pairSuccessAutostartBtn");
+    btn.classList.toggle("hidden", !showQuickAutostart);
+    btn.textContent = t("pairSuccessAutostart");
+  }
+
+  function renderUpdateBanner() {
+    const banner = $("updateBanner");
+    if (!banner) return;
+    const textEl = $("updateBannerText");
+    const linkEl = $("updateReleaseLink");
+    const applyOpenBtn = $("updateApplyOpenBtn");
+    const confirmBox = $("updateConfirmBox");
+
+    if (updateAppliedResult) {
+      banner.className = "update-banner ok";
+      banner.classList.remove("hidden");
+      textEl.textContent = t("updateAppliedOk", { tag: updateAppliedResult.tagName || ("v" + (updateAppliedResult.latestVersion || "")) });
+      linkEl.classList.add("hidden");
+      applyOpenBtn.classList.add("hidden");
+      confirmBox.classList.add("hidden");
+      return;
+    }
+
+    if (!lastUpdateCheck) {
+      banner.className = "update-banner hidden";
+      banner.classList.add("hidden");
+      return;
+    }
+
+    if (!lastUpdateCheck.ok) {
+      banner.className = "update-banner err";
+      banner.classList.remove("hidden");
+      textEl.textContent = localizedError({ code: lastUpdateCheck.error, message: lastUpdateCheck.error });
+      linkEl.classList.add("hidden");
+      applyOpenBtn.classList.add("hidden");
+      confirmBox.classList.add("hidden");
+      return;
+    }
+
+    if (!lastUpdateCheck.updateAvailable) {
+      banner.className = "update-banner ok";
+      banner.classList.remove("hidden");
+      textEl.textContent = t("updateUpToDate", { version: lastUpdateCheck.currentVersion || state?.version || "" });
+      linkEl.classList.add("hidden");
+      applyOpenBtn.classList.add("hidden");
+      confirmBox.classList.add("hidden");
+      return;
+    }
+
+    const sizeMb = lastUpdateCheck.zipSize
+      ? " (~" + (lastUpdateCheck.zipSize / (1024 * 1024)).toFixed(1) + " MB)"
+      : "";
+    const tag = lastUpdateCheck.tagName || ("v" + (lastUpdateCheck.latestVersion || ""));
+    banner.className = "update-banner warn";
+    banner.classList.remove("hidden");
+    if (lastUpdateCheck.portableInstall) {
+      textEl.textContent = t("updateAvailable", { tag, size: sizeMb });
+      applyOpenBtn.classList.toggle("hidden", !confirmBox.classList.contains("hidden"));
+    } else {
+      textEl.textContent = t("updateAvailableGit", { tag });
+      applyOpenBtn.classList.add("hidden");
+      confirmBox.classList.add("hidden");
+    }
+    if (lastUpdateCheck.releaseUrl) {
+      linkEl.href = lastUpdateCheck.releaseUrl;
+      linkEl.textContent = t("updateReleaseNotes");
+      linkEl.classList.remove("hidden");
+    } else {
+      linkEl.classList.add("hidden");
+    }
+  }
+
+  function syncAdvancedOpsDrawer() {
+    const details = $("advancedOpsDetails");
+    const meta = $("advancedOpsMeta");
+    if (!details || !meta) return;
+    const hasPendingTerminal = Boolean(terminalSetup?.requests?.some(r => !r.accepted));
+    const hasStudioRestart = Boolean(state?.browserBridge?.restartRequired);
+    const hasStudioError = !$("studioError").classList.contains("hidden");
+    const hasPairToast = !$("pairToast").classList.contains("hidden");
+    const needsAttention = hasPendingTerminal || hasStudioRestart || hasStudioError || hasPairToast;
+    meta.className = "tag " + (needsAttention ? "warn" : "neutral");
+    meta.textContent = t(needsAttention ? "advancedOpsMetaAttention" : "advancedOpsMetaDefault");
+    if (needsAttention) details.open = true;
   }
 
   function renderAdapters() {
@@ -255,6 +350,7 @@ export const renderAllScript = `  function renderAll() {
     $("stoppedStatusBanner").classList.add("hidden");
     $("liveBadgeText").textContent = "v" + state.version + " · :" + port;
     $("refreshBtn").classList.remove("hidden");
+    $("checkUpdateBtn").classList.remove("hidden");
     $("stopGatewayBtn").classList.toggle("hidden", state.canShutdown === false);
     $("moreMenuWrap").classList.remove("hidden");
     $("stopConfirmDesc").textContent = t("stopConfirmDesc", { port });
@@ -285,6 +381,9 @@ export const renderAllScript = `  function renderAll() {
     renderAdapters();
     renderDiagnostics();
     renderConfigForm();
+    renderPairSuccessBanner();
+    renderUpdateBanner();
+    syncAdvancedOpsDrawer();
     if (fwHistoryOpen) renderFirewallHistoryModal();
   }
 

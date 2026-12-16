@@ -70,6 +70,7 @@ internal fun startColdHydration(
             }
             val initialRichMediaUsage = richMediaCache.usageSnapshot()
             val savedSessionCacheRetention = SessionCacheRetention.fromDays(store.getSessionCacheRetentionDays())
+            val hasPairedHost = PairedHostRegistry(appContext).computeHasPairedHost(store)
 
             val modifiedSnapshot = synchronized(userModifiedPrefs) { userModifiedPrefs.toSet() }
             appearanceMirror.syncAppearanceMirror(
@@ -118,6 +119,7 @@ internal fun startColdHydration(
                 richMediaVideoCacheUsedBytes = initialRichMediaUsage.videoBytes,
                 sessionCacheRetentionDays = savedSessionCacheRetention.days,
                 directoryAccounts = cachedDir.directoryAccounts,
+                hasPairedHost = hasPairedHost,
             )
             state.update { cur ->
                 val curModified = synchronized(userModifiedPrefs) { userModifiedPrefs.toSet() }

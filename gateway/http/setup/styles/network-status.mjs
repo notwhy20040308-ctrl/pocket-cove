@@ -276,6 +276,91 @@ export const networkStatusCss = `  /* Conditional blocking firewall rules card (
     white-space: nowrap;
   }
 
+  /* ===== TAILSCALE 3-STEP 5G GUIDE ===== */
+  .ts-guide {
+    margin-top: 2px;
+    padding: 8px 11px;
+    border-radius: var(--radius-ctrl);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .ts-guide summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 640;
+    color: var(--accent);
+    user-select: none;
+    list-style-position: outside;
+    margin-inline-start: 14px;
+  }
+  .ts-guide[open] summary {
+    margin-bottom: 7px;
+  }
+  .ts-guide-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.55;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  /* ===== PROGRESSIVE DISCLOSURE: ADVANCED TOOLS DRAWER ===== */
+  details.advanced-ops {
+    padding: 0;
+    overflow: hidden;
+  }
+  .advanced-ops-summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    user-select: none;
+    transition: background var(--transition);
+  }
+  .advanced-ops-summary::-webkit-details-marker {
+    display: none;
+  }
+  .advanced-ops-summary:hover {
+    background: var(--surface-hover);
+  }
+  .advanced-ops-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .advanced-ops-heading::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 1.8px solid var(--text-muted);
+    border-bottom: 1.8px solid var(--text-muted);
+    transform: rotate(-45deg);
+    transition: transform var(--transition);
+    flex-shrink: 0;
+  }
+  details.advanced-ops[open] .advanced-ops-heading::before {
+    transform: rotate(45deg);
+  }
+  .advanced-ops-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 24px 20px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+  }
+  @media (max-width: 640px) {
+    .advanced-ops-summary { padding: 14px 16px; }
+    .advanced-ops-body { padding: 12px 16px 16px; }
+  }
+
 `;
 
 export const firewallHistoryCss = `  /* ===== FIREWALL HISTORY MODAL ===== */

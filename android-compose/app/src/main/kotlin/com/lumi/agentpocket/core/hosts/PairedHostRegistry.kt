@@ -93,6 +93,27 @@ internal data class HostConnectionSnapshot(
     }
 }
 
+/**
+ * Pure JVM-testable resolver distinguishing "never paired / default loopback with empty key"
+ * (`false`) from "a real PC host has been paired or explicitly configured" (`true`).
+ */
+internal fun resolveHasPairedHost(
+    hostIndex: HostIndex,
+    connectionSnapshot: HostConnectionSnapshot? = null,
+    relayInvite: String = "",
+    hasExplicitSavedEndpoint: Boolean = false,
+): Boolean {
+    if (hostIndex.hosts.size > 1) return true
+    val active = hostIndex.activeEntry()
+    if (active.gatewayId.isNotBlank() || active.lastConnectedAt > 0L || active.alias.isNotBlank()) {
+        return true
+    }
+    val snap = connectionSnapshot ?: return false
+    if (snap.normalizedUrls().isEmpty()) return false
+    val hasAuth = snap.appKey.trim().isNotEmpty() || relayInvite.trim().isNotEmpty()
+    return hasAuth || hasExplicitSavedEndpoint
+}
+
 internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
     fun pairingMatch(gatewayId: String, sameConnection: (HostEntry) -> Boolean): HostEntry? {
         val incoming = gatewayId.trim()
@@ -349,6 +370,35 @@ internal class PairedHostRegistry(private val context: Context) {
 
     fun findMatchingHost(payload: AgentPocketPairingPayload, hostIndex: HostIndex = index()): HostEntry? =
         hostIndex.resolvePairingTarget(payload, ::connectionSnapshot)
+
+    fun computeHasPairedHost(store: PocketStore, hostIndex: HostIndex = index()): Boolean {
+        val active = hostIndex.activeEntry()
+        val defaultLan = if (active.hostId == HostIndex.DEFAULT) BuildConfigLocal.LAN_BASE_URL else ""
+        val defaultPublic = if (active.hostId == HostIndex.DEFAULT) BuildConfigLocal.PUBLIC_BASE_URL else ""
+        val savedLan = store.get("lan_base", "")
+        val savedPublic = store.get("public_base", "")
+        val savedTailscale = store.get("tailscale_base", "")
+        val savedRelay = store.get("relay_base", "")
+        val explicitSnap = HostConnectionSnapshot(
+            lanBase = savedLan,
+            publicBase = savedPublic,
+            tailscaleBase = savedTailscale,
+            relayBase = savedRelay,
+        )
+        val effectiveSnap = HostConnectionSnapshot(
+            appKey = PocketHttp.activeAppKey(store),
+            lanBase = store.get("lan_base", defaultLan),
+            publicBase = store.get("public_base", defaultPublic),
+            tailscaleBase = savedTailscale,
+            relayBase = savedRelay,
+        )
+        return resolveHasPairedHost(
+            hostIndex = hostIndex,
+            connectionSnapshot = effectiveSnap,
+            relayInvite = store.get("relay_invite", ""),
+            hasExplicitSavedEndpoint = explicitSnap.normalizedUrls().isNotEmpty(),
+        )
+    }
 
     fun pair(payload: AgentPocketPairingPayload): String = synchronized(lock) {
         require(

@@ -42,6 +42,7 @@ internal data class ColdStartHydrationData(
     val richMediaVideoCacheUsedBytes: Long = 0L,
     val sessionCacheRetentionDays: Int,
     val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
+    val hasPairedHost: Boolean = false,
 )
 
 /**
@@ -98,7 +99,8 @@ internal fun mergeColdStartHydration(
         richMediaVideoCacheQuotaMb = if (keepVideoQuota) current.richMediaVideoCacheQuotaMb else hydrated.richMediaVideoCacheQuotaMb,
         richMediaImageCacheUsedBytes = hydrated.richMediaImageCacheUsedBytes,
         richMediaVideoCacheUsedBytes = hydrated.richMediaVideoCacheUsedBytes,
-        sessionCacheRetentionDays = if (keepRetention) current.sessionCacheRetentionDays else hydrated.sessionCacheRetentionDays
+        sessionCacheRetentionDays = if (keepRetention) current.sessionCacheRetentionDays else hydrated.sessionCacheRetentionDays,
+        hasPairedHost = current.hasPairedHost || hydrated.hasPairedHost,
     )
 }
 

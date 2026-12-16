@@ -3,7 +3,6 @@ package com.lumi.agentpocket
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -19,7 +18,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,19 +33,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.block.host.V3DivBlockHost
+import com.lumi.agentpocket.core.port.HomeEmptyStateMode
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
-import com.lumi.agentpocket.ui.components.controls.PocketButton
-import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
@@ -104,19 +100,29 @@ internal fun UnifiedHomeScreen(
     val quickBounds = remember { mutableMapOf<String, Rect>() }
 
     val engineeringHubEnabled = LocalEngineeringHubController.current.enabled
+    val hostHub = LocalHostHubController.current
+    val hasPairedHost = remember(state.hasPairedHost, hostHub.index) {
+        state.hasPairedHost || resolveHasPairedHost(hostHub.index)
+    }
+    val activeHostLabel = remember(hostHub.index) {
+        hostHub.index.activeEntry().alias.trim()
+    }
     val derived = remember(
         state.sessions,
         state.connMeta,
         state.statusLine,
         state.directoryAccounts,
+        state.platformDescriptors,
         state.fixtureScenario,
         state.offlineDemoMode,
         engineeringHubEnabled,
+        hasPairedHost,
     ) {
         HomeHeadlessPresenter.derive(
             state = state,
             configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
             engineeringHubEnabled = engineeringHubEnabled,
+            hasPairedHost = hasPairedHost,
         )
     }
     val sessions = derived.sortedSessions
@@ -127,6 +133,7 @@ internal fun UnifiedHomeScreen(
     val running = derived.runningSessions
     val accountsByPlatform = derived.accountsByPlatform
     val homeSectionOrder = derived.effectiveSectionOrder
+    val emptyStateMode = derived.emptyStateMode
     val activePlatform = route.takeIf { it.startsWith("platform:") }?.removePrefix("platform:")
 
     val projectActions = LocalProjectActions.current
@@ -431,54 +438,35 @@ internal fun UnifiedHomeScreen(
                                                                             reduceMotion = reduceMotion,
                                                                         )
 
-                                                                        HomeSessionsSurfacePhase.EMPTY -> Column(
-                                                                            modifier = Modifier.fillMaxWidth(),
-                                                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                                                        ) {
-                                                                            BrandStarburstEmptyState(
-                                                                                title = stringResource(
-                                                                                    when {
-                                                                                        offline -> R.string.home_empty_offline_title
-                                                                                        tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_title
-                                                                                        else -> R.string.home_empty_no_sessions_title
-                                                                                    },
-                                                                                ),
-                                                                                subtitle = stringResource(
-                                                                                    when {
-                                                                                        offline && tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_offline_subtitle
-                                                                                        offline -> R.string.home_empty_offline_subtitle
-                                                                                        tokens.capabilities.showEditorialDoubleRules -> R.string.home_paper_empty_subtitle
-                                                                                        else -> R.string.home_empty_no_sessions_subtitle
-                                                                                    },
-                                                                                ),
-                                                                                night = night,
-                                                                                palette = palette,
-                                                                                paper = !tokens.capabilities.floatingChrome,
-                                                                                reduceMotion = reduceMotion,
+                                                                        HomeSessionsSurfacePhase.EMPTY -> {
+                                                                            val resolvedEmptyMode =
+                                                                                if (emptyStateMode == HomeEmptyStateMode.ActiveSessions) {
+                                                                                    HomeEmptyStateMode.ConnectedEmpty
+                                                                                } else {
+                                                                                    emptyStateMode
+                                                                                }
+                                                                            val firstReadyPlatform = HomeHeadlessPresenter.resolveFirstReadyPlatform(
+                                                                                visiblePlatforms = visiblePlatforms,
+                                                                                accountsByPlatform = accountsByPlatform,
                                                                             )
-                                                                            UnifiedOfflineDemoEmptyActions(
+                                                                            UnifiedHomeEmptyStateCard(
+                                                                                mode = resolvedEmptyMode,
+                                                                                activeHostLabel = activeHostLabel,
+                                                                                readyPlatforms = visiblePlatforms,
+                                                                                firstReadyPlatform = firstReadyPlatform,
                                                                                 onScanQr = onScanPairingQr,
-                                                                                onTryDemo = onEnterOfflineDemo,
+                                                                                onTryDemo = if (state.offlineDemoMode) onResetOfflineDemo else onEnterOfflineDemo,
                                                                                 onConnectPc = onOpenConnectionSettings,
+                                                                                onRetryConnection = onRefresh,
+                                                                                onStartFirstSession = onOpenCreateSession,
+                                                                                onOpenArchived = {
+                                                                                    search.close()
+                                                                                    showArchivedInRecent = true
+                                                                                    route = "recent"
+                                                                                },
                                                                                 tokens = tokens,
                                                                                 provider = provider,
                                                                             )
-                                                                            if (!offline && !state.offlineDemoMode) {
-                                                                                PocketButton(
-                                                                                    text = stringResource(R.string.home_archived_action_view_entry),
-                                                                                    onClick = {
-                                                                                        search.close()
-                                                                                        showArchivedInRecent = true
-                                                                                        route = "recent"
-                                                                                    },
-                                                                                    tone = PocketButtonTone.SECONDARY,
-                                                                                    compact = true,
-                                                                                    leadingIcon = { tint ->
-                                                                                        ArchivedBoxGlyph(tint = tint, size = 14.dp)
-                                                                                    },
-                                                                                )
-                                                                            }
                                                                         }
 
                                                                         HomeSessionsSurfacePhase.CONTENT -> UnifiedHomeSessionsSection(

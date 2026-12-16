@@ -115,7 +115,8 @@ Codex 对本机已迁移的会话读取线程索引 `is_pinned`，旧版桌面 I
 
 [移动路由](../../gateway/bff/routes.mjs) · [下载处理](../../gateway/bff/app-releases.mjs) · [端侧更新](../../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/)
 
-### v0.1.13 接口补充
-- `GET /api/agents/sessions?archivedOnly=true`：返回已归档会话分页列表，支持 `q` 标题搜索与跨主机聚合。
-- `GET S/messages?view=document`：同步支持 Markdown 内嵌本地图片与离线 `.html` 沙盒报告读取，图片/视频预览采用独立 LRU 缓存池并支持大视频自动转码流式透传。
+### v0.1.13 – v0.1.14 接口补充
+- `GET /api/agents/sessions?archivedOnly=true`：返回已归档会话分页列表，支持 `q` 标题搜索与跨主机聚合（端侧主机池层缓存 60s 秒开，支持下拉强刷与归档/恢复即时失效）。
+- `GET S/messages?view=document`：同步支持 Markdown 内嵌本地图片与离线 `.html` 沙盒报告读取，预览子目录放行 `exports` / `review_bundle` 且支持在 `/setup` 常规设置直接增配 `defaultWorkspaces`；图片/视频预览采用独立 LRU 缓存池并支持大视频自动转码流式透传。
 - `GET /api/agents/sessions/:id/messages`：支持 Codex 回复内联图片引用与 Antigravity `carousel` 多图/GitHub Alerts 富文本投影。
+- `GET /__agent_pocket/setup/status`、`GET /__agent_pocket/setup/update-check`、`POST /__agent_pocket/setup/update-apply`：环回 `/setup` 专属状态与便携包 2 MB 轻量更新接口，提供手机首次扫码连上实时回执与 SHA-256 校验原地热更新（保留 `runtime/` 与 `gateway.json`）。

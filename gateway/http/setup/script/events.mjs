@@ -38,7 +38,48 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     }
   }
 
+  function stopStatusPoll() {
+    if (statusPollTimer) {
+      clearTimeout(statusPollTimer);
+      statusPollTimer = 0;
+    }
+  }
+
+  function observeMobileActivity(activity) {
+    if (!activity || typeof activity !== "object") return;
+    const count = Number(activity.totalAuthenticatedRequests) || 0;
+    if (pairBaselineRequests === null) {
+      pairBaselineRequests = count;
+    } else if (count > pairBaselineRequests) {
+      pairSuccessDetected = true;
+      stopStatusPoll();
+      renderPairSuccessBanner();
+    }
+  }
+
+  function scheduleStatusPoll() {
+    stopStatusPoll();
+    if (!token || gatewayStopped || pairSuccessDetected) return;
+    if (document.visibilityState !== "visible") return;
+    statusPollTimer = setTimeout(async () => {
+      statusPollTimer = 0;
+      if (!token || gatewayStopped || pairSuccessDetected || document.visibilityState !== "visible") return;
+      try {
+        const res = await api("/__agent_pocket/setup/status");
+        if (state && res?.mobileActivity) {
+          state.mobileActivity = res.mobileActivity;
+          observeMobileActivity(res.mobileActivity);
+        }
+      } catch {
+        /* ignore transient polling failures */
+      } finally {
+        if (!pairSuccessDetected) scheduleStatusPoll();
+      }
+    }, 5000);
+  }
+
   function renderStoppedView(port) {
+    stopStatusPoll();
     gatewayStopped = true;
     stoppedPort = Number(port) || Number(state?.port) || stoppedPort || 8899;
     $("appMain").classList.add("hidden");
@@ -46,6 +87,8 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     $("stopConfirmSheet").classList.add("hidden");
     $("stopConfirmErr").classList.add("hidden");
     $("refreshBtn").classList.add("hidden");
+    $("checkUpdateBtn").classList.add("hidden");
+    $("updateBanner").classList.add("hidden");
     $("stopGatewayBtn").classList.add("hidden");
     $("moreMenuWrap").classList.add("hidden");
     $("desktopFeedback").classList.add("hidden");
@@ -87,11 +130,16 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
 
   async function loadState() {
     if (!token) {
+      stopStatusPoll();
+      pairBaselineRequests = null;
+      pairSuccessDetected = false;
       $("authCard").classList.remove("hidden");
       $("stoppedCard").classList.add("hidden");
       $("stopConfirmSheet").classList.add("hidden");
       $("appMain").classList.add("hidden");
       $("refreshBtn").classList.add("hidden");
+      $("checkUpdateBtn").classList.add("hidden");
+      $("updateBanner").classList.add("hidden");
       $("stopGatewayBtn").classList.add("hidden");
       $("moreMenuWrap").classList.add("hidden");
       setHeaderMoreMenu(false);
@@ -101,6 +149,7 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     }
     try {
       state = await api("/__agent_pocket/setup/state");
+      observeMobileActivity(state.mobileActivity);
       $("authCard").classList.add("hidden");
       $("authErr").classList.add("hidden");
       $("stoppedCard").classList.add("hidden");
@@ -109,6 +158,7 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       $("appMain").classList.remove("hidden");
       void loadTerminalRequests(state);
       renderAll();
+      scheduleStatusPoll();
       const current = state;
       void api("/__agent_pocket/setup/peers").then(result => {
         if (current !== state || !result.ok || !Array.isArray(result.peers)) return;
@@ -117,6 +167,9 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       }).catch(() => {}); // Discovery is optional and never blocks pairing.
     } catch (err) {
       if (err.status === 401) {
+        stopStatusPoll();
+        pairBaselineRequests = null;
+        pairSuccessDetected = false;
         sessionStorage.removeItem(TOKEN_STORE_KEY);
         token = "";
         gatewayStopped = false;
@@ -124,6 +177,8 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
         $("stopConfirmSheet").classList.add("hidden");
         $("appMain").classList.add("hidden");
         $("refreshBtn").classList.add("hidden");
+        $("checkUpdateBtn").classList.add("hidden");
+        $("updateBanner").classList.add("hidden");
         $("stopGatewayBtn").classList.add("hidden");
         $("moreMenuWrap").classList.add("hidden");
         setHeaderMoreMenu(false);
@@ -242,8 +297,76 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     localStorage.setItem(LANG_STORE_KEY, lang);
     renderAll();
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") scheduleStatusPoll();
+    else stopStatusPoll();
+  });
+
   $("refreshBtn").addEventListener("click", () => {
     void loadState();
+  });
+
+  $("checkUpdateBtn").addEventListener("click", async () => {
+    if (updateBusy || !token) return;
+    const btn = $("checkUpdateBtn");
+    updateBusy = true;
+    btn.disabled = true;
+    $("checkUpdateLbl").textContent = t("checkingUpdate");
+    updateAppliedResult = null;
+    $("updateConfirmBox").classList.add("hidden");
+    try {
+      lastUpdateCheck = await api("/__agent_pocket/setup/update-check");
+    } catch (err) {
+      lastUpdateCheck = { ok: false, error: err?.code || err?.message || "UPDATE_CHECK_FAILED" };
+    } finally {
+      updateBusy = false;
+      btn.disabled = false;
+      $("checkUpdateLbl").textContent = t("checkUpdate");
+      renderUpdateBanner();
+    }
+  });
+  $("updateApplyOpenBtn").addEventListener("click", () => {
+    $("updateApplyOpenBtn").classList.add("hidden");
+    $("updateConfirmBox").classList.remove("hidden");
+  });
+  $("updateCancelBtn").addEventListener("click", () => {
+    $("updateConfirmBox").classList.add("hidden");
+    renderUpdateBanner();
+  });
+  $("updateConfirmBtn").addEventListener("click", async () => {
+    const btn = $("updateConfirmBtn");
+    const cancelBtn = $("updateCancelBtn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    cancelBtn.disabled = true;
+    btn.textContent = t("updateApplying");
+    try {
+      const res = await api("/__agent_pocket/setup/update-apply", {
+        method: "POST",
+        body: { confirm: true },
+      });
+      if (res.applied) {
+        updateAppliedResult = res;
+        lastUpdateCheck = null;
+      } else if (res.alreadyUpToDate) {
+        lastUpdateCheck = { ok: true, updateAvailable: false, currentVersion: res.currentVersion, latestVersion: res.latestVersion, tagName: res.tagName };
+      }
+      renderUpdateBanner();
+    } catch (err) {
+      lastUpdateCheck = { ok: false, error: err?.code || err?.message || "UPDATE_CHECK_FAILED" };
+      renderUpdateBanner();
+    } finally {
+      btn.disabled = false;
+      cancelBtn.disabled = false;
+      btn.textContent = t("updateApplyConfirm");
+      $("updateConfirmBox").classList.add("hidden");
+    }
+  });
+  $("updateDismissBtn").addEventListener("click", () => {
+    lastUpdateCheck = null;
+    updateAppliedResult = null;
+    $("updateConfirmBox").classList.add("hidden");
+    renderUpdateBanner();
   });
 
   $("authForm").addEventListener("submit", (e) => {
@@ -273,6 +396,7 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       showToast($("studioError"), localizedError(error), "err");
     } finally {
       renderStudio();
+      syncAdvancedOpsDrawer();
     }
   }
   async function setAutostartEnabled(enabled) {
@@ -299,6 +423,7 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     }
   }
   $("autostartToggleBtn").addEventListener("click", () => void setAutostartEnabled(!state?.autostart?.enabled));
+  $("pairSuccessAutostartBtn").addEventListener("click", () => void setAutostartEnabled(true));
   $("sshServicesCopy").addEventListener("click", () => void copyText("services.msc", $("sshServicesCopy")));
   $("studioToggleBtn").addEventListener("click", () => void setStudioEnabled(!state.browserBridge.configured));
   $("studioDynamicBtn").addEventListener("click", () => void setStudioEnabled(true));
@@ -336,8 +461,10 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       mountSafeSvg($("qrSlot"), res.svg);
       renderKeyDisplay();
       showToast($("pairToast"), t("rotatedOk"), "ok");
+      syncAdvancedOpsDrawer();
     } catch (err) {
       showToast($("pairToast"), localizedError(err), "err");
+      syncAdvancedOpsDrawer();
     } finally {
       $("rotateConfirmBtn").disabled = false;
       $("rotateConfirmBox").classList.add("hidden");
@@ -402,6 +529,14 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
     try {
       lastDiag = await api("/__agent_pocket/setup/sentinel", { method: "POST", body: {} });
       renderDiagnostics();
+      if (!pairSuccessDetected) {
+        try {
+          const st = await api("/__agent_pocket/setup/status");
+          if (st?.mobileActivity) {
+            pairBaselineRequests = Number(st.mobileActivity.totalAuthenticatedRequests) || pairBaselineRequests || 0;
+          }
+        } catch { /* ignore */ }
+      }
     } catch (err) {
       lastDiag = {
         checks: [{ id: "error", name: "Diagnostics", nameZh: "自检", nameEn: "Diagnostics", status: "error", summary: localizedError(err) }],

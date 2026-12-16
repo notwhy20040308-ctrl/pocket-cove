@@ -33,6 +33,13 @@ internal enum class HomePresentation {
     }
 }
 
+internal enum class HomeEmptyStateMode {
+    FreshUnpaired,
+    PairedOffline,
+    ConnectedEmpty,
+    ActiveSessions,
+}
+
 data class HomeContinuitySnapshot(
     val perspective: String = "platform",
     val directorySubroute: String = "home",
@@ -83,7 +90,8 @@ internal data class HomeDirectoryDerivation(
     val accountsByPlatform: Map<String, List<WorkbenchModels.AccountQuotaOverview>>,
     val unassignedSessions: List<SessionProjection>,
     val effectiveSectionOrder: List<HomeLayoutSection>,
-    val quickJumpSession: SessionProjection?
+    val quickJumpSession: SessionProjection?,
+    val emptyStateMode: HomeEmptyStateMode = HomeEmptyStateMode.ActiveSessions
 ) {
     fun sessionsForPlatform(platform: String): List<SessionProjection> =
         sessionsByPlatform[platform].orEmpty()
@@ -125,7 +133,8 @@ internal object HomeHeadlessPresenter {
     fun derive(
         state: DirectoryProjection,
         configuredSectionOrder: List<HomeLayoutSection> = HomeLayoutSection.DEFAULT_ORDER,
-        engineeringHubEnabled: Boolean = true
+        engineeringHubEnabled: Boolean = true,
+        hasPairedHost: Boolean = state.hasPairedHost
     ): HomeDirectoryDerivation {
         val sortedSessions = sortSessions(state.sessions)
         val sessionsByPlatform = groupSessionsByPlatform(sortedSessions)
@@ -154,9 +163,16 @@ internal object HomeHeadlessPresenter {
             sessionsByPlatform = sessionsByPlatform
         )
         val unassignedSessions = filterUnassignedSessions(sortedSessions)
+        val emptyStateMode = resolveEmptyStateMode(
+            sessionsEmpty = sortedSessions.isEmpty(),
+            offline = offline,
+            offlineDemoMode = state.offlineDemoMode,
+            hasPairedHost = hasPairedHost
+        )
         val effectiveSectionOrder = effectiveHomeSectionOrder(
             configuredOrder = configuredSectionOrder,
-            engineeringHubEnabled = engineeringHubEnabled
+            engineeringHubEnabled = engineeringHubEnabled,
+            suppressSecondarySections = emptyStateMode == HomeEmptyStateMode.FreshUnpaired
         )
         val quickJumpSession = resolveQuickJumpSession(sortedSessions)
 
@@ -171,9 +187,30 @@ internal object HomeHeadlessPresenter {
             accountsByPlatform = accountsByPlatform,
             unassignedSessions = unassignedSessions,
             effectiveSectionOrder = effectiveSectionOrder,
-            quickJumpSession = quickJumpSession
+            quickJumpSession = quickJumpSession,
+            emptyStateMode = emptyStateMode
         )
     }
+
+    fun resolveEmptyStateMode(
+        sessionsEmpty: Boolean,
+        offline: Boolean,
+        offlineDemoMode: Boolean,
+        hasPairedHost: Boolean
+    ): HomeEmptyStateMode = when {
+        !sessionsEmpty || offlineDemoMode -> HomeEmptyStateMode.ActiveSessions
+        offline && !hasPairedHost -> HomeEmptyStateMode.FreshUnpaired
+        offline -> HomeEmptyStateMode.PairedOffline
+        else -> HomeEmptyStateMode.ConnectedEmpty
+    }
+
+    fun resolveFirstReadyPlatform(
+        visiblePlatforms: List<String>,
+        accountsByPlatform: Map<String, List<WorkbenchModels.AccountQuotaOverview>> = emptyMap(),
+        fallback: String = "codex"
+    ): String = visiblePlatforms.firstOrNull { it.isNotBlank() }
+        ?: accountsByPlatform.keys.firstOrNull { it.isNotBlank() }
+        ?: fallback
 
     fun isOffline(stale: Boolean, online: Boolean): Boolean = stale || !online
 
@@ -257,10 +294,13 @@ internal object HomeHeadlessPresenter {
 
     fun effectiveHomeSectionOrder(
         configuredOrder: List<HomeLayoutSection>,
-        engineeringHubEnabled: Boolean
-    ): List<HomeLayoutSection> =
-        if (engineeringHubEnabled) configuredOrder
-        else configuredOrder.filter { it != HomeLayoutSection.PROJECT_HUB }
+        engineeringHubEnabled: Boolean,
+        suppressSecondarySections: Boolean = false
+    ): List<HomeLayoutSection> = when {
+        suppressSecondarySections -> configuredOrder.filter { it == HomeLayoutSection.SESSIONS }
+        engineeringHubEnabled -> configuredOrder
+        else -> configuredOrder.filter { it != HomeLayoutSection.PROJECT_HUB }
+    }
 
     fun filterUnassignedSessions(sessions: List<SessionProjection>): List<SessionProjection> =
         sessions.filter { it.projectId.isBlank() }

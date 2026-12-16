@@ -2,6 +2,20 @@
 
 All notable changes to **Pocket Cove** are documented in this file.
 
+## [0.1.14] - 2026-12-16
+
+### Added & Improved
+- **Snowglobe GPU Performance Overhaul & ~60% Smaller R8-Optimized APK**:
+  - Split static offscreen-cached Snowglobe sky (`SnowglobeAtmosphereSky`) from lightweight `SnowglobeParticleOverlay` (pausing particle ticks during phone scroll), added early-out 3-octave FBM & corner-safe bevel rasterization, and enabled R8 release minification in `config/brand.json` (`androidMinifyRelease: true`), cutting the signed Release APK from `72 MB` down to `~27 MB` while boosting cold-start and Compose frame times.
+- **Streamlined Onboarding Information Flow (Android Home + PC `/setup`)**:
+  - Android Home empty states now adapt to real connection state (`UnifiedHomeEmptyStateCard`): **Fresh Unpaired** hides empty quota skeletons and focuses on 30-second QR pairing & 5-second Offline Demo; **Paired Offline** provides 1-tap retry and 5G Tailscale guidance; **Connected Empty** shows detected local engines and a **Start First Session** CTA instead of repeating QR pairing.
+  - PC `/setup` console condenses into a calm 3-step onboarding flow (Ready/Firewall/Tailscale with inline 3-step 5G guide → QR pairing with live **"Phone Connected!"** celebration banner & 1-click Start on Login → Local Engines & 2 MB update check), moving secondary ops tiles into a collapsible Advanced Tools drawer and exposing **Project & Media Workspaces (`defaultWorkspaces`)** directly in General settings.
+- **Instant Archived Sessions Cache**:
+  - Pool-level 60s archived session cache with zero-spinner revisit, pull-to-refresh, and instant optimistic invalidation on archive/unarchive.
+- **Zero-Install Windows Portable Bundle, 2 MB Pure-Node Self-Updater & Tailscale 5G Guide**:
+  - `START.cmd` detects bundled `runtime\node.exe` first, auto-continues after `winget` Node.js installation, auto-closes cleanly 3 seconds after background launch, and supports `START.cmd --update` (`gateway/tools/setup/lite-update.mjs`, zero npm deps, pure-Node ZIP + SHA-256 verification & rollback).
+  - Added deterministic dual-tier release packager (`scripts/package_gateway_release.py` producing both `~2 MB` lite ZIP and `~35 MB` Windows zero-install standalone ZIP with official signed `node.exe`) and bilingual 3-step 5G remote guide (`docs/guides/remote-access-tailscale.md`).
+
 ## [0.1.13] - 2026-12-16
 
 ### Added

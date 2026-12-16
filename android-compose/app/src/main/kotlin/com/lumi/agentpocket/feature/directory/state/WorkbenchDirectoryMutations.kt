@@ -231,6 +231,7 @@ internal fun WorkbenchDirectoryController.performArchiveSession(session: PocketM
             val payload = JSONObject().put("operationId", UUID.randomUUID().toString())
             val receipt = PocketHttp.request(appContext, store, "POST", "/api/agents/sessions/$encoded/archive", payload)
             check(receipt.optBoolean("archived")) { appContext.localizedString(R.string.dir_err_archive_unconfirmed) }
+            onArchivedSessionsMutated()
             if (generation != currentConnectionGeneration()) return@launch
             withContext(projectUpdates) {
                 if (generation != currentConnectionGeneration()) return@withContext
@@ -313,6 +314,7 @@ internal fun WorkbenchDirectoryController.performUnarchiveSession(
             check(receipt.optBoolean("ok", true) && !receipt.optBoolean("archived", true)) {
                 appContext.localizedString(R.string.dir_err_unarchive_unconfirmed)
             }
+            onArchivedSessionsMutated()
             if (generation != currentConnectionGeneration()) return@launch
             performRefreshDirectoryAfterRestore(timestampMs)
             withContext(Dispatchers.Main) {

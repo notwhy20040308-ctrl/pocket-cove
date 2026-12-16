@@ -21,20 +21,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -169,7 +174,23 @@ internal fun ArchivedSessionsPane(
     val demoResetNonce by OfflineDemoArchivedSessionStore.shared.resetNonce.collectAsStateWithLifecycle()
     val appLanguage by AppLanguageStore.languageFlow.collectAsStateWithLifecycle()
 
-    val controller = remember(deskPool, context, isOfflineDemo) {
+    val hostSignature = remember(hostIndex, isOfflineDemo, appLanguage) {
+        if (isOfflineDemo) {
+            "offline-demo:${appLanguage.name}"
+        } else {
+            hostIndex.hosts.joinToString("|") { "${it.hostId}:${it.gatewayId}:${it.alias}:${it.shortCode}" } +
+                "#${hostIndex.active}"
+        }
+    }
+    val cache = remember(deskPool, isOfflineDemo) {
+        if (isOfflineDemo) {
+            ArchivedSessionsCache.offlineDemoShared
+        } else {
+            deskPool.archivedSessionsCache
+        }
+    }
+
+    val controller = remember(deskPool, context, isOfflineDemo, cache) {
         val gateway: ArchivedSessionsGateway = if (isOfflineDemo) {
             OfflineDemoArchivedGateway(context = context)
         } else {
@@ -178,6 +199,8 @@ internal fun ArchivedSessionsPane(
         ArchivedSessionsController(
             scope = scope,
             gateway = gateway,
+            cache = cache,
+            initialHostSignature = hostSignature,
             onRestored = { restored ->
                 if (deskPool != null) {
                     if (isOfflineDemo) {
@@ -210,16 +233,20 @@ internal fun ArchivedSessionsPane(
         )
     }
 
-    val hostSignature = remember(hostIndex, isOfflineDemo, appLanguage) {
-        if (isOfflineDemo) {
-            "offline-demo:${appLanguage.name}"
-        } else {
-            hostIndex.hosts.joinToString("|") { "${it.hostId}:${it.gatewayId}:${it.alias}:${it.shortCode}" } +
-                "#${hostIndex.active}"
-        }
-    }
+    var lastObservedRefreshNonce by remember(controller) { mutableIntStateOf(refreshNonce) }
+    var lastObservedDemoResetNonce by remember(controller) { mutableIntStateOf(demoResetNonce) }
     LaunchedEffect(controller, hostSignature, refreshNonce, demoResetNonce) {
-        controller.refresh()
+        val forcedByRefresh = refreshNonce != lastObservedRefreshNonce
+        val forcedByDemoReset = demoResetNonce != lastObservedDemoResetNonce
+        lastObservedRefreshNonce = refreshNonce
+        lastObservedDemoResetNonce = demoResetNonce
+        if (forcedByDemoReset && isOfflineDemo) {
+            cache.clear()
+        }
+        controller.loadForHost(
+            hostSignature = hostSignature,
+            forceRefresh = forcedByRefresh || forcedByDemoReset,
+        )
     }
     LaunchedEffect(controller, externalQuery) {
         if (externalQuery != null) {
@@ -265,6 +292,7 @@ internal fun ArchivedSessionsPane(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ArchivedSessionsPaneContent(
     state: ArchivedSessionsState,
@@ -361,122 +389,123 @@ internal fun ArchivedSessionsPaneContent(
             )
         }
 
-        when (state.phase) {
-            ArchivedListPhase.LOADING -> ArchivedLoadingState(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPad, vertical = 24.dp),
-                tokens = tokens,
-            )
+        PullToRefreshBox(
+            isRefreshing = state.loading && state.phase != ArchivedListPhase.LOADING,
+            onRefresh = onRetry,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when (state.phase) {
+                ArchivedListPhase.LOADING -> ArchivedLoadingState(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = horizontalPad, vertical = 24.dp),
+                    tokens = tokens,
+                )
 
-            ArchivedListPhase.ERROR -> ArchivedLoadErrorState(
-                errors = state.scopedHostErrors,
-                onRetry = onRetry,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPad, vertical = 16.dp),
-                tokens = tokens,
-                provider = provider,
-            )
+                ArchivedListPhase.ERROR -> ArchivedLoadErrorState(
+                    errors = state.scopedHostErrors,
+                    onRetry = onRetry,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalPad, vertical = 16.dp),
+                    tokens = tokens,
+                    provider = provider,
+                )
 
-            ArchivedListPhase.EMPTY -> ArchivedEmptyState(
-                title = stringResource(R.string.home_archived_empty_title),
-                subtitle = stringResource(R.string.home_archived_empty_subtitle),
-                actionLabel = null,
-                onAction = null,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPad, vertical = 16.dp),
-                tokens = tokens,
-                provider = provider,
-            )
+                ArchivedListPhase.EMPTY -> ArchivedEmptyState(
+                    title = stringResource(R.string.home_archived_empty_title),
+                    subtitle = stringResource(R.string.home_archived_empty_subtitle),
+                    actionLabel = null,
+                    onAction = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = horizontalPad, vertical = 16.dp),
+                    tokens = tokens,
+                    provider = provider,
+                )
 
-            ArchivedListPhase.CONTENT -> {
-                if (visibleItems.isEmpty()) {
-                    ArchivedEmptyState(
-                        title = stringResource(R.string.home_archived_search_empty_title),
-                        subtitle = stringResource(R.string.home_archived_search_empty_subtitle),
-                        actionLabel = if (query.isNotBlank()) stringResource(R.string.home_archived_clear_search) else null,
-                        onAction = if (query.isNotBlank()) { { onQueryChange("") } } else null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalPad, vertical = 16.dp),
-                        tokens = tokens,
-                        provider = provider,
-                    )
-                } else {
-                    val countText = if (query.isNotBlank()) {
-                        stringResource(R.string.home_archived_search_count_fmt, visibleItems.size)
-                    } else {
-                        stringResource(R.string.home_archived_count_fmt, visibleItems.size)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalPad, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = countText,
-                            fontSize = 11.sp,
-                            fontFamily = tokens.typography.metaFont,
-                            fontWeight = FontWeight.Medium,
-                            color = tokens.colors.inkSecondary,
-                            style = TabularNumStyle,
+                ArchivedListPhase.CONTENT -> {
+                    if (visibleItems.isEmpty()) {
+                        ArchivedEmptyState(
+                            title = stringResource(R.string.home_archived_search_empty_title),
+                            subtitle = stringResource(R.string.home_archived_search_empty_subtitle),
+                            actionLabel = if (query.isNotBlank()) stringResource(R.string.home_archived_clear_search) else null,
+                            onAction = if (query.isNotBlank()) { { onQueryChange("") } } else null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = horizontalPad, vertical = 16.dp),
+                            tokens = tokens,
+                            provider = provider,
                         )
-                        if (state.loading || state.searchingRemote) {
-                            CircularProgressIndicator(
-                                strokeWidth = 1.6.dp,
-                                color = tokens.colors.accent,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-
-                    val listContainerMod = if (embeddedInPad) {
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
                     } else {
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    }
-
-                    LazyColumn(
-                        modifier = listContainerMod,
-                        contentPadding = PaddingValues(
-                            start = horizontalPad,
-                            end = horizontalPad,
-                            top = 4.dp,
-                            bottom = bottomPadding,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(if (embeddedInPad) 0.dp else 8.dp),
-                    ) {
-                        itemsIndexed(
-                            items = visibleItems,
-                            key = { _, entry -> entry.compositeKey },
-                        ) { idx, entry ->
-                            if (embeddedInPad && idx > 0) {
-                                Box(modifier = Modifier.padding(start = 42.dp, end = 6.dp)) {
-                                    provider.ChromeDivider(tokens = tokens)
+                        val countText = if (query.isNotBlank()) {
+                            stringResource(R.string.home_archived_search_count_fmt, visibleItems.size)
+                        } else {
+                            stringResource(R.string.home_archived_count_fmt, visibleItems.size)
+                        }
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPad, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = countText,
+                                    fontSize = 11.sp,
+                                    fontFamily = tokens.typography.metaFont,
+                                    fontWeight = FontWeight.Medium,
+                                    color = tokens.colors.inkSecondary,
+                                    style = TabularNumStyle,
+                                )
+                                if (state.loading || state.searchingRemote) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 1.6.dp,
+                                        color = tokens.colors.accent,
+                                        modifier = Modifier.size(13.dp),
+                                    )
                                 }
                             }
-                            ArchivedSessionRow(
-                                entry = entry,
-                                isRestoring = entry.target in state.restoringTargets,
-                                restoreError = state.restoreErrors[entry.target],
-                                embeddedInPad = embeddedInPad,
-                                onInspect = { onInspect(entry) },
-                                onRestore = { onRestore(entry) },
-                                tokens = tokens,
-                                provider = provider,
-                            )
+
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(
+                                    start = horizontalPad,
+                                    end = horizontalPad,
+                                    top = 4.dp,
+                                    bottom = bottomPadding,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(if (embeddedInPad) 0.dp else 8.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = visibleItems,
+                                    key = { _, entry -> entry.compositeKey },
+                                ) { idx, entry ->
+                                    if (embeddedInPad && idx > 0) {
+                                        Box(modifier = Modifier.padding(start = 42.dp, end = 6.dp)) {
+                                            provider.ChromeDivider(tokens = tokens)
+                                        }
+                                    }
+                                    ArchivedSessionRow(
+                                        entry = entry,
+                                        isRestoring = entry.target in state.restoringTargets,
+                                        restoreError = state.restoreErrors[entry.target],
+                                        embeddedInPad = embeddedInPad,
+                                        onInspect = { onInspect(entry) },
+                                        onRestore = { onRestore(entry) },
+                                        tokens = tokens,
+                                        provider = provider,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

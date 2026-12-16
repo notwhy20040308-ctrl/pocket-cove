@@ -198,6 +198,7 @@ internal class PocketSessionLifecycle(
                 )
             }
             if (wasActive) closeChatToHome()
+            ArchivedSessionsCache.offlineDemoShared.clear()
             showToast(appContext.localizedString(R.string.dir_toast_archived, session.displayTitle))
             return
         }

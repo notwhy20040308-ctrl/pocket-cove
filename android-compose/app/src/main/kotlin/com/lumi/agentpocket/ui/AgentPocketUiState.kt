@@ -58,6 +58,7 @@ data class AgentPocketUiState(
     val fixtureScenario: WorkbenchModels.FixtureScenario = WorkbenchModels.FixtureScenario.LIVE,
     val demoTools: Boolean = false,
     val offlineDemoMode: Boolean = false,
+    val hasPairedHost: Boolean = false,
     val statusLine: String = "正在连接电脑中枢…",
     val rttMs: Long = -1L,
     val connMeta: PocketModels.ConnectionMeta = PocketModels.ConnectionMeta(),

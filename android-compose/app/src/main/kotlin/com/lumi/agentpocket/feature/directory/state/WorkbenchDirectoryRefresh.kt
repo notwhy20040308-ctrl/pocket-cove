@@ -378,6 +378,7 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
             platformSchedules = if (parsedSchedules.isNotEmpty()) parsedSchedules else if (scenario != WorkbenchModels.FixtureScenario.LIVE) WorkbenchModels.fixturePlatformSchedules() else emptyList(),
             connMeta = if (scenario == WorkbenchModels.FixtureScenario.OFFLINE_STALE) it.connMeta
             else resolveDirectoryConnection(cm, it.connMeta, hasFreshChatStream(it.activeSession?.id), gatewayHealth),
+            hasPairedHost = it.hasPairedHost || sessResp != null,
             rttMs = PocketHttp.effectiveNetworkRttMs(),
             serverTimelineSupported = serverTimeline?.optJSONArray("projects") != null,
             directoryAccounts = if (sessResp == null) {

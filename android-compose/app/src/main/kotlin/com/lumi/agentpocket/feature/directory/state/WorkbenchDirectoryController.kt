@@ -29,7 +29,8 @@ internal class WorkbenchDirectoryController(
     internal val onCheckAutoUpdate: () -> Unit,
     internal val onConnectionReset: () -> Unit = {},
     internal val onCacheGatewayChanged: suspend () -> Unit = {},
-    internal val onDirectoryRefreshed: (List<PocketModels.SessionItem>) -> Unit = {}
+    internal val onDirectoryRefreshed: (List<PocketModels.SessionItem>) -> Unit = {},
+    internal val onArchivedSessionsMutated: () -> Unit = {}
 ) {
     internal val directoryRefresh = DirectoryRefreshSlot()
     internal var loadMoreSessionsJob: Job? = null
@@ -425,10 +426,10 @@ internal class WorkbenchDirectoryController(
             "net_mode" to "auto",
             "app_key" to ""
         )
-        val persisted = withContext(Dispatchers.IO) {
+        val persistedAndPaired = withContext(Dispatchers.IO) {
             synchronized(store) {
                 if (values.all { (key, value) -> store.get(key, defaults[key].orEmpty()) == value }) {
-                    return@withContext false
+                    return@withContext null
                 }
                 val endpointOrAuthChanged = listOf("public_base", "lan_base", "relay_base", "relay_invite", "app_key")
                     .any { key -> key in values && store.get(key, defaults[key].orEmpty()) != values[key] }
@@ -451,10 +452,11 @@ internal class WorkbenchDirectoryController(
                         cacheGatewayId = nextKnownGw
                     }
                 }
+                PairedHostRegistry(appContext).computeHasPairedHost(store)
             }
-            true
         }
-        if (!persisted) return false
+        if (persistedAndPaired == null) return false
+        val hasPairedAfterSave = persistedAndPaired
         withContext(Dispatchers.Main.immediate) {
             projectWritesUnavailable = false
             catalogue = null
@@ -468,6 +470,7 @@ internal class WorkbenchDirectoryController(
             lastDirectoryAccountsMs = 0
             state.update {
                 it.copy(
+                    hasPairedHost = hasPairedAfterSave,
                     directoryAccounts = emptyMap(),
                     platformDescriptors = emptyMap(),
                     accountQuota = null,

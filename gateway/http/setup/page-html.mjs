@@ -80,6 +80,10 @@ ${SETUP_PAGE_CSS}
       <button type="button" id="refreshBtn" class="dock-btn icon-only hidden" aria-label="Refresh">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/><path d="M13.5 2.5v2.7h-2.7"/></svg>
       </button>
+      <button type="button" id="checkUpdateBtn" class="dock-btn hidden" aria-label="Check Update">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.2V3.8"/><path d="M4.8 6.8 8 3.6l3.2 3.2"/><path d="M3.2 13.4h9.6"/></svg>
+        <span id="checkUpdateLbl"></span>
+      </button>
       <button type="button" id="stopGatewayBtn" class="dock-btn danger-soft hidden" aria-label="Stop Service">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2v5.1"/><path d="M4.6 4.4a5.2 5.2 0 1 0 6.8 0"/></svg>
         <span id="stopGatewayLbl"></span>
@@ -112,6 +116,22 @@ ${SETUP_PAGE_CSS}
   </header>
 
   <div id="desktopFeedback" class="banner hidden" role="status" aria-live="polite"></div>
+  <div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
+    <div class="update-banner-main">
+      <span id="updateBannerText"></span>
+      <a id="updateReleaseLink" class="setup-action mini hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+    <div class="btn-group">
+      <button type="button" class="mini primary hidden" id="updateApplyOpenBtn"></button>
+      <span class="confirm-inline hidden" id="updateConfirmBox">
+        <button type="button" class="mini primary" id="updateConfirmBtn"></button>
+        <button type="button" class="mini ghost" id="updateCancelBtn"></button>
+      </span>
+      <button type="button" class="mini ghost icon-only" id="updateDismissBtn" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+  </div>
   <section id="stopConfirmSheet" class="surface-card stop-confirm-card hidden" role="alertdialog" aria-labelledby="stopConfirmTitle" aria-describedby="stopConfirmDesc">
     <div class="stop-confirm-head">
       <div class="stop-power-badge warn" aria-hidden="true">
@@ -173,11 +193,25 @@ ${SETUP_PAGE_CSS}
       <div id="terminalReverse" aria-live="polite"></div>
     </section>
 
-    <!-- ABOVE THE FOLD: FLAGSHIP PAIRING STUDIO -->
+    <!-- ABOVE THE FOLD: 3-STEP ONBOARDING & PAIRING STUDIO -->
     <section class="surface-card">
+      <div id="pairSuccessBanner" class="pair-success-banner hidden" role="status" aria-live="polite">
+        <div class="pair-success-main">
+          <span class="pair-success-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.5 11.7 12.8 4.8"/></svg>
+          </span>
+          <span id="pairSuccessText" class="pair-success-text"></span>
+        </div>
+        <button type="button" class="mini primary hidden" id="pairSuccessAutostartBtn"></button>
+      </div>
+
       <div class="hero-grid">
-        <!-- LEFT: SCULPTED QR STAGE -->
+        <!-- LEFT: STEP 2 · SCULPTED QR STAGE -->
         <div class="qr-stage">
+          <div class="step-heading step-heading-center">
+            <span class="step-badge">2</span>
+            <span id="step2Label" class="step-label"></span>
+          </div>
           <div class="qr-bezel">
             <span class="qr-tape" aria-hidden="true"></span>
             <div class="qr-inner">
@@ -195,7 +229,7 @@ ${SETUP_PAGE_CSS}
           </div>
         </div>
 
-        <!-- RIGHT: COMPACT TACTILE CONTROL STACK -->
+        <!-- RIGHT: FOCUSED 3-STEP CHECKLIST -->
         <div class="right-stack">
           <div class="hero-lead">
             <div class="hero-title-row">
@@ -212,180 +246,215 @@ ${SETUP_PAGE_CSS}
             </div>
           </div>
 
-          <!-- 1. APP KEY CAPSULE -->
-          <div class="tile">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="tile-label" id="keyLabel">App Key</span>
-                <div class="mono-pill" id="appKeyBox"></div>
-              </div>
-              <div class="btn-group">
-                <button type="button" class="mini" id="toggleKeyBtn"></button>
-                <button type="button" class="mini" id="copyKeyBtn"></button>
-                <button type="button" class="mini danger-soft" id="rotateKeyBtn"></button>
-                <span class="confirm-inline hidden" id="rotateConfirmBox">
-                  <button type="button" class="mini danger-soft" id="rotateConfirmBtn"></button>
-                  <button type="button" class="mini ghost" id="rotateCancelBtn"></button>
-                </span>
-              </div>
-            </div>
-            <div id="pairToast" class="banner ok hidden"></div>
-          </div>
-
-          <!-- 2. NETWORK & FIREWALL TACTILE ROW -->
-          <div class="tile">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="dot neutral" id="fwDot"></span>
-                <span class="tile-title" id="fwTitle"></span>
-                <span class="tag neutral" id="fwStatusTag"></span>
-                <span class="tag neutral" id="scopeTag"></span>
-              </div>
-              <div class="btn-group">
-                <button type="button" class="mini ghost icon-only" id="fwInfoBtn" aria-label="Firewall info" title="Details">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5h.01" stroke-linecap="round"/></svg>
-                </button>
-                <button type="button" class="mini primary hidden" id="fwAllowOpenBtn"></button>
-                <button type="button" class="mini danger-soft hidden" id="fwRemoveOpenBtn"></button>
-              </div>
+          <!-- STEP 1: NETWORK READY + FIREWALL + TAILSCALE -->
+          <div class="step-group">
+            <div class="step-heading">
+              <span class="step-badge">1</span>
+              <span id="step1Label" class="step-label"></span>
             </div>
 
-            <div id="fwInfoDrawer" class="sheet hidden">
-              <p class="sheet-body" id="fwScopeNote"></p>
-              <div class="mono-code hidden" id="fwInfoCmd"></div>
+            <!-- FIREWALL TACTILE ROW -->
+            <div class="tile">
+              <div class="tile-row">
+                <div class="tile-left">
+                  <span class="dot neutral" id="fwDot"></span>
+                  <span class="tile-title" id="fwTitle"></span>
+                  <span class="tag neutral" id="fwStatusTag"></span>
+                  <span class="tag neutral" id="scopeTag"></span>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="mini ghost icon-only" id="fwInfoBtn" aria-label="Firewall info" title="Details">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5h.01" stroke-linecap="round"/></svg>
+                  </button>
+                  <button type="button" class="mini primary hidden" id="fwAllowOpenBtn"></button>
+                  <button type="button" class="mini danger-soft hidden" id="fwRemoveOpenBtn"></button>
+                </div>
+              </div>
+
+              <div id="fwInfoDrawer" class="sheet hidden">
+                <p class="sheet-body" id="fwScopeNote"></p>
+                <div class="mono-code hidden" id="fwInfoCmd"></div>
+              </div>
+
+              <div id="fwBlockNotice" class="fw-block-box hidden"></div>
+
+              <div id="fwAllowConfirmPanel" class="sheet hidden">
+                <div class="sheet-title" id="fwAllowConfirmTitle"></div>
+                <p class="sheet-body" id="fwAllowConfirmBody"></p>
+                <div class="mono-code" id="fwAllowCmdPreview"></div>
+                <div class="btn-group">
+                  <button type="button" class="mini primary" id="fwAllowConfirmBtn"></button>
+                  <button type="button" class="mini ghost" id="fwAllowCancelBtn"></button>
+                </div>
+              </div>
+
+              <div id="fwRemoveConfirmPanel" class="sheet hidden">
+                <div class="sheet-title" id="fwRemoveConfirmTitle"></div>
+                <p class="sheet-body" id="fwRemoveConfirmBody"></p>
+                <div class="mono-code" id="fwRemoveCmdPreview"></div>
+                <div class="btn-group">
+                  <button type="button" class="mini danger-soft" id="fwRemoveConfirmBtn"></button>
+                  <button type="button" class="mini ghost" id="fwRemoveCancelBtn"></button>
+                </div>
+              </div>
+
+              <div id="fwElevationBox" class="sheet hidden">
+                <div class="sheet-title" id="fwElevationTitle"></div>
+                <p class="sheet-body" id="fwElevationHint"></p>
+                <div class="mono-code" id="fwElevationCmd"></div>
+                <div class="btn-group">
+                  <button type="button" class="mini primary" id="fwCopyAdminCmdBtn"></button>
+                </div>
+              </div>
+
+              <div id="fwToast" class="banner hidden"></div>
             </div>
 
-            <div id="fwBlockNotice" class="fw-block-box hidden"></div>
-
-            <div id="fwAllowConfirmPanel" class="sheet hidden">
-              <div class="sheet-title" id="fwAllowConfirmTitle"></div>
-              <p class="sheet-body" id="fwAllowConfirmBody"></p>
-              <div class="mono-code" id="fwAllowCmdPreview"></div>
-              <div class="btn-group">
-                <button type="button" class="mini primary" id="fwAllowConfirmBtn"></button>
-                <button type="button" class="mini ghost" id="fwAllowCancelBtn"></button>
+            <!-- TAILSCALE ENVIRONMENT & 3-STEP 5G REMOTE GUIDE -->
+            <div class="tile hidden" id="tsTile">
+              <div class="tile-row">
+                <div class="tile-left">
+                  <span class="dot neutral" id="tsDot"></span>
+                  <span class="tile-title" id="tsTitle">Tailscale</span>
+                  <span class="tag neutral" id="tsStatusTag"></span>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="mini hidden" id="tsCopyCmdBtn"></button>
+                  <a class="mini primary hidden" id="tsDownloadLink" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;"></a>
+                </div>
               </div>
-            </div>
-
-            <div id="fwRemoveConfirmPanel" class="sheet hidden">
-              <div class="sheet-title" id="fwRemoveConfirmTitle"></div>
-              <p class="sheet-body" id="fwRemoveConfirmBody"></p>
-              <div class="mono-code" id="fwRemoveCmdPreview"></div>
-              <div class="btn-group">
-                <button type="button" class="mini danger-soft" id="fwRemoveConfirmBtn"></button>
-                <button type="button" class="mini ghost" id="fwRemoveCancelBtn"></button>
+              <div class="sheet hidden" id="tsHintSheet" style="margin-top:4px;">
+                <p class="sheet-body" id="tsHintBody"></p>
+                <div class="mono-code hidden" id="tsInstallCmd"></div>
               </div>
-            </div>
-
-            <div id="fwElevationBox" class="sheet hidden">
-              <div class="sheet-title" id="fwElevationTitle"></div>
-              <p class="sheet-body" id="fwElevationHint"></p>
-              <div class="mono-code" id="fwElevationCmd"></div>
-              <div class="btn-group">
-                <button type="button" class="mini primary" id="fwCopyAdminCmdBtn"></button>
-              </div>
-            </div>
-
-            <div id="fwToast" class="banner hidden"></div>
-          </div>
-
-          <!-- 2.5 TAILSCALE ENVIRONMENT & INSTALL RECOMMENDATION -->
-          <div class="tile hidden" id="tsTile">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="dot neutral" id="tsDot"></span>
-                <span class="tile-title" id="tsTitle">Tailscale</span>
-                <span class="tag neutral" id="tsStatusTag"></span>
-              </div>
-              <div class="btn-group">
-                <button type="button" class="mini hidden" id="tsCopyCmdBtn"></button>
-                <a class="mini primary hidden" id="tsDownloadLink" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;"></a>
-              </div>
-            </div>
-            <div class="sheet hidden" id="tsHintSheet" style="margin-top:8px;">
-              <p class="sheet-body" id="tsHintBody"></p>
-              <div class="mono-code hidden" id="tsInstallCmd"></div>
+              <details id="tsGuideDetails" class="ts-guide">
+                <summary id="tsGuideSummary"></summary>
+                <ol class="ts-guide-list">
+                  <li id="tsGuideStep1"></li>
+                  <li id="tsGuideStep2"></li>
+                  <li id="tsGuideStep3"></li>
+                </ol>
+              </details>
             </div>
           </div>
 
-          <section class="tile hidden" id="peerTile" aria-labelledby="peerTitle" aria-live="polite">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="tile-title" id="peerTitle"></span>
-                <span class="tag neutral" id="peerCount"></span>
-              </div>
+          <!-- STEP 3: START ON LOGIN + LOCAL ENGINES -->
+          <div class="step-group">
+            <div class="step-heading">
+              <span class="step-badge">3</span>
+              <span id="step3Label" class="step-label"></span>
             </div>
-            <p class="sheet-body" id="peerNames"></p>
-            <p class="field-hint" id="peerHint"></p>
-            <div id="peerTerminalActions"></div>
-          </section>
 
-          <section class="tile hidden" id="sshSetupTile" aria-labelledby="sshTitle">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="tile-title" id="sshTitle"></span>
-                <span class="tag neutral" id="sshStatus"></span>
+            <!-- AUTOSTART ON LOGIN -->
+            <section class="tile hidden" id="autostartTile" aria-labelledby="autostartTitle">
+              <div class="tile-row">
+                <div class="tile-left">
+                  <span class="dot neutral" id="autostartDot"></span>
+                  <span class="tile-title" id="autostartTitle"></span>
+                  <span class="tag neutral" id="autostartStatusTag"></span>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="mini" id="autostartToggleBtn"></button>
+                </div>
               </div>
-              <div class="btn-group">
-                <a class="setup-action mini primary hidden" id="sshWindowsSettings" href="ms-settings:optionalfeatures"></a>
-                <button type="button" class="mini hidden" id="sshServicesCopy"></button>
-              </div>
-            </div>
-            <p class="field-hint" id="sshSetupHint"></p>
-          </section>
+              <p class="field-hint" id="autostartHint"></p>
+              <div id="autostartToast" class="banner hidden"></div>
+            </section>
 
-          <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
-            <div class="tile-row">
-              <span class="tile-title" id="studioTitle"></span>
-              <div class="btn-group">
-                <button type="button" class="mini hidden" id="studioDynamicBtn"></button>
-                <button type="button" class="mini" id="studioToggleBtn"></button>
+            <!-- LOCAL SERVICES & QUICK DIAGNOSTICS -->
+            <div class="tile">
+              <div class="tile-row">
+                <span class="tile-title" id="healthTitle"></span>
+                <button type="button" class="mini" id="runDiagBtn"></button>
               </div>
+              <div class="adapter-grid" id="adapterList"></div>
+              <div class="diag-list hidden" id="diagBox"></div>
             </div>
-            <p class="sheet-body" id="studioStatus" aria-live="polite"></p>
-            <div id="studioRestart" class="banner warn hidden"></div>
-            <details id="studioCommands" class="advanced hidden">
-              <summary id="studioCommandsTitle"></summary>
-              <p class="field-hint" id="studioCommandHint"></p>
-              <p class="field-hint" id="studioOutputPath"></p>
-              <div class="mono-code" id="studioBuildCommand"></div>
-              <button type="button" class="mini" id="studioBuildCopy"></button>
-              <div id="studioLauncher">
-                <div class="mono-code" id="studioLaunchCommand"></div>
-                <button type="button" class="mini" id="studioLaunchCopy"></button>
-              </div>
-            </details>
-            <div id="studioError" class="banner hidden"></div>
-          </section>
-
-          <!-- 2.8 AUTOSTART ON LOGIN -->
-          <section class="tile hidden" id="autostartTile" aria-labelledby="autostartTitle">
-            <div class="tile-row">
-              <div class="tile-left">
-                <span class="dot neutral" id="autostartDot"></span>
-                <span class="tile-title" id="autostartTitle"></span>
-                <span class="tag neutral" id="autostartStatusTag"></span>
-              </div>
-              <div class="btn-group">
-                <button type="button" class="mini" id="autostartToggleBtn"></button>
-              </div>
-            </div>
-            <p class="field-hint" id="autostartHint"></p>
-            <div id="autostartToast" class="banner hidden"></div>
-          </section>
-
-          <!-- 3. LOCAL SERVICES & QUICK DIAGNOSTICS -->
-          <div class="tile">
-            <div class="tile-row">
-              <span class="tile-title" id="healthTitle"></span>
-              <button type="button" class="mini" id="runDiagBtn"></button>
-            </div>
-            <div class="adapter-grid" id="adapterList"></div>
-            <div class="diag-list hidden" id="diagBox"></div>
           </div>
         </div>
       </div>
     </section>
+
+    <!-- PROGRESSIVE DISCLOSURE: ADVANCED TOOLS DRAWER -->
+    <details id="advancedOpsDetails" class="surface-card advanced-ops">
+      <summary class="advanced-ops-summary">
+        <span class="advanced-ops-heading">
+          <span id="advancedOpsTitle" class="card-title"></span>
+        </span>
+        <span id="advancedOpsMeta" class="tag neutral"></span>
+      </summary>
+      <div class="advanced-ops-body">
+        <!-- APP KEY CAPSULE -->
+        <div class="tile">
+          <div class="tile-row">
+            <div class="tile-left">
+              <span class="tile-label" id="keyLabel">App Key</span>
+              <div class="mono-pill" id="appKeyBox"></div>
+            </div>
+            <div class="btn-group">
+              <button type="button" class="mini" id="toggleKeyBtn"></button>
+              <button type="button" class="mini" id="copyKeyBtn"></button>
+              <button type="button" class="mini danger-soft" id="rotateKeyBtn"></button>
+              <span class="confirm-inline hidden" id="rotateConfirmBox">
+                <button type="button" class="mini danger-soft" id="rotateConfirmBtn"></button>
+                <button type="button" class="mini ghost" id="rotateCancelBtn"></button>
+              </span>
+            </div>
+          </div>
+          <div id="pairToast" class="banner ok hidden"></div>
+        </div>
+
+        <section class="tile hidden" id="peerTile" aria-labelledby="peerTitle" aria-live="polite">
+          <div class="tile-row">
+            <div class="tile-left">
+              <span class="tile-title" id="peerTitle"></span>
+              <span class="tag neutral" id="peerCount"></span>
+            </div>
+          </div>
+          <p class="sheet-body" id="peerNames"></p>
+          <p class="field-hint" id="peerHint"></p>
+          <div id="peerTerminalActions"></div>
+        </section>
+
+        <section class="tile hidden" id="sshSetupTile" aria-labelledby="sshTitle">
+          <div class="tile-row">
+            <div class="tile-left">
+              <span class="tile-title" id="sshTitle"></span>
+              <span class="tag neutral" id="sshStatus"></span>
+            </div>
+            <div class="btn-group">
+              <a class="setup-action mini primary hidden" id="sshWindowsSettings" href="ms-settings:optionalfeatures"></a>
+              <button type="button" class="mini hidden" id="sshServicesCopy"></button>
+            </div>
+          </div>
+          <p class="field-hint" id="sshSetupHint"></p>
+        </section>
+
+        <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
+          <div class="tile-row">
+            <span class="tile-title" id="studioTitle"></span>
+            <div class="btn-group">
+              <button type="button" class="mini hidden" id="studioDynamicBtn"></button>
+              <button type="button" class="mini" id="studioToggleBtn"></button>
+            </div>
+          </div>
+          <p class="sheet-body" id="studioStatus" aria-live="polite"></p>
+          <div id="studioRestart" class="banner warn hidden"></div>
+          <details id="studioCommands" class="advanced hidden">
+            <summary id="studioCommandsTitle"></summary>
+            <p class="field-hint" id="studioCommandHint"></p>
+            <p class="field-hint" id="studioOutputPath"></p>
+            <div class="mono-code" id="studioBuildCommand"></div>
+            <button type="button" class="mini" id="studioBuildCopy"></button>
+            <div id="studioLauncher">
+              <div class="mono-code" id="studioLaunchCommand"></div>
+              <button type="button" class="mini" id="studioLaunchCopy"></button>
+            </div>
+          </details>
+          <div id="studioError" class="banner hidden"></div>
+        </section>
+      </div>
+    </details>
 
     <!-- BELOW THE FOLD: GATEWAY SETTINGS -->
     <section class="surface-card">

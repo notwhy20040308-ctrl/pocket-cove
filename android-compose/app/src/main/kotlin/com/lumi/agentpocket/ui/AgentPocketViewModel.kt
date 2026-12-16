@@ -129,7 +129,11 @@ class AgentPocketViewModel private constructor(
             }
             hosts.pair(resolved)
         }
-        _hostIndex.value = hosts.index()
+        val updatedIndex = hosts.index()
+        _hostIndex.value = updatedIndex
+        if (resolveHasPairedHost(updatedIndex)) {
+            _state.update { if (it.hasPairedHost) it else it.copy(hasPairedHost = true) }
+        }
         leaveHost()
         return id
     }
@@ -209,6 +213,9 @@ class AgentPocketViewModel private constructor(
             referenceNavigation.clear()
         }
         _hostIndex.value = latestIndex
+        if (resolveHasPairedHost(latestIndex)) {
+            _state.update { if (it.hasPairedHost) it else it.copy(hasPairedHost = true) }
+        }
         setAppForeground(true)
         pendingInteractions.resume()
         resumeStreamIfActive()
@@ -224,6 +231,9 @@ class AgentPocketViewModel private constructor(
 
     internal fun syncHostIndexFromPool(latestIndex: HostIndex) {
         _hostIndex.value = latestIndex
+        if (resolveHasPairedHost(latestIndex)) {
+            _state.update { if (it.hasPairedHost) it else it.copy(hasPairedHost = true) }
+        }
     }
 
     internal fun onHostSyncWindowsUpdated() {
@@ -326,6 +336,7 @@ class AgentPocketViewModel private constructor(
         onCloseChat = { closeChat() },
         onCheckAutoUpdate = { updates.checkIfDue(60_000L) },
         onConnectionReset = {
+            onArchivedSessionsMutated?.invoke(store.hostId)
             pendingInteractions.connectionChanged()
             slashCommandsRef?.onConnectionChanged()
             historyRef?.onConnectionChanged()
@@ -334,6 +345,7 @@ class AgentPocketViewModel private constructor(
             extensionHost.onHostChanged(store.hostId)
         },
         onCacheGatewayChanged = {
+            onArchivedSessionsMutated?.invoke(store.hostId)
             pendingInteractions.connectionChanged()
             withContext(Dispatchers.Main.immediate) {
                 auxRef?.clearTelemetryCache()
@@ -350,7 +362,8 @@ class AgentPocketViewModel private constructor(
                 }
             }
         },
-        onDirectoryRefreshed = { sessions -> historyRef?.onDirectoryRefreshed(sessions) }
+        onDirectoryRefreshed = { sessions -> historyRef?.onDirectoryRefreshed(sessions) },
+        onArchivedSessionsMutated = { onArchivedSessionsMutated?.invoke(store.hostId) }
     )
 
     internal val slashCommands = SlashCommandController(
@@ -407,6 +420,7 @@ class AgentPocketViewModel private constructor(
     private val chatNavigation: PocketChatNavigation
     internal val referenceNavigation get() = chatNavigation.referenceNavigation
     internal var activateReferenceHost: ((DeviceSessionTarget, Int?) -> SessionReferenceNavigation?)? = null
+    internal var onArchivedSessionsMutated: ((String) -> Unit)? = null
     private val hubActions: PocketProjectHubActions
     private val handoffs: PocketHandoffActions
 
@@ -800,7 +814,12 @@ class AgentPocketViewModel private constructor(
     fun updateIdea(ideaId: String, title: String, notes: String, tags: String, status: String) = hubActions.updateIdea(ideaId, title, notes, tags, status)
     fun discussIdea(idea: BacklogModels.IdeaItem, origin: HandoffOrigin): String? = handoffs.discussIdea(idea, origin)
     fun promoteIdeaToIssue(idea: BacklogModels.IdeaItem) = hubActions.promoteIdeaToIssue(idea)
-    fun settleMission(missionId: String, memberIds: List<String>? = null, archiveSession: Boolean = false) = hubActions.settleMission(missionId, memberIds, archiveSession)
+    fun settleMission(missionId: String, memberIds: List<String>? = null, archiveSession: Boolean = false) {
+        if (archiveSession && !_state.value.offlineDemoMode) {
+            onArchivedSessionsMutated?.invoke(store.hostId)
+        }
+        hubActions.settleMission(missionId, memberIds, archiveSession)
+    }
     fun haltMission(missionId: String, memberIds: List<String>, mode: String = "pause", reason: String = "手机端操作急停") = hubActions.haltMission(missionId, memberIds, mode, reason)
     private fun handleOfflineDemoSlashExecute(intent: SlashIntent) = demo.handleOfflineDemoSlashExecute(intent)
 

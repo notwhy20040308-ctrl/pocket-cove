@@ -80,6 +80,7 @@ export const terminalConsentScript = `  const terminalPath = "/__agent_pocket/se
     terminalSetup = result;
     renderSshSetup();
     renderTerminalRequests();
+    syncAdvancedOpsDrawer();
   }
 
   async function allowTerminal(request, administrator) {

@@ -35,6 +35,12 @@ export const runtimeScript = `  const TOKEN_STORE_KEY = "pocket_cove_setup_token
   let fwHistoryReqSeq = 0;
   let gatewayStopped = false;
   let stoppedPort = 8899;
+  let pairBaselineRequests = null;
+  let pairSuccessDetected = false;
+  let statusPollTimer = 0;
+  let lastUpdateCheck = null;
+  let updateAppliedResult = null;
+  let updateBusy = false;
 
   const $ = (id) => document.getElementById(id);
   const t = (key, vars) => {
@@ -56,6 +62,10 @@ export const runtimeScript = `  const TOKEN_STORE_KEY = "pocket_cove_setup_token
     if (err?.code === "HISTORY_UNAVAILABLE") return t("errHistoryUnavailable");
     if (err?.code === "SHUTDOWN_UNSUPPORTED") return t("errShutdownUnsupported");
     if (err?.code === "AUTOSTART_UNSUPPORTED") return t("errAutostartUnsupported");
+    if (err?.code === "UPDATE_PORTABLE_ONLY") return t("errUpdatePortableOnly");
+    if (err?.code === "UPDATE_UNSUPPORTED") return t("errUpdateUnsupported");
+    if (err?.code === "UPDATE_CHECK_FAILED") return t("errUpdateCheckFailed");
+    if (err?.code === "UPDATE_IN_PROGRESS") return t("errUpdateInProgress");
     const msg = err?.message || "";
     if (!msg || (lang === "en" && CJK_RE.test(msg))) return t("reqFailed");
     return msg;

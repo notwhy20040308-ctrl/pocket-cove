@@ -18,7 +18,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | H06 | Connection diagnostics | Tap the connection status pill to inspect active link latency and health (also in Settings). |
 | H07 | App update banner | Tap an available update banner to inspect release metadata or dismiss it. |
 | H08 | Quick session peek | Long-press a platform card with recent sessions to slide and jump directly into a session. |
-| H09 | Offline demo showcase sandbox | Tap "Try Offline Demo" from the home empty state or toggle Offline Demo Mode in Settings to explore the data-driven showcase sandbox (`assets/offline-demo/pack-{en,zh}.json`) covering live progress & goals, queued operations, approvals & Q&A cards, subagents, code diffs, rich Markdown (`carousel` + GitHub Alerts), offline `.html` sandboxed reports, multi-host archived session recovery, usage heatmaps, and round breakdowns; tap "Reset Demo" to restore initial mock state or exit back to the live connection. |
+| H09 | Onboarding empty state & offline demo sandbox | Home empty state adapts to real connection state (`UnifiedHomeEmptyStateCard`): Fresh Unpaired suppresses empty quota skeletons and focuses on 30-second QR pairing, 5-second Offline Demo, and Manual Setup; Paired Offline offers retry plus 5G Tailscale reconnect guidance; Connected Empty shows ready engine chips and "Start First Session" CTA. Entering Offline Demo loads the data-driven sandbox (`assets/offline-demo/pack-{en,zh}.json`) covering live progress & goals, queued operations, approvals & Q&A cards, subagents, code diffs, rich Markdown (`carousel` + GitHub Alerts), offline `.html` sandboxed reports, multi-host archived session recovery, usage heatmaps, and round breakdowns; tap "Reset Demo" to restore initial mock state or exit back to the live connection. |
 
 <a id="sessions"></a>
 
@@ -34,7 +34,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | S06 | Rename display alias | Use the chat overflow menu to assign a custom display title. |
 | S07 | Load more sessions | When more sessions exist on the gateway, tap "Load more sessions" at the bottom of the home screen or full session list (Liquid Glass & Paper Journal) to paginate up to 300 sessions with deduplication, cache sync, and loaded/total progress. |
 | S08 | Search home sessions | Tap the search icon in the Liquid Glass or Paper Journal home top bar to filter local sessions immediately by title, ID, workspace, project, or preview, and query the gateway after debounce to merge older history past the initial 60 sessions (graceful offline/legacy fallback). |
-| S09 | Browse & restore archived sessions | Open "Archived" from the home sessions card or All Sessions view (phone & tablet) to search archived threads by title, filter by paired PC, inspect read-only history, and restore any thread back to its original host with one tap. |
+| S09 | Browse & restore archived sessions | Open "Archived" from the home sessions card or All Sessions view (phone & tablet) to search archived threads by title, filter by paired PC, inspect read-only history, and restore any thread back to its original host with one tap; archived lists are cached for 60s at the host pool level for instant 0ms revisits, with pull-to-refresh and immediate invalidation on archive/unarchive. |
 
 <a id="reading"></a>
 

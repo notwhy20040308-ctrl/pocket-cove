@@ -251,6 +251,93 @@ private fun matchArchivedEntryRank(entry: ArchivedSessionEntry, tokens: List<Str
     return if (tokens.all { it in metadata }) 1 else -1
 }
 
+internal data class ArchivedSessionsCacheSnapshot(
+    val hosts: List<ArchivedHostDescriptor>,
+    val entries: List<ArchivedSessionEntry>,
+    val hostHasMore: Map<String, Boolean>,
+    val hostErrors: List<ArchivedHostError>,
+    val fetchedAtMs: Long,
+)
+
+/**
+ * Lightweight in-memory cache of archived sessions keyed by host signature.
+ * Survives navigation between Home / Recent / Archived / Chat, avoids full-screen reload spinners
+ * on revisit, refreshes silently when stale, and invalidates cleanly on archive/unarchive mutations.
+ */
+internal class ArchivedSessionsCache(
+    private val staleAfterMs: Long = DEFAULT_STALE_AFTER_MS,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+) {
+    private val snapshots = LinkedHashMap<String, ArchivedSessionsCacheSnapshot>()
+
+    @Synchronized
+    fun get(hostSignature: String): ArchivedSessionsCacheSnapshot? =
+        if (hostSignature.isBlank()) null else snapshots[hostSignature]
+
+    @Synchronized
+    fun isStale(snapshot: ArchivedSessionsCacheSnapshot): Boolean =
+        nowMs() - snapshot.fetchedAtMs >= staleAfterMs
+
+    @Synchronized
+    fun put(
+        hostSignature: String,
+        hosts: List<ArchivedHostDescriptor>,
+        entries: List<ArchivedSessionEntry>,
+        hostHasMore: Map<String, Boolean>,
+        hostErrors: List<ArchivedHostError>,
+    ) {
+        if (hostSignature.isBlank()) return
+        snapshots[hostSignature] = ArchivedSessionsCacheSnapshot(
+            hosts = hosts,
+            entries = entries,
+            hostHasMore = hostHasMore,
+            hostErrors = hostErrors,
+            fetchedAtMs = nowMs(),
+        )
+    }
+
+    /** Optimistically removes a restored (unarchived) session from cached snapshots. */
+    @Synchronized
+    fun removeTarget(target: DeviceSessionTarget) {
+        val keys = snapshots.keys.toList()
+        for (key in keys) {
+            val snap = snapshots[key] ?: continue
+            val filtered = snap.entries.filterNot { it.target == target }
+            if (filtered.size != snap.entries.size) {
+                snapshots[key] = snap.copy(entries = filtered)
+            }
+        }
+    }
+
+    /** Invalidates cached snapshots covering [hostId], or clears all entries when [hostId] is null/blank. */
+    @Synchronized
+    fun invalidate(hostId: String? = null) {
+        if (hostId.isNullOrBlank()) {
+            snapshots.clear()
+            return
+        }
+        val iterator = snapshots.entries.iterator()
+        while (iterator.hasNext()) {
+            val (sig, snap) = iterator.next()
+            if (snap.hosts.any { it.hostId == hostId } || sig.contains(hostId)) {
+                iterator.remove()
+            }
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        snapshots.clear()
+    }
+
+    companion object {
+        const val DEFAULT_STALE_AFTER_MS = 60_000L
+
+        /** In-memory cache backing Offline Demo mode when LocalDeskPool is null. */
+        val offlineDemoShared = ArchivedSessionsCache()
+    }
+}
+
 internal interface ArchivedSessionsGateway {
     fun listHosts(): List<ArchivedHostDescriptor>
     suspend fun fetchArchived(
@@ -273,8 +360,21 @@ internal class ArchivedSessionsController(
     private val pageLimit: Int = DEFAULT_PAGE_LIMIT,
     private val operationIdFactory: () -> String = { UUID.randomUUID().toString() },
     private val onRestored: suspend (ArchivedSessionEntry) -> Unit = {},
+    private val cache: ArchivedSessionsCache? = null,
+    initialHostSignature: String = "",
 ) {
-    private val _state = MutableStateFlow(ArchivedSessionsState())
+    private var activeHostSignature: String = initialHostSignature
+    private val _state = MutableStateFlow(
+        cache?.get(initialHostSignature)?.let { cached ->
+            ArchivedSessionsState(
+                hosts = cached.hosts,
+                loading = false,
+                entries = cached.entries,
+                hostHasMore = cached.hostHasMore,
+                hostErrors = cached.hostErrors,
+            )
+        } ?: ArchivedSessionsState(),
+    )
     val state: StateFlow<ArchivedSessionsState> = _state.asStateFlow()
 
     private val loadGeneration = AtomicLong(0L)
@@ -283,29 +383,82 @@ internal class ArchivedSessionsController(
     private var searchJob: Job? = null
     private val restoredInCurrentLoad = LinkedHashSet<DeviceSessionTarget>()
 
+    fun loadForHost(
+        hostSignature: String,
+        forceRefresh: Boolean = false,
+    ) {
+        activeHostSignature = hostSignature
+        if (!forceRefresh && hostSignature.isNotBlank()) {
+            val cached = cache?.get(hostSignature)
+            if (cached != null) {
+                applyCachedSnapshot(cached)
+                if (!cache.isStale(cached) && cached.hostErrors.isEmpty()) {
+                    return
+                }
+                fetchFromGateway(hostSignature = hostSignature, silent = true)
+                return
+            }
+        }
+        fetchFromGateway(hostSignature = hostSignature, silent = false)
+    }
+
     fun refresh() {
+        loadForHost(hostSignature = activeHostSignature, forceRefresh = true)
+    }
+
+    private fun applyCachedSnapshot(cached: ArchivedSessionsCacheSnapshot) {
+        _state.update { prev ->
+            val keepHost = prev.selectedHostId?.takeIf { id -> cached.hosts.any { it.hostId == id } }
+            prev.copy(
+                hosts = cached.hosts,
+                selectedHostId = keepHost,
+                loading = false,
+                entries = cached.entries,
+                hostHasMore = cached.hostHasMore,
+                hostErrors = cached.hostErrors,
+            )
+        }
+    }
+
+    private fun fetchFromGateway(
+        hostSignature: String,
+        silent: Boolean,
+    ) {
         val gen = loadGeneration.incrementAndGet()
         searchGeneration.incrementAndGet()
         loadJob?.cancel()
         searchJob?.cancel()
         val hosts = gateway.listHosts()
         synchronized(restoredInCurrentLoad) { restoredInCurrentLoad.clear() }
-        _state.update { prev ->
-            val keepHost = prev.selectedHostId?.takeIf { id -> hosts.any { it.hostId == id } }
-            prev.copy(
-                hosts = hosts,
-                selectedHostId = keepHost,
-                loading = true,
-                searchingRemote = false,
-                hostErrors = emptyList(),
-            )
+        if (!silent) {
+            _state.update { prev ->
+                val keepHost = prev.selectedHostId?.takeIf { id -> hosts.any { it.hostId == id } }
+                prev.copy(
+                    hosts = hosts,
+                    selectedHostId = keepHost,
+                    loading = true,
+                    searchingRemote = false,
+                    hostErrors = emptyList(),
+                )
+            }
         }
         if (hosts.isEmpty()) {
             _state.update {
                 it.copy(
+                    hosts = emptyList(),
+                    selectedHostId = null,
                     loading = false,
                     entries = emptyList(),
                     remoteSearchEntries = emptyList(),
+                    hostHasMore = emptyMap(),
+                    hostErrors = emptyList(),
+                )
+            }
+            if (hostSignature.isNotBlank()) {
+                cache?.put(
+                    hostSignature = hostSignature,
+                    hosts = emptyList(),
+                    entries = emptyList(),
                     hostHasMore = emptyMap(),
                     hostErrors = emptyList(),
                 )
@@ -355,10 +508,25 @@ internal class ArchivedSessionsController(
                 }
             }
             val nextEntries = deduped.values.sortedWith(archivedEntryComparator)
+            val allFailed = nextEntries.isEmpty() && errors.isNotEmpty()
+            if (silent && allFailed && _state.value.entries.isNotEmpty()) {
+                return@launch
+            }
+            if (!allFailed && hostSignature.isNotBlank()) {
+                cache?.put(
+                    hostSignature = hostSignature,
+                    hosts = hosts,
+                    entries = nextEntries,
+                    hostHasMore = hasMoreMap,
+                    hostErrors = errors,
+                )
+            }
             val currentQuery = _state.value.query
             _state.update { prev ->
+                val keepHost = prev.selectedHostId?.takeIf { id -> hosts.any { it.hostId == id } }
                 prev.copy(
                     hosts = hosts,
+                    selectedHostId = keepHost,
                     loading = false,
                     entries = nextEntries,
                     remoteSearchEntries = if (currentQuery.isBlank()) emptyList() else prev.remoteSearchEntries,
@@ -464,6 +632,7 @@ internal class ArchivedSessionsController(
                     gateway.unarchive(entry, opId)
                 }
                 synchronized(restoredInCurrentLoad) { restoredInCurrentLoad.add(target) }
+                cache?.removeTarget(target)
                 _state.update { prev ->
                     prev.copy(
                         entries = prev.entries.filterNot { it.target == target },

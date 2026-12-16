@@ -1,8 +1,8 @@
 package com.lumi.agentpocket
 
+import com.lumi.agentpocket.core.port.HomeEmptyStateMode
 import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.port.HomeRecentGroupingKind
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,7 +83,10 @@ class HomePortTest {
         statusLine: String = "",
         directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
         fixtureScenario: WorkbenchModels.FixtureScenario = WorkbenchModels.FixtureScenario.LIVE,
-        projectNames: Map<String, String> = emptyMap()
+        projectNames: Map<String, String> = emptyMap(),
+        offlineDemoMode: Boolean = false,
+        hasPairedHost: Boolean = false,
+        platformDescriptors: Map<String, PlatformDescriptor> = emptyMap()
     ) = DirectoryProjection(
         appUpdate = AppUpdater.AppUpdateUiState(),
         archivingSessionIds = emptySet(),
@@ -97,7 +100,10 @@ class HomePortTest {
         rttMs = 24L,
         sessions = sessions,
         statusLine = statusLine,
-        themePalette = "mint"
+        themePalette = "mint",
+        offlineDemoMode = offlineDemoMode,
+        platformDescriptors = platformDescriptors,
+        hasPairedHost = hasPairedHost
     )
 
     @Test
@@ -414,5 +420,189 @@ class HomePortTest {
         assertEquals("l1", derivedWithExt.quickJumpSession?.id)
         assertNotNull(derivedWithExt.quickJumpSession)
 
+    }
+
+    @Test
+    fun resolveEmptyStateModeAndSecondarySectionSuppressionHandleAllFourHomeModes() {
+        // 1. Fresh unpaired (offline + 0 sessions + !offlineDemoMode + !hasPairedHost)
+        //    must suppress PLATFORMS_QUOTA and PROJECT_HUB so first launch stays uncluttered.
+        val unpairedState = directoryState(
+            sessions = emptyList(),
+            online = false,
+            stale = true,
+            offlineDemoMode = false,
+            hasPairedHost = false
+        )
+        val unpairedDerived = HomeHeadlessPresenter.derive(
+            state = unpairedState,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = true
+        )
+        assertEquals(HomeEmptyStateMode.FreshUnpaired, unpairedDerived.emptyStateMode)
+        assertEquals(listOf(HomeLayoutSection.SESSIONS), unpairedDerived.effectiveSectionOrder)
+
+        // 2. Paired host currently offline keeps secondary sections visible and enters PairedOffline
+        val pairedOfflineState = directoryState(
+            sessions = emptyList(),
+            online = false,
+            stale = true,
+            offlineDemoMode = false,
+            hasPairedHost = true
+        )
+        val pairedOfflineDerived = HomeHeadlessPresenter.derive(
+            state = pairedOfflineState,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = true
+        )
+        assertEquals(HomeEmptyStateMode.PairedOffline, pairedOfflineDerived.emptyStateMode)
+        assertEquals(HomeLayoutSection.DEFAULT_ORDER, pairedOfflineDerived.effectiveSectionOrder)
+
+        // 3. PC connected with 0 sessions enters ConnectedEmpty (never Scan QR) and resolves first ready platform
+        val descriptors = PlatformDescriptor.parseCatalogue(
+            """{"platforms":[
+                {"id":"antigravity","label":"Antigravity","ready":true,"capabilities":{"canCreate":true}},
+                {"id":"codex","label":"Codex","ready":true,"capabilities":{"canCreate":true}}
+            ]}""".trimIndent()
+        )
+        val connectedEmptyState = directoryState(
+            sessions = emptyList(),
+            online = true,
+            stale = false,
+            offlineDemoMode = false,
+            hasPairedHost = true,
+            platformDescriptors = descriptors
+        )
+        val connectedEmptyDerived = HomeHeadlessPresenter.derive(
+            state = connectedEmptyState,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = false
+        )
+        assertEquals(HomeEmptyStateMode.ConnectedEmpty, connectedEmptyDerived.emptyStateMode)
+        assertEquals(
+            listOf(HomeLayoutSection.SESSIONS, HomeLayoutSection.PLATFORMS_QUOTA),
+            connectedEmptyDerived.effectiveSectionOrder
+        )
+        assertEquals(
+            "antigravity",
+            HomeHeadlessPresenter.resolveFirstReadyPlatform(
+                visiblePlatforms = connectedEmptyDerived.visiblePlatforms,
+                accountsByPlatform = connectedEmptyDerived.accountsByPlatform
+            )
+        )
+        assertEquals(
+            "codex",
+            HomeHeadlessPresenter.resolveFirstReadyPlatform(
+                visiblePlatforms = emptyList(),
+                accountsByPlatform = emptyMap()
+            )
+        )
+
+        // 4. Active sessions (even if offline with cached sessions) or Offline Demo -> ActiveSessions
+        val cachedOfflineSessions = directoryState(
+            sessions = listOf(session("cached-1")),
+            online = false,
+            stale = true,
+            hasPairedHost = false
+        )
+        val activeDerived = HomeHeadlessPresenter.derive(
+            state = cachedOfflineSessions,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = true
+        )
+        assertEquals(HomeEmptyStateMode.ActiveSessions, activeDerived.emptyStateMode)
+        assertEquals(HomeLayoutSection.DEFAULT_ORDER, activeDerived.effectiveSectionOrder)
+
+        val demoEmptyState = directoryState(
+            sessions = emptyList(),
+            online = false,
+            stale = true,
+            offlineDemoMode = true,
+            hasPairedHost = false
+        )
+        val demoDerived = HomeHeadlessPresenter.derive(
+            state = demoEmptyState,
+            configuredSectionOrder = HomeLayoutSection.DEFAULT_ORDER,
+            engineeringHubEnabled = true
+        )
+        assertEquals(HomeEmptyStateMode.ActiveSessions, demoDerived.emptyStateMode)
+        assertEquals(HomeLayoutSection.DEFAULT_ORDER, demoDerived.effectiveSectionOrder)
+    }
+
+    @Test
+    fun resolveHasPairedHostDistinguishesUnpairedLoopbackFromPairedAndManuallyConfiguredHosts() {
+        val freshDefault = HostIndex(HostIndex.DEFAULT, listOf(HostEntry(HostIndex.DEFAULT, "", slotNumber = 1)))
+
+        // Never paired: blank or loopback-only URL with empty app key -> unpaired
+        assertFalse(resolveHasPairedHost(freshDefault))
+        assertFalse(
+            resolveHasPairedHost(
+                hostIndex = freshDefault,
+                connectionSnapshot = HostConnectionSnapshot(
+                    appKey = "",
+                    lanBase = "http://127.0.0.1:8899"
+                )
+            )
+        )
+        assertFalse(
+            resolveHasPairedHost(
+                hostIndex = freshDefault,
+                connectionSnapshot = HostConnectionSnapshot(
+                    appKey = "",
+                    lanBase = "http://192.168.1.6:8899"
+                ),
+                hasExplicitSavedEndpoint = false
+            )
+        )
+
+        // Real non-loopback endpoint + app key -> paired
+        assertTrue(
+            resolveHasPairedHost(
+                hostIndex = freshDefault,
+                connectionSnapshot = HostConnectionSnapshot(
+                    appKey = "secret-key-123",
+                    lanBase = "http://192.168.1.6:8899"
+                )
+            )
+        )
+
+        // Manually saved non-loopback endpoint -> paired
+        assertTrue(
+            resolveHasPairedHost(
+                hostIndex = freshDefault,
+                connectionSnapshot = HostConnectionSnapshot(
+                    appKey = "",
+                    tailscaleBase = "http://100.64.0.12:8899"
+                ),
+                hasExplicitSavedEndpoint = true
+            )
+        )
+
+        // Host metadata evidence (gatewayId / lastConnectedAt / alias / multiple hosts) -> paired
+        assertTrue(
+            resolveHasPairedHost(
+                HostIndex(HostIndex.DEFAULT, listOf(HostEntry(HostIndex.DEFAULT, "", gatewayId = "gw-abc")))
+            )
+        )
+        assertTrue(
+            resolveHasPairedHost(
+                HostIndex(HostIndex.DEFAULT, listOf(HostEntry(HostIndex.DEFAULT, "", lastConnectedAt = 1_700_000_000_000L)))
+            )
+        )
+        assertTrue(
+            resolveHasPairedHost(
+                HostIndex(HostIndex.DEFAULT, listOf(HostEntry(HostIndex.DEFAULT, "Home PC")))
+            )
+        )
+        assertTrue(
+            resolveHasPairedHost(
+                HostIndex(
+                    HostIndex.DEFAULT,
+                    listOf(
+                        HostEntry(HostIndex.DEFAULT, "", slotNumber = 1),
+                        HostEntry("host-2", "", slotNumber = 2)
+                    )
+                )
+            )
+        )
     }
 }

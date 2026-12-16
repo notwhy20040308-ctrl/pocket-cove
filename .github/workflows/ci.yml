@@ -26,6 +26,8 @@ jobs:
           else
             echo "scripts/oss-hygiene-check.mjs not present; running built-in checks"
           fi
+      - name: Run gateway release packager unit tests
+        run: python3 -B -X utf8 -m unittest tests/test_package_gateway_release.py
       - name: Verify Apache-2.0 consistency and zero tracked secrets
         run: |
           node -e '

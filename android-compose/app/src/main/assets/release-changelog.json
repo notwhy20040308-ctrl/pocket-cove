@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.1.14",
+      "versionCode": 16,
+      "date": "2026-12-16",
+      "title": "60fps Snowglobe GPU Overhaul, 60% Smaller R8 APK, 3-Step Onboarding Flow & 5G Tailscale Guide",
+      "highlights": [
+        "Snowglobe & Liquid Glass GPU performance overhaul + R8 release optimization: decoupled static offscreen Snowglobe sky from lightweight particles (pausing during phone scroll), added early-out 3-octave FBM & corner-safe bevel rasterization, and enabled androidMinifyRelease to shrink the signed APK by ~60% (72 MB -> ~27 MB) with faster cold startup",
+        "Streamlined first-run onboarding on Android & PC /setup: Home empty state now cleanly splits Fresh Unpaired (hiding empty quota skeletons), Paired Offline (with 5G Tailscale reconnect guidance), and Connected Empty (ready engine chips + Start First Session CTA); /setup condenses into a 3-step flow with live phone-connected celebration banner, collapsible advanced ops drawer, and editable Project & Media Workspaces",
+        "Instant Archived Sessions cache (60s pool-level cache with pull-to-refresh and immediate archive/unarchive sync)",
+        "Dual-tier Portable PC Gateway & 2 MB self-updater: Windows zero-install standalone bundle (bundled official signed Node.js + MIT notice, auto-closing START.cmd) alongside the ~2 MB lite ZIP and zero-dependency pure-Node SHA-256 updater (START.cmd --update & /setup 1-click update), plus bilingual 3-step 5G Tailscale Remote Access Guide"
+      ]
+    },
+    {
       "versionName": "0.1.13",
       "versionCode": 15,
       "date": "2026-12-16",

@@ -696,4 +696,175 @@ class ArchivedSessionsRecoveryTest {
             assertTrue(store.restoredSessions.value.isEmpty())
         }
     }
+
+    @Test
+    fun cacheHitOnRevisitAvoidsLoadingFlashAndSkipsNetworkWhileFreshThenSilentlyRefreshesWhenStale() = runBlocking {
+        val (_, pair) = hostPair()
+        val (hostA, _) = pair
+        val hostSignature = "${hostA.hostId}:${hostA.gatewayId}#${hostA.hostId}"
+        val initialEntry = entryFor(hostA, "codex:archived-1", title = "Initial Archived", archivedAt = "2026-12-15T09:00:00.000Z")
+        val newerEntry = entryFor(hostA, "codex:archived-2", title = "Newly Archived", archivedAt = "2026-12-15T10:30:00.000Z")
+
+        var clockMs = 1_000_000L
+        val cache = ArchivedSessionsCache(staleAfterMs = 60_000L, nowMs = { clockMs })
+        val fetchCount = AtomicInteger(0)
+        val serverItems = mutableListOf(initialEntry)
+        var staleGate: CompletableDeferred<Unit>? = null
+
+        val gateway = object : ArchivedSessionsGateway {
+            override fun listHosts(): List<ArchivedHostDescriptor> = listOf(hostA)
+
+            override suspend fun fetchArchived(
+                host: ArchivedHostDescriptor,
+                query: String,
+                limit: Int,
+            ): ArchivedHostFetchResult {
+                fetchCount.incrementAndGet()
+                staleGate?.await()
+                return ArchivedHostFetchResult(host = host, entries = serverItems.toList())
+            }
+
+            override suspend fun unarchive(entry: ArchivedSessionEntry, operationId: String) = Unit
+        }
+
+        // First entry: cache miss -> fetches from gateway and populates cache
+        val firstVisit = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Unconfined,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        firstVisit.loadForHost(hostSignature, forceRefresh = false)
+        val firstLoaded = withTimeout(3_000L) { firstVisit.state.first { !it.loading } }
+        assertEquals(1, fetchCount.get())
+        assertEquals(listOf(initialEntry.target), firstLoaded.entries.map { it.target })
+
+        // Revisit while fresh (< 60s): Frame 0 immediately shows cached items, zero loading flash, zero network call
+        clockMs += 15_000L
+        val secondVisit = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Unconfined,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        assertFalse(secondVisit.state.value.loading)
+        assertEquals(ArchivedListPhase.CONTENT, secondVisit.state.value.phase)
+        assertEquals(listOf(initialEntry.target), secondVisit.state.value.entries.map { it.target })
+
+        secondVisit.loadForHost(hostSignature, forceRefresh = false)
+        assertEquals(1, fetchCount.get())
+        assertFalse(secondVisit.state.value.loading)
+        assertEquals(listOf(initialEntry.target), secondVisit.state.value.entries.map { it.target })
+
+        // Revisit after stale threshold (>= 60s): cached items visible immediately, background refresh picks up new item
+        clockMs += 60_000L
+        serverItems.add(newerEntry)
+        staleGate = CompletableDeferred()
+        val staleVisit = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Default,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        staleVisit.loadForHost(hostSignature, forceRefresh = false)
+        assertFalse("Silent stale refresh must not flash loading spinner", staleVisit.state.value.loading)
+        assertEquals(ArchivedListPhase.CONTENT, staleVisit.state.value.phase)
+        assertEquals(listOf(initialEntry.target), staleVisit.state.value.entries.map { it.target })
+
+        staleGate.complete(Unit)
+        val updated = withTimeout(3_000L) {
+            staleVisit.state.first { it.entries.size == 2 }
+        }
+        assertEquals(2, fetchCount.get())
+        assertEquals(listOf(newerEntry.target, initialEntry.target), updated.entries.map { it.target })
+    }
+
+    @Test
+    fun cacheOptimisticallyRemovesRestoredItemInvalidatesOnExternalArchiveAndSupportsForcedRefresh() = runBlocking {
+        val (_, pair) = hostPair()
+        val (hostA, _) = pair
+        val hostSignature = "${hostA.hostId}:${hostA.gatewayId}#${hostA.hostId}"
+        val entry1 = entryFor(hostA, "codex:arch-1", title = "Keep Me", archivedAt = "2026-12-15T09:00:00.000Z")
+        val entry2 = entryFor(hostA, "codex:arch-2", title = "Restore Me", archivedAt = "2026-12-15T10:00:00.000Z")
+        val entry3 = entryFor(hostA, "codex:arch-3", title = "Archived Later", archivedAt = "2026-12-15T11:00:00.000Z")
+
+        val serverItems = mutableListOf(entry1, entry2)
+        val fetchCount = AtomicInteger(0)
+        val cache = ArchivedSessionsCache(staleAfterMs = 60_000L, nowMs = { 5_000L })
+
+        val gateway = object : ArchivedSessionsGateway {
+            override fun listHosts(): List<ArchivedHostDescriptor> = listOf(hostA)
+
+            override suspend fun fetchArchived(
+                host: ArchivedHostDescriptor,
+                query: String,
+                limit: Int,
+            ): ArchivedHostFetchResult {
+                fetchCount.incrementAndGet()
+                return ArchivedHostFetchResult(host = host, entries = serverItems.toList())
+            }
+
+            override suspend fun unarchive(entry: ArchivedSessionEntry, operationId: String) {
+                serverItems.removeAll { it.target == entry.target }
+            }
+        }
+
+        // Initial load populates cache
+        val visit1 = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Unconfined,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        visit1.loadForHost(hostSignature, forceRefresh = false)
+        withTimeout(3_000L) { visit1.state.first { !it.loading } }
+        assertEquals(1, fetchCount.get())
+
+        // Restore entry2 -> optimistically removed from cache; revisit stays instant with only entry1
+        visit1.restore(entry2)
+        withTimeout(3_000L) { visit1.state.first { it.lastRestoredTarget == entry2.target } }
+
+        val visitAfterRestore = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Unconfined,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        visitAfterRestore.loadForHost(hostSignature, forceRefresh = false)
+        assertEquals(1, fetchCount.get())
+        assertEquals(listOf(entry1.target), visitAfterRestore.state.value.entries.map { it.target })
+
+        // Explicit forced refresh (e.g. user taps Refresh / pull-to-refresh) refetches even while cache is fresh
+        visitAfterRestore.loadForHost(hostSignature, forceRefresh = true)
+        withTimeout(3_000L) { visitAfterRestore.state.first { !it.loading } }
+        assertEquals(2, fetchCount.get())
+
+        // Archiving a session elsewhere in the app invalidates host cache -> next visit fetches entry3
+        serverItems.add(entry3)
+        cache.invalidate(hostA.hostId)
+        assertNull(cache.get(hostSignature))
+
+        val visitAfterExternalArchive = ArchivedSessionsController(
+            scope = this,
+            gateway = gateway,
+            ioDispatcher = Dispatchers.Unconfined,
+            remoteSearchDebounceMs = 0L,
+            cache = cache,
+            initialHostSignature = hostSignature,
+        )
+        visitAfterExternalArchive.loadForHost(hostSignature, forceRefresh = false)
+        val reloaded = withTimeout(3_000L) { visitAfterExternalArchive.state.first { !it.loading } }
+        assertEquals(3, fetchCount.get())
+        assertEquals(listOf(entry3.target, entry1.target), reloaded.entries.map { it.target })
+    }
 }

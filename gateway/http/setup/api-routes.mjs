@@ -10,6 +10,7 @@ import { buildMaintenanceStatus } from "../../tools/setup/ssh-setup.mjs";
 import { enrollment } from "../../tools/setup/terminal-enrollment.mjs";
 import { firewallInventory } from "../../tools/setup/setup-provider.mjs";
 import { firewallHistory } from "../../tools/setup/firewall-history.mjs";
+import { readMobileActivity } from "./mobile-activity.mjs";
 import { assertLocalOrigin, assertSetupAuth, maskSecret } from "./security.mjs";
 
 const VALID_BIND_HOSTS = new Set(["0.0.0.0", "127.0.0.1", "::1", "::"]);
@@ -230,6 +231,20 @@ export function createSetupApiHandler({
   const extraFields = setupProvider.extraFields ?? [];
   let firewallQueue = Promise.resolve();
   let autostartQueue = Promise.resolve();
+  let updateInProgress = false;
+
+  function currentMobileActivity() {
+    if (typeof setupProvider.getMobileActivity === "function") {
+      return setupProvider.getMobileActivity();
+    }
+    return readMobileActivity(config);
+  }
+
+  function isPortable() {
+    return typeof setupProvider.isPortableInstall === "function"
+      ? Boolean(setupProvider.isPortableInstall())
+      : false;
+  }
 
   function sequenceAutostart(task) {
     const result = autostartQueue.then(task);
@@ -442,6 +457,96 @@ export function createSetupApiHandler({
       return true;
     }
 
+    if (path === "/__agent_pocket/setup/status") {
+      if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 读取连接状态");
+      json(res, 200, {
+        ok: true,
+        version: gatewayVersion,
+        port: livePort,
+        mobileActivity: currentMobileActivity(),
+      });
+      return true;
+    }
+
+    if (path === "/__agent_pocket/setup/update-check") {
+      if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 检查更新");
+      if (typeof setupProvider.checkLiteUpdate !== "function") {
+        throw new HttpError(501, "UPDATE_UNSUPPORTED", "当前实例不支持在线检查更新");
+      }
+      const installedVersion = typeof setupProvider.readReleaseVersion === "function"
+        ? setupProvider.readReleaseVersion()
+        : gatewayVersion;
+      const check = await setupProvider.checkLiteUpdate({ currentVersion: installedVersion });
+      json(res, 200, {
+        ...check,
+        portableInstall: isPortable(),
+      });
+      return true;
+    }
+
+    if (path === "/__agent_pocket/setup/update-apply") {
+      if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 POST 应用更新");
+      assertLocalOrigin(req, actualPort);
+      const payload = await body(req, 4 * 1024);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new HttpError(400, "INVALID_JSON", "请提交 JSON 请求对象");
+      }
+      if (payload.confirm !== true) {
+        throw new HttpError(422, "CONFIRMATION_REQUIRED", "请确认后再应用轻量更新");
+      }
+      if (typeof setupProvider.checkLiteUpdate !== "function" || typeof setupProvider.applyLiteUpdate !== "function") {
+        throw new HttpError(501, "UPDATE_UNSUPPORTED", "当前实例不支持一键轻量更新");
+      }
+      if (!isPortable()) {
+        throw new HttpError(409, "UPDATE_PORTABLE_ONLY", "仅便携安装包支持页面一键更新，源码目录请使用 git pull");
+      }
+      if (updateInProgress) {
+        throw new HttpError(409, "UPDATE_IN_PROGRESS", "已有更新正在执行，请稍候");
+      }
+      updateInProgress = true;
+      try {
+        const installedVersion = typeof setupProvider.readReleaseVersion === "function"
+        ? setupProvider.readReleaseVersion()
+        : gatewayVersion;
+      const check = await setupProvider.checkLiteUpdate({ currentVersion: installedVersion });
+        if (!check?.ok) {
+          throw new HttpError(502, "UPDATE_CHECK_FAILED", check?.error || "检查更新失败");
+        }
+        if (!check.updateAvailable) {
+          json(res, 200, {
+            ok: true,
+            applied: false,
+            alreadyUpToDate: true,
+            currentVersion: check.currentVersion,
+            latestVersion: check.latestVersion,
+            tagName: check.tagName,
+          });
+          return true;
+        }
+        if (!check.zipUrl || !check.sha256Url) {
+          throw new HttpError(502, "MISSING_RELEASE_ASSETS", "发布包缺少便携 ZIP 或 SHA256SUMS 校验文件");
+        }
+        const applied = await setupProvider.applyLiteUpdate({
+          zipUrl: check.zipUrl,
+          sha256Url: check.sha256Url,
+          zipName: check.zipName || "",
+        });
+        json(res, 200, {
+          ok: true,
+          applied: true,
+          restartRequired: true,
+          currentVersion: check.currentVersion,
+          latestVersion: check.latestVersion,
+          tagName: check.tagName,
+          sha256: applied.sha256,
+          updatedEntries: applied.updatedEntries,
+        });
+        return true;
+      } finally {
+        updateInProgress = false;
+      }
+    }
+
     if (path === "/__agent_pocket/setup/state") {
       if (req.method !== "GET") throw new HttpError(405, "METHOD_NOT_ALLOWED", "请使用 GET 读取配置状态");
       const observedAt = now();
@@ -509,6 +614,8 @@ export function createSetupApiHandler({
         firewall,
         firewallHistory: historySummary,
         autostart,
+        mobileActivity: currentMobileActivity(),
+        portableInstall: isPortable(),
         desktopLauncherSupported: process.platform === "win32" && Boolean(configPath),
         adapters,
         browserBridge: bridgeStatus(rawDisk ?? config, adapters),

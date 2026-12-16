@@ -14,6 +14,12 @@ import { desktopEntry } from "./desktop-entry.mjs";
 import { historyInventory, safeRuleName } from "./firewall-history.mjs";
 import { detectTailscaleEnvironment } from "./tailscale-env.mjs";
 import { applyAutostart, inspectAutostart } from "./autostart.mjs";
+import {
+  applyLiteGatewayUpdate,
+  checkLiteGatewayUpdate,
+  isPortableInstall,
+  readInstalledGatewayVersion,
+} from "./lite-update.mjs";
 
 // Detailed local observation used only by the authenticated setup history.
 export const firewallInventory = Symbol("firewallInventory");
@@ -68,9 +74,23 @@ export const SETUP_EXTRA_FIELDS = Object.freeze([
     hintEn: "Blank to auto-detect",
   }),
   Object.freeze({
-    key: "documentRoots",
+    key: "defaultWorkspaces",
     kind: "stringArray",
     section: "general",
+    maxItems: 32,
+    maxItemLength: 1024,
+    clearMode: "delete",
+    restartOnChange: true,
+    placeholder: "D:/workspace/project",
+    labelZh: "项目与素材工作区",
+    labelEn: "Project & Media Workspaces",
+    hintZh: "每行一个项目或素材目录，文档与图片/视频预览自动放行",
+    hintEn: "One workspace/media directory per line; enables docs & rich media previews",
+  }),
+  Object.freeze({
+    key: "documentRoots",
+    kind: "stringArray",
+    section: "advanced",
     maxItems: 32,
     maxItemLength: 1024,
     clearMode: "delete",
@@ -865,4 +885,8 @@ export const defaultSetupProvider = Object.freeze({
   inspectTailscale: detectTailscaleEnvironment,
   inspectSshSetup,
   discoveredPeers,
+  checkLiteUpdate: checkLiteGatewayUpdate,
+  applyLiteUpdate: applyLiteGatewayUpdate,
+  isPortableInstall,
+  readReleaseVersion: readInstalledGatewayVersion,
 });

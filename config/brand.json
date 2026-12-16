@@ -6,5 +6,5 @@
   "androidPackageName": "com.pocketcove.app",
   "androidDefaultVersionCode": 1,
   "androidDefaultVersionName": "0.1.0",
-  "androidMinifyRelease": false
+  "androidMinifyRelease": true
 }

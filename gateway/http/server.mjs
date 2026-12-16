@@ -32,6 +32,7 @@ import { catalogueRoutes } from "./catalogue-routes.mjs";
 import { localControlRoutes } from "./local-control-routes.mjs";
 import { terminalCardPath, terminalLink } from "../tools/device-handoff/terminal-link.mjs";
 import { localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
+import { attachMobileActivity, createMobileActivityTracker, isTrackedMobilePath } from "./setup/mobile-activity.mjs";
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
 import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, isWorkbenchPath, missionsPath,
@@ -42,7 +43,7 @@ import { collaborationPath, delegationOperation, handoffPath } from "../contract
 import { collaboration } from "./collaboration.mjs";
 import { deviceFileRoutes } from "./device-files.mjs";
 
-const gatewayVersion = "0.1.0-coordination.276";
+const gatewayVersion = "0.1.0-coordination.277";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -97,6 +98,8 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
   const sharedRead = reading.read;
   const localControl = localControlRoutes({ config, close, coordination, files });
   const setupToken = resolveSetupToken(config.setupToken);
+  const mobileActivity = createMobileActivityTracker();
+  attachMobileActivity(config, mobileActivity);
   const localSetupUi = localSetupUiRoutes({
     config, registry, extensions, gatewayId, gatewayVersion, setupToken, close,
     ...(setupProvider ? { setupProvider } : {}),
@@ -127,10 +130,15 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       }
     });
     try {
+      const remoteAddress = req.socket?.remoteAddress;
+      const clientId = req.headers["x-pocket-device-id"];
       const mobile = !runtime && req.url.startsWith("/m/v1/");
       if (mobile) {
         const accepted = await timed("transport", () => acceptTransport(req,res));
-        if (!accepted) return;
+        if (!accepted) {
+          if (res.statusCode === 200) mobileActivity.record({ clientId, remoteAddress });
+          return;
+        }
         req = accepted;
       }
       const url = new URL(req.url, "http://127.0.0.1");
@@ -179,6 +187,9 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
         if (!requestAuth(req.headers, config, false)) {
           throw new HttpError(401, "AUTH_REQUIRED", "需要 AgentPocket App Key");
         }
+      }
+      if (!runtime && isTrackedMobilePath(url.pathname)) {
+        mobileActivity.record({ clientId, remoteAddress });
       }
       const overloadDecision = overloadGuard.checkRequest(req, url.pathname);
       if (overloadDecision.shed) {

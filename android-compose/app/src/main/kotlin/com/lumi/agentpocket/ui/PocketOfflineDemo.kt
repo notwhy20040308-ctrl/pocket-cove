@@ -67,6 +67,7 @@ internal class PocketOfflineDemo(
             preDemoProjectHub = state.value.projectHub
         }
         OfflineDemoArchivedSessionStore.shared.reset()
+        ArchivedSessionsCache.offlineDemoShared.clear()
         observeOfflineDemoArchivedRestores()
         history.clearOfflineDemoConversations()
         sender.clearOfflineDemoDrafts()
@@ -94,6 +95,7 @@ internal class PocketOfflineDemo(
         directory.resetOfflineDemo(
             onClearDemoState = {
                 OfflineDemoArchivedSessionStore.shared.reset()
+                ArchivedSessionsCache.offlineDemoShared.clear()
                 history.clearOfflineDemoConversations()
                 sender.clearOfflineDemoDrafts()
                 slashCommands.clearOfflineDemoState()
@@ -124,6 +126,7 @@ internal class PocketOfflineDemo(
         archivedRestoreObserverJob?.cancel()
         archivedRestoreObserverJob = null
         OfflineDemoArchivedSessionStore.shared.reset()
+        ArchivedSessionsCache.offlineDemoShared.clear()
         val restoredHub = preDemoProjectHub
         preDemoProjectHub = null
         restoreAutoEnabledDemoEdgeHandles()
