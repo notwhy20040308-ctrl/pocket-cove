@@ -7,9 +7,10 @@ import { taskRunReceipts } from "./heartbeat.mjs";
 
 const exec = promisify(execFile);
 const pythonCmd = process.platform === "win32" ? "python" : "python3";
+const readTimeoutMs = process.platform === "win32" && process.env.CI ? 15_000 : 8_000;
 async function readIndex(home) {
   const { stdout } = await exec(pythonCmd, ["-I", "-B", join(import.meta.dirname, "scheduled-tasks.py"), home],
-    { windowsHide: true, timeout: 3500, maxBuffer: 1024 * 1024 });
+    { windowsHide: true, timeout: readTimeoutMs, maxBuffer: 1024 * 1024 });
   const index = new Map();
   for (const [owner, task] of JSON.parse(stdout)) {
     if (!index.has(owner)) index.set(owner, []);
