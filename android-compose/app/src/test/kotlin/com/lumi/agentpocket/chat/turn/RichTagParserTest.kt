@@ -111,11 +111,89 @@ class RichTagParserTest {
     }
 
     @Test
-    fun leavesUnmatchedHtmlAndUnknownTagsIntactInProse() {
-        val raw = "保留 <div class=\"card\">HTML</div> 和 <unknown_tag>内容</unknown_tag> 以及 a < b。"
+    fun leavesStandardHtmlComparisonsAndUnclosedUnknownTagsIntactInProse() {
+        val raw = "保留 <div class=\"card\">HTML</div>、<b>粗体</b>、<unclosed_tag>未闭合 以及 a < b 和 List<String>。"
         val segments = RichTagParser.parse(raw, RichTagParser.DEFAULT_RULES)
         assertEquals(1, segments.size)
         assertEquals(RichSegment.Prose(raw), segments[0])
+
+        val optOutRaw = "保留 <unknown_tag>内容</unknown_tag>"
+        val optOutSegments = RichTagParser.parse(optOutRaw, RichTagParser.DEFAULT_RULES, collapseUnmatchedXml = false)
+        assertEquals(1, optOutSegments.size)
+        assertEquals(RichSegment.Prose(optOutRaw), optOutSegments[0])
+    }
+
+    @Test
+    fun collapsesArbitraryBalancedXmlPairsWithAttributesDetailsAndNesting() {
+        val raw = """
+            前文说明
+            <scene title="雨夜初见">
+                第一段内容
+                <dialogue_cue>她似乎认识我</dialogue_cue>
+                <inner_thought>先确认身份</inner_thought>
+                第二段内容
+            </scene>
+            <details>
+                <summary>完整背景设定</summary>
+                这里是折叠正文。
+            </details>
+            <custom_note>单行自定义标签</custom_note>
+            尾注
+        """.trimIndent()
+
+        val segments = RichTagParser.parse(raw, RichTagParser.DEFAULT_RULES)
+        assertEquals(5, segments.size)
+
+        assertEquals(RichSegment.Prose("前文说明"), segments[0])
+
+        val scene = segments[1] as RichSegment.TaggedBlock
+        assertEquals("scene", scene.tagName)
+        assertEquals("雨夜初见", scene.label)
+        assertEquals(TagDisplayMode.COLLAPSE, scene.mode)
+        assertTrue(scene.closed)
+        assertEquals("第一段内容\n<dialogue_cue>她似乎认识我</dialogue_cue>\n<inner_thought>先确认身份</inner_thought>\n第二段内容", scene.content)
+
+        // Recursive parse of inner content extracts both generic nested XML and explicit rule matches
+        val innerSegments = RichTagParser.parse(scene.content, RichTagParser.DEFAULT_RULES)
+        assertEquals(4, innerSegments.size)
+        assertEquals(RichSegment.Prose("第一段内容"), innerSegments[0])
+        val cue = innerSegments[1] as RichSegment.TaggedBlock
+        assertEquals("dialogue_cue", cue.tagName)
+        assertEquals("dialogue_cue", cue.label)
+        assertEquals("她似乎认识我", cue.content)
+        assertEquals(TagDisplayMode.COLLAPSE, cue.mode)
+        val innerThought = innerSegments[2] as RichSegment.TaggedBlock
+        assertEquals("inner_thought", innerThought.tagName)
+        assertEquals("思维/规划", innerThought.label)
+        assertEquals("先确认身份", innerThought.content)
+        assertEquals(TagDisplayMode.COLLAPSE, innerThought.mode)
+        assertEquals(RichSegment.Prose("第二段内容"), innerSegments[3])
+
+        val details = segments[2] as RichSegment.TaggedBlock
+        assertEquals("details", details.tagName)
+        assertEquals("完整背景设定", details.label)
+        assertEquals("这里是折叠正文。", details.content)
+        assertEquals(TagDisplayMode.COLLAPSE, details.mode)
+        assertTrue(details.closed)
+
+        val custom = segments[3] as RichSegment.TaggedBlock
+        assertEquals("custom_note", custom.tagName)
+        assertEquals("custom_note", custom.label)
+        assertEquals("单行自定义标签", custom.content)
+        assertEquals(TagDisplayMode.COLLAPSE, custom.mode)
+
+        assertEquals(RichSegment.Prose("尾注"), segments[4])
+    }
+
+    @Test
+    fun ignoresInlineBacktickClosingTagInsideXmlPair() {
+        val raw = "<analysis>文中提到 `</analysis>` 不应提前截断</analysis>"
+        val segments = RichTagParser.parse(raw, RichTagParser.DEFAULT_RULES)
+        assertEquals(1, segments.size)
+        val block = segments[0] as RichSegment.TaggedBlock
+        assertEquals("analysis", block.tagName)
+        assertEquals("文中提到 `</analysis>` 不应提前截断", block.content)
+        assertTrue(block.closed)
     }
 
     @Test

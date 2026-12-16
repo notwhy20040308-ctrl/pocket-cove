@@ -4,8 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -28,8 +31,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.ui.contract.host.LocalUiDialogHost
 import com.lumi.agentpocket.ui.contract.host.LocalUiOverlayPortal
 import com.lumi.agentpocket.ui.contract.host.UiOverlayPortalEntry
+import com.lumi.agentpocket.ui.contract.render.LocalUiSurfaceRenderState
+import com.lumi.agentpocket.ui.contract.render.ObserveSurfaceResizeMotion
+import kotlinx.coroutines.delay
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
@@ -415,22 +423,65 @@ public fun PocketBottomSheetHost(
                     // so scrolling long lists/diffs to the top never accidentally closes the dialog (ISS-358).
                     .then(if (isPadFloatingCard) Modifier else Modifier.nestedScroll(sheetNestedScroll))
 
-                val sheetSurfaceMod = with(provider) {
-                    sheetMotionMod.sheetSurface(
-                        tokens = tokens,
-                        spec = effectiveSpec,
-                        shape = sheetShape,
-                        restingRootPosition = restingRootPosition,
+                val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+                var lastObservedImePx by remember { mutableIntStateOf(imeBottomPx) }
+                var isSheetDragging by remember { mutableStateOf(false) }
+                var isResizing by remember { mutableStateOf(false) }
+                LaunchedEffect(imeBottomPx, isSheetDragging) {
+                    if (isSheetDragging || imeBottomPx != lastObservedImePx) {
+                        lastObservedImePx = imeBottomPx
+                        isResizing = true
+                        if (!isSheetDragging) {
+                            delay(140L)
+                            isResizing = false
+                        }
+                    } else if (isResizing) {
+                        delay(140L)
+                        isResizing = false
+                    }
+                }
+                ObserveSurfaceResizeMotion(active = isResizing)
+                val imeOpenProgress by animateFloatAsState(
+                    targetValue = if (imeBottomPx > 0) 1f else 0f,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 260, easing = FastOutSlowInEasing),
+                    label = "sheetImeOpen",
+                )
+                val resizeActivity by animateFloatAsState(
+                    targetValue = if (isResizing) 1f else 0f,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180),
+                    label = "sheetResizeActivity",
+                )
+                val parentRenderState = LocalUiSurfaceRenderState.current
+                val sheetRenderState = remember(parentRenderState, imeOpenProgress, resizeActivity, isResizing) {
+                    parentRenderState.copy(
+                        imeOpen = maxOf(parentRenderState.imeOpen, imeOpenProgress),
+                        resizeActivity = maxOf(parentRenderState.resizeActivity, resizeActivity),
+                        isResizing = parentRenderState.isResizing || isResizing,
                     )
                 }
 
                 val handleModifier = Modifier.draggable(
                     state = handleDragState,
                     orientation = Orientation.Vertical,
-                    onDragStopped = { velocity -> settleSheet(velocity) },
+                    onDragStarted = { isSheetDragging = true },
+                    onDragStopped = { velocity ->
+                        isSheetDragging = false
+                        settleSheet(velocity)
+                    },
                 )
 
-                CompositionLocalProvider(LocalContentColor provides effectiveContentColor) {
+                CompositionLocalProvider(
+                    LocalContentColor provides effectiveContentColor,
+                    LocalUiSurfaceRenderState provides sheetRenderState,
+                ) {
+                    val sheetSurfaceMod = with(provider) {
+                        sheetMotionMod.sheetSurface(
+                            tokens = tokens,
+                            spec = effectiveSpec,
+                            shape = sheetShape,
+                            restingRootPosition = restingRootPosition,
+                        )
+                    }
                     Column(
                         modifier = sheetSurfaceMod
                             .semantics(mergeDescendants = false) { isTraversalGroup = true }

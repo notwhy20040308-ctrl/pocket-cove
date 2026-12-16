@@ -100,8 +100,8 @@ internal class SessionSendController(
     fun stopActiveSession() =
         pause.stopActiveSession()
 
-    fun clearActiveSessionGoal() =
-        pause.clearActiveSessionGoal()
+    fun clearActiveSessionGoal(sid: String, dismissReceipts: () -> Unit) =
+        pause.clearActiveSessionGoal(sid, dismissReceipts)
 
     companion object {
         internal const val MAX_MESSAGE_TEXT_LENGTH = 12_000

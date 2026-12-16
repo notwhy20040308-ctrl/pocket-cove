@@ -80,8 +80,10 @@ internal object ProjectCoordinatorStore {
         val lastSegment = trimmed.replace('\\', '/').trimEnd('/').substringAfterLast('/')
         val candidate = lastSegment.ifBlank { trimmed }.lowercase(Locale.ROOT)
         return when (candidate) {
-            "agent-pocket", "agentpocket" -> "agent-pocket"
+            "agent-pocket", "agentpocket", "proj-003" -> "agent-pocket"
             "aiprojectmanager", "apm" -> "aiprojectmanager"
+            "dreambubble", "dreambubble造景工厂" -> "dreambubble"
+            "conteststudio", "contest-studio" -> "conteststudio"
             else -> candidate
         }
     }
@@ -89,6 +91,8 @@ internal object ProjectCoordinatorStore {
     fun projectDisplayName(projectId: String?): String = when (normalizeProjectKey(projectId)) {
         "agent-pocket" -> "AgentPocket"
         "aiprojectmanager" -> "APM"
+        "dreambubble" -> "DreamBubble"
+        "conteststudio" -> "ContestStudio"
         else -> projectId?.trim()?.takeIf { it.isNotEmpty() } ?: "AgentPocket"
     }
 
@@ -251,7 +255,7 @@ internal object ProjectCoordinatorStore {
         fallbackCoordinatorLabel: String? = null,
         registry: ProjectCoordinators = ProjectCoordinators.Local
     ): ResolvedProjectCoordinator? {
-        val projectKey = normalizeProjectKey(projectId)
+        val projectKey = registry.canonicalKey(projectId)
         val sessionsById = sessions.associateBy { it.id.orEmpty() }
 
         fun buildResolved(

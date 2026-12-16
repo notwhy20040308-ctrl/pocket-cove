@@ -112,10 +112,37 @@ internal class PocketPreferences(
         scope.launch(prefDispatcher) {
             runCatching { store.put(RichMediaCacheQuota.STORE_KEY, tier.mb.toString()) }
             richMediaCache.setQuotaBytes(tier.bytes)
-            val used = richMediaCache.usageSnapshot().totalBytes
-            state.update { it.copy(richMediaCacheQuotaMb = tier.mb, richMediaCacheUsedBytes = used) }
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaCacheQuotaMb = tier.mb,
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
         }
-        showToast(appContext.localizedString(R.string.vm_toast_preview_cache_limit, tier.mb))
+        showToast(appContext.localizedString(R.string.vm_toast_image_cache_limit, tier.mb))
+    }
+
+    fun setRichMediaVideoCacheQuota(quotaMb: Int) {
+        val tier = RichMediaVideoCacheQuota.fromMb(quotaMb)
+        userModifiedPrefs.add(RichMediaVideoCacheQuota.STORE_KEY)
+        state.update { it.copy(richMediaVideoCacheQuotaMb = tier.mb) }
+        scope.launch(prefDispatcher) {
+            runCatching { store.put(RichMediaVideoCacheQuota.STORE_KEY, tier.mb.toString()) }
+            richMediaCache.setVideoQuotaBytes(tier.bytes)
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaVideoCacheQuotaMb = tier.mb,
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
+        }
+        showToast(appContext.localizedString(R.string.vm_toast_video_cache_limit, tier.mb))
     }
 
     fun setSessionCacheRetention(days: Int) {
@@ -138,16 +165,58 @@ internal class PocketPreferences(
     fun clearRichMediaCache() {
         scope.launch(Dispatchers.IO) {
             richMediaClient.clearAll()
-            val used = richMediaCache.usageSnapshot().totalBytes
-            state.update { it.copy(richMediaCacheUsedBytes = used) }
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
         }
         showToast(appContext.localizedString(R.string.vm_toast_preview_cache_cleared))
     }
 
+    fun clearRichMediaImageCache() {
+        scope.launch(Dispatchers.IO) {
+            richMediaClient.clearImageCache()
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
+        }
+        showToast(appContext.localizedString(R.string.vm_toast_image_cache_cleared))
+    }
+
+    fun clearRichMediaVideoCache() {
+        scope.launch(Dispatchers.IO) {
+            richMediaClient.clearVideoCache()
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
+        }
+        showToast(appContext.localizedString(R.string.vm_toast_video_cache_cleared))
+    }
+
     fun refreshRichMediaCacheUsage() {
         scope.launch(Dispatchers.IO) {
-            val used = richMediaCache.usageSnapshot().totalBytes
-            state.update { it.copy(richMediaCacheUsedBytes = used) }
+            val usage = richMediaCache.usageSnapshot()
+            state.update {
+                it.copy(
+                    richMediaCacheUsedBytes = usage.totalBytes,
+                    richMediaImageCacheUsedBytes = usage.imageBytes,
+                    richMediaVideoCacheUsedBytes = usage.videoBytes
+                )
+            }
         }
     }
 

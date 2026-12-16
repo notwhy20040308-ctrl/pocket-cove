@@ -355,9 +355,11 @@ private fun PacedStreamingMessageContent(
                     text = shownText,
                     isSecondarySession = isSecondarySession,
                 ) {
-                    ChatMarkdown(
-                        content = shownText,
+                    RichParsedMarkdownBody(
+                        text = shownText,
+                        rules = xmlTagRules,
                         nightMode = nightMode,
+                        palette = palette,
                         accent = accent,
                         onAccentSurface = onAccentSurface,
                         stableKey = messageId,

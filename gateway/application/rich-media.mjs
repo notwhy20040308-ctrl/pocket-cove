@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
 import { incompleteMediaSource, nativeGeneratedImageSlots, nativeMediaScope, nativeUserImageSlots, requiresNativeMediaScope, richMessageSource, toolMediaSlots } from "../contracts/rich-media-source.mjs";
 import { HttpError } from "../shared/common.mjs";
+import { extractMarkdownImageRefs, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
 import { imageStorage } from "../storage/rich-media.mjs";
 import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
 
@@ -21,9 +22,11 @@ function clipRange(range, total) {
   if (start <= end) return { start, end, partial:true };
 }
 const sourceVersion = m => hash(JSON.stringify([m[nativeMediaScope], m.text]));
-const formal = (m, key) => m?.role === "assistant" && m.status === "final" && !m.kind && !m[incompleteMediaSource] &&
+const formal = (m, key) => m?.role === "assistant" && m.status === "final" &&
+  (!m.kind || m.kind === "notice") && !m[incompleteMediaSource] &&
   (!requiresNativeMediaScope(key) || Boolean(m[nativeMediaScope])) &&
-  !m.delivery && !m.attachments?.length && (!m.meta?.phase || m.meta.phase === "final_answer") &&
+  !m.delivery && !m.attachments?.length &&
+  (!m.meta?.phase || m.meta.phase === "final_answer" || m.meta.phase === "commentary") &&
   !m.truncated && typeof m.id === "string" && typeof m.text === "string";
 
 export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResultAllowed = () => true,
@@ -189,17 +192,17 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     let deadline;
     const probed = new Map();
     const richRefs = [];
+    const relativeImageTarget = workspace
+      ? rawTarget => resolveLocalImageFile(rawTarget, undefined, { baseDir: workspace })
+      : undefined;
     const prose = mediaSupported
       ? value => richNodes(value, true, false, (target, owner) =>
-          owner && owner !== gatewayId?.toLowerCase() ? true : sessionTargetAllowed(target) && !hidden?.has(target), documentTarget)
+          owner && owner !== gatewayId?.toLowerCase() ? true : sessionTargetAllowed(target) && !hidden?.has(target), documentTarget, relativeImageTarget)
       : value => [value];
     const nodes = [...referencedNodes(text, references?.refs, prose, hidden)];
     const paths = [...new Set(nodes.filter(n => n.kind === "image" || n.kind === "video").map(n => n.file))];
     const allowed = paths.length ? rootsFor(key, workspace) : [];
-    const eligible = paths.filter(file => allowed.some(root => {
-      const part = win32.relative(root, file);
-      return part && part !== ".." && !part.startsWith("..\\") && !win32.isAbsolute(part);
-    }));
+    const eligible = paths.filter(file => isAllowedFile(allowed, file));
     let batch;
     if (eligible.length > 1 && storage.inspectFiles) {
       deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
@@ -302,6 +305,90 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return media.length ? { ...publicDetail, media } : publicDetail;
   }
 
+  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content }, signal) {
+    if (!readable(key, session) || typeof content !== "string" || !content.includes("![")) return [];
+    const extracted = extractMarkdownImageRefs(content, documentFile);
+    if (!extracted.length) return [];
+    const allowed = rootsFor(key, workspace);
+    if (!allowed.length) return [];
+    const eligible = extracted.filter(item => isAllowedFile(allowed, item.file));
+    if (!eligible.length) return [];
+
+    const normalizedDoc = typeof documentFile === "string" ? documentFile.replaceAll("/", "\\").toLowerCase() : "";
+    const stateKey = JSON.stringify(["document", key, normalizedDoc || messageId || ""]);
+    const uniqueFiles = [...new Set(eligible.map(item => item.file))];
+    const source = hash(JSON.stringify([allowed, uniqueFiles]));
+    let state = messages.get(stateKey);
+    if (state && (state.until <= clock() || state.source !== source)) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!state) {
+      state = { key: stateKey, until: clock() + lifetime, files: new Map(), source };
+      messages.set(stateKey, state);
+    }
+
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+    let batch;
+    const probed = new Map();
+    if (uniqueFiles.length > 1 && storage.inspectFiles) {
+      batch = await storage.inspectFiles(key, allowed, uniqueFiles, deadline).catch(() => new Map());
+    }
+
+    const results = [];
+    for (const item of eligible) {
+      if (deadline.aborted) break;
+      const request = { session: key, roots: allowed, file: item.file };
+      let metadata = batch ? batch.get(item.file) : probed.get(item.file);
+      if (batch && !metadata) continue;
+      if (!metadata) {
+        try {
+          metadata = storage.inspect
+            ? await storage.inspect(request, deadline)
+            : { identity: await storage.probe(request, deadline) };
+        } catch {
+          signal?.throwIfAborted();
+          continue;
+        }
+        probed.set(item.file, metadata);
+      }
+      if (messages.get(stateKey) !== state || state.until <= clock()) break;
+      const { identity, ...preview } = metadata;
+      const slot = item.file.replaceAll("/", "\\").toLowerCase();
+      let grant = state.files.get(slot);
+      if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+        if (grant) dropGrant(grant);
+        grant = {
+          id: randomBytes(16).toString("base64url"),
+          key,
+          messageId,
+          documentFile: normalizedDoc || "document",
+          source,
+          request,
+          identity,
+          preview,
+          tags: new Map(),
+          until: state.until,
+          revision: revision(["document", key, normalizedDoc, slot, identity]),
+        };
+        state.files.set(slot, grant);
+        grants.set(grant.id, grant);
+      }
+      const { transcode: _transcode, ...publicPreview } = preview;
+      results.push({
+        target: item.target,
+        kind: "image",
+        label: item.label,
+        ...publicPreview,
+        mediaId: grant.id,
+        revision: grant.revision,
+        expiresAt: new Date(grant.until).toISOString(),
+      });
+    }
+    if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+    return results;
+  }
+
   function matches(grant, message, provisional) {
     if (provisional) throw new Error("Source repair pending");
     return message?.id === grant.messageId && formal(message, grant.key) && sourceVersion(message) === grant.source;
@@ -318,6 +405,14 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       if (!inScope(grant, view) || view.detail?.id !== grant.activityId || (grant.request.mime && !toolResultAllowed(grant.key))) return false;
       const slot = view.detail[toolMediaSlots]?.find(item => item.slot === grant.slot && slotVersion(item) === grant.source);
       return slot?.bytes ?? Boolean(slot);
+    }
+    if (grant.documentFile) {
+      if (reader.mediaSource && grant.messageId) {
+        const view = await reader.mediaSource(grant.messageId, signal);
+        return inScope(grant, view) && view.message?.id === grant.messageId;
+      }
+      const page = await reader.page(null, 1, { includeProject: false, signal });
+      return inScope(grant, page);
     }
     if (reader.mediaSource) {
       const view = await reader.mediaSource(grant.messageId, signal);
@@ -433,7 +528,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return { bytes, etag,
       seconds: Math.floor((grant.until - clock()) / 1000) };
   }
-  return { project, projectActivity, userAttachment, read, close() {
+  return { project, projectActivity, projectDocumentMedia, userAttachment, read, close() {
     clearInterval(timer); messages.clear(); grants.clear(); userAttachments.clear();
   } };
 }

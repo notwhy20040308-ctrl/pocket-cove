@@ -61,7 +61,8 @@ object SessionTelemetryModels {
         val sessionUsd: Double? = null,
         val latestStepUsd: Double? = null,
         val basis: String,                    // provider | catalog_estimate
-        val unpricedCalls: Int? = null
+        val unpricedCalls: Int? = null,
+        val apiEstimate: ApiTokenEstimate? = null
     )
 
     @Serializable

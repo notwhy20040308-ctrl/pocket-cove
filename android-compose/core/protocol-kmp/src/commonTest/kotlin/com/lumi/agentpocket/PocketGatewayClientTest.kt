@@ -388,6 +388,85 @@ class PocketGatewayClientTest {
     }
 
     @Test
+    fun listsArchivedSessionsAndArchivesOrUnarchivesWithGatewayIdentity() = runTest {
+        var step = 0
+        val engine = MockEngine { request ->
+            step++
+            when (step) {
+                1 -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("/api/agents/sessions", request.url.encodedPath)
+                    assertEquals("only", request.url.parameters["archived"])
+                    assertEquals("directory", request.url.parameters["scope"])
+                    assertEquals("release", request.url.parameters["q"])
+                    assertEquals("20", request.url.parameters["offset"])
+                    respond(
+                        """
+                        {
+                          "ok": true,
+                          "gatewayId": "gw-alpha",
+                          "hasMore": false,
+                          "total": 1,
+                          "sessions": [
+                            {
+                              "id": "codex:arch-1",
+                              "agent": "codex",
+                              "displayTitle": "Release Checklist",
+                              "status": "idle",
+                              "writable": false,
+                              "archived": true,
+                              "archivedAt": "2026-12-10T07:30:00Z",
+                              "capabilities": ["read", "observe", "unarchive"]
+                            }
+                          ]
+                        }
+                        """,
+                        headers = json,
+                    )
+                }
+                2 -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("/api/agents/sessions/codex%3Aarch-1/unarchive", request.url.encodedPath)
+                    val parsed = Json.parseToJsonElement(assertIs<TextContent>(request.body).text).jsonObject
+                    assertEquals("op_unarch_01", parsed["operationId"]?.jsonPrimitive?.content)
+                    respond(
+                        """{"ok":true,"gatewayId":"gw-alpha","sessionId":"codex:arch-1","archived":false}""",
+                        headers = json,
+                    )
+                }
+                3 -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("/api/agents/sessions/antigravity%3Aconv-9/archive", request.url.encodedPath)
+                    respond("""{"ok":false,"error":"ARCHIVE_UNSUPPORTED"}""", HttpStatusCode.Conflict, headers = json)
+                }
+                else -> error("Unexpected step $step")
+            }
+        }
+        withClient(engine) { client ->
+            val listed = assertIs<GatewayRead.Found<SessionListResponse>>(
+                client.listArchivedSessions(limit = 40, offset = 20, query = "release"),
+            )
+            assertEquals("gw-alpha", listed.value.gatewayId)
+            val row = listed.value.sessions.single()
+            assertEquals(true, row.archived)
+            assertEquals("2026-12-10T07:30:00Z", row.archivedAt)
+            assertEquals(false, row.writable)
+            assertTrue("unarchive" in row.capabilities)
+
+            val restored = assertIs<GatewayRead.Found<SessionArchiveReceipt>>(
+                client.unarchiveSession("codex:arch-1", operationId = "op_unarch_01"),
+            )
+            assertEquals("gw-alpha", restored.value.gatewayId)
+            assertEquals(false, restored.value.archived)
+
+            val conflict = assertIs<GatewayRead.Failed>(
+                client.archiveSession("antigravity:conv-9", operationId = "op_arch_02"),
+            )
+            assertEquals(409, conflict.status)
+        }
+    }
+
+    @Test
     fun surfacesInvalidJsonFromASuccessfulResponse() = runTest {
         val engine = MockEngine { respond("{broken", headers = json) }
         withClient(engine) { client ->

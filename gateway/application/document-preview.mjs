@@ -371,7 +371,7 @@ export function documentPreview({
     }
 
     // 1. Verify session readability & resolve raw message directly from transcript/rollout.
-    const { workspace, message } = await locateRawMessage(key, messageId, signal);
+    const { session, workspace, message } = await locateRawMessage(key, messageId, signal);
 
     // 2. Verify optional message revision/hash invalidation.
     const currentRev = messageContentRevision(message.text);
@@ -425,6 +425,8 @@ export function documentPreview({
     return {
       notModified: false,
       reviewFile: resolved.file,
+      session,
+      workspace,
       sourceRevision: currentRev,
       payload,
       validator: routeMeta.validator,

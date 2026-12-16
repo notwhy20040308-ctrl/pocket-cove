@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import android.content.ComponentCallbacks2
 import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -55,13 +56,34 @@ data class SessionPrewarmBudget(
 data class MarkdownCacheBudget(
     val astMaxEntries: Int = MARKDOWN_AST_CACHE_MAX_ENTRIES,
     val annotatedMaxEntries: Int = MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES,
+    val astMaxBytes: Long = MARKDOWN_AST_CACHE_MAX_BYTES,
+    val annotatedMaxBytes: Long = MARKDOWN_ANNOTATED_CACHE_MAX_BYTES,
 )
 
 @Immutable
 data class MarkdownCacheStats(
     val astEntries: Int,
     val annotatedEntries: Int,
+    val astBytes: Long = 0L,
+    val annotatedBytes: Long = 0L,
+    val blockSplitEntries: Int = 0,
+    val blockSplitBytes: Long = 0L,
 )
+
+internal enum class MemoryTrimAction {
+    NONE,
+    TRIM_HALF,
+    EVICT_ALL,
+}
+
+@Suppress("DEPRECATION")
+internal fun resolveMemoryTrimAction(level: Int): MemoryTrimAction = when {
+    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> MemoryTrimAction.EVICT_ALL
+    level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> MemoryTrimAction.TRIM_HALF
+    else -> MemoryTrimAction.NONE
+}
 
 /**
  * Single authoritative host performance & prewarm profile (P-2HC / P-2GZ).
@@ -224,6 +246,8 @@ object PocketPerformanceHost {
         val markdownCache = MarkdownCacheBudget(
             astMaxEntries = if (tier == RenderPerformanceTier.BATTERY_SAVER) 240 else MARKDOWN_AST_CACHE_MAX_ENTRIES,
             annotatedMaxEntries = if (tier == RenderPerformanceTier.BATTERY_SAVER) 384 else MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES,
+            astMaxBytes = if (tier == RenderPerformanceTier.BATTERY_SAVER) MARKDOWN_AST_CACHE_MAX_BYTES / 2L else MARKDOWN_AST_CACHE_MAX_BYTES,
+            annotatedMaxBytes = if (tier == RenderPerformanceTier.BATTERY_SAVER) MARKDOWN_ANNOTATED_CACHE_MAX_BYTES / 2L else MARKDOWN_ANNOTATED_CACHE_MAX_BYTES,
         )
 
         return PocketPerformanceProfile(
@@ -242,12 +266,25 @@ object PocketPerformanceHost {
     fun markdownCacheStats(): MarkdownCacheStats = MarkdownCacheStats(
         astEntries = MarkdownAstCache.size(),
         annotatedEntries = MarkdownAnnotatedStringCache.size(),
+        astBytes = MarkdownAstCache.weightBytes(),
+        annotatedBytes = MarkdownAnnotatedStringCache.weightBytes(),
+        blockSplitEntries = MarkdownBlockSplitCache.size(),
+        blockSplitBytes = MarkdownBlockSplitCache.weightBytes(),
     )
+
+    fun trimMarkdownCachesToHalf(): MarkdownCacheStats {
+        val before = markdownCacheStats()
+        MarkdownAstCache.trimToHalf()
+        MarkdownAnnotatedStringCache.trimToHalf()
+        MarkdownBlockSplitCache.trimToHalf()
+        return before
+    }
 
     fun clearMarkdownCaches(): MarkdownCacheStats {
         val before = markdownCacheStats()
         MarkdownAstCache.clear()
         MarkdownAnnotatedStringCache.clear()
+        MarkdownBlockSplitCache.clear()
         return before
     }
 }

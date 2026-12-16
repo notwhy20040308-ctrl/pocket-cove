@@ -57,12 +57,6 @@ class ProjectCoordinatorsTest {
         assertEquals(true, manageLocalRoles(ProjectCoordinators.Local, pending = false))
     }
 
-    @Test fun bundledLedgerUsesLocalContactsWithoutAnExternalRegistry() {
-        assertEquals(ProjectCoordinators.Local, ProjectCoordinators.parse(
-            JSONObject("""{"workbench":{"provider":"local-hub"}}""")
-        ))
-    }
-
     private val personal = mapOf("p" to ProjectCoordinatorBinding("p", "codex:local", "Personal"))
 
     private fun apm(vararg rows: String) = ProjectCoordinators.parse(

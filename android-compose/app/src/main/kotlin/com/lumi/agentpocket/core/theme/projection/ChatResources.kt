@@ -20,6 +20,7 @@ internal interface ChatResources {
     suspend fun richMediaFull(messageId: String, ref: PocketModels.RichMediaRef): Pair<android.graphics.Bitmap?, RichMediaOutcome> =
         null to RichMediaOutcome.Failed("未配置富媒体通道")
     fun openRichClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader? = null
+    suspend fun richMediaClipFile(messageId: String, ref: PocketModels.RichMediaRef): RichMediaOutcome? = null
     suspend fun richMediaLossless(messageId: String, ref: PocketModels.RichMediaRef): Pair<android.graphics.Bitmap?, RichMediaOutcome> =
         null to RichMediaOutcome.Failed("Unavailable format")
     fun pinRichMedia(ref: PocketModels.RichMediaRef, variant: RichMediaVariant) {}

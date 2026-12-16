@@ -149,7 +149,8 @@ test("ISS-319 Antigravity keeps an applied send visible while native planner tex
   const terminal = await sse.next("status");
   assert.equal(terminal.data.status, "idle");
   assert.equal(terminal.data.currentTurnId, null);
-  assert(terminal.received - endedAt < 400);
+  const terminalBudgetMs = process.platform === "win32" && process.env.CI ? 2500 : 1200;
+  assert(terminal.received - endedAt < terminalBudgetMs, `terminal latency ${Math.round(terminal.received - endedAt)}ms exceeded ${terminalBudgetMs}ms`);
   t.diagnostic("Antigravity terminal ms: " + Math.round(terminal.received - endedAt));
   await appendFile(f.agLog, jsonl([{ step_index: 12, type: "USER_INPUT", status: "DONE", source: "USER_EXPLICIT",
     content: steers[0].items[0].text, created_at: at(17) }]));

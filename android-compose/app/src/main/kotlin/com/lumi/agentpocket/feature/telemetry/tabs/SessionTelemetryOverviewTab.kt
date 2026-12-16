@@ -210,6 +210,12 @@ internal fun SessionTelemetryKpiCard(
         }
 
         SessionTelemetryTokenUsageCard(activeCtx, night, theme, pillShape, dividerCol)
+        // A newer lightweight context update can omit the full overview's prices.
+        (telemetry?.overview?.cost?.apiEstimate ?: activeCtx.cost?.apiEstimate)?.let { estimate ->
+            HubGroupCard(night = night, theme = theme) {
+                ApiEstimateBlock(estimate, theme.colors.inkPrimary, theme.colors.inkSecondary, session = true)
+            }
+        }
 
         // ── Card 3: 响应性能（会话均值 vs 最近一轮，双维度一眼对比） ──────────────────
         val perf = activeCtx.performance

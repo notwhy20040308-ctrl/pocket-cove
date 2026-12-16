@@ -185,20 +185,46 @@ private fun String.matchesSubsequence(query: String): Boolean {
     return cursor == query.length
 }
 
-internal fun slashMatches(commands: List<SlashCommand>, token: String): List<SlashCommand> =
-    commands.mapNotNull { command ->
-        val score = when {
-            token.isEmpty() -> 0
-            command.name.equals(token, true) -> 0
-            command.name.startsWith(token, true) -> 1
-            command.name.contains(token, true) -> 2
-            command.aliases.any { it.contains(token, true) } || command.description.contains(token, true) -> 3
-            command.name.matchesSubsequence(token) -> 4
-            else -> return@mapNotNull null
+internal fun slashMatches(commands: List<SlashCommand>, token: String): List<SlashCommand> {
+    if (token.isEmpty()) {
+        return commands.sortedBy(::slashPinnedRank)
+    }
+    val direct = mutableListOf<Triple<Int, Int, SlashCommand>>()
+    val fallback = mutableListOf<Triple<Int, Int, SlashCommand>>()
+    for (command in commands) {
+        val isNamespaced = ':' in command.name
+        val namespacedTail = if (isNamespaced) command.name.substringAfterLast(':') else ""
+        val directScore = when {
+            command.name.equals(token, ignoreCase = true) -> 0
+            command.aliases.any { it.equals(token, ignoreCase = true) } -> 1
+            isNamespaced && namespacedTail.equals(token, ignoreCase = true) -> 1
+            command.name.startsWith(token, ignoreCase = true) -> 2
+            command.aliases.any { it.startsWith(token, ignoreCase = true) } -> 3
+            isNamespaced && namespacedTail.startsWith(token, ignoreCase = true) -> 3
+            command.name.contains(token, ignoreCase = true) -> 4
+            command.aliases.any { it.contains(token, ignoreCase = true) } -> 5
+            else -> -1
         }
-        Triple(score, slashPinnedRank(command), command)
-    }.sortedWith(compareBy<Triple<Int, Int, SlashCommand>> { it.first }.thenBy { it.second })
+        if (directScore >= 0) {
+            direct.add(Triple(directScore, slashPinnedRank(command), command))
+            continue
+        }
+        val isPluginSkill = command.isSkill && isNamespaced
+        val fallbackScore = when {
+            isPluginSkill -> -1
+            command.name.matchesSubsequence(token) -> 6
+            command.description.contains(token, ignoreCase = true) -> 7
+            else -> -1
+        }
+        if (fallbackScore >= 0) {
+            fallback.add(Triple(fallbackScore, slashPinnedRank(command), command))
+        }
+    }
+    val candidates = if (direct.isNotEmpty()) direct else fallback
+    return candidates
+        .sortedWith(compareBy<Triple<Int, Int, SlashCommand>> { it.first }.thenBy { it.second })
         .map { it.third }
+}
 
 internal data class SlashSnapshot(val scope: String, val revision: String, val etag: String, val rows: List<SlashCommand>)
 

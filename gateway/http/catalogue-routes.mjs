@@ -22,6 +22,12 @@ async function batchAccount([accountRef, reader]) {
   }
 }
 
+function parseArchivedOnly(raw) {
+  if (raw === null || raw === "" || raw === "0" || raw === "false" || raw === "exclude") return false;
+  if (raw === "only" || raw === "1" || raw === "true") return true;
+  throw new HttpError(400, "INVALID_ARCHIVED_FILTER", "归档筛选参数有误");
+}
+
 export function catalogueRoutes({ gatewayId, coordination, topology, accountReaders, telemetry, heatmap, sessionCommands, projectDirectoryPage }) {
   const generationTimes = new Map();
   return async (req, res, url, runtime, executionOnly) => {
@@ -76,11 +82,13 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
         if (!Number.isSafeInteger(val) || val < 0) throw new HttpError(400, "INVALID_WINDOW", "时间窗口参数有误");
         return val > 0 ? val : undefined;
       };
-      const updatedAfterMs = q ? undefined : parseEpochMs("updatedAfterMs");
-      const hotAfterMs = q ? undefined : parseEpochMs("hotAfterMs");
+      const archivedOnly = parseArchivedOnly(url.searchParams.get("archived"));
+      const updatedAfterMs = q || archivedOnly ? undefined : parseEpochMs("updatedAfterMs");
+      const hotAfterMs = q || archivedOnly ? undefined : parseEpochMs("hotAfterMs");
       const query = { includeSubagents: url.searchParams.get("includeSubagents") === "true",
         includeExec: url.searchParams.get("includeExec") === "true",
-        parentSessionId: url.searchParams.get("parentSessionId") ?? undefined };
+        parentSessionId: url.searchParams.get("parentSessionId") ?? undefined,
+        ...(archivedOnly ? { archivedOnly: true } : {}) };
       const filter = url.searchParams.get("projectId");
       let page;
       if (q) {
@@ -97,7 +105,7 @@ export function catalogueRoutes({ gatewayId, coordination, topology, accountRead
         } finally { res.off("close", abort); }
         if (res.destroyed) return true;
       } else {
-        const foreground = !runtime && agent === "all" && offset === 0 && filter === null &&
+        const foreground = !runtime && !archivedOnly && agent === "all" && offset === 0 && filter === null &&
           !query.includeSubagents && !query.includeExec && query.parentSessionId === undefined;
         page = executionOnly ? await coordination.runtimeListPage(agent, limit, query, { offset, q, updatedAfterMs, hotAfterMs })
           : await coordination.listPage(agent, limit, query, filter === null ? undefined : filter || null,

@@ -1,0 +1,28 @@
+<resources>
+    <string name="maint_status_network_label">Network</string>
+    <string name="maint_status_gateway_label">Gateway</string>
+    <string name="maint_status_ssh_label">SSH</string>
+    <string name="maint_status_net_reachable">Reachable</string>
+    <string name="maint_status_net_direct">Direct</string>
+    <string name="maint_status_net_relay">Relay</string>
+    <string name="maint_status_net_local">Local</string>
+    <string name="maint_status_net_offline">Offline</string>
+    <string name="maint_status_net_unknown">Unknown</string>
+    <string name="maint_status_gw_online">Online</string>
+    <string name="maint_status_gw_offline">Offline</string>
+    <string name="maint_status_gw_unknown">Unknown</string>
+    <string name="maint_status_ssh_running">Running</string>
+    <string name="maint_status_ssh_granted">Available</string>
+    <string name="maint_status_ssh_stopped">Stopped</string>
+    <string name="maint_status_ssh_missing">Not installed</string>
+    <string name="maint_status_ssh_pending">Pending</string>
+    <string name="maint_status_ssh_unavailable">Unavailable</string>
+    <string name="maint_status_ssh_unknown">Unknown</string>
+    <string name="maint_status_observed_just_now">Observed just now</string>
+    <string name="maint_status_observed_seconds">Observed %1$ds ago</string>
+    <string name="maint_status_observed_minutes">Observed %1$dm ago</string>
+    <string name="maint_status_observed_hours">Observed %1$dh ago</string>
+    <string name="maint_status_observed_stale">Stale</string>
+    <string name="maint_status_not_observed">Not yet observed</string>
+    <string name="maint_status_ssh_ready_offline_gw">SSH maintenance ready while gateway is offline</string>
+</resources>

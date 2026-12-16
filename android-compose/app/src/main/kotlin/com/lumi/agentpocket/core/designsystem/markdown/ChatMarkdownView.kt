@@ -1,13 +1,21 @@
 package com.lumi.agentpocket
 
 import android.os.SystemClock
-import android.util.LruCache
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,7 +23,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +43,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -168,36 +185,52 @@ internal fun sanitizeMarkdownForDisplay(
 }
 
 internal const val MARKDOWN_AST_CACHE_MAX_ENTRIES = 640
+internal const val MARKDOWN_AST_CACHE_MAX_BYTES = 8L * 1024L * 1024L
 internal const val MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES = 1024
+internal const val MARKDOWN_ANNOTATED_CACHE_MAX_BYTES = 6L * 1024L * 1024L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal val MarkdownParseDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 /**
- * Process-wide LRU cache of pre-parsed GFM Markdown ASTs so fast-scrolling 120Hz LazyColumn
- * never re-parses Markdown on the main thread when bubbles re-enter the viewport.
+ * Process-wide byte- and entry-bounded LRU cache of pre-parsed GFM Markdown ASTs so fast-scrolling
+ * 120Hz LazyColumn never re-parses Markdown on the main thread while preventing giant code blocks
+ * from silently bloating heap memory.
  */
 internal object MarkdownAstCache {
-    private val cache = LruCache<String, State.Success>(MARKDOWN_AST_CACHE_MAX_ENTRIES)
+    private val cache = WeightedLruCache<String, State.Success>(
+        maxEntries = MARKDOWN_AST_CACHE_MAX_ENTRIES,
+        maxWeightBytes = MARKDOWN_AST_CACHE_MAX_BYTES,
+        weightOf = { state -> estimateEntryBytes(state.content) },
+    )
+
+    internal fun estimateEntryBytes(content: String): Long =
+        (content.length.toLong() * 8L + 256L).coerceAtLeast(256L)
 
     private fun keyOf(content: String): String =
         "${content.length}:${content.hashCode()}:${content.take(24)}:${content.takeLast(12)}"
 
     fun get(content: String): State.Success? {
-        val hit = synchronized(cache) { cache.get(keyOf(content)) }
+        val hit = cache.get(keyOf(content))
         return if (hit != null && hit.content == content) hit else null
     }
 
-    fun size(): Int = synchronized(cache) { cache.size() }
+    fun size(): Int = cache.size()
+
+    fun weightBytes(): Long = cache.weightBytes()
+
+    fun trimToHalf() {
+        cache.trimToHalf()
+    }
 
     fun clear() {
-        synchronized(cache) { cache.evictAll() }
+        cache.clear()
     }
 
     internal fun getOrParseSingle(content: String): State.Success {
         get(content)?.let { return it }
         val success = parseChatMarkdown(content)
-        synchronized(cache) { cache.put(keyOf(content), success) }
+        cache.put(keyOf(content), success)
         return success
     }
 }
@@ -225,24 +258,40 @@ private data class CachedAnnotatedParagraph(
 )
 
 /**
- * Pure-JVM & Android thread-safe LRU cache for built Markdown [AnnotatedString] slices
- * (paragraphs and table cells), eliminating repeated main-thread `buildMarkdownAnnotatedString`
+ * Pure-JVM & Android thread-safe byte- and entry-bounded LRU cache for built Markdown [AnnotatedString]
+ * slices (paragraphs and table cells), eliminating repeated main-thread `buildMarkdownAnnotatedString`
  * traversals when long replies recycle and re-enter a 120Hz LazyColumn viewport.
  */
 internal object MarkdownAnnotatedStringCache {
-    private const val MAX_ENTRIES = MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES
-    private val cache = object : LinkedHashMap<String, CachedAnnotatedParagraph>(MAX_ENTRIES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedAnnotatedParagraph>?): Boolean =
-            size > MAX_ENTRIES
+    private val cache = WeightedLruCache<String, CachedAnnotatedParagraph>(
+        maxEntries = MARKDOWN_ANNOTATED_CACHE_MAX_ENTRIES,
+        maxWeightBytes = MARKDOWN_ANNOTATED_CACHE_MAX_BYTES,
+        weightOf = { entry -> estimateEntryBytes(entry.sourceSlice, entry.styleSignature, entry.annotated) },
+    )
+
+    internal fun estimateEntryBytes(
+        slice: String,
+        styleSignature: String,
+        annotated: AnnotatedString,
+    ): Long {
+        val charsBytes = (slice.length.toLong() + annotated.length.toLong() + styleSignature.length.toLong()) * 2L
+        val spansBytes = (annotated.spanStyles.size.toLong() + annotated.paragraphStyles.size.toLong()) * 64L
+        return (256L + charsBytes + spansBytes).coerceAtLeast(256L)
     }
 
     private fun keyOf(slice: String, styleSignature: String): String =
         "${slice.length}:${slice.hashCode()}:${slice.take(16)}:${slice.takeLast(12)}:$styleSignature"
 
-    fun size(): Int = synchronized(cache) { cache.size }
+    fun size(): Int = cache.size()
+
+    fun weightBytes(): Long = cache.weightBytes()
+
+    fun trimToHalf() {
+        cache.trimToHalf()
+    }
 
     fun clear() {
-        synchronized(cache) { cache.clear() }
+        cache.clear()
     }
 
     fun getOrBuild(
@@ -253,14 +302,12 @@ internal object MarkdownAnnotatedStringCache {
     ): AnnotatedString {
         if (!cacheEnabled) return build()
         val key = keyOf(slice, styleSignature)
-        val hit = synchronized(cache) { cache[key] }
+        val hit = cache.get(key)
         if (hit != null && hit.sourceSlice == slice && hit.styleSignature == styleSignature) {
             return hit.annotated
         }
         val built = build()
-        synchronized(cache) {
-            cache[key] = CachedAnnotatedParagraph(slice, styleSignature, built)
-        }
+        cache.put(key, CachedAnnotatedParagraph(slice, styleSignature, built))
         return built
     }
 }
@@ -805,6 +852,7 @@ internal fun ChatMarkdown(
     }
     val isMarkdown = remember(sanitized, isStreaming) { hasMarkdownSyntax(sanitized, isStreaming) }
     val markers = LocalParagraphMarkers.current
+    val sessionLabels = rememberSessionLinkLabels()
     val titleRegistryVersion = SessionTitleRegistry.version
     val inlineSessionMentions = remember(sanitized, richRefs, openSessionReference) {
         if (openSessionReference == null) emptyList() else extractInlineSessionMentions(sanitized, richRefs)
@@ -819,11 +867,12 @@ internal fun ChatMarkdown(
         }
         val textBody: @Composable (Modifier) -> Unit = { bodyMod ->
             if (hasAnyLinks) {
-                val annotated = remember(sanitized, richRefs, resolvedLinkColor, safeUriHandler, titleRegistryVersion) {
+                val annotated = remember(sanitized, richRefs, resolvedLinkColor, safeUriHandler, titleRegistryVersion, sessionLabels) {
                     buildPlainTextWithHttpsLinks(
                         text = sanitized,
                         richRefs = richRefs,
                         linkColor = resolvedLinkColor,
+                        labels = sessionLabels,
                         onOpenHref = { href -> safeUriHandler.openUri(href) }
                     )
                 }
@@ -861,11 +910,11 @@ internal fun ChatMarkdown(
         return
     }
 
-    val markdownSource = remember(sanitized, richRefs, titleRegistryVersion) {
+    val markdownSource = remember(sanitized, richRefs, titleRegistryVersion, sessionLabels) {
         if (richRefs.isEmpty() && !hasInlineSessionReferenceCue(sanitized)) {
             sanitized
         } else {
-            rewriteMarkdownWithRichLinks(sanitized, richRefs)
+            rewriteMarkdownWithRichLinks(sanitized, richRefs, sessionLabels::title, sessionLabels)
         }
     }
 
@@ -1098,9 +1147,42 @@ internal fun ChatMarkdown(
             paragraph = { model ->
                 val node = model.node
                 val blockStartOffset = LocalMarkdownBlockStartOffset.current
+                val paraStart = node.startOffset.coerceIn(0, model.content.length)
+                val paraEnd = node.endOffset.coerceIn(paraStart, model.content.length)
+                val paraSlice = model.content.substring(paraStart, paraEnd)
+                val imageSegments = remember(paraSlice) { splitMarkdownParagraphImages(paraSlice) }
                 val hasComplexInline = remember(node) { hasComplexInlineMarkdownNode(node) }
                 val paragraphBody: @Composable () -> Unit = {
-                    if (hasComplexInline) {
+                    if (imageSegments.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for ((segIndex, segment) in imageSegments.withIndex()) {
+                                when (segment) {
+                                    is MarkdownParagraphSegment.Image -> {
+                                        PocketMarkdownImageCard(
+                                            alt = segment.alt,
+                                            target = segment.target,
+                                            nightMode = nightMode,
+                                        )
+                                    }
+                                    is MarkdownParagraphSegment.Text -> {
+                                        ChatMarkdown(
+                                            content = segment.markdown,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            nightMode = nightMode,
+                                            accent = resolvedAccent,
+                                            onAccentSurface = onAccentSurface,
+                                            stableKey = "$stableKey:imgseg:$segIndex:${segment.markdown.hashCode()}",
+                                            isStreaming = false,
+                                            onOpenExternalLink = onOpenExternalLink,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (hasComplexInline) {
                         parentParagraph(model)
                     } else {
                         val currentInk = LocalContentColor.current
@@ -1183,7 +1265,10 @@ internal fun ChatMarkdown(
                     night = nightMode,
                     content = model.content,
                     node = model.node,
-                    barColor = bodyInkSpec.blockQuoteBarColor
+                    barColor = bodyInkSpec.blockQuoteBarColor,
+                    accent = resolvedAccent,
+                    onAccentSurface = onAccentSurface,
+                    onOpenExternalLink = onOpenExternalLink,
                 )
             },
             codeFence = { model ->
@@ -1191,7 +1276,10 @@ internal fun ChatMarkdown(
                     night = nightMode,
                     content = model.content,
                     node = model.node,
-                    isFence = true
+                    isFence = true,
+                    accent = resolvedAccent,
+                    onAccentSurface = onAccentSurface,
+                    onOpenExternalLink = onOpenExternalLink,
                 )
             },
             codeBlock = { model ->
@@ -1199,7 +1287,10 @@ internal fun ChatMarkdown(
                     night = nightMode,
                     content = model.content,
                     node = model.node,
-                    isFence = false
+                    isFence = false,
+                    accent = resolvedAccent,
+                    onAccentSurface = onAccentSurface,
+                    onOpenExternalLink = onOpenExternalLink,
                 )
             },
             table = { model ->
@@ -1225,7 +1316,13 @@ internal fun ChatMarkdown(
                                     val extracted = remember(block.markdown) {
                                         extractCodeBlockFromFenceMarkdown(block.markdown)
                                     }
-                                    PocketMarkdownCodeBlockCard(night = nightMode, block = extracted)
+                                    PocketMarkdownFenceOrCarouselCard(
+                                        night = nightMode,
+                                        accent = resolvedAccent,
+                                        onAccentSurface = onAccentSurface,
+                                        onOpenExternalLink = onOpenExternalLink,
+                                        block = extracted,
+                                    )
                                 }
                                 MarkdownBlockKind.THEMATIC_BREAK -> {
                                     HorizontalDivider(
@@ -1550,11 +1647,29 @@ private fun PocketMarkdownList(
 
 @Composable
 private fun PocketMarkdownBlockQuote(
-    @Suppress("UNUSED_PARAMETER") night: Boolean,
+    night: Boolean,
     content: String,
     node: ASTNode,
-    barColor: Color
+    barColor: Color,
+    accent: Color,
+    onAccentSurface: Boolean,
+    onOpenExternalLink: ((String) -> Unit)?,
 ) {
+    val start = node.startOffset.coerceIn(0, content.length)
+    val end = node.endOffset.coerceIn(start, content.length)
+    val rawQuote = remember(content, start, end) { content.substring(start, end) }
+    val alertSpec = remember(rawQuote) { parseMarkdownAlertQuote(rawQuote) }
+    if (alertSpec != null) {
+        PocketMarkdownAlertCard(
+            alert = alertSpec,
+            nightMode = night,
+            accent = accent,
+            onAccentSurface = onAccentSurface,
+            onOpenExternalLink = onOpenExternalLink,
+        )
+        return
+    }
+
     val components = LocalMarkdownComponents.current
     val provider = LocalUiSurfaceProvider.current
     val skinTokens = LocalUiSkinTokens.current
@@ -1569,10 +1684,8 @@ private fun PocketMarkdownBlockQuote(
     }
     if (quoteChildren.isEmpty()) return
 
-    val quoteSnippet = remember(content, node.startOffset, node.endOffset) {
-        val start = node.startOffset.coerceIn(0, content.length)
-        val end = node.endOffset.coerceIn(start, content.length)
-        QuoteJumpResolver.extractQuoteSnippet(content.substring(start, end))
+    val quoteSnippet = remember(rawQuote) {
+        QuoteJumpResolver.extractQuoteSnippet(rawQuote)
     }
     val jumpDesc = if (quoteSnippet != null && quoteJump != null) stringResource(R.string.chat_quote_jump_desc) else null
 
@@ -1624,10 +1737,51 @@ private fun PocketMarkdownCodeBlock(
     night: Boolean,
     content: String,
     node: ASTNode,
-    isFence: Boolean
+    isFence: Boolean,
+    accent: Color,
+    onAccentSurface: Boolean,
+    onOpenExternalLink: ((String) -> Unit)?,
 ) {
     val block = remember(content, node, isFence) { extractCodeBlockContent(content, node, isFence) }
-    PocketMarkdownCodeBlockCard(night = night, block = block)
+    if (isFence) {
+        PocketMarkdownFenceOrCarouselCard(
+            night = night,
+            accent = accent,
+            onAccentSurface = onAccentSurface,
+            onOpenExternalLink = onOpenExternalLink,
+            block = block,
+        )
+    } else {
+        PocketMarkdownCodeBlockCard(night = night, block = block)
+    }
+}
+
+@Composable
+private fun PocketMarkdownFenceOrCarouselCard(
+    night: Boolean,
+    accent: Color,
+    onAccentSurface: Boolean,
+    onOpenExternalLink: ((String) -> Unit)?,
+    block: ExtractedCodeBlock,
+) {
+    val carouselSlides = remember(block.language, block.code) {
+        if (block.language.equals("carousel", ignoreCase = true)) {
+            splitMarkdownCarouselSlides(block.code)
+        } else {
+            emptyList()
+        }
+    }
+    if (carouselSlides.isNotEmpty()) {
+        PocketMarkdownCarouselCard(
+            slides = carouselSlides,
+            nightMode = night,
+            accent = accent,
+            onAccentSurface = onAccentSurface,
+            onOpenExternalLink = onOpenExternalLink,
+        )
+    } else {
+        PocketMarkdownCodeBlockCard(night = night, block = block)
+    }
 }
 
 @Composable

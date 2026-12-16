@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Persistent disk quota tiers (P-S2 preference): 150 / 192 (default) / 256 MiB.
+ * Persistent disk quota tiers for image cache pool (P-S2 preference): 150 / 192 (default) / 256 MiB.
  */
 internal enum class RichMediaCacheQuota(val mb: Int, val bytes: Long) {
     MB_150(150, 150L * 1024L * 1024L),
@@ -36,15 +36,47 @@ internal enum class RichMediaCacheQuota(val mb: Int, val bytes: Long) {
     }
 }
 
+/**
+ * Independent persistent disk quota tiers for video preview cache pool (P-3N9 / ISS-424):
+ * 64 / 128 (default) / 256 MiB, completely isolated from image eviction.
+ */
+internal enum class RichMediaVideoCacheQuota(val mb: Int, val bytes: Long) {
+    MB_64(64, 64L * 1024L * 1024L),
+    MB_128(128, 128L * 1024L * 1024L),
+    MB_256(256, 256L * 1024L * 1024L);
+
+    companion object {
+        const val STORE_KEY = "rich_media_video_cache_quota_mb"
+        val DEFAULT = MB_128
+
+        fun fromMb(mb: Int): RichMediaVideoCacheQuota = when (mb) {
+            64 -> MB_64
+            256 -> MB_256
+            else -> MB_128
+        }
+
+        fun parse(raw: String?): RichMediaVideoCacheQuota {
+            val parsed = raw?.trim()?.toIntOrNull() ?: return DEFAULT
+            return fromMb(parsed)
+        }
+    }
+}
+
+internal enum class RichMediaCachePool {
+    IMAGE,
+    VIDEO
+}
+
 internal enum class RichMediaVariant(val wire: String, val dirName: String, val maxBytes: Long) {
     THUMB("thumb", "thumb", 64L * 1024L),
     FULL("full", "full", 16L * 1024L * 1024L),
     POSTER("poster", "thumb", 1024L * 1024L),
     LOSSLESS("lossless", "full", 64L * 1024L * 1024L),
-    CLIP("clip", "stream", 128L * 1024L * 1024L);
+    CLIP("clip", "video", 128L * 1024L * 1024L);
 
     val thumbnail get() = this == THUMB || this == POSTER
-    val resumableImage get() = this == FULL || this == LOSSLESS
+    val resumableImage get() = this == FULL || this == LOSSLESS || this == CLIP
+    val pool: RichMediaCachePool get() = if (this == CLIP) RichMediaCachePool.VIDEO else RichMediaCachePool.IMAGE
 
     companion object {
         fun fromWire(wire: String?): RichMediaVariant? = entries.firstOrNull { it.wire == wire }
@@ -116,6 +148,7 @@ internal data class RichMediaReservation(
 
 internal data class RichMediaPartialResume(
     val keyHash: String,
+    val variant: RichMediaVariant,
     val partFile: File,
     val strongEtag: String,
     val writtenBytes: Long,
@@ -129,33 +162,41 @@ internal data class RichMediaCacheUsage(
     val fullBytes: Long,
     val reservedBytes: Long,
     val quotaBytes: Long,
-    val entryCount: Int
+    val entryCount: Int,
+    val imageBytes: Long = thumbBytes + fullBytes,
+    val videoBytes: Long = 0L,
+    val videoQuotaBytes: Long = RichMediaVideoCacheQuota.DEFAULT.bytes,
+    val imageEntryCount: Int = entryCount,
+    val videoEntryCount: Int = 0
 )
 
 /**
- * Private disk LRU cache for AI-referenced rich media (`cacheDir/rich_media_v1/{thumb,full}/`).
+ * Private disk LRU cache for AI-referenced rich media (`noBackupFilesDir/rich_media_v1/{thumb,full,video}/`).
  *
  * Guarantees:
  * - Completely isolated from legacy `attachment-cache`.
  * - Digest-only filenames (never leaks sessionId, mediaId, or local paths).
  * - Cleans up stale `.part` fragments on startup and reconciles index vs disk.
- * - Shared hard budget (`150 / 192 / 256 MiB`) across `thumb` and `full`, with `thumb` soft target = `1/4` quota.
- * - When space is needed, prioritizes evicting LRU unpinned entries from the variant exceeding its soft target.
- * - Counts committed files, active reservations, resumable partials, and pinned active entries against the cap.
+ * - Independent budgets for the image pool (`150 / 192 / 256 MiB`, with `thumb/poster` soft target = `1/4` quota)
+ *   and the video pool (`64 / 128 / 256 MiB`) so caching videos never evicts images and vice versa.
+ * - Counts committed files, active reservations, resumable partials, and pinned active entries against each pool cap.
  * - Monotonic generation counter prevents in-flight downloads from writing back after cache clear or scope reset.
  */
 internal class RichMediaCache(
     private val rootDir: File,
     initialQuotaBytes: Long = RichMediaCacheQuota.DEFAULT.bytes,
+    initialVideoQuotaBytes: Long = RichMediaVideoCacheQuota.DEFAULT.bytes,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val lock = Any()
     private val thumbDir = File(rootDir, RichMediaVariant.THUMB.dirName)
     private val fullDir = File(rootDir, RichMediaVariant.FULL.dirName)
+    private val videoDir = File(rootDir, RichMediaVariant.CLIP.dirName)
     private val indexFile = File(rootDir, "index.json")
 
     private val generation = AtomicLong(1L)
     private var maxBytes: Long = initialQuotaBytes.coerceAtLeast(1L)
+    private var videoMaxBytes: Long = initialVideoQuotaBytes.coerceAtLeast(1L)
 
     private val entries = LinkedHashMap<String, RichMediaCacheEntry>()
     private val activeReservations = LinkedHashMap<String, RichMediaReservation>()
@@ -167,7 +208,8 @@ internal class RichMediaCache(
             ensureDirsLocked()
             cleanupPartFilesLocked()
             loadIndexLocked()
-            trimToQuotaLocked(extraNeededBytes = 0L)
+            trimPoolToQuotaLocked(RichMediaCachePool.IMAGE, extraNeededBytes = 0L)
+            trimPoolToQuotaLocked(RichMediaCachePool.VIDEO, extraNeededBytes = 0L)
             persistIndexLocked()
         }
     }
@@ -176,6 +218,14 @@ internal class RichMediaCache(
 
     fun quotaBytes(): Long = synchronized(lock) { maxBytes }
 
+    fun videoQuotaBytes(): Long = synchronized(lock) { videoMaxBytes }
+
+    fun quotaBytes(pool: RichMediaCachePool): Long = synchronized(lock) {
+        poolQuotaLocked(pool)
+    }
+
+    fun quotaBytes(variant: RichMediaVariant): Long = quotaBytes(variant.pool)
+
     fun thumbSoftTargetBytes(): Long = synchronized(lock) { maxBytes / 4L }
 
     fun fullSoftTargetBytes(): Long = synchronized(lock) { maxBytes - (maxBytes / 4L) }
@@ -183,7 +233,15 @@ internal class RichMediaCache(
     fun setQuotaBytes(newQuotaBytes: Long) {
         synchronized(lock) {
             maxBytes = newQuotaBytes.coerceAtLeast(1L)
-            trimToQuotaLocked(extraNeededBytes = 0L)
+            trimPoolToQuotaLocked(RichMediaCachePool.IMAGE, extraNeededBytes = 0L)
+            persistIndexLocked()
+        }
+    }
+
+    fun setVideoQuotaBytes(newVideoQuotaBytes: Long) {
+        synchronized(lock) {
+            videoMaxBytes = newVideoQuotaBytes.coerceAtLeast(1L)
+            trimPoolToQuotaLocked(RichMediaCachePool.VIDEO, extraNeededBytes = 0L)
             persistIndexLocked()
         }
     }
@@ -191,17 +249,37 @@ internal class RichMediaCache(
     fun usageSnapshot(): RichMediaCacheUsage = synchronized(lock) {
         var thumbBytes = 0L
         var fullBytes = 0L
+        var videoCommittedBytes = 0L
+        var imageCount = 0
+        var videoCount = 0
         for (e in entries.values) {
-            if (e.variant.thumbnail) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
+            when (e.variant.pool) {
+                RichMediaCachePool.VIDEO -> {
+                    videoCommittedBytes += e.sizeBytes
+                    videoCount++
+                }
+                RichMediaCachePool.IMAGE -> {
+                    if (e.variant.thumbnail) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
+                    imageCount++
+                }
+            }
         }
-        val reserved = activeReservedBytesLocked() + partialResumeBytesLocked()
+        val imageReserved = activeReservedBytesLocked(RichMediaCachePool.IMAGE) + partialResumeBytesLocked(RichMediaCachePool.IMAGE)
+        val videoReserved = activeReservedBytesLocked(RichMediaCachePool.VIDEO) + partialResumeBytesLocked(RichMediaCachePool.VIDEO)
+        val imageTotal = thumbBytes + fullBytes + imageReserved
+        val videoTotal = videoCommittedBytes + videoReserved
         RichMediaCacheUsage(
-            totalBytes = thumbBytes + fullBytes + reserved,
+            totalBytes = imageTotal + videoTotal,
             thumbBytes = thumbBytes,
             fullBytes = fullBytes,
-            reservedBytes = reserved,
+            reservedBytes = imageReserved + videoReserved,
             quotaBytes = maxBytes,
-            entryCount = entries.size
+            entryCount = entries.size,
+            imageBytes = imageTotal,
+            videoBytes = videoTotal,
+            videoQuotaBytes = videoMaxBytes,
+            imageEntryCount = imageCount,
+            videoEntryCount = videoCount
         )
     }
 
@@ -220,9 +298,21 @@ internal class RichMediaCache(
             val cur = pinnedCounts[keyHash] ?: return
             if (cur <= 1) {
                 pinnedCounts.remove(keyHash)
-                if (committedBytesLocked() + activeReservedBytesLocked() + partialResumeBytesLocked() > maxBytes) {
-                    trimToQuotaLocked(extraNeededBytes = 0L)
-                    persistIndexLocked()
+                val pool = entries[keyHash]?.variant?.pool
+                if (pool != null) {
+                    if (poolUsageLocked(pool) > poolQuotaLocked(pool)) {
+                        trimPoolToQuotaLocked(pool, extraNeededBytes = 0L)
+                        persistIndexLocked()
+                    }
+                } else {
+                    var trimmed = false
+                    for (p in RichMediaCachePool.entries) {
+                        if (poolUsageLocked(p) > poolQuotaLocked(p)) {
+                            trimPoolToQuotaLocked(p, extraNeededBytes = 0L)
+                            trimmed = true
+                        }
+                    }
+                    if (trimmed) persistIndexLocked()
                 }
             } else {
                 pinnedCounts[keyHash] = cur - 1
@@ -231,7 +321,9 @@ internal class RichMediaCache(
     }
 
     /**
-     * Looks up a usable cached entry for display, verifying session match, disk presence, and grant expiry.
+     * Looks up a usable cached entry for display, verifying session match and disk presence.
+     * Cached entries are content-addressed by immutable [RichMediaCacheKey.revision] and remain
+     * valid locally even after the gateway's 15-minute download-grant [refExpiresAtMs] elapses.
      * Updates LRU access timestamp on hit.
      */
     fun getCachedFile(
@@ -248,9 +340,6 @@ internal class RichMediaCache(
             return null
         }
         val now = clock()
-        if (refExpiresAtMs > 0L && now >= refExpiresAtMs) {
-            return null
-        }
         val touched = entry.copy(lastAccessMs = now, expiresAtMs = if (refExpiresAtMs > 0L) refExpiresAtMs else entry.expiresAtMs)
         entries[key.hash] = touched
         persistIndexLocked()
@@ -314,8 +403,8 @@ internal class RichMediaCache(
     }
 
     /**
-     * Reserves disk budget before writing a `.part` file. Rejects unknown/non-positive or over-budget lengths.
-     * Evicts LRU unpinned entries if needed to keep `committed + reserved + partial + needed <= maxBytes`.
+     * Reserves disk budget inside the variant's pool before writing a `.part` file.
+     * Evicts LRU unpinned entries only within the same pool (image vs video) to keep usage within pool quota.
      */
     fun reserve(
         key: RichMediaCacheKey,
@@ -324,7 +413,9 @@ internal class RichMediaCache(
         existingPartToReuse: File? = null
     ): RichMediaReservation? = synchronized(lock) {
         if (expectedGeneration != generation.get()) return null
-        if (expectedBytes <= 0L || expectedBytes > key.variant.maxBytes || expectedBytes > maxBytes) {
+        val pool = key.variant.pool
+        val cap = poolQuotaLocked(pool)
+        if (expectedBytes <= 0L || expectedBytes > key.variant.maxBytes || expectedBytes > cap) {
             return null
         }
         ensureDirsLocked()
@@ -334,11 +425,11 @@ internal class RichMediaCache(
         val existingCommittedForSameKey = entries[key.hash]?.sizeBytes ?: 0L
         val neededDelta = (expectedBytes - existingCommittedForSameKey).coerceAtLeast(0L)
 
-        trimToQuotaLocked(extraNeededBytes = neededDelta)
+        trimPoolToQuotaLocked(pool, extraNeededBytes = neededDelta)
 
-        val effectiveAfter = committedBytesLocked() - existingCommittedForSameKey +
-            activeReservedBytesLocked() + partialResumeBytesLocked() + expectedBytes
-        if (effectiveAfter > maxBytes) {
+        val effectiveAfter = committedBytesLocked(pool) - existingCommittedForSameKey +
+            activeReservedBytesLocked(pool) + partialResumeBytesLocked(pool) + expectedBytes
+        if (effectiveAfter > cap) {
             if (existingPartial != null) {
                 partialResumes[key.hash] = existingPartial
             }
@@ -363,7 +454,7 @@ internal class RichMediaCache(
     }
 
     /**
-     * Verifies completeness, generation match, and quota, then atomically renames `.part` into final `.bin`.
+     * Verifies completeness, generation match, and pool quota, then atomically renames `.part` into final `.bin`.
      */
     fun commit(
         reservation: RichMediaReservation,
@@ -373,11 +464,13 @@ internal class RichMediaCache(
         expiresAtMs: Long
     ): File? = synchronized(lock) {
         activeReservations.remove(reservation.token)
+        val pool = reservation.key.variant.pool
+        val cap = poolQuotaLocked(pool)
         if (reservation.generation != generation.get()) {
             reservation.partFile.delete()
             return null
         }
-        if (actualBytes <= 0L || actualBytes > reservation.key.variant.maxBytes || actualBytes > maxBytes) {
+        if (actualBytes <= 0L || actualBytes > reservation.key.variant.maxBytes || actualBytes > cap) {
             reservation.partFile.delete()
             return null
         }
@@ -386,14 +479,14 @@ internal class RichMediaCache(
             return null
         }
         val oldSameKeySize = entries[reservation.key.hash]?.sizeBytes ?: 0L
-        val projected = committedBytesLocked() - oldSameKeySize +
-            activeReservedBytesLocked() + partialResumeBytesLocked() + actualBytes
-        if (projected > maxBytes) {
-            trimToQuotaLocked(extraNeededBytes = (actualBytes - oldSameKeySize).coerceAtLeast(0L))
+        val projected = committedBytesLocked(pool) - oldSameKeySize +
+            activeReservedBytesLocked(pool) + partialResumeBytesLocked(pool) + actualBytes
+        if (projected > cap) {
+            trimPoolToQuotaLocked(pool, extraNeededBytes = (actualBytes - oldSameKeySize).coerceAtLeast(0L))
         }
-        val projectedAfterTrim = committedBytesLocked() - oldSameKeySize +
-            activeReservedBytesLocked() + partialResumeBytesLocked() + actualBytes
-        if (projectedAfterTrim > maxBytes) {
+        val projectedAfterTrim = committedBytesLocked(pool) - oldSameKeySize +
+            activeReservedBytesLocked(pool) + partialResumeBytesLocked(pool) + actualBytes
+        if (projectedAfterTrim > cap) {
             reservation.partFile.delete()
             return null
         }
@@ -433,6 +526,7 @@ internal class RichMediaCache(
         totalBytes: Long = -1L
     ) = synchronized(lock) {
         activeReservations.remove(reservation.token)
+        val pool = reservation.key.variant.pool
         val canKeep = keepForResume &&
             reservation.key.variant.resumableImage &&
             reservation.generation == generation.get() &&
@@ -440,12 +534,13 @@ internal class RichMediaCache(
             reservation.partFile.isFile &&
             reservation.partFile.length() > 0L &&
             (totalBytes <= 0L || reservation.partFile.length() < totalBytes) &&
-            (committedBytesLocked() + activeReservedBytesLocked() + partialResumeBytesLocked() + reservation.partFile.length() <= maxBytes)
+            (poolUsageLocked(pool) + reservation.partFile.length() <= poolQuotaLocked(pool))
 
         if (canKeep) {
             discardPartialResumeLocked(reservation.key.hash)
             partialResumes[reservation.key.hash] = RichMediaPartialResume(
                 keyHash = reservation.key.hash,
+                variant = reservation.key.variant,
                 partFile = reservation.partFile,
                 strongEtag = strongEtag.trim(),
                 writtenBytes = reservation.partFile.length(),
@@ -457,6 +552,44 @@ internal class RichMediaCache(
         }
     }
 
+    fun clearPool(pool: RichMediaCachePool) = synchronized(lock) {
+        generation.incrementAndGet()
+        val resIter = activeReservations.entries.iterator()
+        while (resIter.hasNext()) {
+            val (_, r) = resIter.next()
+            if (r.key.variant.pool == pool) {
+                r.partFile.delete()
+                resIter.remove()
+            }
+        }
+        val partIter = partialResumes.entries.iterator()
+        while (partIter.hasNext()) {
+            val (_, p) = partIter.next()
+            if (p.variant.pool == pool) {
+                p.partFile.delete()
+                partIter.remove()
+            }
+        }
+        val entryIter = entries.entries.iterator()
+        while (entryIter.hasNext()) {
+            val (_, e) = entryIter.next()
+            if (e.variant.pool == pool) {
+                File(dirFor(e.variant), "${e.keyHash}.bin").delete()
+                entryIter.remove()
+            }
+        }
+        when (pool) {
+            RichMediaCachePool.IMAGE -> {
+                deleteDirectoryContentsLocked(thumbDir)
+                deleteDirectoryContentsLocked(fullDir)
+            }
+            RichMediaCachePool.VIDEO -> {
+                deleteDirectoryContentsLocked(videoDir)
+            }
+        }
+        persistIndexLocked()
+    }
+
     fun clearAll() = synchronized(lock) {
         generation.incrementAndGet()
         activeReservations.values.forEach { it.partFile.delete() }
@@ -466,6 +599,7 @@ internal class RichMediaCache(
         entries.clear()
         deleteDirectoryContentsLocked(thumbDir)
         deleteDirectoryContentsLocked(fullDir)
+        deleteDirectoryContentsLocked(videoDir)
         persistIndexLocked()
     }
 
@@ -512,17 +646,26 @@ internal class RichMediaCache(
         }
     }
 
-    private fun dirFor(variant: RichMediaVariant): File =
-        if (variant.thumbnail) thumbDir else fullDir
+    private fun dirFor(variant: RichMediaVariant): File = when {
+        variant == RichMediaVariant.CLIP -> videoDir
+        variant.thumbnail -> thumbDir
+        else -> fullDir
+    }
+
+    private fun poolQuotaLocked(pool: RichMediaCachePool): Long = when (pool) {
+        RichMediaCachePool.IMAGE -> maxBytes
+        RichMediaCachePool.VIDEO -> videoMaxBytes
+    }
 
     private fun ensureDirsLocked() {
         if (!rootDir.isDirectory) rootDir.mkdirs()
         if (!thumbDir.isDirectory) thumbDir.mkdirs()
         if (!fullDir.isDirectory) fullDir.mkdirs()
+        if (!videoDir.isDirectory) videoDir.mkdirs()
     }
 
     private fun cleanupPartFilesLocked() {
-        for (dir in arrayOf(thumbDir, fullDir, rootDir)) {
+        for (dir in arrayOf(thumbDir, fullDir, videoDir, rootDir)) {
             dir.listFiles()?.forEach { f ->
                 if (f.isFile && f.name.endsWith(".part")) {
                     f.delete()
@@ -541,37 +684,57 @@ internal class RichMediaCache(
         partialResumes.remove(keyHash)?.partFile?.delete()
     }
 
-    private fun committedBytesLocked(): Long {
+    private fun committedBytesLocked(pool: RichMediaCachePool): Long {
         var total = 0L
-        for (e in entries.values) total += e.sizeBytes
+        for (e in entries.values) {
+            if (e.variant.pool == pool) total += e.sizeBytes
+        }
         return total
     }
 
-    private fun activeReservedBytesLocked(): Long {
+    private fun activeReservedBytesLocked(pool: RichMediaCachePool): Long {
         var total = 0L
-        for (r in activeReservations.values) total += r.reservedBytes
+        for (r in activeReservations.values) {
+            if (r.key.variant.pool == pool) total += r.reservedBytes
+        }
         return total
     }
 
-    private fun partialResumeBytesLocked(): Long {
+    private fun partialResumeBytesLocked(pool: RichMediaCachePool): Long {
         var total = 0L
-        for (p in partialResumes.values) total += p.writtenBytes
+        for (p in partialResumes.values) {
+            if (p.variant.pool == pool) total += p.writtenBytes
+        }
         return total
     }
 
-    private fun trimToQuotaLocked(extraNeededBytes: Long) {
-        // First drop idle partial resumes if tight
-        while (committedBytesLocked() + activeReservedBytesLocked() + partialResumeBytesLocked() + extraNeededBytes > maxBytes) {
-            val firstPartialKey = partialResumes.keys.firstOrNull() ?: break
+    private fun poolUsageLocked(pool: RichMediaCachePool): Long =
+        committedBytesLocked(pool) + activeReservedBytesLocked(pool) + partialResumeBytesLocked(pool)
+
+    private fun trimPoolToQuotaLocked(pool: RichMediaCachePool, extraNeededBytes: Long) {
+        val cap = poolQuotaLocked(pool)
+        // First drop idle partial resumes in this pool if tight
+        while (poolUsageLocked(pool) + extraNeededBytes > cap) {
+            val firstPartialKey = partialResumes.entries.firstOrNull { it.value.variant.pool == pool }?.key ?: break
             discardPartialResumeLocked(firstPartialKey)
         }
 
-        val thumbSoft = maxBytes / 4L
-        val fullSoft = maxBytes - thumbSoft
-        while (committedBytesLocked() + activeReservedBytesLocked() + partialResumeBytesLocked() + extraNeededBytes > maxBytes) {
+        if (pool == RichMediaCachePool.VIDEO) {
+            while (poolUsageLocked(pool) + extraNeededBytes > cap) {
+                val victim = findLruUnpinnedLocked(pool, variantFilter = null) ?: break
+                entries.remove(victim.keyHash)
+                File(dirFor(victim.variant), "${victim.keyHash}.bin").delete()
+            }
+            return
+        }
+
+        val thumbSoft = cap / 4L
+        val fullSoft = cap - thumbSoft
+        while (poolUsageLocked(pool) + extraNeededBytes > cap) {
             var thumbBytes = 0L
             var fullBytes = 0L
             for (e in entries.values) {
+                if (e.variant.pool != RichMediaCachePool.IMAGE) continue
                 if (e.variant.thumbnail) thumbBytes += e.sizeBytes else fullBytes += e.sizeBytes
             }
             val thumbOver = thumbBytes - thumbSoft
@@ -582,8 +745,8 @@ internal class RichMediaCache(
                 else -> null
             }
 
-            val victim = findLruUnpinnedLocked(preferredVariant)
-                ?: (if (preferredVariant != null) findLruUnpinnedLocked(null) else null)
+            val victim = findLruUnpinnedLocked(pool, preferredVariant)
+                ?: (if (preferredVariant != null) findLruUnpinnedLocked(pool, null) else null)
                 ?: break
 
             entries.remove(victim.keyHash)
@@ -591,9 +754,13 @@ internal class RichMediaCache(
         }
     }
 
-    private fun findLruUnpinnedLocked(variantFilter: RichMediaVariant?): RichMediaCacheEntry? {
+    private fun findLruUnpinnedLocked(
+        pool: RichMediaCachePool,
+        variantFilter: RichMediaVariant?
+    ): RichMediaCacheEntry? {
         var oldest: RichMediaCacheEntry? = null
         for (e in entries.values) {
+            if (e.variant.pool != pool) continue
             if (variantFilter != null && e.variant.thumbnail != variantFilter.thumbnail) continue
             if ((pinnedCounts[e.keyHash] ?: 0) > 0) continue
             if (oldest == null || e.lastAccessMs < oldest.lastAccessMs) {
@@ -616,7 +783,15 @@ internal class RichMediaCache(
                     val hash = o.optString("keyHash", "").trim()
                     val variant = RichMediaVariant.fromWire(o.optString("variant", "")) ?: continue
                     if (hash.isEmpty() || !HEX_HASH_REGEX.matches(hash)) continue
-                    val file = File(dirFor(variant), "$hash.bin")
+                    val targetDir = dirFor(variant)
+                    var file = File(targetDir, "$hash.bin")
+                    // Seamlessly migrate legacy CLIP files stored in fullDir by pre-1.0.428 builds into videoDir.
+                    if (variant == RichMediaVariant.CLIP && (!file.isFile || file.length() <= 0L)) {
+                        val legacyClip = File(fullDir, "$hash.bin")
+                        if (legacyClip.isFile && legacyClip.length() > 0L && atomicReplace(legacyClip, file)) {
+                            file = File(targetDir, "$hash.bin")
+                        }
+                    }
                     if (!file.isFile || file.length() <= 0L) continue
                     val size = file.length()
                     entries[hash] = RichMediaCacheEntry(
@@ -632,14 +807,14 @@ internal class RichMediaCache(
                         lastAccessMs = o.optLong("lastAccessMs", file.lastModified()),
                         expiresAtMs = o.optLong("expiresAtMs", 0L)
                     )
-                    trackedFiles.add("${variant.dirName}/$hash.bin")
+                    trackedFiles.add("${targetDir.name}/$hash.bin")
                 }
             }
         }
         // Remove untracked orphan .bin files so disk usage matches index truth
-        for (variant in listOf(RichMediaVariant.THUMB, RichMediaVariant.FULL)) {
-            dirFor(variant).listFiles()?.forEach { f ->
-                if (f.isFile && "${variant.dirName}/${f.name}" !in trackedFiles) {
+        for (dir in listOf(thumbDir, fullDir, videoDir)) {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && "${dir.name}/${f.name}" !in trackedFiles) {
                     f.delete()
                 }
             }

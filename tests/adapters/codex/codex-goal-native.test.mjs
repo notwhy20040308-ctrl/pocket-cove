@@ -6,10 +6,10 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { codexRpc } from "../gateway/adapters/codex/rpc.mjs";
-import { desktopControl } from "../gateway/adapters/codex/native-control.mjs";
-import { createGateway } from "../gateway/create-gateway.mjs";
-import { publishPack } from "../gateway/tools/codex-desktop-control/command-packs.mjs";
+import { codexRpc } from "../../../gateway/adapters/codex/rpc.mjs";
+import { desktopControl } from "../../../gateway/adapters/codex/native-control.mjs";
+import { createGateway } from "../../../gateway/create-gateway.mjs";
+import { publishPack } from "../../../gateway/tools/codex-desktop-control/command-packs.mjs";
 
 const codexExe = process.env.POCKET_NATIVE_CODEX;
 const evidence = process.env.AGENT_POCKET_EVIDENCE;
@@ -65,7 +65,8 @@ test("ISS-273 confirmed phone /goal reaches the isolated native owner once", {
   ].join("\n"));
   const config = {
     appKey: randomBytes(24).toString("hex"), stateDir: join(root, "gateway"), codexHome: home, slashCatalogRefreshMs: 250,
-    codexExe, codexServerCwd: root, antigravityBrain: root,
+    codexExe, codexServerCwd: root, antigravityBrain: root, lumiDatabase: join(root, "disabled"),
+    lumiBaseUrl: "http://127.0.0.1:1", fridgeBaseUrl: "http://127.0.0.1:1",
     codexNativeDesktop: { controlFile, tokenFile, sessions: [] },
   };
   const oldEnv = { ...process.env };
@@ -78,7 +79,7 @@ test("ISS-273 confirmed phone /goal reaches the isolated native owner once", {
     }
   });
   const ownerConfig = { ...config, codexManagedInstance: true, codexExe: process.execPath,
-    codexCliArgs: [join(import.meta.dirname, "../gateway/tools/codex-desktop-control/stdio-bridge.mjs")] };
+    codexCliArgs: [join(import.meta.dirname, "../../../gateway/tools/codex-desktop-control/stdio-bridge.mjs")] };
   const owner = codexRpc(ownerConfig);
   t.after(() => owner.close());
   const notes = [];
@@ -141,7 +142,7 @@ test("ISS-273 confirmed phone /goal reaches the isolated native owner once", {
     }
   }
   await waitForCatalog(disabledCatalog.catalogRevision);
-  const installed = await publishPack(root, join(import.meta.dirname, "../gateway/tools/codex-desktop-control/command-handlers.mjs"));
+  const installed = await publishPack(root, join(import.meta.dirname, "../../../gateway/tools/codex-desktop-control/command-handlers.mjs"));
   await delay(1100);
   assert.equal((await bridge.status()).commandPackRevision, installed.active);
   assert.deepEqual(await bridge.binding(), beforeHotSwap);
@@ -277,8 +278,14 @@ test("ISS-273 confirmed phone /goal reaches the isolated native owner once", {
   }
   assert.ok(newBridge);
   const discover = async () => (await (await request("/slash-commands")).json()).slashCommands.find(row => row.id === command.id);
-  assert.equal((await discover()).executionKind, "discovery_only");
-  await reopened.call("thread/resume", { ...threadId, excludeTurns: true });
+  const unloadedCommand = await discover();
+  assert.equal(unloadedCommand.executionKind, "rpc_action");
+  const unloadedOverwrite = await request(executePath, {
+    ...input, operationId: "isolated-unloaded-existing-goal", expectedEntryRevision: unloadedCommand.entryRevision,
+    args: { text: "Should not overwrite paused goal after restart" },
+  });
+  assert.equal(unloadedOverwrite.status, 409);
+  assert.equal((await unloadedOverwrite.json()).code, "CODEX_GOAL_EXISTS");
   const afterBridgeReload = await reopened.call("thread/goal/get", threadId);
   assert.equal(afterBridgeReload.goal.objective, after.goal.objective);
   assert.equal(afterBridgeReload.goal.status, "paused");

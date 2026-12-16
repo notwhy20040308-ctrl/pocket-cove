@@ -128,6 +128,7 @@ internal fun UsageRecapContent(
     val tokenBreakdown = remember(breakdownPlatforms) { UsageRecapModels.aggregateTokenBreakdown(breakdownPlatforms) }
 
     RecapHeroCard(slice.summary, tokenBreakdown, slice.topModels, recap.period, activeTint, night, theme)
+    slice.summary.apiEstimate?.let { ApiEstimateBlock(it, theme.colors.inkPrimary, theme.colors.inkSecondary) }
 
     if (tokenBreakdown.totalTokens > 0L) {
         RecapTokenBreakdownCard(tokenBreakdown, activeTint, night, theme)

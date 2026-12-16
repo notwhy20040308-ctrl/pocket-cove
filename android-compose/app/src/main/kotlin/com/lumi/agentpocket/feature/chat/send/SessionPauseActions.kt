@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal class SessionPauseActions(
@@ -293,17 +294,21 @@ internal class SessionPauseActions(
         }
     }
 
-    fun clearActiveSessionGoal() {
+    fun clearActiveSessionGoal(sid: String, dismissReceipts: () -> Unit) {
         val currentState = state.value
-        val session = currentState.activeSession ?: return
-        val sid = session.id
+        val session = currentState.activeSession?.takeIf { it.id == sid } ?: return
         if (currentState.clearingSessionGoal) return
         val activeGoal = currentState.sessionGoal ?: currentState.runProgress?.goal?.takeIf(::isSessionLongGoal)
             ?: currentState.runProgress?.goal
-        if (activeGoal == null) return
+        if (activeGoal == null) {
+            // A receipt-only placeholder has no native goal to delete.
+            dismissReceipts()
+            return
+        }
         val isRunningNow = currentState.chatStatus in setOf("running", "streaming", "waiting") ||
             currentState.runProgress?.status == "running"
         if (sid.startsWith("fixture:") || !currentState.sessionCanClearGoal || !session.writable) {
+            dismissReceipts()
             GoalDismissalStore.dismiss(appContext, sid, activeGoal)
             state.update {
                 if (it.activeSession?.id == sid) {
@@ -335,6 +340,7 @@ internal class SessionPauseActions(
                 val cleared = res.optBoolean("cleared", false)
                 if (ok && cleared) {
                     pendingClearGoalOps.remove(sid)
+                    withContext(Dispatchers.Main.immediate) { dismissReceipts() }
                     GoalDismissalStore.dismiss(appContext, sid, activeGoal)
                     state.update {
                         if (it.activeSession?.id == sid) {

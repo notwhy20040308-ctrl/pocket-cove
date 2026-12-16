@@ -38,7 +38,8 @@ internal data class HubVisitSnapshot(
     val navStack: HubBackStack,
     val issueFilter: String = "active",
     val ideaFilter: String = "active",
-    val openedIdeas: List<String> = emptyList()
+    val openedIdeas: List<String> = emptyList(),
+    val selectedProject: String? = null,
 )
 
 /**
@@ -98,12 +99,22 @@ internal data class HubSheetState(
     val sessions: List<PocketModels.SessionItem>,
     val nightMode: Boolean,
     val themePalette: String,
+    val rawProjectHub: BacklogModels.ProjectHubState = projectHub,
+    val projects: List<TimelineModel.ProjectGroup> = emptyList(),
 )
 
 @Composable
 internal fun rememberHubSheetState(state: AgentPocketUiState, hub: BacklogModels.ProjectHubState) =
-    remember(hub, state.activeSession, state.sessions, state.nightMode, state.themePalette) {
-        HubSheetState(hub, state.activeSession, state.sessions, state.nightMode, state.themePalette)
+    remember(hub, state.projectHub, state.projects, state.activeSession, state.sessions, state.nightMode, state.themePalette) {
+        HubSheetState(
+            projectHub = hub,
+            activeSession = state.activeSession,
+            sessions = state.sessions,
+            nightMode = state.nightMode,
+            themePalette = state.themePalette,
+            rawProjectHub = state.projectHub,
+            projects = state.projects,
+        )
     }
 
 internal data class HubSheetActions(
@@ -177,10 +188,16 @@ internal class HubHostSession(
     val issueFilter: String,
     val ideaFilter: String,
     val openedIdeas: List<String>,
+    val selectedProject: String?,
+    val selectedProjectLabel: String?,
+    val projectOptions: List<HubProjectScopeOption>,
+    val totalOpenIssues: Int,
     val overviewProjectId: String,
     val overviewCoordinator: ResolvedProjectCoordinator?,
     val overviewCoordinatorRunning: Boolean,
     val modals: HubModalState,
+    val onSelectProject: (String?) -> Unit,
+    val onRecordProjectOperation: (String) -> Unit,
     val onIssueFilterChange: (String) -> Unit,
     val onIdeaFilterChange: (String) -> Unit,
     val onOpenedIdeasChange: (List<String>) -> Unit,
@@ -209,6 +226,11 @@ internal fun rememberHubHostSession(
     store: PocketStore,
     initialTab: Int,
     initialProject: String?,
+    selectedProject: String?,
+    projectOptions: List<HubProjectScopeOption>,
+    totalOpenIssues: Int,
+    onSelectProject: (String?) -> Unit,
+    onRecordProjectOperation: (String) -> Unit,
     actions: HubSheetActions,
 ): HubHostSession {
     val hub = state.projectHub
@@ -237,9 +259,12 @@ internal fun rememberHubHostSession(
                 modals.showCreateMenu = false
             }
         }
-        LaunchedEffect(visible, hubKey, navStack, issueFilter, ideaFilter, openedIdeas) {
+        LaunchedEffect(visible, hubKey, navStack, issueFilter, ideaFilter, openedIdeas, selectedProject) {
             if (visible && hubKey.isNotBlank()) {
-                visitStore.record(hubKey, HubVisitSnapshot(navStack, issueFilter, ideaFilter, openedIdeas))
+                visitStore.record(
+                    hubKey,
+                    HubVisitSnapshot(navStack, issueFilter, ideaFilter, openedIdeas, selectedProject)
+                )
             }
         }
         LaunchedEffect(retainedVisits) { visitStore.retainOnly(retainedVisits) }
@@ -248,8 +273,14 @@ internal fun rememberHubHostSession(
     val currentPage = navStack.current
     LaunchedEffect(currentPage) { modals.showCreateMenu = false }
 
-    val overviewProjectId = remember(initialProject, state.activeSession, hub.issues, hub.ideas, hub.issueDraft.project) {
-        initialProject?.takeIf { it.isNotBlank() }?.let(ProjectCoordinatorStore::normalizeProjectKey)
+    val selectedProjectLabel = remember(selectedProject, projectOptions) {
+        selectedProject?.let { key ->
+            projectOptions.firstOrNull { it.key == key }?.label
+                ?: ProjectCoordinatorStore.projectDisplayName(key)
+        }
+    }
+    val overviewProjectId = remember(selectedProject, initialProject, state.activeSession, hub.issues, hub.ideas, hub.issueDraft.project, hub.coordinators) {
+        (selectedProject ?: initialProject)?.takeIf { it.isNotBlank() }?.let(hub.coordinators::canonicalKey)
             ?: ProjectCoordinatorStore.resolveOverviewProjectId(
                 activeSession = state.activeSession,
                 issues = hub.issues,
@@ -330,10 +361,16 @@ internal fun rememberHubHostSession(
         issueFilter = issueFilter,
         ideaFilter = ideaFilter,
         openedIdeas = openedIdeas,
+        selectedProject = selectedProject,
+        selectedProjectLabel = selectedProjectLabel,
+        projectOptions = projectOptions,
+        totalOpenIssues = totalOpenIssues,
         overviewProjectId = overviewProjectId,
         overviewCoordinator = overviewCoordinator,
         overviewCoordinatorRunning = overviewCoordinatorRunning,
         modals = modals,
+        onSelectProject = onSelectProject,
+        onRecordProjectOperation = onRecordProjectOperation,
         onIssueFilterChange = { issueFilter = it },
         onIdeaFilterChange = { ideaFilter = it },
         onOpenedIdeasChange = { openedIdeas = it },

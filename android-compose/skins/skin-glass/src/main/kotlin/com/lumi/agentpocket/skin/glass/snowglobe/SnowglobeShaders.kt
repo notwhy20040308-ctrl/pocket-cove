@@ -25,6 +25,9 @@ public class CompiledAgslShader(
     val hasSnowLip: Boolean,
     val hasParam0: Boolean,
     val hasParam1: Boolean,
+    val hasSurfaceRole: Boolean = false,
+    val hasInteraction: Boolean = false,
+    val hasResizeVel: Boolean = false,
 ) {
     companion object {
         fun compileOrNull(source: String): CompiledAgslShader? {
@@ -44,6 +47,9 @@ public class CompiledAgslShader(
                 hasSnowLip = hasUniform("uSnowLip"),
                 hasParam0 = hasUniform("uParam0"),
                 hasParam1 = hasUniform("uParam1"),
+                hasSurfaceRole = hasUniform("uSurfaceRole"),
+                hasInteraction = hasUniform("uInteraction"),
+                hasResizeVel = hasUniform("uResizeVel"),
             )
         }
     }
@@ -233,6 +239,9 @@ public object FrozenGlassIceShader {
         uniform float uSeed;
         uniform float uMode;
         uniform float uSnowLip;
+        uniform float uSurfaceRole;
+        uniform float4 uInteraction;
+        uniform float uResizeVel;
 
         float hash21(float2 p) {
             float3 p3 = fract(float3(p.xyx) * 0.1031);
@@ -276,102 +285,96 @@ public object FrozenGlassIceShader {
             float2 q = abs(fragCoord - halfS) - (halfS - float2(rad, rad));
             float sd = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - rad;
             if (sd > 1.0) return half4(0.0);
+            float shapeAA = 1.0 - smoothstep(-0.75, 0.75, sd);
             float edgeDepthDp = max(0.0, -sd) / dp;
 
             float2 pDp = fragCoord / dp;
             float2 sDp = safeSize / dp;
-            float k = clamp(uIntensity, 0.20, 1.15);
+            float k = clamp(uIntensity, 0.12, 1.25);
 
-            // Anchor cold frost strictly to right / upper-right / lower-right shoulders (never cluttering top-left icons!)
-            float2 c1;
-            float2 c2;
-            float2 warmPos;
-            bool lowerMode = uMode > 0.5 && uSnowLip < 0.5;
-            if (!lowerMode) {
-                c1 = float2(sDp.x, 0.0);
-                c2 = float2(sDp.x * 0.74, 0.0);
-                warmPos = float2(sDp.x * 0.12, sDp.y * 0.92);
-            } else {
-                c1 = float2(sDp.x, sDp.y * 0.86);
-                c2 = float2(sDp.x * 0.80, sDp.y);
-                warmPos = float2(sDp.x * 0.18, sDp.y * 0.10);
-            }
+            // Smooth interaction state: focused/IME gently relaxes frost creep and warms opposite edge
+            float calmMix = clamp(max(uInteraction.w, uInteraction.x * 0.65), 0.0, 1.0);
 
-            float reach = clamp(min(sDp.x * 0.48, max(sDp.y * 0.98, 62.0)), 44.0, 132.0);
-            float d1 = length((pDp - c1) / float2(reach * 1.25, reach * 0.85));
-            float d2 = length((pDp - c2) / float2(reach * 0.95, reach * 0.70));
+            // Anchor cold frost strictly in physical dp to the chosen stable corner (zero height-driven teleport)
+            bool lowerMode = uMode > 0.5 && uSnowLip < 0.5 && uSurfaceRole < 2.5;
+            float2 frostCoord = float2(sDp.x - pDp.x, lowerMode ? (sDp.y - pDp.y) : pDp.y);
+            float2 warmAnchor = lowerMode
+                ? float2(min(sDp.x * 0.18, 56.0), min(sDp.y * 0.16, 44.0))
+                : float2(min(sDp.x * 0.14, 52.0), max(sDp.y - min(sDp.y * 0.16, 48.0), 0.0));
 
-            // Smooth breath-condensation FBM mist + pinpoint diamond frost dust
+            // Height-invariant physical reach for tall cards/editors; only tapers smoothly for short pills
+            float shortTaper = smoothstep(28.0, 110.0, sDp.y);
+            float baseReach = clamp(sDp.x * 0.52, 52.0, 140.0) * mix(0.68, 1.0, shortTaper);
+            float reach = baseReach * (1.0 - calmMix * 0.14);
+
+            float2 c1 = float2(0.0, 0.0);
+            float2 c2 = float2(min(sDp.x * 0.28, 108.0), 0.0);
+            float d1 = length((frostCoord - c1) / float2(reach * 1.22, reach * 0.86));
+            float d2 = length((frostCoord - c2) / float2(reach * 0.94, reach * 0.72));
+
+            // Corner-anchored physical-dp FBM noise: resizing height NEVER stretches or slides ice crystals
             float2 seedOff = float2(uSeed * 2.1, uSeed * 1.7);
-            float nSoft = fbmFrost(pDp / 19.0 + seedOff);
-            float nMicro = valueNoise(pDp / 1.7 + seedOff * 2.4);
+            float nSoft = fbmFrost(frostCoord / 19.0 + seedOff);
+            float nMicro = valueNoise(frostCoord / 1.7 + seedOff * 2.4);
             float sparkle = smoothstep(0.86, 0.985, nMicro) * smoothstep(0.35, 0.78, nSoft);
 
             float mist1 = 1.0 - smoothstep(0.08, 1.05, d1 + (nSoft - 0.5) * 0.42);
             float mist2 = (1.0 - smoothstep(0.06, 0.92, d2 + (nSoft - 0.5) * 0.36)) * 0.65;
             float edgeSoft = 1.0 - smoothstep(3.5, 18.0 + nSoft * 12.0, edgeDepthDp);
             float frostMist = clamp(max(mist1, mist2) * (0.42 + 0.58 * edgeSoft), 0.0, 1.0);
-            float frostAlpha = clamp((frostMist * (0.19 + 0.34 * nSoft + 0.07 * nMicro) + frostMist * sparkle * 0.42) * k, 0.0, 0.56);
+            // Pure frost crystals, micro-bubbles, warm candlelight kiss, and chrome top snow-lip only.
+            // Omit duplicate full-perimeter iceBevel & outerRim strokes so snowglobe never double-frames
+            // pure colorless crystal glass (ISS-428).
+            float frostAlpha = clamp((frostMist * (0.11 + 0.20 * nSoft + 0.05 * nMicro) + frostMist * sparkle * 0.34) * k, 0.0, 0.32);
 
-            // Carved glacial ice-block thick bevel refraction (Beer-Lambert cyan-aqua depth)
-            float coldBias = 0.42 + 0.58 * frostMist;
-            float iceBevel = exp(-pow((edgeDepthDp - 2.8) / 2.6, 2.0)) * (uNight > 0.5 ? 0.34 : 0.28) * coldBias * k;
-            float outerRim = exp(-pow((edgeDepthDp - 0.65) / 0.55, 2.0)) * (uNight > 0.5 ? 0.58 : 0.78) * k;
-
-            // 4 delicate glossy frozen micro-bubbles trapped inside the thick cold bevel corner
+            // 4 delicate glossy frozen micro-bubbles anchored in physical dp from the frozen corner
             float bubbles = 0.0;
             if (sDp.x >= 90.0 && sDp.y >= 34.0) {
-                float by = lowerMode ? (sDp.y - 11.0) : 11.0;
-                float dySign = lowerMode ? -1.0 : 1.0;
-                bubbles = max(bubbles, microBubble(pDp, float2(sDp.x - 11.0, by), 2.1));
-                bubbles = max(bubbles, microBubble(pDp, float2(sDp.x - 19.5, by - 3.5 * dySign), 1.4));
-                bubbles = max(bubbles, microBubble(pDp, float2(sDp.x - 7.8, by + 9.0 * dySign), 1.25));
-                bubbles = max(bubbles, microBubble(pDp, float2(sDp.x - 28.0, by - 1.5 * dySign), 1.05));
-                bubbles *= 0.65 * k;
+                bubbles = max(bubbles, microBubble(frostCoord, float2(11.0, 11.0), 2.1));
+                bubbles = max(bubbles, microBubble(frostCoord, float2(19.5, 7.5), 1.4));
+                bubbles = max(bubbles, microBubble(frostCoord, float2(7.8, 20.0), 1.25));
+                bubbles = max(bubbles, microBubble(frostCoord, float2(28.0, 9.5), 1.05));
+                bubbles *= 0.58 * k * (1.0 - calmMix * 0.20);
             }
 
-            // Warm golden Christmas candlelight kissing the opposite melted glass bevel
-            float dWarm = length((pDp - warmPos) / float2(max(sDp.x * 0.62, 36.0), max(sDp.y * 0.95, 32.0)));
+            // Soft warm Christmas candlelight ambient kiss at opposite corner (no duplicate hard rim)
+            float warmReachX = clamp(sDp.x * 0.54, 42.0, 175.0);
+            float warmReachY = clamp(sDp.y * 0.58, 36.0, 160.0);
+            float dWarm = length((pDp - warmAnchor) / float2(warmReachX, warmReachY));
             float warmMask = 1.0 - smoothstep(0.0, 1.05, dWarm);
-            float warmRim = warmMask * exp(-pow((edgeDepthDp - 0.95) / 2.2, 2.0)) * (uNight > 0.5 ? 0.56 : 0.36) * k;
-            float warmGlow = warmMask * exp(-edgeDepthDp / 12.0) * (uNight > 0.5 ? 0.13 : 0.08) * k;
+            float warmLift = 1.0 + calmMix * 0.16;
+            float warmGlow = warmMask * exp(-edgeDepthDp / 14.0) * (uNight > 0.5 ? 0.11 : 0.065) * k * warmLift;
 
-            // Sculpted soft snow-dust top lip exclusively on floating Chrome bars (top bar / bottom dock)
+            // Sculpted soft snow-dust top lip exclusively on floating Chrome bars
             float snowLip = 0.0;
             float snowShadow = 0.0;
             if (uSnowLip > 0.5 && sDp.x >= 110.0 && sDp.y >= 32.0) {
                 float ux = clamp(pDp.x / sDp.x, 0.0, 1.0);
                 float arch = smoothstep(0.54, 0.68, ux) * (1.0 - smoothstep(0.84, 0.96, ux));
                 if (arch > 0.001) {
-                    float driftDp = arch * (4.8 + 1.6 * sin(ux * 26.0 + 0.5) + 1.2 * nSoft);
-                    snowLip = (1.0 - smoothstep(driftDp - 1.5, driftDp + 1.2, pDp.y)) * arch * 0.82 * k;
-                    snowShadow = exp(-pow((pDp.y - (driftDp + 1.1)) / 1.6, 2.0)) * arch * 0.28 * k;
+                    float driftDp = arch * (4.6 + 1.5 * sin(ux * 26.0 + 0.5) + 1.1 * nSoft);
+                    snowLip = (1.0 - smoothstep(driftDp - 1.5, driftDp + 1.2, pDp.y)) * arch * 0.78 * k;
+                    snowShadow = exp(-pow((pDp.y - (driftDp + 1.1)) / 1.6, 2.0)) * arch * 0.20 * k;
                 }
             }
 
-            float3 frostCol = uNight > 0.5 ? float3(0.76, 0.91, 1.00) : float3(0.56, 0.81, 0.96);
-            float3 iceCyan = uNight > 0.5 ? float3(0.38, 0.80, 1.00) : float3(0.28, 0.68, 0.94);
+            float3 frostCol = uNight > 0.5 ? float3(0.80, 0.93, 1.00) : float3(0.76, 0.91, 0.99);
             float3 pearl = float3(0.97, 0.99, 1.00);
-            float3 warmGold = uNight > 0.5 ? float3(1.00, 0.82, 0.48) : float3(1.00, 0.78, 0.48);
-            float3 snowShadowCol = uNight > 0.5 ? float3(0.35, 0.64, 0.88) : float3(0.52, 0.76, 0.94);
+            float3 warmGold = uNight > 0.5 ? float3(1.00, 0.82, 0.48) : float3(1.00, 0.80, 0.54);
+            float3 snowShadowCol = uNight > 0.5 ? float3(0.35, 0.64, 0.88) : float3(0.60, 0.80, 0.95);
 
-            float3 rimRgb = clamp(pearl * (0.45 + 0.55 * frostMist) + warmGold * (warmMask * 0.52), 0.0, 1.0);
-
-            // Compose premultiplied alpha output
+            // Compose premultiplied alpha output with sub-pixel SDF edge anti-aliasing (zero duplicate border!)
             float3 premul = frostCol * frostAlpha
-                + iceCyan * iceBevel
                 + pearl * bubbles
-                + warmGold * (warmRim + warmGlow) * (1.0 - frostAlpha * 0.6)
+                + warmGold * warmGlow * (1.0 - frostAlpha * 0.6)
                 + snowShadowCol * snowShadow
-                + pearl * snowLip
-                + rimRgb * outerRim * (1.0 - snowLip * 0.5);
+                + pearl * snowLip;
             float outAlpha = clamp(
-                max(max(frostAlpha, max(iceBevel, bubbles)), max(max(warmRim, outerRim), snowLip))
-                + warmGlow * 0.55 + snowShadow * 0.45,
+                max(max(frostAlpha, bubbles), snowLip) + warmGlow * 0.55 + snowShadow * 0.40,
                 0.0,
-                0.88
+                0.82
             );
-            return half4(half3(clamp(premul, 0.0, 1.0)), half(outAlpha));
+            return half4(half3(clamp(premul * shapeAA, 0.0, 1.0)), half(outAlpha * shapeAA));
         }
     """
 
@@ -396,6 +399,12 @@ public object FrozenGlassIceShader {
         snowLip: Boolean = false,
         param0: List<Float>? = null,
         param1: List<Float>? = null,
+        surfaceRole: Float = 0f,
+        focused: Float = 0f,
+        pressed: Float = 0f,
+        scrolling: Float = 0f,
+        imeOpen: Float = 0f,
+        resizeVel: Float = 0f,
     ): ShaderBrush? {
         if (compiled == null || widthPx < 24f || heightPx < 16f) return null
         val shader = compiled.shader as? RuntimeShader ?: return null
@@ -408,6 +417,9 @@ public object FrozenGlassIceShader {
             if (compiled.hasSeed) shader.setFloatUniform("uSeed", seed)
             if (compiled.hasMode) shader.setFloatUniform("uMode", (mode % 2).toFloat())
             if (compiled.hasSnowLip) shader.setFloatUniform("uSnowLip", if (snowLip) 1f else 0f)
+            if (compiled.hasSurfaceRole) shader.setFloatUniform("uSurfaceRole", surfaceRole)
+            if (compiled.hasInteraction) shader.setFloatUniform("uInteraction", focused, pressed, scrolling, imeOpen)
+            if (compiled.hasResizeVel) shader.setFloatUniform("uResizeVel", resizeVel)
             if (compiled.hasParam0) {
                 shader.setFloatUniform(
                     "uParam0",

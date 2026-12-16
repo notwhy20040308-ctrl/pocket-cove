@@ -39,12 +39,36 @@ internal fun SecondaryChatHost(
     showSettings: () -> Boolean,
     remote: DeskSession? = null,
     localSelection: PocketModels.SessionItem? = null,
+    primary: AgentPocketViewModel = workbench,
 ) {
     val vm = if (remote == null) remember(workbench) { workbench.secondaryChatRuntime() } else workbench
     val visit = remember(vm, session.id) { Any() }
     var mounted by remember(visit) { mutableStateOf(false) }
+    val pool = LocalDeskPool.current
+    val picker by rememberUpdatedState(LocalDeskPicker.current)
+    DisposableEffect(vm, visit, primary, pool) {
+        val navigation = vm.referenceNavigation
+        val pane = SecondaryReferencePane(
+            hosts = {
+                pool?.hostIndex?.value?.takeIf { it.active == primary.store.hostId && picker != null }
+            },
+            primaryId = { primary.state.value.activeSession?.id },
+            runtime = { owner ->
+                if (owner.hostId == primary.store.hostId) primary.secondaryChatRuntime().referenceNavigation
+                else pool?.runtimeFor(owner.hostId)?.referenceNavigation
+            },
+            select = { picker?.invoke(it) },
+            unavailable = { primary.showToast(ctx.localizedString(R.string.vm_toast_cannot_open_session)) },
+        )
+        navigation.secondaryPane = pane
+        onDispose {
+            if (navigation.secondaryPane === pane) {
+                navigation.secondaryPane = null
+                navigation.clear()
+            }
+        }
+    }
     if (remote != null) {
-        val pool = LocalDeskPool.current
         androidx.lifecycle.compose.LifecycleStartEffect(vm, visit) {
             vm.setAppForeground(true)
             vm.pendingInteractions.resume()
@@ -80,15 +104,16 @@ internal fun SecondaryChatHost(
     val operations = remember(vm, operationKey) {
         operationKey?.let(vm.turnOperations::open) ?: SessionTurnOperations()
     }
-    val continuity = remember(operations, stream.chatOpenNonce) {
+    val readingKey = "${remote?.target?.gatewayId ?: vm.store.hostId}/${active.id}"
+    val continuity = remember(operations, stream.chatOpenNonce, readingKey) {
         ChatContinuity(operations).apply {
-            this.reading = vm.takeReferenceReading(active.id) ?: readingBySession[active.id]
+            this.reading = vm.takeReferenceReading(active.id) ?: readingBySession[readingKey]
         }
     }
     DisposableEffect(continuity) {
         onDispose {
             continuity.capture()
-            continuity.reading?.let { readingBySession[active.id] = it }
+            continuity.reading?.let { readingBySession[readingKey] = it }
         }
     }
     DisposableEffect(vm, operationKey) {
@@ -156,8 +181,10 @@ internal fun SecondaryChatHost(
             PocketIntent.ToggleNight, PocketIntent.CyclePalette, PocketIntent.CycleStreamPace,
             PocketIntent.Night, PocketIntent.Palette, is PocketIntent.SelectTheme,
             is PocketIntent.SelectStreamPace, is PocketIntent.SelectEdgeHandleSide,
-            is PocketIntent.SelectRichMediaCacheQuota, is PocketIntent.SelectSessionCacheRetention,
-            PocketIntent.ClearRichMediaCache, PocketIntent.RefreshRichMediaCacheUsage,
+            is PocketIntent.SelectRichMediaCacheQuota, is PocketIntent.SelectRichMediaVideoCacheQuota,
+            is PocketIntent.SelectSessionCacheRetention,
+            PocketIntent.ClearRichMediaCache, PocketIntent.ClearRichMediaImageCache,
+            PocketIntent.ClearRichMediaVideoCache, PocketIntent.RefreshRichMediaCacheUsage,
             is PocketIntent.SelectFixtureScenario, PocketIntent.EnterOfflineDemo,
             PocketIntent.ExitOfflineDemo, PocketIntent.ResetOfflineDemo, PocketIntent.LoadMoreSessions,
             is PocketIntent.SearchSessions, PocketIntent.Refresh, is PocketIntent.DismissUpdate,

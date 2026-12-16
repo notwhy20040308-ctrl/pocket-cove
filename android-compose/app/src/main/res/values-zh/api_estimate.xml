@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="api_estimate_session">API 等价费用 · 当前会话</string>
+    <string name="api_estimate_period">API 等价费用 · 所选周期</string>
+    <string name="api_estimate_usd">USD %1$s</string>
+    <string name="api_estimate_partial">已计价小计 USD %1$s</string>
+    <string name="api_estimate_cny">约 ¥%1$s</string>
+    <string name="api_estimate_fx">欧洲央行汇率 · %1$s</string>
+    <string name="api_estimate_missing">暂无匹配的价格或用量</string>
+    <string name="api_estimate_coverage">已计价 %1$d / %2$d 次调用 · 按标准 Token 单价估算，非实际账单</string>
+</resources>

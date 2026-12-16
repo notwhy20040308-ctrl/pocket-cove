@@ -195,6 +195,7 @@ internal fun HomeDirectorySessions(
     onOpenSession: (SessionProjection) -> Unit,
     onRequestArchiveSession: (SessionProjection) -> Unit,
     onShowMore: () -> Unit,
+    onOpenArchived: (() -> Unit)? = null,
     fallback: @Composable () -> Unit
 ) {
     val deck = LocalSessionDeck.current
@@ -232,7 +233,8 @@ internal fun HomeDirectorySessions(
                 palette = state.themePalette,
                 open = onOpenSession,
                 archiveSession = onRequestArchiveSession,
-                more = onShowMore
+                more = onShowMore,
+                openArchived = onOpenArchived,
             )
         } else if (!useIndex) {
             fallback()

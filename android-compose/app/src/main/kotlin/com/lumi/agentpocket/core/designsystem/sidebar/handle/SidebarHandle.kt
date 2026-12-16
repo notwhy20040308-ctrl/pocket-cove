@@ -359,7 +359,11 @@ private fun LiquidGlassEdgeHandleEar(params: EdgeHandleEarParams) {
         resolveEdgeHandleVisualSpec(params.night, params.palette, paper = false, active = active, goalModeActive = params.goalModeActive)
     }
     val reduceMotion = LocalReduceMotion.current
-    val neonPhase = rememberEdgeNeonFlowPhase(enabled = active)
+    val neonPhase = rememberEdgeNeonFlowPhase(
+        enabled = active,
+        visible = active && params.width > 0.dp && params.height > 0.dp,
+        glassEnabled = true,
+    )
     val neonSpec = remember(params.night, params.palette, neonPhase, reduceMotion) {
         resolveEdgeNeonSpectrumSpec(params.night, paper = false, palette = params.palette, phase = neonPhase, reduceMotion = reduceMotion)
     }

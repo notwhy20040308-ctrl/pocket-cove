@@ -9,24 +9,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -35,9 +36,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.lumi.agentpocket.skin.glass.GlassLiveModeOverride
+import com.lumi.agentpocket.skin.glass.GlassLiveMotionConfig
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassLiveParticleConfig
+import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
+import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.LocalUiSurfaceRenderState
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceRoleId
+import com.lumi.agentpocket.ui.contract.render.resolveResponsiveFrostIntensity
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -172,6 +181,45 @@ public fun resolveParticleKind(index: Int, profile: SnowglobeSnowProfile): SnowF
 public fun resolveAsymmetricFrostMode(widthPx: Float, heightPx: Float): Int {
     val bucket = ((widthPx * 0.019f + heightPx * 0.047f).roundToInt() and 0x7FFFFFFF)
     return bucket % 2
+}
+
+private val stableFrostInstanceCounter = AtomicInteger(1)
+
+public data class StableFrostInstance(
+    val ordinal: Int,
+    val seed: Float,
+    val autoMode: Int,
+)
+
+/**
+ * Allocates a stable per-composable frost identity whose seed and corner mode NEVER depend
+ * on live width/height (preventing frost teleportation and jitter during keyboard/sheet resizes).
+ */
+public fun allocateStableFrostInstance(): StableFrostInstance {
+    val ord = stableFrostInstanceCounter.getAndIncrement() and 0x7FFFFFFF
+    val seed = ((ord * 0.61803399f) % 1f) * 18.0f + 1.1f
+    val autoMode = ord % 2
+    return StableFrostInstance(ordinal = ord, seed = seed, autoMode = autoMode)
+}
+
+/**
+ * Resolves a deterministic frost corner anchor (`0 = top-right`, `1 = bottom-right`) from stable
+ * instance identity, surface role, and hot-reloaded `motion.frostAnchor` without reading live pixels.
+ */
+public fun resolveStableFrostMode(
+    instance: StableFrostInstance,
+    snowLip: Boolean,
+    surfaceRole: UiSurfaceRoleId,
+    frostAnchor: String?,
+): Int {
+    if (snowLip || surfaceRole == UiSurfaceRoleId.CHROME || surfaceRole == UiSurfaceRoleId.MODAL || surfaceRole == UiSurfaceRoleId.INPUT) {
+        return 0
+    }
+    return when (frostAnchor?.trim()?.lowercase()) {
+        "bottom-right" -> 1
+        "auto" -> instance.autoMode
+        else -> 0
+    }
 }
 
 public fun evaluateSnowParticle(
@@ -321,13 +369,40 @@ public fun evaluateFairyLight(
     )
 }
 
+public const val SNOWGLOBE_DEFAULT_FPS: Int = 30
+public const val SNOWGLOBE_TABLET_API31_MAX_FPS: Int = 20
+public const val SNOWGLOBE_TABLET_API31_FRAME_STEP_NANOS: Long = 50_000_000L
+
+/**
+ * Caps Snowglobe animation cadence to 20fps (`50ms` step) on Tablets or API < 33 so full-screen
+ * 4.1MP backdrop redraws and downstream Haze invalidations stay light while idle or streaming.
+ */
+public fun resolveSnowglobeTargetFps(
+    requestedFps: Int = SNOWGLOBE_DEFAULT_FPS,
+    isTablet: Boolean = false,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Int {
+    val clamped = requestedFps.coerceIn(10, 60)
+    return if (isTablet || sdkInt < Build.VERSION_CODES.TIRAMISU) {
+        clamped.coerceAtMost(SNOWGLOBE_TABLET_API31_MAX_FPS)
+    } else {
+        clamped
+    }
+}
+
 public fun resolveEffectiveSnowProfile(
     nightMode: Boolean,
     liveMode: GlassLiveModeOverride?,
+    isTablet: Boolean = false,
+    sdkInt: Int = Build.VERSION.SDK_INT,
 ): SnowglobeSnowProfile {
     val base = resolveSnowglobeSnowProfile(nightMode)
     val p = liveMode?.particles
-    val fps = (liveMode?.fps ?: 30).coerceIn(10, 60)
+    val fps = resolveSnowglobeTargetFps(
+        requestedFps = liveMode?.fps ?: SNOWGLOBE_DEFAULT_FPS,
+        isTablet = isTablet,
+        sdkInt = sdkInt,
+    )
     val stepNanos = (1_000_000_000L / fps.toLong()).coerceIn(16_666_666L, 100_000_000L)
     if (p == null) return base.copy(frameStepNanos = stepNanos)
     if (!p.enabled || p.style == "none") {
@@ -372,8 +447,9 @@ public fun SnowglobeSeasonalBackdrop(
     liveMode: GlassLiveModeOverride? = null,
     liveRevision: String = "builtin",
 ) {
-    val profile = remember(nightMode, liveMode, liveRevision) {
-        resolveEffectiveSnowProfile(nightMode = nightMode, liveMode = liveMode)
+    val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val profile = remember(nightMode, liveMode, liveRevision, isTablet) {
+        resolveEffectiveSnowProfile(nightMode = nightMode, liveMode = liveMode, isTablet = isTablet)
     }
     val particleCfg = liveMode?.particles
     val context = LocalContext.current
@@ -389,6 +465,7 @@ public fun SnowglobeSeasonalBackdrop(
     val atmosphereShader = remember(customBackdropAgsl, liveRevision) {
         SnowglobeAtmosphereShader.createShaderOrNull(customSource = customBackdropAgsl)
     }
+    val useStaticFallbackSky = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || atmosphereShader == null
     val shouldAnimate = remember(animationsEnabled, liveMode, atmosphereShader, profile) {
         if (!animationsEnabled) {
             false
@@ -405,14 +482,44 @@ public fun SnowglobeSeasonalBackdrop(
     val dendriteBmp = remember { ProceduralSnowCrystalAtlas.dendrite() }
     val hexPlateBmp = remember { ProceduralSnowCrystalAtlas.hexPlate() }
     val flurryBmp = remember { ProceduralSnowCrystalAtlas.flurry() }
+    val glowBloomBmp = remember { ProceduralSnowCrystalAtlas.glowBloom() }
+    val bokehDiscBmp = remember { ProceduralSnowCrystalAtlas.bokehDisc() }
     val dayCrystalTintColor = particleCfg?.crystalTint ?: Color(0xFF9AD2F6)
     val dayCrystalTint = remember(dayCrystalTintColor) {
         ColorFilter.tint(dayCrystalTintColor, BlendMode.Modulate)
     }
+    val customFairyColors = particleCfg?.fairyColors.orEmpty()
+    val fairyPaletteColors = remember(nightMode, customFairyColors) {
+        when {
+            customFairyColors.isNotEmpty() -> customFairyColors
+            nightMode -> SNOWGLOBE_NIGHT_FAIRY_COLORS
+            else -> SNOWGLOBE_DAY_FAIRY_COLORS
+        }
+    }
+    val fairyColorFilters = remember(fairyPaletteColors) {
+        fairyPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
+    }
+    val fairyCoreFilter = remember {
+        ColorFilter.tint(Color(0xFFFFFAEA), BlendMode.Modulate)
+    }
+    val customBokehColors = particleCfg?.bokehColors.orEmpty()
+    val bokehPaletteColors = remember(nightMode, customBokehColors) {
+        when {
+            customBokehColors.isNotEmpty() -> customBokehColors
+            nightMode -> SNOWGLOBE_NIGHT_BOKEH_COLORS
+            else -> SNOWGLOBE_DAY_BOKEH_COLORS
+        }
+    }
+    val bokehColorFilters = remember(bokehPaletteColors) {
+        bokehPaletteColors.map { ColorFilter.tint(it, BlendMode.Modulate) }
+    }
 
     var timeSec by remember(nightMode, palette) { mutableFloatStateOf(4.2f) }
+    val pauseOnResize = liveMode?.motion?.pauseBackdropOnResize ?: true
+    val latestRenderState by rememberUpdatedState(LocalUiSurfaceRenderState.current)
 
-    LaunchedEffect(lifecycleOwner, shouldAnimate, profile) {
+    val pauseDuringScroll = shouldSuspendLiveHazeDuringScroll(isTablet = isTablet)
+    LaunchedEffect(lifecycleOwner, shouldAnimate, profile, pauseOnResize, pauseDuringScroll) {
         if (!shouldAnimate) {
             timeSec = 4.2f
             return@LaunchedEffect
@@ -421,6 +528,13 @@ public fun SnowglobeSeasonalBackdrop(
             var lastStepNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->
+                    if (
+                        (pauseOnResize && (latestRenderState.isResizing || UiSurfaceMotionGovernor.isAnySurfaceResizing)) ||
+                        (pauseDuringScroll && GlassScrollMotionGate.isScrolling)
+                    ) {
+                        lastStepNanos = frameNanos
+                        return@withFrameNanos
+                    }
                     if (lastStepNanos == 0L) {
                         lastStepNanos = frameNanos
                     } else {
@@ -436,31 +550,90 @@ public fun SnowglobeSeasonalBackdrop(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val staticSkyModifier = if (useStaticFallbackSky) {
+        Modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            if (w < 2f || h < 2f) return@drawWithCache onDrawBehind {}
+            val skyBrush = Brush.verticalGradient(
+                if (nightMode) SNOWGLOBE_FALLBACK_NIGHT_SKY_COLORS else SNOWGLOBE_FALLBACK_DAY_SKY_COLORS,
+            )
+            val glow1Center: Offset
+            val glow1Radius: Float
+            val glow1Brush: Brush
+            val glow2Center: Offset?
+            val glow2Radius: Float
+            val glow2Brush: Brush?
+            if (nightMode) {
+                glow1Center = Offset(w * 0.72f, h * 0.90f)
+                glow1Radius = w * 0.68f
+                glow1Brush = Brush.radialGradient(
+                    0.0f to Color(0xFFFFB85C).copy(alpha = 0.28f),
+                    1.0f to Color.Transparent,
+                    center = glow1Center,
+                    radius = glow1Radius,
+                )
+                glow2Center = Offset(w * 0.18f, h * 0.84f)
+                glow2Radius = w * 0.50f
+                glow2Brush = Brush.radialGradient(
+                    0.0f to Color(0xFFE86666).copy(alpha = 0.16f),
+                    1.0f to Color.Transparent,
+                    center = glow2Center,
+                    radius = glow2Radius,
+                )
+            } else {
+                glow1Center = Offset(w * 0.16f, h * 0.12f)
+                glow1Radius = w * 0.66f
+                glow1Brush = Brush.radialGradient(
+                    0.0f to Color(0xFFFFF4D6).copy(alpha = 0.42f),
+                    1.0f to Color.Transparent,
+                    center = glow1Center,
+                    radius = glow1Radius,
+                )
+                glow2Center = null
+                glow2Radius = 0f
+                glow2Brush = null
+            }
+            onDrawBehind {
+                drawRect(brush = skyBrush)
+                drawCircle(brush = glow1Brush, radius = glow1Radius, center = glow1Center)
+                if (glow2Brush != null && glow2Center != null) {
+                    drawCircle(brush = glow2Brush, radius = glow2Radius, center = glow2Center)
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Box(modifier = modifier.fillMaxSize().then(staticSkyModifier)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             if (w < 2f || h < 2f) return@Canvas
             val t = timeSec
 
-            // Layer A: Real-time or static AGSL GPU atmosphere (hot-swappable via v3Catalog!)
-            val shaderBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                SnowglobeAtmosphereShader.buildBrushOrNull(
-                    compiled = atmosphereShader,
-                    widthPx = w,
-                    heightPx = h,
-                    timeSec = t,
-                    nightMode = nightMode,
-                    param0 = liveMode?.shaderParam0,
-                    param1 = liveMode?.shaderParam1,
-                )
-            } else {
-                null
-            }
-            if (shaderBrush != null) {
-                drawRect(brush = shaderBrush)
-            } else {
-                drawProceduralFallbackSky(w = w, h = h, nightMode = nightMode)
+            // Layer A: Real-time or static AGSL GPU atmosphere (hot-swappable via v3Catalog!).
+            // API < 33 draws its cached static fallback sky on the parent Box with zero per-frame Brush churn.
+            if (!useStaticFallbackSky) {
+                val shaderBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    SnowglobeAtmosphereShader.buildBrushOrNull(
+                        compiled = atmosphereShader,
+                        widthPx = w,
+                        heightPx = h,
+                        timeSec = t,
+                        nightMode = nightMode,
+                        param0 = liveMode?.shaderParam0,
+                        param1 = liveMode?.shaderParam1,
+                    )
+                } else {
+                    null
+                }
+                if (shaderBrush != null) {
+                    drawRect(brush = shaderBrush)
+                } else {
+                    drawProceduralFallbackSky(w = w, h = h, nightMode = nightMode)
+                }
             }
 
             // Layer B: Live twinkling fairy-light sources & softly drifting bokeh orbs
@@ -471,7 +644,10 @@ public fun SnowglobeSeasonalBackdrop(
                     timeSec = t,
                     nightMode = nightMode,
                     count = profile.fairyLightCount,
-                    customColors = particleCfg?.fairyColors.orEmpty(),
+                    colors = fairyPaletteColors,
+                    colorFilters = fairyColorFilters,
+                    coreColorFilter = fairyCoreFilter,
+                    glowBloomBmp = glowBloomBmp,
                     intensityScale = particleCfg?.lightIntensityScale ?: 1f,
                 )
             }
@@ -482,7 +658,9 @@ public fun SnowglobeSeasonalBackdrop(
                     timeSec = t,
                     nightMode = nightMode,
                     count = profile.warmOrbCount,
-                    customColors = particleCfg?.bokehColors.orEmpty(),
+                    palette = bokehPaletteColors,
+                    colorFilters = bokehColorFilters,
+                    bokehDiscBmp = bokehDiscBmp,
                     alphaScale = particleCfg?.bokehAlphaScale ?: 1f,
                 )
             }
@@ -505,12 +683,34 @@ public fun SnowglobeSeasonalBackdrop(
     }
 }
 
+private val SNOWGLOBE_FALLBACK_NIGHT_SKY_COLORS = listOf(Color(0xFF040A16), Color(0xFF081428), Color(0xFF0B101E))
+private val SNOWGLOBE_FALLBACK_DAY_SKY_COLORS = listOf(Color(0xFF84C2EE), Color(0xFFC7E3F5), Color(0xFFF5DEC7))
+
+private val SNOWGLOBE_NIGHT_FAIRY_COLORS = listOf(
+    Color(0xFFFFD88A), // bright champagne gold
+    Color(0xFFFFEAB5), // luminous warm pearl gold
+    Color(0xFFFF929A), // soft rose-berry lantern
+)
+private val SNOWGLOBE_DAY_FAIRY_COLORS = listOf(
+    Color(0xFFFFF2CE), // sunlit champagne pearl
+    Color(0xFFFFE2A8), // warm morning gold
+    Color(0xFFFFC4BC), // delicate rose blush
+)
+private val SNOWGLOBE_NIGHT_BOKEH_COLORS = listOf(
+    Color(0xFFFFDF96), // bright champagne gold
+    Color(0xFFFFC578), // warm soft amber
+    Color(0xFFFF9AA8), // luminous festive rose
+    Color(0xFF7CD4FF), // cool ice-crystal accent
+)
+private val SNOWGLOBE_DAY_BOKEH_COLORS = listOf(
+    Color(0xFFFFF5DC),
+    Color(0xFFFFE5B8),
+    Color(0xFFFFFFFF),
+    Color(0xFFFFDFD2),
+)
+
 private fun DrawScope.drawProceduralFallbackSky(w: Float, h: Float, nightMode: Boolean) {
-    val bgColors = if (nightMode) {
-        listOf(Color(0xFF040A16), Color(0xFF081428), Color(0xFF0B101E))
-    } else {
-        listOf(Color(0xFF84C2EE), Color(0xFFC7E3F5), Color(0xFFF5DEC7))
-    }
+    val bgColors = if (nightMode) SNOWGLOBE_FALLBACK_NIGHT_SKY_COLORS else SNOWGLOBE_FALLBACK_DAY_SKY_COLORS
     drawRect(brush = Brush.verticalGradient(bgColors))
     if (nightMode) {
         drawCircle(
@@ -553,56 +753,66 @@ private fun DrawScope.drawChristmasFairyLights(
     timeSec: Float,
     nightMode: Boolean,
     count: Int,
-    customColors: List<Color> = emptyList(),
+    colors: List<Color>,
+    colorFilters: List<ColorFilter>,
+    coreColorFilter: ColorFilter,
+    glowBloomBmp: ImageBitmap?,
     intensityScale: Float = 1f,
 ) {
-    val nightColors = listOf(
-        Color(0xFFFFD88A), // bright champagne gold
-        Color(0xFFFFEAB5), // luminous warm pearl gold
-        Color(0xFFFF929A), // soft rose-berry lantern
-    )
-    val dayColors = listOf(
-        Color(0xFFFFF2CE), // sunlit champagne pearl
-        Color(0xFFFFE2A8), // warm morning gold
-        Color(0xFFFFC4BC), // delicate rose blush
-    )
-    val colors = when {
-        customColors.isNotEmpty() -> customColors
-        nightMode -> nightColors
-        else -> dayColors
-    }
     val k = intensityScale.coerceIn(0f, 2f)
-    if (k <= 0.01f) return
+    if (k <= 0.01f || colors.isEmpty()) return
     for (i in 0 until count) {
         val light = evaluateFairyLight(index = i, timeSec = timeSec, nightMode = nightMode)
-        val center = Offset(light.x * w, light.y * h)
+        val cx = light.x * w
+        val cy = light.y * h
         val rPx = light.radiusDp.dp.toPx()
-        val c = colors[light.hueIndex % colors.size]
+        val colorIdx = light.hueIndex % colors.size
         val eff = (light.intensity * k).coerceIn(0f, 0.92f)
-        // Outer volumetric warm light bloom
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to c.copy(alpha = (eff * 0.72f).coerceAtMost(0.90f)),
-                0.35f to c.copy(alpha = (eff * 0.34f).coerceAtMost(0.60f)),
-                1.00f to Color.Transparent,
-                center = center,
+        if (glowBloomBmp != null && colorIdx < colorFilters.size) {
+            val outerR = rPx * 1.45f
+            val outerDiameter = (outerR * 2f).roundToInt().coerceAtLeast(2)
+            drawImage(
+                image = glowBloomBmp,
+                dstOffset = IntOffset((cx - outerR).roundToInt(), (cy - outerR).roundToInt()),
+                dstSize = IntSize(outerDiameter, outerDiameter),
+                alpha = (eff * 0.72f).coerceAtMost(0.90f),
+                colorFilter = colorFilters[colorIdx],
+            )
+            val coreR = rPx * 0.38f
+            val coreDiameter = (coreR * 2f).roundToInt().coerceAtLeast(2)
+            drawImage(
+                image = glowBloomBmp,
+                dstOffset = IntOffset((cx - coreR).roundToInt(), (cy - coreR).roundToInt()),
+                dstSize = IntSize(coreDiameter, coreDiameter),
+                alpha = (eff * 1.15f).coerceAtMost(0.92f),
+                colorFilter = coreColorFilter,
+            )
+        } else {
+            val center = Offset(cx, cy)
+            val c = colors[colorIdx]
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to c.copy(alpha = (eff * 0.72f).coerceAtMost(0.90f)),
+                    0.35f to c.copy(alpha = (eff * 0.34f).coerceAtMost(0.60f)),
+                    1.00f to Color.Transparent,
+                    center = center,
+                    radius = rPx * 1.45f,
+                ),
                 radius = rPx * 1.45f,
-            ),
-            radius = rPx * 1.45f,
-            center = center,
-        )
-        // Soft glowing filament core
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to Color(0xFFFFFAEA).copy(alpha = (eff * 1.25f).coerceAtMost(0.92f)),
-                0.55f to c.copy(alpha = (eff * 0.55f).coerceAtMost(0.75f)),
-                1.00f to Color.Transparent,
                 center = center,
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to Color(0xFFFFFAEA).copy(alpha = (eff * 1.25f).coerceAtMost(0.92f)),
+                    0.55f to c.copy(alpha = (eff * 0.55f).coerceAtMost(0.75f)),
+                    1.00f to Color.Transparent,
+                    center = center,
+                    radius = rPx * 0.38f,
+                ),
                 radius = rPx * 0.38f,
-            ),
-            radius = rPx * 0.38f,
-            center = center,
-        )
+                center = center,
+            )
+        }
     }
 }
 
@@ -612,47 +822,46 @@ private fun DrawScope.drawLiveBokehOrbs(
     timeSec: Float,
     nightMode: Boolean,
     count: Int,
-    customColors: List<Color> = emptyList(),
+    palette: List<Color>,
+    colorFilters: List<ColorFilter>,
+    bokehDiscBmp: ImageBitmap?,
     alphaScale: Float = 1f,
 ) {
-    val nightPalette = listOf(
-        Color(0xFFFFDF96), // bright champagne gold
-        Color(0xFFFFC578), // warm soft amber
-        Color(0xFFFF9AA8), // luminous festive rose
-        Color(0xFF7CD4FF), // cool ice-crystal accent
-    )
-    val dayPalette = listOf(
-        Color(0xFFFFF5DC),
-        Color(0xFFFFE5B8),
-        Color(0xFFFFFFFF),
-        Color(0xFFFFDFD2),
-    )
-    val palette = when {
-        customColors.isNotEmpty() -> customColors
-        nightMode -> nightPalette
-        else -> dayPalette
-    }
     val k = alphaScale.coerceIn(0f, 2f)
-    if (k <= 0.01f) return
+    if (k <= 0.01f || palette.isEmpty()) return
     for (i in 0 until count) {
         val orb = evaluateBokehOrb(index = i, timeSec = timeSec, nightMode = nightMode)
         val a = (orb.alpha * k).coerceIn(0f, 0.85f)
         if (a <= 0.01f) continue
-        val center = Offset(orb.x * w, orb.y * h)
+        val cx = orb.x * w
+        val cy = orb.y * h
         val rPx = orb.radiusDp.dp.toPx()
-        val base = palette[orb.hueIndex % palette.size]
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.00f to base.copy(alpha = (a * 0.68f).coerceAtMost(0.85f)),
-                0.62f to base.copy(alpha = (a * 0.42f).coerceAtMost(0.65f)),
-                0.82f to base.copy(alpha = (a * 0.58f).coerceAtMost(0.75f)),
-                1.00f to Color.Transparent,
-                center = center,
+        val colorIdx = orb.hueIndex % palette.size
+        if (bokehDiscBmp != null && colorIdx < colorFilters.size) {
+            val diameter = (rPx * 2f).roundToInt().coerceAtLeast(2)
+            drawImage(
+                image = bokehDiscBmp,
+                dstOffset = IntOffset((cx - rPx).roundToInt(), (cy - rPx).roundToInt()),
+                dstSize = IntSize(diameter, diameter),
+                alpha = (a * 0.85f).coerceAtMost(0.85f),
+                colorFilter = colorFilters[colorIdx],
+            )
+        } else {
+            val center = Offset(cx, cy)
+            val base = palette[colorIdx]
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to base.copy(alpha = (a * 0.68f).coerceAtMost(0.85f)),
+                    0.62f to base.copy(alpha = (a * 0.42f).coerceAtMost(0.65f)),
+                    0.82f to base.copy(alpha = (a * 0.58f).coerceAtMost(0.75f)),
+                    1.00f to Color.Transparent,
+                    center = center,
+                    radius = rPx,
+                ),
                 radius = rPx,
-            ),
-            radius = rPx,
-            center = center,
-        )
+                center = center,
+            )
+        }
     }
 }
 
@@ -774,6 +983,7 @@ public fun Modifier.snowglobeFrozenGlassFinish(
     snowLip: Boolean = false,
     liveMode: GlassLiveModeOverride? = null,
     liveRevision: String = "builtin",
+    surfaceRole: UiSurfaceRoleId = UiSurfaceRoleId.CARD,
 ): Modifier {
     val active = palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasSurfaceOverlay == true
     if (!active || intensity <= 0.05f) return this
@@ -781,8 +991,65 @@ public fun Modifier.snowglobeFrozenGlassFinish(
     val iceShader = remember(customOverlayAgsl, liveRevision) {
         FrozenGlassIceShader.createShaderOrNull(customSource = customOverlayAgsl)
     }
+    val stableInstance = remember { allocateStableFrostInstance() }
+    val motion = liveMode?.motion ?: GlassLiveMotionConfig.DEFAULT
+    val renderState = LocalUiSurfaceRenderState.current
+    val mode = remember(stableInstance, snowLip, surfaceRole, motion.frostAnchor) {
+        resolveStableFrostMode(
+            instance = stableInstance,
+            snowLip = snowLip,
+            surfaceRole = surfaceRole,
+            frostAnchor = motion.frostAnchor,
+        )
+    }
+    val effectiveIntensity = resolveResponsiveFrostIntensity(
+        baseIntensity = intensity,
+        renderState = renderState,
+        imeFrostFade = motion.imeFrostFade,
+    )
+
+    // Android 13+ GPU fast path: update uniforms in-place on the remembered RuntimeShader inside
+    // drawWithContent using hardware RRect (zero drawWithCache invalidation, zero Path/clipPath stencil upload!).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && iceShader != null) {
+        val param0 = liveMode?.shaderParam0
+        val param1 = liveMode?.shaderParam1
+        return this.drawWithContent {
+            drawContent()
+            val activeRevisionToken = GlassLiveOverrides.composeRevision
+            val w = size.width
+            val h = size.height
+            if (activeRevisionToken.isEmpty() || w < 64.dp.toPx() || h < 28.dp.toPx()) return@drawWithContent
+            val radiusPx = (cornerRadiusDp.dp.toPx()).coerceAtMost(minOf(w, h) * 0.5f)
+            val gpuIceBrush = FrozenGlassIceShader.buildBrushOrNull(
+                compiled = iceShader,
+                widthPx = w,
+                heightPx = h,
+                cornerRadiusPx = radiusPx,
+                density = density,
+                night = night,
+                intensity = effectiveIntensity,
+                seed = stableInstance.seed,
+                mode = mode,
+                snowLip = snowLip,
+                param0 = param0,
+                param1 = param1,
+                surfaceRole = surfaceRole.shaderValue,
+                focused = renderState.focused,
+                pressed = renderState.pressed,
+                scrolling = renderState.scrolling,
+                imeOpen = renderState.imeOpen,
+                resizeVel = renderState.resizeActivity,
+            ) ?: return@drawWithContent
+            drawRoundRect(
+                brush = gpuIceBrush,
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            )
+        }
+    }
+
+    // Clean API < 33 hardware RRect fallback: stable right-side frost mist + warm opposite golden rim
+    // (zero Path() allocation, zero clipPath stencil upload).
     return this.drawWithCache {
-        // Observe Compose snapshot revision so hot-updated shaders/params invalidate cache on the very next frame.
         val activeRevisionToken = GlassLiveOverrides.composeRevision
         val w = size.width
         val h = size.height
@@ -790,66 +1057,26 @@ public fun Modifier.snowglobeFrozenGlassFinish(
             return@drawWithCache onDrawWithContent { drawContent() }
         }
         val outline = shape.createOutline(size, layoutDirection, this)
-        val clip = Path().apply { addOutline(outline) }
-        val k = intensity.coerceIn(0.05f, 1.25f)
-        val radiusPx = (cornerRadiusDp.dp.toPx()).coerceAtMost(minOf(w, h) * 0.5f)
-        val seed = ((w * 0.013f + h * 0.029f) % 19.7f) + 1.1f
-        val mode = if (snowLip) 0 else resolveAsymmetricFrostMode(w, h)
-
-        val gpuIceBrush = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && w >= 64.dp.toPx() && h >= 28.dp.toPx()) {
-            FrozenGlassIceShader.buildBrushOrNull(
-                compiled = iceShader,
-                widthPx = w,
-                heightPx = h,
-                cornerRadiusPx = radiusPx,
-                density = density,
-                night = night,
-                intensity = k,
-                seed = seed,
-                mode = mode,
-                snowLip = snowLip,
-                param0 = liveMode?.shaderParam0,
-                param1 = liveMode?.shaderParam1,
-            )
+        val fallbackRadiusPx = (cornerRadiusDp.dp.toPx()).coerceAtMost(minOf(w, h) * 0.5f)
+        val cornerRadius = if (outline is Outline.Rounded && outline.roundRect.isSimple) {
+            outline.roundRect.topLeftCornerRadius
         } else {
-            null
+            CornerRadius(fallbackRadiusPx, fallbackRadiusPx)
         }
-
-        // Clean API < 33 fallback: right-side frost mist + warm opposite golden rim
+        val k = effectiveIntensity
         val coldCorner = if (mode == 1) Offset(w, h) else Offset(w, 0f)
         val warmCorner = if (mode == 1) Offset(0f, 0f) else Offset(0f, h)
-        val fallbackColdBrush = if (gpuIceBrush == null) {
-            Brush.radialGradient(
-                0.00f to (if (night) Color(0xFFB6E6FF).copy(alpha = 0.22f * k) else Color(0xFF69B5E8).copy(alpha = 0.20f * k)),
-                0.65f to (if (night) Color(0xFF64B8F0).copy(alpha = 0.07f * k) else Color(0xFF9CD4F8).copy(alpha = 0.07f * k)),
-                1.00f to Color.Transparent,
-                center = coldCorner,
-                radius = minOf(w * 0.55f, maxOf(h * 0.95f, 68.dp.toPx())),
-            )
-        } else null
-        val fallbackWarmRim = if (gpuIceBrush == null) {
-            Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = (if (night) 0.58f else 0.86f) * k),
-                0.55f to (if (night) Color(0xFFAADFFF).copy(alpha = 0.20f * k) else Color(0xFFCCE8FA).copy(alpha = 0.36f * k)),
-                1.00f to Color(0xFFFFD488).copy(alpha = (if (night) 0.56f else 0.44f) * k),
-                start = coldCorner,
-                end = warmCorner,
-            )
-        } else null
-        val fallbackRimStroke = if (gpuIceBrush == null) Stroke(width = 1.0.dp.toPx()) else null
+        val fallbackColdBrush = Brush.radialGradient(
+            0.00f to (if (night) Color(0xFFB6E6FF).copy(alpha = 0.14f * k) else Color(0xFFA6DAFA).copy(alpha = 0.12f * k)),
+            0.65f to (if (night) Color(0xFF64B8F0).copy(alpha = 0.04f * k) else Color(0xFFC4E6FC).copy(alpha = 0.04f * k)),
+            1.00f to Color.Transparent,
+            center = coldCorner,
+            radius = minOf(w * 0.52f, maxOf(h * 0.88f, 64.dp.toPx())),
+        )
 
         onDrawWithContent {
             drawContent()
-            clipPath(clip) {
-                if (gpuIceBrush != null) {
-                    drawRect(brush = gpuIceBrush)
-                } else if (fallbackColdBrush != null) {
-                    drawRect(brush = fallbackColdBrush)
-                }
-            }
-            if (fallbackWarmRim != null && fallbackRimStroke != null) {
-                drawOutline(outline = outline, brush = fallbackWarmRim, style = fallbackRimStroke)
-            }
+            drawRoundRect(brush = fallbackColdBrush, cornerRadius = cornerRadius)
         }
     }
 }

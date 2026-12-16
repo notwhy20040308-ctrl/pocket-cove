@@ -10,6 +10,56 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionReferenceTest {
+    @Test
+    fun qualifiedLinkLabelCannotProduceAnExtraLocalJump() {
+        val sid = "codex:11111111-2222-4333-8444-555555555555"
+        val key = "gateway/ac67927e-6266-46d4-a839-c742f9b63a47/$sid"
+        val prefix = "报告\n🧭 "
+        val label = "打开 $sid"
+        val ref = PocketModels.RichMediaRef(prefix.length, prefix.length + label.length, "link", label,
+            "", "", "", 0L, null, "conversation://$key", true)
+        val inline = "[$label](conversation://$key)"
+        assertEquals(listOf(key), extractInlineSessionMentions(prefix + label, listOf(ref)).map { it.sessionId })
+        assertEquals(listOf(key), extractInlineSessionMentions(inline).map { it.sessionId })
+        assertEquals(listOf(key, sid), extractInlineSessionMentions("$inline $sid").map { it.sessionId })
+        assertEquals(inline, rewriteMarkdownWithRichLinks(inline, emptyList()))
+        assertTrue(extractInlineSessionMentions("[$sid](conversation://gateway/W1/$sid)").isEmpty())
+    }
+
+    @Test
+    fun projectedDeviceLabelUsesTheOriginPaneAndPreservesTheGatewayOnTap() {
+        val id = "ac67927e-6266-46d4-a839-c742f9b63a47"
+        val home = HostEntry("a", "家里", gatewayId = "other")
+        val work = HostEntry("b", "工位", gatewayId = id)
+        val hosts = HostIndex("a", listOf(home, work))
+        val labels = SessionLinkLabels(hosts, "a")
+        val key = "gateway/$id/codex:Known.Id"
+        SessionTitleRegistry.put("codex:Known.Id", "本机标题", "a")
+        SessionTitleRegistry.put("codex:Known.Id", "工位标题", "b")
+        assertEquals("本机标题", labels.title("codex:Known.Id"))
+        assertEquals("工位标题", labels.title(key))
+        assertNull(labels.title(key.lowercase()))
+        assertEquals("检查", SessionLinkLabels(hosts, "b").display(key, "检查"))
+        val ref = PocketModels.RichMediaRef(0, 2, "link", "检查", "", "", "", 0L, null, "conversation://$key", true)
+        assertEquals("[工位 · 检查](conversation://$key)",
+            rewriteMarkdownWithRichLinks("检查", listOf(ref), labels::title, labels))
+        assertEquals("工位 · 检查", buildPlainTextWithHttpsLinks(
+            "检查", listOf(ref), androidx.compose.ui.graphics.Color.Blue, labels
+        ) {}.text)
+        SessionTitleRegistry.clear()
+    }
+
+    @Test
+    fun deviceReferenceKeepsOwnerAcrossRenderingAndSameNativeIds() {
+        val key = "gateway/ac67927e-6266-46d4-a839-c742f9b63a47/codex:Known.Id"
+        val href = "conversation://$key"
+        val text = "[本机](conversation://codex:Known.Id) [工位]($href)"
+        assertEquals(key, parseConversationLinkSessionId(href))
+        assertNull(parseConversationLinkSessionId("$href/"))
+        assertNull(parseConversationLinkSessionId(href.replace("ac67927e-6266-46d4-a839-c742f9b63a47", "W1")))
+        assertEquals(listOf("codex:Known.Id", key), extractInlineSessionMentions(text).map { it.sessionId })
+    }
+
     private fun session(id: String) = PocketModels.SessionItem().apply {
         this.id = id
         capabilities.add("read")

@@ -143,6 +143,69 @@ class P14EdgeNeonErgonomicsTest {
     }
 
     @Test
+    fun edgeNeonInfiniteFlowStrictlyGatesOffWhenIdleHiddenPaperReducedOrBackgrounded() {
+        // Idle in chat (active = false) MUST NEVER tick the infinite neon transition
+        assertFalse(
+            shouldRunEdgeNeonFlow(
+                active = false,
+                visible = true,
+                glassEnabled = true,
+                reduceMotion = false,
+                foregroundDecorativeMotionAllowed = true,
+            ),
+        )
+        // Hidden / zero-size / exited overlay must not tick even if active
+        assertFalse(
+            shouldRunEdgeNeonFlow(
+                active = true,
+                visible = false,
+                glassEnabled = true,
+                reduceMotion = false,
+                foregroundDecorativeMotionAllowed = true,
+            ),
+        )
+        // Paper skin (glassEnabled = false) must never tick
+        assertFalse(
+            shouldRunEdgeNeonFlow(
+                active = true,
+                visible = true,
+                glassEnabled = false,
+                reduceMotion = false,
+                foregroundDecorativeMotionAllowed = true,
+            ),
+        )
+        // Reduce motion or background/unfocused window must never tick
+        assertFalse(
+            shouldRunEdgeNeonFlow(
+                active = true,
+                visible = true,
+                glassEnabled = true,
+                reduceMotion = true,
+                foregroundDecorativeMotionAllowed = true,
+            ),
+        )
+        assertFalse(
+            shouldRunEdgeNeonFlow(
+                active = true,
+                visible = true,
+                glassEnabled = true,
+                reduceMotion = false,
+                foregroundDecorativeMotionAllowed = false,
+            ),
+        )
+        // Ticks ONLY when actively engaged, visible, on Liquid Glass, without reduceMotion, in foreground
+        assertTrue(
+            shouldRunEdgeNeonFlow(
+                active = true,
+                visible = true,
+                glassEnabled = true,
+                reduceMotion = false,
+                foregroundDecorativeMotionAllowed = true,
+            ),
+        )
+    }
+
+    @Test
     fun dualSkinSettingsSideSwitchPersistsCleanlyAndPreservesHeight() {
         // 1. Store key & encode/parse round-trip
         assertEquals("idea_panel_side", IDEA_PANEL_SIDE_KEY)

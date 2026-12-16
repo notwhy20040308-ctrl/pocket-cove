@@ -88,6 +88,7 @@ internal fun SessionDeck(
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
     more: () -> Unit,
+    openArchived: (() -> Unit)? = null,
 ) {
     val directory = deck.directory
     val tokens = rememberUiSkinTokens(night, palette)
@@ -114,6 +115,7 @@ internal fun SessionDeck(
             selectedTabIndex = activeTabIndex,
             onSelectTab = selectTab,
             onOrganizeGroups = deck.organize,
+            onOpenArchived = openArchived,
             tokens = tokens,
             provider = surfaceProvider,
         )
@@ -162,6 +164,7 @@ internal fun SessionDeck(
             onSelectTab = selectTab,
             groupsCount = directory.groups.size,
             onSwitchToGroups = { deck.selectGroupsMode(true) },
+            onOpenArchived = openArchived,
             tokens = tokens,
             provider = surfaceProvider,
         )
@@ -277,6 +280,7 @@ private fun SingleCardGroupsDeck(
     open: (SessionProjection) -> Unit,
     archiveSession: (SessionProjection) -> Unit,
     more: () -> Unit,
+    openArchived: (() -> Unit)? = null,
 ) {
     val snapshot = rememberDeckSnapshot(observed = observed, directory = directory)
 

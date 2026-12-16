@@ -4,6 +4,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.lumi.agentpocket.block.host.V3DynamicCatalog
 import com.lumi.agentpocket.skin.glass.GlassLiveModeOverride
+import com.lumi.agentpocket.skin.glass.GlassLiveMotionConfig
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassLivePaletteOverride
 import com.lumi.agentpocket.skin.glass.GlassLiveParticleConfig
@@ -115,7 +116,23 @@ internal object GlassLiveThemeParser {
         shaderParam0 = parseFloat4OrNull(obj.optJSONArray("shaderParam0")),
         shaderParam1 = parseFloat4OrNull(obj.optJSONArray("shaderParam1")),
         particles = obj.optJSONObject("particles")?.let(::parseParticles),
+        motion = obj.optJSONObject("motion")?.let(::parseMotion),
     )
+
+    private fun parseMotion(obj: JSONObject): GlassLiveMotionConfig {
+        val anchor = obj.optString("frostAnchor", GlassLiveMotionConfig.DEFAULT.frostAnchor)
+            .trim()
+            .lowercase()
+            .takeIf { it == "top-right" || it == "bottom-right" || it == "auto" }
+            ?: GlassLiveMotionConfig.DEFAULT.frostAnchor
+        return GlassLiveMotionConfig(
+            frostAnchor = anchor,
+            imeFrostFade = optFloatClamped(obj, "imeFrostFade", 0f, 0.85f) ?: GlassLiveMotionConfig.DEFAULT.imeFrostFade,
+            focusTransitionMs = optIntClamped(obj, "focusTransitionMs", 80, 900) ?: GlassLiveMotionConfig.DEFAULT.focusTransitionMs,
+            resizeDampMs = optIntClamped(obj, "resizeDampMs", 40, 400) ?: GlassLiveMotionConfig.DEFAULT.resizeDampMs,
+            pauseBackdropOnResize = obj.optBoolean("pauseBackdropOnResize", GlassLiveMotionConfig.DEFAULT.pauseBackdropOnResize),
+        )
+    }
 
     private fun parseParticles(obj: JSONObject): GlassLiveParticleConfig {
         val style = obj.optString("style", "snow").trim().lowercase()

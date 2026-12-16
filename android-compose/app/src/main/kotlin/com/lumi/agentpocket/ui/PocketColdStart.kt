@@ -37,6 +37,9 @@ internal data class ColdStartHydrationData(
     val xmlTagRules: List<XmlTagRule>,
     val richMediaCacheQuotaMb: Int,
     val richMediaCacheUsedBytes: Long,
+    val richMediaVideoCacheQuotaMb: Int = RichMediaVideoCacheQuota.DEFAULT.mb,
+    val richMediaImageCacheUsedBytes: Long = richMediaCacheUsedBytes,
+    val richMediaVideoCacheUsedBytes: Long = 0L,
     val sessionCacheRetentionDays: Int,
     val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview> = emptyMap(),
 )
@@ -61,6 +64,7 @@ internal fun mergeColdStartHydration(
     val keepHero = "last_hero_id" in userModifiedPrefs
     val keepXml = "xml_tag_rules" in userModifiedPrefs
     val keepQuota = RichMediaCacheQuota.STORE_KEY in userModifiedPrefs
+    val keepVideoQuota = RichMediaVideoCacheQuota.STORE_KEY in userModifiedPrefs
     val keepRetention = PocketStore.SESSION_CACHE_RETENTION_KEY in userModifiedPrefs
     val resolvedSkin = if (keepSkin) current.activeSkinId else hydrated.activeSkinId
     return current.copy(
@@ -91,6 +95,9 @@ internal fun mergeColdStartHydration(
         xmlTagRules = if (keepXml) current.xmlTagRules else hydrated.xmlTagRules,
         richMediaCacheQuotaMb = if (keepQuota) current.richMediaCacheQuotaMb else hydrated.richMediaCacheQuotaMb,
         richMediaCacheUsedBytes = hydrated.richMediaCacheUsedBytes,
+        richMediaVideoCacheQuotaMb = if (keepVideoQuota) current.richMediaVideoCacheQuotaMb else hydrated.richMediaVideoCacheQuotaMb,
+        richMediaImageCacheUsedBytes = hydrated.richMediaImageCacheUsedBytes,
+        richMediaVideoCacheUsedBytes = hydrated.richMediaVideoCacheUsedBytes,
         sessionCacheRetentionDays = if (keepRetention) current.sessionCacheRetentionDays else hydrated.sessionCacheRetentionDays
     )
 }

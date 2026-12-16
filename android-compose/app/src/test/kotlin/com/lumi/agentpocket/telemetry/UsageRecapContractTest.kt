@@ -13,6 +13,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsageRecapContractTest {
+    @Test
+    fun estimatePreservesPartialCoverageAndLongAmountsAcrossBothViews() {
+        val quote = mapOf("usd" to 123456789.12, "cny" to 812345678.12, "fxDate" to "2026-12-11",
+            "priced" to 3, "total" to 4)
+        val cost = SessionTelemetryModels.parseCostMap(mapOf("apiEstimate" to quote))!!
+        assertNull(cost.sessionUsd)
+        assertEquals("123,456,789.12", ApiTokenEstimate.amount(cost.apiEstimate!!.usd!!))
+        assertEquals("0.000001", ApiTokenEstimate.amount(0.000001))
+        val summary = JSONObject().put("apiEstimate", JSONObject(quote))
+        val snap = UsageRecapModels.parse(JSONObject().put("period", "month").put("summary", summary))!!
+        val saved = UsageRecapModels.parse(UsageRecapModels.toJson(snap))!!
+        assertEquals(cost.apiEstimate, saved.overall.summary.apiEstimate)
+        assertNull(ApiTokenEstimate.parse(JSONObject().put("priced", 0).put("total", 4).put("usd", 0))!!.usd)
+    }
 
     @Test
     fun usageRecapParsesRoundTripsAndSlicesByPlatform() {

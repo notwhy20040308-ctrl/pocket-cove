@@ -8,25 +8,270 @@ import android.database.sqlite.SQLiteOpenHelper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Structured local SQLite cache (Schema v2) for AgentPocket v0.3:
- * - Normalized session headers (0ms cold-start bubbles)
- * - LRU-capped turn skeletons (max 30 sessions) & turn bodies (max 5 sessions)
- * - Persistent operations_tbl for 6-state receipt recovery & uncertain polling
+ * Structured local SQLite cache (Schema v3) for AgentPocket:
+ * - Normalized session headers with pinned protection (max 800 headers)
+ * - Bounded disk LRU turn skeletons (max 500 rows / 16 MiB) & turn bodies (max 500 rows / 48 MiB, latest 80 msgs/session)
+ * - Persistent operations_tbl for receipt recovery & complete terminal state cleanup
  */
 public final class PocketStore extends SQLiteOpenHelper {
-    private static final int SCHEMA_VERSION = 2;
+    private static final int SCHEMA_VERSION = 3;
     static final int BUSY_TIMEOUT_MS = 5000;
     static final String SESSION_CACHE_RETENTION_KEY = "session_cache_retention_days";
     static final int DEFAULT_SESSION_CACHE_RETENTION_DAYS = 14;
     static final int SESSION_CACHE_UNLIMITED_DAYS = 0;
-    static final int MAX_SESSION_HEADERS_CACHE = 300;
+    static final int MAX_SESSION_HEADERS_CACHE = 800;
     static final int MAX_SKELETON_CACHE = 500;
     static final int MAX_BODY_CACHE = 500;
+    static final long MAX_BODY_CACHE_BYTES = 48L * 1024L * 1024L;
+    static final long MAX_SKELETON_CACHE_BYTES = 16L * 1024L * 1024L;
+    static final int MAX_PERSISTED_MESSAGES_PER_SESSION = 80;
+    static final int MAX_ARCH_SECTION_CACHE_ENTRIES = 32;
+    static final long TERMINAL_OPERATION_RETENTION_MS = 24L * 3600L * 1000L;
     static final long DAY_MS = 86_400_000L;
+    private static final int SQLITE_DELETE_BATCH_SIZE = 200;
+    private static final String TERMINAL_OPERATION_STATES_SQL =
+            "('completed','rejected','cancelled','canceled','expired','withdrawn','skipped')";
+    private static final Set<String> TERMINAL_OPERATION_STATES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "completed", "rejected", "cancelled", "canceled", "expired", "withdrawn", "skipped"
+    )));
     private volatile int configuredBusyTimeoutMs = 0;
+
+    static final class CacheRowMeta {
+        final String sessionId;
+        final long updatedMs;
+        final long sizeBytes;
+        final boolean pinned;
+
+        CacheRowMeta(String sessionId, long updatedMs, long sizeBytes, boolean pinned) {
+            this.sessionId = sessionId;
+            this.updatedMs = updatedMs;
+            this.sizeBytes = Math.max(0L, sizeBytes);
+            this.pinned = pinned;
+        }
+    }
+
+    static int extractSessionPinnedFlag(JSONObject session) {
+        return session != null && session.optBoolean("pinned", false) ? 1 : 0;
+    }
+
+    static List<JSONObject> selectProtectedSessionHeaders(List<JSONObject> sessions, int maxHeaders) {
+        ArrayList<JSONObject> out = new ArrayList<>();
+        if (sessions == null || sessions.isEmpty()) return out;
+        int safeCap = Math.max(1, maxHeaders);
+        ArrayList<JSONObject> sorted = new ArrayList<>();
+        for (JSONObject s : sessions) {
+            if (s != null) sorted.add(s);
+        }
+        Collections.sort(sorted, new Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                int pinCmp = Integer.compare(extractSessionPinnedFlag(b), extractSessionPinnedFlag(a));
+                if (pinCmp != 0) return pinCmp;
+                long aMs = a.optLong("timestampMs", PocketModels.parseIsoMs(a.optString("updatedAt", "")));
+                long bMs = b.optLong("timestampMs", PocketModels.parseIsoMs(b.optString("updatedAt", "")));
+                return Long.compare(bMs, aMs);
+            }
+        });
+        int keep = Math.min(safeCap, sorted.size());
+        for (int i = 0; i < keep; i++) {
+            out.add(sorted.get(i));
+        }
+        return out;
+    }
+
+    static List<String> selectCacheIdsToEvict(
+            List<CacheRowMeta> rows,
+            long nowMs,
+            int retentionDays,
+            int maxRows,
+            long maxBytes
+    ) {
+        ArrayList<String> evicted = new ArrayList<>();
+        if (rows == null || rows.isEmpty()) return evicted;
+        int safeMaxRows = Math.max(1, maxRows);
+        long safeMaxBytes = Math.max(1L, maxBytes);
+        long cutoff = computeSessionCacheCutoffMs(nowMs, retentionDays);
+
+        ArrayList<CacheRowMeta> survivors = new ArrayList<>(rows.size());
+        long totalBytes = 0L;
+        for (CacheRowMeta row : rows) {
+            if (row == null || row.sessionId == null) continue;
+            if (cutoff >= 0L && !row.pinned && row.updatedMs < cutoff) {
+                evicted.add(row.sessionId);
+            } else {
+                survivors.add(row);
+                totalBytes += row.sizeBytes;
+            }
+        }
+        if (survivors.size() <= safeMaxRows && totalBytes <= safeMaxBytes) {
+            return evicted;
+        }
+        // Evict oldest unpinned rows first; only evict oldest pinned rows if hard row/byte cap still exceeded.
+        Collections.sort(survivors, new Comparator<CacheRowMeta>() {
+            @Override
+            public int compare(CacheRowMeta a, CacheRowMeta b) {
+                if (a.pinned != b.pinned) {
+                    return a.pinned ? 1 : -1;
+                }
+                int cmpTime = Long.compare(a.updatedMs, b.updatedMs);
+                if (cmpTime != 0) return cmpTime;
+                return a.sessionId.compareTo(b.sessionId);
+            }
+        });
+        int remainingRows = survivors.size();
+        for (CacheRowMeta candidate : survivors) {
+            if (remainingRows <= safeMaxRows && totalBytes <= safeMaxBytes) {
+                break;
+            }
+            evicted.add(candidate.sessionId);
+            remainingRows--;
+            totalBytes -= candidate.sizeBytes;
+        }
+        return evicted;
+    }
+
+    static JSONObject capSessionMessagesPayload(JSONObject payload) {
+        return capSessionMessagesPayload(payload, MAX_PERSISTED_MESSAGES_PER_SESSION);
+    }
+
+    static JSONObject capSessionMessagesPayload(JSONObject payload, int maxMessages) {
+        if (payload == null) return new JSONObject();
+        int safeMax = Math.max(1, maxMessages);
+        JSONArray messages = payload.optJSONArray("messages");
+        if (messages == null || messages.length() <= safeMax) {
+            return payload;
+        }
+        JSONObject capped = new JSONObject();
+        Iterator<String> keys = payload.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if ("messages".equals(key)) continue;
+            try {
+                capped.put(key, payload.get(key));
+            } catch (Exception ignored) {
+            }
+        }
+        int startIdx = messages.length() - safeMax;
+        JSONArray tail = new JSONArray();
+        for (int i = startIdx; i < messages.length(); i++) {
+            try {
+                tail.put(messages.get(i));
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            capped.put("messages", tail);
+            capped.put("hasMore", true);
+            capped.put("truncatedOnDisk", true);
+
+            String existingNextBefore = payload.isNull("nextBefore")
+                    ? ""
+                    : payload.optString("nextBefore", "").trim();
+            JSONObject oldestKept = messages.optJSONObject(startIdx);
+            String oldestCursor = extractMessageCursor(oldestKept);
+            String oldestId = oldestKept == null || oldestKept.isNull("id")
+                    ? ""
+                    : oldestKept.optString("id", "").trim();
+
+            if (!oldestCursor.isEmpty()) {
+                capped.put("nextBefore", oldestCursor);
+            } else if (!existingNextBefore.isEmpty()) {
+                capped.put("nextBefore", existingNextBefore);
+            } else if (!oldestId.isEmpty()) {
+                capped.put("nextBefore", oldestId);
+            }
+        } catch (Exception ignored) {
+        }
+        return capped;
+    }
+
+    private static String extractMessageCursor(JSONObject msg) {
+        if (msg == null) return "";
+        String[] fields = new String[]{"cursor", "beforeCursor", "nextBefore"};
+        for (String field : fields) {
+            if (!msg.isNull(field)) {
+                String value = msg.optString(field, "").trim();
+                if (!value.isEmpty()) return value;
+            }
+        }
+        return "";
+    }
+
+    static boolean isTerminalOperationState(String state) {
+        if (state == null) return false;
+        return TERMINAL_OPERATION_STATES.contains(state.trim().toLowerCase(Locale.ROOT));
+    }
+
+    static boolean isDraftValueEmpty(String raw) {
+        if (raw == null) return true;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return true;
+        if (!trimmed.startsWith("{")) return false;
+        try {
+            JSONObject obj = new JSONObject(trimmed);
+            String text = obj.isNull("text") ? "" : obj.optString("text", "").trim();
+            String pendingOp = obj.isNull("pendingOperationId") ? "" : obj.optString("pendingOperationId", "").trim();
+            return text.isEmpty() && pendingOp.isEmpty();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static List<String> selectOrphanKvKeysToPrune(Map<String, String> kvEntries, Set<String> activeSessionIds) {
+        ArrayList<String> toDelete = new ArrayList<>();
+        if (kvEntries == null || kvEntries.isEmpty() || activeSessionIds == null || activeSessionIds.isEmpty()) {
+            return toDelete;
+        }
+        for (Map.Entry<String, String> entry : kvEntries.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) continue;
+            if (key.startsWith("send_mode:")) {
+                String sid = key.substring("send_mode:".length());
+                if (!activeSessionIds.contains(sid)) toDelete.add(key);
+            } else if (key.startsWith("map_cam:")) {
+                String sid = key.substring("map_cam:".length());
+                if (!activeSessionIds.contains(sid)) toDelete.add(key);
+            } else if (key.startsWith("agent_msgs:")) {
+                String sid = key.substring("agent_msgs:".length());
+                if (!activeSessionIds.contains(sid)) toDelete.add(key);
+            } else if (key.startsWith("draft:")) {
+                String sid = key.substring("draft:".length());
+                if (!activeSessionIds.contains(sid) && isDraftValueEmpty(entry.getValue())) {
+                    toDelete.add(key);
+                }
+            }
+        }
+        return toDelete;
+    }
+
+    static List<String> selectArchSectionKeysToPrune(List<String> archKeysNewestFirst, int maxEntries) {
+        ArrayList<String> toDelete = new ArrayList<>();
+        if (archKeysNewestFirst == null || archKeysNewestFirst.isEmpty()) return toDelete;
+        int safeMax = Math.max(0, maxEntries);
+        int kept = 0;
+        for (String key : archKeysNewestFirst) {
+            if (key == null) continue;
+            if (!key.startsWith("arch_section_v1:") && !key.startsWith("arch_section:")) continue;
+            if (kept < safeMax) {
+                kept++;
+            } else {
+                toDelete.add(key);
+            }
+        }
+        return toDelete;
+    }
 
     static int normalizeSessionCacheRetentionDays(int days) {
         if (days <= 0) return SESSION_CACHE_UNLIMITED_DAYS;
@@ -100,13 +345,51 @@ public final class PocketStore extends SQLiteOpenHelper {
         if (oldVersion < 2) {
             createV2Tables(db);
         }
+        if (oldVersion < 3) {
+            ensureSessionsPinnedColumn(db);
+        }
     }
 
     private void createV2Tables(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS sessions_tbl(id TEXT PRIMARY KEY, agent TEXT NOT NULL, project_id TEXT NOT NULL, updated_ms INTEGER NOT NULL, payload_json TEXT NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS sessions_tbl(id TEXT PRIMARY KEY, agent TEXT NOT NULL, project_id TEXT NOT NULL, updated_ms INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS turn_skeletons_tbl(session_id TEXT PRIMARY KEY, total_turns INTEGER NOT NULL, updated_ms INTEGER NOT NULL, skeleton_json TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS turn_bodies_tbl(session_id TEXT PRIMARY KEY, updated_ms INTEGER NOT NULL, body_json TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS operations_tbl(operation_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, state TEXT NOT NULL, payload_json TEXT NOT NULL, updated_ms INTEGER NOT NULL)");
+    }
+
+    private void ensureSessionsPinnedColumn(SQLiteDatabase db) {
+        boolean hasPinned = false;
+        try (Cursor c = db.rawQuery("PRAGMA table_info(sessions_tbl)", null)) {
+            int nameIdx = c.getColumnIndex("name");
+            while (c.moveToNext()) {
+                String col = nameIdx >= 0 ? c.getString(nameIdx) : c.getString(1);
+                if ("pinned".equalsIgnoreCase(col)) {
+                    hasPinned = true;
+                    break;
+                }
+            }
+        }
+        if (!hasPinned) {
+            db.execSQL("ALTER TABLE sessions_tbl ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+            // Best-effort backfill of pinned flag from existing payload_json so post-upgrade cold start preserves pins.
+            try (Cursor c = db.rawQuery("SELECT id, payload_json FROM sessions_tbl", null)) {
+                ContentValues cv = new ContentValues();
+                while (c.moveToNext()) {
+                    String id = c.getString(0);
+                    String raw = c.getString(1);
+                    if (id == null || raw == null || !raw.contains("pinned")) continue;
+                    try {
+                        if (new JSONObject(raw).optBoolean("pinned", false)) {
+                            cv.clear();
+                            cv.put("pinned", 1);
+                            db.update("sessions_tbl", cv, "id=?", new String[]{id});
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     synchronized String get(String key, String fallback) {
@@ -144,7 +427,10 @@ public final class PocketStore extends SQLiteOpenHelper {
     // ---- Normalized Sessions Cache (Cold Start Frame 1) ----
     synchronized JSONArray cachedSessions() {
         JSONArray arr = new JSONArray();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT payload_json FROM sessions_tbl ORDER BY updated_ms DESC LIMIT " + MAX_SESSION_HEADERS_CACHE, null)) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT payload_json FROM sessions_tbl ORDER BY pinned DESC, updated_ms DESC LIMIT " + MAX_SESSION_HEADERS_CACHE,
+                null
+        )) {
             while (c.moveToNext()) {
                 try {
                     arr.put(new JSONObject(c.getString(0)));
@@ -162,6 +448,7 @@ public final class PocketStore extends SQLiteOpenHelper {
     }
 
     synchronized void saveSessions(JSONArray sessions) {
+        if (sessions == null) return;
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -176,8 +463,12 @@ public final class PocketStore extends SQLiteOpenHelper {
                 v.put("agent", s.optString("agent", "codex"));
                 v.put("project_id", PocketModels.inferProjectMeta(s)[0]);
                 v.put("updated_ms", s.optLong("timestampMs", PocketModels.parseIsoMs(s.optString("updatedAt", ""))));
+                v.put("pinned", extractSessionPinnedFlag(s));
                 v.put("payload_json", s.toString());
                 db.insertWithOnConflict("sessions_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            if (sessions.length() > MAX_SESSION_HEADERS_CACHE) {
+                pruneSessionHeadersTable(db, MAX_SESSION_HEADERS_CACHE);
             }
             put("agent_sessions_sync", Long.toString(System.currentTimeMillis()));
             db.setTransactionSuccessful();
@@ -205,14 +496,24 @@ public final class PocketStore extends SQLiteOpenHelper {
                 v.put("agent", s.optString("agent", "codex"));
                 v.put("project_id", PocketModels.inferProjectMeta(s)[0]);
                 v.put("updated_ms", s.optLong("timestampMs", PocketModels.parseIsoMs(s.optString("updatedAt", ""))));
+                v.put("pinned", extractSessionPinnedFlag(s));
                 v.put("payload_json", s.toString());
                 db.insertWithOnConflict("sessions_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
             }
+            pruneSessionHeadersTable(db, MAX_SESSION_HEADERS_CACHE);
             put("agent_sessions_sync", Long.toString(System.currentTimeMillis()));
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+    }
+
+    private void pruneSessionHeadersTable(SQLiteDatabase db, int maxHeaders) {
+        int safeCap = Math.max(1, maxHeaders);
+        db.execSQL(
+                "DELETE FROM sessions_tbl WHERE id NOT IN (" +
+                "SELECT id FROM sessions_tbl ORDER BY pinned DESC, updated_ms DESC LIMIT " + safeCap + ")"
+        );
     }
 
     synchronized long sessionsSyncTimestampMs() {
@@ -223,7 +524,7 @@ public final class PocketStore extends SQLiteOpenHelper {
         }
     }
 
-    // ---- Session Cache Retention Policy (ISS-272: unused-age pruning + generous safety cap) ----
+    // ---- Session Cache Retention Policy (ISS-272 / P-3EI: bounded LRU + pinned protection + orphan cleanup) ----
     synchronized int getSessionCacheRetentionDays() {
         return normalizeSessionCacheRetentionDays(
                 get(SESSION_CACHE_RETENTION_KEY, Integer.toString(DEFAULT_SESSION_CACHE_RETENTION_DAYS))
@@ -251,20 +552,134 @@ public final class PocketStore extends SQLiteOpenHelper {
 
     synchronized void pruneUnusedSessionCaches(long nowMs, int retentionDays) {
         SQLiteDatabase db = getWritableDatabase();
-        pruneSessionCacheTable(db, "turn_skeletons_tbl", MAX_SKELETON_CACHE, nowMs, retentionDays);
-        pruneSessionCacheTable(db, "turn_bodies_tbl", MAX_BODY_CACHE, nowMs, retentionDays);
+        pruneSessionHeadersTable(db, MAX_SESSION_HEADERS_CACHE);
+        pruneSessionCacheTable(
+                db,
+                "turn_skeletons_tbl",
+                "skeleton_json",
+                MAX_SKELETON_CACHE,
+                MAX_SKELETON_CACHE_BYTES,
+                nowMs,
+                retentionDays
+        );
+        pruneSessionCacheTable(
+                db,
+                "turn_bodies_tbl",
+                "body_json",
+                MAX_BODY_CACHE,
+                MAX_BODY_CACHE_BYTES,
+                nowMs,
+                retentionDays
+        );
+        pruneTerminalOperations(db, nowMs);
+        pruneOrphanKvAndArchCache(db);
     }
 
-    private void pruneSessionCacheTable(SQLiteDatabase db, String table, int maxRows, long nowMs, int retentionDays) {
-        long cutoff = computeSessionCacheCutoffMs(nowMs, retentionDays);
-        if (cutoff >= 0L) {
-            db.delete(table, "updated_ms < ?", new String[]{Long.toString(cutoff)});
+    private void pruneSessionCacheTable(
+            SQLiteDatabase db,
+            String table,
+            String jsonCol,
+            int maxRows,
+            long maxBytes,
+            long nowMs,
+            int retentionDays
+    ) {
+        ArrayList<CacheRowMeta> rows = new ArrayList<>();
+        String sql = "SELECT t.session_id, t.updated_ms, COALESCE(LENGTH(CAST(t." + jsonCol + " AS BLOB)), 0), COALESCE(s.pinned, 0) " +
+                "FROM " + table + " t LEFT JOIN sessions_tbl s ON s.id = t.session_id";
+        try (Cursor c = db.rawQuery(sql, null)) {
+            while (c.moveToNext()) {
+                rows.add(new CacheRowMeta(
+                        c.getString(0),
+                        c.getLong(1),
+                        c.getLong(2),
+                        c.getInt(3) != 0
+                ));
+            }
         }
-        db.execSQL(
-                "DELETE FROM " + table +
-                " WHERE session_id NOT IN (SELECT session_id FROM " + table +
-                " ORDER BY updated_ms DESC LIMIT " + maxRows + ")"
+        List<String> toEvict = selectCacheIdsToEvict(rows, nowMs, retentionDays, maxRows, maxBytes);
+        deleteByIdBatches(db, table, "session_id", toEvict);
+    }
+
+    private void pruneTerminalOperations(SQLiteDatabase db, long nowMs) {
+        long cutoff = Math.max(0L, nowMs - TERMINAL_OPERATION_RETENTION_MS);
+        db.delete(
+                "operations_tbl",
+                "LOWER(state) IN " + TERMINAL_OPERATION_STATES_SQL + " AND updated_ms < ?",
+                new String[]{Long.toString(cutoff)}
         );
+    }
+
+    private void pruneOrphanKvAndArchCache(SQLiteDatabase db) {
+        HashSet<String> activeIds = new HashSet<>();
+        int sessionRows = 0;
+        try (Cursor c = db.rawQuery("SELECT id FROM sessions_tbl", null)) {
+            while (c.moveToNext()) {
+                String id = c.getString(0);
+                if (id != null && !id.isEmpty()) {
+                    activeIds.add(id);
+                    sessionRows++;
+                }
+            }
+        }
+        if (sessionRows > 0) {
+            try (Cursor c = db.rawQuery(
+                    "SELECT DISTINCT session_id FROM operations_tbl WHERE LOWER(state) NOT IN " + TERMINAL_OPERATION_STATES_SQL,
+                    null
+            )) {
+                while (c.moveToNext()) {
+                    String sid = c.getString(0);
+                    if (sid != null && !sid.isEmpty()) activeIds.add(sid);
+                }
+            }
+            Map<String, String> candidates = new LinkedHashMap<>();
+            try (Cursor c = db.rawQuery(
+                    "SELECT k, CASE WHEN k LIKE 'draft:%' THEN v ELSE '' END FROM cache " +
+                    "WHERE k LIKE 'send_mode:%' OR k LIKE 'map_cam:%' OR k LIKE 'agent_msgs:%' OR k LIKE 'draft:%'",
+                    null
+            )) {
+                while (c.moveToNext()) {
+                    candidates.put(c.getString(0), c.getString(1));
+                }
+            }
+            List<String> orphanKeys = selectOrphanKvKeysToPrune(candidates, activeIds);
+            deleteByIdBatches(db, "cache", "k", orphanKeys);
+        }
+
+        ArrayList<String> archKeys = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT k FROM cache WHERE k LIKE 'arch_section_v1:%' OR k LIKE 'arch_section:%' ORDER BY rowid DESC",
+                null
+        )) {
+            while (c.moveToNext()) {
+                archKeys.add(c.getString(0));
+            }
+        }
+        List<String> staleArchKeys = selectArchSectionKeysToPrune(archKeys, MAX_ARCH_SECTION_CACHE_ENTRIES);
+        deleteByIdBatches(db, "cache", "k", staleArchKeys);
+    }
+
+    private void deleteByIdBatches(SQLiteDatabase db, String table, String idCol, List<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        db.beginTransaction();
+        try {
+            int total = ids.size();
+            for (int start = 0; start < total; start += SQLITE_DELETE_BATCH_SIZE) {
+                int end = Math.min(total, start + SQLITE_DELETE_BATCH_SIZE);
+                int count = end - start;
+                StringBuilder placeholders = new StringBuilder(count * 2);
+                String[] args = new String[count];
+                for (int i = 0; i < count; i++) {
+                    if (i > 0) placeholders.append(',');
+                    placeholders.append('?');
+                    args[i] = ids.get(start + i);
+                }
+                db.delete(table, idCol + " IN (" + placeholders + ")", args);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     private void touchSessionCacheRow(String table, String sessionId, long nowMs) {
@@ -276,7 +691,7 @@ public final class PocketStore extends SQLiteOpenHelper {
         }
     }
 
-    // ---- L1 Map Skeleton Cache (retention-window + safety cap) ----
+    // ---- L1 Map Skeleton Cache (retention-window + row/byte budget cap) ----
     synchronized JSONObject cachedSessionMap(String sessionId) {
         String raw = null;
         try (Cursor c = getReadableDatabase().rawQuery("SELECT skeleton_json FROM turn_skeletons_tbl WHERE session_id=?", new String[]{sessionId})) {
@@ -302,10 +717,18 @@ public final class PocketStore extends SQLiteOpenHelper {
         v.put("updated_ms", nowMs);
         v.put("skeleton_json", mapJson.toString());
         db.insertWithOnConflict("turn_skeletons_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-        pruneSessionCacheTable(db, "turn_skeletons_tbl", MAX_SKELETON_CACHE, nowMs, getSessionCacheRetentionDays());
+        pruneSessionCacheTable(
+                db,
+                "turn_skeletons_tbl",
+                "skeleton_json",
+                MAX_SKELETON_CACHE,
+                MAX_SKELETON_CACHE_BYTES,
+                nowMs,
+                getSessionCacheRetentionDays()
+        );
     }
 
-    // ---- L2 Session Messages Body Cache (retention-window + safety cap) ----
+    // ---- L2 Session Messages Body Cache (retention-window + row/byte budget cap + latest-80 cap) ----
     synchronized JSONObject cachedSessionMessages(String sessionId) {
         String raw = null;
         try (Cursor c = getReadableDatabase().rawQuery("SELECT body_json FROM turn_bodies_tbl WHERE session_id=?", new String[]{sessionId})) {
@@ -330,27 +753,36 @@ public final class PocketStore extends SQLiteOpenHelper {
 
     synchronized void saveSessionMessages(String sessionId, JSONObject payload) {
         long nowMs = System.currentTimeMillis();
+        JSONObject persisted = capSessionMessagesPayload(payload, MAX_PERSISTED_MESSAGES_PER_SESSION);
         SQLiteDatabase db = getWritableDatabase();
         ContentValues v = new ContentValues();
         v.put("session_id", sessionId);
         v.put("updated_ms", nowMs);
-        v.put("body_json", payload.toString());
+        v.put("body_json", persisted.toString());
         db.insertWithOnConflict("turn_bodies_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-        pruneSessionCacheTable(db, "turn_bodies_tbl", MAX_BODY_CACHE, nowMs, getSessionCacheRetentionDays());
+        pruneSessionCacheTable(
+                db,
+                "turn_bodies_tbl",
+                "body_json",
+                MAX_BODY_CACHE,
+                MAX_BODY_CACHE_BYTES,
+                nowMs,
+                getSessionCacheRetentionDays()
+        );
     }
 
     // ---- Persistent Operations / Receipt Ledger (uncertain recovery across restart) ----
     synchronized void upsertOperation(String operationId, String sessionId, String state, JSONObject payload) {
+        long nowMs = System.currentTimeMillis();
         ContentValues v = new ContentValues();
         v.put("operation_id", operationId);
         v.put("session_id", sessionId);
         v.put("state", state);
         v.put("payload_json", payload.toString());
-        v.put("updated_ms", System.currentTimeMillis());
-        getWritableDatabase().insertWithOnConflict("operations_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-        // Prune completed receipts older than 24h
-        long cutoff = System.currentTimeMillis() - 24L * 3600L * 1000L;
-        getWritableDatabase().delete("operations_tbl", "state IN ('completed','rejected') AND updated_ms < ?", new String[]{Long.toString(cutoff)});
+        v.put("updated_ms", nowMs);
+        SQLiteDatabase db = getWritableDatabase();
+        db.insertWithOnConflict("operations_tbl", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        pruneTerminalOperations(db, nowMs);
     }
 
     synchronized ArrayList<JSONObject> pendingOperations(String sessionId) {

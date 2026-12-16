@@ -9,21 +9,41 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,7 +74,11 @@ internal fun HubTopBar(
     val headerControlHeight = if (skinTokens.capabilities.floatingChrome) 32.dp else 30.dp
     val navEasing = FastOutSlowInEasing
 
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         AnimatedContent(
             targetState = currentPage,
             modifier = Modifier.weight(1f),
@@ -227,6 +251,15 @@ internal fun HubTopBar(
             tokens = skinTokens,
             provider = surfaceProvider,
         )
+        }
+
+        HubProjectScopeBar(
+            host = host,
+            summary = summary,
+            night = night,
+            palette = palette,
+            theme = skinTokens,
+        )
     }
 
     if (skinTokens.capabilities.showEditorialDoubleRules) surfaceProvider.ChromeDivider(skinTokens)
@@ -259,6 +292,7 @@ internal fun ColumnScope.HubPageContent(
     val currentPage = host.currentPage
     val navEasing = FastOutSlowInEasing
 
+    val showProjectBadge = host.selectedProject == null
     val issueCard: @Composable (BacklogModels.IssueItem, Boolean, HubGroupPosition) -> Unit = { issue, working, pos ->
         IssueCard(
             issue = issue,
@@ -272,7 +306,8 @@ internal fun ColumnScope.HubPageContent(
             onEdit = { host.modals.editingIssue = it },
             onDiscuss = host.requestIssueHandoff,
             workingRow = working,
-            position = pos
+            position = pos,
+            showProjectBadge = showProjectBadge
         )
     }
     val ideaCard: @Composable (BacklogModels.IdeaItem, HubGroupPosition) -> Unit = { idea, pos ->
@@ -402,6 +437,178 @@ internal fun ColumnScope.HubPageContent(
             }
         }
     }
+}
+
+@Composable
+private fun HubProjectScopeBar(
+    host: HubHostSession,
+    summary: BacklogModels.ProjectHubSummary,
+    night: Boolean,
+    palette: String,
+    theme: UiSkinTokens,
+) {
+    val surfaceProvider = LocalUiSurfaceProvider.current
+    var expanded by remember { mutableStateOf(false) }
+    val allLabel = stringResource(R.string.hub_project_all)
+    val currentLabel = host.selectedProjectLabel ?: allLabel
+    val isScoped = host.selectedProject != null
+    val switchDesc = stringResource(R.string.hub_project_switch_cd, currentLabel)
+    val accent = theme.colors.accent
+    val inkMain = theme.colors.inkPrimary
+    val inkSub = theme.colors.inkSecondary
+    val pillHeight = 28.dp
+    val pillMod = with(surfaceProvider) {
+        Modifier
+            .height(pillHeight)
+            .controlPillSurface(
+                tokens = theme,
+                shape = theme.shapes.chip,
+                active = isScoped,
+                tint = accent,
+            )
+            .semantics { contentDescription = switchDesc }
+            .clickable(role = Role.Button) { expanded = true }
+            .padding(start = 9.dp, end = 6.dp)
+    }
+    val metaText = if (isScoped) {
+        if (summary.openIssues > 0) stringResource(R.string.hub_project_active_count_fmt, summary.openIssues)
+        else stringResource(R.string.hub_project_clear_count)
+    } else {
+        stringResource(R.string.hub_project_scope_count_fmt, host.projectOptions.size)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(modifier = Modifier.weight(1f, fill = false)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = pillMod,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (isScoped) accent else inkSub.copy(alpha = 0.45f))
+                )
+                Text(
+                    text = currentLabel,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = theme.typography.titleFont,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isScoped) accent else inkMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = if (isScoped) accent else inkSub,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+
+            AdaptiveDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                night = night,
+                palette = palette,
+                minWidth = 224.dp,
+                maxWidth = 286.dp,
+            ) {
+                AdaptiveDropdownMenuItem(
+                    label = allLabel,
+                    emphasized = !isScoped,
+                    leadingIcon = { tint ->
+                        if (!isScoped) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                        } else {
+                            Box(Modifier.size(16.dp))
+                        }
+                    },
+                    trailing = {
+                        HubProjectCountBadge(
+                            count = host.totalOpenIssues,
+                            highlighted = false,
+                            theme = theme,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        host.onSelectProject(null)
+                    },
+                )
+                if (host.projectOptions.isNotEmpty()) {
+                    AdaptiveDropdownMenuDivider()
+                    host.projectOptions.forEach { option ->
+                        val selected = host.selectedProject == option.key
+                        AdaptiveDropdownMenuItem(
+                            label = option.label,
+                            emphasized = selected,
+                            leadingIcon = { tint ->
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Box(Modifier.size(16.dp))
+                                }
+                            },
+                            trailing = {
+                                HubProjectCountBadge(
+                                    count = option.activeIssues,
+                                    highlighted = option.hasPendingAcceptance,
+                                    theme = theme,
+                                )
+                            },
+                            onClick = {
+                                expanded = false
+                                host.onSelectProject(option.key)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = metaText,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFamily = theme.typography.metaFont,
+            fontWeight = FontWeight.Medium,
+            color = if (isScoped && summary.openIssues > 0) accent.copy(alpha = 0.90f) else inkSub.copy(alpha = 0.78f),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun HubProjectCountBadge(
+    count: Int,
+    highlighted: Boolean,
+    theme: UiSkinTokens,
+) {
+    val color = when {
+        highlighted -> theme.colors.warn
+        count > 0 -> theme.colors.accent
+        else -> theme.colors.inkSecondary.copy(alpha = 0.45f)
+    }
+    Text(
+        text = if (count > 99) "99+" else count.toString(),
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Normal,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable

@@ -211,6 +211,7 @@ internal fun QuickCaptureIdeaSheet(
     night: Boolean,
     palette: String,
     availableProjects: List<Pair<String, String>> = emptyList(),
+    resetProject: String = "agent-pocket",
     onUpdateDraft: (BacklogModels.IdeaDraft) -> Unit,
     onClearDraft: () -> Unit,
     onAttachmentUploaded: (PendingAttachmentItem) -> Unit,
@@ -244,8 +245,11 @@ internal fun QuickCaptureIdeaSheet(
     val projectChoices = remember(availableProjects, project) {
         resolveHubProjectChoices(availableProjects, project)
     }
-    val projectPillLabel = projectChoices.firstOrNull { it.first.equals(project, ignoreCase = true) }?.second
-        ?: ProjectCoordinatorStore.projectDisplayName(project)
+    val currentProjectKey = ProjectCoordinatorStore.normalizeProjectKey(project)
+    val projectPillLabel = projectChoices.firstOrNull {
+        it.first.equals(project, ignoreCase = true) ||
+            ProjectCoordinatorStore.normalizeProjectKey(it.first) == currentProjectKey
+    }?.second ?: ProjectCoordinatorStore.projectDisplayName(project)
 
     fun syncDraft(
         nextProject: String = project,
@@ -345,7 +349,7 @@ internal fun QuickCaptureIdeaSheet(
                     showClear = hasDraftContent && !anyUploading,
                     onClear = {
                         inFlightUploads = emptyList()
-                        project = "agent-pocket"
+                        project = resetProject
                         title = ""
                         notes = ""
                         tags = ""
@@ -382,7 +386,12 @@ internal fun QuickCaptureIdeaSheet(
                         accentColor = theme.colors.accent,
                         active = true,
                         options = projectChoices.map { (key, lbl) ->
-                            HubMetaMenuOption(key, lbl, selected = project.equals(key, ignoreCase = true))
+                            HubMetaMenuOption(
+                                key,
+                                lbl,
+                                selected = project.equals(key, ignoreCase = true) ||
+                                    ProjectCoordinatorStore.normalizeProjectKey(key) == currentProjectKey
+                            )
                         },
                         onSelect = { nextKey ->
                             project = nextKey

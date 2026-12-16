@@ -67,7 +67,8 @@ class AgentPocketViewModel private constructor(
         secondaryVisit = visit
         syncWorkbenchChatContext(workbench.state.value)
         history.setForeground(workbench.history.isForegroundEligibleForStream())
-        openChat(session)
+        // A link arriving from another PC has already opened the session and transferred its trail.
+        if (state.value.activeSession?.id != session.id) openChat(session) else history.resumeStreamIfActive()
     }
 
     internal fun leaveSecondaryChat(visit: Any) {
@@ -189,6 +190,8 @@ class AgentPocketViewModel private constructor(
     }
 
     internal fun suspendForHostSwitch() {
+        referenceNavigation.invalidatePending()
+        secondaryRuntime?.referenceNavigation?.invalidatePending()
         setAppForeground(false)
         pendingInteractions.pause()
         stopStream()
@@ -200,6 +203,11 @@ class AgentPocketViewModel private constructor(
         toastMessage: String? = null,
         triggerRefresh: Boolean = true,
     ) {
+        // A promoted PC stops belonging to the split pane before the main trail is transferred.
+        if (referenceNavigation.secondaryPane != null) {
+            referenceNavigation.secondaryPane = null
+            referenceNavigation.clear()
+        }
         _hostIndex.value = latestIndex
         setAppForeground(true)
         pendingInteractions.resume()
@@ -333,7 +341,13 @@ class AgentPocketViewModel private constructor(
             }
             withContext(Dispatchers.IO) {
                 richMediaClientRef?.clearAll()
-                _state.update { it.copy(richMediaCacheUsedBytes = 0L) }
+                _state.update {
+                    it.copy(
+                        richMediaCacheUsedBytes = 0L,
+                        richMediaImageCacheUsedBytes = 0L,
+                        richMediaVideoCacheUsedBytes = 0L
+                    )
+                }
             }
         },
         onDirectoryRefreshed = { sessions -> historyRef?.onDirectoryRefreshed(sessions) }
@@ -358,7 +372,11 @@ class AgentPocketViewModel private constructor(
         cache = richMediaCache,
         transport = PocketHttpRichMediaTransport(appContext, store),
         authScopeProvider = { AttachmentDedupCache.sha256Hex((PocketHttp.activeAppKey(store) + "\u0000" + store.get("relay_invite", "")).encodeToByteArray()) },
-        scopeProvider = { directory.connectionScopeId() },
+        scopeProvider = {
+            val gw = PocketHttp.knownGatewayId(store, PocketHttp.activeEndpoint(store)).ifBlank { directory.cacheGatewayId }
+            val cleanGw = WorkbenchDirectoryController.sanitizeScopeToken(gw)
+            if (cleanGw.isNotEmpty()) "gw:$cleanGw" else directory.connectionScopeId()
+        },
         onSourceMessageRefresh = { sid, refKey ->
             historyRef?.refreshSourceMessageOnceForMedia(sid, refKey) == true ||
                 secondaryRuntime?.historyRef?.refreshSourceMessageOnceForMedia(sid, refKey) == true
@@ -387,6 +405,8 @@ class AgentPocketViewModel private constructor(
     private val sessions: PocketSessionLifecycle
     private val demo: PocketOfflineDemo
     private val chatNavigation: PocketChatNavigation
+    internal val referenceNavigation get() = chatNavigation.referenceNavigation
+    internal var activateReferenceHost: ((DeviceSessionTarget, Int?) -> SessionReferenceNavigation?)? = null
     private val hubActions: PocketProjectHubActions
     private val handoffs: PocketHandoffActions
 
@@ -425,6 +445,8 @@ class AgentPocketViewModel private constructor(
         chatNavigation = PocketChatNavigation(
             appContext, store, _state, runtimeScope, directory, history, backlog, ::showToast,
             onWorkbenchExit = workbench == null,
+            hosts = { hosts.index() },
+            activateHost = { target, generation -> activateReferenceHost?.invoke(target, generation) },
             canEnterChat = { session -> workbench?.state?.value?.activeSession?.id != session.id },
             beforeEnterChat = { session ->
                 secondaryRuntime?.yieldActiveSession(session.id)
@@ -481,7 +503,7 @@ class AgentPocketViewModel private constructor(
             AppUpdateCheckJob.schedule(appContext)
             extensionHost.onAppStartup()
             val pairedOrReset = explicitPairingTriggered.get() || directory.accountConnectionGeneration != generation
-            if (!pairedOrReset) refreshSessionsAndTimeline()
+            if (!pairedOrReset) refreshHomeOnResume()
             aux.prewarmUsageHeatmapIfDue()
             checkAppUpdate(manual = false)
             if (!pairedOrReset && savedActiveSid.isNotEmpty() && _state.value.activeSession == null) {
@@ -524,8 +546,11 @@ class AgentPocketViewModel private constructor(
     fun setStreamPacePreset(preset: StreamingRenderPacer.PacePreset) = preferences.setStreamPacePreset(preset)
     fun setEdgeHandleLeft(left: Boolean) = preferences.setEdgeHandleLeft(left)
     fun setRichMediaCacheQuota(quotaMb: Int) = preferences.setRichMediaCacheQuota(quotaMb)
+    fun setRichMediaVideoCacheQuota(quotaMb: Int) = preferences.setRichMediaVideoCacheQuota(quotaMb)
     fun setSessionCacheRetention(days: Int) = preferences.setSessionCacheRetention(days)
     fun clearRichMediaCache() = preferences.clearRichMediaCache()
+    fun clearRichMediaImageCache() = preferences.clearRichMediaImageCache()
+    fun clearRichMediaVideoCache() = preferences.clearRichMediaVideoCache()
     fun refreshRichMediaCacheUsage() = preferences.refreshRichMediaCacheUsage()
     fun cycleStreamPacePreset() = preferences.cycleStreamPacePreset()
     fun jumpToPreferredPlatformSession() {
@@ -583,6 +608,14 @@ class AgentPocketViewModel private constructor(
     fun refreshChatPin() = directory.refreshChatPin()
     fun setSessionPin(id: String, pinned: Boolean) = sessions.setSessionPin(id, pinned)
     fun archiveSession(session: PocketModels.SessionItem) = sessions.archiveSession(session)
+    fun unarchiveSession(
+        sessionId: String,
+        displayTitle: String = "",
+        timestampMs: Long = 0L,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) = directory.unarchiveSession(sessionId, displayTitle, timestampMs, onResult)
+    fun refreshDirectoryAfterRestore(restoredTimestampMs: Long = 0L) =
+        directory.refreshDirectoryAfterRestore(restoredTimestampMs)
     fun renameActiveSession(alias: String) {
         directory.renameActiveSession(alias)
         val row = _state.value.activeSession ?: return
@@ -594,9 +627,13 @@ class AgentPocketViewModel private constructor(
     fun enterOfflineDemo() = demo.enterOfflineDemo()
     fun resetOfflineDemo() = demo.resetOfflineDemo()
     fun exitOfflineDemo() = demo.exitOfflineDemo()
-    fun refreshSessionsAndTimeline() {
+    fun refreshSessionsAndTimeline() = refreshDirectoryAndBacklog(reuseActive = false)
+
+    internal fun refreshHomeOnResume() = refreshDirectoryAndBacklog(reuseActive = true)
+
+    private fun refreshDirectoryAndBacklog(reuseActive: Boolean) {
         if (_state.value.offlineDemoMode) return
-        directory.refreshDirectory(includeTimeline = true)
+        directory.refreshDirectory(includeTimeline = true, reuseActive = reuseActive)
         backlog.refreshIfStale(minIntervalMs = 2_000L, silent = true)
     }
     fun loadMoreSessions() = directory.loadMoreSessions()
@@ -621,9 +658,7 @@ class AgentPocketViewModel private constructor(
 
     // ---- Chat History & Stream ----
     internal fun openSessionReference(sourceId: String, targetId: String, reading: ReadingAnchor?) =
-        if (workbench?.state?.value?.activeSession?.id != targetId) {
-            chatNavigation.openSessionReference(sourceId, targetId, reading)
-        } else Unit
+        chatNavigation.openSessionReference(sourceId, targetId, reading)
     internal fun takeReferenceReading(id: String?) = chatNavigation.takeReferenceReading(id)
     fun openChat(session: PocketModels.SessionItem) {
         if (workbench?.state?.value?.activeSession?.id == session.id) return
@@ -674,7 +709,10 @@ class AgentPocketViewModel private constructor(
     fun retryFailedSend(operationId: String) = sender.retryFailedOperation(operationId)
     fun dismissFailedSend(operationId: String) = sender.dismissFailedOperation(operationId)
     fun stopActiveSession() = demo.stopActiveSession()
-    fun clearActiveSessionGoal() = sender.clearActiveSessionGoal()
+    fun clearActiveSessionGoal() {
+        val sid = state.value.activeSession?.id ?: return
+        sender.clearActiveSessionGoal(sid, captureGoalClear(sid, slashCommands.receipts, slashCommands::dismiss))
+    }
 
     // ---- Attachments ----
     fun pickAttachment(uri: Uri, preferImage: Boolean) = attachments.pickAttachment(uri, preferImage)
@@ -801,6 +839,9 @@ class AgentPocketViewModel private constructor(
             prev.appUpdate != next.appUpdate ||
             prev.richMediaCacheQuotaMb != next.richMediaCacheQuotaMb ||
             prev.richMediaCacheUsedBytes != next.richMediaCacheUsedBytes ||
+            prev.richMediaVideoCacheQuotaMb != next.richMediaVideoCacheQuotaMb ||
+            prev.richMediaImageCacheUsedBytes != next.richMediaImageCacheUsedBytes ||
+            prev.richMediaVideoCacheUsedBytes != next.richMediaVideoCacheUsedBytes ||
             prev.sessionCacheRetentionDays != next.sessionCacheRetentionDays ||
             prev.connMeta.online != next.connMeta.online ||
             prev.connMeta.stale != next.connMeta.stale ||

@@ -33,4 +33,18 @@
     <string name="device_send_cancel_stage">取消暂存</string>
     <string name="device_send_not_posted">暂时连不上目标电脑，消息尚未发出。</string>
     <string name="device_send_refused">目标电脑身份不符或拒绝连接，请检查配对。</string>
+    <string name="device_send_pc_staged">已暂存到发起电脑 · 手机可退出</string>
+    <string name="device_send_claimed">电脑已接手</string>
+    <string name="device_send_transferring">传输中</string>
+    <string name="device_send_returning">正在回传</string>
+    <string name="device_send_returned">已回传</string>
+    <string name="device_send_return_failed">答复回传失败</string>
+    <string name="device_send_check_result">结果待核对</string>
+    <string name="device_send_target_received">目标已接收</string>
+    <string name="device_send_source_offline">发起电脑暂时不可用，请刷新后重试。</string>
+    <string name="device_send_checking_route">正在检查电脑协作连接…</string>
+    <string name="device_send_via_pc">由%1$s接手，收到回执后可退出，答复将回到本会话。</string>
+    <string name="device_send_direct">从当前设备直发</string>
+    <string name="device_send_refresh_failed">刷新失败，显示上次进度。</string>
+    <string name="device_send_cancel_failed">取消未确认，请刷新查看进度。</string>
 </resources>

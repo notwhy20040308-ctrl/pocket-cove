@@ -30,6 +30,8 @@ import com.lumi.agentpocket.R
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
+internal val BacklogModels.IssueItem.hubKey: String get() = "issue:${project.length}:$project:$id"
+
 @Composable
 internal fun IssuesAndBatchesTab(
     issues: List<BacklogModels.IssueItem>,
@@ -142,7 +144,7 @@ internal fun IssuesAndBatchesTab(
                 }
             }
         } else {
-            itemsIndexed(visible, key = { _, it -> "issue:${it.id}" }) { index, item ->
+            itemsIndexed(visible, key = { _, it -> it.hubKey }) { index, item ->
                 issueCard(item, hubPositionFor(index, visible.size))
             }
         }
@@ -153,7 +155,7 @@ internal fun IssuesAndBatchesTab(
                 if (showShelved) Spacer(Modifier.height(6.dp))
             }
             if (showShelved) {
-                itemsIndexed(shelved, key = { _, it -> "issue:${it.id}" }) { index, item ->
+                itemsIndexed(shelved, key = { _, it -> it.hubKey }) { index, item ->
                     issueCard(item, hubPositionFor(index, shelved.size))
                 }
             }
@@ -264,7 +266,8 @@ internal fun IssueCard(
     onEdit: (BacklogModels.IssueItem) -> Unit = {},
     onDiscuss: (BacklogModels.IssueItem) -> Unit = {},
     workingRow: Boolean = false,
-    position: HubGroupPosition = HubGroupPosition.IN_CONTAINER
+    position: HubGroupPosition = HubGroupPosition.IN_CONTAINER,
+    showProjectBadge: Boolean = false
 ) {
     val owner = remember(issue, sessions) { BacklogModels.resolveIssueAssignee(issue, sessions) }
     val refs = remember(issue) { issue.attachmentRefs() }
@@ -381,8 +384,13 @@ internal fun IssueCard(
         onQuickEdit = { onEdit(issue) },
         subtitle = {
             val time = PocketModels.shortTime(BacklogIssueParser.effectiveIssueTimeRaw(issue)).substringAfterLast(' ')
+            val projectLabel = if (showProjectBadge && issue.project.isNotBlank()) {
+                ProjectCoordinatorStore.projectDisplayName(issue.project)
+            } else {
+                ""
+            }
             Text(
-                text = listOf(issue.id, time).filter { it.isNotBlank() }.joinToString(" · "),
+                text = listOf(issue.id, projectLabel, time).filter { it.isNotBlank() }.joinToString(" · "),
                 maxLines = 1,
                 softWrap = false,
                 color = theme.colors.inkSecondary,
@@ -427,6 +435,7 @@ internal fun QuickCaptureIssueSheet(
     night: Boolean,
     palette: String,
     availableProjects: List<Pair<String, String>> = emptyList(),
+    resetProject: String = "agent-pocket",
     onUpdateDraft: (BacklogModels.IssueDraft) -> Unit,
     onClearDraft: () -> Unit,
     onAttachmentUploaded: (PendingAttachmentItem) -> Unit,
@@ -532,8 +541,11 @@ internal fun QuickCaptureIssueSheet(
     val projectChoices = remember(availableProjects, project) {
         resolveHubProjectChoices(availableProjects, project)
     }
-    val projectPillLabel = projectChoices.firstOrNull { it.first.equals(project, ignoreCase = true) }?.second
-        ?: ProjectCoordinatorStore.projectDisplayName(project)
+    val currentProjectKey = ProjectCoordinatorStore.normalizeProjectKey(project)
+    val projectPillLabel = projectChoices.firstOrNull {
+        it.first.equals(project, ignoreCase = true) ||
+            ProjectCoordinatorStore.normalizeProjectKey(it.first) == currentProjectKey
+    }?.second ?: ProjectCoordinatorStore.projectDisplayName(project)
     val modulePresets = listOf("android/ui", "android/chat", "gateway/codex", "gateway/antigravity", "relay", "apm")
     val clearModuleLabel = stringResource(R.string.hub_module_clear)
     val moduleMenuOptions = buildList {
@@ -575,7 +587,7 @@ internal fun QuickCaptureIssueSheet(
                     showClear = hasDraftContent && !anyUploading,
                     onClear = {
                         inFlightUploads = emptyList()
-                        project = "agent-pocket"
+                        project = resetProject
                         title = ""
                         desc = ""
                         module = ""
@@ -627,7 +639,12 @@ internal fun QuickCaptureIssueSheet(
                         accentColor = theme.colors.accent,
                         active = true,
                         options = projectChoices.map { (key, lbl) ->
-                            HubMetaMenuOption(key, lbl, selected = project.equals(key, ignoreCase = true))
+                            HubMetaMenuOption(
+                                key,
+                                lbl,
+                                selected = project.equals(key, ignoreCase = true) ||
+                                    ProjectCoordinatorStore.normalizeProjectKey(key) == currentProjectKey
+                            )
                         },
                         onSelect = { nextKey ->
                             project = nextKey

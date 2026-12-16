@@ -2,7 +2,15 @@ package com.lumi.agentpocket
 
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import com.lumi.agentpocket.skin.glass.GlassSkinManifest
+import com.lumi.agentpocket.skin.glass.snowglobe.FrozenGlassIceShader
+import com.lumi.agentpocket.skin.glass.snowglobe.allocateStableFrostInstance
+import com.lumi.agentpocket.skin.glass.snowglobe.resolveStableFrostMode
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceRoleId
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceRenderState
+import com.lumi.agentpocket.ui.contract.render.resolveResponsiveFrostIntensity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,5 +82,69 @@ class SnowglobeBackdropTest {
             resolveAsymmetricFrostMode(390f, 240f),
         )
         assertTrue("Asymmetric frost modes should vary across card dimensions", modes.size >= 2)
+    }
+
+    @Test
+    fun stableFrostIdentityAndSurfaceRenderContextStayInvariantAcrossResizes() {
+        val instanceA = allocateStableFrostInstance()
+        val instanceB = allocateStableFrostInstance()
+        assertNotEquals("Each composable instance gets a distinct stable frost seed", instanceA.seed, instanceB.seed)
+
+        // Modal, chrome, input, and snowLip surfaces lock cleanly to top-right (0) regardless of anchor override
+        assertEquals(0, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.MODAL, "bottom-right"))
+        assertEquals(0, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.CHROME, "bottom-right"))
+        assertEquals(0, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.INPUT, "bottom-right"))
+        assertEquals(0, resolveStableFrostMode(instanceA, snowLip = true, UiSurfaceRoleId.CARD, "bottom-right"))
+
+        // Cards/bubbles honor hot-reloaded frostAnchor deterministically without height hashing
+        assertEquals(0, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.CARD, "top-right"))
+        assertEquals(1, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.CARD, "bottom-right"))
+        assertEquals(instanceA.autoMode, resolveStableFrostMode(instanceA, snowLip = false, UiSurfaceRoleId.BUBBLE, "auto"))
+
+        // Smooth IME / focus frost damping stays monotonic and bounded
+        val idle = resolveResponsiveFrostIntensity(0.80f, UiSurfaceRenderState(), imeFrostFade = 0.25f)
+        val focusedOnly = resolveResponsiveFrostIntensity(0.80f, UiSurfaceRenderState(focused = 1f), imeFrostFade = 0.25f)
+        val imeOpen = resolveResponsiveFrostIntensity(0.80f, UiSurfaceRenderState(imeOpen = 1f), imeFrostFade = 0.25f)
+        assertEquals(0.80f, idle, 0.0001f)
+        assertTrue("Focus should softly fade frost", focusedOnly < idle && focusedOnly > imeOpen)
+        assertEquals(0.60f, imeOpen, 0.0001f)
+
+        // Built-in FrozenGlassIceShader exposes standard SurfaceRenderContext uniforms & corner-anchored coordinates
+        assertTrue(FrozenGlassIceShader.SOURCE.contains("uniform float uSurfaceRole;"))
+        assertTrue(FrozenGlassIceShader.SOURCE.contains("uniform float4 uInteraction;"))
+        assertTrue(FrozenGlassIceShader.SOURCE.contains("uniform float uResizeVel;"))
+        assertTrue(FrozenGlassIceShader.SOURCE.contains("float shapeAA"))
+        assertTrue(FrozenGlassIceShader.SOURCE.contains("frostCoord"))
+
+        // Motion governor supports idempotent token leases AND legacy ref-counts without leaks or underflow
+        UiSurfaceMotionGovernor.resetForTest()
+        assertFalse(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        assertEquals(0, UiSurfaceMotionGovernor.activeResizeCount)
+        val tokenA = Any()
+        val tokenB = Any()
+        UiSurfaceMotionGovernor.acquireResize(tokenA)
+        UiSurfaceMotionGovernor.acquireResize(tokenA) // idempotent for same token
+        assertEquals(1, UiSurfaceMotionGovernor.activeResizeCount)
+        assertTrue(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        UiSurfaceMotionGovernor.acquireResize(tokenB)
+        assertEquals(2, UiSurfaceMotionGovernor.activeResizeCount)
+        UiSurfaceMotionGovernor.releaseResize(tokenA)
+        assertEquals(1, UiSurfaceMotionGovernor.activeResizeCount)
+        assertTrue(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        UiSurfaceMotionGovernor.releaseResize(tokenA) // duplicate release is safe no-op
+        assertEquals(1, UiSurfaceMotionGovernor.activeResizeCount)
+        UiSurfaceMotionGovernor.releaseResize(tokenB)
+        assertEquals(0, UiSurfaceMotionGovernor.activeResizeCount)
+        assertFalse(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+
+        UiSurfaceMotionGovernor.beginResize()
+        UiSurfaceMotionGovernor.beginResize()
+        assertTrue(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        UiSurfaceMotionGovernor.endResize()
+        assertTrue(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        UiSurfaceMotionGovernor.endResize()
+        assertFalse(UiSurfaceMotionGovernor.isAnySurfaceResizing)
+        UiSurfaceMotionGovernor.endResize()
+        assertFalse(UiSurfaceMotionGovernor.isAnySurfaceResizing)
     }
 }

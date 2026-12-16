@@ -44,10 +44,12 @@ internal fun ObserveActivityWindowEffects(
         }
     }
     LaunchedEffect(landscapeMap, hasActiveSession) {
-        activity.requestedOrientation = if (hasActiveSession && landscapeMap) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (!LightboxOrientationRegistry.isLandscapeLocked) {
+            activity.requestedOrientation = if (hasActiveSession && landscapeMap) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
     LaunchedEffect(toastMessage) {

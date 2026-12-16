@@ -18,6 +18,11 @@
     <string name="hub_cta_new">记一条</string>
     <string name="hub_menu_new_issue">记问题</string>
     <string name="hub_menu_new_idea">记灵感</string>
+    <string name="hub_project_all">全部项目</string>
+    <string name="hub_project_switch_cd">当前项目 %1$s，点击切换</string>
+    <string name="hub_project_scope_count_fmt">共 %1$d 个项目</string>
+    <string name="hub_project_active_count_fmt">%1$d 项待处理</string>
+    <string name="hub_project_clear_count">暂无待办</string>
 
     <!-- Home Project Hub Bento & Domain Entry Cards -->
     <string name="hub_home_arch">架构</string>

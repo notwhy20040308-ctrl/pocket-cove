@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="api_estimate_session">API estimate · This session</string>
+    <string name="api_estimate_period">API estimate · Selected period</string>
+    <string name="api_estimate_usd">USD %1$s</string>
+    <string name="api_estimate_partial">Subtotal USD %1$s</string>
+    <string name="api_estimate_cny">≈ CNY %1$s</string>
+    <string name="api_estimate_fx">ECB exchange rate · %1$s</string>
+    <string name="api_estimate_missing">No matching rate or usage data</string>
+    <string name="api_estimate_coverage">%1$d of %2$d calls priced · Standard token rates, not a bill</string>
+</resources>

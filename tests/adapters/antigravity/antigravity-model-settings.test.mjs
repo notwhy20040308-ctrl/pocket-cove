@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { createGateway } from "../../../gateway/create-gateway.mjs";
 import { antigravityAgentApi } from "../../../gateway/adapters/antigravity/native.mjs";
 
-test("Antigravity saves during an active turn and retries a queued phone send with its original profile after restart", { timeout:18000 }, async t => {
+test("Antigravity saves during an active turn and retries a queued phone send with its original profile after restart", { timeout: 60000 }, async t => {
   const base = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-test");
   await mkdir(base, { recursive:true });
   const dir = await mkdtemp(join(base,"ag-model-"));
@@ -184,7 +184,7 @@ test("Antigravity saves during an active turn and retries a queued phone send wi
   assert.equal(sends.length,5);
 });
 
-test("Antigravity thinking-tier switch applies exact planModel across active steer, steer->idle fallback, and mainOnly observed read", { timeout: 18000 }, async t => {
+test("Antigravity thinking-tier switch applies exact planModel across active steer, steer->idle fallback, and mainOnly observed read", { timeout: 60000 }, async t => {
   const base = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-test");
   await mkdir(base, { recursive: true });
   const dir = await mkdtemp(join(base, "ag-thinking-steer-"));

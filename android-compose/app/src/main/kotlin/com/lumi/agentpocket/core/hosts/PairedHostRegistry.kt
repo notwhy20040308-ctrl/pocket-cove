@@ -10,7 +10,7 @@ import java.util.UUID
 
 /**
  * Three-layer device identity model for Mobile-as-Hub multi-PC orchestration:
- * 1. Short slot badge ([slotNumber] / [shortLabel]): ultra-compact indicator for top-left capsule (e.g. "#1", "家", "司").
+ * 1. [shortCode] is a normalized device code. [shortLabel] remains compatible with old display-only badges.
  * 2. Custom alias ([alias]): human-friendly display name for Device Hub drawer & notifications (e.g. "家里主力机", "公司开发机").
  * 3. Unique machine IDs ([hostId] + [gatewayId]): deterministic programmatic isolation for per-host SQLite DBs,
  *    mTLS credentials, QR deduplication, and SSE cursor scopes.
@@ -29,9 +29,23 @@ internal data class HostEntry(
     val lastRttMs: Long = -1L,
     val runningCount: Int = 0,
     val pendingCount: Int = 0,
+    val shortCode: String = "",
 ) {
-    /** Compact slot tag for the top-left brand capsule (max 6 chars, defaults to "#N"). */
-    fun displayShortBadge(): String = shortLabel.trim().ifEmpty { "#$slotNumber" }
+    fun displayShortBadge(): String = shortCode.ifEmpty { fallbackBadge() }
+
+    fun fallbackBadge(): String = legacyBadge().ifEmpty { "#$slotNumber" }
+
+    private fun legacyBadge(): String = shortLabel.trim().takeUnless { it.equals(shortCode, ignoreCase = true) }.orEmpty()
+
+    fun withIdentity(code: String, name: String): HostEntry {
+        val normalized = if (code.isBlank()) "" else requireNotNull(DeviceReference.shortCode(code))
+        return copy(
+            shortCode = normalized,
+            // Older home headers use a non-empty label to show the badge even for one device.
+            shortLabel = legacyBadge().ifEmpty { normalized },
+            alias = sanitizeAlias(name),
+        )
+    }
 
     /** Human-readable title for the Device Hub sheet and multi-host notifications. */
     fun displayTitle(): String = alias.trim().ifEmpty { "PC #$slotNumber" }
@@ -88,7 +102,7 @@ internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
             if (identified.size > 1) {
                 return identified.firstOrNull { it.hostId == active }
                     ?: identified.minWithOrNull(
-                        compareByDescending<HostEntry> { it.shortLabel.isNotBlank() || it.alias.isNotBlank() }
+                        compareByDescending<HostEntry> { it.shortCode.isNotBlank() || it.alias.isNotBlank() }
                             .thenBy { it.slotNumber }
                     )
             }
@@ -158,6 +172,7 @@ internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
                     .put("online", entry.online)
                     .put("slot", entry.slotNumber)
                     .put("shortLabel", entry.shortLabel)
+                    .put("shortCode", entry.shortCode)
                     .put("gatewayId", entry.gatewayId)
                     .put("liveWatch", entry.liveWatch)
                     .put("hotDays", entry.hotWindowDays)
@@ -184,6 +199,9 @@ internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
             val hosts = List(rows.length()) { idx ->
                 val row = rows.getJSONObject(idx)
                 val parsedSlot = row.optInt("slot", 0).takeIf { it > 0 } ?: (idx + 1)
+                val label = (row.opt("shortLabel") as? String).orEmpty()
+                val code = if (row.has("shortCode")) row.opt("shortCode") as? String else label
+                val normalized = DeviceReference.shortCode(code.orEmpty()).orEmpty()
                 val hotDays = row.optInt("hotDays", HostEntry.DEFAULT_HOT_WINDOW_DAYS).coerceIn(1, 90)
                 val warmDays = row.optInt("warmDays", HostEntry.DEFAULT_WARM_WINDOW_DAYS).coerceIn(hotDays, 365)
                 HostEntry(
@@ -192,7 +210,8 @@ internal data class HostIndex(val active: String, val hosts: List<HostEntry>) {
                     lastConnectedAt = row.optLong("last", 0L),
                     online = row.optBoolean("online", false),
                     slotNumber = parsedSlot,
-                    shortLabel = HostEntry.sanitizeShortLabel(row.optString("shortLabel", "")),
+                    shortLabel = HostEntry.sanitizeShortLabel(label).ifEmpty { normalized },
+                    shortCode = normalized,
                     gatewayId = row.optString("gatewayId", "").trim(),
                     liveWatch = row.optBoolean("liveWatch", false),
                     hotWindowDays = hotDays,
@@ -229,12 +248,9 @@ internal class PairedHostRegistry(private val context: Context) {
         })
     }
 
-    /** Updates both the short slot badge (empty resets to "#N") and the human-friendly alias. */
-    fun updateIdentity(id: String, shortLabel: String, alias: String) = update { index ->
-        val cleanShort = HostEntry.sanitizeShortLabel(shortLabel)
-        val cleanAlias = HostEntry.sanitizeAlias(alias)
+    fun updateIdentity(id: String, shortCode: String, alias: String) = update { index ->
         index.copy(hosts = index.hosts.map {
-            if (it.hostId == id) it.copy(shortLabel = cleanShort, alias = cleanAlias) else it
+            if (it.hostId == id) it.withIdentity(shortCode, alias) else it
         })
     }
 
@@ -390,6 +406,7 @@ internal class PairedHostRegistry(private val context: Context) {
                     alias = alias,
                     slotNumber = blank?.slotNumber ?: nextSlot,
                     shortLabel = blank?.shortLabel.orEmpty(),
+                    shortCode = blank?.shortCode.orEmpty(),
                     gatewayId = payload.gatewayId,
                     liveWatch = old.hosts.isNotEmpty(),
                     hotWindowDays = HostEntry.DEFAULT_HOT_WINDOW_DAYS,

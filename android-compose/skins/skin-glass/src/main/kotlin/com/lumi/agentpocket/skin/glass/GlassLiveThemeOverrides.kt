@@ -39,6 +39,24 @@ public data class GlassLiveParticleConfig(
 )
 
 /**
+ * Hot-updatable motion and resize-stability tokens (`MotionTokensV3`) delivered alongside
+ * `glass-live-themes` over `/api/app/v3/catalog` so frost anchor corner, IME/focus frost fade,
+ * transition timing, and resize backdrop throttling can be tuned in <1s without APK rebuilds.
+ */
+@Immutable
+public data class GlassLiveMotionConfig(
+    val frostAnchor: String = "top-right",
+    val imeFrostFade: Float = 0.24f,
+    val focusTransitionMs: Int = 260,
+    val resizeDampMs: Int = 140,
+    val pauseBackdropOnResize: Boolean = true,
+) {
+    public companion object {
+        public val DEFAULT: GlassLiveMotionConfig = GlassLiveMotionConfig()
+    }
+}
+
+/**
  * Per-mode (Day or Night) hot-updatable visual overrides for a Liquid Glass palette.
  * Every field is optional: `null` cleanly preserves the compiled built-in recipe.
  */
@@ -95,6 +113,7 @@ public data class GlassLiveModeOverride(
     val shaderParam0: List<Float>? = null,
     val shaderParam1: List<Float>? = null,
     val particles: GlassLiveParticleConfig? = null,
+    val motion: GlassLiveMotionConfig? = null,
 ) {
     public val hasCustomBackdrop: Boolean
         get() = !backdropAgsl.isNullOrBlank() || (particles?.enabled == true)

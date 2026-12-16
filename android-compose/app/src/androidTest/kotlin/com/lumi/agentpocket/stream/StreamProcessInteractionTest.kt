@@ -5,10 +5,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
@@ -21,7 +30,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -42,7 +54,7 @@ class StreamProcessInteractionTest {
         val initial = TurnProcessDetail("Read interrupted", readFailed = true, complete = false)
         val state = TurnProcessProjection(sessionId, initial, false, "mint", messageId, resources = source)
         compose.setContent {
-            MaterialTheme { TurnProcessContent(state, Color.Black, Color.DarkGray, "", rememberLazyListState()) }
+            MaterialTheme { TurnProcessContent(state, rememberLazyListState(), "") }
         }
         val retry = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.turn_actions_retry_load)
         compose.onNodeWithText(retry).performClick()
@@ -79,7 +91,7 @@ class StreamProcessInteractionTest {
                         if (detail) {
                             TurnProcessContent(
                                 TurnProcessProjection("stream:check", trace, false, "mint", node.id, presentation.thoughts),
-                                Color.Black, Color.DarkGray, "", rememberLazyListState()
+                                rememberLazyListState(), ""
                             )
                         } else {
                             StreamProcessContent(node, presentation, policy, "stream:check", resources, false, "mint",
@@ -316,4 +328,14 @@ class StreamProcessInteractionTest {
             worker.join(4_000)
         }
     }
+}
+
+internal val streamResources = object : ChatResources {
+    override fun initialMode(canSteer: Boolean) = WorkbenchModels.SendActionKind.QUEUE
+    override fun camera() = ""
+    override fun saveCamera(value: String) = Unit
+    override fun thumbnail(url: String): android.graphics.Bitmap? = null
+    override fun attachment(url: String): java.io.File = error("No attachments in the reading fixture")
+    override fun children(): List<PocketModels.SessionItem> = emptyList()
+    override fun childDetail(id: String): SubagentInspectorModels.SubagentDetailView = error("No child sessions")
 }

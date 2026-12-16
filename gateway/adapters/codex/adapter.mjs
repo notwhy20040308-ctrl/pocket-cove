@@ -12,7 +12,7 @@ import { codexDatabaseSource } from "./database-source.mjs";
 import { codexHistoryBases } from "./history-base.mjs";
 import { mediaRecords } from "../history/media-record.mjs";
 import { HttpError, clip, createInFlightCoalescer, iso, message, summarize } from "../../shared/common.mjs";
-import { firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor } from "../history/log-feed.mjs";
+import { findEarlierRecord, firstPrompt, logChanges, logCursor, logPage, openLog, validateLogCursor } from "../history/log-feed.mjs";
 import { createRawLineMatcher, scanJsonlBackwards } from "../history/log-search.mjs";
 import { matchMessageForSearch } from "../../application/session-search.mjs";
 import { cleanTitle } from "../history/session-titles.mjs";
@@ -535,7 +535,7 @@ function codexRecord(record, offset, decorate, threadId, reader) {
         iso(record.timestamp), item.status === "in_progress" ? "streaming" : "final", codexMessageMeta(item)),
       ...(reference ? { reference } : {}),
       ...(!isUser && ((item.status && !["completed", "final"].includes(item.status)) ||
-        (item.phase && item.phase !== "final_answer") || item.content.some(p => p?.type !== "output_text"))
+        (item.phase && !["final_answer", "commentary"].includes(item.phase)) || item.content.some(p => p?.type !== "output_text"))
         ? { [incompleteMediaSource]: true } : {}),
       ...(isUser && item.content.some(part => part?.type !== "input_text") && { [incompleteTurnInput]: true }),
       ...(typeof item.internal_chat_message_metadata_passthrough?.turn_id === "string" &&
@@ -575,8 +575,16 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (value) return value;
     }
   }
-  const mediaRecord = mediaRecords((row, offset) => row?.type === "response_item" && row.payload?.type === "message"
-    ? String(row.payload.id ?? "codex-" + offset) : generatedImageId(row), codexMediaRecordOptions);
+  const mediaRecord = mediaRecords((row, offset) => {
+    if (row?.type === "response_item") {
+      const item = row.payload;
+      if (item?.type === "message") return String(item.id ?? "codex-" + offset);
+      if (codexResults.has(item?.type) && typeof item.call_id === "string" && acceptedNoticeReceipt(item)) {
+        return codexNoticePrefix + item.call_id;
+      }
+    }
+    return generatedImageId(row);
+  }, codexMediaRecordOptions);
   const recordFor = (id, reader) => (record, offset) => codexRecord(record, offset,
     files ? (text, reference) => files.desktop(publicSession(id), text, reference) : undefined, id, reader);
   async function desktopReplyText(row, item, turnId) {
@@ -601,27 +609,30 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     }
     return cliProbe.ready;
   }
-  let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot, readVersion;
+  let workspaceColumn, metadataColumn, relationshipColumns, familySnapshot, archivedSnapshot, readVersion;
   const activeCountCaches = { readTurns: versionedRead(512), readTail: versionedRead(1024) };
   const titles = codexTitles(join(config.codexHome, "session_index.jsonl"));
   function database() {
     workspaceColumn ??= data.threadColumns().has("cwd") ? ",cwd" : "";
-    metadataColumn ??= ["updated_at_ms", "created_at_ms", "created_at", "model"].filter((column) => data.threadColumns().has(column))
+    metadataColumn ??= ["updated_at_ms", "created_at_ms", "created_at", "archived_at_ms", "archived_at", "model"]
+      .filter((column) => data.threadColumns().has(column))
       .map((column) => "," + column).join("");
     relationshipColumns ??= familyColumns.filter(column => data.threadColumns().has(column)).map(column => "," + column).join("");
     return data.read();
   }
-  function activeFamilies(fresh = false) {
-    if (!fresh && familySnapshot && Date.now() < familySnapshot.expires) return familySnapshot;
+  function readFamilies(archived = false, fresh = false) {
+    const cached = archived ? archivedSnapshot : familySnapshot;
+    if (!fresh && cached && Date.now() < cached.expires) return cached;
     const index = database();
     readVersion ??= index.prepare("PRAGMA data_version");
     const version = readVersion.get().data_version;
-    if (familySnapshot?.version === version) {
-      familySnapshot.expires = Date.now() + 1000;
-      return familySnapshot;
+    if (cached?.version === version) {
+      cached.expires = Date.now() + 1000;
+      return cached;
     }
     const order = data.threadColumns().has("updated_at_ms") ? "updated_at_ms DESC," : "";
-    const rows = index.prepare("SELECT id,updated_at,rollout_path" + relationshipColumns + " FROM threads WHERE archived=0 ORDER BY " + order + "updated_at DESC,id").all();
+    const archivedFlag = archived ? 1 : 0;
+    const rows = index.prepare("SELECT id,updated_at,rollout_path" + relationshipColumns + " FROM threads WHERE archived=" + archivedFlag + " ORDER BY " + order + "updated_at DESC,id").all();
     const edges = new Map();
     try {
       const hasStatus = index.prepare("PRAGMA table_info(thread_spawn_edges)").all().some(col => col.name === "status");
@@ -634,21 +645,31 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (!/^no such (table|column): /.test(error.message)) throw error;
     }
     const families = new Map(rows.map(row => [row.id, codexFamily(row, edges.get(row.id))]).filter(([, family]) => family));
-    return (familySnapshot = { version, directoryRows: new Map(), ids: rows.map(row => row.id), families, edges,
+    const next = { version, directoryRows: new Map(), ids: rows.map(row => row.id), families, edges,
       counts: countSubagents(families.values()),
-      activeCount: codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt, activeCountCaches),
-      expires: Date.now() + 1000 });
+      activeCount: archived
+        ? async () => 0
+        : codexActiveCounter(config.codexHome, rows, families, data, codexBoundaryRecord, rolloutActivityAt, activeCountCaches),
+      expires: Date.now() + 1000 };
+    if (archived) archivedSnapshot = next;
+    else familySnapshot = next;
+    return next;
+  }
+  function activeFamilies(fresh = false) {
+    return readFamilies(false, fresh);
   }
   async function project(row, title, file, opts, lightweight = false, snapshot = activeFamilies()) {
     const { turn: observedTurn, writable: explicitWritable, historyOnly, ...view } = opts;
     const key = "codex:" + row.id;
     const family = codexFamily(row, snapshot.edges.get(row.id));
     const createdAt = iso(row.created_at_ms > 0 ? row.created_at_ms : row.created_at, null);
+    const archived = Boolean(row.archived);
+    const archivedAt = archived ? iso(row.archived_at_ms > 0 ? row.archived_at_ms : row.archived_at, null) : null;
     const platformTitle = cleanTitle(family?.subagentMeta.nickname) || title || cleanTitle(row.title);
     const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await readFirstPrompt(file, row.id).catch(() => "");
-    const tracksTurn = Boolean(file && !row.archived && !historyOnly);
+    const tracksTurn = Boolean(file && !archived && !historyOnly);
     const turn = tracksTurn ? observedTurn ?? await sessionTurn(row, file, lightweight) : undefined;
-    const sessionWritable = !row.archived && !historyOnly && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
+    const sessionWritable = !archived && !historyOnly && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
     const currentTurnId = turn?.turn ?? null;
     const status = turn?.status ?? (opts.status === "running" && file &&
       staleRunning((await data.rolloutReader(file).stat().catch(() => ({}))).mtimeMs) ? "unknown" : opts.status);
@@ -657,14 +678,19 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         { preview: row.preview ?? "", ...view, writable: sessionWritable, status }),
       ...sessionFamily(key, family, snapshot.counts, family ? 0 : await snapshot.activeCount(key)),
       ...(createdAt ? { createdAt } : {}),
+      archived,
+      ...(archivedAt ? { archivedAt } : {}),
       workspace: row.cwd, platformTitle, cleanedFirstPrompt,
-      canArchive: !historyOnly && (managed || Boolean((desktop?.has(row.id) || turn?.desktopRecoverable) && (await desktop.lifecycleCapabilities()).canArchive)),
+      canArchive: !historyOnly && (managed || Boolean(
+        (archived ? desktop?.candidate(row.id) : (desktop?.has(row.id) || turn?.desktopRecoverable))
+        && (await desktop.lifecycleCapabilities()).canArchive
+      )),
       canInterruptTurn: turn?.canInterruptTurn,
-      ...(lightweight ? { archived: Boolean(row.archived), model: row.model,
+      ...(lightweight ? { model: row.model,
         lastEventAt: turn?.lastEventAt ?? iso(row.updated_at_ms ?? row.updated_at) } : {}),
       ...(tracksTurn ? { currentTurnId } : {}),
       ...(config.codexAccount ? { accountRef: "codex:local" } : {}),
-      ...(desktopCandidate(row.id) && !row.archived ? { modelSettings: true } : {}),
+      ...(desktopCandidate(row.id) && !archived ? { modelSettings: true } : {}),
       steerConfigured: turn?.steerConfigured, steerSupported: turn?.steerSupported,
       steerOwnerOffline: turn?.steerOwnerOffline, immediateIdle: turn?.immediateIdle, idleQueueStart: turn?.idleQueueStart
     };
@@ -688,21 +714,22 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
 
   async function directoryRow(row, query, snapshot, sessionTitles) {
-    const file = await data.rollout(row.rollout_path, false).catch(() => undefined);
+    const archived = Boolean(row.archived);
+    const file = await data.rollout(row.rollout_path, archived).catch(() => undefined);
     let turn;
     if (row.source === "exec" && !query?.includeExec) {
-      if (!file) return;
+      if (!file || archived) return;
       turn = await sessionTurn(row, file, true);
       if (turn.status !== "running") return;
     }
     const needsSubagentPreview = snapshot.families.has(row.id);
-    if (!turn && file && !row.archived) {
+    if (!turn && file && !archived) {
       turn = await sessionTurn(row, file, true);
     }
     const result = file && (needsSubagentPreview || turn?.status === undefined)
       ? await readDirectoryTail(file, row.id).catch(() => undefined) : undefined;
     const preview = needsSubagentPreview && result?.preview;
-    return project(row, sessionTitles.get(row.id), file, { writable: file ? undefined : false,
+    return project(row, sessionTitles.get(row.id), file, { writable: !archived && file ? undefined : false,
       status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
   }
   async function get(id, retainReadError = false) {
@@ -1132,6 +1159,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         throw new HttpError(502, "CODEX_ARCHIVE_FAILED", "归档 Codex 会话失败：" + (error?.message || "app-server 拒绝请求"));
       }
       familySnapshot = undefined;
+      archivedSnapshot = undefined;
+      invalidateOwnerCheck(id);
       return { sessionId: "codex:" + id, archived: true };
     },
     async unarchive(id) {
@@ -1147,6 +1176,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         throw new HttpError(502, "CODEX_UNARCHIVE_FAILED", "恢复 Codex 会话失败：" + (error?.message || "app-server 拒绝请求"));
       }
       familySnapshot = undefined;
+      archivedSnapshot = undefined;
+      invalidateOwnerCheck(id);
       return { sessionId: "codex:" + id, archived: false };
     },
     ownsNativePin() {
@@ -1166,7 +1197,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (row) return directoryRow(row, query, activeFamilies(), await titles());
     },
     async list(limit, query) {
-      const snapshot = activeFamilies(true);
+      const archivedOnly = query?.archivedOnly === true;
+      const archivedFlag = archivedOnly ? 1 : 0;
+      const snapshot = readFamilies(archivedOnly, true);
       const { ids, families } = snapshot;
       const selected = ids.filter(id => matchesSessionFamily(families.get(id), query));
       if (!selected.length) return [];
@@ -1180,8 +1213,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         const byId = snapshot.directoryRows;
         const missing = keys.filter(id => !byId.has(id));
         if (missing.length) {
-          const rows = index.prepare("SELECT id,title,updated_at,preview,rollout_path" + columns
-            + " FROM threads WHERE archived=0 AND id IN (" + missing.map(() => "?").join(",") + ")").all(...missing);
+          const rows = index.prepare("SELECT id,title,updated_at,preview,rollout_path,archived" + columns
+            + " FROM threads WHERE archived=" + archivedFlag + " AND id IN (" + missing.map(() => "?").join(",") + ")").all(...missing);
           for (const row of rows) byId.set(row.id, row);
           if (byId.size > 1024) {
             const keep = new Set(keys);
@@ -1215,8 +1248,18 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         if (found.record) return { ...found, reader };
       }) ?? active;
       const { record, offset } = found;
-      const entry = record && codexRecord(record, offset, undefined, row.id, found.reader ?? data.rolloutReader(row.file));
-      const resolved = entry?.resolve && record?.payload?.role === "assistant" ? await entry.resolve() : entry;
+      const reader = found.reader ?? data.rolloutReader(row.file);
+      const isNoticeRecord = record?.type === "response_item" && codexResults.has(record.payload?.type) &&
+        typeof record.payload?.call_id === "string" && acceptedNoticeReceipt(record.payload);
+      const entry = record && codexRecord(record, offset, undefined, row.id, reader);
+      let resolved = entry;
+      if (entry?.resolve) {
+        if (isNoticeRecord) {
+          resolved = await entry.resolve((needle, accept) => findEarlierRecord(reader, offset, needle, accept));
+        } else if (record?.payload?.role === "assistant") {
+          resolved = await entry.resolve();
+        }
+      }
       return { session, message: resolved?.message };
     },
     async page(id, before, limit) {

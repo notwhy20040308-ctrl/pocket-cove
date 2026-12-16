@@ -25,6 +25,82 @@ class DeviceGatewayIntegrationTest {
     @get:Rule val temp = TemporaryFolder()
 
     @Test(timeout = 60000)
+    fun computerResumesAfterRestartAndReturnsSameTurnWithoutPhone() {
+        assumeTrue(System.getenv("POCKET_DEVICE_INTEGRATION") == "1")
+        val script = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { File(it, "tests/e2e/gateway/device-delegation-jvm.mjs") }.first { it.isFile }
+        val process = ProcessBuilder("node", script.absolutePath).apply {
+            environment()["AGENT_POCKET_EVIDENCE"] = temp.root.absolutePath
+            redirectError(ProcessBuilder.Redirect.INHERIT)
+        }.start()
+        val reader = process.inputStream.bufferedReader()
+        val writer = process.outputStream.bufferedWriter()
+        fun read(): JSONObject {
+            while (true) {
+                val line = reader.readLine() ?: error("Delegation fixture exited")
+                if (line.startsWith("DELEGATION ")) return JSONObject(line.substringAfter("DELEGATION "))
+            }
+        }
+        try {
+            val pair = read()
+            val source = DeviceSessionTarget(pair.getString("a"), pair.getString("from"))
+            val target = DeviceSessionTarget(pair.getString("b"), pair.getString("to"))
+            val exchange: DeviceExchange = { path, body ->
+                val mobile = if (path.startsWith("/api/health")) path else path.replaceFirst("/api/", "/m/v1/json/")
+                val url = URL(pair.getString("url") + mobile)
+                check(url.host == "127.0.0.1")
+                val conn = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                try {
+                    conn.connectTimeout = 3000
+                    conn.readTimeout = 8000
+                    conn.setRequestProperty("X-Pocket-App-Key", pair.getString("key"))
+                    if (body != null) {
+                        conn.doOutput = true
+                        conn.setRequestProperty("Content-Type", "application/json")
+                        conn.outputStream.use { it.write(body.toString().encodeToByteArray()) }
+                    }
+                    check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode} on $path" }
+                    val response = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    PocketHttpRouting.stampGateway(path, conn, response)
+                    response
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            val client = DeviceDelegations(DeviceRoute(source.gatewayId, listOf(exchange)), source)
+            assertTrue(client.refresh {}.contains(target.gatewayId))
+            val file = File(temp.root, "receipts.json")
+            fun ledger() = DeviceSendLedger({ if (file.exists()) file.readText() else "[]" }, file::writeText)
+            val bytes = ByteArray(4 * 65536 + 1) { (it % 251).toByte() }
+            val command = DeviceDelivery(source, target, "Office", "digest", delegated = true)
+            val entry = withDeviceSnapshot(temp.root, { bytes.inputStream() }) {
+                client.submit(ledger(), command, DeviceDraft("review", "review.bin", "application/octet-stream"), it, {}, {})
+            }
+            assertEquals("staged", entry.state)
+            // Stop making phone requests. Only the PC fixture drives the two fault transitions.
+            writer.write(command.operationId + "\n")
+            writer.flush()
+            val result = read()
+            assertTrue(result.getBoolean("restarted"))
+            assertEquals("[0,65536,131072,196608,262144]", result.getJSONArray("offsets").toString())
+            assertEquals(AttachmentDedupCache.sha256Hex(bytes), result.getString("digest"))
+            assertEquals(1, result.getInt("posts"))
+            assertEquals(1, result.getInt("visible"))
+            assertTrue(result.getString("returned").contains("review complete"))
+            client.refresh { ledger().acceptDelegation(entry, it) }
+            val observed = ledger().entries().single()
+            assertEquals("returned", observed.state)
+            assertEquals("ag-13", observed.turnId)
+            assertEquals("review complete", observed.answer)
+            assertEquals(bytes.size, observed.transferred)
+        } finally {
+            writer.close()
+            if (!process.waitFor(8, TimeUnit.SECONDS)) process.destroyForcibly()
+            reader.close()
+        }
+    }
+
+    @Test(timeout = 60000)
     fun sameNativeAndOperationIdsSurviveOppositeSendsDroppedResponseAndTargetRestart() {
         assumeTrue(System.getenv("POCKET_DEVICE_INTEGRATION") == "1")
         val script = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
@@ -87,6 +163,24 @@ class DeviceGatewayIntegrationTest {
                 } finally {
                     conn.disconnect()
                 }
+            }
+            if (System.getenv("POCKET_FIXTURE_TARGET").isNullOrBlank()) {
+                fun link(action: LinkAction) = changeCollaboration(phone.hosts[0], phone.hosts[1], action) { entry ->
+                    DeviceRoute(entry.gatewayId, listOf(http(if (entry.hostId == "a") home else work)))
+                }
+                assertEquals(LinkResult.NotGranted, link(LinkAction.Inspect))
+                assertEquals(LinkResult.Available, link(LinkAction.Allow))
+                assertEquals(LinkResult.Available, link(LinkAction.Inspect))
+                // Only the phone lost its direct route to the receiver. The
+                // sender still has to prove the grant with a live handshake.
+                fun viaHome() = changeCollaboration(phone.hosts[0], phone.hosts[1], LinkAction.Inspect) { entry ->
+                    if (entry.hostId == "b") throw DestinationUnavailable()
+                    DeviceRoute(entry.gatewayId, listOf(http(home)))
+                }
+                assertEquals(LinkResult.Available, viaHome())
+                assertEquals(LinkResult.Revoked, link(LinkAction.Revoke))
+                assertEquals(LinkResult.NotGranted, link(LinkAction.Inspect))
+                assertThrows(DestinationUnavailable::class.java) { viaHome() }
             }
             val sync = CyclicBarrier(2)
             fun report(label: String) = ByteArray(150000) { (it + label.length).toByte() }

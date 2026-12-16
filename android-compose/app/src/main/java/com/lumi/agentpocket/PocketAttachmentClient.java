@@ -101,6 +101,14 @@ public final class PocketAttachmentClient {
         }
     };
 
+    public static void trimBitmapCache(boolean evictAll) {
+        if (evictAll) {
+            BITMAP_CACHE.evictAll();
+        } else {
+            BITMAP_CACHE.trimToSize(BITMAP_CACHE.size() / 2);
+        }
+    }
+
     public interface AttachmentProgress {
         void onBytes(int received, int total);
     }

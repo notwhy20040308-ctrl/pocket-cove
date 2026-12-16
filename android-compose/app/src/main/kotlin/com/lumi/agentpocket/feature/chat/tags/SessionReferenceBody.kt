@@ -80,33 +80,35 @@ private val UUID_LIKE_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
  * allowing inline session links and jump pills to show friendly session titles instead of raw UUIDs.
  */
 internal object SessionTitleRegistry {
-    private val titles = ConcurrentHashMap<String, String>()
+    private val titles = ConcurrentHashMap<Pair<String, String>, String>()
     var version by mutableIntStateOf(0)
         private set
 
-    fun update(sessions: List<PocketModels.SessionItem>) {
+    fun update(hostId: String, sessions: List<PocketModels.SessionItem>) {
         var changed = false
         for (s in sessions) {
             val id = s.id?.trim().orEmpty()
             val title = s.displayTitle?.trim().orEmpty()
             if (id.isNotEmpty() && title.isNotEmpty() && !title.equals(id, ignoreCase = true)) {
-                val prev = titles.put(id.lowercase(Locale.ROOT), title)
+                val prev = titles.put(hostId to id, title)
                 if (prev != title) changed = true
             }
         }
         if (changed) version += 1
     }
 
-    fun put(sessionId: String, title: String) {
-        val id = sessionId.trim().lowercase(Locale.ROOT)
+    fun put(sessionId: String, title: String, hostId: String = "") {
+        val id = sessionId.trim()
         val clean = title.trim()
         if (id.isNotEmpty() && clean.isNotEmpty()) {
-            val prev = titles.put(id, clean)
+            val prev = titles.put(hostId to id, clean)
             if (prev != clean) version += 1
         }
     }
 
-    fun lookup(sessionId: String): String? = titles[sessionId.trim().lowercase(Locale.ROOT)]
+    fun lookup(sessionId: String): String? = lookup("", sessionId)
+
+    fun lookup(hostId: String, sessionId: String): String? = titles[hostId to sessionId.trim()]
 
     fun clear() {
         if (titles.isNotEmpty()) {
@@ -208,7 +210,9 @@ internal fun rewriteInlineSessionIdTokensToLinks(
         }
         val sb = StringBuilder(line.length + 32)
         var cursor = 0
+        val existing = MD_CONVERSATION_LINK_REGEX.findAll(line).map { it.range }.toList()
         for (m in INLINE_SESSION_TOKEN_REGEX.findAll(line)) {
+            if (existing.any { m.range.first in it }) continue
             val start = m.range.first
             val end = m.range.last + 1
             if (start < cursor) continue
@@ -255,7 +259,7 @@ internal fun extractInlineSessionMentions(
 
     val ordered = LinkedHashMap<String, InlineSessionMention>()
     fun record(sessionId: String, customTitle: String, href: String) {
-        val key = sessionId.lowercase(Locale.ROOT)
+        val key = sessionId
         val cleanCustom = customTitle.trim()
         val existing = ordered[key]
         if (existing == null) {
@@ -270,6 +274,7 @@ internal fun extractInlineSessionMentions(
         }
     }
 
+    val covered = richRefs.filter { it.isLinkRef() && it.start >= 0 && it.end in (it.start + 1)..text.length }
     for (ref in resolveSafeRichLinkRefs(richRefs)) {
         val sid = parseConversationLinkSessionId(ref.href, defaultPlatformPrefix) ?: continue
         val slice = if (ref.start in 0 until text.length && ref.end in (ref.start + 1)..text.length) {
@@ -282,7 +287,10 @@ internal fun extractInlineSessionMentions(
     val lines = text.split('\n')
     var openFenceChar: Char? = null
     var openFenceLen = 0
+    var nextOffset = 0
     for (line in lines) {
+        val lineStart = nextOffset
+        nextOffset += line.length + 1
         val trimmed = line.trimStart()
         val curChar = openFenceChar
         if (curChar == null) {
@@ -304,13 +312,16 @@ internal fun extractInlineSessionMentions(
             continue
         }
         if (!hasInlineSessionReferenceCue(line)) continue
-        for (m in MD_CONVERSATION_LINK_REGEX.findAll(line)) {
+        val existing = MD_CONVERSATION_LINK_REGEX.findAll(line).toList()
+        for (m in existing) {
             val label = m.groupValues[1].trim()
             val href = m.groupValues[2].trim()
             val sid = parseConversationLinkSessionId(href, defaultPlatformPrefix) ?: continue
             record(sid, label, href)
         }
         for (m in INLINE_SESSION_TOKEN_REGEX.findAll(line)) {
+            if (existing.any { m.range.first in it.range }) continue
+            if (covered.any { lineStart + m.range.first in it.start until it.end }) continue
             val rawToken = m.groupValues[2].ifEmpty { m.groupValues[3] }
             val sid = parseConversationLinkSessionId(rawToken, defaultPlatformPrefix)
                 ?: parseKnownPlatformSessionId(rawToken)
@@ -353,7 +364,11 @@ internal fun parseConversationLinkSessionId(
     for (ch in trimmed) {
         if (ch.code <= 0x1F || ch.code == 0x7F || ch.isWhitespace()) return null
     }
-    val payload = trimmed.substring("conversation://".length).trimEnd('/')
+    val rawPayload = trimmed.substring("conversation://".length)
+    if (rawPayload.startsWith("gateway/")) {
+        return DeviceReference.parse(rawPayload)?.let { DeviceReference.key(it) }
+    }
+    val payload = rawPayload.trimEnd('/')
     if (payload.isEmpty() || payload.contains('/') || payload.contains('\\') || payload.contains('?') || payload.contains('#')) {
         return null
     }
@@ -373,7 +388,7 @@ internal fun parseConversationLinkSessionId(
 }
 
 internal fun resolveSessionPlatformPrefix(sessionId: String?, agent: String? = null): String {
-    val fromId = sessionId?.substringBefore(':', "")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    val fromId = sessionId?.substringAfterLast('/')?.substringBefore(':', "")?.trim()?.lowercase(Locale.ROOT).orEmpty()
     if (SESSION_PREFIX_REGEX.matches(fromId)) return fromId
     val fromAgent = agent?.trim()?.lowercase(Locale.ROOT).orEmpty()
     if (SESSION_PREFIX_REGEX.matches(fromAgent)) return fromAgent
@@ -716,6 +731,7 @@ internal fun SessionJumpChipsRow(
     }
     // Subscribe to title registry updates so pills upgrade from short IDs to friendly titles automatically.
     val registryVersion = SessionTitleRegistry.version
+    val sessionLabels = rememberSessionLinkLabels()
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -728,12 +744,12 @@ internal fun SessionJumpChipsRow(
                 titleResolver = { id ->
                     @Suppress("UNUSED_EXPRESSION")
                     registryVersion
-                    SessionTitleRegistry.lookup(id)
+                    sessionLabels.title(id)
                 }
             )
             SessionJumpPill(
                 platform = mention.platform,
-                label = label,
+                label = sessionLabels.display(mention.sessionId, label),
                 nightMode = nightMode,
                 skinTokens = skinTokens,
                 onAccentSurface = onAccentSurface,

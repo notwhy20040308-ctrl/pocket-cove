@@ -88,6 +88,7 @@
     <string name="chat_composer_input_desc">Message input</string>
     <string name="chat_composer_interrupt_turn_desc">Stop generating</string>
     <string name="chat_composer_offline_draft">Offline · Draft saved locally</string>
+    <string name="chat_composer_archived_session">Archived session (read-only)</string>
     <string name="chat_composer_readonly_session">Read-only session</string>
     <string name="chat_composer_replay_inplace_desc">Append the edited input to this conversation</string>
     <string name="chat_composer_send_message">Send message</string>
@@ -388,10 +389,12 @@
     <string name="chat_subagent_open_dashboard">Open Dashboard</string>
     <string name="chat_subagent_running">Subagent is running</string>
     <string name="chat_table_scroll_hint">Swipe horizontally to view full table</string>
+    <string name="chat_tag_chars_count">%1$d chars</string>
     <string name="chat_tag_empty_block">(Empty block)</string>
     <string name="chat_tag_empty_content">(Empty)</string>
     <string name="chat_tag_generating">Generating…</string>
     <string name="chat_tag_generating_content">Generating content…</string>
+    <string name="chat_tag_lines_count">%1$d lines</string>
     <string name="chat_telemetry_basis_excludes_cache">Input basis: excl. cache read</string>
     <string name="chat_telemetry_basis_includes_cache">Input basis: incl. cache read</string>
     <string name="chat_telemetry_context_and_status_desc">Context usage and session status</string>
@@ -712,6 +715,18 @@
     <string name="chat_reader_html_exit_fullscreen">Exit fullscreen</string>
     <string name="chat_reader_html_review_toggle">Review</string>
     <string name="chat_reader_html_text_zoom_desc">Cycle report font size</string>
+    <string name="chat_markdown_carousel_counter">Slide %1$d / %2$d</string>
+    <string name="chat_markdown_carousel_prev_cd">Previous slide</string>
+    <string name="chat_markdown_carousel_next_cd">Next slide</string>
+    <string name="chat_markdown_image_expand_caption">Full caption</string>
+    <string name="chat_markdown_image_collapse_caption">Collapse</string>
+    <string name="chat_markdown_image_unavailable">Local image unavailable for preview</string>
+    <string name="chat_markdown_image_tap_zoom">Tap to zoom</string>
+    <string name="chat_markdown_alert_note">Note</string>
+    <string name="chat_markdown_alert_tip">Tip</string>
+    <string name="chat_markdown_alert_important">Important</string>
+    <string name="chat_markdown_alert_warning">Warning</string>
+    <string name="chat_markdown_alert_caution">Caution</string>
 
     <!-- P-1OD / P-1OF: Goal Mode Status Strip & Edge Handle Beacon -->
     <string name="chat_goal_mode_active_title">Goal mode active</string>

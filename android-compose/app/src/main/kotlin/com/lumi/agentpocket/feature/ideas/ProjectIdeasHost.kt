@@ -190,15 +190,8 @@ internal fun hubDrawerProjectKey(
     return ProjectCoordinatorStore.normalizeProjectKey(name)
 }
 
-internal fun AgentPocketUiState.hubForDrawerProject(project: String): BacklogModels.ProjectHubState {
-    val names = projects.associate { it.id.lowercase() to it.name }
-    val knownProjects = projectHub.drawerProjectKeys()
-    val projectKeys = mutableMapOf<String, String?>()
-    return projectHub.forDrawerProject(project) { raw ->
-        if (raw !in projectKeys) projectKeys[raw] = hubDrawerProjectKey(raw, names, knownProjects)
-        projectKeys[raw]
-    }
-}
+internal fun AgentPocketUiState.hubForDrawerProject(project: String): BacklogModels.ProjectHubState =
+    HubProjectScopeStore.filterHubForScope(projectHub, project, projects)
 
 @Composable
 internal fun rememberProjectIdeasHost(

@@ -24,45 +24,81 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.skin.glass.backdrop.DreamyStaticBackdrop
 import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeBottom
 import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeTop
+import com.lumi.agentpocket.skin.glass.backdrop.SilkBackdropBitmapCache
 import com.lumi.agentpocket.skin.glass.backdrop.chromeEdgeContentFadeMask
+import com.lumi.agentpocket.skin.glass.backdrop.shouldUseOffscreenChromeContentFade
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
 import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
 import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
 import com.lumi.agentpocket.skin.glass.snowglobe.snowglobeFrozenGlassFinish
 import com.lumi.agentpocket.skin.glass.surface.AppliedGlassWindowBlur
 import com.lumi.agentpocket.skin.glass.surface.GlassChromeIndication
+import com.lumi.agentpocket.skin.glass.surface.GlassHazeSourceBackingMode
+import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
+import com.lumi.agentpocket.skin.glass.surface.GlassShellBackdropCapture
+import com.lumi.agentpocket.skin.glass.surface.HAZE_SCROLL_SETTLE_RESUME_MS
+import com.lumi.agentpocket.skin.glass.surface.HazeScrollBlurStateMachine
+import com.lumi.agentpocket.skin.glass.surface.HazeScrollTransitionAction
 import com.lumi.agentpocket.skin.glass.surface.LocalAppliedGlassWindowBlur
+import com.lumi.agentpocket.skin.glass.surface.LocalGlassShellBackdrop
+import com.lumi.agentpocket.skin.glass.surface.LocalInsideGlassHazeSource
+import com.lumi.agentpocket.skin.glass.surface.LocalKyantBackdrop
+import com.lumi.agentpocket.skin.glass.surface.LocalKyantBgBackdrop
 import com.lumi.agentpocket.skin.glass.surface.LocalPocketHazeState
 import com.lumi.agentpocket.skin.glass.surface.UnifiedGlassLevel
 import com.lumi.agentpocket.skin.glass.surface.chatBubbleGlass
 import com.lumi.agentpocket.skin.glass.surface.composerSubtleTopRim
 import com.lumi.agentpocket.skin.glass.surface.composerTopSpecularRim
 import com.lumi.agentpocket.skin.glass.surface.dialogGlassSheetSurface
+import com.lumi.agentpocket.skin.glass.surface.glassCurvedEdgeOverlay
 import com.lumi.agentpocket.skin.glass.surface.liquidGlassSheetOverlay
 import com.lumi.agentpocket.skin.glass.surface.resolveComposerOrbCore
 import com.lumi.agentpocket.skin.glass.surface.resolveComposerToolbarIconCore
 import com.lumi.agentpocket.skin.glass.surface.resolveFastGlassShape
+import com.lumi.agentpocket.skin.glass.surface.resolveGlassHazeSourceBacking
 import com.lumi.agentpocket.skin.glass.surface.resolveGlassSheetOpticalSpec
+import com.lumi.agentpocket.skin.glass.surface.resolveShellBackdropReplayOffset
+import com.lumi.agentpocket.skin.glass.surface.shouldEnableLiveHazeBackdrop
+import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
+import com.lumi.agentpocket.skin.glass.surface.shouldUseKyantOpticalBackdrop
 import com.lumi.agentpocket.skin.glass.surface.toGlassSheetPreset
 import com.lumi.agentpocket.skin.glass.surface.unifiedGlassSurface
 import com.lumi.agentpocket.ui.contract.host.LocalUiBackdropProvidedByShell
@@ -72,6 +108,7 @@ import com.lumi.agentpocket.ui.contract.host.UiOverlayPortalHost
 import com.lumi.agentpocket.ui.contract.registry.UiSkinMeta
 import com.lumi.agentpocket.ui.contract.registry.UiSkinPlugin
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceRoleId
 import com.lumi.agentpocket.ui.contract.sheet.UiBottomSheetSpec
 import com.lumi.agentpocket.ui.contract.sheet.UiSheetChromeSpec
 import com.lumi.agentpocket.ui.contract.surface.UiBackdropRole
@@ -79,6 +116,15 @@ import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private class GlassViewportScrollBlurHolder {
+    val machine = HazeScrollBlurStateMachine()
+    var resumeJob: Job? = null
+    var gateHeld: Boolean = false
+}
 
 public object GlassUiSurfaceProvider : UiSurfaceProvider {
     override val skinId: String = GlassSkinManifest.SKIN_ID
@@ -93,15 +139,91 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         captureContent: Boolean,
         content: @Composable () -> Unit,
     ) {
+        val insideHazeSource = LocalInsideGlassHazeSource.current
         val river = if (tokens.palette == GlassSkinManifest.RIVER) rememberRiverScene(tokens.night) else null
         val shellModifier = river?.observe(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()
-        Box(modifier = shellModifier) {
-            if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
-                nightMode = tokens.night,
-                palette = tokens.palette,
-                modifier = Modifier.fillMaxSize(),
+        val renderPolicy = LocalUiRenderPolicy.current
+        val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+        val liveBackdropEnabled = shouldEnableLiveHazeBackdrop(
+            captureContent = true,
+            floatingChrome = tokens.capabilities.floatingChrome,
+            supportsLiveBackdrop = tokens.capabilities.supportsLiveBackdrop,
+            renderPolicy = renderPolicy,
+        )
+        val useBgKyantOptical = shouldUseKyantOpticalBackdrop(
+            liveBackdropEnabled = liveBackdropEnabled,
+            isTablet = isTablet,
+        )
+        val bgKyantBackdrop = if (useBgKyantOptical) rememberLayerBackdrop() else null
+        val recordForShellReuse = !insideHazeSource && liveBackdropEnabled
+        if (!recordForShellReuse) {
+            Box(modifier = shellModifier) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (bgKyantBackdrop != null) Modifier.layerBackdrop(bgKyantBackdrop) else Modifier),
+                ) {
+                    if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
+                        nightMode = tokens.night,
+                        palette = tokens.palette,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (bgKyantBackdrop != null) {
+                    CompositionLocalProvider(LocalKyantBgBackdrop provides bgKyantBackdrop) {
+                        content()
+                    }
+                } else {
+                    content()
+                }
+            }
+            return
+        }
+
+        val backdropLayer = rememberGraphicsLayer()
+        var backdropRootOrigin by remember { mutableStateOf(Offset.Zero) }
+        var backdropRecordedSize by remember { mutableStateOf(IntSize.Zero) }
+        val shellCapture = remember(backdropLayer) {
+            GlassShellBackdropCapture(
+                layer = backdropLayer,
+                readRootOrigin = { backdropRootOrigin },
+                readRecordedSize = { backdropRecordedSize },
             )
-            content()
+        }
+        Box(modifier = shellModifier) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (bgKyantBackdrop != null) Modifier.layerBackdrop(bgKyantBackdrop) else Modifier)
+                    .onGloballyPositioned { backdropRootOrigin = it.positionInRoot() }
+                    .onSizeChanged { backdropRecordedSize = it }
+                    .drawWithContent {
+                        // Observe SilkBackdropBitmapCache.revision so API < 33 async silk mesh
+                        // completion re-records the shared shell GraphicsLayer once (ISS-379).
+                        val silkRev = SilkBackdropBitmapCache.revision
+                        val liveRev = GlassLiveOverrides.composeRevision
+                        if (silkRev >= 0 && liveRev.isNotEmpty() && size.width >= 1f && size.height >= 1f) {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        } else {
+                            drawContent()
+                        }
+                    },
+            ) {
+                if (river != null) RiverBackdrop(river) else DreamyStaticBackdrop(
+                    nightMode = tokens.night,
+                    palette = tokens.palette,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            CompositionLocalProvider(
+                LocalGlassShellBackdrop provides shellCapture,
+                LocalKyantBgBackdrop provides bgKyantBackdrop,
+            ) {
+                content()
+            }
         }
     }
 
@@ -115,39 +237,204 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
     ) {
         val renderPolicy = LocalUiRenderPolicy.current
         val backdropProvidedByShell = LocalUiBackdropProvidedByShell.current
-        val hazeEnabled = captureContent &&
-            tokens.capabilities.floatingChrome &&
-            tokens.capabilities.supportsLiveBackdrop &&
-            renderPolicy.backdropCaptureEnabled &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        val hazeState = if (hazeEnabled) rememberHazeState() else null
+        val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+        val hazeEnabled = shouldEnableLiveHazeBackdrop(
+            captureContent = captureContent,
+            floatingChrome = tokens.capabilities.floatingChrome,
+            supportsLiveBackdrop = tokens.capabilities.supportsLiveBackdrop,
+            renderPolicy = renderPolicy,
+        )
+        val useKyantOptical = shouldUseKyantOpticalBackdrop(
+            liveBackdropEnabled = hazeEnabled,
+            isTablet = isTablet,
+        )
+        val kyantBackdrop = if (useKyantOptical) rememberLayerBackdrop() else null
+        val hazeState = if (hazeEnabled && !useKyantOptical) rememberHazeState() else null
+        val suspendHazeOnScroll = hazeState != null && shouldSuspendLiveHazeDuringScroll(isTablet = isTablet)
+        val onScrollChanged: ((Boolean) -> Unit)? = if (hazeState != null && suspendHazeOnScroll) {
+            val scrollScope = rememberCoroutineScope()
+            val holder = remember(hazeState) { GlassViewportScrollBlurHolder() }
+            DisposableEffect(hazeState, holder) {
+                onDispose {
+                    holder.resumeJob?.cancel()
+                    holder.resumeJob = null
+                    holder.machine.reset()
+                    if (holder.gateHeld) {
+                        holder.gateHeld = false
+                        GlassScrollMotionGate.endScroll()
+                    }
+                    if (!hazeState.blurEnabled) {
+                        hazeState.blurEnabled = true
+                    }
+                }
+            }
+            remember(hazeState, scrollScope, holder) {
+                { scrolling: Boolean ->
+                    when (holder.machine.onScrollChanged(scrolling)) {
+                        HazeScrollTransitionAction.SUSPEND_BLUR -> {
+                            holder.resumeJob?.cancel()
+                            holder.resumeJob = null
+                            if (!holder.gateHeld) {
+                                holder.gateHeld = true
+                                GlassScrollMotionGate.beginScroll()
+                            }
+                            if (hazeState.blurEnabled) {
+                                hazeState.blurEnabled = false
+                            }
+                        }
+                        HazeScrollTransitionAction.SCHEDULE_RESUME_BLUR -> {
+                            holder.resumeJob?.cancel()
+                            holder.resumeJob = scrollScope.launch {
+                                delay(HAZE_SCROLL_SETTLE_RESUME_MS)
+                                if (holder.machine.onSettleTimerFired()) {
+                                    if (holder.gateHeld) {
+                                        holder.gateHeld = false
+                                        GlassScrollMotionGate.endScroll()
+                                    }
+                                    if (!hazeState.blurEnabled) {
+                                        hazeState.blurEnabled = true
+                                    }
+                                }
+                            }
+                        }
+                        HazeScrollTransitionAction.NONE -> Unit
+                    }
+                }
+            }
+        } else {
+            null
+        }
+        val shellBackdrop = LocalGlassShellBackdrop.current
+        val backingMode = resolveGlassHazeSourceBacking(
+            hazeEnabled = hazeEnabled,
+            provideScreenBackdrop = provideScreenBackdrop,
+            backdropProvidedByShell = backdropProvidedByShell,
+            hasShellBackdropLayer = shellBackdrop != null,
+        )
 
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (hazeState != null) Modifier.hazeSource(state = hazeState) else Modifier),
+                    .then(
+                        when {
+                            kyantBackdrop != null -> Modifier.layerBackdrop(kyantBackdrop)
+                            hazeState != null -> Modifier.hazeSource(state = hazeState)
+                            else -> Modifier
+                        },
+                    ),
             ) {
-                if (provideScreenBackdrop && !backdropProvidedByShell) {
-                    ScreenBackdrop(
-                        tokens = tokens,
-                        captureContent = false,
-                    ) {
+                when (backingMode) {
+                    GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP -> {
+                        CompositionLocalProvider(LocalInsideGlassHazeSource provides true) {
+                            ScreenBackdrop(
+                                tokens = tokens,
+                                captureContent = false,
+                            ) {
+                                CompositionLocalProvider(
+                                    LocalPocketHazeState provides null,
+                                    LocalKyantBackdrop provides null,
+                                    content = { content(onScrollChanged) },
+                                )
+                            }
+                        }
+                    }
+                    GlassHazeSourceBackingMode.REPLAY_SHELL_BACKDROP_LAYER -> {
+                        var hostRootOrigin by remember { mutableStateOf(Offset.Zero) }
+                        val liveRev = GlassLiveOverrides.composeRevision
+                        val fallbackRecipe = remember(tokens.night, tokens.palette, liveRev) {
+                            GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { hostRootOrigin = it.positionInRoot() }
+                                .drawBehind {
+                                    // Read liveRev, SilkBackdropBitmapCache.revision, shell recorded size,
+                                    // and palette colors so cold-start async silk mesh completion & theme
+                                    // swaps immediately refresh the HazeSource capture layer on Tablet panes.
+                                    val silkRev = SilkBackdropBitmapCache.revision
+                                    val shellSize = shellBackdrop?.readRecordedSize() ?: IntSize.Zero
+                                    val fallbackTop = fallbackRecipe.backdropBaseTop
+                                    val layer = shellBackdrop?.layer
+                                    if (
+                                        silkRev >= 0 &&
+                                        shellSize.width >= 0 &&
+                                        liveRev.isNotEmpty() &&
+                                        layer != null &&
+                                        !layer.isReleased &&
+                                        layer.size.width > 0 &&
+                                        layer.size.height > 0
+                                    ) {
+                                        val shift = resolveShellBackdropReplayOffset(
+                                            shellRootOrigin = shellBackdrop.readRootOrigin(),
+                                            hostRootOrigin = hostRootOrigin,
+                                        )
+                                        clipRect {
+                                            translate(left = shift.x, top = shift.y) {
+                                                drawLayer(layer)
+                                            }
+                                        }
+                                    } else {
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                listOf(
+                                                    fallbackTop,
+                                                    fallbackRecipe.backdropBaseMid,
+                                                    fallbackRecipe.backdropBaseBottom,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                },
+                        ) {
+                            CompositionLocalProvider(
+                                LocalPocketHazeState provides null,
+                                LocalKyantBackdrop provides null,
+                                content = { content(onScrollChanged) },
+                            )
+                        }
+                    }
+                    GlassHazeSourceBackingMode.FALLBACK_PALETTE_GRADIENT -> {
+                        val liveRev = GlassLiveOverrides.composeRevision
+                        val fallbackRecipe = remember(tokens.night, tokens.palette, liveRev) {
+                            GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawBehind {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                fallbackRecipe.backdropBaseTop,
+                                                fallbackRecipe.backdropBaseMid,
+                                                fallbackRecipe.backdropBaseBottom,
+                                            ),
+                                        ),
+                                    )
+                                },
+                        ) {
+                            CompositionLocalProvider(
+                                LocalPocketHazeState provides null,
+                                LocalKyantBackdrop provides null,
+                                content = { content(onScrollChanged) },
+                            )
+                        }
+                    }
+                    GlassHazeSourceBackingMode.NONE -> {
                         CompositionLocalProvider(
                             LocalPocketHazeState provides null,
-                            content = { content(null) },
+                            LocalKyantBackdrop provides null,
+                            content = { content(onScrollChanged) },
                         )
                     }
-                } else {
-                    CompositionLocalProvider(
-                        LocalPocketHazeState provides null,
-                        content = { content(null) },
-                    )
                 }
             }
 
             CompositionLocalProvider(
                 LocalPocketHazeState provides hazeState,
+                LocalKyantBackdrop provides kyantBackdrop,
             ) {
                 UiOverlayPortalHost(
                     modifier = Modifier.matchParentSize(),
@@ -171,7 +458,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                 compact = compact,
                 night = tokens.night,
                 palette = tokens.palette,
-                useLightweightFeather = Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
+                useLightweightFeather = !shouldUseOffscreenChromeContentFade(sdkInt = Build.VERSION.SDK_INT),
             )
         }
     }
@@ -199,7 +486,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         bottomEnabled: Boolean,
         topChromeHeightPx: () -> Int,
         bottomChromeHeightPx: () -> Int,
-    ): Modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (topEnabled || bottomEnabled)) {
+    ): Modifier = if (shouldUseOffscreenChromeContentFade(sdkInt = Build.VERSION.SDK_INT) && (topEnabled || bottomEnabled)) {
         this.chromeEdgeContentFadeMask(
             statusTopDp = statusTopDp,
             topEnabled = topEnabled,
@@ -256,11 +543,12 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         backdropRole: UiBackdropRole,
     ): Modifier {
         if (backdropRole == UiBackdropRole.EXCLUDE) {
+            val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
             val recipe = GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
             val denseBase = if (tokens.night) {
-                recipe.bodyMid.copy(alpha = 0.98f)
+                recipe.bodyMid.copy(alpha = 0.96f)
             } else {
-                recipe.bodyTop.copy(alpha = 0.98f)
+                recipe.bodyTop.copy(alpha = 0.94f)
             }
             val core = if (tokens.night) {
                 denseBase
@@ -270,19 +558,16 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             return this
                 .clip(tokens.shapes.island)
                 .background(core)
-                .border(
-                    width = if (focused) 1.25.dp else 0.75.dp,
-                    brush = if (focused) {
-                        Brush.verticalGradient(
-                            listOf(
-                                tokens.colors.accent.copy(alpha = 0.80f),
-                                tokens.colors.accent.copy(alpha = 0.36f),
-                            ),
-                        )
-                    } else {
-                        glassSpecularBorder(night = tokens.night)
-                    },
+                .glassCurvedEdgeOverlay(
                     shape = tokens.shapes.island,
+                    night = tokens.night,
+                    level = UnifiedGlassLevel.CHROME,
+                    tint = tokens.colors.accent,
+                    emphasized = focused,
+                    rimColor = recipe.rimColor,
+                    rimPeakAlpha = if (tokens.night) 0.48f else 0.58f,
+                    sheenAlpha = if (tokens.night) 0.06f else 0.09f,
+                    isTablet = isTablet,
                 )
         }
         return floatingBarSurface(tokens = tokens, focused = focused)
@@ -345,6 +630,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         accent = accentEdge ?: if (note) tokens.colors.accent else Color.Unspecified,
         emphasized = accentEdge != null || note,
         fallbackCornerDp = 20.dp,
+        enableWallpaperLens = true,
     )
 
     @Composable
@@ -388,6 +674,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         val liveRev = GlassLiveOverrides.composeRevision
         val liveMode = GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
         val userAccent = GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette).userBubbleAccent
+        val bgBackdrop = LocalKyantBgBackdrop.current
         val bubble = this.chatBubbleGlass(
             shape = shape,
             night = tokens.night,
@@ -395,6 +682,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             accent = userAccent,
             highlighted = highlighted,
             palette = tokens.palette,
+            bgBackdrop = bgBackdrop,
         )
         val showOverlay = tokens.palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasSurfaceOverlay == true
         return if (showOverlay) {
@@ -410,6 +698,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                 intensity = intensity,
                 liveMode = liveMode,
                 liveRevision = liveRev,
+                surfaceRole = UiSurfaceRoleId.BUBBLE,
             )
         } else {
             bubble
@@ -492,6 +781,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             night = tokens.night,
             palette = tokens.palette,
             fallbackCornerDp = if (cornerDp != Dp.Unspecified) cornerDp else 20.dp,
+            enableWallpaperLens = true,
         )
     }
 
@@ -577,7 +867,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
     override fun canUseSheetOverlayPortal(
         tokens: UiSkinTokens,
         spec: UiBottomSheetSpec,
-    ): Boolean = LocalPocketHazeState.current != null
+    ): Boolean = LocalKyantBackdrop.current != null || LocalPocketHazeState.current != null
 
     @Composable
     override fun ProvideSheetWindowHostEffects(
@@ -631,12 +921,26 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
         } else {
             tokens.shapes.sheetTopCorner
         }
-        val activeHazeState = LocalPocketHazeState.current
-        val useDownsampledFrost = activeHazeState != null && LocalUiOverlayPortal.current != null
+        val isTablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+        val recipe = remember(tokens.night, tokens.palette, liveRev) {
+            GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
+        }
+        val hasLiveBackdrop = LocalKyantBackdrop.current != null || LocalPocketHazeState.current != null
+        val useDownsampledFrost = hasLiveBackdrop && LocalUiOverlayPortal.current != null
         val view = LocalView.current
         val appliedBlur = LocalAppliedGlassWindowBlur.current?.takeIf { it.appliesTo(view) }
         val baseSurface = when {
-            spec.containerColor != Color.Unspecified -> this.clip(shape).background(spec.containerColor)
+            spec.containerColor != Color.Unspecified -> this
+                .clip(shape)
+                .background(spec.containerColor)
+                .liquidGlassSheetOverlay(
+                    cornerRadius = effectiveCornerRadius,
+                    night = tokens.night,
+                    accent = accent,
+                    shape = shape,
+                    topSheenAlpha = opticalSpec.topSheenAlpha,
+                    rimHighlightAlpha = opticalSpec.rimHighlightAlpha,
+                )
             useDownsampledFrost -> this.unifiedGlassSurface(
                 level = UnifiedGlassLevel.MODAL,
                 shape = shape,
@@ -647,13 +951,25 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                 restingRootPositionOverride = restingRootPosition,
             )
             else -> {
-                val dialogBase = this.clip(shape).dialogGlassSheetSurface(
-                    night = tokens.night,
-                    accent = accent,
-                    spec = opticalSpec,
-                    windowBlur = appliedBlur,
-                )
-                val liveRev = GlassLiveOverrides.composeRevision
+                val dialogBase = this
+                    .clip(shape)
+                    .dialogGlassSheetSurface(
+                        night = tokens.night,
+                        accent = accent,
+                        spec = opticalSpec,
+                        windowBlur = appliedBlur,
+                    )
+                    .glassCurvedEdgeOverlay(
+                        shape = shape,
+                        night = tokens.night,
+                        level = UnifiedGlassLevel.MODAL,
+                        tint = accent,
+                        emphasized = false,
+                        rimColor = recipe.rimColor,
+                        rimPeakAlpha = opticalSpec.rimHighlightAlpha,
+                        sheenAlpha = opticalSpec.topSheenAlpha,
+                        isTablet = isTablet,
+                    )
                 val liveMode = remember(tokens.night, tokens.palette, liveRev) {
                     GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
                 }
@@ -667,20 +983,14 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         snowLip = false,
                         liveMode = liveMode,
                         liveRevision = liveRev,
+                        surfaceRole = UiSurfaceRoleId.MODAL,
                     )
                 } else {
                     dialogBase
                 }
             }
         }
-        return baseSurface.liquidGlassSheetOverlay(
-            cornerRadius = effectiveCornerRadius,
-            night = tokens.night,
-            accent = accent,
-            shape = shape,
-            topSheenAlpha = opticalSpec.topSheenAlpha,
-            rimHighlightAlpha = opticalSpec.rimHighlightAlpha,
-        )
+        return baseSurface
     }
 
     @Composable
@@ -774,16 +1084,6 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             containerColor = glassSheetColor(night = tokens.night, palette = tokens.palette),
             contentColor = tokens.colors.inkPrimary,
             content = content,
-        )
-    }
-
-    private fun glassSpecularBorder(night: Boolean): Brush {
-        val rim = GlassMaterialSource.resolve(night = night).rimColor
-        return Brush.verticalGradient(
-            listOf(
-                rim.copy(alpha = if (night) 0.28f else 0.92f),
-                rim.copy(alpha = if (night) 0.10f else 0.42f),
-            ),
         )
     }
 }

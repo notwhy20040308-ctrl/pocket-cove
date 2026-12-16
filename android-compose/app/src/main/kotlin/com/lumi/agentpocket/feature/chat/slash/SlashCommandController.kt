@@ -75,8 +75,22 @@ internal const val SLASH_GOAL_ACCEPTED_GRACE_TIMEOUT_MS: Long = 180_000L
 private const val SLASH_SILENT_UPDATE_GRACE_MS: Long = 1_500L
 private const val SLASH_COMPACT_OCCUPANCY_DROP_THRESHOLD: Double = 8.0
 
-private val GOAL_RECEIPT_TERMINAL_STATUSES = setOf("completed", "done", "canceled", "cancelled", "failed")
-private val GOAL_RECEIPT_ACTIVE_STATUSES = setOf("active", "running", "in_progress", "paused", "blocked")
+internal val GOAL_RECEIPT_TERMINAL_STATUSES = setOf(
+    "complete", "completed", "done", "canceled", "cancelled", "failed"
+)
+internal val GOAL_RECEIPT_ACTIVE_STATUSES = setOf(
+    "active", "running", "in_progress", "paused", "blocked",
+    "usagelimited", "budgetlimited", "usage_limited", "budget_limited"
+)
+
+internal fun normalizeGoalStatus(status: String?): String =
+    status?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+
+internal fun isGoalReceiptTerminalStatus(status: String?): Boolean =
+    normalizeGoalStatus(status) in GOAL_RECEIPT_TERMINAL_STATUSES
+
+internal fun isGoalReceiptActiveStatus(status: String?): Boolean =
+    normalizeGoalStatus(status) in GOAL_RECEIPT_ACTIVE_STATUSES
 
 internal fun reconcileAcceptedSlashReceipt(
     receipt: SlashReceipt,
@@ -103,12 +117,12 @@ internal fun reconcileAcceptedSlashReceipt(
             return m.isEmpty() || m.equals("long_goal", ignoreCase = true)
         }
         val liveGoalStatus = if (isLongGoalMode(signal.serverGoalMode)) {
-            signal.serverGoalStatus?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+            normalizeGoalStatus(signal.serverGoalStatus)
         } else ""
         val liveGoalMatchesNewer = when {
             signal.serverGoalId != null && baseline?.serverGoalId != null &&
                 signal.serverGoalId == baseline.serverGoalId &&
-                baseline.serverGoalStatus?.trim()?.lowercase(java.util.Locale.ROOT) in GOAL_RECEIPT_TERMINAL_STATUSES -> false
+                isGoalReceiptTerminalStatus(baseline.serverGoalStatus) -> false
             signal.serverGoalUpdatedAtMs != null && receipt.acceptedAtMs > 0L ->
                 signal.serverGoalUpdatedAtMs >= receipt.acceptedAtMs
             else -> true
@@ -119,7 +133,7 @@ internal fun reconcileAcceptedSlashReceipt(
 
         // Fallback to lastCompletedRunProgress.goal when idle clears transient runProgress (P0-1)
         val completedGoalStatus = if (isLongGoalMode(signal.lastCompletedGoalMode)) {
-            signal.lastCompletedGoalStatus?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+            normalizeGoalStatus(signal.lastCompletedGoalStatus)
         } else ""
         val completedGoalMatchesCurrent = when {
             completedGoalStatus !in GOAL_RECEIPT_TERMINAL_STATUSES -> false
@@ -237,6 +251,21 @@ internal fun reconcileAcceptedSlashReceipt(
     }
 
     return SlashReceiptReconcile.Unchanged
+}
+
+internal fun captureGoalClear(
+    sessionId: String,
+    receipts: Map<String, List<SlashReceipt>>,
+    dismiss: (String, String) -> Unit,
+): () -> Unit {
+    // Snapshot the already accepted operations at tap time. A later /goal can arrive
+    // while the clear is in flight, including when returning from another session.
+    val previous = receipts.flatMap { (owner, rows) ->
+        rows.filter {
+            it.intent.sid == sessionId && it.mode == SlashReceipt.Mode.ACCEPTED && isGoalModeActiveReceipt(it)
+        }.map { owner to it.intent.id }
+    }
+    return { previous.forEach { (owner, id) -> dismiss(owner, id) } }
 }
 
 internal class SlashCommandController(

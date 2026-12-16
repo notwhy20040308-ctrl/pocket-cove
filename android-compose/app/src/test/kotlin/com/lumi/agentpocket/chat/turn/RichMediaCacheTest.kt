@@ -51,7 +51,7 @@ class RichMediaCacheTest {
         override fun close() {}
     }
 
-    @Test fun losslessPngRequiresDeclarationAndRevalidatesBeforeReopening() = runBlocking {
+    @Test fun losslessPngRequiresDeclarationAndReusesLocalCacheAcrossMediaIdRotation() = runBlocking {
         val raster = java.awt.image.BufferedImage(2, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         raster.setRGB(1, 0, 0xff123456.toInt())
         val png = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(raster, "png", it) }.toByteArray()
@@ -59,24 +59,39 @@ class RichMediaCacheTest {
         val transport = object : RichMediaTransport {
             override fun execute(request: RichMediaTransport.Request, isCancelled: () -> Boolean): RichMediaTransport.Response {
                 requests += request
-                return if (request.ifNoneMatch != null) FakeResponse(304, etag = "\"png-v1\"")
-                    else FakeResponse(200, png, etag = "\"png-v1\"", contentType = "image/png")
+                return FakeResponse(200, png, etag = "\"png-v1\"", contentType = "image/png")
             }
         }
-        val cache = RichMediaCache(tempFolder.newFolder("png"))
-        val client = RichMediaClient(cache, transport, { "gateway" })
+        var now = 10_000L
+        val cache = RichMediaCache(tempFolder.newFolder("png"), clock = { now })
+        val client = RichMediaClient(cache, transport, { "gateway" }, clock = { now })
         val legacy = client.loadFullBitmap("codex:s", "m", sampleRef(), variant = RichMediaVariant.LOSSLESS)
         assertTrue(legacy.second is RichMediaOutcome.Failed)
         assertTrue(requests.isEmpty())
-        val input = org.json.JSONObject().put("start",0).put("end",1).put("kind","image")
-            .put("mediaId",sampleRef().mediaId).put("revision","v1").put("variants",org.json.JSONArray().put("lossless"))
-        val ref = PocketModels.parseRichRefs(org.json.JSONArray().put(input), "x").single()
-        repeat(2) {
-            val result = client.loadFullBitmap("codex:s", "m", ref, variant = RichMediaVariant.LOSSLESS).second
-            assertArrayEquals(png, (result as RichMediaOutcome.Success).file.readBytes())
+        fun makePngRef(mediaId: String, expiresAtMs: Long): PocketModels.RichMediaRef {
+            val input = org.json.JSONObject()
+                .put("start", 0)
+                .put("end", 1)
+                .put("kind", "image")
+                .put("mediaId", mediaId)
+                .put("revision", "v1")
+                .put("expiresAt", java.time.Instant.ofEpochMilli(expiresAtMs).toString())
+                .put("variants", org.json.JSONArray().put("lossless"))
+            return PocketModels.parseRichRefs(org.json.JSONArray().put(input), "x").single()
         }
-        assertTrue(requests.all { it.path.endsWith("/lossless") })
-        assertEquals(listOf(null, "\"png-v1\""), requests.map { it.ifNoneMatch })
+        val firstRef = makePngRef("H2IspQqOmaAR7hnwOHH1WQ", now + 900_000L)
+        val first = client.loadFullBitmap("codex:s", "m", firstRef, variant = RichMediaVariant.LOSSLESS).second
+        assertArrayEquals(png, (first as RichMediaOutcome.Success).file.readBytes())
+        assertFalse(first.fromCache)
+
+        // Advance past 15-min grant TTL and rotate ephemeral mediaId: must still hit local cache with 0 network calls!
+        now += 86_400_000L
+        val rotatedExpiredRef = makePngRef("Z9OtherGrantId01234567", now - 60_000L)
+        val reopened = client.loadFullBitmap("codex:s", "m", rotatedExpiredRef, variant = RichMediaVariant.LOSSLESS).second
+        assertTrue(reopened is RichMediaOutcome.Success && reopened.fromCache)
+        assertArrayEquals(png, (reopened as RichMediaOutcome.Success).file.readBytes())
+        assertEquals(1, requests.size)
+        assertTrue(requests.single().path.endsWith("/lossless"))
     }
 
     private fun sampleRef(
@@ -432,5 +447,234 @@ class RichMediaCacheTest {
         assertEquals(2, seenPaths.size)
         assertEquals(seenPaths[0], seenPaths[1])
         assertTrue(seenPaths[0].contains("/media/H2IspQqOmaAR7hnwOHH1WQ/thumb"))
+    }
+
+    @Test
+    fun cachedImagesAndVideosSurviveExpiryMediaIdRotationAndAppRestart() = runBlocking {
+        val root = tempFolder.newFolder("persist_restart_expiry")
+        var now = 1_700_000_000_000L
+        val requests = CopyOnWriteArrayList<String>()
+        val refreshCount = AtomicInteger(0)
+
+        val thumbBytes = ByteArray(1024) { (it % 211).toByte() }
+        val fullBytes = ByteArray(8192) { ((it * 3) % 233).toByte() }
+        val posterBytes = ByteArray(2048) { ((it * 5) % 241).toByte() }
+        val clipBytes = ByteArray(32_768) { ((it * 7) % 251).toByte() }
+
+        val transport = object : RichMediaTransport {
+            override fun execute(request: RichMediaTransport.Request, isCancelled: () -> Boolean): RichMediaTransport.Response {
+                requests.add(request.path)
+                return when {
+                    request.path.endsWith("/thumb") -> FakeResponse(200, thumbBytes, etag = "\"t1\"", contentType = "image/webp")
+                    request.path.endsWith("/full") -> FakeResponse(200, fullBytes, etag = "\"f1\"", contentType = "image/webp")
+                    request.path.endsWith("/poster") -> FakeResponse(200, posterBytes, etag = "\"p1\"", contentType = "image/webp")
+                    request.path.endsWith("/clip") -> FakeResponse(200, clipBytes, etag = "\"c1\"", contentType = "video/mp4")
+                    else -> FakeResponse(404)
+                }
+            }
+        }
+
+        fun makeRef(kind: String, mediaId: String, revision: String, variants: List<String>, expiresAtMs: Long): PocketModels.RichMediaRef {
+            val obj = org.json.JSONObject()
+                .put("start", 0)
+                .put("end", 4)
+                .put("kind", kind)
+                .put("label", "media")
+                .put("mediaId", mediaId)
+                .put("revision", revision)
+                .put("expiresAt", java.time.Instant.ofEpochMilli(expiresAtMs).toString())
+                .put("variants", org.json.JSONArray(variants))
+            return PocketModels.parseRichRefs(org.json.JSONArray().put(obj), "clip").single()
+        }
+
+        val initialCache = RichMediaCache(root, initialQuotaBytes = 16L * 1024L * 1024L, clock = { now })
+        val initialClient = RichMediaClient(
+            cache = initialCache,
+            transport = transport,
+            scopeProvider = { "gw:home" },
+            authScopeProvider = { "auth:home" },
+            clock = { now },
+            onSourceMessageRefresh = { _, _ -> refreshCount.incrementAndGet(); true },
+        )
+
+        val imgRef1 = makeRef("image", "ImgGrantFirst123456", "rev-img-stable", listOf("thumb", "full"), now + 900_000L)
+        val vidRef1 = makeRef("video", "VidGrantFirst123456", "rev-vid-stable", listOf("poster", "clip"), now + 900_000L)
+
+        assertTrue(initialClient.fetchThumb("antigravity:s1", "m1", imgRef1) is RichMediaOutcome.Success)
+        assertTrue(initialClient.fetchFull("antigravity:s1", "m1", imgRef1) is RichMediaOutcome.Success)
+        assertTrue(initialClient.fetchThumb("antigravity:s1", "m1", vidRef1) is RichMediaOutcome.Success)
+        assertTrue(initialClient.loadClipFile("antigravity:s1", "m1", vidRef1) is RichMediaOutcome.Success)
+        assertEquals(4, requests.size)
+
+        // Simulate cold app restart + 24 hours elapsed + brand-new random gateway mediaIds (same content revision)
+        now += 86_400_000L
+        val restartedCache = RichMediaCache(root, initialQuotaBytes = 16L * 1024L * 1024L, clock = { now })
+        val restartedClient = RichMediaClient(
+            cache = restartedCache,
+            transport = transport,
+            scopeProvider = { "gw:home" },
+            authScopeProvider = { "auth:home" },
+            clock = { now },
+            onSourceMessageRefresh = { _, _ -> refreshCount.incrementAndGet(); true },
+        )
+
+        val imgRefExpiredRotated = makeRef("image", "ImgGrantRotated9999", "rev-img-stable", listOf("thumb", "full"), now - 3_600_000L)
+        val vidRefExpiredRotated = makeRef("video", "VidGrantRotated9999", "rev-vid-stable", listOf("poster", "clip"), now - 3_600_000L)
+
+        val imgThumbHit = restartedClient.fetchThumb("antigravity:s1", "m1", imgRefExpiredRotated)
+        val imgFullHit = restartedClient.fetchFull("antigravity:s1", "m1", imgRefExpiredRotated)
+        val vidPosterHit = restartedClient.fetchThumb("antigravity:s1", "m1", vidRefExpiredRotated)
+        val vidClipHit = restartedClient.loadClipFile("antigravity:s1", "m1", vidRefExpiredRotated)
+
+        assertTrue("Cached image thumb must survive expiry & restart", imgThumbHit is RichMediaOutcome.Success && imgThumbHit.fromCache)
+        assertTrue("Cached image full must survive expiry & restart", imgFullHit is RichMediaOutcome.Success && imgFullHit.fromCache)
+        assertTrue("Cached video poster must survive mediaId rotation, expiry & restart", vidPosterHit is RichMediaOutcome.Success && vidPosterHit.fromCache)
+        assertTrue("Cached MP4 clip must survive orphan sweep, mediaId rotation, expiry & restart", vidClipHit is RichMediaOutcome.Success && vidClipHit.fromCache)
+        assertArrayEquals(thumbBytes, (imgThumbHit as RichMediaOutcome.Success).file.readBytes())
+        assertArrayEquals(fullBytes, (imgFullHit as RichMediaOutcome.Success).file.readBytes())
+        assertArrayEquals(posterBytes, (vidPosterHit as RichMediaOutcome.Success).file.readBytes())
+        assertArrayEquals(clipBytes, (vidClipHit as RichMediaOutcome.Success).file.readBytes())
+        assertEquals("All 4 cached hits must issue 0 network requests", 4, requests.size)
+        assertEquals(0, refreshCount.get())
+
+        // Uncached ref whose grant expired MUST still trigger single source refresh and return Expired
+        val uncachedExpired = makeRef("image", "UncachedExpired1234", "rev-never-cached", listOf("thumb"), now - 1000L)
+        val miss = restartedClient.fetchThumb("antigravity:s1", "m2", uncachedExpired)
+        assertTrue(miss is RichMediaOutcome.Expired)
+        assertEquals(1, refreshCount.get())
+        assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun activityImageResourcesUsesLocalCacheBeforeReloadingExpiredRef() = runBlocking {
+        fun makeActRef(mediaId: String, revision: String, expiresAtMs: Long): PocketModels.RichMediaRef {
+            val obj = org.json.JSONObject()
+                .put("start", 0)
+                .put("end", 4)
+                .put("kind", "image")
+                .put("label", "img")
+                .put("mediaId", mediaId)
+                .put("revision", revision)
+                .put("expiresAt", java.time.Instant.ofEpochMilli(expiresAtMs).toString())
+                .put("variants", org.json.JSONArray(listOf("thumb", "full")))
+            return PocketModels.parseRichRefs(org.json.JSONArray().put(obj), "clip").single()
+        }
+        val expiredRef = makeActRef("ActExpiredGrant1234", "rev-act-1", System.currentTimeMillis() - 60_000L)
+        val renewedRef = makeActRef("ActRenewedGrant5678", "rev-act-1", System.currentTimeMillis() + 900_000L)
+        val cachedFile = tempFolder.newFile("act-cached.webp").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        var reloadCount = 0
+        var serveCached = true
+        val delegate = object : ChatResources {
+            override fun initialMode(canSteer: Boolean) = WorkbenchModels.SendActionKind.QUEUE
+            override fun camera(): String = ""
+            override fun saveCamera(value: String) {}
+            override fun thumbnail(url: String): android.graphics.Bitmap? = null
+            override fun attachment(url: String): File = cachedFile
+            override fun children(): List<PocketModels.SessionItem> = emptyList()
+            override fun childDetail(id: String): SubagentInspectorModels.SubagentDetailView =
+                throw UnsupportedOperationException()
+
+            override suspend fun richMediaThumb(messageId: String, ref: PocketModels.RichMediaRef): Pair<android.graphics.Bitmap?, RichMediaOutcome> {
+                return if (serveCached || ref.mediaId == renewedRef.mediaId) {
+                    null to RichMediaOutcome.Success(cachedFile, fromCache = serveCached)
+                } else {
+                    null to RichMediaOutcome.Expired()
+                }
+            }
+        }
+        val wrapped = ActivityImageResources(delegate) {
+            reloadCount++
+            ToolActivityDetail(
+                text = "",
+                images = listOf(renewedRef),
+                children = emptyList(),
+                childrenTruncated = false,
+            )
+        }
+
+        // Cached expired ref must hit local cache without reloading activity detail
+        val hit = wrapped.richMediaThumb("act-1", expiredRef)
+        assertTrue(hit.second is RichMediaOutcome.Success && (hit.second as RichMediaOutcome.Success).fromCache)
+        assertEquals(0, reloadCount)
+
+        // Uncached expired ref must reload activity detail and retry with renewed grant
+        serveCached = false
+        val renewed = wrapped.richMediaThumb("act-1", expiredRef)
+        assertTrue(renewed.second is RichMediaOutcome.Success && !(renewed.second as RichMediaOutcome.Success).fromCache)
+        assertEquals(1, reloadCount)
+    }
+
+    @Test
+    fun imageAndVideoCachePoolsEvictClearAndMigrateIndependently() {
+        val root = tempFolder.newFolder("split-pools")
+        var now = 10_000L
+        val cache = RichMediaCache(
+            rootDir = root,
+            initialQuotaBytes = 2000L,
+            initialVideoQuotaBytes = 2500L,
+            clock = { now }
+        )
+
+        fun writeEntry(rev: String, variant: RichMediaVariant, size: Int, fill: Byte): RichMediaCacheKey {
+            now += 100L
+            val key = RichMediaCacheKey("gw:home", "auth:home", "antigravity:s1", rev, variant)
+            val res = cache.reserve(key, size.toLong())
+            assertNotNull("reserve failed for $rev $variant", res)
+            res!!.partFile.writeBytes(ByteArray(size) { fill })
+            val committed = cache.commit(res, size.toLong(), "\"etag-$rev\"", if (variant == RichMediaVariant.CLIP) "video/mp4" else "image/webp", now + 60_000L)
+            assertNotNull("commit failed for $rev $variant", committed)
+            return key
+        }
+
+        // Populate image pool (thumb + full = 1600 B <= 2000 B)
+        val imgThumb = writeEntry("img-t1", RichMediaVariant.THUMB, 400, 1)
+        val imgFull = writeEntry("img-f1", RichMediaVariant.FULL, 1200, 2)
+
+        // Fill video pool beyond 2500 B: clip1 (1400) + clip2 (1400) must evict clip1 ONLY, NEVER images!
+        val clip1 = writeEntry("vid-c1", RichMediaVariant.CLIP, 1400, 3)
+        val clip2 = writeEntry("vid-c2", RichMediaVariant.CLIP, 1400, 4)
+
+        assertNull("Oldest video must be evicted by video pool cap", cache.getCachedFile(clip1, "antigravity:s1", 0L))
+        assertNotNull("Newest video must remain cached", cache.getCachedFile(clip2, "antigravity:s1", 0L))
+        assertNotNull("Image thumb must NOT be evicted by video pool pressure", cache.getCachedFile(imgThumb, "antigravity:s1", 0L))
+        assertNotNull("Image full must NOT be evicted by video pool pressure", cache.getCachedFile(imgFull, "antigravity:s1", 0L))
+
+        val snap1 = cache.usageSnapshot()
+        assertEquals(1600L, snap1.imageBytes)
+        assertEquals(1400L, snap1.videoBytes)
+        assertEquals(3000L, snap1.totalBytes)
+        assertEquals(2, snap1.imageEntryCount)
+        assertEquals(1, snap1.videoEntryCount)
+        assertEquals(2000L, snap1.quotaBytes)
+        assertEquals(2500L, snap1.videoQuotaBytes)
+
+        // Filling image pool past 2000 B must evict oldest image ONLY, NEVER clip2!
+        val imgFull2 = writeEntry("img-f2", RichMediaVariant.FULL, 1200, 5)
+        assertNotNull("Video clip2 must NOT be evicted by image pool pressure", cache.getCachedFile(clip2, "antigravity:s1", 0L))
+        assertNotNull(cache.getCachedFile(imgFull2, "antigravity:s1", 0L))
+
+        // Clearing video pool leaves image pool completely intact
+        cache.clearPool(RichMediaCachePool.VIDEO)
+        assertNull(cache.getCachedFile(clip2, "antigravity:s1", 0L))
+        assertNotNull(cache.getCachedFile(imgFull2, "antigravity:s1", 0L))
+        assertEquals(0L, cache.usageSnapshot().videoBytes)
+        assertTrue(cache.usageSnapshot().imageBytes > 0L)
+
+        // Legacy upgrade migration: a CLIP file sitting in fullDir is seamlessly migrated to videoDir on restart
+        val clip3 = writeEntry("vid-c3", RichMediaVariant.CLIP, 900, 6)
+        val videoFile = File(File(root, "video"), "${clip3.hash}.bin")
+        val legacyFile = File(File(root, "full"), "${clip3.hash}.bin")
+        assertTrue(videoFile.renameTo(legacyFile))
+        assertFalse(videoFile.exists())
+
+        val restarted = RichMediaCache(rootDir = root, initialQuotaBytes = 2000L, initialVideoQuotaBytes = 2500L, clock = { now })
+        val migrated = restarted.getCachedFile(clip3, "antigravity:s1", 0L)
+        assertNotNull("Legacy CLIP file in fullDir must migrate into videoDir on restart", migrated)
+        assertTrue(videoFile.isFile)
+        assertFalse(legacyFile.exists())
+        assertEquals(900L, restarted.usageSnapshot().videoBytes)
+        assertEquals(RichMediaVideoCacheQuota.MB_128, RichMediaVideoCacheQuota.DEFAULT)
+        assertEquals(RichMediaVideoCacheQuota.MB_64, RichMediaVideoCacheQuota.parse("64"))
+        assertEquals(RichMediaVideoCacheQuota.MB_256, RichMediaVideoCacheQuota.parse("256"))
     }
 }

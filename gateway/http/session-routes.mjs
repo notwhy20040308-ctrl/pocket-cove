@@ -72,7 +72,13 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
       if (source.view === "document") {
         const doc = await documents.readDocument(source.key,source,signal);
         if (hidden?.has(source.key)) throw new HttpError(404,"REVIEW_UNAVAILABLE","审阅来源不可用");
-        return {file:doc.reviewFile, payload:doc.payload, locator:{...source,rev:doc.sourceRevision}, evidence:doc.payload.mtimeMs};
+        return {
+          file:doc.reviewFile,
+          payload:doc.payload,
+          locator:{...source,rev:doc.sourceRevision},
+          evidence:doc.payload.mtimeMs,
+          mediaContext:{ session:doc.session, workspace:doc.workspace, messageId:source.messageId },
+        };
       }
       const owner = coordination.peer(source.key);
       const session = await owner.readerAccess();
@@ -84,6 +90,16 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         payload:{ok:true,sessionId:source.key,activityId:source.activityId,childId:diff.childId,
           path:diff.path,op:diff.op,diffScope:diff.diffScope,added:diff.added,removed:diff.removed,
           diff:diff.diff,truncated:diff.truncated,byteLength:diff.byteLength} };
+    },
+    async enrichDocumentMedia({ source, documentFile, content, mediaContext }, signal) {
+      if (!mediaContext?.session) return [];
+      return media.projectDocumentMedia(source.key, {
+        session: mediaContext.session,
+        workspace: mediaContext.workspace,
+        messageId: mediaContext.messageId,
+        documentFile,
+        content,
+      }, signal);
     },
   });
   shutdown.addEventListener("abort", reviews.close, { once:true });
@@ -367,6 +383,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         const abort = () => closed.abort();
         res.once("close", abort);
         let result;
+        let embeddedMedia = [];
         try {
           const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
           result = await timed("document", () => documents.readDocument(
@@ -380,12 +397,26 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
             },
             signal
           ));
+          if (!result.notModified &&
+              result.payload?.docKind !== "html" &&
+              typeof result.payload?.content === "string" &&
+              result.payload.content.includes("![") &&
+              result.session) {
+            embeddedMedia = await media.projectDocumentMedia(key, {
+              session: result.session,
+              workspace: result.workspace,
+              messageId,
+              documentFile: result.reviewFile,
+              content: result.payload.content,
+            }, signal).catch(() => []);
+          }
         } finally { res.off("close", abort); }
         if (result.notModified) {
           sendNotModified(res, result.etag, { varies: result.varies, alwaysVary: true });
           return;
         }
-        json(res, 200, result.payload, { validator: result.validator, alwaysVary: true });
+        const payload = embeddedMedia.length ? { ...result.payload, embeddedMedia } : result.payload;
+        json(res, 200, payload, { validator: result.validator, alwaysVary: true });
         return;
       }
       if (url.searchParams.get("view") === "tools") {
@@ -500,7 +531,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
     } else if (req.method === "POST" && (action === "archive" || action === "unarchive")) {
       const input = await body(req, requestLimit(req.method, path), {});
       const result = await mutate(key + ":" + action, input, runtime, () => peer[action]());
-      json(res, 200, { ok: true, ...result });
+      json(res, 200, { ok: true, gatewayId, ...result });
     } else if (req.method === "GET" && action === "stream") {
       if (!acceptsLegacyReleaseChannel(url.searchParams)) throw new HttpError(400, "INVALID_RELEASE_CHANNEL", "请选择有效的发行频道");
       if (res.destroyed || req.aborted || shutdown.aborted) return;

@@ -127,7 +127,13 @@ internal fun EdgeArcDockOverlay(
     val trackSpec = remember(night, palette, paper) {
         resolveEdgeRepositionTrackVisualSpec(night = night, palette = palette, paper = paper)
     }
-    val neonPhase = rememberEdgeNeonFlowPhase(enabled = !paper && state.isEngaged)
+    val hasVisibleNeonSurface = currentExit > 0.001f &&
+        (renderState.pressing || renderState.active || renderState.verticalSliding)
+    val neonPhase = rememberEdgeNeonFlowPhase(
+        enabled = state.isEngaged,
+        visible = hasVisibleNeonSurface,
+        glassEnabled = !paper,
+    )
     val neonSpec = resolveEdgeNeonSpectrumSpec(
         night = night,
         paper = paper,

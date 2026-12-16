@@ -2,6 +2,7 @@ package com.lumi.agentpocket
 
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -15,6 +16,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolActivityExecutionOutputTest {
+
+    @Test
+    fun slowPreviewAndLiveReadsDoNotBlockAnotherActivityOrReplayAnOffset() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val started = mutableListOf<String>()
+        fun activity(name: String) = ToolActivityExecutionController(this) { _, _, _ ->
+            started.add(name)
+            if (name != "tap") release.await()
+            ToolActivityDetail(name, emptyList(), emptyList(), false)
+        }
+        val preview = activity("preview")
+        val live = activity("live")
+        val tapped = activity("tap")
+        live.applyFetchedDetail(
+            ToolActivityDetail("running", emptyList(), emptyList(), false,
+                execution = ToolExecutionDetail(version = 1, state = "running")),
+            includedOutput = true,
+        )
+        val thumbnail = launch(start = CoroutineStart.UNDISPATCHED) { preview.loadInitial(false) }
+        val poll = launch(start = CoroutineStart.UNDISPATCHED) { live.pollNextLiveSlice() }
+        val duplicate = launch(start = CoroutineStart.UNDISPATCHED) { live.pollNextLiveSlice() }
+        val open = launch(start = CoroutineStart.UNDISPATCHED) { tapped.loadInitial(true) }
+        try {
+            assertEquals("tap", tapped.detail?.text)
+            assertEquals(1, started.count { it == "live" })
+            assertTrue(started.contains("preview"))
+            assertTrue(duplicate.isCompleted)
+        } finally {
+            thumbnail.cancel()
+            release.complete(Unit)
+            poll.join()
+            duplicate.join()
+            thumbnail.join()
+            open.join()
+        }
+        assertNull(preview.detail)
+        assertEquals("live", live.detail?.text)
+        assertFalse(live.loadingPage)
+    }
 
     @Test
     fun buildActivityDetailPath_onlyAddsIncludeOutputWhenExpanded() {

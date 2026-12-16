@@ -155,9 +155,13 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                 }.ifBlank { CursorStoreKey.DEFAULT_SOURCE_ID }
                 val sameSource = snapshotScope.startsWith("gw:") && snapshotScope == messageGatewayScope &&
                     source == messageEventSourceId
-                val refreshed = historyRefreshPage(activeMessages, walk.messages, !walk.nextBefore.isNullOrEmpty(), sameSource)
+                val allowRetainOlder = sameSource && (!cachedHistoryTruncatedOnDisk || walk.messages.isEmpty())
+                val refreshed = historyRefreshPage(activeMessages, walk.messages, !walk.nextBefore.isNullOrEmpty(), allowRetainOlder)
                 if (!refreshed.retainedOlderPage || walk.messages.isEmpty() && nextBeforeCursor == null) {
                     nextBeforeCursor = walk.nextBefore
+                }
+                if (walk.messages.isNotEmpty()) {
+                    cachedHistoryTruncatedOnDisk = false
                 }
                 val repair = if (refreshed.retainedOlderPage) repairFromTokens else emptyList()
                 activeMessages.clear()
@@ -485,6 +489,7 @@ internal fun SessionHistoryState.fetchSessionMapAndLatestInternal(
                             messageEventSourceId = cachedMsgs.optString("eventSourceId")
                             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { activeMessages.add(it) }
                             nextBeforeCursor = if (cachedMsgs.isNull("nextBefore")) null else cachedMsgs.optString("nextBefore", "")
+                            cachedHistoryTruncatedOnDisk = cachedMsgs.optBoolean("truncatedOnDisk", false)
                         }
                     }
                 }

@@ -18,6 +18,11 @@
     <string name="hub_cta_new">New</string>
     <string name="hub_menu_new_issue">New Issue</string>
     <string name="hub_menu_new_idea">New Idea</string>
+    <string name="hub_project_all">All projects</string>
+    <string name="hub_project_switch_cd">Current project %1$s, tap to switch</string>
+    <string name="hub_project_scope_count_fmt">%1$d projects</string>
+    <string name="hub_project_active_count_fmt">%1$d open</string>
+    <string name="hub_project_clear_count">All clear</string>
 
     <!-- Home Project Hub Bento & Domain Entry Cards -->
     <string name="hub_home_arch">Arch</string>

@@ -91,7 +91,12 @@
     <string name="settings_test_completion_alert_value">发一条横幅</string>
     <string name="settings_preview_cache">预览缓存</string>
     <string name="settings_preview_cache_limit">预览缓存上限</string>
-    <string name="settings_clear_cache_fmt">清除缓存（%1$s）</string>
+    <string name="settings_preview_cache_summary_fmt">图 %1$s · 视 %2$s</string>
+    <string name="settings_image_cache_pool">图片缓存池</string>
+    <string name="settings_video_cache_pool">视频缓存池</string>
+    <string name="settings_clear_cache_fmt">清除全部缓存（%1$s）</string>
+    <string name="settings_clear_image_cache_fmt">清图片（%1$s）</string>
+    <string name="settings_clear_video_cache_fmt">清视频（%1$s）</string>
     <string name="settings_clear_chat_preview_cache">清除聊天预览缓存</string>
     <string name="settings_session_cache_retention">会话本地缓存保留</string>
     <string name="settings_session_cache_retention_hint">仅清理超过期限未打开的会话</string>

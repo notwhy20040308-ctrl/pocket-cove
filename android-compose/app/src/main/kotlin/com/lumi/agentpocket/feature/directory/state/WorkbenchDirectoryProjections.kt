@@ -78,7 +78,7 @@ internal fun WorkbenchDirectoryController.performParseSessions(arr: JSONArray): 
     for (i in 0 until arr.length()) {
         arr.optJSONObject(i)?.let { out.add(PocketModels.parseSession(it, store)) }
     }
-    SessionTitleRegistry.update(out)
+    SessionTitleRegistry.update(store.hostId, out)
     return out
 }
 
@@ -210,7 +210,7 @@ internal fun WorkbenchDirectoryController.performSessionsForProject(
 
 internal fun WorkbenchDirectoryController.performEnterOfflineDemo(notifyToast: Boolean = true) {
     val localized = runCatching { AppLanguageStore.wrapContext(appContext) }.getOrDefault(appContext)
-    directoryRefreshJob?.cancel()
+    directoryRefresh.cancel()
     loadMoreSessionsJob?.cancel()
     sessionSearchJob?.cancel()
     val demoSessions = WorkbenchFixtures.offlineDemoSessions(appContext)

@@ -23,6 +23,8 @@ public object ProceduralSnowCrystalAtlas {
     @Volatile private var cachedDendrite: ImageBitmap? = null
     @Volatile private var cachedHexPlate: ImageBitmap? = null
     @Volatile private var cachedFlurry: ImageBitmap? = null
+    @Volatile private var cachedGlowBloom: ImageBitmap? = null
+    @Volatile private var cachedBokehDisc: ImageBitmap? = null
 
     fun dendrite(): ImageBitmap? {
         cachedDendrite?.let { return it }
@@ -43,6 +45,20 @@ public object ProceduralSnowCrystalAtlas {
         return runCatching { bakeOrganicFlurry(SPRITE_PX).asImageBitmap() }
             .getOrNull()
             ?.also { cachedFlurry = it }
+    }
+
+    fun glowBloom(): ImageBitmap? {
+        cachedGlowBloom?.let { return it }
+        return runCatching { bakeGlowBloom(SPRITE_PX).asImageBitmap() }
+            .getOrNull()
+            ?.also { cachedGlowBloom = it }
+    }
+
+    fun bokehDisc(): ImageBitmap? {
+        cachedBokehDisc?.let { return it }
+        return runCatching { bakeBokehDisc(SPRITE_PX).asImageBitmap() }
+            .getOrNull()
+            ?.also { cachedBokehDisc = it }
     }
 
     private fun buildHexagonPath(cx: Float, cy: Float, radius: Float, angleOffsetRad: Float = 0f): AndroidPath {
@@ -303,6 +319,55 @@ public object ProceduralSnowCrystalAtlas {
             canvas.drawCircle(0f, 0f, lobeR, lobePaint)
             canvas.restore()
         }
+        return bmp
+    }
+
+    /**
+     * White-alpha radial bloom sprite tinted via `BlendMode.Modulate` for zero-allocation fairy lights.
+     */
+    private fun bakeGlowBloom(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bmp)
+        val c = size * 0.5f
+        val r = size * 0.48f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                c, c, r,
+                intArrayOf(
+                    AndroidColor.argb(255, 255, 255, 255),
+                    AndroidColor.argb(120, 255, 255, 255),
+                    AndroidColor.TRANSPARENT,
+                ),
+                floatArrayOf(0.00f, 0.35f, 1.00f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(c, c, r, paint)
+        return bmp
+    }
+
+    /**
+     * White-alpha soft optical bokeh disc sprite (subtle outer rim lift) tinted via `BlendMode.Modulate`.
+     */
+    private fun bakeBokehDisc(size: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(bmp)
+        val c = size * 0.5f
+        val r = size * 0.48f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                c, c, r,
+                intArrayOf(
+                    AndroidColor.argb(204, 255, 255, 255),
+                    AndroidColor.argb(125, 255, 255, 255),
+                    AndroidColor.argb(173, 255, 255, 255),
+                    AndroidColor.TRANSPARENT,
+                ),
+                floatArrayOf(0.00f, 0.62f, 0.82f, 1.00f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(c, c, r, paint)
         return bmp
     }
 }

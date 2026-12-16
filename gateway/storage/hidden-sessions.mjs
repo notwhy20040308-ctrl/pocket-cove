@@ -28,6 +28,9 @@ export async function hiddenSessions(file) {
     has(sessionId) {
       return Object.hasOwn(entries, sessionId);
     },
+    get(sessionId) {
+      return Object.hasOwn(entries, sessionId) ? { sessionId, ...entries[sessionId] } : undefined;
+    },
     list() {
       return Object.entries(entries).map(([sessionId, meta]) => ({ sessionId, ...meta }));
     },

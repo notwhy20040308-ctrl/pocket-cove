@@ -8,57 +8,78 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Xml
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import com.lumi.agentpocket.core.theme.PocketDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.core.theme.PocketDialog
 import com.lumi.agentpocket.core.theme.ProvideAppLanguageLocals
+import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.util.Locale
 import java.util.zip.ZipFile
-import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
-import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 
 internal data class SharedAttachment(val name: String, val url: String, val mediaType: String)
 
@@ -199,26 +220,9 @@ internal fun FullScreenImageLightboxDialog(
     onDismiss: () -> Unit,
     bottomActions: (@Composable RowScope.() -> Unit)? = null
 ) {
-    val skinTokens = LocalUiSkinTokens.current
-    val surfaceProvider = LocalUiSurfaceProvider.current
-    var scale by remember(gestureKey) { mutableFloatStateOf(1f) }
-    var offset by remember(gestureKey) { mutableStateOf(Offset.Zero) }
-    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-        val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
-        scale = nextScale
-        if (nextScale <= 1.01f) {
-            offset = Offset.Zero
-        } else {
-            val maxX = (viewportSize.width * (nextScale - 1f)) / 2f
-            val maxY = (viewportSize.height * (nextScale - 1f)) / 2f
-            offset = Offset(
-                x = (offset.x + panChange.x).coerceIn(-maxX, maxX),
-                y = (offset.y + panChange.y).coerceIn(-maxY, maxY)
-            )
-        }
-    }
+    val identityKey = remember(gestureKey) { gestureKey.toString() }
+    var transform by remember(identityKey) { mutableStateOf(ImageViewportTransform(identityKey)) }
+    var hudVisible by remember(identityKey) { mutableStateOf(true) }
 
     PocketDialog(
         onDismissRequest = onDismiss,
@@ -228,186 +232,106 @@ internal fun FullScreenImageLightboxDialog(
         )
     ) {
         ProvideAppLanguageLocals {
-        val imagePreviewCd = stringResource(R.string.attachment_image_preview_cd, title)
-        val cannotPreviewText = stringResource(R.string.attachment_image_cannot_preview)
-        val fallbackTitleText = stringResource(R.string.attachment_image_preview_title)
-        val loadingHdText = stringResource(R.string.attachment_loading_hd)
-        val closePreviewDesc = stringResource(R.string.attachment_close_preview_cd)
-        val zoomedHintText = stringResource(R.string.attachment_gesture_zoomed_hint)
-        val idleHintText = stringResource(R.string.attachment_gesture_idle_hint)
-        // Full-screen photo viewer intentionally uses a neutral dark scrim (Color.Black) and
-        // white foreground chrome over the image canvas regardless of active skin so photos stay unskewed.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
-                .onSizeChanged { viewportSize = it }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (scale > 1.02f) {
-                                scale = 1f
-                                offset = Offset.Zero
-                            } else {
-                                onDismiss()
-                            }
-                        },
-                        onDoubleTap = {
-                            if (scale > 1.2f) {
-                                scale = 1f
-                                offset = Offset.Zero
-                            } else {
-                                scale = 2.5f
-                            }
-                        }
-                    )
-                }
-        ) {
+            val (isLandscape, toggleLandscape) = rememberLightboxOrientationController()
+            val imagePreviewCd = stringResource(R.string.attachment_image_preview_cd, title)
+            val fallbackTitleText = stringResource(R.string.attachment_image_preview_title)
+            val loadingHdText = stringResource(R.string.attachment_loading_hd)
+            val backdropAlpha = transform.dismissVisuals().backdropAlpha
+            val subtitle = when {
+                !statusBadge.isNullOrBlank() -> statusBadge
+                loading && bitmap != null -> loadingHdText
+                bitmap != null -> "${bitmap.width}×${bitmap.height}"
+                else -> null
+            }
+            val effectiveSubtitleColor = if (!statusBadge.isNullOrBlank()) {
+                statusBadgeColor
+            } else {
+                Color.White.copy(alpha = 0.72f)
+            }
+
+            // Full-screen photo viewer uses a pure black cinema canvas (0 GlassProbe calls)
+            // so photos render cleanly and neutrally across every skin.
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .transformable(state = transformState)
+                    .background(Color.Black.copy(alpha = backdropAlpha))
             ) {
-                when {
-                    bitmap != null -> Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = imagePreviewCd,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = offset.x
-                                translationY = offset.y
-                            }
-                    )
-                    loading -> CircularProgressIndicator(
-                        color = Color.White,
-                        strokeWidth = 2.4.dp,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    else -> Text(
-                        text = emptyMessage ?: cannotPreviewText,
-                        color = Color.White.copy(alpha = 0.80f),
-                        fontSize = 13.5.sp,
-                        modifier = Modifier.padding(24.dp)
+                ImmersiveImageStage(
+                    identityKey = identityKey,
+                    bitmap = bitmap,
+                    contentDescription = imagePreviewCd,
+                    loading = loading && bitmap == null,
+                    emptyMessage = emptyMessage,
+                    transform = transform,
+                    onTransformChange = { transform = it },
+                    onToggleHud = { hudVisible = !hudVisible },
+                    onDismiss = onDismiss,
+                )
+
+                AnimatedVisibility(
+                    visible = hudVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    CinemaTopOverlayBar(
+                        title = title.ifBlank { fallbackTitleText },
+                        counterLabel = null,
+                        subtitle = subtitle,
+                        loadingIndicator = loading && bitmap != null,
+                        isLandscape = isLandscape,
+                        onToggleLandscape = toggleLandscape,
+                        onClose = onDismiss,
+                        subtitleColor = effectiveSubtitleColor,
                     )
                 }
-            }
 
-            // Top translucent overlay bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
-                        )
-                    )
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = title.ifBlank { fallbackTitleText },
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                val showZoomChip = bitmap != null && transform.scale > 1.05f
+                AnimatedVisibility(
+                    visible = hudVisible && (showZoomChip || bottomActions != null),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                                )
+                            )
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
                     ) {
-                        if (!statusBadge.isNullOrBlank()) {
+                        if (showZoomChip) {
+                            val zoomLabel = String.format(Locale.US, "%.1f×", transform.scale)
+                            val resetZoomCd = stringResource(R.string.media_lightbox_reset_zoom_cd, zoomLabel)
                             Text(
-                                text = statusBadge,
-                                color = statusBadgeColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = zoomLabel,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                                    .semantics { contentDescription = resetZoomCd }
+                                    .clickable { transform = transform.resetZoom() }
+                                    .padding(horizontal = 11.dp, vertical = 7.dp)
                             )
                         }
-                        if (loading && bitmap != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    strokeWidth = 1.6.dp,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = loadingHdText,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 10.5.sp
-                                )
-                            }
-                        } else if (bitmap != null && scale > 1.05f) {
-                            Text(
-                                text = String.format(java.util.Locale.US, "%.1f×", scale),
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        Spacer(Modifier.weight(1f))
+                        if (bottomActions != null) {
+                            bottomActions()
                         }
                     }
                 }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = with(surfaceProvider) {
-                        Modifier
-                            .size(36.dp)
-                            .tintedBadgeSurface(
-                                tokens = skinTokens,
-                                tone = Color.White,
-                                selected = false,
-                                shape = CircleShape,
-                            )
-                            .semantics { contentDescription = closePreviewDesc }
-                            .clickable(onClick = onDismiss)
-                    }
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = closePreviewDesc, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
             }
-
-            // Bottom translucent hint & optional action bar
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
-                        )
-                    )
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Text(
-                    text = if (scale > 1.05f) zoomedHintText else idleHintText,
-                    color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (bottomActions != null) {
-                    bottomActions()
-                }
-            }
-        }
         }
     }
 }
@@ -431,7 +355,6 @@ private fun HostAttachmentPreview(
 ) {
     val ctx = LocalContext.current
     val skinTokens = LocalUiSkinTokens.current
-    val surfaceProvider = LocalUiSurfaceProvider.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(PocketAttachmentClient.getCachedAttachment(ctx.cacheDir, hostId, attachment.url)) }
     var status by remember { mutableStateOf("") }
@@ -445,9 +368,18 @@ private fun HostAttachmentPreview(
         lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") ||
         lowerName.endsWith(".png") || lowerName.endsWith(".webp") ||
         lowerName.endsWith(".gif") || lowerName.endsWith(".bmp") || lowerName.endsWith(".heic")
+    val isVideo = !isImage && isVideoAttachment(mime, attachment.name)
     val fallbackThumb = remember {
         PocketAttachmentClient.getCachedBitmap(hostId, attachment.url + "?thumb=1", 640)
             ?: PocketAttachmentClient.getCachedBitmap(hostId, attachment.url, 640)
+    }
+
+    LaunchedEffect(status, isImage) {
+        if (isImage && status.isNotBlank() && savedOk) {
+            delay(2_400L)
+            status = ""
+            savedOk = false
+        }
     }
 
     LaunchedEffect(retry) {
@@ -515,50 +447,148 @@ private fun HostAttachmentPreview(
             onDismiss = { if (!saving) onClose() },
             bottomActions = {
                 if (!loading && ready == null) {
-                    Box(
-                        modifier = with(surfaceProvider) {
-                            Modifier
-                                .tintedBadgeSurface(
-                                    tokens = skinTokens,
-                                    tone = Color.White,
-                                    selected = false,
-                                    shape = skinTokens.shapes.chip,
-                                )
-                                .clickable { retry++ }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        }
-                    ) {
-                        Text(stringResource(R.string.attachment_reload_original), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    CinemaIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.attachment_reload_original),
+                        onClick = { retry++ },
+                    )
                 }
                 if (ready != null) {
-                    Box(
-                        modifier = with(surfaceProvider) {
-                            Modifier
-                                .tintedBadgeSurface(
-                                    tokens = skinTokens,
-                                    tone = Color.White,
-                                    selected = !saving,
-                                    shape = skinTokens.shapes.chip,
+                    CinemaIconButton(
+                        icon = MediaLightboxIcons.Download,
+                        contentDescription = stringResource(R.string.media_lightbox_save_gallery_cd),
+                        enabled = !saving,
+                        loading = saving,
+                        onClick = {
+                            if (saving) return@CinemaIconButton
+                            scope.launch {
+                                saving = true
+                                val (resolvedMime, _) = MediaExportHelper.inferImageMimeAndExtension(
+                                    file = ready,
+                                    requestedLossless = false,
+                                    displayName = attachment.name,
                                 )
-                                .clickable(enabled = !saving) { destination.launch(attachment.name) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        }
-                    ) {
-                        Text(
-                            text = stringResource(if (saving) R.string.attachment_saving_ellipsis else R.string.attachment_save_file),
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                                val saveResult = MediaExportHelper.saveMediaToDeviceGallery(
+                                    context = ctx,
+                                    sourceFile = ready,
+                                    displayName = attachment.name,
+                                    mimeType = if (mime.startsWith("image/")) mime else resolvedMime,
+                                    isVideo = false,
+                                )
+                                saving = false
+                                when (saveResult) {
+                                    is MediaGallerySaveResult.Saved -> {
+                                        savedOk = true
+                                        status = ctx.localizedString(R.string.media_lightbox_saved_gallery)
+                                    }
+                                    is MediaGallerySaveResult.NeedsSafFallback -> {
+                                        destination.launch(saveResult.displayName)
+                                    }
+                                    is MediaGallerySaveResult.Failed -> {
+                                        savedOk = false
+                                        status = saveResult.message
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    CinemaIconButton(
+                        icon = Icons.Rounded.Share,
+                        contentDescription = stringResource(R.string.media_lightbox_share_cd),
+                        enabled = !saving,
+                        onClick = {
+                            if (saving) return@CinemaIconButton
+                            scope.launch {
+                                saving = true
+                                val (resolvedMime, _) = MediaExportHelper.inferImageMimeAndExtension(
+                                    file = ready,
+                                    requestedLossless = false,
+                                    displayName = attachment.name,
+                                )
+                                val ok = MediaExportHelper.shareMediaFile(
+                                    context = ctx,
+                                    sourceFile = ready,
+                                    displayName = attachment.name,
+                                    mimeType = if (mime.startsWith("image/")) mime else resolvedMime,
+                                )
+                                saving = false
+                                if (!ok) {
+                                    savedOk = false
+                                    status = ctx.localizedString(R.string.media_lightbox_share_failed)
+                                }
+                            }
+                        },
+                    )
                 }
             }
         )
         return
     }
+    if (isVideo) {
+        if (ready != null) {
+            ImmersiveVideoPlayerDialog(
+                file = ready,
+                title = attachment.name,
+                mimeType = if (mime.startsWith("video/")) mime else "video/mp4",
+                onDismiss = onClose,
+            )
+            return
+        }
+        PocketDialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            ProvideAppLanguageLocals {
+                val (isLandscape, toggleLandscape) = rememberLightboxOrientationController()
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                ) {
+                    CinemaTopOverlayBar(
+                        title = attachment.name.ifBlank { stringResource(R.string.rich_media_clip) },
+                        counterLabel = null,
+                        subtitle = status.ifBlank { null },
+                        loadingIndicator = loading,
+                        isLandscape = isLandscape,
+                        onToggleLandscape = toggleLandscape,
+                        onClose = onClose,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.6.dp,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = status.ifBlank { stringResource(R.string.rich_media_clip_failed) },
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.5.sp,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
+                            CinemaIconButton(
+                                icon = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.common_retry),
+                                onClick = { retry++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     val thumbPreviewDesc = stringResource(R.string.attachment_thumb_preview_cd, attachment.name)
-    val videoPreviewDesc = stringResource(R.string.attachment_video_preview_cd, attachment.name)
     LocalizedAlertDialog(
         onDismissRequest = { if (!saving) onClose() },
         title = { Text(attachment.name) },
@@ -579,18 +609,6 @@ private fun HostAttachmentPreview(
                         }
                         TextButton(onClick = { retry++ }) { Text(stringResource(R.string.attachment_reload_original)) }
                     }
-                    mime.startsWith("video/") -> AndroidView(
-                        factory = { viewContext ->
-                            val video = VideoView(viewContext)
-                            video.contentDescription = videoPreviewDesc
-                            video.setMediaController(MediaController(viewContext).apply { setAnchorView(video) })
-                            video.setVideoPath(ready.absolutePath)
-                            video.setOnPreparedListener { video.start() }
-                            video
-                        },
-                        modifier = Modifier.fillMaxWidth().height(210.dp),
-                        onRelease = { it.stopPlayback() }
-                    )
                     mime == "application/pdf" -> PdfAttachment(ready, attachment.name)
                     mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> {
                         val excerpt by produceState("", ready) {
@@ -599,7 +617,7 @@ private fun HostAttachmentPreview(
                         if (excerpt.isNotBlank()) Text(excerpt, Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState()))
                     }
                 }
-                if (ready != null && !isImage && !mime.startsWith("video/")) {
+                if (ready != null && !isImage && !isVideo) {
                     TextButton(onClick = {
                         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".attachments", ready)
                         val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

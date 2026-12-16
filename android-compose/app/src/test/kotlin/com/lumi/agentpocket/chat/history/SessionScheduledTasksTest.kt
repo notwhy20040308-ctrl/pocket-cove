@@ -29,6 +29,22 @@ class SessionScheduledTasksTest {
         assertEquals(1796356800L, initial.tasks.single().nextRunAtSec)
     }
 
+    @Test fun silentRunSummaryIsReplacedByTheNextTriggerWithoutCarryingOldText() {
+        val receipt = JSONObject().put("triggeredAt", "2026-12-14T02:05:03Z")
+            .put("finishedAt", "2026-12-14T02:08:17Z").put("silent", true).put("summary", "report ready")
+        val task = row("weekly").put("lastRun", receipt)
+        val initial = SessionScheduledTasks.read(sid, data(task), null)!!
+        val run = initial.tasks.single().lastRun!!
+        assertEquals("report ready", run.summary)
+        assertTrue(run.silent)
+        assertEquals(194L, run.finishedAt!! - run.triggeredAt)
+        receipt.put("triggeredAt", "2026-12-21T02:05:03Z")
+        val next = SessionScheduledTasks.read(sid, data(task), initial)!!.tasks.single().lastRun!!
+        assertNull(next.summary)
+        assertNull(next.finishedAt)
+        assertNull(SessionScheduledTasks.read(sid, data(row("weekly")), initial)!!.tasks.single().lastRun)
+    }
+
     @Test fun pauseDeleteAndReentryAreFullReplacements() {
         val original = SessionScheduledTasks.read(sid, data(row("a"), row("b")), null)
         val paused = SessionScheduledTasks.read(sid, data(row("b", "paused")), original)

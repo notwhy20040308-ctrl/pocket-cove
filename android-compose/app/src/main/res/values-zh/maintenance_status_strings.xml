@@ -1,0 +1,28 @@
+<resources>
+    <string name="maint_status_network_label">网络</string>
+    <string name="maint_status_gateway_label">网关</string>
+    <string name="maint_status_ssh_label">SSH</string>
+    <string name="maint_status_net_reachable">可达</string>
+    <string name="maint_status_net_direct">直连</string>
+    <string name="maint_status_net_relay">中继</string>
+    <string name="maint_status_net_local">本机</string>
+    <string name="maint_status_net_offline">离线</string>
+    <string name="maint_status_net_unknown">未知</string>
+    <string name="maint_status_gw_online">在线</string>
+    <string name="maint_status_gw_offline">离线</string>
+    <string name="maint_status_gw_unknown">未知</string>
+    <string name="maint_status_ssh_running">运行中</string>
+    <string name="maint_status_ssh_granted">可用</string>
+    <string name="maint_status_ssh_stopped">已停止</string>
+    <string name="maint_status_ssh_missing">未安装</string>
+    <string name="maint_status_ssh_pending">待确认</string>
+    <string name="maint_status_ssh_unavailable">不可用</string>
+    <string name="maint_status_ssh_unknown">未知</string>
+    <string name="maint_status_observed_just_now">刚刚观测</string>
+    <string name="maint_status_observed_seconds">%1$d秒前观测</string>
+    <string name="maint_status_observed_minutes">%1$d分钟前观测</string>
+    <string name="maint_status_observed_hours">%1$d小时前观测</string>
+    <string name="maint_status_observed_stale">已过期</string>
+    <string name="maint_status_not_observed">尚未观测</string>
+    <string name="maint_status_ssh_ready_offline_gw">网关离线，仍可通过 SSH 维护</string>
+</resources>

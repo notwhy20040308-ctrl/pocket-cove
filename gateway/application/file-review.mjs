@@ -26,22 +26,22 @@ export function reviewLocator(key, params) {
   return { key, view, activityId, childId, includeDiff:childId === undefined };
 }
 
-export function fileReview({ gatewayId, key, storage, grant }) {
+export function fileReview({ gatewayId, key, storage, grant, enrichDocumentMedia }) {
   const sign = (...parts) => createHmac("sha256", key).update(JSON.stringify(["review-v1",previewPolicyRevision,gatewayId,...parts])).digest("hex");
   async function authorize(source, signal) {
-    const { file, payload, evidence, sourceTime, locator = source } = await grant(source, signal);
+    const { file, payload, evidence, sourceTime, locator = source, mediaContext } = await grant(source, signal);
     signal?.throwIfAborted();
     if (!payload) throw missing();
     const kind = source.view === "document" ? "document" : "diff";
     const field = kind === "document" ? "content" : "diff";
-    const { [field]: text, ...metadata } = payload;
+    const { [field]: text, embeddedMedia: _ephemeralMedia, ...metadata } = payload;
     if (typeof text !== "string") throw missing();
     const checksum = sha(text);
     const digest = sign("body",kind,checksum,Boolean(metadata.truncated));
     metadata.contentSha256 = checksum;
     const originId = sign("source",locator);
     const fileId = sign("file",kind,file ?? originId);
-    return { fileId, originId, locator, sourceTime, digest, text, meta:metadata, version:sign("version",fileId,digest,evidence), kind, field };
+    return { fileId, originId, locator, sourceTime, digest, text, meta:metadata, version:sign("version",fileId,digest,evidence), kind, field, file, mediaContext };
   }
   async function read(source, params, signal) {
     const mode = params.get("review"), requested = params.get("event"), wanted = params.get("contentId");
@@ -80,6 +80,19 @@ export function fileReview({ gatewayId, key, storage, grant }) {
     if (!await accessible(row) || (wanted && wanted !== row.digest)) throw missing();
     const result = { ...JSON.parse(row.metadata), review:descriptor(row) };
     if (live.kind === "document" && row.id !== current.id) result.sourceKind = "captured_snapshot";
+    async function attachEmbeddedMedia(docText) {
+      if (!enrichDocumentMedia || live.kind !== "document" || result.docKind === "html") return;
+      if (typeof docText !== "string" || !docText.includes("![")) return;
+      const items = await enrichDocumentMedia({
+        source,
+        documentFile: live.file,
+        content: docText,
+        mediaContext: live.mediaContext,
+      }, signal).catch(() => []);
+      if (Array.isArray(items) && items.length) {
+        result.embeddedMedia = items;
+      }
+    }
     if (mode === "meta") {
       let prev;
       if (storage.previousCandidates) {
@@ -102,11 +115,14 @@ export function fileReview({ gatewayId, key, storage, grant }) {
           ...(prev.contentSha256 ? { previousSha256: prev.contentSha256 } : {}),
         };
       }
+      const metaDocText = row.id === current.id ? live.text : storage.text(row.digest);
+      await attachEmbeddedMedia(metaDocText);
       return result;
     }
     if (mode === "body") {
       const targetText = storage.text(row.digest);
       if (targetText === undefined) throw missing();
+      await attachEmbeddedMedia(targetText);
       if (baseContentId !== null && targetText.length >= MIN_DELTA_TARGET_CHARS && storage.readBodyForFile) {
         let baseAuthorized = true;
         if (storage.eventsForContent) {

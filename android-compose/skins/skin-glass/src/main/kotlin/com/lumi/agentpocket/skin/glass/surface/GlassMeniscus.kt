@@ -1,4 +1,5 @@
 package com.lumi.agentpocket.skin.glass.surface
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.Modifier
@@ -25,18 +26,19 @@ public fun Modifier.glassInlay(fill: Color, shape: Shape = ContinuousCapsule): M
 // Each overlapping contour adds optical path length. Their transmissions multiply.
 public fun absorptionAlpha(opticalDepth: Float): Float = 1f - exp(-opticalDepth)
 
-// Neutral cool silver-slate fallback when no explicit theme tint is supplied (zero teal/green cast).
+// Neutral cool silver-slate fallback when no explicit theme tint is supplied (zero muddy cast).
 public val NEUTRAL_DAY_GLASS_PIGMENT = Color(0xFF7B8591)
-public val NEUTRAL_DAY_GLASS_EDGE = Color(0xFF6B7785)
+public val NEUTRAL_DAY_GLASS_EDGE = Color(0xFF6A7A8C)
 
 public fun resolveDayGlassPigment(tint: Color): Color =
     if (tint == Color.Unspecified || tint.alpha <= 0.01f) NEUTRAL_DAY_GLASS_PIGMENT
     else tint.copy(alpha = 1f)
 
 /**
- * Derives the Beer-Lambert bevel absorption edge color strictly along [tint]'s own hue
- * (slight chromatic saturation lift + ~0.54x proportional luminance attenuation so curved
- * edges stay refined and luminous rather than muddy gray, NEVER mixing teal/green).
+ * Derives the Beer-Lambert refractive glass-wall absorption color strictly along [tint]'s own hue:
+ * chromatic saturation lift (`1.24x`) + proportional crystal-depth luminance (`0.62x`, softly blended
+ * 30% with pure [tint]) so curved daylight glass walls deepen richly along the theme's jewel hue
+ * before catching the directional Fresnel specular glint — eliminating abrupt flat-color-to-white jumps.
  * Untinted glass falls back to neutral cool silver-slate.
  */
 public fun resolveDayGlassEdgeColor(tint: Color): Color {
@@ -44,24 +46,134 @@ public fun resolveDayGlassEdgeColor(tint: Color): Color {
     if (!hasTint) return NEUTRAL_DAY_GLASS_EDGE
     val base = tint.copy(alpha = 1f)
     val luma = 0.2126f * base.red + 0.7152f * base.green + 0.0722f * base.blue
-    val satBoost = 1.18f
+    val satBoost = 1.24f
     val rSat = (luma + (base.red - luma) * satBoost).coerceIn(0f, 1f)
     val gSat = (luma + (base.green - luma) * satBoost).coerceIn(0f, 1f)
     val bSat = (luma + (base.blue - luma) * satBoost).coerceIn(0f, 1f)
-    val scale = 0.54f
-    return Color(
+    val scale = 0.62f
+    val deepJewel = Color(
         red = (rSat * scale).coerceIn(0f, 1f),
         green = (gSat * scale).coerceIn(0f, 1f),
         blue = (bSat * scale).coerceIn(0f, 1f),
-        alpha = 1f
+        alpha = 1f,
+    )
+    return lerp(deepJewel, base, 0.30f)
+}
+
+/**
+ * Blends [NEUTRAL_DAY_GLASS_EDGE] with [resolveDayGlassEdgeColor] (45%) to obtain a whisper-subtle,
+ * palette-harmonized optical glass-edge tint used at `<= 0.048` alpha for 3D curved-thickness
+ * separation on bright pastel Day canvases (zero muddy cast, zero painted dark trench).
+ */
+public fun resolveAtmosphericGlassEdgeColor(tint: Color): Color =
+    lerp(NEUTRAL_DAY_GLASS_EDGE, resolveDayGlassEdgeColor(tint), 0.45f)
+
+/**
+ * Pure deterministic optical specification for the unified curved glass edge transition shared across
+ * ALL Liquid Glass controls (`SURFACE`, `CHROME` live & unblurred, `MODAL` portal & dialog, and
+ * sidebars) in both Day and Night modes (ISS-428).
+ *
+ * On Android 13+ (API 33+), drives our per-pixel continuous AGSL rounded-box SDF shader
+ * ([GlassEdgeOpticsShader]) with `C-infinity` exponential optical roll-off (zero chalky white
+ * Canvas border, zero BlendMode.Plus white clipping, zero inner cutoff cliff, TPDF micro-dithered).
+ * On API < 33, drives a matching restrained, unclipped directional gloss shoulder + Fresnel rim.
+ *
+ * Zero diagnostic hits so unit tests can assert cross-control optical parity and Paper isolation directly.
+ */
+public data class GlassEdgeTransitionSpec(
+    val bevelDp: Float,
+    val cushionBands: Int,
+    val cushionPeakAlpha: Float,
+    val cushionGrazingAlpha: Float,
+    val chromaticDepth: Float,
+    val chromaticWidthRatio: Float,
+    val shoulderWidthDp: Float,
+    val rimWidthDp: Float,
+    val rimMinGrazingFactor: Float,
+    val outerSealWidthDp: Float,
+    val outerSealAlpha: Float,
+    val useContinuousAgslShader: Boolean = false,
+    val curvatureShadeAlpha: Float = 0f,
+)
+
+public fun resolveGlassEdgeTransitionSpec(
+    level: UnifiedGlassLevel,
+    night: Boolean,
+    hasLiveBlur: Boolean,
+    emphasized: Boolean = false,
+    isTablet: Boolean = false,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): GlassEdgeTransitionSpec {
+    val reduced = resolveReducedDayGlassBevelBands(isTablet = isTablet, sdkInt = sdkInt)
+    val useAgsl = sdkInt >= Build.VERSION_CODES.TIRAMISU
+    val bevelDp = when (level) {
+        UnifiedGlassLevel.SURFACE -> if (isTablet) 10.0f else 10.5f
+        UnifiedGlassLevel.CHROME -> if (isTablet) 10.8f else 11.2f
+        UnifiedGlassLevel.MODAL -> if (isTablet) 10.6f else 11.0f
+    }
+    val cushionBands = when (level) {
+        UnifiedGlassLevel.SURFACE -> if (reduced) 2 else 4
+        UnifiedGlassLevel.CHROME, UnifiedGlassLevel.MODAL -> if (reduced) 3 else 6
+    }
+    if (night) {
+        // Pure colorless smoked-obsidian crystal edge (zero painted dark trench or opaque white border).
+        val cushionPeak = when (level) {
+            UnifiedGlassLevel.SURFACE -> if (emphasized) 0.105f else 0.090f
+            UnifiedGlassLevel.CHROME -> if (emphasized) 0.125f else 0.110f
+            UnifiedGlassLevel.MODAL -> 0.100f
+        }
+        return GlassEdgeTransitionSpec(
+            bevelDp = bevelDp,
+            cushionBands = cushionBands,
+            cushionPeakAlpha = cushionPeak,
+            cushionGrazingAlpha = cushionPeak * 0.08f,
+            chromaticDepth = 0f,
+            chromaticWidthRatio = 0.50f,
+            shoulderWidthDp = if (level == UnifiedGlassLevel.SURFACE) 2.20f else 2.60f,
+            rimWidthDp = if (level == UnifiedGlassLevel.SURFACE) 1.40f else 1.52f,
+            rimMinGrazingFactor = 0.045f,
+            outerSealWidthDp = 0.75f,
+            outerSealAlpha = 0.24f,
+            useContinuousAgslShader = useAgsl,
+            curvatureShadeAlpha = 0f,
+        )
+    }
+    // Pure colorless crystal edge with silky C-infinity curved bevel cushion + unclipped directional Fresnel
+    // (chromaticDepth = 0f: NEVER paint fixed pigment trenches; subtle <= 0.040 curvature shade preserves 3D depth).
+    val cushionPeak = when (level) {
+        UnifiedGlassLevel.SURFACE -> if (emphasized) 0.148f else 0.135f
+        UnifiedGlassLevel.CHROME -> if (emphasized) 0.168f else 0.155f
+        UnifiedGlassLevel.MODAL -> 0.135f
+    }
+    val shadeAlpha = when (level) {
+        UnifiedGlassLevel.SURFACE -> 0.034f
+        UnifiedGlassLevel.CHROME -> 0.040f
+        UnifiedGlassLevel.MODAL -> 0.034f
+    }
+    val sealAlpha = when (level) {
+        UnifiedGlassLevel.SURFACE -> 0.038f
+        UnifiedGlassLevel.CHROME -> 0.045f
+        UnifiedGlassLevel.MODAL -> 0.040f
+    }
+    return GlassEdgeTransitionSpec(
+        bevelDp = bevelDp,
+        cushionBands = cushionBands,
+        cushionPeakAlpha = cushionPeak,
+        cushionGrazingAlpha = cushionPeak * 0.07f,
+        chromaticDepth = 0f,
+        chromaticWidthRatio = 0.50f,
+        shoulderWidthDp = if (level == UnifiedGlassLevel.SURFACE) 2.40f else 2.80f,
+        rimWidthDp = if (level == UnifiedGlassLevel.SURFACE) 1.40f else 1.55f,
+        rimMinGrazingFactor = 0.040f,
+        outerSealWidthDp = 0.78f,
+        outerSealAlpha = sealAlpha,
+        useContinuousAgslShader = useAgsl,
+        curvatureShadeAlpha = shadeAlpha,
     )
 }
 
 /**
  * Single centralized optical veil resolver for live hardware backdrop glass surfaces (`!lightweight`).
- * Caps high-opacity fallback cores (e.g. 0.82f) so real-time blur + vibrancy + lens refraction
- * remain unmistakably crystal clear across TopBar, Composer, Progress Pill, Attachment Strip, and Jump Pill,
- * while lightweight fallback (`lightweight == true`) keeps opaque frosted legibility.
  */
 public fun resolveLiveOpticalDayVeil(
     surfaceCore: Color,
@@ -71,12 +183,11 @@ public fun resolveLiveOpticalDayVeil(
     maxVeilAlpha: Float = 0.44f,
 ): Color = when {
     surfaceCore != Color.Unspecified -> {
-        // Keep live optical day chrome pure luminous crystal white (no dark pigment muddying).
         surfaceCore.copy(alpha = surfaceCore.alpha.coerceAtMost(maxVeilAlpha))
     }
-    active -> lerp(Color.White, pigment, 0.24f).copy(alpha = 0.24f)
-    hasTint -> lerp(Color.White, pigment, 0.06f).copy(alpha = 0.20f)
-    else -> Color.White.copy(alpha = 0.18f)
+    active -> lerp(Color.White, pigment, 0.20f).copy(alpha = 0.18f)
+    hasTint -> lerp(Color.White, pigment, 0.06f).copy(alpha = 0.14f)
+    else -> Color.White.copy(alpha = 0.13f)
 }
 
 public fun Modifier.dayGlassSurface(
@@ -91,218 +202,72 @@ public fun Modifier.dayGlassSurface(
     reducedBevelBands: Boolean = false,
     rimPeakAlpha: Float? = null,
     sheenAlpha: Float? = null,
-): Modifier = drawWithCache {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
-    val pigment = resolveDayGlassPigment(tint)
-    val edge = resolveDayGlassEdgeColor(tint)
-
-    // Distinguish high-opacity modal shields (surfaceCore.alpha >= 0.85f, e.g. Pad Home/Switcher/Inspector
-    // floating over unblurred full-screen text) from sculpted translucent floating chrome bars (TopBar,
-    // centered Pad Rail, Composer, pills) so tablets without live FBO still show genuine translucent
-    // curved crystal glass instead of flat opaque white plastic slabs!
-    val isOpaqueModalShield = surfaceCore != Color.Unspecified && surfaceCore.alpha >= 0.85f
-    val lightweightGlazeBrush = if (lightweight) {
-        val base = when {
-            surfaceCore != Color.Unspecified -> surfaceCore.copy(alpha = 1f)
-            active -> lerp(Color.White, pigment, 0.09f)
-            else -> Color.White
-        }
-        if (isOpaqueModalShield) {
-            val minAlpha = surfaceCore.alpha.coerceAtLeast(0.93f)
-            val topStop = Color.White.copy(alpha = (minAlpha + 0.03f).coerceAtMost(0.98f))
-            val midStop = base.copy(alpha = minAlpha)
-            val bottomStop = lerp(base, pigment, if (hasTint) 0.03f else 0.015f).copy(alpha = (minAlpha + 0.02f).coerceAtMost(0.97f))
-            Brush.verticalGradient(
-                0.00f to topStop,
-                0.46f to midStop,
-                1.00f to bottomStop,
-            )
-        } else {
-            val topStop = Color.White.copy(alpha = if (active) 0.84f else 0.80f)
-            val midStop = lerp(base, pigment, if (hasTint) 0.045f else 0.02f).copy(alpha = if (active) 0.68f else 0.62f)
-            val lowerStop = lerp(base, pigment, if (hasTint) 0.08f else 0.03f).copy(alpha = if (active) 0.74f else 0.68f)
-            val bottomStop = lerp(base, pigment, if (hasTint) 0.12f else 0.04f).copy(alpha = if (active) 0.82f else 0.76f)
-            Brush.verticalGradient(
-                0.00f to topStop,
-                0.38f to midStop,
-                0.78f to lowerStop,
-                1.00f to bottomStop,
-            )
-        }
-    } else null
-
-    val lightweightTopSpecularBrush = if (lightweight) {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = if (isOpaqueModalShield) 0.42f else if (active) 0.64f else 0.56f),
-            0.16f to Color.White.copy(alpha = if (isOpaqueModalShield) 0.10f else 0.18f),
-            0.40f to Color.Transparent,
-            0.84f to Color.Transparent,
-            1.00f to if (isOpaqueModalShield) Color.Transparent else pigment.copy(alpha = if (hasTint) 0.09f else 0.04f),
-        )
-    } else null
-
-    val liveCore = if (lightweight) {
-        Color.Transparent
-    } else {
-        resolveLiveOpticalDayVeil(
-            surfaceCore = surfaceCore,
-            pigment = pigment,
-            hasTint = hasTint,
-            active = active,
-            maxVeilAlpha = maxLiveVeilAlpha,
-        )
-    }
-
-    val bevelPx = bevel.toPx().coerceAtMost(size.minDimension * 0.12f)
-    val bands = if (reducedBevelBands) 3 else 6
-    val depth = if (active) 0.30f else 0.19f
-    val meniscusEdge = lerp(edge, pigment, 0.26f)
-    val strokes = if (lightweight) null else Array(bands) { index -> Stroke(2f * bevelPx * (bands - index) / bands) }
-    val absorption = if (lightweight) null else Array(bands) { index ->
-        // Quadratic path through the curved bevel, integrated from the core outwards.
-        val delta = (2 * index + 1).toFloat() / (bands * bands)
-        meniscusEdge.copy(alpha = absorptionAlpha(depth * delta))
-    }
-    val lightweightRimStroke = if (lightweight) Stroke(2f * 0.85.dp.toPx()) else null
-    val lightweightRimBrush = if (lightweight) {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.98f),
-            0.36f to Color.White.copy(alpha = if (isOpaqueModalShield) 0.48f else 0.62f),
-            0.72f to pigment.copy(alpha = if (active) 0.24f else 0.16f),
-            1.00f to Color.White.copy(alpha = if (isOpaqueModalShield) 0.55f else 0.72f),
-        )
-    } else null
-
-    // Project the light in normalized surface coordinates, even on long, narrow docks.
-    val normal = Offset(1f / size.width.coerceAtLeast(1f), 1f / size.height.coerceAtLeast(1f))
-    val lightAxis = normal * (2f / normal.getDistanceSquared())
-    val peakRim = (rimPeakAlpha ?: 0.98f).coerceIn(0f, 1f)
-    val reflection = Brush.linearGradient(
-        0.00f to Color.White.copy(alpha = (0.86f * peakRim).coerceIn(0f, 1f)),
-        0.14f to Color.White.copy(alpha = peakRim),
-        0.34f to Color.White.copy(alpha = (0.14f * peakRim).coerceIn(0f, 1f)),
-        0.48f to Color.Transparent,
-        0.68f to Color.Transparent,
-        0.86f to Color.White.copy(alpha = (0.24f * peakRim).coerceIn(0f, 1f)),
-        1.00f to Color.White.copy(alpha = (0.78f * peakRim).coerceIn(0f, 1f)),
-        start = Offset.Zero, end = lightAxis
-    )
-    val glintShoulderBrush = if (!lightweight && peakRim > 0.01f) {
-        Brush.linearGradient(
-            0.00f to Color.White.copy(alpha = (0.34f * peakRim).coerceIn(0f, 1f)),
-            0.18f to Color.White.copy(alpha = (0.22f * peakRim).coerceIn(0f, 1f)),
-            0.42f to Color.Transparent,
-            0.74f to Color.Transparent,
-            1.00f to Color.White.copy(alpha = (0.26f * peakRim).coerceIn(0f, 1f)),
-            start = Offset.Zero, end = lightAxis
-        )
-    } else null
-    val peakSheen = (sheenAlpha ?: 0.26f).coerceIn(0f, 1f)
-    val skylight = Brush.linearGradient(
-        0.00f to Color.White.copy(alpha = peakSheen),
-        0.30f to Color.White.copy(alpha = peakSheen * 0.28f),
-        0.58f to Color.Transparent,
-        1.00f to lerp(Color.White, pigment, 0.35f).copy(alpha = if (hasTint) 0.08f else 0.04f),
-        start = Offset.Zero, end = lightAxis
-    )
-    // The caller clips the outer half of each stroke to the original continuous curve.
-    val glintShoulder = if (glintShoulderBrush != null) Stroke(2f * 1.85.dp.toPx()) else null
-    val glint = Stroke(2f * 0.90.dp.toPx())
-    val refinedStatic = lightweight && highDetailStaticTexture
-    val refinedTopOuterBrush = if (refinedStatic) {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.96f),
-            0.14f to Color.White.copy(alpha = 0.24f),
-            0.28f to Color.Transparent,
-            1.00f to Color.Transparent
-        )
-    } else null
-    val refinedTopInnerBrush = if (refinedStatic) {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.58f),
-            0.10f to Color.White.copy(alpha = 0.16f),
-            0.22f to Color.Transparent,
-            1.00f to Color.Transparent
-        )
-    } else null
-    val refinedBottomContactBrush = if (refinedStatic) {
-        Brush.verticalGradient(
-            0.00f to Color.Transparent,
-            0.76f to Color.Transparent,
-            1.00f to edge.copy(alpha = if (active) 0.30f else 0.24f)
-        )
-    } else null
-    val refinedTopOuterStroke = if (refinedStatic) Stroke(2f * 0.65.dp.toPx()) else null
-    val refinedTopInnerStroke = if (refinedStatic) Stroke(2f * 1.45.dp.toPx()) else null
-    val refinedBottomContactStroke = if (refinedStatic) Stroke(2f * 0.75.dp.toPx()) else null
-    onDrawBehind {
-        if (lightweight) {
-            drawOutline(outline, lightweightGlazeBrush!!)
-            drawOutline(outline, lightweightTopSpecularBrush!!)
-            if (refinedStatic) {
-                drawOutline(outline, refinedBottomContactBrush!!, style = refinedBottomContactStroke!!)
-                drawOutline(outline, lightweightRimBrush!!, style = lightweightRimStroke!!)
-            } else {
-                drawOutline(outline, lightweightRimBrush!!, style = lightweightRimStroke!!)
-            }
-        } else {
-            drawOutline(outline, liveCore)
-            drawOutline(outline, skylight)
-            val fullStrokes = strokes!!
-            val fullAbsorption = absorption!!
-            for (i in fullStrokes.indices) drawOutline(outline, fullAbsorption[i], style = fullStrokes[i])
-            if (glintShoulderBrush != null && glintShoulder != null) {
-                drawOutline(outline, glintShoulderBrush, style = glintShoulder)
-            }
-        }
-        drawOutline(outline, reflection, style = glint)
-    }
-}
-
-/**
- * Multi-band 3D curved meniscus bevel for floating Night smoked-obsidian glass surfaces
- * (CHROME islands and MODAL popup cards) (P-2OP).
- * Relies on the caller's `.clip(shape)` so every `2f * width` stroke renders purely inward,
- * forming a smooth curved-lens glass edge transition instead of a flat 1px wire outline.
- */
-public fun Modifier.nightCurvedGlassSurface(
-    shape: Shape,
-    topBase: Color,
-    midBase: Color,
-    botBase: Color,
-    topAlpha: Float,
-    midAlpha: Float,
-    botAlpha: Float,
-    rimColor: Color,
-    bevel: Dp = 4.8.dp,
-    sheenAlpha: Float = 0.075f,
-    rimPeakAlpha: Float = 0.48f,
+    bodyStops: Triple<Color, Color, Color>? = null,
+    bodyBrushOverride: Brush? = null,
+    edgeSpec: GlassEdgeTransitionSpec? = null,
     drawBody: Boolean = true,
 ): Modifier = drawWithCache {
     val w = size.width.coerceAtLeast(1f)
     val h = size.height.coerceAtLeast(1f)
     val outline = shape.createOutline(size, layoutDirection, this)
-    val bodyBrush = if (drawBody) {
-        Brush.verticalGradient(
-            0.00f to topBase.copy(alpha = topAlpha),
-            0.48f to midBase.copy(alpha = midAlpha),
-            1.00f to botBase.copy(alpha = botAlpha),
-        )
-    } else null
-    // Soft overhead dome skylight + delicate bottom internal refraction bounce
-    val domeSheenBrush = Brush.verticalGradient(
-        0.00f to Color.White.copy(alpha = sheenAlpha),
-        0.18f to Color.White.copy(alpha = sheenAlpha * 0.28f),
-        0.42f to Color.Transparent,
-        0.88f to Color.Transparent,
-        1.00f to rimColor.copy(alpha = (sheenAlpha * 0.85f).coerceAtMost(0.08f)),
+    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
+    val pigment = resolveDayGlassPigment(tint)
+    val luminousEdge = resolveDayGlassEdgeColor(tint)
+    val resolvedSpec = edgeSpec ?: resolveGlassEdgeTransitionSpec(
+        level = UnifiedGlassLevel.CHROME,
+        night = false,
+        hasLiveBlur = !lightweight,
+        emphasized = active,
+        isTablet = reducedBevelBands,
     )
-    val normal = Offset(1f / w, 1f / h)
-    val lightAxis = normal * (2f / normal.getDistanceSquared())
 
-    // Clamp bevel width cleanly to both the control's short dimension (14%) and corner size.
-    val dimCapPx = (size.minDimension * 0.14f).coerceAtLeast(1.0.dp.toPx())
+    val isOpaqueModalShield = surfaceCore != Color.Unspecified && surfaceCore.alpha >= 0.85f
+    val resolvedBodyTriple: Triple<Color, Color, Color>? = when {
+        !drawBody -> null
+        bodyStops != null -> bodyStops
+        bodyBrushOverride != null -> null
+        lightweight -> {
+            val base = when {
+                surfaceCore != Color.Unspecified -> surfaceCore.copy(alpha = 1f)
+                active -> lerp(Color.White, pigment, 0.09f)
+                else -> Color.White
+            }
+            if (isOpaqueModalShield) {
+                val minAlpha = surfaceCore.alpha.coerceAtLeast(0.93f)
+                Triple(
+                    Color.White.copy(alpha = (minAlpha + 0.03f).coerceAtMost(0.98f)),
+                    base.copy(alpha = minAlpha),
+                    lerp(base, pigment, if (hasTint) 0.03f else 0.015f).copy(alpha = (minAlpha + 0.02f).coerceAtMost(0.97f)),
+                )
+            } else {
+                Triple(
+                    Color.White.copy(alpha = if (active) 0.84f else 0.80f),
+                    lerp(base, pigment, if (hasTint) 0.045f else 0.02f).copy(alpha = if (active) 0.68f else 0.62f),
+                    lerp(base, pigment, if (hasTint) 0.10f else 0.04f).copy(alpha = if (active) 0.80f else 0.74f),
+                )
+            }
+        }
+        else -> {
+            val liveCore = resolveLiveOpticalDayVeil(
+                surfaceCore = surfaceCore,
+                pigment = pigment,
+                hasTint = hasTint,
+                active = active,
+                maxVeilAlpha = maxLiveVeilAlpha,
+            )
+            val coreRgb = liveCore.copy(alpha = 1f)
+            val topA = (liveCore.alpha * 1.15f).coerceIn(0f, maxLiveVeilAlpha)
+            val midA = (liveCore.alpha * 0.62f).coerceIn(0f, maxLiveVeilAlpha)
+            val botA = (liveCore.alpha * 0.92f).coerceIn(0f, maxLiveVeilAlpha)
+            Triple(
+                lerp(Color.White, coreRgb, 0.42f).copy(alpha = topA),
+                coreRgb.copy(alpha = midA),
+                lerp(coreRgb, luminousEdge, if (hasTint) 0.08f else 0.04f).copy(alpha = botA),
+            )
+        }
+    }
+
+    val dimCapPx = (size.minDimension * 0.28f).coerceAtLeast(2.0.dp.toPx())
     val maxCornerPx = if (shape is CornerBasedShape) {
         maxOf(
             shape.topStart.toPx(size, this),
@@ -313,67 +278,310 @@ public fun Modifier.nightCurvedGlassSurface(
     } else {
         Float.POSITIVE_INFINITY
     }
-    val cornerCapPx = if (maxCornerPx > 1f) (maxCornerPx * 0.55f).coerceAtLeast(1.0.dp.toPx()) else dimCapPx
-    val bevelPx = bevel.toPx()
-        .coerceAtLeast(2.0.dp.toPx())
+    val cornerCapPx = if (maxCornerPx > 1f) (maxCornerPx * 0.85f).coerceAtLeast(2.5.dp.toPx()) else dimCapPx
+    val requestedBevelDp = if (edgeSpec != null) resolvedSpec.bevelDp.dp else maxOf(bevel, resolvedSpec.bevelDp.dp)
+    val bevelPx = requestedBevelDp.toPx()
+        .coerceAtLeast(2.5.dp.toPx())
         .coerceAtMost(minOf(dimCapPx, cornerCapPx))
-    val crystalRim = lerp(rimColor, Color(0xFFE6F3FF), 0.35f)
-    val primaryRimBrush = Brush.linearGradient(
-        0.00f to crystalRim.copy(alpha = rimPeakAlpha),
-        0.16f to crystalRim.copy(alpha = rimPeakAlpha * 0.46f),
-        0.48f to Color.White.copy(alpha = 0.055f),
-        0.80f to crystalRim.copy(alpha = rimPeakAlpha * 0.34f),
-        1.00f to crystalRim.copy(alpha = rimPeakAlpha * 0.74f),
+    val peakRim = (rimPeakAlpha ?: 0.54f).coerceIn(0f, 0.64f)
+    val peakSheen = (sheenAlpha ?: 0.08f).coerceIn(0f, 0.22f)
+    val atmosphericEdge = resolveAtmosphericGlassEdgeColor(tint)
+
+    // Path 1 (Android 13+ / API 33+): Continuous per-pixel AGSL rounded-box SDF optics.
+    // Eliminates Canvas stroke stairsteps & clipped opaque white frames across ALL glass controls.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && resolvedSpec.useContinuousAgslShader) {
+        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+            shape = shape,
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
+        val agslBodyTop = resolvedBodyTriple?.first ?: Color.Transparent
+        val agslBodyMid = resolvedBodyTriple?.second ?: Color.Transparent
+        val agslBodyBot = resolvedBodyTriple?.third ?: Color.Transparent
+        val agslBodyBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            bevelPx = bevelPx,
+            bodyTop = agslBodyTop,
+            bodyMid = agslBodyMid,
+            bodyBot = agslBodyBot,
+            jewelTint = atmosphericEdge,
+            chromaticDepth = resolvedSpec.curvatureShadeAlpha,
+            rimColor = Color.White,
+            shoulderPeak = resolvedSpec.cushionPeakAlpha,
+            skylightPeak = peakSheen,
+            grazingWrap = resolvedSpec.rimMinGrazingFactor,
+            night = false,
+        )
+        val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx(),
+            jewelTint = atmosphericEdge,
+            rimColor = Color.White,
+            rimPeak = peakRim,
+            shoulderPeak = 0f,
+            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
+            outerSealAlpha = resolvedSpec.outerSealAlpha,
+            night = false,
+        )
+        if (agslBodyBrush != null && agslRimBrush != null) {
+            return@drawWithCache onDrawWithContent {
+                if (drawBody && bodyBrushOverride != null && resolvedBodyTriple == null) {
+                    drawOutline(outline, bodyBrushOverride)
+                }
+                drawRect(brush = agslBodyBrush)
+                drawContent()
+                drawRect(brush = agslRimBrush)
+            }
+        }
+    }
+
+    // Path 2 (API < 33 Tablet / JVM fallback): crisp, restrained non-chalky directional glass finish.
+    val bodyBrush: Brush? = when {
+        !drawBody -> null
+        bodyBrushOverride != null -> bodyBrushOverride
+        resolvedBodyTriple != null -> Brush.verticalGradient(
+            0.00f to resolvedBodyTriple.first,
+            0.48f to resolvedBodyTriple.second,
+            1.00f to resolvedBodyTriple.third,
+        )
+        else -> null
+    }
+    val normal = Offset(1f / w, 1f / h)
+    val lightAxis = normal * (2f / normal.getDistanceSquared())
+    val minGrazing = resolvedSpec.rimMinGrazingFactor.coerceIn(0.03f, 0.14f)
+
+    val skylight = if (peakSheen > 0.005f) {
+        Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = peakSheen),
+            0.30f to Color.White.copy(alpha = peakSheen * 0.24f),
+            0.56f to Color.Transparent,
+            1.00f to Color.Transparent,
+            start = Offset.Zero,
+            end = lightAxis,
+        )
+    } else null
+
+    val isTinyPill = size.minDimension < 22.dp.toPx()
+    val bands = resolvedSpec.cushionBands.coerceIn(2, 6)
+    val fallbackBevelPx = bevelPx.coerceAtMost(size.minDimension * 0.16f)
+    val absorptionStrokes = if (!isTinyPill && resolvedSpec.chromaticDepth > 0.005f) {
+        Array(bands) { index -> Stroke(2f * fallbackBevelPx * (bands - index) / bands) }
+    } else null
+    val absorptionColors = if (absorptionStrokes != null) {
+        Array(bands) { index ->
+            val delta = (2 * index + 1).toFloat() / (bands * bands)
+            luminousEdge.copy(alpha = absorptionAlpha(resolvedSpec.chromaticDepth * delta))
+        }
+    } else null
+
+    val glintShoulderBrush = if (peakRim > 0.01f && !isTinyPill) {
+        Brush.linearGradient(
+            0.00f to Color.White.copy(alpha = (resolvedSpec.cushionPeakAlpha * 1.10f).coerceIn(0f, 0.22f)),
+            0.18f to Color.White.copy(alpha = (resolvedSpec.cushionPeakAlpha * 0.42f).coerceIn(0f, 0.12f)),
+            0.48f to Color.White.copy(alpha = 0.015f),
+            0.82f to Color.White.copy(alpha = (resolvedSpec.cushionPeakAlpha * 0.30f).coerceIn(0f, 0.09f)),
+            1.00f to Color.White.copy(alpha = (resolvedSpec.cushionPeakAlpha * 0.62f).coerceIn(0f, 0.15f)),
+            start = Offset.Zero,
+            end = lightAxis,
+        )
+    } else null
+    val reflection = Brush.linearGradient(
+        0.00f to Color.White.copy(alpha = peakRim),
+        0.14f to Color.White.copy(alpha = (peakRim * 0.56f).coerceIn(0f, 1f)),
+        0.34f to Color.White.copy(alpha = (peakRim * 0.14f).coerceIn(0f, 1f)),
+        0.50f to Color.White.copy(alpha = (minGrazing * peakRim).coerceIn(0f, 1f)),
+        0.72f to Color.White.copy(alpha = (peakRim * 0.12f).coerceIn(0f, 1f)),
+        0.88f to Color.White.copy(alpha = (peakRim * 0.34f).coerceIn(0f, 1f)),
+        1.00f to Color.White.copy(alpha = (peakRim * 0.56f).coerceIn(0f, 1f)),
         start = Offset.Zero,
         end = lightAxis,
     )
-    // Tiny pills (< 28dp) render only a single crisp Fresnel edge with zero soft interior bleed.
-    val isTinyPill = size.minDimension < 28.dp.toPx()
-    val bandStrokes: Array<Stroke>
-    val bandBrushes: Array<Brush>
-    if (isTinyPill) {
-        bandStrokes = arrayOf(Stroke(width = 2f * 1.05.dp.toPx()))
-        bandBrushes = arrayOf(primaryRimBrush)
-    } else {
-        val bandWidths = floatArrayOf(bevelPx, bevelPx * 0.66f, bevelPx * 0.36f, 1.05.dp.toPx())
-        bandStrokes = Array(bandWidths.size) { i -> Stroke(width = 2f * bandWidths[i]) }
-        bandBrushes = arrayOf(
-            // Deep inner meniscus body glow (soft glass wall thickness)
-            Brush.linearGradient(
-                0.00f to rimColor.copy(alpha = rimPeakAlpha * 0.095f),
-                0.28f to rimColor.copy(alpha = rimPeakAlpha * 0.025f),
-                0.55f to Color.Transparent,
-                0.84f to rimColor.copy(alpha = rimPeakAlpha * 0.030f),
-                1.00f to rimColor.copy(alpha = rimPeakAlpha * 0.075f),
-                start = Offset.Zero,
-                end = lightAxis,
-            ),
-            // Mid curved meniscus refraction band
-            Brush.linearGradient(
-                0.00f to rimColor.copy(alpha = rimPeakAlpha * 0.18f),
-                0.24f to rimColor.copy(alpha = rimPeakAlpha * 0.055f),
-                0.52f to Color.Black.copy(alpha = 0.08f),
-                0.80f to rimColor.copy(alpha = rimPeakAlpha * 0.065f),
-                1.00f to rimColor.copy(alpha = rimPeakAlpha * 0.14f),
-                start = Offset.Zero,
-                end = lightAxis,
-            ),
-            // Upper curved bevel shoulder highlight
-            Brush.linearGradient(
-                0.00f to rimColor.copy(alpha = rimPeakAlpha * 0.34f),
-                0.20f to rimColor.copy(alpha = rimPeakAlpha * 0.12f),
-                0.48f to Color.White.copy(alpha = 0.025f),
-                0.78f to rimColor.copy(alpha = rimPeakAlpha * 0.11f),
-                1.00f to rimColor.copy(alpha = rimPeakAlpha * 0.26f),
-                start = Offset.Zero,
-                end = lightAxis,
-            ),
-            // Primary directional 45° / 225° Fresnel specular glint
-            primaryRimBrush,
+    val glintShoulder = if (glintShoulderBrush != null) Stroke(2f * resolvedSpec.shoulderWidthDp.dp.toPx()) else null
+    val glint = Stroke(2f * (resolvedSpec.rimWidthDp * 0.68f).dp.toPx())
+    val outerSealColor = atmosphericEdge.copy(alpha = resolvedSpec.outerSealAlpha.coerceIn(0f, 0.08f))
+    val outerSealStroke = if (resolvedSpec.outerSealAlpha > 0.004f) {
+        Stroke(2f * (resolvedSpec.outerSealWidthDp * 0.65f).dp.toPx())
+    } else null
+
+    val refinedStatic = lightweight && highDetailStaticTexture
+    val refinedBottomContactBrush = if (refinedStatic) {
+        Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.78f to Color.Transparent,
+            1.00f to luminousEdge.copy(alpha = if (active) 0.16f else 0.10f),
         )
+    } else null
+    val refinedBottomContactStroke = if (refinedStatic) Stroke(2f * 0.75.dp.toPx()) else null
+
+    onDrawWithContent {
+        if (bodyBrush != null) {
+            drawOutline(outline, bodyBrush)
+        }
+        if (skylight != null) {
+            drawOutline(outline, skylight)
+        }
+        if (absorptionStrokes != null && absorptionColors != null) {
+            for (i in absorptionStrokes.indices) {
+                drawOutline(outline, absorptionColors[i], style = absorptionStrokes[i])
+            }
+        }
+        if (refinedBottomContactBrush != null && refinedBottomContactStroke != null) {
+            drawOutline(outline, refinedBottomContactBrush, style = refinedBottomContactStroke)
+        }
+        drawContent()
+        if (glintShoulderBrush != null && glintShoulder != null) {
+            drawOutline(outline, glintShoulderBrush, style = glintShoulder)
+        }
+        drawOutline(outline, reflection, style = glint)
+        if (outerSealStroke != null) {
+            drawOutline(outline, outerSealColor, style = outerSealStroke)
+        }
     }
-    val outerSealStroke = Stroke(width = 2f * 0.55.dp.toPx())
-    val outerSealColor = Color.Black.copy(alpha = 0.42f)
+}
+
+/**
+ * Unified 3D curved meniscus optics for Night smoked-obsidian glass surfaces across ALL levels
+ * (`SURFACE` cards/pills, `CHROME` floating islands, and `MODAL` popup cards) (P-2OP / ISS-428).
+ * Uses continuous per-pixel AGSL SDF shading on Android 13+ and clean curved bands on API < 33.
+ */
+public fun Modifier.nightCurvedGlassSurface(
+    shape: Shape,
+    topBase: Color,
+    midBase: Color,
+    botBase: Color,
+    topAlpha: Float,
+    midAlpha: Float,
+    botAlpha: Float,
+    rimColor: Color,
+    bevel: Dp = 11.5.dp,
+    sheenAlpha: Float = 0.075f,
+    rimPeakAlpha: Float = 0.48f,
+    drawBody: Boolean = true,
+    tint: Color = Color.Unspecified,
+    emphasized: Boolean = false,
+    edgeSpec: GlassEdgeTransitionSpec? = null,
+): Modifier = drawWithCache {
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val resolvedSpec = edgeSpec ?: resolveGlassEdgeTransitionSpec(
+        level = UnifiedGlassLevel.CHROME,
+        night = true,
+        hasLiveBlur = !drawBody,
+        emphasized = emphasized,
+    )
+    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
+    val crystalRim = lerp(rimColor, Color(0xFFE6F3FF), 0.35f)
+    val jewelTint = if (emphasized && hasTint) lerp(tint.copy(alpha = 1f), crystalRim, 0.35f) else crystalRim
+
+    val dimCapPx = (size.minDimension * 0.28f).coerceAtLeast(2.0.dp.toPx())
+    val maxCornerPx = if (shape is CornerBasedShape) {
+        maxOf(
+            shape.topStart.toPx(size, this),
+            shape.topEnd.toPx(size, this),
+            shape.bottomStart.toPx(size, this),
+            shape.bottomEnd.toPx(size, this),
+        )
+    } else {
+        Float.POSITIVE_INFINITY
+    }
+    val cornerCapPx = if (maxCornerPx > 1f) (maxCornerPx * 0.85f).coerceAtLeast(2.5.dp.toPx()) else dimCapPx
+    val requestedBevelDp = if (edgeSpec != null) resolvedSpec.bevelDp.dp else maxOf(bevel, resolvedSpec.bevelDp.dp)
+    val bevelPx = requestedBevelDp.toPx()
+        .coerceAtLeast(2.5.dp.toPx())
+        .coerceAtMost(minOf(dimCapPx, cornerCapPx))
+
+    // Path 1 (Android 13+ / API 33+): Continuous per-pixel AGSL SDF night obsidian glass optics.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && resolvedSpec.useContinuousAgslShader) {
+        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+            shape = shape,
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
+        val agslBodyBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            bevelPx = bevelPx,
+            bodyTop = if (drawBody) topBase.copy(alpha = topAlpha) else Color.Transparent,
+            bodyMid = if (drawBody) midBase.copy(alpha = midAlpha) else Color.Transparent,
+            bodyBot = if (drawBody) botBase.copy(alpha = botAlpha) else Color.Transparent,
+            jewelTint = jewelTint,
+            chromaticDepth = resolvedSpec.chromaticDepth,
+            rimColor = crystalRim,
+            shoulderPeak = resolvedSpec.cushionPeakAlpha,
+            skylightPeak = sheenAlpha,
+            grazingWrap = resolvedSpec.rimMinGrazingFactor,
+            night = true,
+        )
+        val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx(),
+            jewelTint = jewelTint,
+            rimColor = crystalRim,
+            rimPeak = rimPeakAlpha.coerceIn(0f, 0.60f),
+            shoulderPeak = 0f,
+            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
+            outerSealAlpha = resolvedSpec.outerSealAlpha,
+            night = true,
+        )
+        if (agslBodyBrush != null && agslRimBrush != null) {
+            return@drawWithCache onDrawWithContent {
+                drawRect(brush = agslBodyBrush)
+                drawContent()
+                drawRect(brush = agslRimBrush)
+            }
+        }
+    }
+
+    // Path 2 (API < 33 Tablet / JVM fallback): crisp curved obsidian bevel without chalky white bands.
+    val bodyBrush = if (drawBody) {
+        Brush.verticalGradient(
+            0.00f to topBase.copy(alpha = topAlpha),
+            0.48f to midBase.copy(alpha = midAlpha),
+            1.00f to botBase.copy(alpha = botAlpha),
+        )
+    } else null
+    val domeSheenBrush = Brush.verticalGradient(
+        0.00f to Color.White.copy(alpha = sheenAlpha),
+        0.18f to Color.White.copy(alpha = sheenAlpha * 0.28f),
+        0.42f to Color.Transparent,
+        0.88f to Color.Transparent,
+        1.00f to rimColor.copy(alpha = (sheenAlpha * 0.85f).coerceAtMost(0.08f)),
+    )
+    val normal = Offset(1f / w, 1f / h)
+    val lightAxis = normal * (2f / normal.getDistanceSquared())
+    val minGrazing = resolvedSpec.rimMinGrazingFactor.coerceIn(0.04f, 0.20f)
+    val clampedNightRim = rimPeakAlpha.coerceIn(0f, 0.60f)
+    val primaryRimBrush = Brush.linearGradient(
+        0.00f to crystalRim.copy(alpha = clampedNightRim),
+        0.16f to crystalRim.copy(alpha = clampedNightRim * 0.48f),
+        0.48f to crystalRim.copy(alpha = (clampedNightRim * minGrazing).coerceAtLeast(0.03f)),
+        0.80f to crystalRim.copy(alpha = clampedNightRim * 0.34f),
+        1.00f to crystalRim.copy(alpha = clampedNightRim * 0.56f),
+        start = Offset.Zero,
+        end = lightAxis,
+    )
+    val isTinyPill = size.minDimension < 22.dp.toPx()
+    val shoulderStroke = if (!isTinyPill) Stroke(width = 2f * resolvedSpec.shoulderWidthDp.dp.toPx()) else null
+    val shoulderBrush = if (!isTinyPill) {
+        Brush.linearGradient(
+            0.00f to crystalRim.copy(alpha = clampedNightRim * 0.24f),
+            0.20f to crystalRim.copy(alpha = clampedNightRim * 0.10f),
+            0.50f to crystalRim.copy(alpha = clampedNightRim * 0.03f),
+            0.80f to crystalRim.copy(alpha = clampedNightRim * 0.08f),
+            1.00f to crystalRim.copy(alpha = clampedNightRim * 0.16f),
+            start = Offset.Zero,
+            end = lightAxis,
+        )
+    } else null
+    val primaryRimStroke = Stroke(width = 2f * (resolvedSpec.rimWidthDp * 0.68f).dp.toPx())
+    val outerSealStroke = Stroke(width = 2f * (resolvedSpec.outerSealWidthDp * 0.65f).dp.toPx())
+    val outerSealColor = Color.Black.copy(alpha = resolvedSpec.outerSealAlpha)
 
     onDrawWithContent {
         if (bodyBrush != null) {
@@ -381,9 +589,179 @@ public fun Modifier.nightCurvedGlassSurface(
         }
         drawOutline(outline = outline, brush = domeSheenBrush)
         drawContent()
-        for (i in bandStrokes.indices) {
-            drawOutline(outline = outline, brush = bandBrushes[i], style = bandStrokes[i])
+        if (shoulderBrush != null && shoulderStroke != null) {
+            drawOutline(outline = outline, brush = shoulderBrush, style = shoulderStroke)
         }
+        drawOutline(outline = outline, brush = primaryRimBrush, style = primaryRimStroke)
         drawOutline(outline = outline, color = outerSealColor, style = outerSealStroke)
+    }
+}
+
+/**
+ * Reusable curved glass edge-transition finish (no body fill) for glass surfaces that own their own
+ * backing veil (e.g. Dialog sheets, backdrop-excluded islands, and floating sidebars), keeping
+ * 100% visual edge-transition parity with [unifiedGlassSurface] (ISS-428).
+ */
+public fun Modifier.glassCurvedEdgeOverlay(
+    shape: Shape,
+    night: Boolean,
+    level: UnifiedGlassLevel,
+    tint: Color = Color.Unspecified,
+    emphasized: Boolean = false,
+    rimColor: Color = if (night) Color(0xFFD4DAE4) else Color.White,
+    rimPeakAlpha: Float = if (night) 0.46f else 0.56f,
+    sheenAlpha: Float = if (night) 0.055f else 0.075f,
+    isTablet: Boolean = false,
+): Modifier {
+    val fastShape = resolveFastGlassShape(shape = shape, fallbackCornerDp = 20.dp)
+    val spec = resolveGlassEdgeTransitionSpec(
+        level = level,
+        night = night,
+        hasLiveBlur = true,
+        emphasized = emphasized,
+        isTablet = isTablet,
+    )
+    return if (night) {
+        this.nightCurvedGlassSurface(
+            shape = fastShape,
+            topBase = Color.Transparent,
+            midBase = Color.Transparent,
+            botBase = Color.Transparent,
+            topAlpha = 0f,
+            midAlpha = 0f,
+            botAlpha = 0f,
+            rimColor = rimColor,
+            bevel = spec.bevelDp.dp,
+            sheenAlpha = sheenAlpha,
+            rimPeakAlpha = rimPeakAlpha,
+            drawBody = false,
+            tint = tint,
+            emphasized = emphasized,
+            edgeSpec = spec,
+        )
+    } else {
+        this.dayGlassSurface(
+            shape = fastShape,
+            tint = tint,
+            active = emphasized,
+            surfaceCore = Color.Transparent,
+            bevel = spec.bevelDp.dp,
+            lightweight = false,
+            reducedBevelBands = resolveReducedDayGlassBevelBands(isTablet = isTablet),
+            rimPeakAlpha = rimPeakAlpha,
+            sheenAlpha = sheenAlpha,
+            edgeSpec = spec,
+            drawBody = false,
+        )
+    }
+}
+
+internal fun resolveSafeGlassBevelPx(
+    requestedPx: Float,
+    minBevelPx: Float,
+    minDimensionPx: Float,
+): Float {
+    val maxBevelPx = (minDimensionPx * 0.28f).coerceAtLeast(1f)
+    val safeMinPx = minOf(minBevelPx, maxBevelPx).coerceAtLeast(1f)
+    return requestedPx.coerceIn(safeMinPx, maxBevelPx)
+}
+
+/**
+ * Unified cached AGSL curved-glass bevel & unclipped directional Fresnel edge finish for
+ * `kyant-backdrop`-powered surfaces (`CHROME` bars/dock/orbs, `SURFACE` wallpaper-lens cards,
+ * `MODAL` sheets, and `chatBubbleGlass`), replacing `kyant-backdrop`'s `BlendMode.Plus`
+ * `HighlightNode` and `InnerShadowNode` (eliminating clipped `#FFFFFF` wireframes and 2 offscreen
+ * GraphicsLayer passes per control while keeping 100% of real `lens` refraction and clear
+ * interior transmission intact, ISS-428 / P-3ZN / P-3ZR / P-3ZS).
+ */
+internal fun Modifier.glassCurvedBevelFinish(
+    shape: Shape,
+    night: Boolean,
+    rimColor: Color,
+    edgeTint: Color,
+    bevelDp: Float,
+    rimWidthDp: Float,
+    rimPeak: Float,
+    cushionPeak: Float,
+    curvatureShadeAlpha: Float,
+    outerSealAlpha: Float,
+    skylightPeak: Float,
+    rimMinGrazing: Float = if (night) 0.045f else 0.040f,
+): Modifier = drawWithCache {
+    if (size.width < 1f || size.height < 1f) {
+        return@drawWithCache onDrawWithContent { drawContent() }
+    }
+    val w = size.width
+    val h = size.height
+    val minDim = size.minDimension
+    val bevelPx = resolveSafeGlassBevelPx(
+        requestedPx = bevelDp.dp.toPx(),
+        minBevelPx = 2.5.dp.toPx(),
+        minDimensionPx = minDim,
+    )
+    val rimWidthPx = rimWidthDp.dp.toPx().coerceAtLeast(1f)
+    val resolvedRim = if (night) lerp(rimColor, Color(0xFFE6F3FF), 0.38f) else Color.White
+    val atmosphericEdge = if (night) Color.Black else resolveAtmosphericGlassEdgeColor(edgeTint)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+            shape = shape,
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
+        val bevelBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            bevelPx = bevelPx,
+            bodyTop = Color.Transparent,
+            bodyMid = Color.Transparent,
+            bodyBot = Color.Transparent,
+            jewelTint = atmosphericEdge,
+            chromaticDepth = if (night) 0f else curvatureShadeAlpha,
+            rimColor = resolvedRim,
+            shoulderPeak = cushionPeak,
+            skylightPeak = skylightPeak,
+            grazingWrap = rimMinGrazing,
+            night = night,
+        )
+        val rimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
+            size = size,
+            cornerRadiiPx = radiiPx,
+            rimWidthPx = rimWidthPx,
+            jewelTint = atmosphericEdge,
+            rimColor = resolvedRim,
+            rimPeak = rimPeak,
+            shoulderPeak = 0f,
+            rimMinGrazing = rimMinGrazing,
+            outerSealAlpha = outerSealAlpha,
+            night = night,
+        )
+        if (bevelBrush != null && rimBrush != null) {
+            return@drawWithCache onDrawWithContent {
+                drawRect(brush = bevelBrush)
+                drawContent()
+                drawRect(brush = rimBrush)
+            }
+        }
+    }
+
+    // Defensive Canvas fallback if RuntimeShader creation fails on an unusual GPU driver.
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val normal = Offset(1f / w, 1f / h)
+    val lightAxis = normal * (2f / normal.getDistanceSquared())
+    val rimBrush = Brush.linearGradient(
+        0.00f to resolvedRim.copy(alpha = rimPeak.coerceIn(0f, 0.64f)),
+        0.22f to resolvedRim.copy(alpha = (rimPeak * 0.28f).coerceIn(0f, 0.28f)),
+        0.50f to resolvedRim.copy(alpha = (rimPeak * rimMinGrazing).coerceIn(0f, 0.08f)),
+        0.82f to resolvedRim.copy(alpha = (rimPeak * 0.24f).coerceIn(0f, 0.22f)),
+        1.00f to resolvedRim.copy(alpha = (rimPeak * 0.54f).coerceIn(0f, 0.40f)),
+        start = Offset.Zero,
+        end = lightAxis,
+    )
+    val stroke = Stroke(width = 2f * (rimWidthPx * 0.65f))
+    onDrawWithContent {
+        drawContent()
+        drawOutline(outline = outline, brush = rimBrush, style = stroke)
     }
 }

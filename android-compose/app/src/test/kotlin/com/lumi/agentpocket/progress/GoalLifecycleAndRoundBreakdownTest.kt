@@ -17,6 +17,37 @@ import org.junit.Test
 class GoalLifecycleAndRoundBreakdownTest {
 
     @Test
+    fun clearedGoalCannotBeRevivedByItsReceiptOrRemoveALaterGoal() {
+        val sid = "codex:home"
+        fun receipt(id: String, session: String = sid, name: String = "goal") = SlashReceipt(
+            intent = SlashIntent(session, name, JSONObject().put("operationId", id)),
+            message = "accepted", mode = SlashReceipt.Mode.ACCEPTED, observedRunning = true
+        )
+        val old = receipt("old")
+        val other = receipt("other", "codex:work")
+        val compact = receipt("compact", name = "compact")
+        val pending = mutableMapOf("owner" to listOf(old, compact), "other" to listOf(other))
+        fun card() = resolveGoalTaskCardState(sid, "idle", "idle", runProgress = null,
+            planSteps = emptyList(), receiptGroups = pending.values)
+        fun beginClear() = captureGoalClear(sid, pending) { owner, id ->
+            pending[owner] = pending.getValue(owner).filterNot { it.intent.id == id }
+        }
+        val confirmed = beginClear()
+        assertTrue(card().active)
+        confirmed()
+        assertFalse(card().active)
+        assertEquals(listOf(compact), pending["owner"])
+        assertEquals(listOf(other), pending["other"])
+        pending["owner"] = listOf(old)
+        val late = beginClear()
+        val fresh = receipt("new")
+        pending["owner"] = listOf(fresh)
+        late()
+        assertEquals(listOf(fresh), pending["owner"])
+        assertTrue(card().active)
+    }
+
+    @Test
     fun shortSheetEntranceStartsNearItsAnchorAndStandardSheetsStartOffscreen() {
         assertEquals(900f, sheetEntranceOffsetPx(900f, 0f, null), 0.001f)
         assertEquals(48f, sheetEntranceOffsetPx(900f, 0f, 48f), 0.001f)

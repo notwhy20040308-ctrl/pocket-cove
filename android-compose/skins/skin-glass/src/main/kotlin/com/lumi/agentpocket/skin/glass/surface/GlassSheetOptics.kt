@@ -207,11 +207,11 @@ public fun Modifier.composerSubtleTopRim(
     return drawWithCache {
         val outline = fastShape.createOutline(size, layoutDirection, this)
         val rimBrush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = if (night) (if (emphasized) 0.56f else 0.28f) else (if (emphasized) 0.92f else 0.78f)),
-            0.48f to if (emphasized && accent != Color.Unspecified) accent.copy(alpha = if (night) 0.28f else 0.24f) else Color.Transparent,
-            1.00f to Color.White.copy(alpha = if (night) 0.06f else 0.18f),
+            0.00f to Color.White.copy(alpha = if (night) (if (emphasized) 0.44f else 0.24f) else (if (emphasized) 0.58f else 0.46f)),
+            0.48f to if (emphasized && accent != Color.Unspecified) accent.copy(alpha = if (night) 0.22f else 0.18f) else Color.Transparent,
+            1.00f to Color.White.copy(alpha = if (night) 0.05f else 0.14f),
         )
-        val stroke = Stroke(width = if (emphasized) 0.75.dp.toPx() else 0.5.dp.toPx())
+        val stroke = Stroke(width = if (emphasized) 0.70.dp.toPx() else 0.5.dp.toPx())
         onDrawWithContent {
             drawContent()
             drawOutline(outline = outline, brush = rimBrush, style = stroke)
@@ -229,12 +229,12 @@ public fun Modifier.composerTopSpecularRim(
     return drawWithCache {
         val outline = fastShape.createOutline(size, layoutDirection, this)
         val rimBrush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = if (night) (if (emphasized) 0.62f else 0.44f) else (if (emphasized) 0.96f else 0.86f)),
-            0.38f to accent.copy(alpha = if (emphasized) (if (night) 0.42f else 0.34f) else (if (night) 0.14f else 0.12f)),
+            0.00f to Color.White.copy(alpha = if (night) (if (emphasized) 0.48f else 0.34f) else (if (emphasized) 0.62f else 0.52f)),
+            0.38f to accent.copy(alpha = if (emphasized) (if (night) 0.32f else 0.24f) else (if (night) 0.12f else 0.10f)),
             0.78f to Color.Transparent,
-            1.00f to Color.White.copy(alpha = if (night) 0.12f else 0.26f),
+            1.00f to Color.White.copy(alpha = if (night) 0.10f else 0.18f),
         )
-        val stroke = Stroke(width = 0.85.dp.toPx())
+        val stroke = Stroke(width = 0.70.dp.toPx())
         onDrawWithContent {
             drawContent()
             drawOutline(outline = outline, brush = rimBrush, style = stroke)

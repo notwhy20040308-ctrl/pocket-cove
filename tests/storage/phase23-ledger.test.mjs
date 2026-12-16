@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { codexWorkFact } from "../gateway/adapters/codex/adapter.mjs";
-import { codexSessionCommands } from "../gateway/adapters/codex/session-commands.mjs";
-import { createSession } from "../gateway/application/session-creation.mjs";
-import { FirstMessage } from "../gateway/contracts/session-commands.mjs";
-import { HttpError } from "../gateway/shared/common.mjs";
-import { operations } from "../gateway/storage/operations.mjs";
-import { sessionMutations } from "../gateway/storage/session-mutations.mjs";
-import { tmpdir } from "node:os";
+import { codexWorkFact } from "../../gateway/adapters/codex/adapter.mjs";
+import { codexSessionCommands } from "../../gateway/adapters/codex/session-commands.mjs";
+import { createSession } from "../../gateway/application/session-creation.mjs";
+import { FirstMessage } from "../../gateway/contracts/session-commands.mjs";
+import { HttpError } from "../../gateway/shared/common.mjs";
+import { operations } from "../../gateway/storage/operations.mjs";
+import { sessionMutations } from "../../gateway/storage/session-mutations.mjs";
 
 async function storePath(t, name) {
-  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? tmpdir());
+  const parent = resolve(process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-test"));
   await mkdir(parent, { recursive: true });
   const directory = await mkdtemp(join(parent, "phase23-ledger-"));
   t.after(async () => {
@@ -98,12 +98,12 @@ test("preparation pins the native target before attachment I/O and resumes on th
   const opts = { mode: "queue", canReconcile: true, attachmentIds: ["attachment"] };
   let store = operations(file, () => now);
   try {
-    const waiting = await store.send(key, "upload", "message", (_profile, { pinNativeTarget }) => {
-      pinNativeTarget("conversation-a");
-      throw Object.assign(new HttpError(503, "WAITING_FOR_ATTACHMENT_UPLOAD", "fixture"), { retryPreparation: true });
+    const waiting = await store.send(key, "upload", "message", async (_profile, { pinNativeTarget }) => {
+      await pinNativeTarget("conversation-a");
+      throw Object.assign(new HttpError(503, "WAITING_FOR_LUMI_UPLOAD", "fixture"), { retryPreparation: true });
     }, () => assert.fail("send called during attachment retry"), opts);
     assert.equal(waiting.receiptState, "accepted");
-    assert.equal(waiting.waitReason, "WAITING_FOR_ATTACHMENT_UPLOAD");
+    assert.equal(waiting.waitReason, "WAITING_FOR_LUMI_UPLOAD");
     assert.equal(waiting.nextObservationAt, undefined);
   } finally {
     await store.close();

@@ -32,6 +32,8 @@ internal fun UnifiedHomeSubrouteContent(
     onOpenSession: (SessionProjection) -> Unit,
     onRequestArchiveSession: (SessionProjection) -> Unit,
     onLoadMoreSessions: () -> Unit,
+    showArchivedInRecent: Boolean = false,
+    archivedRefreshNonce: Int = 0,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
@@ -55,6 +57,16 @@ internal fun UnifiedHomeSubrouteContent(
 
     when (route) {
         "recent" -> {
+            if (showArchivedInRecent) {
+                ArchivedSessionsPane(
+                    topPadding = topListPad,
+                    bottomPadding = 104.dp,
+                    refreshNonce = archivedRefreshNonce,
+                    tokens = tokens,
+                    provider = provider,
+                )
+                return
+            }
             val recentPhase = resolveHomeSessionsSurfacePhase(
                 sessionCount = sessions.size,
                 loading = derived.loading,

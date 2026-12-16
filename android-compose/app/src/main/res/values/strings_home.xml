@@ -15,6 +15,35 @@
     <string name="home_group_time">Time</string>
     <string name="home_group_platform">Platform</string>
     <string name="home_group_project">Project</string>
+    <string name="home_group_archived">Archived</string>
+    <string name="home_archived_title">Archived</string>
+    <string name="home_archived_subtitle">Inspect history or restore to owning device</string>
+    <string name="home_archived_back_all">All Sessions</string>
+    <string name="home_archived_search_placeholder">Search archived sessions by title…</string>
+    <string name="home_archived_all_devices">All PCs</string>
+    <string name="home_archived_loading">Loading archived sessions…</string>
+    <string name="home_archived_empty_title">No archived sessions</string>
+    <string name="home_archived_empty_subtitle">Archived Codex and Antigravity sessions appear here</string>
+    <string name="home_archived_search_empty_title">No matching archived sessions</string>
+    <string name="home_archived_search_empty_subtitle">Try another title keyword or switch device filter</string>
+    <string name="home_archived_clear_search">Clear search</string>
+    <string name="home_archived_load_error_title">Unable to load archived sessions</string>
+    <string name="home_archived_partial_error_banner">Some devices failed to load archives: %1$s</string>
+    <string name="home_archived_retry">Retry</string>
+    <string name="home_archived_action_restore">Restore</string>
+    <string name="home_archived_action_restoring">Restoring…</string>
+    <string name="home_archived_action_view_entry">View archived sessions</string>
+    <string name="home_archived_count_fmt">%1$d archived</string>
+    <string name="home_archived_search_count_fmt">%1$d matches</string>
+    <string name="home_archived_toast_restored">Restored to %2$s: %1$s</string>
+    <string name="home_archived_err_device_mismatch">Unable to verify owning computer; cross-device action blocked</string>
+    <string name="home_archived_err_identity_missing">Device identity not ready; reconnect this computer first</string>
+    <string name="home_archived_err_identity_duplicate">Duplicate device identity detected; cross-device read blocked</string>
+    <string name="home_archived_err_device_unreachable">Unable to reach this computer gateway</string>
+    <string name="home_archived_err_unconfirmed">Gateway did not confirm unarchive; please retry</string>
+    <string name="home_archived_err_partial_platforms">Some platforms unavailable: %1$s</string>
+    <string name="home_archived_cd_clear_search">Clear archive search</string>
+    <string name="home_archived_cd_restore_session">Restore session %1$s</string>
     <string name="home_unassigned_name">Unassigned</string>
 
     <!-- Home Sessions Card, Directory Groups & Empty/Loading States -->
@@ -186,6 +215,9 @@
     <string name="dir_err_archive_unconfirmed">Gateway did not confirm archive</string>
     <string name="dir_toast_archived">Archived: %1$s</string>
     <string name="dir_toast_archive_failed">Archive failed: %1$s</string>
+    <string name="dir_err_unarchive_unconfirmed">Gateway did not confirm unarchive</string>
+    <string name="dir_toast_unarchived">Restored: %1$s</string>
+    <string name="dir_toast_unarchive_failed">Restore failed: %1$s</string>
     <string name="dir_err_check_gateway">Check desktop gateway</string>
     <string name="dir_toast_name_restored">Original name restored</string>
     <string name="dir_toast_nickname_saved">Nickname saved</string>
@@ -208,7 +240,11 @@
     <string name="vm_toast_cannot_open_session">Unable to open this session right now</string>
     <string name="vm_toast_palette">Palette: %1$s</string>
     <string name="vm_toast_preview_cache_limit">Preview cache limit: %1$d MB</string>
+    <string name="vm_toast_image_cache_limit">Image cache pool limit: %1$d MB</string>
+    <string name="vm_toast_video_cache_limit">Video cache pool limit: %1$d MB</string>
     <string name="vm_toast_preview_cache_cleared">Chat preview cache cleared</string>
+    <string name="vm_toast_image_cache_cleared">Image cache pool cleared</string>
+    <string name="vm_toast_video_cache_cleared">Video cache pool cleared</string>
     <string name="vm_toast_stream_pace">Streaming render: %1$s (%2$s)</string>
     <string name="vm_toast_switched_platform_fmt">Switched to %1$s feed</string>
     <string name="vm_err_no_coordinator">No available coordinator session — refresh sessions first</string>

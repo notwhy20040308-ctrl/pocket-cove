@@ -35,6 +35,7 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.kyant.capsule)
+  implementation(libs.kyant.backdrop)
   implementation(libs.haze)
   implementation(libs.haze.materials)
   testImplementation(libs.junit)

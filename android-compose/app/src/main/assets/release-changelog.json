@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.1.13",
+      "versionCode": 15,
+      "date": "2026-12-16",
+      "title": "Curved 3D Liquid Glass Overhaul, Native Markdown Images & Carousel, Archived Session Recovery & Multi-PC Polish",
+      "highlights": [
+        "Liquid Glass optical overhaul: Android 13+ phones now combine live GPU curved-lens refraction across bars, bottom dock, floating orbs, cards, and chat bubbles with C-infinity unclipped bevel lighting, 3D card float elevation, and smooth Snowglobe crystal surfaces (plus zero-FBO savings)",
+        "Markdown rich media & Codex inline images: native embedded local image previews, Antigravity carousel multi-image pagers, GitHub Alerts cards, and full-message immersive lightbox swiping across chat replies, commentary/async notices, and document reader",
+        "Archived sessions recovery & 1-tap access: list, search, filter by computer, inspect read-only history, and unarchive Codex & Antigravity sessions cleanly across Phone (1-tap Home card footer & All Sessions header) and Tablet",
+        "Project Hub project switcher with alias normalization & last-project persistence, paired PC identity inheritance on QR re-scan, /setup Start on Login toggle, and Windows/Linux gateway CI hardening"
+      ]
+    },
+    {
       "versionName": "0.1.12",
       "versionCode": 14,
       "date": "2026-12-11",

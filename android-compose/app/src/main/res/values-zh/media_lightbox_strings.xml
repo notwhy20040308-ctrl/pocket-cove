@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_lightbox_play_cd">播放</string>
+    <string name="media_lightbox_pause_cd">暂停</string>
+    <string name="media_lightbox_skip_back_cd">后退 5 秒</string>
+    <string name="media_lightbox_skip_forward_cd">快进 5 秒</string>
+    <string name="media_lightbox_seek_back_badge">-5s</string>
+    <string name="media_lightbox_seek_forward_badge">+5s</string>
+    <string name="media_lightbox_loop_on_cd">已开启循环播放</string>
+    <string name="media_lightbox_loop_off_cd">已关闭循环播放</string>
+    <string name="media_lightbox_speed_cd">倍速 %1$s</string>
+    <string name="media_lightbox_mute_cd">静音</string>
+    <string name="media_lightbox_unmute_cd">取消静音</string>
+    <string name="media_lightbox_fit_screen_cd">适应屏幕</string>
+    <string name="media_lightbox_fill_screen_cd">铺满屏幕</string>
+    <string name="media_lightbox_scrubber_cd">播放进度条</string>
+    <string name="media_lightbox_rotate_landscape_cd">切换横屏</string>
+    <string name="media_lightbox_rotate_portrait_cd">退出横屏</string>
+    <string name="media_lightbox_save_gallery_cd">保存到相册</string>
+    <string name="media_lightbox_saved_gallery">已保存到相册</string>
+    <string name="media_lightbox_save_failed">保存失败</string>
+    <string name="media_lightbox_share_cd">分享</string>
+    <string name="media_lightbox_share_chooser_title">分享媒体</string>
+    <string name="media_lightbox_share_failed">分享失败</string>
+    <string name="media_lightbox_exporting_pct">正在导出 %1$d%%…</string>
+    <string name="media_lightbox_reset_zoom_cd">还原缩放 %1$s</string>
+    <string name="media_lightbox_png_short">PNG</string>
+    <string name="media_lightbox_filmstrip_item_cd">第 %1$d 项，共 %2$d 项</string>
+</resources>

@@ -376,6 +376,9 @@ internal fun parseMarkdownDocResponse(
         ext = ext,
         fileName = kindHintName
     )
+    val (embeddedMedia, embeddedMediaGallery) = parseEmbeddedDocumentMedia(
+        docObj.optJSONArray("embeddedMedia") ?: response.optJSONArray("embeddedMedia")
+    )
     return MarkdownDocPayload(
         fileName = fileName,
         content = content,
@@ -386,7 +389,9 @@ internal fun parseMarkdownDocResponse(
         title = title,
         review = ReaderVersion.from(response.optJSONObject("review")),
         docKind = docKind,
-        ext = ext
+        ext = ext,
+        embeddedMedia = embeddedMedia,
+        embeddedMediaGallery = embeddedMediaGallery,
     )
 }
 
@@ -522,12 +527,15 @@ internal suspend fun fetchMessageMarkdownDoc(
                     refIndex = request.refIndex,
                     rev = request.rev
                 )
-                var res = readReviewedContent(context, store, path, "content", event, cached?.etag)
+                val nowMs = System.currentTimeMillis()
+                val cachedHasExpiredMedia = cached?.payload?.embeddedMediaGallery?.any { it.isExpired(nowMs) } == true
+                val conditionalEtag = if (cachedHasExpiredMedia) null else cached?.etag
+                var res = readReviewedContent(context, store, path, "content", event, conditionalEtag)
                 if (res.notModified) {
-                    if (cached != null) {
+                    if (cached != null && !cachedHasExpiredMedia) {
                         return@withContext MarkdownDocFetchResult.Success(cached.payload)
                     }
-                    // 304 without cached payload -> re-issue one unconditional GET
+                    // 304 without fresh cached payload -> re-issue one unconditional GET
                     res = PocketHttp.requestWithEtag(context, store, path, null)
                 }
                 val body = res.body ?: return@withContext MarkdownDocFetchResult.Unavailable(
@@ -627,6 +635,32 @@ internal fun buildOfflineDemoFileDiff(
     request: ReaderSheetRequest.ToolChildDiff,
     context: Context? = null
 ): FileDiffPayload = OfflineDemoPackRepository.fileDiff(request, context = context)
+
+internal suspend fun refreshMarkdownDocEmbeddedMedia(
+    context: Context,
+    request: ReaderSheetRequest.MessageMarkdownDoc,
+    event: String? = null
+): Pair<Map<String, PocketModels.RichMediaRef>, List<PocketModels.RichMediaRef>>? {
+    if (isReaderDemoSession(request.sessionId)) return null
+    return withContext(Dispatchers.IO) {
+        try {
+            val basePath = buildMarkdownDocPath(request)
+            val selector = event?.takeIf { it.isNotBlank() }?.let { "&event=$it" }.orEmpty()
+            PocketStore(context).use { store ->
+                val res = PocketHttp.requestWithEtag(context, store, "$basePath&review=meta$selector", null)
+                val body = res.body ?: return@withContext null
+                parseEmbeddedDocumentMedia(
+                    body.optJSONArray("embeddedMedia")
+                        ?: body.optJSONObject("document")?.optJSONArray("embeddedMedia")
+                )
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
 
 internal fun buildOfflineDemoMarkdownDoc(
     request: ReaderSheetRequest.MessageMarkdownDoc,

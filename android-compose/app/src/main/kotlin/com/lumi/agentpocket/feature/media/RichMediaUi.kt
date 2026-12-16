@@ -5,14 +5,32 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +57,226 @@ import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 internal data class OpenedRichMediaImage(
     val sessionId: String,
     val messageId: String,
-    val ref: PocketModels.RichMediaRef
-)
+    val ref: PocketModels.RichMediaRef,
+    val gallery: List<PocketModels.RichMediaRef> = listOf(ref),
+    val initialIndex: Int = 0
+) {
+    val resolvedGallery: List<PocketModels.RichMediaRef>
+        get() = normalizeLightboxGallery(ref, gallery, initialIndex).first
+
+    val resolvedInitialIndex: Int
+        get() = normalizeLightboxGallery(ref, gallery, initialIndex).second
+}
 
 internal fun resolveRichImageRefs(node: PocketModels.TurnNode): List<PocketModels.RichMediaRef> {
     if (node.role == "user" || node.richRefs.isEmpty()) return emptyList()
     return node.richRefs.filter { it.isFetchableImage() || it.isPlayableClip }
+}
+
+internal sealed interface ChatRichMediaBlock {
+    data class Text(
+        val text: String,
+        val richRefs: List<PocketModels.RichMediaRef>,
+    ) : ChatRichMediaBlock
+
+    data class ImageGroup(
+        val refs: List<PocketModels.RichMediaRef>,
+    ) : ChatRichMediaBlock
+}
+
+internal data class ChatRichMediaLayout(
+    val blocks: List<ChatRichMediaBlock>,
+    val remainingMediaRefs: List<PocketModels.RichMediaRef>,
+    val allGalleryRefs: List<PocketModels.RichMediaRef>,
+) {
+    val hasInlineImages: Boolean
+        get() = blocks.any { it is ChatRichMediaBlock.ImageGroup }
+}
+
+private data class ChatLineSpan(
+    val start: Int,
+    val contentEnd: Int,
+    val end: Int,
+)
+
+private fun scanChatLines(text: String): List<ChatLineSpan> {
+    val len = text.length
+    if (len == 0) return emptyList()
+    val lines = ArrayList<ChatLineSpan>(8)
+    var pos = 0
+    while (pos < len) {
+        val nl = text.indexOf('\n', pos)
+        val rawEnd = if (nl >= 0) nl else len
+        val contentEnd = if (rawEnd > pos && text[rawEnd - 1] == '\r') rawEnd - 1 else rawEnd
+        val next = if (nl >= 0) nl + 1 else len
+        lines.add(ChatLineSpan(start = pos, contentEnd = contentEnd, end = next))
+        pos = next
+    }
+    return lines
+}
+
+private fun isBlankRange(text: String, start: Int, end: Int): Boolean {
+    for (i in start until end) {
+        if (!text[i].isWhitespace()) return false
+    }
+    return true
+}
+
+/**
+ * Splits a finalized assistant/notice/commentary message into interleaved prose blocks and
+ * inline image groups whenever fetchable image `richRefs` occupy standalone line(s)
+ * (single image under a heading, or consecutive image lines grouped side-by-side).
+ *
+ * - Keeps inline-in-sentence image mentions and video clips untouched in [ChatRichMediaLayout.remainingMediaRefs].
+ * - Preserves non-image `richRefs` (`link`, `session`) inside every split prose block with exact
+ *   UTF-16 offsets re-anchored via [PocketModels.RichMediaRef.relativeTo].
+ */
+internal fun splitChatMessageRichMediaBlocks(
+    text: String,
+    richRefs: List<PocketModels.RichMediaRef>,
+): ChatRichMediaLayout {
+    val allMediaRefs = richRefs.filter { it.isFetchableImage() || it.isPlayableClip }
+    if (text.isEmpty() || allMediaRefs.isEmpty()) {
+        val blocks = if (text.isEmpty()) emptyList() else listOf(ChatRichMediaBlock.Text(text, richRefs))
+        return ChatRichMediaLayout(blocks = blocks, remainingMediaRefs = allMediaRefs, allGalleryRefs = allMediaRefs)
+    }
+
+    val imageCandidates = richRefs
+        .filter { it.isFetchableImage() && it.validRange && it.start in 0..text.length && it.end in (it.start + 1)..text.length }
+        .sortedBy { it.start }
+    if (imageCandidates.isEmpty()) {
+        return ChatRichMediaLayout(
+            blocks = listOf(ChatRichMediaBlock.Text(text, richRefs)),
+            remainingMediaRefs = allMediaRefs,
+            allGalleryRefs = allMediaRefs,
+        )
+    }
+
+    val lines = scanChatLines(text)
+    val lineImages = arrayOfNulls<List<PocketModels.RichMediaRef>>(lines.size)
+    val inlinedSet = java.util.IdentityHashMap<PocketModels.RichMediaRef, Boolean>()
+
+    var candIdx = 0
+    for (li in lines.indices) {
+        val line = lines[li]
+        while (candIdx < imageCandidates.size && imageCandidates[candIdx].end <= line.start) {
+            candIdx++
+        }
+        val matched = ArrayList<PocketModels.RichMediaRef>(2)
+        var scan = candIdx
+        var cursor = line.start
+        var validStandalone = true
+        while (scan < imageCandidates.size && imageCandidates[scan].start < line.contentEnd) {
+            val ref = imageCandidates[scan]
+            if (ref.start < cursor || ref.end > line.contentEnd) {
+                validStandalone = false
+                break
+            }
+            if (!isBlankRange(text, cursor, ref.start)) {
+                validStandalone = false
+                break
+            }
+            matched.add(ref)
+            cursor = ref.end
+            scan++
+        }
+        if (validStandalone && matched.isNotEmpty() && isBlankRange(text, cursor, line.contentEnd)) {
+            lineImages[li] = matched
+            for (ref in matched) {
+                inlinedSet[ref] = true
+            }
+        }
+    }
+
+    if (inlinedSet.isEmpty()) {
+        return ChatRichMediaLayout(
+            blocks = listOf(ChatRichMediaBlock.Text(text, richRefs)),
+            remainingMediaRefs = allMediaRefs,
+            allGalleryRefs = allMediaRefs,
+        )
+    }
+
+    val nonInlinedRefs = richRefs.filter { !inlinedSet.containsKey(it) }
+    val blocks = ArrayList<ChatRichMediaBlock>(lines.size)
+    var textRangeStart = -1
+    var textRangeEnd = -1
+    var activeImageGroup: ArrayList<PocketModels.RichMediaRef>? = null
+
+    fun flushText() {
+        if (textRangeStart < 0 || textRangeEnd <= textRangeStart) {
+            textRangeStart = -1
+            textRangeEnd = -1
+            return
+        }
+        val slice = text.substring(textRangeStart, textRangeEnd)
+        if (slice.isNotBlank()) {
+            val shiftedRefs = nonInlinedRefs.mapNotNull { ref ->
+                if (ref.validRange && ref.start >= textRangeStart && ref.end <= textRangeEnd) {
+                    ref.relativeTo(textRangeStart)
+                } else {
+                    null
+                }
+            }
+            blocks.add(ChatRichMediaBlock.Text(slice, shiftedRefs))
+        }
+        textRangeStart = -1
+        textRangeEnd = -1
+    }
+
+    fun flushImages() {
+        val group = activeImageGroup ?: return
+        if (group.isNotEmpty()) {
+            blocks.add(ChatRichMediaBlock.ImageGroup(group.toList()))
+        }
+        activeImageGroup = null
+    }
+
+    for (li in lines.indices) {
+        val line = lines[li]
+        val imgs = lineImages[li]
+        if (imgs != null) {
+            flushText()
+            val group = activeImageGroup ?: ArrayList<PocketModels.RichMediaRef>(imgs.size).also { activeImageGroup = it }
+            group.addAll(imgs)
+            continue
+        }
+        val blank = isBlankRange(text, line.start, line.contentEnd)
+        if (blank) {
+            // Blank lines between consecutive standalone image lines stay merged into one side-by-side group;
+            // blank lines inside prose stay part of prose so paragraphs remain intact.
+            continue
+        }
+        flushImages()
+        if (textRangeStart < 0) textRangeStart = line.start
+        textRangeEnd = line.contentEnd
+    }
+    flushText()
+    flushImages()
+
+    val remaining = allMediaRefs.filter { !inlinedSet.containsKey(it) }
+    return ChatRichMediaLayout(
+        blocks = blocks,
+        remainingMediaRefs = remaining,
+        allGalleryRefs = allMediaRefs,
+    )
+}
+
+internal fun resolveLightboxGalleryIndex(
+    ref: PocketModels.RichMediaRef,
+    gallery: List<PocketModels.RichMediaRef>,
+    fallbackIndex: Int,
+): Int {
+    val exact = gallery.indexOfFirst { it === ref }
+    if (exact >= 0) return exact
+    val matched = gallery.indexOfFirst {
+        it.start == ref.start && it.end == ref.end && it.mediaId == ref.mediaId && it.revision == ref.revision
+    }
+    if (matched >= 0) return matched
+    val byId = gallery.indexOfFirst {
+        (ref.revision.isNotEmpty() && it.revision == ref.revision) ||
+            (ref.mediaId.isNotEmpty() && it.mediaId == ref.mediaId)
+    }
+    return if (byId >= 0) byId else fallbackIndex.coerceIn(0, (gallery.size - 1).coerceAtLeast(0))
 }
 
 internal fun resolveSafeRichLinkRefs(richRefs: List<PocketModels.RichMediaRef>): List<PocketModels.RichMediaRef> {
@@ -59,7 +291,7 @@ internal fun resolveSafeRichLinkRefs(richRefs: List<PocketModels.RichMediaRef>):
 }
 
 private val BARE_CONVERSATION_LINK_REGEX = Regex(
-    """conversation://(?:[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})""",
+    """conversation://(?:gateway/[0-9a-fA-F-]{36}/)?(?:[a-z][a-z0-9_-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]{0,159}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![A-Za-z0-9_./?#%-])""",
     RegexOption.IGNORE_CASE
 )
 private val BARE_PLATFORM_SESSION_ID_REGEX = Regex(
@@ -79,7 +311,8 @@ internal fun PocketModels.RichMediaRef.isLinkRef(): Boolean =
 internal fun rewriteMarkdownWithRichLinks(
     text: String,
     richRefs: List<PocketModels.RichMediaRef>,
-    titleResolver: (String) -> String? = SessionTitleRegistry::lookup
+    titleResolver: (String) -> String? = SessionTitleRegistry::lookup,
+    labels: SessionLinkLabels? = null
 ): String {
     val links = resolveSafeRichLinkRefs(richRefs)
         .filter { it.start in 0..text.length && it.end in (it.start + 1)..text.length }
@@ -122,7 +355,8 @@ internal fun rewriteMarkdownWithRichLinks(
                 val sid = parseConversationLinkSessionId(conversationHref)
                 val fallbackTitle = rawSpan.ifBlank { ref.label }.trim()
                 if (sid != null) {
-                    formatInlineSessionDisplayLabel(sid, fallbackTitle, titleResolver)
+                    val title = formatInlineSessionDisplayLabel(sid, fallbackTitle, titleResolver)
+                    labels?.display(sid, title) ?: title
                 } else {
                     fallbackTitle.ifEmpty { conversationHref }
                 }
@@ -156,9 +390,17 @@ internal fun buildPlainTextWithHttpsLinks(
     text: String,
     richRefs: List<PocketModels.RichMediaRef>,
     linkColor: Color,
+    labels: SessionLinkLabels? = null,
     onOpenHref: (String) -> Unit
 ): AnnotatedString {
     data class LinkSpan(val start: Int, val end: Int, val display: String, val href: String, val tag: String)
+
+    fun sessionLabel(key: String, title: String = ""): String {
+        val label = formatInlineSessionDisplayLabel(key, title) { id ->
+            if (labels == null) SessionTitleRegistry.lookup(id) else labels.title(id)
+        }
+        return labels?.display(key, label) ?: label
+    }
 
     val spans = mutableListOf<LinkSpan>()
     for (ref in resolveSafeRichLinkRefs(richRefs)) {
@@ -169,7 +411,7 @@ internal fun buildPlainTextWithHttpsLinks(
                 val display = SafeExternalLink.formatDisplayLabel(validHttps.originalHref, rawLabel.ifBlank { ref.label })
                 spans.add(LinkSpan(ref.start, ref.end, display, validHttps.originalHref, "https_link"))
             } else if (parseConversationLinkSessionId(ref.href) != null) {
-                val display = rawLabel.ifBlank { ref.label }.trim().ifEmpty { ref.href.trim() }
+                val display = sessionLabel(parseConversationLinkSessionId(ref.href) ?: continue, rawLabel.ifBlank { ref.label })
                 spans.add(LinkSpan(ref.start, ref.end, display, ref.href.trim(), "conversation_link"))
             } else if (parsePocketDocRefIndex(ref.href) != null) {
                 val display = rawLabel.ifBlank { ref.label }.trim().ifEmpty { ref.href.trim() }
@@ -193,7 +435,7 @@ internal fun buildPlainTextWithHttpsLinks(
             val sid = parseConversationLinkSessionId(href)
             val overlaps = spans.any { start < it.end && end > it.start }
             if (!overlaps && sid != null) {
-                spans.add(LinkSpan(start, end, formatInlineSessionDisplayLabel(sid), href, "conversation_link"))
+                spans.add(LinkSpan(start, end, sessionLabel(sid), href, "conversation_link"))
             }
         }
     }
@@ -208,7 +450,7 @@ internal fun buildPlainTextWithHttpsLinks(
                     LinkSpan(
                         start = start,
                         end = end,
-                        display = formatInlineSessionDisplayLabel(sid),
+                        display = sessionLabel(sid),
                         href = "conversation://$sid",
                         tag = "conversation_link"
                     )
@@ -269,7 +511,8 @@ internal fun RichMediaImageGallery(
     nightMode: Boolean,
     palette: String,
     onOpenLightbox: (OpenedRichMediaImage) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lightboxGallery: List<PocketModels.RichMediaRef> = refs,
 ) {
     if (refs.isEmpty()) return
     val tokens = rememberUiSkinTokens(nightMode, palette)
@@ -277,12 +520,15 @@ internal fun RichMediaImageGallery(
     val inkMain = tokens.colors.inkPrimary
     val inkSub = tokens.colors.inkSecondary
     val accent = tokens.colors.accent
+    val resolvedGallery = if (lightboxGallery.isNotEmpty()) lightboxGallery else refs
 
     if (refs.size == 1) {
         RichMediaThumbTile(
             sessionId = sessionId,
             messageId = messageId,
             ref = refs[0],
+            gallery = resolvedGallery,
+            galleryIndex = resolveLightboxGalleryIndex(refs[0], resolvedGallery, 0),
             resources = resources,
             singleMode = true,
             skinTokens = skinTokens,
@@ -301,16 +547,18 @@ internal fun RichMediaImageGallery(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        rows.forEach { rowRefs ->
+        rows.forEachIndexed { rowIndex, rowRefs ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                rowRefs.forEach { ref ->
+                rowRefs.forEachIndexed { colIndex, ref ->
                     RichMediaThumbTile(
                         sessionId = sessionId,
                         messageId = messageId,
                         ref = ref,
+                        gallery = resolvedGallery,
+                        galleryIndex = resolveLightboxGalleryIndex(ref, resolvedGallery, rowIndex * 2 + colIndex),
                         resources = resources,
                         singleMode = false,
                         skinTokens = skinTokens,
@@ -331,10 +579,70 @@ internal fun RichMediaImageGallery(
 }
 
 @Composable
+internal fun ChatRichMediaBlocksColumn(
+    blocks: List<ChatRichMediaBlock>,
+    gallery: List<PocketModels.RichMediaRef>,
+    sessionId: String,
+    messageId: String,
+    stableKeyPrefix: String,
+    resources: ChatResources,
+    xmlTagRules: List<XmlTagRule>,
+    nightMode: Boolean,
+    palette: String,
+    accent: Color,
+    onAccentSurface: Boolean,
+    onOpenLightbox: (OpenedRichMediaImage) -> Unit,
+    onOpenExternalLink: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is ChatRichMediaBlock.Text -> {
+                    if (block.text.isNotBlank()) {
+                        RichParsedMarkdownBody(
+                            text = block.text,
+                            rules = xmlTagRules,
+                            nightMode = nightMode,
+                            palette = palette,
+                            accent = accent,
+                            onAccentSurface = onAccentSurface,
+                            stableKey = "${stableKeyPrefix}_b$index",
+                            isStreaming = false,
+                            richRefs = block.richRefs,
+                            onOpenExternalLink = onOpenExternalLink,
+                        )
+                    }
+                }
+                is ChatRichMediaBlock.ImageGroup -> {
+                    DisableSelection {
+                        RichMediaImageGallery(
+                            sessionId = sessionId,
+                            messageId = messageId,
+                            refs = block.refs,
+                            resources = resources,
+                            nightMode = nightMode,
+                            palette = palette,
+                            onOpenLightbox = onOpenLightbox,
+                            lightboxGallery = gallery,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RichMediaThumbTile(
     sessionId: String,
     messageId: String,
     ref: PocketModels.RichMediaRef,
+    gallery: List<PocketModels.RichMediaRef>,
+    galleryIndex: Int,
     resources: ChatResources,
     singleMode: Boolean,
     skinTokens: UiSkinTokens,
@@ -345,7 +653,9 @@ private fun RichMediaThumbTile(
     onOpenLightbox: (OpenedRichMediaImage) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val stableKey = remember(resources, sessionId, ref) { Triple(resources, sessionId, ref) }
+    val stableKey = remember(resources, sessionId, ref.revision, ref.thumbnailVariant) {
+        listOf(resources, sessionId, ref.revision.ifBlank { ref.mediaId }, ref.thumbnailVariant)
+    }
     val video = ref.isPlayableClip
     var visible by remember(stableKey) { mutableStateOf(!video) }
     var bmp by remember(stableKey) { mutableStateOf<Bitmap?>(resources.cachedRichMediaThumb(ref)) }
@@ -358,7 +668,7 @@ private fun RichMediaThumbTile(
         onDispose { resources.unpinRichMedia(ref, ref.thumbnailVariant) }
     }
 
-    LaunchedEffect(stableKey, retryNonce, visible) {
+    LaunchedEffect(stableKey, retryNonce, visible, ref.mediaId, ref.expiresAtMs) {
         if (!visible) return@LaunchedEffect
         if (video && !ref.supportsVariant(RichMediaVariant.POSTER)) {
             loading = false
@@ -372,8 +682,12 @@ private fun RichMediaThumbTile(
         loading = true
         failed = false
         val (loaded, _) = resources.richMediaThumb(messageId, ref)
-        bmp = loaded
-        failed = loaded == null
+        if (loaded != null) {
+            bmp = loaded
+            failed = false
+        } else if (bmp == null) {
+            failed = true
+        }
         loading = false
     }
 
@@ -423,7 +737,15 @@ private fun RichMediaThumbTile(
                 if (failed && bmp == null && !video) {
                     retryNonce++
                 } else {
-                    onOpenLightbox(OpenedRichMediaImage(sessionId, messageId, ref))
+                    onOpenLightbox(
+                        OpenedRichMediaImage(
+                            sessionId = sessionId,
+                            messageId = messageId,
+                            ref = ref,
+                            gallery = gallery,
+                            initialIndex = galleryIndex,
+                        )
+                    )
                 }
             }
     ) {
@@ -516,12 +838,12 @@ private fun RichMediaThumbTile(
 }
 
 /**
- * Full-screen lightbox for AI-referenced rich media.
+ * Full-screen unified mixed-media lightbox for AI-referenced images and playable clips.
  *
- * - Opens immediately with cached thumbnail placeholder (0ms).
- * - Triggers `/full` download strictly upon opening; cancels in-flight download on dismiss.
- * - Uses stable media identity (`sessionId | mediaId | revision`) as `gestureKey` so replacing
- *   the thumbnail with the arriving high-res bitmap NEVER resets pinch-zoom scale or pan offset.
+ * - Opens immediately with cached thumbnail/poster placeholder (0ms).
+ * - Supports horizontal swiping across sibling renders/clips in the same message,
+ *   focal-point double-tap zoom, vertical drag-down-to-dismiss, landscape fullscreen,
+ *   gallery save, and system share.
  */
 @Composable
 internal fun RichMediaLightboxDialog(
@@ -529,85 +851,9 @@ internal fun RichMediaLightboxDialog(
     resources: ChatResources,
     onDismiss: () -> Unit
 ) {
-    if (item.ref.isPlayableClip) {
-        RichClipDialog(item, resources, onDismiss)
-        return
-    }
-    val stableIdentity = remember(resources, item.sessionId, item.ref.mediaId, item.ref.revision) {
-        item.ref.stableIdentity(item.sessionId)
-    }
-    val thumbFallback = remember(stableIdentity) {
-        resources.cachedRichMediaThumb(item.ref)
-    }
-    var fullBitmap by remember(stableIdentity) { mutableStateOf<Bitmap?>(null) }
-    var lossless by remember(stableIdentity) { mutableStateOf(false) }
-    var pngDetails by remember(stableIdentity) { mutableStateOf<String?>(null) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val variant = if (lossless) RichMediaVariant.LOSSLESS else RichMediaVariant.FULL
-    var loadingFull by remember(stableIdentity) { mutableStateOf(true) }
-    var failedFull by remember(stableIdentity) { mutableStateOf(false) }
-    var retryNonce by remember(stableIdentity) { mutableIntStateOf(0) }
-
-    DisposableEffect(stableIdentity, variant) {
-        resources.pinRichMedia(item.ref, RichMediaVariant.THUMB)
-        resources.pinRichMedia(item.ref, variant)
-        onDispose {
-            resources.unpinRichMedia(item.ref, variant)
-            resources.unpinRichMedia(item.ref, RichMediaVariant.THUMB)
-        }
-    }
-
-    LaunchedEffect(stableIdentity, retryNonce, variant) {
-        loadingFull = true
-        failedFull = false
-        val (loaded, result) = if (lossless) resources.richMediaLossless(item.messageId, item.ref)
-            else resources.richMediaFull(item.messageId, item.ref)
-        pngDetails = if (lossless && loaded != null && result is RichMediaOutcome.Success) {
-            val size = android.text.format.Formatter.formatShortFileSize(context, result.file.length())
-            context.localizedString(R.string.rich_media_png_detail, loaded.width, loaded.height, size)
-        } else null
-        fullBitmap = loaded
-        failedFull = loaded == null
-        loadingFull = false
-    }
-
-    val shownBitmap = fullBitmap ?: thumbFallback
-    val title = item.ref.label.ifBlank { stringResource(R.string.attachment_image_preview_title) }
-    val retryHdDesc = stringResource(R.string.rich_media_retry_hd_cd)
-
-    FullScreenImageLightboxDialog(
-        title = title,
-        bitmap = shownBitmap,
-        statusBadge = pngDetails.takeIf { lossless && !loadingFull && !failedFull },
-        loading = loadingFull,
-        gestureKey = stableIdentity,
-        emptyMessage = if (failedFull && shownBitmap == null) title else null,
+    ImmersiveRichMediaGalleryDialog(
+        item = item,
+        resources = resources,
         onDismiss = onDismiss,
-        bottomActions = {
-            if (item.ref.supportsLossless() && !lossless) {
-                Text(stringResource(R.string.rich_media_lossless), color = Color.White,
-                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
-                        .clickable { lossless = true }.padding(horizontal = 12.dp, vertical = 8.dp))
-            }
-            if (failedFull && !loadingFull) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                        .semantics { contentDescription = retryHdDesc }
-                        .clickable { retryNonce++ }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = retryHdDesc,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
     )
 }

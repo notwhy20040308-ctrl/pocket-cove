@@ -37,7 +37,7 @@ async function stage(repo, commit, releases) {
   const paths = exec("git",["ls-tree","--name-only",commit,"--",...required],repo).split(/\r?\n/);
   if (!paths.includes("gateway")) throw Error("missing_gateway");
   exec("git",["archive","--format=tar","--output="+tar,commit,"--",...paths],repo);
-  try { exec("tar",["-xf",tar],slot); }
+  try { exec("tar",["-xf","gateway.tar"],slot); }
   finally { await unlink(tar); }
   const entry = join(slot,"gateway","main.mjs");
   exec(process.execPath, ["--check",entry],slot);

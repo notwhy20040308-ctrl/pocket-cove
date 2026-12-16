@@ -4,6 +4,7 @@ import io.ktor.http.encodeURLParameter
 
 object MobileWireRoutes {
     const val HEALTH = "/api/health"
+    const val COLLABORATION = "/api/device/collaboration"
     const val PLATFORMS = "/api/agents/platforms"
     const val SESSIONS = "/api/agents/sessions"
     const val TRANSPORT_CAPABILITIES = "/m/v1/json/_transport/capabilities"
@@ -13,20 +14,39 @@ object MobileWireRoutes {
         limit: Int = 60,
         agent: String = "all",
         query: String? = null,
+        archivedOnly: Boolean = false,
+        offset: Int = 0,
+        scope: String? = null,
     ): String {
         val params = buildList {
             add("limit=${limit.coerceIn(1, 300)}")
+            if (offset > 0) {
+                add("offset=${offset.coerceAtMost(10_000)}")
+            }
             val cleanAgent = agent.trim()
             if (cleanAgent.isNotEmpty() && cleanAgent != "all") {
                 add("agent=${cleanAgent.encodeURLParameter()}")
             }
+            if (archivedOnly) {
+                add("archived=only")
+            }
             val cleanQuery = query?.trim()
             if (!cleanQuery.isNullOrEmpty()) {
                 add("q=${cleanQuery.encodeURLParameter()}")
+                val cleanScope = scope?.trim()
+                if (!cleanScope.isNullOrEmpty()) {
+                    add("scope=${cleanScope.encodeURLParameter()}")
+                }
             }
         }
         return "$SESSIONS?${params.joinToString("&")}"
     }
+
+    fun sessionArchivePath(sessionId: String): String =
+        "$SESSIONS/${sessionId.encodeURLParameter()}/archive"
+
+    fun sessionUnarchivePath(sessionId: String): String =
+        "$SESSIONS/${sessionId.encodeURLParameter()}/unarchive"
 
     fun sessionMessagesPath(sessionId: String): String =
         "$SESSIONS/${sessionId.encodeURLParameter()}/messages"

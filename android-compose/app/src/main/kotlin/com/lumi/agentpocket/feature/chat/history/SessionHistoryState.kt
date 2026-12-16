@@ -29,6 +29,7 @@ internal class SessionHistoryState(
     var messageGatewayScope = ""
     var messageEventSourceId = ""
     var nextBeforeCursor: String? = null
+    var cachedHistoryTruncatedOnDisk: Boolean = false
     var latestEventId: String = ""
     var activeCursorScope = ""
     var activeEventSourceId: String = ""

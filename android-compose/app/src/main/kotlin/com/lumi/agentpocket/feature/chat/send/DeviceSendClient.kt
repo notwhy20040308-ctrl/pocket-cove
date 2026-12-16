@@ -279,12 +279,34 @@ internal class DeviceSendClient(context: Context) {
             }
         }
 
+    private fun <T> withSource(source: DeviceSessionTarget, action: (DeviceDelegations) -> T): T {
+        val hostId = registry.index().deviceHost(source) ?: throw DestinationRefused()
+        return PocketStore(app, hostId).use { store ->
+            action(DeviceDelegations(DeviceRoute(app, store, source.gatewayId), source))
+        }
+    }
+
+    fun refreshDelegations(source: DeviceSessionTarget): Set<String> {
+        val entries = history(source).filter { it.delegated && it.pending }.associateBy { it.operationId }
+        return withSource(source) { remote ->
+            remote.refresh { row ->
+                val entry = entries[row.optString("operationId")] ?: return@refresh
+                val hostId = registry.index().deviceHost(entry.target) ?: return@refresh
+                PocketStore(app, hostId).use { store ->
+                    val current = DeviceSendLedger.forStore(store).acceptDelegation(entry, row)
+                    if (current != entry) revision.update { it + 1 }
+                }
+            }
+        }
+    }
+
     fun submit(
         source: DeviceSessionTarget,
         destination: DeviceDestination,
         text: String,
         file: DeviceFile?,
         stage: Boolean = false,
+        delegate: Boolean = false,
         progress: (DeviceUploadProgress) -> Unit,
     ): DeviceDelivery {
         val (hostId, target, title) = destination
@@ -304,6 +326,16 @@ internal class DeviceSendClient(context: Context) {
                 ledger.entries().firstOrNull {
                     it.pending && it.target == target && it.source == source && it.fingerprint == command.fingerprint
                 }?.let { return@use it }
+                if (delegate) {
+                    require(!stage)
+                    return@use withSource(source) { remote ->
+                        remote.submit(
+                            ledger, command.copy(delegated = true),
+                            DeviceDraft(text, file?.name.orEmpty(), file?.mime.orEmpty()),
+                            snapshot, progress, ::checkBinding,
+                        )
+                    }
+                }
                 if (stage) {
                     var keep = false
                     try {
@@ -332,14 +364,17 @@ internal class DeviceSendClient(context: Context) {
             }, ::deliver)
         }
         revision.update { it + 1 }
-        if (result.pending) recover(hostId)
+        if (result.pending && !result.delegated) recover(hostId)
         return result
     }
 
     fun cancel(entry: DeviceDelivery) {
         val hostId = registry.index().deviceHost(entry.target) ?: return
         PocketStore(app, hostId).use {
-            val current = DeviceSendLedger.forStore(it).cancelStage(entry)
+            val ledger = DeviceSendLedger.forStore(it)
+            val current = if (entry.delegated) withSource(entry.source) { remote ->
+                remote.cancel(entry, ledger)
+            } else ledger.cancelStage(entry)
             if (current.state == "cancelled") spool.discard(current.operationId)
         }
         revision.update { it + 1 }
@@ -385,7 +420,7 @@ internal class DeviceSendClient(context: Context) {
                     val host = index.hosts.singleOrNull { it.hostId == hostId } ?: return@launch
                     PocketStore(app, hostId).use { store ->
                         val ledger = DeviceSendLedger.forStore(store)
-                        val pending = ledger.entries().filter { it.pending && index.deviceHost(it.target) == hostId }
+                        val pending = ledger.entries().filter { !it.delegated && it.pending && index.deviceHost(it.target) == hostId }
                         if (pending.isEmpty()) return@launch
                         val route = try {
                             DeviceRoute(app, store, host.gatewayId)

@@ -156,9 +156,13 @@ function scanBareDelimiter(rest) {
   return rest.slice(0, end);
 }
 
+function stripImageTitle(raw) {
+  return raw.replace(/\s+(?:"[^"]*"|'[^']*')\s*$/, "");
+}
+
 // Keep ordinary Markdown intact. For an ambiguous local target, consume the
 // remainder of the line instead of exposing the suffix or opening a guessed file.
-function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedLine = false, documentTarget = undefined) {
+function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedLine = false, documentTarget = undefined, imageTarget = undefined) {
   const nodes = [];
   let pos = 0;
   const scan = new RegExp(starts);
@@ -186,6 +190,7 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
       }
       if (depth && openLine) return nodes;
       const raw = line.slice(end + 2, depth ? tail : tail - 1).replace(/^<(.+)>$/, "$1");
+      const targetRaw = marker === "![" ? stripImageTitle(raw) : raw;
       const sessionRef = marker === "[" && !depth ? conversationReference(raw) : undefined;
       // Old clients auto-link bare platform IDs. A rejected link must not become a local jump.
       const invalidTargetLabel = () => {
@@ -195,11 +200,17 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
       const docRef = marker === "[" && !depth && enabled && !protectedLine && !escapedMarker(line, i)
         ? documentTarget?.(raw, line.slice(pos, end))
         : undefined;
+      const relImage = marker === "![" && !depth && enabled && !protectedLine && !escapedMarker(line, i) &&
+        !localStart.test(targetRaw) && !/^https:\/\//i.test(targetRaw) && !/^\/(?!\/)/.test(targetRaw)
+        ? imageTarget?.(targetRaw, line.slice(pos, end))
+        : undefined;
       if (docRef && Number.isSafeInteger(docRef.refIndex) && docRef.refIndex >= 0 && docRef.refIndex <= 63) {
         nodes.push(`[${safeLabel(docRef.label, "文档")}](pocket-doc://ref/${docRef.refIndex})`);
-      } else if (localStart.test(raw) || /^https:\/\//i.test(raw) ||
-          (/^\/(?!\/)/.test(raw) && /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i.test(raw))) {
-        nodes.push(reference(raw, line.slice(pos, end), enabled && !depth));
+      } else if (relImage?.file) {
+        nodes.push({ label: safeLabel(line.slice(pos, end), safeLabel(relImage.fileName, "图片")), kind: "image", file: relImage.file });
+      } else if (localStart.test(targetRaw) || /^https:\/\//i.test(targetRaw) ||
+          (/^\/(?!\/)/.test(targetRaw) && /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i.test(targetRaw))) {
+        nodes.push(reference(targetRaw, line.slice(pos, end), enabled && !depth));
       } else if (sessionRef && (protectedLine || escapedMarker(line, i))) {
         nodes.push(line.slice(i, tail));
       } else if (sessionRef) {
@@ -263,7 +274,7 @@ function lineNodes(line, enabled, streaming, openLine, sessionTarget, protectedL
   return nodes;
 }
 
-export function richNodes(text, enabled = true, streaming = false, sessionTarget = () => true, documentTarget = undefined) {
+export function richNodes(text, enabled = true, streaming = false, sessionTarget = () => true, documentTarget = undefined, imageTarget = undefined) {
   const out = [];
   for (const {line, start, protectedLine: code, last} of proseLines(text)) {
     const openLine = streaming && last;
@@ -271,7 +282,7 @@ export function richNodes(text, enabled = true, streaming = false, sessionTarget
     if (code) {
       if (localStart.test(line)) out.push(...lineNodes(line, false, streaming, openLine, sessionTarget, true));
       else out.push(openLine ? settledTail(line) : line);
-    } else out.push(...lineNodes(line, enabled, streaming, openLine, sessionTarget, false, documentTarget));
+    } else out.push(...lineNodes(line, enabled, streaming, openLine, sessionTarget, false, documentTarget, imageTarget));
   }
   return out;
 }

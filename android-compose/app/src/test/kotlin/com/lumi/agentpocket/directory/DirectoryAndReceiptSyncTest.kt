@@ -1,6 +1,9 @@
 package com.lumi.agentpocket
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -15,6 +18,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirectoryAndReceiptSyncTest {
+    @Test
+    fun resumeAndRecoveryShareWorkButAUserRefreshOrNewConnectionStillWins() {
+        val home = DirectoryRefreshSlot()
+        val office = DirectoryRefreshSlot()
+        val requests = mutableListOf<Job>()
+        fun start() = Job().also { requests += it }
+
+        home.start(1, true, true, ::start)
+        home.start(1, true, true, ::start)
+        home.start(1, false, false, ::start)
+        assertEquals(1, requests.size)
+        office.start(1, true, true, ::start)
+        assertEquals(2, requests.size)
+        home.start(1, true, false, ::start)
+        assertTrue(requests[0].isCancelled)
+        assertTrue(requests[1].isActive)
+        home.start(2, true, true, ::start)
+        assertTrue(requests[2].isCancelled)
+        assertEquals(4, requests.size)
+        home.cancel()
+        office.cancel()
+    }
+
+    @Test
+    fun overlappingCatalogReadsShareOneRequestAndAnOldHostCannotReplaceANewHost() = runBlocking {
+        val active = CompletableDeferred<Unit>()
+        var reads = 0
+        V3CatalogRuntime.resetForTest()
+        try {
+            val calls = List(4) {
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    V3CatalogRuntime.refreshCatalog("office") {
+                        reads++
+                        active.await()
+                        PocketHttp.ConditionalResult(false, "office-v1", JSONObject())
+                    }
+                }
+            }
+            assertEquals(1, reads)
+            assertTrue(V3CatalogRuntime.refreshCatalog("home") {
+                assertNull(it)
+                PocketHttp.ConditionalResult(false, "home-v1", JSONObject())
+            })
+            active.complete(Unit)
+            for (call in calls) assertFalse(call.await())
+            assertTrue(V3CatalogRuntime.refreshCatalog("home") {
+                assertEquals("home-v1", it)
+                PocketHttp.ConditionalResult(true, "home-v1", null)
+            })
+            assertTrue(V3CatalogRuntime.refreshCatalog("office") {
+                assertNull(it)
+                PocketHttp.ConditionalResult(false, "office-v2", JSONObject())
+            })
+        } finally {
+            active.complete(Unit)
+            V3CatalogRuntime.resetForTest()
+        }
+    }
+
     @Test
     fun directoryReadsOverlapAndAnAccountTimeoutCannotBlockDirectoryPublication() = runBlocking(Dispatchers.IO) {
         val allStarted = CountDownLatch(3)

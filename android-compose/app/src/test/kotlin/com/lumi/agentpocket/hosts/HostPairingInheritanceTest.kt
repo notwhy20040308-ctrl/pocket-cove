@@ -13,14 +13,14 @@ class HostPairingInheritanceTest {
         hostId = HostIndex.DEFAULT,
         alias = "Home PC",
         slotNumber = 1,
-        shortLabel = "H1",
+        shortCode = "H1",
         gatewayId = "aaaaaaaa-1111-4222-8333-444444444444",
     )
     private val work = HostEntry(
         hostId = "22222222-2222-4222-8222-222222222222",
         alias = "Workstation",
         slotNumber = 2,
-        shortLabel = "W1",
+        shortCode = "W1",
         gatewayId = "11111111-2222-4333-8444-555555555555",
     )
     private val index = HostIndex(active = home.hostId, hosts = listOf(home, work))
@@ -52,6 +52,8 @@ class HostPairingInheritanceTest {
 
     @Test
     fun rescanWithoutGatewayIdStillInheritsConnectedHostWhenAppKeyMatchesAcrossNewIp() {
+        // Exact ISS-426 repro: existing Workstation already has a non-blank gatewayId,
+        // old QR omits gid=, and LAN IP changed from previous record.
         val payload = AgentPocketPairingPayload(
             lanBase = "http://10.88.1.55:8899",
             appKey = "work_key_1234567890abcdef",
@@ -104,7 +106,7 @@ class HostPairingInheritanceTest {
         val dupWork = work.copy(
             hostId = "33333333-3333-4333-8333-333333333333",
             alias = "",
-            shortLabel = "",
+            shortCode = "",
             slotNumber = 4,
         )
         val duplicated = HostIndex(active = home.hostId, hosts = listOf(home, work, dupWork))
@@ -149,8 +151,11 @@ class HostPairingInheritanceTest {
             val validUrl = "http://127.0.0.1:${validServer.address.port}"
             val decoyUrl = "http://127.0.0.1:${decoyServer.address.port}"
 
+            // Wrong appKey must not trust unauthenticated response
             assertEquals("", PocketHttp.probeGatewayIdForPairing(null, "wrong_key_12345678", listOf(validUrl)))
+            // Decoy service must be ignored and fall through to real gateway
             assertEquals(expectedGid, PocketHttp.probeGatewayIdForPairing(null, expectedKey, listOf(decoyUrl, validUrl)))
+            // Only decoy service returns empty string
             assertEquals("", PocketHttp.probeGatewayIdForPairing(null, expectedKey, listOf(decoyUrl)))
         } finally {
             validServer.stop(0)

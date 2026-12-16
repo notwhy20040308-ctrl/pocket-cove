@@ -80,6 +80,7 @@ internal fun UnifiedHomeSessionsSection(
     onOrganizeGroups: (() -> Unit)? = null,
     groupsCount: Int = 0,
     onSwitchToGroups: (() -> Unit)? = null,
+    onOpenArchived: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
@@ -325,33 +326,66 @@ internal fun UnifiedHomeSessionsSection(
                 Spacer(Modifier.width(1.dp))
             }
 
-            val viewAllDesc = stringResource(R.string.home_cd_view_all_sessions)
-            val allBtnLabel = if (projection.totalCount > 0) {
-                stringResource(R.string.home_sessions_all_count, projection.totalCount)
-            } else {
-                stringResource(R.string.home_sessions_all)
-            }
-            val viewAllMod = with(provider) {
-                Modifier
-                    .height(28.dp)
-                    .clip(tokens.shapes.chip)
-                    .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
-                    .clickable(onClick = onShowMore)
-                    .semantics { contentDescription = viewAllDesc }
-                    .padding(horizontal = 10.dp)
-            }
-            Box(contentAlignment = Alignment.Center, modifier = viewAllMod) {
-                Text(
-                    text = allBtnLabel,
-                    fontSize = 11.sp,
-                    fontFamily = tokens.typography.metaFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.allButtonInk,
-                    style = TabularNumStyle,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (onOpenArchived != null) {
+                    val archivedLabel = stringResource(R.string.home_group_archived)
+                    val archivedMod = with(provider) {
+                        Modifier
+                            .height(28.dp)
+                            .clip(tokens.shapes.chip)
+                            .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                            .clickable(onClick = onOpenArchived)
+                            .semantics { contentDescription = archivedLabel }
+                            .padding(horizontal = 9.dp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = archivedMod,
+                    ) {
+                        ArchivedBoxGlyph(tint = tokens.colors.inkSecondary, size = 12.5.dp)
+                        Text(
+                            text = archivedLabel,
+                            fontSize = 11.sp,
+                            fontFamily = tokens.typography.metaFont,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.colors.inkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                val viewAllDesc = stringResource(R.string.home_cd_view_all_sessions)
+                val allBtnLabel = if (projection.totalCount > 0) {
+                    stringResource(R.string.home_sessions_all_count, projection.totalCount)
+                } else {
+                    stringResource(R.string.home_sessions_all)
+                }
+                val viewAllMod = with(provider) {
+                    Modifier
+                        .height(28.dp)
+                        .clip(tokens.shapes.chip)
+                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                        .clickable(onClick = onShowMore)
+                        .semantics { contentDescription = viewAllDesc }
+                        .padding(horizontal = 10.dp)
+                }
+                Box(contentAlignment = Alignment.Center, modifier = viewAllMod) {
+                    Text(
+                        text = allBtnLabel,
+                        fontSize = 11.sp,
+                        fontFamily = tokens.typography.metaFont,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.allButtonInk,
+                        style = TabularNumStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

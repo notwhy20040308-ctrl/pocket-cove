@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_lightbox_play_cd">Play</string>
+    <string name="media_lightbox_pause_cd">Pause</string>
+    <string name="media_lightbox_skip_back_cd">Back 5 seconds</string>
+    <string name="media_lightbox_skip_forward_cd">Forward 5 seconds</string>
+    <string name="media_lightbox_seek_back_badge">-5s</string>
+    <string name="media_lightbox_seek_forward_badge">+5s</string>
+    <string name="media_lightbox_loop_on_cd">Loop enabled</string>
+    <string name="media_lightbox_loop_off_cd">Loop disabled</string>
+    <string name="media_lightbox_speed_cd">Playback speed %1$s</string>
+    <string name="media_lightbox_mute_cd">Mute audio</string>
+    <string name="media_lightbox_unmute_cd">Unmute audio</string>
+    <string name="media_lightbox_fit_screen_cd">Fit to screen</string>
+    <string name="media_lightbox_fill_screen_cd">Fill screen</string>
+    <string name="media_lightbox_scrubber_cd">Playback timeline</string>
+    <string name="media_lightbox_rotate_landscape_cd">Switch to landscape</string>
+    <string name="media_lightbox_rotate_portrait_cd">Exit landscape</string>
+    <string name="media_lightbox_save_gallery_cd">Save to gallery</string>
+    <string name="media_lightbox_saved_gallery">Saved to gallery</string>
+    <string name="media_lightbox_save_failed">Save failed</string>
+    <string name="media_lightbox_share_cd">Share</string>
+    <string name="media_lightbox_share_chooser_title">Share media</string>
+    <string name="media_lightbox_share_failed">Share failed</string>
+    <string name="media_lightbox_exporting_pct">Preparing %1$d%%…</string>
+    <string name="media_lightbox_reset_zoom_cd">Reset zoom %1$s</string>
+    <string name="media_lightbox_png_short">PNG</string>
+    <string name="media_lightbox_filmstrip_item_cd">Item %1$d of %2$d</string>
+</resources>

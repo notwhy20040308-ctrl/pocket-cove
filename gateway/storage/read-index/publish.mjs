@@ -76,10 +76,7 @@ export function createPublisher(db) {
       if (priority && Atomics.load(priority, 0)) return interrupted;
       applyEdit(sessionKey, JSON.parse(edit));
     }
-    // Node 22 SQLite binds a structured-cloned empty Uint8Array as NULL.
-    // Recreate the Buffer in the writer so an empty anchor is a zero-length BLOB.
-    const ready = { ...watermark, tail_anchor: Buffer.from(watermark.tail_anchor),
-      state: "ready", updated_at_ms: Date.now() };
+    const ready = { ...watermark, state: "ready", updated_at_ms: Date.now() };
     saveWatermark.run(sessionKey, ...watermarkFields.map(field => ready[field] ?? null));
     return true;
   });

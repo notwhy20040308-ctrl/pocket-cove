@@ -261,7 +261,10 @@ internal class PocketSessionLifecycle(
                 val probeOutcome = withContext(Dispatchers.IO) {
                     val prevEp = PocketHttp.activeEndpoint(store)
                     val beforeGw = PocketHttp.knownGatewayId(store, prevEp)
-                    val switchedToFaster = PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
+                    // Recovery already checks the paired routes. Don't wait for the same
+                    // unavailable PC twice before considering a working alternative.
+                    val switchedToFaster = !needsAuthoritativeCheck &&
+                        PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
                     val ping = if (!switchedToFaster && needsAuthoritativeCheck) {
                         PocketHttp.pingAnyHealthyEndpoint(appContext, store)
                     } else null
@@ -317,7 +320,7 @@ internal class PocketSessionLifecycle(
                     }
                     directory.refreshDirectory(includeTimeline = true)
                 } else if (needsAuthoritativeCheck) {
-                    directory.refreshDirectory(includeTimeline = true)
+                    directory.refreshDirectory(includeTimeline = true, reuseActive = !networkRecovered && !currentlyOffline)
                     val alreadySyncingFromResume = !networkRecovered && !currentlyOffline &&
                         history.hasRecentForegroundSync(activeSessionId)
                     if (activeSessionId != null && !alreadySyncingFromResume &&
@@ -339,7 +342,6 @@ internal class PocketSessionLifecycle(
         val ping = withContext(Dispatchers.IO) {
             PocketHttp.clearRouteCooldowns()
             PocketHttp.markForegroundResumed()
-            PocketHttp.probeAndPreferFasterEndpoint(appContext, store)
             PocketHttp.pingAnyHealthyEndpoint(appContext, store)
         }
         if (!appInForeground || !ping.ok) return false

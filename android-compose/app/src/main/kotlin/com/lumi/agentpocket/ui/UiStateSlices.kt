@@ -148,6 +148,9 @@ internal data class ChromeSettingsSlice(
     val xmlTagRules: List<XmlTagRule> = RichTagParser.DEFAULT_RULES,
     val richMediaCacheQuotaMb: Int = RichMediaCacheQuota.DEFAULT.mb,
     val richMediaCacheUsedBytes: Long = 0L,
+    val richMediaVideoCacheQuotaMb: Int = RichMediaVideoCacheQuota.DEFAULT.mb,
+    val richMediaImageCacheUsedBytes: Long = 0L,
+    val richMediaVideoCacheUsedBytes: Long = 0L,
     val sessionCacheRetentionDays: Int = SessionCacheRetention.DEFAULT.days,
     val connMeta: ConnectionProjection = ConnectionProjection(online = true, stale = false, via = "direct_mtls"),
 )
@@ -331,6 +334,9 @@ internal fun AgentPocketUiState.toChromeSettingsSlice(): ChromeSettingsSlice = C
     xmlTagRules = xmlTagRules,
     richMediaCacheQuotaMb = richMediaCacheQuotaMb,
     richMediaCacheUsedBytes = richMediaCacheUsedBytes,
+    richMediaVideoCacheQuotaMb = richMediaVideoCacheQuotaMb,
+    richMediaImageCacheUsedBytes = richMediaImageCacheUsedBytes,
+    richMediaVideoCacheUsedBytes = richMediaVideoCacheUsedBytes,
     sessionCacheRetentionDays = sessionCacheRetentionDays,
     connMeta = connMeta.forTheme(),
 )
@@ -481,6 +487,9 @@ internal fun chromeSettingsFieldsChanged(prev: AgentPocketUiState, next: AgentPo
         prev.xmlTagRules != next.xmlTagRules ||
         prev.richMediaCacheQuotaMb != next.richMediaCacheQuotaMb ||
         prev.richMediaCacheUsedBytes != next.richMediaCacheUsedBytes ||
+        prev.richMediaVideoCacheQuotaMb != next.richMediaVideoCacheQuotaMb ||
+        prev.richMediaImageCacheUsedBytes != next.richMediaImageCacheUsedBytes ||
+        prev.richMediaVideoCacheUsedBytes != next.richMediaVideoCacheUsedBytes ||
         prev.sessionCacheRetentionDays != next.sessionCacheRetentionDays ||
         connectionProjectionChanged(prev.connMeta, next.connMeta)
 

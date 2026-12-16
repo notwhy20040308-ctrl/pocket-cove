@@ -96,7 +96,9 @@ internal data class MarkdownDocPayload(
     val title: String = "",
     val review: ReaderVersion? = null,
     val docKind: ReaderDocumentKind = ReaderDocumentKind.MARKDOWN,
-    val ext: String = ""
+    val ext: String = "",
+    val embeddedMedia: Map<String, PocketModels.RichMediaRef> = emptyMap(),
+    val embeddedMediaGallery: List<PocketModels.RichMediaRef> = emptyList(),
 ) {
     val isHtml: Boolean get() = docKind == ReaderDocumentKind.HTML
 }
@@ -396,9 +398,12 @@ internal fun splitMarkdownIntoRenderChunks(
             while (count < trimmed.length && trimmed[count] == fenceChar) count++
             if (count >= 3) {
                 if (activeFence == null) {
-                    activeFence = fenceChar
-                    activeFenceLen = count
-                } else if (activeFence == fenceChar && count >= activeFenceLen) {
+                    val info = trimmed.substring(count)
+                    if (fenceChar != '`' || !info.contains('`')) {
+                        activeFence = fenceChar
+                        activeFenceLen = count
+                    }
+                } else if (activeFence == fenceChar && count >= activeFenceLen && trimmed.substring(count).isBlank()) {
                     activeFence = null
                     activeFenceLen = 0
                 }

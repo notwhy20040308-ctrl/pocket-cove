@@ -261,6 +261,7 @@ internal class SessionHistoryController(
             history.messageGatewayScope = ""
             history.messageEventSourceId = ""
             history.nextBeforeCursor = null
+            history.cachedHistoryTruncatedOnDisk = false
             history.latestEventId = ""
             history.activeEventSourceId = ""
             history.activeCursorScope = ""

@@ -1,4 +1,5 @@
 package com.lumi.agentpocket.skin.glass.surface
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,6 +33,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
 import com.lumi.agentpocket.ui.contract.host.LocalUiSkinDiagnosticHook
+import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.UiBackdropMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -108,6 +111,23 @@ fun Modifier.glassTouchLumen(
 
 public data class GlassTouchLumenLayers(val input: Modifier, val light: Modifier)
 
+/**
+ * Pure allocation gate for fingertip touch illumination on chat bubbles (ISS-356):
+ * - Paper skin (`paper == true`) and disabled surfaces NEVER allocate or hit `GlassProbe`.
+ * - API < 33 (Android 12 / MatePad 11) and non-`FULL_OPTICAL` tiers skip per-bubble
+ *   `CoroutineScope`/`Animatable`/`pointerInput`/radial-gradient draw churn during fast scroll.
+ * - API 33+ `FULL_OPTICAL` phones keep full fingertip touch illumination.
+ */
+public fun shouldAllocateGlassTouchLumen(
+    enabled: Boolean,
+    paper: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    fullOpticalBackdrop: Boolean = true,
+): Boolean = enabled &&
+    !paper &&
+    fullOpticalBackdrop &&
+    (sdkInt == 0 || sdkInt >= Build.VERSION_CODES.TIRAMISU)
+
 @Composable
 public fun rememberGlassTouchLumenLayers(
     shape: Shape,
@@ -117,6 +137,10 @@ public fun rememberGlassTouchLumenLayers(
     paper: Boolean,
     bodyGlowScale: Float = 1f
 ): GlassTouchLumenLayers {
+    val fullOpticalBackdrop = LocalUiRenderPolicy.current.backdropMode == UiBackdropMode.FULL_OPTICAL
+    if (!shouldAllocateGlassTouchLumen(enabled = enabled, paper = paper, fullOpticalBackdrop = fullOpticalBackdrop)) {
+        return GlassTouchLumenLayers(Modifier, Modifier)
+    }
     val spec = resolveGlassTouchLumenSpec(night = night, enabled = enabled, paper = paper)
     if (!spec.enabled) return GlassTouchLumenLayers(Modifier, Modifier)
     LocalUiSkinDiagnosticHook.current.onSkinRenderHit("glassTouchLumen")

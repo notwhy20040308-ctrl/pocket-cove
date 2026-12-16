@@ -738,6 +738,27 @@ class MainActivity : ComponentActivity() {
         if (isAgentPocketPairingUri(raw)) pendingPairingUri = raw
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when (resolveMemoryTrimAction(level)) {
+            MemoryTrimAction.TRIM_HALF -> {
+                PocketPerformanceHost.trimMarkdownCachesToHalf()
+                runCatching { PocketAttachmentClient.trimBitmapCache(false) }
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+                    runCatching { hostPool.trimMemory(evictAll = false) }
+                }
+            }
+            MemoryTrimAction.EVICT_ALL -> {
+                PocketPerformanceHost.clearMarkdownCaches()
+                runCatching { PocketAttachmentClient.trimBitmapCache(true) }
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+                    runCatching { hostPool.trimMemory(evictAll = true) }
+                }
+            }
+            MemoryTrimAction.NONE -> Unit
+        }
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) maybeStartBackgroundLiveSync(this, vm)
         hostPool.setAppForeground(false)

@@ -194,13 +194,20 @@ test("formal message fixture, source scope, current source, expiry and streaming
   visible = false;
   await assert.rejects(get(renewed.mediaId), { status: 404 });
   const checks = probed;
-  for (const m of [{role:"user"},{role:"tool"},{kind:"notice"},{meta:{phase:"commentary"}},{status:"streaming"},{kind:"retained_partial"}]) {
+  for (const m of [{role:"user"},{role:"tool"},{role:"system",kind:"notice"},{kind:"question"},{status:"streaming"},{kind:"retained_partial"}]) {
     const v = await project({ ...file, ...m });
     assert.ok(!v.richRefs?.length);
     assert.ok(!v.text.includes("D:/"));
   }
   for (const opts of [{ delivery: true }, { provisional: true }]) assert.ok(!(await project(file, opts)).richRefs?.length);
   assert.equal(probed, checks);
+  for (const allowedVariant of [{ id: "notice-img", kind: "notice" }, { id: "commentary-img", meta: { phase: "commentary" } }]) {
+    const projectedVariant = await project({ ...file, ...allowedVariant });
+    assert.equal(projectedVariant.richRefs?.length, 1);
+    assert.equal(projectedVariant.richRefs[0].kind, "image");
+    assert.equal(projectedVariant.richRefs[0].label, "图");
+    assert.ok(!projectedVariant.text.includes("D:/"));
+  }
   const fragment = "看 D:/artifacts/file.png";
   for (let i = 2; i <= fragment.length; i++) assert.equal(streamingText(fragment.slice(0,i)), "看 ");
   const code = ["```md",file.text,"```","","> " + file.text,"","echo " + file.text,"","`copy D:/artifacts/x.png`"].join("\n");

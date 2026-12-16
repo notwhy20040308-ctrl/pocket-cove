@@ -22,8 +22,31 @@ internal class PocketChatNavigation(
     private val onWorkbenchExit: Boolean = true,
     private val canEnterChat: (PocketModels.SessionItem) -> Boolean = { true },
     private val beforeEnterChat: (PocketModels.SessionItem) -> Unit = {},
+    private val hosts: () -> HostIndex,
+    private val activateHost: (DeviceSessionTarget, Int?) -> SessionReferenceNavigation?,
 ) {
-    private val referenceNavigation = SessionReferenceNavigation(
+    internal val referenceNavigation = SessionReferenceNavigation(
+        gateway = {
+            hosts().hosts.singleOrNull { it.hostId == store.hostId }?.gatewayId.orEmpty().trim().lowercase()
+        },
+        resolveQualified = { target ->
+            val owner = hosts().resolveDeskHost(target)
+            if (owner == null || state.value.offlineDemoMode) null else {
+                val item = withContext(Dispatchers.IO) {
+                    // /messages carries the gateway identity on direct and relay connections.
+                    PocketStore(appContext, owner.hostId).use { destination ->
+                        val route = DeviceRoute(appContext, destination, target.gatewayId)
+                        val path = "/api/agents/sessions/${Uri.encode(target.sessionId)}/messages?limit=1"
+                        PocketModels.parseSession(route.get(path).getJSONObject("session"), destination)
+                    }
+                }
+                item.takeIf {
+                    hosts().resolveDeskHost(target)?.hostId == owner.hostId &&
+                        (owner.hostId != store.hostId || canEnterChat(it))
+                }
+            }
+        },
+        switchTo = activateHost,
         active = { state.value.activeSession },
         account = { directory.accountConnectionGeneration },
         resolve = { id ->

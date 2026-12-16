@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -384,6 +385,37 @@ class TurnHierarchyTest {
             firstVisibleItemIndex = 4,
         )
         assertEquals(3, next3) // q2
+
+        // Zero-allocation LazyListItemInfo overload matches List<Int> overload identically across all cases
+        fun fakeItems(pairs: List<Pair<Int, Int>>): List<LazyListItemInfo> = pairs.map { (idx, off) ->
+            object : LazyListItemInfo {
+                override val index: Int = idx
+                override val offset: Int = off
+                override val size: Int = 180
+                override val key: Any = idx
+                override val contentType: Any? = null
+            }
+        }
+        assertEquals(
+            prev1 to next1,
+            resolveJumpPillTurnTargets(hierarchy, fakeItems(listOf(2 to -40, 3 to 180, 4 to 360)), 2),
+        )
+        assertEquals(
+            prev2 to next2,
+            resolveJumpPillTurnTargets(hierarchy, fakeItems(listOf(0 to -80, 1 to 104, 2 to 260)), 0),
+        )
+        assertEquals(
+            prev2b to next2b,
+            resolveJumpPillTurnTargets(hierarchy, fakeItems(listOf(0 to -80, 1 to 104)), 0),
+        )
+        assertEquals(
+            resolveJumpPillTurnTargets(hierarchy, listOf(4), listOf(-400), 4),
+            resolveJumpPillTurnTargets(hierarchy, fakeItems(listOf(4 to -400)), 4),
+        )
+        assertEquals(
+            resolveJumpPillTurnTargets(hierarchy, emptyList(), emptyList(), 2),
+            resolveJumpPillTurnTargets(hierarchy, emptyList(), 2),
+        )
     }
 
     @Test

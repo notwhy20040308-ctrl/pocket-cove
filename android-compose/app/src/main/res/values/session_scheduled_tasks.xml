@@ -18,6 +18,9 @@
     <string name="session_task_recorded">Creation recorded</string>
     <string name="session_task_unknown">Status unknown</string>
     <string name="session_task_next">Next %1$s</string>
+    <string name="session_task_triggered">Last triggered %1$s · No result available</string>
+    <string name="session_task_silent_return">Last result %1$s · Silent</string>
+    <string name="session_task_return">Last result %1$s</string>
     <plurals name="session_task_minutes">
         <item quantity="one">Every minute</item>
         <item quantity="other">Every %1$d minutes</item>

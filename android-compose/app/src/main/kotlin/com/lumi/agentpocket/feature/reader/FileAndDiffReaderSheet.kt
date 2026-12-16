@@ -158,6 +158,9 @@ internal fun FileAndDiffReaderContent(
     }
 
     var loadState by remember(request) { mutableStateOf<ReaderLoadState>(ReaderLoadState.Loading) }
+    var openedLightbox by remember(request) { mutableStateOf<OpenedRichMediaImage?>(null) }
+    val sessionResources = LocalToolChatResources.current?.takeIf { it.parentSessionId == request.sessionId }
+    val activeMarkdownRequest = request as? ReaderSheetRequest.MessageMarkdownDoc
     var selectedEvent by remember(request) { mutableStateOf<String?>(null) }
     var historyOpen by remember(request) { mutableStateOf(false) }
     var anchor by remember(request) { mutableStateOf<ReaderVersion?>(null) }
@@ -670,6 +673,49 @@ internal fun FileAndDiffReaderContent(
                                 modifier = Modifier.weight(1f)
                             )
                         } else {
+                        var renewedEmbeddedMedia by remember(request, selectedEvent, reloadNonce, payload.revision) {
+                            mutableStateOf<Pair<Map<String, PocketModels.RichMediaRef>, List<PocketModels.RichMediaRef>>?>(null)
+                        }
+                        val baseMedia = payload.embeddedMedia to payload.embeddedMediaGallery
+                        val effectiveMedia = renewedEmbeddedMedia ?: baseMedia
+                        val docResources = remember(sessionResources, activeMarkdownRequest, selectedEvent) {
+                            if (sessionResources == null || activeMarkdownRequest == null) {
+                                sessionResources
+                            } else {
+                                DocumentImageResources(sessionResources) {
+                                    val refreshed = refreshMarkdownDocEmbeddedMedia(
+                                        ctx.applicationContext,
+                                        activeMarkdownRequest,
+                                        selectedEvent
+                                    )
+                                    if (refreshed != null) {
+                                        renewedEmbeddedMedia = refreshed
+                                    }
+                                    refreshed?.second.orEmpty()
+                                }
+                            }
+                        }
+                        val mediaHost = remember(
+                            request.sessionId,
+                            payload.fileName,
+                            payload.revision,
+                            effectiveMedia,
+                            docResources,
+                        ) {
+                            if (docResources != null && effectiveMedia.first.isNotEmpty()) {
+                                MarkdownRichMediaHost(
+                                    sessionId = request.sessionId,
+                                    documentKey = "doc:${payload.fileName}:${payload.revision}",
+                                    mediaByTarget = effectiveMedia.first,
+                                    gallery = effectiveMedia.second,
+                                    resources = docResources,
+                                    onOpenLightbox = { openedLightbox = it },
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        CompositionLocalProvider(LocalMarkdownRichMedia provides mediaHost) {
                             ReaderMarkdownRenderedBody(
                                 chunks = s.markdownChunks,
                                 stableKey = "reader-doc:${request.sessionId}:${payload.fileName}:${payload.revision}",
@@ -686,6 +732,15 @@ internal fun FileAndDiffReaderContent(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        val activeLightbox = openedLightbox
+                        if (activeLightbox != null && docResources != null) {
+                            RichMediaLightboxDialog(
+                                item = activeLightbox,
+                                resources = docResources,
+                                onDismiss = { openedLightbox = null }
+                            )
+                        }
+                    }
                     }
                     DocumentViewMode.RAW -> {
                         ReaderRawSourceBody(

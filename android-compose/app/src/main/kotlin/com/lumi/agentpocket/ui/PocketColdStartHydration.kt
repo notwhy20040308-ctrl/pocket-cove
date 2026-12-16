@@ -61,10 +61,14 @@ internal fun startColdHydration(
             val initArchitecture = architecture.loadInitialState()
             val savedXmlTagRules = RichTagParser.loadRules(store)
             val savedRichMediaQuota = RichMediaCacheQuota.parse(store.get(RichMediaCacheQuota.STORE_KEY, "192"))
+            val savedVideoCacheQuota = RichMediaVideoCacheQuota.parse(store.get(RichMediaVideoCacheQuota.STORE_KEY, "128"))
             if (RichMediaCacheQuota.STORE_KEY !in userModifiedPrefs) {
                 richMediaCache.setQuotaBytes(savedRichMediaQuota.bytes)
             }
-            val initialRichMediaUsed = richMediaCache.usageSnapshot().totalBytes
+            if (RichMediaVideoCacheQuota.STORE_KEY !in userModifiedPrefs) {
+                richMediaCache.setVideoQuotaBytes(savedVideoCacheQuota.bytes)
+            }
+            val initialRichMediaUsage = richMediaCache.usageSnapshot()
             val savedSessionCacheRetention = SessionCacheRetention.fromDays(store.getSessionCacheRetentionDays())
 
             val modifiedSnapshot = synchronized(userModifiedPrefs) { userModifiedPrefs.toSet() }
@@ -108,7 +112,10 @@ internal fun startColdHydration(
                 architecture = initArchitecture,
                 xmlTagRules = savedXmlTagRules,
                 richMediaCacheQuotaMb = savedRichMediaQuota.mb,
-                richMediaCacheUsedBytes = initialRichMediaUsed,
+                richMediaCacheUsedBytes = initialRichMediaUsage.totalBytes,
+                richMediaVideoCacheQuotaMb = savedVideoCacheQuota.mb,
+                richMediaImageCacheUsedBytes = initialRichMediaUsage.imageBytes,
+                richMediaVideoCacheUsedBytes = initialRichMediaUsage.videoBytes,
                 sessionCacheRetentionDays = savedSessionCacheRetention.days,
                 directoryAccounts = cachedDir.directoryAccounts,
             )

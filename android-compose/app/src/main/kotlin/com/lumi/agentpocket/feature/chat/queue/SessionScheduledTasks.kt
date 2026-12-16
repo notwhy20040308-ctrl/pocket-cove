@@ -101,7 +101,15 @@ data class SessionScheduledTasks(
     val tasks: List<Task>,
     val stale: Boolean = false
 ) {
-    data class Task(val id: String, val name: String, val state: String, val cadence: Cadence?, val nextRunAtSec: Long?) {
+    data class LastRun(val triggeredAt: Long, val finishedAt: Long?, val summary: String?, val silent: Boolean)
+    data class Task(
+        val id: String,
+        val name: String,
+        val state: String,
+        val cadence: Cadence?,
+        val nextRunAtSec: Long?,
+        val lastRun: LastRun? = null
+    ) {
         val isActive: Boolean get() = ScheduleCountSummary.isActiveState(state)
         val isPaused: Boolean get() = ScheduleCountSummary.isPausedState(state)
     }
@@ -133,7 +141,18 @@ data class SessionScheduledTasks(
                     if (interval != null && interval > 0 && unit in units) Cadence(unit, interval) else null
                 }
                 val nextRun = PocketModels.parseIsoMs(row.optString("nextRunAt")).takeIf { it > 0 }
-                tasks[id] = Task(id, name, row.optString("state", "unknown"), cadence, nextRun?.div(1000))
+                val run = row.optJSONObject("lastRun")?.let { entry ->
+                    val start = PocketModels.parseIsoMs(entry.optString("triggeredAt"))
+                    if (start <= 0) return@let null
+                    val end = PocketModels.parseIsoMs(entry.optString("finishedAt")).takeIf { it >= start }
+                    LastRun(
+                        start / 1000,
+                        end?.div(1000),
+                        (entry.opt("summary") as? String)?.trim()?.takeIf { end != null && it.isNotBlank() },
+                        entry.optBoolean("silent")
+                    )
+                }
+                tasks[id] = Task(id, name, row.optString("state", "unknown"), cadence, nextRun?.div(1000), run)
             }
             return SessionScheduledTasks(sessionId, tasks.values.toList())
         }

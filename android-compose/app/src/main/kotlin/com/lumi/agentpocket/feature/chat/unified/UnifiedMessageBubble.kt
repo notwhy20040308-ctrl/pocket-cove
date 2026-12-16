@@ -561,6 +561,15 @@ internal fun UnifiedMessageBubble(
                         onDetail = { onViewProcess(node) },
                         toolCapsuleInMetadata = processInMetadata,
                     )
+                    val richImages = remember(node.id, node.richRefs) { resolveRichImageRefs(node) }
+                    val richMediaLayout = remember(node.id, isUser, node.status, node.fullText, node.richRefs) {
+                        if (!isUser && node.status != "streaming" && node.richRefs.isNotEmpty() && node.fullText.isNotBlank()) {
+                            splitChatMessageRichMediaBlocks(node.fullText, node.richRefs)
+                        } else {
+                            null
+                        }
+                    }
+                    val useInlineRichMedia = richMediaLayout?.hasInlineImages == true
                     if (node.fullText.isNotBlank()) {
                         CompositionLocalProvider(
                             LocalParagraphMarkers provides markers,
@@ -601,41 +610,69 @@ internal fun UnifiedMessageBubble(
                                 }
                             }
                             StreamRowTypography(row.form) {
-                                PacedStreamingMessageBody(
-                                    sessionId = sessionId,
-                                    messageId = node.id,
-                                    fullText = node.fullText,
-                                    status = node.status,
-                                    isUser = isUser,
-                                    onAccentSurface = onAccentSurface,
-                                    canStreamLive = canStreamLive,
-                                    pacePreset = streamPacePreset,
-                                    freezeDisplay = !isUser && freezeDisplay,
-                                    nightMode = night,
-                                    palette = palette,
-                                    xmlTagRules = xmlTagRules,
-                                    accent = if (isUser) seal else accent,
-                                    inkSub = inkSub,
-                                    richRefs = node.richRefs,
-                                    onOpenExternalLink = handleMessageLink,
-                                    isSecondarySession = isSecondarySession,
-                                    rhythm = policy.rhythm,
-                                    paper = !tokens.capabilities.floatingChrome,
-                                )
+                                if (useInlineRichMedia && richMediaLayout != null) {
+                                    ChatRichMediaBlocksColumn(
+                                        blocks = richMediaLayout.blocks,
+                                        gallery = richMediaLayout.allGalleryRefs,
+                                        sessionId = sessionId,
+                                        messageId = node.id,
+                                        stableKeyPrefix = node.id,
+                                        resources = resources,
+                                        xmlTagRules = xmlTagRules,
+                                        nightMode = night,
+                                        palette = palette,
+                                        accent = accent,
+                                        onAccentSurface = onAccentSurface,
+                                        onOpenLightbox = onRichMediaTap,
+                                        onOpenExternalLink = handleMessageLink,
+                                    )
+                                } else {
+                                    PacedStreamingMessageBody(
+                                        sessionId = sessionId,
+                                        messageId = node.id,
+                                        fullText = node.fullText,
+                                        status = node.status,
+                                        isUser = isUser,
+                                        onAccentSurface = onAccentSurface,
+                                        canStreamLive = canStreamLive,
+                                        pacePreset = streamPacePreset,
+                                        freezeDisplay = !isUser && freezeDisplay,
+                                        nightMode = night,
+                                        palette = palette,
+                                        xmlTagRules = xmlTagRules,
+                                        accent = if (isUser) seal else accent,
+                                        inkSub = inkSub,
+                                        richRefs = node.richRefs,
+                                        onOpenExternalLink = handleMessageLink,
+                                        isSecondarySession = isSecondarySession,
+                                        rhythm = policy.rhythm,
+                                        paper = !tokens.capabilities.floatingChrome,
+                                    )
+                                }
                             }
                         }
                     }
-                    val richImages = remember(node.id, node.richRefs) { resolveRichImageRefs(node) }
-                    if (richImages.isNotEmpty() && (tokens.capabilities.floatingChrome || !isUser)) {
+                    val trailingRichMedia = if (useInlineRichMedia && richMediaLayout != null) {
+                        richMediaLayout.remainingMediaRefs
+                    } else {
+                        richImages
+                    }
+                    val lightboxGallery = if (useInlineRichMedia && richMediaLayout != null) {
+                        richMediaLayout.allGalleryRefs
+                    } else {
+                        richImages
+                    }
+                    if (trailingRichMedia.isNotEmpty() && (tokens.capabilities.floatingChrome || !isUser)) {
                         if (tokens.capabilities.floatingChrome && node.fullText.isNotBlank()) Spacer(Modifier.height(8.dp))
                         RichMediaImageGallery(
                             sessionId = sessionId,
                             messageId = node.id,
-                            refs = richImages,
+                            refs = trailingRichMedia,
                             resources = resources,
                             nightMode = night,
                             palette = palette,
                             onOpenLightbox = onRichMediaTap,
+                            lightboxGallery = lightboxGallery,
                         )
                     }
                     if (node.documentRefs.isNotEmpty() && onOpenMarkdownDoc != null) {

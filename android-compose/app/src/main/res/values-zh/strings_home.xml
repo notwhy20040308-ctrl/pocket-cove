@@ -15,6 +15,35 @@
     <string name="home_group_time">时间</string>
     <string name="home_group_platform">平台</string>
     <string name="home_group_project">项目</string>
+    <string name="home_group_archived">已归档</string>
+    <string name="home_archived_title">已归档</string>
+    <string name="home_archived_subtitle">可查看历史或恢复到原电脑</string>
+    <string name="home_archived_back_all">全部会话</string>
+    <string name="home_archived_search_placeholder">按标题搜索已归档会话…</string>
+    <string name="home_archived_all_devices">全部电脑</string>
+    <string name="home_archived_loading">正在加载已归档会话…</string>
+    <string name="home_archived_empty_title">暂无已归档会话</string>
+    <string name="home_archived_empty_subtitle">归档后的 Codex 与 Antigravity 会话会显示在这里</string>
+    <string name="home_archived_search_empty_title">未找到匹配的已归档会话</string>
+    <string name="home_archived_search_empty_subtitle">试试换个标题关键词，或切换所属电脑</string>
+    <string name="home_archived_clear_search">清空搜索</string>
+    <string name="home_archived_load_error_title">已归档会话加载失败</string>
+    <string name="home_archived_partial_error_banner">部分电脑未能读取已归档会话：%1$s</string>
+    <string name="home_archived_retry">重试</string>
+    <string name="home_archived_action_restore">恢复</string>
+    <string name="home_archived_action_restoring">恢复中…</string>
+    <string name="home_archived_action_view_entry">查看已归档会话</string>
+    <string name="home_archived_count_fmt">共 %1$d 条</string>
+    <string name="home_archived_search_count_fmt">匹配 %1$d 条</string>
+    <string name="home_archived_toast_restored">已恢复到 %2$s：%1$s</string>
+    <string name="home_archived_err_device_mismatch">无法确认该会话所属电脑，已阻止跨设备操作</string>
+    <string name="home_archived_err_identity_missing">该电脑设备标识未就绪，请先重新连接后再查看归档</string>
+    <string name="home_archived_err_identity_duplicate">检测到重复的设备标识，已阻止跨设备读取</string>
+    <string name="home_archived_err_device_unreachable">无法连接到该电脑网关</string>
+    <string name="home_archived_err_unconfirmed">网关未确认取消归档，请稍后重试</string>
+    <string name="home_archived_err_partial_platforms">部分平台暂不可用：%1$s</string>
+    <string name="home_archived_cd_clear_search">清空归档搜索</string>
+    <string name="home_archived_cd_restore_session">恢复会话 %1$s</string>
     <string name="home_unassigned_name">日常闲聊 / 未归类</string>
 
     <!-- Home Sessions Card, Directory Groups & Empty/Loading States -->
@@ -186,6 +215,9 @@
     <string name="dir_err_archive_unconfirmed">网关未确认归档</string>
     <string name="dir_toast_archived">已归档：%1$s</string>
     <string name="dir_toast_archive_failed">归档失败：%1$s</string>
+    <string name="dir_err_unarchive_unconfirmed">网关未确认取消归档</string>
+    <string name="dir_toast_unarchived">已恢复：%1$s</string>
+    <string name="dir_toast_unarchive_failed">恢复失败：%1$s</string>
     <string name="dir_err_check_gateway">请检查本机网关</string>
     <string name="dir_toast_name_restored">已恢复原名</string>
     <string name="dir_toast_nickname_saved">昵称已保存</string>
@@ -208,7 +240,11 @@
     <string name="vm_toast_cannot_open_session">暂时无法打开这个会话</string>
     <string name="vm_toast_palette">配色：%1$s</string>
     <string name="vm_toast_preview_cache_limit">预览缓存上限：%1$d MB</string>
+    <string name="vm_toast_image_cache_limit">图片缓存池上限：%1$d MB</string>
+    <string name="vm_toast_video_cache_limit">视频缓存池上限：%1$d MB</string>
     <string name="vm_toast_preview_cache_cleared">已清除聊天预览缓存</string>
+    <string name="vm_toast_image_cache_cleared">已清除图片缓存池</string>
+    <string name="vm_toast_video_cache_cleared">已清除视频缓存池</string>
     <string name="vm_toast_stream_pace">流式渲染：%1$s（%2$s）</string>
     <string name="vm_toast_switched_platform_fmt">已切到 %1$s 动态</string>
     <string name="vm_err_no_coordinator">暂无可用统筹会话，请先刷新会话列表</string>

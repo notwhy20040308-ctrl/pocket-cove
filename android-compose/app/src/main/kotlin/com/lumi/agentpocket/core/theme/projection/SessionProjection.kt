@@ -41,6 +41,8 @@ internal data class SessionProjection(
     val searchSnippet: String = "",
     val searchMatchedIn: String = "",
     val searchExcerpt: SearchExcerpt? = null,
+    val archived: Boolean = false,
+    val archivedAt: String = "",
 )
 
 internal fun SessionProjection.isSecondarySession(): Boolean =
@@ -264,7 +266,11 @@ internal fun PocketModels.SessionItem.forTheme() = SessionProjection(
         .orEmpty().trim().ifBlank { searchSnippet.orEmpty() },
     searchMatchedIn = searchMatchedIn.orEmpty().ifBlank {
         raw?.takeUnless { it.isNull("searchMatchedIn") }?.optString("searchMatchedIn", "").orEmpty().trim()
-    }
+    },
+    archived = archived || raw?.optBoolean("archived") == true,
+    archivedAt = archivedAt.orEmpty().ifBlank {
+        raw?.takeUnless { it.isNull("archivedAt") }?.optString("archivedAt", "").orEmpty().trim()
+    },
 )
 
 internal data class SubagentCounts(val active: Int, val total: Int)

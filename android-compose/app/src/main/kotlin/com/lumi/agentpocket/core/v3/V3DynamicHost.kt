@@ -35,6 +35,7 @@ import com.lumi.agentpocket.ui.contract.tokens.UiSkinCapabilities
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiTypographyTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,7 +69,7 @@ internal object V3CatalogRuntime {
     @Volatile
     private var lastEtag: String? = null
     @Volatile
-    private var lastBaseUrl: String? = null
+    private var lastCatalogSource: String? = null
     private val registeredDynamicIds = LinkedHashSet<String>()
 
     fun isV3SkinId(skinId: String?): Boolean =
@@ -114,20 +115,54 @@ internal object V3CatalogRuntime {
         return parsed
     }
 
+    private var catalogFlight: Pair<String, CompletableDeferred<Boolean>>? = null
+
     suspend fun refreshFromGateway(context: Context, store: PocketStore): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val hostUrl = runCatching { store.get("base_url", "") }.getOrDefault("")
-            if (hostUrl != lastBaseUrl) {
-                lastEtag = null
-                lastBaseUrl = hostUrl
+        val source = runCatching {
+            val ep = PocketHttp.activeEndpoint(store) ?: return@withContext false
+            listOf(store.hostId, ep.channel, ep.baseUrl, PocketHttp.knownGatewayId(store, ep)).joinToString("|")
+        }.getOrElse { return@withContext false }
+        refreshCatalog(source) { etag ->
+            PocketHttp.requestWithEtag(context, store, "/api/app/v3/catalog", etag)
+        }
+    }
+
+    internal suspend fun refreshCatalog(
+        source: String,
+        fetch: suspend (String?) -> PocketHttp.ConditionalResult,
+    ): Boolean {
+        val request = CompletableDeferred<Boolean>()
+        val existing = synchronized(lock) {
+            val current = catalogFlight
+            if (current?.first == source) current.second else {
+                catalogFlight = source to request
+                null
             }
-            val res = PocketHttp.requestWithEtag(context, store, "/api/app/v3/catalog", lastEtag)
-            if (res.notModified) return@runCatching true
-            val body = res.body ?: return@runCatching false
-            lastEtag = res.etag
-            applyIncomingCatalogJson(body, persist = true)
-            true
-        }.getOrDefault(false)
+        }
+        if (existing != null) return existing.await()
+        var applied = false
+        try {
+            val etag = synchronized(lock) { lastEtag.takeIf { lastCatalogSource == source } }
+            val response = fetch(etag)
+            synchronized(lock) {
+                if (catalogFlight?.second !== request) return false
+                if (!response.notModified) {
+                    val body = response.body ?: return false
+                    applyIncomingCatalogJson(body, persist = true)
+                    lastCatalogSource = source
+                    lastEtag = response.etag
+                }
+                applied = true
+            }
+            return true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return false
+        } finally {
+            synchronized(lock) { if (catalogFlight?.second === request) catalogFlight = null }
+            request.complete(applied)
+        }
     }
 
     internal fun resetForTest() {
@@ -140,7 +175,8 @@ internal object V3CatalogRuntime {
             _glassLiveRevisionFlow.value = "builtin"
             _catalogFlow.value = V3DynamicCatalog()
             lastEtag = null
-            lastBaseUrl = null
+            lastCatalogSource = null
+            catalogFlight = null
         }
     }
 

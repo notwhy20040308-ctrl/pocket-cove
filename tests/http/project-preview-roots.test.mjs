@@ -52,6 +52,34 @@ test("project parent matching rejects broad roots, siblings, traversal and sensi
     ["F:\\agent\\brain\\project-a"]);
 });
 
+test("project-nested worktrees expose only their own and parent project preview roots", () => {
+  const worktree = "F:\\Projects\\demo\\.worktrees\\feature-a";
+  const fromWorkspaceRoots = mediaRoots(cfg, "codex:wt-1", worktree);
+  assert.ok(fromWorkspaceRoots.includes("F:\\Projects\\demo\\.evidence"));
+  assert.ok(fromWorkspaceRoots.includes("F:\\Projects\\demo\\.worktrees\\feature-a\\.evidence"));
+  assert.ok(!fromWorkspaceRoots.some(r => r.toLowerCase().includes("other")));
+
+  const fromDefaultWorkspaces = mediaRoots({ defaultWorkspaces: ["F:/Projects/demo"] }, "codex:wt-2", worktree);
+  assert.ok(fromDefaultWorkspaces.includes("F:\\Projects\\demo\\.evidence"));
+  assert.ok(fromDefaultWorkspaces.includes("F:\\Projects\\demo\\.worktrees\\feature-a\\.evidence"));
+
+  const posixRoots = mediaRoots({ workspaceRoots: ["/src"] }, "codex:wt-posix", "/src/demo/.worktrees/feat-1");
+  assert.ok(posixRoots.includes("/src/demo/.evidence"));
+  assert.ok(posixRoots.includes("/src/demo/.worktrees/feat-1/.evidence"));
+
+  for (const badWorktree of [
+    "F:\\Projects\\demo\\.worktrees\\.git",
+    "F:\\Projects\\demo\\.worktrees\\secrets",
+    "F:\\Projects\\demo\\.worktrees\\brain",
+    "F:\\Projects\\demo\\.worktrees\\..\\other",
+    "F:\\Projects\\.git\\.worktrees\\feat",
+    "F:\\Projects\\other\\sub\\nested",
+  ]) {
+    assert.deepEqual(mediaRoots(cfg, "codex:bad", badWorktree), [], badWorktree);
+  }
+  assert.deepEqual(mediaRoots({ ...cfg, richMediaRoots: { "codex:wt-1": [] } }, "codex:wt-1", worktree), []);
+});
+
 test("project discovery from configuration projects only local preview files over HTTP", {skip:process.platform !== "win32"}, async t => {
   const root = await mkdtemp(join(process.env.AGENT_POCKET_EVIDENCE || tmpdir(),"project-preview-"));
   let gw;

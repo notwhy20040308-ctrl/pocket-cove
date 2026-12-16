@@ -180,4 +180,33 @@ public class SheetPhysicsTest {
             0.001f,
         )
     }
+
+    @Test
+    public fun motionGovernorTokenLeasesReleaseCleanlyAcrossRepeatedSheetResizeCycles() {
+        val governor = com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
+        governor.resetForTest()
+        try {
+            assertFalse(governor.isAnySurfaceResizing)
+            repeat(5) {
+                val sheetToken = Any()
+                governor.acquireResize(sheetToken)
+                assertTrue("Governor must pause backdrop while active sheet resizes", governor.isAnySurfaceResizing)
+                assertEquals(1, governor.activeResizeCount)
+                governor.releaseResize(sheetToken)
+                assertFalse("Governor must immediately resume backdrop after resize settles", governor.isAnySurfaceResizing)
+                assertEquals(0, governor.activeResizeCount)
+            }
+            val outerSheet = Any()
+            val nestedSheet = Any()
+            governor.acquireResize(outerSheet)
+            governor.acquireResize(nestedSheet)
+            assertEquals(2, governor.activeResizeCount)
+            governor.releaseResize(outerSheet)
+            assertTrue("Nested sheet resize must keep governor paused until its own token releases", governor.isAnySurfaceResizing)
+            governor.releaseResize(nestedSheet)
+            assertFalse("Releasing all tokens must unconditionally resume snowfall", governor.isAnySurfaceResizing)
+        } finally {
+            governor.resetForTest()
+        }
+    }
 }

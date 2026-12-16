@@ -156,9 +156,12 @@ data class AgentPocketUiState(
     // Dedicated composer-docked queued/waiting operations tray (ISS-037 / ISS-091)
     val queuedOperations: List<QueuedOperationItem> = emptyList(),
     val busyQueuedOperations: Map<String, String> = emptyMap(),
-    // Rich media private disk LRU cache quota (150 / 192 / 256 MiB) & live usage (IDEA-020 / ISS-159)
+    // Rich media independent disk LRU caches: image pool (150/192/256 MiB) & video pool (64/128/256 MiB)
     val richMediaCacheQuotaMb: Int = RichMediaCacheQuota.DEFAULT.mb,
     val richMediaCacheUsedBytes: Long = 0L,
+    val richMediaVideoCacheQuotaMb: Int = RichMediaVideoCacheQuota.DEFAULT.mb,
+    val richMediaImageCacheUsedBytes: Long = 0L,
+    val richMediaVideoCacheUsedBytes: Long = 0L,
     // Mobile local session cache unused-age retention days (ISS-272 / P-1NG): 7 / 14 (default) / 30 / 0 (unlimited)
     val sessionCacheRetentionDays: Int = SessionCacheRetention.DEFAULT.days,
     internal val nativeTurnWrites: NativeTurnWritePublication? = null,

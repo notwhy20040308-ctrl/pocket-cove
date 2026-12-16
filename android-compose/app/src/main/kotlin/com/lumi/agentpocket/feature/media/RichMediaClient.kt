@@ -107,7 +107,12 @@ internal class PocketHttpRichMediaTransport(
             var conn: HttpURLConnection? = null
             var handedOff = false
             try {
-                val readTimeout = if (request.path.endsWith("/full")) 30_000 else 14_000
+                val readTimeout = when {
+                    request.path.endsWith("/clip") -> 90_000
+                    request.path.endsWith("/lossless") -> 45_000
+                    request.path.endsWith("/full") -> 30_000
+                    else -> 14_000
+                }
                 val headers = mutableMapOf("Accept" to when {
                     request.path.endsWith("/clip") -> "video/mp4"
                     request.path.endsWith("/lossless") -> "image/png"
@@ -259,8 +264,8 @@ internal class RichMediaClient(
             sessionId = sessionId,
             revision = ref.revision,
             variant = variant,
-            encodingVersion = if (variant == RichMediaVariant.POSTER || variant == RichMediaVariant.LOSSLESS)
-                "v2:${ref.mediaId}" else RichMediaCacheKey.DEFAULT_ENCODING_VERSION
+            encodingVersion = if (variant == RichMediaVariant.POSTER || variant == RichMediaVariant.LOSSLESS || variant == RichMediaVariant.CLIP)
+                "v2" else RichMediaCacheKey.DEFAULT_ENCODING_VERSION
         )
 
     fun openClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader {
@@ -272,22 +277,36 @@ internal class RichMediaClient(
         }
     }
 
+    /**
+     * Streams a playable MP4 clip into [RichMediaCache] in one continuous HTTP 200 download
+     * (resuming via HTTP 206 + strong ETag if interrupted, with in-flight coalescing and 429/503 backoff).
+     * Eliminates per-256KiB Python spawn/hash starvation and play-vs-save concurrency collisions.
+     */
+    suspend fun loadClipFile(
+        sessionId: String,
+        messageId: String,
+        ref: PocketModels.RichMediaRef
+    ): RichMediaOutcome {
+        if (!ref.supportsVariant(RichMediaVariant.CLIP)) {
+            return RichMediaOutcome.Failed("Unavailable format")
+        }
+        return fetchVariant(sessionId, messageId, ref, RichMediaVariant.CLIP, forceRevalidate = false)
+    }
+
     fun getCachedBitmap(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant, maxDimPx: Int): Bitmap? {
         if (!ref.supportsVariant(variant)) return null
-        if (ref.isExpired(clock())) return null
         val key = cacheKeyFor(sessionId, ref, variant)
         val memKey = "${key.hash}@$maxDimPx"
-        val hit = bitmapCache?.get(memKey)
-        if (hit != null && !hit.isRecycled) return hit
+        val hit = getMemoryBitmap(memKey)
+        if (hit != null) return hit
         val disk = cache.getCachedFile(key, sessionId, ref.expiresAtMs)?.first ?: return null
         return decodeAndCacheBitmap(disk, maxDimPx, memKey, cache.currentGeneration())
     }
 
     fun getCachedThumbBitmapMemoryOnly(sessionId: String, ref: PocketModels.RichMediaRef, maxDimPx: Int = 640): Bitmap? {
-        if (!ref.supportsVariant(ref.thumbnailVariant) || ref.isExpired(clock())) return null
+        if (!ref.supportsVariant(ref.thumbnailVariant)) return null
         val key = cacheKeyFor(sessionId, ref, ref.thumbnailVariant)
-        val hit = bitmapCache?.get("${key.hash}@$maxDimPx")
-        return hit?.takeIf { !it.isRecycled }
+        return getMemoryBitmap("${key.hash}@$maxDimPx")
     }
 
     fun pin(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant) {
@@ -298,6 +317,17 @@ internal class RichMediaClient(
     fun unpin(sessionId: String, ref: PocketModels.RichMediaRef, variant: RichMediaVariant) {
         if (!ref.supportsVariant(variant)) return
         cache.unpin(cacheKeyFor(sessionId, ref, variant).hash)
+    }
+
+    fun clearImageCache() {
+        runCatching { bitmapCache?.evictAll() }
+        refreshedOnceKeys.clear()
+        cache.clearPool(RichMediaCachePool.IMAGE)
+    }
+
+    fun clearVideoCache() {
+        refreshedOnceKeys.clear()
+        cache.clearPool(RichMediaCachePool.VIDEO)
     }
 
     fun clearAll() {
@@ -315,6 +345,17 @@ internal class RichMediaClient(
         runCatching { bitmapCache?.evictAll() }
         refreshedOnceKeys.clear()
         cache.clearScope(gatewayScope)
+    }
+
+    fun trimMemory(evictAll: Boolean) {
+        val cache = bitmapCache ?: return
+        runCatching {
+            if (evictAll) {
+                cache.evictAll()
+            } else {
+                cache.trimToSize(cache.size() / 2)
+            }
+        }
     }
 
     suspend fun fetchThumb(
@@ -339,13 +380,11 @@ internal class RichMediaClient(
     ): Pair<Bitmap?, RichMediaOutcome> {
         val key = cacheKeyFor(sessionId, ref, ref.thumbnailVariant)
         val memKey = "${key.hash}@$maxDimPx"
-        if (!ref.isExpired(clock())) {
-            val memHit = bitmapCache?.get(memKey)
-            if (memHit != null && !memHit.isRecycled) {
-                val disk = cache.fileFor(key)
-                if (disk.isFile && disk.length() > 0L) {
-                    return memHit to RichMediaOutcome.Success(disk, fromCache = true)
-                }
+        val memHit = getMemoryBitmap(memKey)
+        if (memHit != null) {
+            val disk = cache.fileFor(key)
+            if (disk.isFile && disk.length() > 0L) {
+                return memHit to RichMediaOutcome.Success(disk, fromCache = true)
             }
         }
         val genBefore = cache.currentGeneration()
@@ -369,17 +408,15 @@ internal class RichMediaClient(
         if (!ref.supportsVariant(variant)) return null to RichMediaOutcome.Failed("Unavailable format")
         val key = cacheKeyFor(sessionId, ref, variant)
         val memKey = "${key.hash}@$maxDimPx"
-        if (variant != RichMediaVariant.LOSSLESS && !ref.isExpired(clock())) {
-            val memHit = bitmapCache?.get(memKey)
-            if (memHit != null && !memHit.isRecycled) {
-                val disk = cache.fileFor(key)
-                if (disk.isFile && disk.length() > 0L) {
-                    return memHit to RichMediaOutcome.Success(disk, fromCache = true)
-                }
+        val memHit = getMemoryBitmap(memKey)
+        if (memHit != null) {
+            val disk = cache.fileFor(key)
+            if (disk.isFile && disk.length() > 0L) {
+                return memHit to RichMediaOutcome.Success(disk, fromCache = true)
             }
         }
         val genBefore = cache.currentGeneration()
-        val outcome = fetchVariant(sessionId, messageId, ref, variant, forceRevalidate = variant == RichMediaVariant.LOSSLESS)
+        val outcome = fetchVariant(sessionId, messageId, ref, variant, forceRevalidate = false)
         if (outcome is RichMediaOutcome.Success) {
             val bmp = withContext(Dispatchers.IO) {
                 decodeAndCacheBitmap(outcome.file, maxDimPx, memKey, genBefore)
@@ -401,7 +438,7 @@ internal class RichMediaClient(
         }
         val key = cacheKeyFor(sessionId, ref, variant)
 
-        // Check local cache hit first (validating session & grant expiration)
+        // Check local cache hit first (content-addressed disk entry survives download-grant expiry)
         if (!forceRevalidate) {
             val cached = cache.getCachedFile(key, sessionId, ref.expiresAtMs)
             if (cached != null) {
@@ -499,9 +536,14 @@ internal class RichMediaClient(
             }
 
             response.use { resp ->
-                if (resp.status in 200..299 && key.variant in setOf(RichMediaVariant.POSTER, RichMediaVariant.LOSSLESS)) {
-                    val expected = if (key.variant.thumbnail) "image/webp" else "image/png"
-                    if (!resp.contentType.substringBefore(';').trim().equals(expected, true)) {
+                if (resp.status in 200..299 && key.variant in setOf(RichMediaVariant.POSTER, RichMediaVariant.LOSSLESS, RichMediaVariant.CLIP)) {
+                    val expected = when (key.variant) {
+                        RichMediaVariant.POSTER -> "image/webp"
+                        RichMediaVariant.LOSSLESS -> "image/png"
+                        RichMediaVariant.CLIP -> "video/mp4"
+                        else -> ""
+                    }
+                    if (expected.isNotEmpty() && !resp.contentType.substringBefore(';').trim().equals(expected, true)) {
                         return RichMediaOutcome.Failed("Unexpected preview format", status = resp.status)
                     }
                 }
@@ -589,7 +631,7 @@ internal class RichMediaClient(
                             return RichMediaOutcome.Failed("续传校验失败", status = 206)
                         }
                         val totalLen = parsedRange.total
-                        if (totalLen <= 0L || totalLen > key.variant.maxBytes || totalLen > cache.quotaBytes()) {
+                        if (totalLen <= 0L || totalLen > key.variant.maxBytes || totalLen > cache.quotaBytes(key.variant)) {
                             cache.discardPartialResume(key)
                             return RichMediaOutcome.Failed("图片超出缓存上限", status = 206)
                         }
@@ -615,7 +657,7 @@ internal class RichMediaClient(
                             cache.discardPartialResume(key)
                         }
                         val expectedLen = resp.contentLength
-                        if (expectedLen <= 0L || expectedLen > key.variant.maxBytes || expectedLen > cache.quotaBytes()) {
+                        if (expectedLen <= 0L || expectedLen > key.variant.maxBytes || expectedLen > cache.quotaBytes(key.variant)) {
                             return RichMediaOutcome.Failed(
                                 if (expectedLen <= 0L) "未知图片大小，已中止下载" else "图片超出大小限制",
                                 status = 200
@@ -668,7 +710,7 @@ internal class RichMediaClient(
         try {
             stream.use { input ->
                 FileOutputStream(reservation.partFile, append).use { output ->
-                    val buffer = ByteArray(16 * 1024)
+                    val buffer = ByteArray(if (reservation.key.variant == RichMediaVariant.CLIP) 64 * 1024 else 16 * 1024)
                     while (true) {
                         if (cancelFlag.get()) {
                             keepForResume = reservation.key.variant.resumableImage &&
@@ -730,11 +772,14 @@ internal class RichMediaClient(
         return onSourceMessageRefresh(sessionId, guardKey)
     }
 
+    private fun getMemoryBitmap(memKey: String): Bitmap? =
+        runCatching { bitmapCache?.get(memKey) }.getOrNull()?.takeIf { !it.isRecycled }
+
     private fun decodeAndCacheBitmap(file: File, maxDimPx: Int, memKey: String, expectedGen: Long): Bitmap? {
         if (cache.currentGeneration() != expectedGen) return null
         val bmp = decodeSampledBitmapFromFile(file, maxDimPx) ?: return null
         if (cache.currentGeneration() == expectedGen) {
-            bitmapCache?.put(memKey, bmp)
+            runCatching { bitmapCache?.put(memKey, bmp) }
         }
         return bmp
     }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +76,11 @@ internal fun PadHomeDashboard(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(PadHomeSessionFilter.ALL) }
     var platformFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var externalRefreshNonce by remember { mutableIntStateOf(0) }
+    val handleRefresh: () -> Unit = {
+        externalRefreshNonce++
+        onRefreshDirectory()
+    }
 
     val togglePlatformFilter: (String) -> Unit = { platform ->
         platformFilter = if (platformFilter == platform) null else platform
@@ -188,6 +194,9 @@ internal fun PadHomeDashboard(
                             onOpenInSplit = onOpenInSplit,
                             onArchiveSession = onArchiveSession,
                             onLoadMoreSessions = onLoadMoreSessions,
+                            onSearchQueryChange = updateSearch,
+                            onDismissModal = onDismissModal,
+                            externalRefreshNonce = externalRefreshNonce,
                             onScrollInProgressChanged = onPrimaryScrollChanged,
                             modifier = Modifier
                                 .weight(0.50f)
@@ -239,6 +248,9 @@ internal fun PadHomeDashboard(
                             onOpenInSplit = onOpenInSplit,
                             onArchiveSession = onArchiveSession,
                             onLoadMoreSessions = onLoadMoreSessions,
+                            onSearchQueryChange = updateSearch,
+                            onDismissModal = onDismissModal,
+                            externalRefreshNonce = externalRefreshNonce,
                             onScrollInProgressChanged = onSecondaryScrollChanged,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -283,7 +295,7 @@ internal fun PadHomeDashboard(
                             searchFocusRequester = searchFocusRequester,
                             embeddedInModal = false,
                             onSearchChange = updateSearch,
-                            onRefresh = onRefreshDirectory,
+                            onRefresh = handleRefresh,
                             onCreateSession = { onCreateSession(platformFilter ?: "codex") },
                             onOpenTopology = onOpenTopology,
                             onOpenProjectHub = { onOpenProjectHub(0) },
@@ -314,7 +326,7 @@ internal fun PadHomeDashboard(
                 searchFocusRequester = searchFocusRequester,
                 embeddedInModal = embeddedInModal,
                 onSearchChange = updateSearch,
-                onRefresh = onRefreshDirectory,
+                onRefresh = handleRefresh,
                 onCreateSession = { onCreateSession(platformFilter ?: "codex") },
                 onOpenTopology = onOpenTopology,
                 onOpenProjectHub = { onOpenProjectHub(0) },

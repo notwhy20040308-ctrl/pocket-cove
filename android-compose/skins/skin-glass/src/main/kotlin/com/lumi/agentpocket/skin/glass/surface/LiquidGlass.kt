@@ -1,4 +1,5 @@
 package com.lumi.agentpocket.skin.glass.surface
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,6 +16,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.colorControls
+import com.kyant.backdrop.effects.lens
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
@@ -264,12 +269,12 @@ fun resolveGlassMaterialSpec(
  * Kept exposed for optical WCAG verification in `LiquidGlassOpticalTest`.
  */
 public object AssistantBubbleOpticalTokens {
-    const val DAY_VEIL_TOP_ALPHA = 0.42f
-    const val DAY_VEIL_MID_ALPHA = 0.36f
-    const val DAY_VEIL_BOTTOM_ALPHA = 0.40f
-    const val NIGHT_VEIL_TOP_ALPHA = 0.46f
-    const val NIGHT_VEIL_MID_ALPHA = 0.38f
-    const val NIGHT_VEIL_BOTTOM_ALPHA = 0.42f
+    const val DAY_VEIL_TOP_ALPHA = 0.24f
+    const val DAY_VEIL_MID_ALPHA = 0.16f
+    const val DAY_VEIL_BOTTOM_ALPHA = 0.20f
+    const val NIGHT_VEIL_TOP_ALPHA = 0.38f
+    const val NIGHT_VEIL_MID_ALPHA = 0.30f
+    const val NIGHT_VEIL_BOTTOM_ALPHA = 0.36f
     const val HAIRLINE_STROKE_DP = 0.5f
 
     fun representativeFill(night: Boolean): Color =
@@ -362,35 +367,16 @@ public data class GlassUserBubbleMaterial(
 public fun resolveGlassUserBubbleMaterial(night: Boolean, accent: Color): GlassUserBubbleMaterial {
     val tint = accent.takeIf { it != Color.Unspecified && it.alpha > 0.01f } ?: Color(0xFF1A6CF0)
     if (!night) {
-        val ink = glassUserMessageInk(night = false)
-        val domeAlpha = 0.24f
-        val topSheenAlpha = 0.30f
-        val bottomSheenAlpha = 0.16f
-        val topBase = lerp(Color(0xFFF7FBFF), tint.copy(alpha = 1f), 0.20f).copy(alpha = 0.82f)
-        val botBase = lerp(Color(0xFFEEF6FF), tint.copy(alpha = 1f), 0.30f).copy(alpha = 0.88f)
+        // Pure translucent liquid-crystal droplet in Daylight (down from 0.82-0.88 opaque cardboard!):
+        // deep obsidian ink (#0A1B30) maintains >= 9:1 WCAG AAA contrast over bright day silk wallpapers
+        // while letting the refracted backdrop glow cleanly through the droplet (ISS-428).
+        val domeAlpha = 0.16f
+        val topSheenAlpha = 0.18f
+        val bottomSheenAlpha = 0.10f
+        val top = lerp(Color.White, tint.copy(alpha = 1f), 0.16f).copy(alpha = 0.26f)
+        val bottom = lerp(Color.White, tint.copy(alpha = 1f), 0.22f).copy(alpha = 0.34f)
         val selectionTop = lerp(tint.copy(alpha = 1f), Color.White, 0.45f).copy(alpha = 0.14f)
         val selectionBottom = lerp(tint.copy(alpha = 1f), Color.White, 0.55f).copy(alpha = 0.08f)
-        fun liftedForContrast(color: Color, target: Double = 5.4): Color {
-            val worstBg = Color.Black.copy(alpha = 0.08f)
-                .compositeOver(selectionTop.compositeOver(color.compositeOver(Color.Black)))
-            if (glassContrastRatio(ink.toArgb(), worstBg.toArgb()) >= target) return color
-            var lo = 0f
-            var hi = 1f
-            repeat(12) {
-                val mid = (lo + hi) * 0.5f
-                val candidate = lerp(color.copy(alpha = 1f), Color.White, mid).copy(alpha = 0.92f)
-                val bg = Color.Black.copy(alpha = 0.08f)
-                    .compositeOver(selectionTop.compositeOver(candidate.compositeOver(Color.Black)))
-                if (glassContrastRatio(ink.toArgb(), bg.toArgb()) >= target) {
-                    hi = mid
-                } else {
-                    lo = mid
-                }
-            }
-            return lerp(color.copy(alpha = 1f), Color.White, hi).copy(alpha = 0.92f)
-        }
-        val top = liftedForContrast(topBase)
-        val bottom = liftedForContrast(botBase)
         return GlassUserBubbleMaterial(
             top = top,
             bottom = bottom,
@@ -402,10 +388,10 @@ public fun resolveGlassUserBubbleMaterial(night: Boolean, accent: Color): GlassU
         )
     }
 
-    val domeAlpha = 0.065f
-    val topSheenAlpha = 0.075f
-    val bottomSheenAlpha = 0.045f
-    val alpha = 0.88f
+    val domeAlpha = 0.055f
+    val topSheenAlpha = 0.065f
+    val bottomSheenAlpha = 0.04f
+    val alpha = 0.62f
 
     fun scaledTint(scale: Float): Color = Color(
         red = (tint.red * scale).coerceIn(0f, 1f),
@@ -415,14 +401,14 @@ public fun resolveGlassUserBubbleMaterial(night: Boolean, accent: Color): GlassU
     )
 
     fun worstContrast(scale: Float): Double {
-        val base = scaledTint(scale).compositeOver(Color.White)
+        val base = scaledTint(scale).compositeOver(Color(0xFF0A101E))
         val lit = Color.White.copy(alpha = topSheenAlpha)
             .compositeOver(Color.White.copy(alpha = domeAlpha).compositeOver(base))
         val withLumen = Color.White.copy(alpha = 0.045f).compositeOver(lit)
         return glassContrastRatio(Color.White.toArgb(), withLumen.toArgb())
     }
 
-    val maxScale = 0.72f
+    val maxScale = 0.68f
     val topScale = if (worstContrast(maxScale) >= 4.95) {
         maxScale
     } else {
@@ -462,24 +448,115 @@ fun Modifier.chatBubbleGlass(
     accent: Color,
     highlighted: Boolean = false,
     palette: String = "mint",
+    bgBackdrop: Backdrop? = null,
 ): Modifier = run {
     UiSkinDiagnostics.hit("chatBubbleGlass")
     val fastShape = resolveFastGlassShape(shape = shape, fallbackCornerDp = 18.dp)
+    val resolvedAccent = if (accent != Color.Unspecified && accent.alpha > 0.01f) accent else Color(0xFF1A6CF0)
+    val bubbleRecipe = GlassMaterialSource.resolve(night = night, palette = palette)
+    val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = night)
+    val snowglobeNight = night && palette == SNOWGLOBE_PALETTE_ID
+    val userMaterial = if (isUser) resolveGlassUserBubbleMaterial(night, resolvedAccent) else null
+
+    // Android 13+ Phones with Layer-A wallpaper backdrop: real zero-blur GPU curved-lens refraction
+    // + unified C-infinity unclipped curved-glass bevel (preserves 1.0.435 clear transmission while
+    // eliminating clipped BlendMode.Plus white wireframes and 2 offscreen FBO passes per bubble, ISS-428).
+    if (bgBackdrop != null && !highlighted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val userFloatShadow = if (isUser) {
+            Modifier.exteriorDropShadow(
+                shape = fastShape,
+                blurDp = 7.dp,
+                offsetYDp = 2.dp,
+                color = if (night) Color.Black.copy(alpha = 0.18f) else Color(0xFF0A201E).copy(alpha = 0.045f),
+            )
+        } else {
+            Modifier
+        }
+        return@run this
+            .then(userFloatShadow)
+            .drawBackdrop(
+                backdrop = bgBackdrop,
+                shape = { fastShape },
+                effects = {
+                    colorControls(
+                        brightness = if (night) 0.01f else if (isUser) 0.045f else 0.03f,
+                        contrast = if (night) 0.94f else 0.92f,
+                        saturation = if (night) 1.24f else if (isUser) 1.26f else 1.18f,
+                    )
+                    val targetH = (if (isUser) 11.dp else 9.dp).toPx()
+                    val safeH = minOf(targetH, size.minDimension * 0.38f).coerceAtLeast(1f)
+                    lens(
+                        refractionHeight = safeH,
+                        refractionAmount = (if (isUser) 20.dp else 14.dp).toPx(),
+                        depthEffect = false,
+                        chromaticAberration = false,
+                    )
+                },
+                highlight = { null },
+                shadow = { null },
+                innerShadow = { null },
+                onDrawSurface = {
+                    val fillBrush = when {
+                        userMaterial != null -> Brush.linearGradient(
+                            0.0f to userMaterial.top,
+                            1.0f to userMaterial.bottom,
+                        )
+                        night -> Brush.verticalGradient(
+                            0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                                alpha = liveMode?.assistantBubbleAlphaTop
+                                    ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
+                            ),
+                            0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                                alpha = liveMode?.assistantBubbleAlphaMid
+                                    ?: if (snowglobeNight) 0.26f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
+                            ),
+                            1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                                alpha = liveMode?.assistantBubbleAlphaBot
+                                    ?: if (snowglobeNight) 0.32f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
+                            ),
+                        )
+                        else -> Brush.verticalGradient(
+                            0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                                alpha = liveMode?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
+                            ),
+                            0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                                alpha = liveMode?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
+                            ),
+                            1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                                alpha = liveMode?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
+                            ),
+                        )
+                    }
+                    drawRect(fillBrush)
+                },
+            )
+            .clip(fastShape)
+            .glassCurvedBevelFinish(
+                shape = fastShape,
+                night = night,
+                rimColor = bubbleRecipe.rimColor,
+                edgeTint = resolvedAccent,
+                bevelDp = if (isUser) 10.5f else 9.0f,
+                rimWidthDp = if (isUser) 1.45f else 1.25f,
+                rimPeak = if (isUser) (if (night) 0.46f else 0.54f) else (if (night) 0.26f else 0.36f),
+                cushionPeak = if (isUser) (if (night) 0.095f else 0.140f) else (if (night) 0.055f else 0.090f),
+                curvatureShadeAlpha = if (night) 0f else (if (isUser) 0.036f else 0.024f),
+                outerSealAlpha = if (isUser) (if (night) 0.20f else 0.042f) else (if (night) 0.16f else 0.032f),
+                skylightPeak = if (isUser) (if (night) 0.050f else 0.085f) else (if (night) 0.030f else 0.045f),
+            )
+    }
+
     this
         .clip(fastShape)
         .drawWithCache {
             // Observe live hot-reload revision so bubble tints & alphas update on the very next frame.
             val liveRevToken = GlassLiveOverrides.composeRevision
-            val liveMode = GlassLiveOverrides.modeFor(palette = palette, night = night)
+            val liveModeLocal = GlassLiveOverrides.modeFor(palette = palette, night = night)
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
             if (liveRevToken.isEmpty()) return@drawWithCache onDrawWithContent { drawContent() }
             val outline = fastShape.createOutline(size, layoutDirection, this)
-            val resolvedAccent = if (accent != Color.Unspecified && accent.alpha > 0.01f) accent else Color(0xFF1A6CF0)
 
-            val bubbleRecipe = GlassMaterialSource.resolve(night = night, palette = palette)
-            val userMaterial = if (isUser) resolveGlassUserBubbleMaterial(night, resolvedAccent) else null
-            val snowglobeNight = night && palette == SNOWGLOBE_PALETTE_ID
             val fillBrush = when {
                 userMaterial != null -> Brush.linearGradient(
                     0.0f to userMaterial.top,
@@ -490,28 +567,28 @@ fun Modifier.chatBubbleGlass(
                 // Calm carbon-obsidian reading veil (Night) unified with GlassMaterialSource (airier for snowglobe / live overrides)
                 night -> Brush.verticalGradient(
                     0.00f to bubbleRecipe.assistantBubbleTop.copy(
-                        alpha = liveMode?.assistantBubbleAlphaTop
-                            ?: if (snowglobeNight) 0.42f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaTop
+                            ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
                     ),
                     0.50f to bubbleRecipe.assistantBubbleMid.copy(
-                        alpha = liveMode?.assistantBubbleAlphaMid
-                            ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaMid
+                            ?: if (snowglobeNight) 0.26f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
                     ),
                     1.00f to bubbleRecipe.assistantBubbleBottom.copy(
-                        alpha = liveMode?.assistantBubbleAlphaBot
-                            ?: if (snowglobeNight) 0.40f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaBot
+                            ?: if (snowglobeNight) 0.32f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
                     ),
                 )
                 // De-boxed crystalline gossamer reading veil (Day)
                 else -> Brush.verticalGradient(
                     0.00f to bubbleRecipe.assistantBubbleTop.copy(
-                        alpha = liveMode?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
                     ),
                     0.50f to bubbleRecipe.assistantBubbleMid.copy(
-                        alpha = liveMode?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
                     ),
                     1.00f to bubbleRecipe.assistantBubbleBottom.copy(
-                        alpha = liveMode?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
+                        alpha = liveModeLocal?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
                     ),
                 )
             }
@@ -550,52 +627,121 @@ fun Modifier.chatBubbleGlass(
                 )
             }
 
+            val normal = Offset(1f / w, 1f / h)
+            val lightAxis = normal * (2f / normal.getDistanceSquared())
+            val luminousEdge = resolveDayGlassEdgeColor(resolvedAccent)
+            val grazingCrystal = if (night) {
+                lerp(bubbleRecipe.rimColor, Color(0xFFE6F3FF), 0.35f)
+            } else {
+                lerp(Color.White, luminousEdge, 0.24f)
+            }
+            val bevelPx = (if (isUser) 10.5.dp else 9.0.dp).toPx()
+                .coerceAtMost(size.minDimension * 0.28f)
+                .coerceAtLeast(2.5.dp.toPx())
+            val atmosphericEdge = if (night) Color.Black else resolveAtmosphericGlassEdgeColor(resolvedAccent)
+
+            // Android 13+ (API 33+): use the exact same continuous per-pixel AGSL curved-bevel
+            // + unclipped directional Fresnel edge optics as cards and chrome bars.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !highlighted) {
+                val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+                    shape = fastShape,
+                    size = size,
+                    layoutDirection = layoutDirection,
+                    density = this,
+                )
+                val rimColor = if (night) grazingCrystal else Color.White
+                val agslBevel = GlassEdgeOpticsShader.createBodyAndBevelBrush(
+                    size = size,
+                    cornerRadiiPx = radiiPx,
+                    bevelPx = bevelPx,
+                    bodyTop = Color.Transparent,
+                    bodyMid = Color.Transparent,
+                    bodyBot = Color.Transparent,
+                    jewelTint = atmosphericEdge,
+                    chromaticDepth = if (night) 0f else (if (isUser) 0.036f else 0.024f),
+                    rimColor = rimColor,
+                    shoulderPeak = if (isUser) (if (night) 0.095f else 0.140f) else (if (night) 0.055f else 0.090f),
+                    skylightPeak = 0f,
+                    grazingWrap = if (night) 0.045f else 0.040f,
+                    night = night,
+                )
+                val agslRim = GlassEdgeOpticsShader.createSpecularRimBrush(
+                    size = size,
+                    cornerRadiiPx = radiiPx,
+                    rimWidthPx = (if (isUser) 1.45.dp else 1.25.dp).toPx(),
+                    jewelTint = atmosphericEdge,
+                    rimColor = rimColor,
+                    rimPeak = if (isUser) (if (night) 0.46f else 0.54f) else (if (night) 0.26f else 0.36f),
+                    shoulderPeak = 0f,
+                    rimMinGrazing = if (night) 0.045f else 0.040f,
+                    outerSealAlpha = if (isUser) (if (night) 0.20f else 0.042f) else (if (night) 0.16f else 0.032f),
+                    night = night,
+                )
+                if (agslBevel != null && agslRim != null) {
+                    return@drawWithCache onDrawWithContent {
+                        drawOutline(outline = outline, brush = fillBrush)
+                        if (highlightWashBrush != null) {
+                            drawOutline(outline = outline, brush = highlightWashBrush)
+                        }
+                        drawOutline(outline = outline, brush = topSheenBrush)
+                        drawRect(brush = agslBevel)
+                        drawContent()
+                        drawRect(brush = agslRim)
+                    }
+                }
+            }
+
             val borderWidthPx = when {
                 highlighted -> 1.6.dp.toPx()
-                isUser -> 1.15.dp.toPx()
+                isUser -> 0.95.dp.toPx()
                 else -> AssistantBubbleOpticalTokens.HAIRLINE_STROKE_DP.dp.toPx()
             }
             val rimBrush = when {
                 highlighted -> Brush.linearGradient(
                     0.0f to resolvedAccent.copy(alpha = 0.95f),
                     1.0f to resolvedAccent.copy(alpha = 0.68f),
-                    start = Offset(0f, 0f),
-                    end = Offset(w, h)
+                    start = Offset.Zero,
+                    end = lightAxis,
                 )
                 isUser -> Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = if (night) 0.68f else 0.92f),
-                    0.45f to (if (night) Color.White.copy(alpha = 0.28f) else resolvedAccent.copy(alpha = 0.34f)),
-                    1.00f to Color.White.copy(alpha = if (night) 0.22f else 0.64f),
-                    start = Offset(0f, 0f),
-                    end = Offset(w, h)
+                    0.00f to Color.White.copy(alpha = if (night) 0.46f else 0.54f),
+                    0.24f to Color.White.copy(alpha = if (night) 0.18f else 0.22f),
+                    0.50f to Color.White.copy(alpha = if (night) 0.04f else 0.05f),
+                    0.78f to Color.White.copy(alpha = if (night) 0.14f else 0.18f),
+                    1.00f to Color.White.copy(alpha = if (night) 0.28f else 0.34f),
+                    start = Offset.Zero,
+                    end = lightAxis,
                 )
-                // Gossamer hairline with unified silver-graphite skylight catchlight
+                // Gossamer hairline with unified restrained skylight catchlight (zero bright white frame)
                 night -> Brush.linearGradient(
-                    0.00f to bubbleRecipe.rimColor.copy(alpha = 0.22f),
-                    0.45f to Color.White.copy(alpha = 0.10f),
-                    1.00f to bubbleRecipe.rimColor.copy(alpha = 0.06f),
-                    start = Offset(0f, 0f),
-                    end = Offset(w, h)
+                    0.00f to grazingCrystal.copy(alpha = 0.24f),
+                    0.48f to grazingCrystal.copy(alpha = 0.05f),
+                    1.00f to grazingCrystal.copy(alpha = 0.15f),
+                    start = Offset.Zero,
+                    end = lightAxis,
                 )
                 else -> Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = 0.66f),
-                    0.48f to Color.White.copy(alpha = 0.34f),
-                    1.00f to Color.White.copy(alpha = 0.18f),
-                    start = Offset(0f, 0f),
-                    end = Offset(w, h)
+                    0.00f to Color.White.copy(alpha = 0.38f),
+                    0.48f to Color.White.copy(alpha = 0.06f),
+                    1.00f to Color.White.copy(alpha = 0.22f),
+                    start = Offset.Zero,
+                    end = lightAxis,
                 )
             }
 
-            // Inner bevel reserved strictly for jewel-like User capsules; AI reading layer stays cleanly de-boxed
+            // Soft specular shoulder for User capsules; AI reading layer stays cleanly de-boxed
             val innerBevelBrush = if (isUser && !highlighted) {
-                Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = 0.42f),
-                    0.26f to Color.White.copy(alpha = 0.05f),
-                    1.00f to Color.Transparent
+                Brush.linearGradient(
+                    0.00f to Color.White.copy(alpha = if (night) 0.20f else 0.26f),
+                    0.28f to Color.White.copy(alpha = if (night) 0.08f else 0.12f),
+                    0.52f to grazingCrystal.copy(alpha = if (night) 0.05f else 0.07f),
+                    1.00f to Color.White.copy(alpha = if (night) 0.14f else 0.18f),
+                    start = Offset.Zero,
+                    end = lightAxis,
                 )
             } else null
-            val innerBevelStroke = if (innerBevelBrush != null) Stroke(width = 0.65.dp.toPx()) else null
-            val borderStroke = Stroke(width = borderWidthPx)
+            val innerBevelStroke = if (innerBevelBrush != null) Stroke(width = 2f * 1.45.dp.toPx()) else null
+            val borderStroke = Stroke(width = 2f * borderWidthPx)
 
             onDrawWithContent {
                 drawOutline(outline = outline, brush = fillBrush)
@@ -647,8 +793,8 @@ fun Modifier.liquidGlassSheetOverlay(
             1.00f to Color.Transparent
         )
         val rimColor = recipe.rimColor
-        val rimPeakAlpha = rimHighlightAlpha.coerceAtMost(if (night) 0.36f else 0.92f)
-        val rimTailAlpha = if (night) 0.14f else 0.52f
+        val rimPeakAlpha = rimHighlightAlpha.coerceAtMost(if (night) 0.36f else 0.58f)
+        val rimTailAlpha = if (night) 0.10f else 0.24f
         val rimBrush = Brush.linearGradient(
             0.00f to rimColor.copy(alpha = rimPeakAlpha),
             0.35f to rimColor.copy(alpha = rimPeakAlpha * 0.42f),

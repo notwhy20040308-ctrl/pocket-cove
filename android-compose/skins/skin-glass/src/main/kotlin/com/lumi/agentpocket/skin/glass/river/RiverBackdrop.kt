@@ -27,8 +27,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
+import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.ui.contract.render.LocalReadingSurface
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
+import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
 import com.lumi.agentpocket.ui.contract.render.UiRenderPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -37,7 +40,6 @@ import kotlin.math.roundToInt
 
 internal class RiverScene(val night: Boolean, val animated: Boolean) : RiverCurrent.Ink {
     val current = RiverCurrent(night)
-    var resumeAfterResizeMs = 0L
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var target: Canvas? = null
 
@@ -114,14 +116,15 @@ internal fun RiverBackdrop(scene: RiverScene) {
                 .apply { prepareToDraw() }.asImageBitmap()
         }
     }
-    LaunchedEffect(scene, owner, tablet) {
+    val pauseDuringScroll = shouldSuspendLiveHazeDuringScroll(isTablet = tablet)
+    LaunchedEffect(scene, owner, tablet, pauseDuringScroll) {
         if (!scene.animated) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var last = 0L
             scene.current.clearRipples()
             while (true) {
                 withFrameNanos { now ->
-                    if (android.os.SystemClock.uptimeMillis() >= scene.resumeAfterResizeMs) {
+                    if (!UiSurfaceMotionGovernor.isAnySurfaceResizing && !(pauseDuringScroll && GlassScrollMotionGate.isScrolling)) {
                         if (last != 0L) scene.current.advance((now - last) / 1_000_000_000f, reading)
                         frame++
                     }
@@ -136,7 +139,6 @@ internal fun RiverBackdrop(scene: RiverScene) {
         }
     }
     Canvas(Modifier.fillMaxSize().onSizeChanged {
-        scene.resumeAfterResizeMs = android.os.SystemClock.uptimeMillis() + 140L
         resolution = riverTextureSize(it.width, it.height)
     }) {
         val backdrop = sky

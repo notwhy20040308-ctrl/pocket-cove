@@ -71,10 +71,10 @@ export async function fixture(t,initial={},factory=createGateway) {
     return response(res,404,{ok:false});
   });
   const queue=join(root,"codex-queue.jsonl");
-  // The HTTP fixture must not start an indexer against the host desktop databases.
-  const config={antigravityUsageSnapshot:null,antigravityTelemetryCache:null,appKey:key,runtimeToken:"runtime-fixture-token-independent",stateDir:join(root,"gateway"),codexHome:home,codexExe:process.execPath,
-    codexCliArgs:[join(import.meta.dirname,"../../fake-codex.mjs"),queue],
-    antigravityBrain:brain,pingMs:95};
+  // The HTTP fixture isolates usage snapshots inside its temp root so it never touches host desktop databases.
+  const config={appKey:key,runtimeToken:"runtime-fixture-token-independent",stateDir:join(root,"gateway"),codexHome:home,codexExe:process.execPath,
+    codexCliArgs:[join(import.meta.dirname,"../../fixtures/fake-codex.mjs"),queue],
+    antigravityBrain:brain,antigravityUsageSnapshot:join(root,"cli-status-snapshot.json"),pingMs:95};
   const configFile = join(root, "gateway.json");
   await writeFile(configFile, JSON.stringify({ codexStopSessions: initial.codexStopSessions ?? [] }));
   config.configFile = configFile;

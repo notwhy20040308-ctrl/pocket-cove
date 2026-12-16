@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createInterface } from "node:readline";
-import { mkdir, mkdtemp, readFile, realpath, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -511,6 +511,25 @@ test("desktop creates threads in approved workspaces and inherits the active acc
   assert.equal(ready.canCreateConfig, true);
   assert.equal(ready.canResumeConfig, true);
   await assert.rejects(client.call("thread/start", { cwd: outside, ephemeral: false }), /HTTP 403/);
+  // Windows TEMP normally lives in AppData, excluded by the project rule.
+  const parent = await mkdtemp(join(await realpath(process.cwd()), ".workspace-project-"));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const project = join(parent, "new-project");
+  const nested = join(project, "nested");
+  const confidential = join(parent, "secrets");
+  const escaped = join(parent, "escaped");
+  await mkdir(nested, { recursive: true });
+  await mkdir(confidential);
+  await symlink(outside, escaped, "junction");
+  await writeFile(config, JSON.stringify({ defaultWorkspaces: [workspace], workspaceRoots: [parent] }));
+  const createAt = cwd => client.call("thread/start", { cwd, ephemeral: false });
+  assert.equal((await createAt(project)).thread.cwd, await realpath(project));
+  for (const path of [parent, nested, confidential, escaped, outside]) {
+    await assert.rejects(createAt(path), /HTTP 403/);
+  }
+  assert.equal((await createAt(undefined)).thread.cwd, await realpath(workspace));
+  await writeFile(config, JSON.stringify({ defaultWorkspaces: [workspace] }));
+  await assert.rejects(createAt(project), /HTTP 403/);
   await assert.rejects(client.call("thread/start", { cwd: workspace, ephemeral: false, config: {} }), /HTTP 403/);
   await assert.rejects(client.call("thread/read", { threadId: "11111111-1111-4111-8111-111111111111" }), /HTTP 403/);
   const created = await client.call("thread/start", { cwd: workspace, ephemeral: false });

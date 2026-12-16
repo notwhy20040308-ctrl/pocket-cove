@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -38,8 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -70,9 +70,12 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
     runningCount: Int,
     platformSessionCount: Int,
     grouping: RecentGrouping,
+    archivedSelected: Boolean = false,
     onHeaderHeightChanged: (Int) -> Unit,
     onBackToHome: () -> Unit,
     onSelectGrouping: (RecentGrouping) -> Unit,
+    onSelectArchived: (() -> Unit)? = null,
+    onToggleArchived: (() -> Unit)? = null,
     onOpenTelemetry: () -> Unit,
     onOpenCreateSession: (String) -> Unit,
     onToggleNight: () -> Unit,
@@ -120,12 +123,14 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
                 sessionCount = sessionCount,
                 runningCount = runningCount,
                 platformSessionCount = platformSessionCount,
+                archivedSelected = archivedSelected,
                 onBack = onBackToHome,
                 onOpenUsageHeatmap = onOpenUsageHeatmap,
                 onOpenCreateSession = onOpenCreateSession,
                 onRefresh = onRefresh,
                 onToggleSearch = search.toggle,
                 searchActive = search.expanded,
+                onToggleArchived = onToggleArchived,
                 tokens = tokens,
                 provider = provider,
             )
@@ -149,7 +154,9 @@ internal fun BoxScope.UnifiedHomeTopChromeOverlay(
         if (route == "recent" && !search.showingResults) {
             UnifiedRecentGroupingBar(
                 grouping = grouping,
+                archivedSelected = archivedSelected,
                 onSelect = onSelectGrouping,
+                onSelectArchived = onSelectArchived,
                 tokens = tokens,
                 provider = provider,
             )
@@ -461,12 +468,14 @@ internal fun UnifiedSubrouteHeader(
     sessionCount: Int,
     runningCount: Int,
     platformSessionCount: Int = sessionCount,
+    archivedSelected: Boolean = false,
     onBack: () -> Unit,
     onOpenUsageHeatmap: (String) -> Unit,
     onOpenCreateSession: (String) -> Unit,
     onRefresh: () -> Unit,
     onToggleSearch: () -> Unit = {},
     searchActive: Boolean = false,
+    onToggleArchived: (() -> Unit)? = null,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
@@ -476,16 +485,18 @@ internal fun UnifiedSubrouteHeader(
     } ?: tokens.colors.accent
     var moreExpanded by remember(route) { mutableStateOf(false) }
 
-    val title = when (route) {
-        "recent" -> stringResource(R.string.home_unified_subroute_recent_title)
-        "unassigned" -> stringResource(R.string.home_unassigned_name)
-        "running" -> stringResource(R.string.home_unified_subroute_running_title)
+    val title = when {
+        route == "recent" && archivedSelected -> stringResource(R.string.home_archived_title)
+        route == "recent" -> stringResource(R.string.home_unified_subroute_recent_title)
+        route == "unassigned" -> stringResource(R.string.home_unassigned_name)
+        route == "running" -> stringResource(R.string.home_unified_subroute_running_title)
         else -> localizedPlatformName(activePlatform.orEmpty())
     }
-    val subtitle = when (route) {
-        "recent" -> stringResource(R.string.home_unified_subroute_recent_sub, sessionCount)
-        "unassigned" -> stringResource(R.string.home_unified_subroute_unassigned_sub)
-        "running" -> stringResource(R.string.home_unified_subroute_running_sub, runningCount)
+    val subtitle = when {
+        route == "recent" && archivedSelected -> stringResource(R.string.home_archived_subtitle)
+        route == "recent" -> stringResource(R.string.home_unified_subroute_recent_sub, sessionCount)
+        route == "unassigned" -> stringResource(R.string.home_unified_subroute_unassigned_sub)
+        route == "running" -> stringResource(R.string.home_unified_subroute_running_sub, runningCount)
         else -> stringResource(R.string.home_unified_subroute_platform_sub, platformSessionCount)
     }
 
@@ -533,6 +544,20 @@ internal fun UnifiedSubrouteHeader(
                     ) {
                         if (activePlatform != null) {
                             PocketRoleTile(activePlatform, 24.dp, tokens.night)
+                            Text(
+                                text = title,
+                                fontSize = 14.5.sp,
+                                fontFamily = tokens.typography.titleFont,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp,
+                                color = tokens.colors.inkPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else if (route == "recent" && archivedSelected) {
+                            Spacer(Modifier.width(2.dp))
+                            ArchivedBoxGlyph(tint = activeTint, size = 16.dp)
                             Text(
                                 text = title,
                                 fontSize = 14.5.sp,
@@ -628,7 +653,9 @@ internal fun UnifiedSubrouteHeader(
             }
         }
 
-        if (activePlatform == "codex" || activePlatform == "antigravity" || route == "recent") {
+        if ((activePlatform == "codex" || activePlatform == "antigravity" || route == "recent") &&
+            !(route == "recent" && archivedSelected)
+        ) {
             UnifiedHeaderActionButton(
                 desc = stringResource(R.string.home_cd_new_session),
                 onClick = { onOpenCreateSession(activePlatform ?: "codex") },
@@ -644,19 +671,36 @@ internal fun UnifiedSubrouteHeader(
             }
         }
 
-        UnifiedHeaderActionButton(
-            desc = stringResource(R.string.home_cd_search_sessions),
-            active = searchActive,
-            onClick = onToggleSearch,
-            tokens = tokens,
-            provider = provider,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = if (searchActive) tokens.colors.accent else tokens.colors.inkPrimary,
-                modifier = Modifier.size(16.dp),
-            )
+        if (route == "recent" && onToggleArchived != null) {
+            UnifiedHeaderActionButton(
+                desc = stringResource(R.string.home_group_archived),
+                active = archivedSelected,
+                onClick = onToggleArchived,
+                tokens = tokens,
+                provider = provider,
+            ) {
+                ArchivedBoxGlyph(
+                    tint = if (archivedSelected) tokens.colors.accent else tokens.colors.inkPrimary,
+                    size = 16.dp,
+                )
+            }
+        }
+
+        if (!(route == "recent" && archivedSelected)) {
+            UnifiedHeaderActionButton(
+                desc = stringResource(R.string.home_cd_search_sessions),
+                active = searchActive,
+                onClick = onToggleSearch,
+                tokens = tokens,
+                provider = provider,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = if (searchActive) tokens.colors.accent else tokens.colors.inkPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
         if (activePlatform != null) {
@@ -725,18 +769,21 @@ internal fun UnifiedRecentGroupingBar(
     grouping: RecentGrouping,
     onSelect: (RecentGrouping) -> Unit,
     modifier: Modifier = Modifier,
+    archivedSelected: Boolean = false,
+    onSelectArchived: (() -> Unit)? = null,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
     provider: UiSurfaceProvider = LocalUiSurfaceProvider.current,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RecentGrouping.entries.forEach { mode ->
-            val active = grouping == mode
+            val active = !archivedSelected && grouping == mode
             val tint = if (active) tokens.colors.accent else tokens.colors.inkSecondary
             val label = stringResource(mode.labelRes)
             val chipMod = with(provider) {
@@ -761,6 +808,39 @@ internal fun UnifiedRecentGroupingBar(
                         fontSize = 12.sp,
                         fontFamily = if (active) tokens.typography.titleFont else tokens.typography.bodyFont,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (onSelectArchived != null) {
+            val tint = if (archivedSelected) tokens.colors.accent else tokens.colors.inkSecondary
+            val label = stringResource(R.string.home_group_archived)
+            val archivedChipMod = with(provider) {
+                Modifier
+                    .clip(tokens.shapes.chip)
+                    .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = archivedSelected)
+                    .semantics {
+                        contentDescription = label
+                        selected = archivedSelected
+                    }
+                    .clickable(onClick = onSelectArchived)
+            }
+            Box(modifier = archivedChipMod) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.5.dp),
+                ) {
+                    ArchivedBoxGlyph(tint = tint, size = 14.5.dp)
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontFamily = if (archivedSelected) tokens.typography.titleFont else tokens.typography.bodyFont,
+                        fontWeight = if (archivedSelected) FontWeight.Bold else FontWeight.Medium,
                         color = tint,
                         maxLines = 1,
                         softWrap = false,

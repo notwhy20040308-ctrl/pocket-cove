@@ -424,6 +424,21 @@ internal fun SessionScheduledTasksSheet(
                                 fontFamily = skinTokens.typography.metaFont
                             )
                         }
+                        task.lastRun?.let { run ->
+                            val label = when {
+                                run.finishedAt == null -> R.string.session_task_triggered
+                                run.silent -> R.string.session_task_silent_return
+                                else -> R.string.session_task_return
+                            }
+                            Text(
+                                text = stringResource(label, WorkbenchModels.formatUnixSecondsLocal(run.finishedAt ?: run.triggeredAt)),
+                                color = tokens.colors.inkSecondary,
+                                fontSize = 12.5.sp
+                            )
+                            run.summary?.let { summary ->
+                                Text(text = summary, color = tokens.colors.inkPrimary, fontSize = 14.sp, lineHeight = 21.sp)
+                            }
+                        }
                     }
                 }
             }

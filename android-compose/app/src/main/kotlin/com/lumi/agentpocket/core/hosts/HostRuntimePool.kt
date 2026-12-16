@@ -180,6 +180,37 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
         activeRuntime().openChat(row.item)
     }
 
+    internal fun inspectArchivedSession(entry: ArchivedSessionEntry): Boolean {
+        val owner = resolveArchivedSessionOwner(hosts.index(), entry) ?: return false
+        if (owner.hostId != _activeHostId.value && !switchHost(owner.hostId)) return false
+        activeRuntime().openChat(entry.item)
+        return true
+    }
+
+    internal fun refreshHostDirectoryAfterUnarchive(
+        hostId: String,
+        restoredTimestampMs: Long = 0L,
+    ) {
+        desk.keys.filter { it.first == hostId }.forEach { desk.remove(it) }
+        val warmVm = pool.peek(hostId)
+        if (warmVm != null) {
+            warmVm.refreshDirectoryAfterRestore(restoredTimestampMs)
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    PocketStore(appContext, hostId).use { store ->
+                        store.put("etag_sessions", "")
+                        store.put("etag_timeline_v2", "")
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun showActiveToast(message: String) {
+        activeRuntime().showToast(message)
+    }
+
     private val appInForeground = AtomicBoolean(false)
     private val lastSecondaryPrewarmMs = LinkedHashMap<String, Long>()
     private var foregroundWatchJob: Job? = null
@@ -191,15 +222,29 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
 
     internal fun activeRuntime(): AgentPocketViewModel = runtimeFor(_activeHostId.value)
 
+    internal fun trimMemory(evictAll: Boolean) {
+        pool.snapshotValues().forEach { runtime ->
+            runCatching { runtime.richMediaClient.trimMemory(evictAll) }
+        }
+    }
+
+    private fun createRuntime(id: String): AgentPocketViewModel =
+        AgentPocketViewModel.createForHost(getApplication(), id).also { vm ->
+            vm.syncHostIndexFromPool(_hostIndex.value)
+            vm.activateReferenceHost = activate@{ target, generation ->
+                if (id != _activeHostId.value || pool.peek(id) !== vm) return@activate null
+                val destination = hosts.index().resolveDeskHost(target) ?: return@activate null
+                val next = runtimeFor(destination.hostId).referenceNavigation
+                if (!next.matchesAccount(generation) || !switchHost(destination.hostId)) return@activate null
+                next
+            }
+        }
+
     internal fun runtimeFor(hostId: String): AgentPocketViewModel {
         val (runtime, _) = pool.getOrCreate(
             hostId = hostId,
             protectedHostId = _activeHostId.value,
-            factory = { id ->
-                AgentPocketViewModel.createForHost(getApplication(), id).also { vm ->
-                    vm.syncHostIndexFromPool(_hostIndex.value)
-                }
-            },
+            factory = ::createRuntime,
             onEvict = { _, evicted -> evicted.releasePooledRuntime() }
         )
         return runtime
@@ -224,11 +269,7 @@ internal class HostSessionPoolViewModel(app: Application) : AndroidViewModel(app
         val (nextVm, created) = pool.getOrCreate(
             hostId = targetHostId,
             protectedHostId = targetHostId,
-            factory = { id ->
-                AgentPocketViewModel.createForHost(getApplication(), id).also { vm ->
-                    vm.syncHostIndexFromPool(updatedIndex)
-                }
-            },
+            factory = ::createRuntime,
             onEvict = { _, evicted -> evicted.releasePooledRuntime() }
         )
         _activeHostId.value = targetHostId

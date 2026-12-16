@@ -104,8 +104,8 @@
     <string name="device_hub_add_second_title">添加第二台电脑（如公司主力机）</string>
     <string name="device_hub_add_second_desc">独立本地库隔离，新设备默认渐进载入近 21 天会话（7 天热层）</string>
     <string name="device_hub_edit_title">编辑设备命名与窗口</string>
-    <string name="device_hub_short_label">短序号（左上角显示，留空为 #%1$d）</string>
-    <string name="device_hub_short_placeholder">例如 #%1$d / 家 / 司</string>
+    <string name="device_hub_short_error">请输入 1 至 6 位英文字母或数字</string>
+    <string name="device_hub_short_placeholder">留空显示 %1$s</string>
     <string name="device_hub_alias_label">自定义别名（中台与通知显示）</string>
     <string name="device_hub_alias_placeholder">例如 家里主力机 / 公司开发机</string>
     <string name="device_hub_window_label">默认窗口：</string>
@@ -116,8 +116,22 @@
     <string name="device_hub_unbind_body">将移除「%1$s · %2$s」的连接配置，并彻底删除该主机在手机上的独立 SQLite 数据库与本地缓存，不影响电脑端文件。</string>
     <string name="device_hub_unbind_confirm">确认解绑</string>
     <string name="device_hub_switching">正在切换至 %1$s · %2$s</string>
-    <string name="device_hub_pair_short_label">短序号（左上角显示，可选，如 家 / 司）</string>
-    <string name="device_hub_pair_alias_label">自定义别名（中台与通知显示）</string>
+    <string name="device_hub_pair_short_label">设备短码（可选，如 W1）</string>
     <string name="device_hub_pair_window_hint">新设备将创建独立本地库，默认渐进载入近 21 天会话（近 7 天热层、8-21 天轻索引、更早按需懒加载）。</string>
     <string name="device_hub_pair_update_hint">已识别为现有电脑「%1$s」，确认后将保留原记录与本地缓存，仅更新连接地址与密钥。</string>
+    <string name="pc_link_title">电脑协作</string>
+    <string name="pc_link_scope">允许%1$s向%2$s发送委托和文件，取回对应回执与答复。不开通终端。</string>
+    <string name="pc_link_upgrade">两端网关都需更新到支持协作的版本</string>
+    <string name="pc_link_manual">已保留手动配对</string>
+    <string name="pc_link_route">发起端连不上接收端，请检查组网</string>
+    <string name="pc_link_failed">暂时无法确认，请检查两端连接</string>
+    <string name="pc_link_checking">正在核对连接…</string>
+    <string name="pc_link_ready">此方向已连通</string>
+    <string name="pc_link_partial">已授权，连接尚未确认</string>
+    <string name="pc_link_revoked">已解除授权</string>
+    <string name="pc_link_cleanup">已解除，发起端记录待清理</string>
+    <string name="pc_link_off">尚未授权</string>
+    <string name="pc_link_revoke">解除</string>
+    <string name="pc_link_retry">重新核对</string>
+    <string name="pc_link_allow">允许协作</string>
 </resources>

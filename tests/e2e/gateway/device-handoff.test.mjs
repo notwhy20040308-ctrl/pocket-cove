@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
@@ -360,6 +361,32 @@ test("a controller takeover during POST cannot erase an explicit rejection",asyn
   assert.equal((await dispatch()).state,"rejected");
   assert.equal((await dispatch()).reason,"REJECTED_INPUT");
   assert.equal(posts,1);
+});
+
+test("a running watcher follows a corrected address only for the original gateway", {timeout:18000}, async t=>{
+  const {home, work, target, peers, box, spool}=await pair(t);
+  const path=join(home.root,"routes.json");
+  const conn=join(home.root,"work-link.json");
+  const cli=fileURLToPath(new URL("../../../gateway/tools/device-handoff/cli.mjs",import.meta.url));
+  const setRoutes=gateways=>writeFile(path,JSON.stringify({outbox:spool,destinations:{},gateways}));
+  const entry={alias:"work",connectionFile:conn};
+  await writeFile(conn,JSON.stringify({appKey:key,gatewayId:target.gatewayId}));
+  await setRoutes({[target.gatewayId]:{...entry,urls:[home.url()]}});
+  await box.submit({target,text:"check",id:"update-route",automatic:false});
+  const worker=spawn(process.execPath,[cli,"run","--id","update-route","--profile",path],
+    {windowsHide:true,stdio:["ignore","pipe","ignore"]});
+  const lines=createInterface({input:worker.stdout});
+  t.after(()=>{lines.close(); if (worker.exitCode===null) worker.kill();});
+  const events=lines[Symbol.asyncIterator]();
+  const next=async()=>JSON.parse((await events.next()).value);
+  assert.equal((await next()).reason,"GATEWAY_MISMATCH");
+  await setRoutes({});
+  assert.equal((await next()).reason,"TARGET_NOT_CONFIGURED");
+  assert.equal(work.taps.antigravity.length,0);
+  await setRoutes({[target.gatewayId]:{...entry,urls:peers[target.gatewayId].urls}});
+  assert.equal((await next()).state,"accepted");
+  assert.equal(work.taps.antigravity.length,1);
+  assert.equal(home.taps.antigravity.length,0);
 });
 
 test("gateway restart picks up only its own automatic jobs without replaying a lost POST", async t=>{

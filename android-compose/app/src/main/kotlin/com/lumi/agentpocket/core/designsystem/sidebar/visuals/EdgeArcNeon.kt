@@ -163,11 +163,48 @@ internal fun resolveEdgeNeonSpectrumSpec(
     )
 }
 
+/**
+ * Pure gating predicate for the edge-arc neon flow infinite animation:
+ * ticks ONLY when the edge arc glow is actively engaged, visible, on Liquid Glass (`glassEnabled`),
+ * motion is not reduced, and foreground decorative motion is permitted — NEVER while idle in chat.
+ */
+internal fun shouldRunEdgeNeonFlow(
+    active: Boolean,
+    visible: Boolean = true,
+    glassEnabled: Boolean = true,
+    reduceMotion: Boolean = false,
+    foregroundDecorativeMotionAllowed: Boolean = true,
+): Boolean = active && visible && glassEnabled && !reduceMotion && foregroundDecorativeMotionAllowed
+
 @Composable
-internal fun rememberEdgeNeonFlowPhase(enabled: Boolean): Float {
+internal fun rememberEdgeNeonFlowPhase(
+    enabled: Boolean,
+    visible: Boolean = true,
+    glassEnabled: Boolean = true,
+): Float {
     val reduceMotion = LocalReduceMotion.current
-    if (!enabled || reduceMotion) return EDGE_NEON_STATIC_PHASE
-    if (!canRunDecorativeMotionInForeground()) return EDGE_NEON_STATIC_PHASE
+    if (
+        !shouldRunEdgeNeonFlow(
+            active = enabled,
+            visible = visible,
+            glassEnabled = glassEnabled,
+            reduceMotion = reduceMotion,
+            foregroundDecorativeMotionAllowed = true,
+        )
+    ) {
+        return EDGE_NEON_STATIC_PHASE
+    }
+    if (
+        !shouldRunEdgeNeonFlow(
+            active = enabled,
+            visible = visible,
+            glassEnabled = glassEnabled,
+            reduceMotion = reduceMotion,
+            foregroundDecorativeMotionAllowed = canRunDecorativeMotionInForeground(),
+        )
+    ) {
+        return EDGE_NEON_STATIC_PHASE
+    }
     val transition = rememberInfiniteTransition(label = "edgeNeonIridescence")
     val raw by transition.animateFloat(
         initialValue = 0f,

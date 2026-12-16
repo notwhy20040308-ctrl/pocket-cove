@@ -86,8 +86,11 @@ internal fun PocketSettingsSheet(
     onSelectStreamPace: ((StreamingRenderPacer.PacePreset) -> Unit)? = null,
     onSelectEdgeHandleSide: ((Boolean) -> Unit)? = null,
     onSelectRichMediaCacheQuota: ((Int) -> Unit)? = null,
+    onSelectRichMediaVideoCacheQuota: ((Int) -> Unit)? = null,
     onSelectSessionCacheRetention: ((Int) -> Unit)? = null,
     onClearRichMediaCache: (() -> Unit)? = null,
+    onClearRichMediaImageCache: (() -> Unit)? = null,
+    onClearRichMediaVideoCache: (() -> Unit)? = null,
     onTelemetry: () -> Unit,
     onFixtures: () -> Unit,
     onToggleDeveloperArchitecture: (Boolean) -> Unit = {},
@@ -670,23 +673,47 @@ internal fun PocketSettingsSheet(
                         onClick = onSystemNotifications
                     )
                 }
-                if (onSelectRichMediaCacheQuota != null || onClearRichMediaCache != null) {
+                if (onSelectRichMediaCacheQuota != null || onSelectRichMediaVideoCacheQuota != null || onClearRichMediaCache != null) {
                     SettingsHairline(glassEdge, night)
                     var cacheExpanded by rememberSaveable { mutableStateOf(false) }
                     SettingsActionRow(
                         title = stringResource(R.string.settings_preview_cache),
-                        value = "${RichMediaCache.formatBytes(state.richMediaCacheUsedBytes)} / ${state.richMediaCacheQuotaMb} MB",
+                        value = stringResource(
+                            R.string.settings_preview_cache_summary_fmt,
+                            RichMediaCache.formatBytes(state.richMediaImageCacheUsedBytes),
+                            RichMediaCache.formatBytes(state.richMediaVideoCacheUsedBytes)
+                        ),
                         icon = { Icon(Icons.Rounded.Delete, null, tint = inkSub, modifier = Modifier.size(18.dp)) },
                         inkMain = inkMain,
                         inkSub = inkSub,
                         onClick = { cacheExpanded = !cacheExpanded }
                     )
                     if (cacheExpanded) {
+                        val selectedChipTextColor = if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
                             if (onSelectRichMediaCacheQuota != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_image_cache_pool),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = inkSub
+                                    )
+                                    Text(
+                                        text = "${RichMediaCache.formatBytes(state.richMediaImageCacheUsedBytes)} / ${state.richMediaCacheQuotaMb} MB",
+                                        fontSize = 11.5.sp,
+                                        fontFamily = skinTokens.typography.metaFont,
+                                        color = inkSub,
+                                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -710,7 +737,7 @@ internal fun PocketSettingsSheet(
                                                 fontSize = 11.5.sp,
                                                 fontFamily = skinTokens.typography.metaFont,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) (if (night && skinTokens.capabilities.floatingChrome) skinTokens.colors.onAccent else accent) else inkMain,
+                                                color = if (selected) selectedChipTextColor else inkMain,
                                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                                 maxLines = 1
                                             )
@@ -718,7 +745,108 @@ internal fun PocketSettingsSheet(
                                     }
                                 }
                             }
-                            if (onClearRichMediaCache != null) {
+                            if (onSelectRichMediaVideoCacheQuota != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_video_cache_pool),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = inkSub
+                                    )
+                                    Text(
+                                        text = "${RichMediaCache.formatBytes(state.richMediaVideoCacheUsedBytes)} / ${state.richMediaVideoCacheQuotaMb} MB",
+                                        fontSize = 11.5.sp,
+                                        fontFamily = skinTokens.typography.metaFont,
+                                        color = inkSub,
+                                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    RichMediaVideoCacheQuota.entries.forEach { tier ->
+                                        val selected = state.richMediaVideoCacheQuotaMb == tier.mb
+                                        val inlayBg = if (selected) accent.copy(alpha = if (night) 0.22f else 0.14f) else inkMain.copy(alpha = if (night) 0.06f else 0.05f)
+                                        val inlayEdge = if (selected) accent.copy(alpha = if (night) 0.50f else 0.40f) else inkMain.copy(alpha = if (night) 0.12f else 0.08f)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(chipShape)
+                                                .background(inlayBg)
+                                                .border(0.5.dp, inlayEdge, chipShape)
+                                                .clickable { onSelectRichMediaVideoCacheQuota(tier.mb) }
+                                                .padding(vertical = 7.dp, horizontal = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${tier.mb} MB",
+                                                fontSize = 11.5.sp,
+                                                fontFamily = skinTokens.typography.metaFont,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) selectedChipTextColor else inkMain,
+                                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (onClearRichMediaImageCache != null || onClearRichMediaVideoCache != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    if (onClearRichMediaImageCache != null) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(chipShape)
+                                                .background(inkMain.copy(alpha = if (night) 0.07f else 0.05f))
+                                                .clickable(onClick = onClearRichMediaImageCache)
+                                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.settings_clear_image_cache_fmt,
+                                                    RichMediaCache.formatBytes(state.richMediaImageCacheUsedBytes)
+                                                ),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (state.richMediaImageCacheUsedBytes > 0L) accent else inkSub,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (onClearRichMediaVideoCache != null) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(chipShape)
+                                                .background(inkMain.copy(alpha = if (night) 0.07f else 0.05f))
+                                                .clickable(onClick = onClearRichMediaVideoCache)
+                                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.settings_clear_video_cache_fmt,
+                                                    RichMediaCache.formatBytes(state.richMediaVideoCacheUsedBytes)
+                                                ),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (state.richMediaVideoCacheUsedBytes > 0L) accent else inkSub,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (onClearRichMediaCache != null) {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier

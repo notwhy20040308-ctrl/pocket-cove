@@ -35,6 +35,16 @@ import org.json.JSONObject;
 public final class PocketHttp {
     static final int CONNECT_TIMEOUT_MS = 5500;
     static final int LAN_CONNECT_TIMEOUT_MS = 1600;
+    static final int TAILSCALE_CONNECT_TIMEOUT_MS = 12_000;
+    static final int TAILSCALE_PING_CONNECT_TIMEOUT_MS = 10_000;
+    static final int TAILSCALE_PING_READ_TIMEOUT_MS = 12_000;
+    static final int TAILSCALE_PROBE_READ_TIMEOUT_MS = 12_000;
+    static final int TAILSCALE_FAST_ID_CONNECT_MS = 10_000;
+    static final int TAILSCALE_FAST_ID_READ_MS = 10_000;
+    static final int TAILSCALE_FASTER_PROBE_TIMEOUT_MS = 10_000;
+    static final int DEFAULT_READ_TIMEOUT_MS = 14_000;
+    static final int TAILSCALE_READ_TIMEOUT_MS = 20_000;
+    static final int CREATE_SESSION_READ_TIMEOUT_MS = 25_000;
     public static volatile long lastRttMs = -1;
     public static volatile long lastNetworkRttMs = -1;
     public static volatile long lastNetworkRttAtMs = 0;

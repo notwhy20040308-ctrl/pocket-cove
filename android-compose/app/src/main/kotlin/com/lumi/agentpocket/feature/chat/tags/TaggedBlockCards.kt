@@ -49,10 +49,12 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
+private const val MAX_XML_NESTING_DEPTH: Int = 6
+
 /**
  * Renders a parsed [RichSegment.TaggedBlock] according to its [TagDisplayMode]:
- * - [TagDisplayMode.COLLAPSE]: default-collapsed disclosure card (`◈ label <tagName>`).
- * - [TagDisplayMode.CALLOUT]: accented callout note card routed via [LocalUiSurfaceProvider].
+ * - [TagDisplayMode.COLLAPSE]: default-collapsed disclosure card (`◈ label <tagName>` or `◈ <tagName>`).
+ * - [TagDisplayMode.CALLOUT]: default-expanded accented callout note card that can also be collapsed.
  * - [TagDisplayMode.HIDE]: renders nothing.
  */
 @Composable
@@ -60,18 +62,77 @@ internal fun RichTaggedBlockCard(
     block: RichSegment.TaggedBlock,
     night: Boolean,
     palette: String,
-    stableKey: String = ""
+    stableKey: String = "",
+    rules: List<XmlTagRule> = RichTagParser.DEFAULT_RULES,
+    onOpenExternalLink: ((String) -> Unit)? = null,
+    xmlDepth: Int = 0
 ) {
     when (block.mode) {
         TagDisplayMode.HIDE -> return
         TagDisplayMode.COLLAPSE -> CollapseTaggedBlockCard(
             block = block,
             night = night,
-            stableKey = stableKey
+            palette = palette,
+            stableKey = stableKey,
+            rules = rules,
+            onOpenExternalLink = onOpenExternalLink,
+            xmlDepth = xmlDepth
         )
         TagDisplayMode.CALLOUT -> CalloutTaggedBlockCard(
             block = block,
             night = night,
+            palette = palette,
+            stableKey = stableKey,
+            rules = rules,
+            onOpenExternalLink = onOpenExternalLink,
+            xmlDepth = xmlDepth
+        )
+    }
+}
+
+@Composable
+private fun taggedBlockSummaryMetric(content: String): String? {
+    if (content.isBlank()) return null
+    val lineCount = content.count { it == '\n' } + 1
+    return if (lineCount >= 2) {
+        stringResource(R.string.chat_tag_lines_count, lineCount)
+    } else {
+        stringResource(R.string.chat_tag_chars_count, content.length)
+    }
+}
+
+@Composable
+private fun TaggedBlockInnerContent(
+    block: RichSegment.TaggedBlock,
+    night: Boolean,
+    palette: String,
+    accent: Color,
+    stableKey: String,
+    rules: List<XmlTagRule>,
+    onOpenExternalLink: ((String) -> Unit)?,
+    xmlDepth: Int
+) {
+    if (xmlDepth < MAX_XML_NESTING_DEPTH && block.content.contains('<')) {
+        RichParsedMarkdownBody(
+            text = block.content,
+            rules = rules,
+            nightMode = night,
+            palette = palette,
+            accent = accent,
+            onAccentSurface = false,
+            stableKey = "${stableKey}_in",
+            isStreaming = !block.closed,
+            onOpenExternalLink = onOpenExternalLink,
+            xmlDepth = xmlDepth + 1
+        )
+    } else {
+        ChatMarkdown(
+            content = block.content,
+            nightMode = night,
+            accent = accent,
+            stableKey = "${stableKey}_md",
+            isStreaming = !block.closed,
+            onOpenExternalLink = onOpenExternalLink
         )
     }
 }
@@ -80,7 +141,11 @@ internal fun RichTaggedBlockCard(
 private fun CollapseTaggedBlockCard(
     block: RichSegment.TaggedBlock,
     night: Boolean,
-    stableKey: String = ""
+    palette: String,
+    stableKey: String = "",
+    rules: List<XmlTagRule> = RichTagParser.DEFAULT_RULES,
+    onOpenExternalLink: ((String) -> Unit)? = null,
+    xmlDepth: Int = 0
 ) {
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
@@ -127,8 +192,13 @@ private fun CollapseTaggedBlockCard(
                 StreamingPulseDot(color = accent)
             }
             val resolvedBlockLabel = RichTagParser.localizedDefaultLabelResForLabel(block.label)?.let { stringResource(it) } ?: block.label
+            val headerTitle = if (resolvedBlockLabel.equals(block.tagName, ignoreCase = true)) {
+                "◈ <${block.tagName}>"
+            } else {
+                "◈ $resolvedBlockLabel <${block.tagName}>"
+            }
             Text(
-                text = "◈ $resolvedBlockLabel <${block.tagName}>",
+                text = headerTitle,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = inkMain,
@@ -143,6 +213,15 @@ private fun CollapseTaggedBlockCard(
                     fontWeight = FontWeight.Medium,
                     color = accent
                 )
+            } else if (!expanded) {
+                taggedBlockSummaryMetric(block.content)?.let { metric ->
+                    Text(
+                        text = metric,
+                        fontSize = 10.5.sp,
+                        color = inkSub.copy(alpha = 0.78f),
+                        maxLines = 1
+                    )
+                }
             }
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -178,11 +257,15 @@ private fun CollapseTaggedBlockCard(
                         CompositionLocalProvider(
                             LocalContentColor provides inkMain.copy(alpha = 0.88f)
                         ) {
-                            ChatMarkdown(
-                                content = block.content,
-                                nightMode = night,
+                            TaggedBlockInnerContent(
+                                block = block,
+                                night = night,
+                                palette = palette,
                                 accent = accent,
-                                isStreaming = !block.closed
+                                stableKey = stateKey,
+                                rules = rules,
+                                onOpenExternalLink = onOpenExternalLink,
+                                xmlDepth = xmlDepth
                             )
                         }
                     }
@@ -196,12 +279,26 @@ private fun CollapseTaggedBlockCard(
 private fun CalloutTaggedBlockCard(
     block: RichSegment.TaggedBlock,
     night: Boolean,
+    palette: String,
+    stableKey: String = "",
+    rules: List<XmlTagRule> = RichTagParser.DEFAULT_RULES,
+    onOpenExternalLink: ((String) -> Unit)? = null,
+    xmlDepth: Int = 0
 ) {
     val skinTokens = LocalUiSkinTokens.current
     val surfaceProvider = LocalUiSurfaceProvider.current
     val inkMain = skinTokens.colors.inkPrimary
     val inkSub = skinTokens.colors.inkSecondary
     val calloutAccent = calloutTintFor(block.tagName, skinTokens)
+    val stateKey = if (stableKey.isNotBlank()) "callout:$stableKey:${block.tagName}" else "callout:${block.tagName}"
+    var expanded by rememberSaveable(stateKey) { mutableStateOf(true) }
+    val cardCoordsRef = remember(stateKey) { arrayOfNulls<LayoutCoordinates>(1) }
+
+    val chevronDeg by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "calloutBlockChevron"
+    )
 
     val cardMod = with(surfaceProvider) {
         Modifier
@@ -217,6 +314,9 @@ private fun CalloutTaggedBlockCard(
 
     Column(
         modifier = cardMod
+            .onPlaced { coords ->
+                cardCoordsRef[0] = coords
+            }
             .drawBehind {
                 val barW = 3.dp.toPx()
                 drawLine(
@@ -226,11 +326,13 @@ private fun CalloutTaggedBlockCard(
                     strokeWidth = barW
                 )
             }
-            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = "${block.label} ${block.tagName}" }
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = if (expanded) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -274,23 +376,58 @@ private fun CalloutTaggedBlockCard(
                     fontWeight = FontWeight.Medium,
                     color = calloutAccent
                 )
+            } else if (!expanded) {
+                taggedBlockSummaryMetric(block.content)?.let { metric ->
+                    Text(
+                        text = metric,
+                        fontSize = 10.5.sp,
+                        color = inkSub.copy(alpha = 0.78f),
+                        maxLines = 1
+                    )
+                }
             }
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand),
+                tint = inkSub,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(chevronDeg)
+            )
         }
 
-        if (block.content.isBlank()) {
-            Text(
-                text = stringResource(if (!block.closed) R.string.chat_tag_generating_content else R.string.chat_tag_empty_content),
-                fontSize = 13.sp,
-                color = inkSub
-            )
-        } else {
-            CompositionLocalProvider(LocalContentColor provides inkMain) {
-                ChatMarkdown(
-                    content = block.content,
-                    nightMode = night,
-                    accent = calloutAccent,
-                    isStreaming = !block.closed
-                )
+        AnchoredCollapsibleBody(
+            expanded = expanded,
+            stateKey = stateKey,
+            cardCoordsProvider = { cardCoordsRef[0] },
+            expandDurationMs = 200,
+            collapseDurationMs = 180,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 12.dp, bottom = 11.dp)
+            ) {
+                if (block.content.isBlank()) {
+                    Text(
+                        text = stringResource(if (!block.closed) R.string.chat_tag_generating_content else R.string.chat_tag_empty_content),
+                        fontSize = 13.sp,
+                        color = inkSub
+                    )
+                } else {
+                    CompositionLocalProvider(LocalContentColor provides inkMain) {
+                        TaggedBlockInnerContent(
+                            block = block,
+                            night = night,
+                            palette = palette,
+                            accent = calloutAccent,
+                            stableKey = stateKey,
+                            rules = rules,
+                            onOpenExternalLink = onOpenExternalLink,
+                            xmlDepth = xmlDepth
+                        )
+                    }
+                }
             }
         }
     }
@@ -337,7 +474,8 @@ internal fun RichParsedMarkdownBody(
     stableKey: String,
     isStreaming: Boolean,
     richRefs: List<PocketModels.RichMediaRef> = emptyList(),
-    onOpenExternalLink: ((String) -> Unit)? = null
+    onOpenExternalLink: ((String) -> Unit)? = null,
+    xmlDepth: Int = 0
 ) {
     val activePrefix = LocalActiveSessionPrefix.current
     val parts = remember(text, richRefs, activePrefix) {
@@ -355,7 +493,8 @@ internal fun RichParsedMarkdownBody(
                 stableKey = "${stableKey}_ref$index",
                 isStreaming = isStreaming,
                 richRefs = part.refs,
-                onOpenExternalLink = onOpenExternalLink
+                onOpenExternalLink = onOpenExternalLink,
+                xmlDepth = xmlDepth
             )
         }
         return
@@ -390,6 +529,7 @@ internal fun RichParsedMarkdownBody(
                             onAccentSurface = onAccentSurface,
                             stableKey = "${stableKey}_p$idx",
                             isStreaming = isStreaming && idx == segments.lastIndex,
+                            richRefs = richRefs,
                             onOpenExternalLink = onOpenExternalLink
                         )
                     }
@@ -399,7 +539,10 @@ internal fun RichParsedMarkdownBody(
                         block = seg,
                         night = nightMode,
                         palette = palette,
-                        stableKey = "${stableKey}_t$idx"
+                        stableKey = "${stableKey}_t$idx",
+                        rules = rules,
+                        onOpenExternalLink = onOpenExternalLink,
+                        xmlDepth = xmlDepth
                     )
                 }
             }

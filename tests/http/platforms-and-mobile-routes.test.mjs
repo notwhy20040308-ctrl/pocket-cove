@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createPlatforms, platformDeclarations } from "../../gateway/adapters/index.mjs";
@@ -65,7 +66,7 @@ function syntheticPlatformModule(declaration, { onHealth, accountRef = null } = 
 }
 
 test("GET /api/agents/platforms dynamically exposes registered platforms across LAN, /m/v1/, Tailscale, AgentBus, and relay allowlist", async () => {
-  const evidence = process.env.AGENT_POCKET_EVIDENCE ?? "D:/AI/Tests/agent-pocket";
+  const evidence = process.env.AGENT_POCKET_EVIDENCE ?? join(tmpdir(), "agent-pocket-test");
   await mkdir(evidence, { recursive: true });
   const dir = await mkdtemp(join(evidence, "platforms-endpoint-"));
   let gateway;
@@ -258,4 +259,28 @@ test("mobile route allowlist, transfer classification, and /m/v1/ resolver agree
     const op = registeredMobileOperation(method, rawPath.slice("/api/".length), rawQuery);
     assert.deepEqual(op, profile ? { kind, profile, target } : { kind, target }, target);
   }
+
+  const deviceFileCases = [
+    "/api/device/files/roots",
+    "/api/device/files/list?root=r_0123456789ab",
+    "/api/device/files/list?root=r_0123456789ab&path=docs%2Fspecs",
+    "/api/device/files/preview?root=r_0123456789ab&path=README.md",
+  ];
+  for (const target of deviceFileCases) {
+    assert.ok(mobileRoutes.deviceFilesRoute("GET", target), target);
+    assert.equal(mobileRoutes.gatewayPermitted("GET", target), true, target);
+    assert.deepEqual(mobileRoutes.classifyMobileTransfer(target), { kind: "json", profile: null }, target);
+    const [rawPath, rawQuery = ""] = target.split(/\?(.*)/s);
+    assert.deepEqual(
+      registeredMobileOperation("GET", rawPath.slice("/api/".length), rawQuery),
+      { kind: "json", target },
+      target,
+    );
+    for (const writeMethod of ["POST", "PATCH", "DELETE"]) {
+      assert.equal(mobileRoutes.deviceFilesRoute(writeMethod, target), undefined, `${writeMethod} ${target}`);
+      assert.equal(mobileRoutes.gatewayPermitted(writeMethod, target), false, `${writeMethod} ${target}`);
+    }
+  }
+  assert.equal(mobileRoutes.deviceFilesRoute("GET", "/api/device/files/preview?root=r_0123456789ab"), undefined);
+  assert.equal(mobileRoutes.deviceFilesRoute("GET", "/api/device/files/roots?extra=1"), undefined);
 });

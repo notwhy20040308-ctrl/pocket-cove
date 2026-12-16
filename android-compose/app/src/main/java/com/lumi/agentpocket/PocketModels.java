@@ -30,6 +30,8 @@ public final class PocketModels {
         String searchMatchedIn = "";
         String status;
         boolean writable;
+        boolean archived = false;
+        String archivedAt = "";
         String updatedAt;
         long timestampMs;
         int turnCount;
@@ -132,6 +134,8 @@ public final class PocketModels {
             copy.searchMatchedIn = this.searchMatchedIn;
             copy.status = nextStatus;
             copy.writable = this.writable;
+            copy.archived = this.archived;
+            copy.archivedAt = this.archivedAt;
             copy.updatedAt = this.updatedAt;
             copy.timestampMs = this.timestampMs;
             copy.turnCount = this.turnCount;
@@ -516,6 +520,8 @@ public final class PocketModels {
         item.nativeId = s.optString("nativeId", item.id);
         item.status = s.optString("status", "idle");
         item.writable = s.optBoolean("writable", true);
+        item.archived = s.optBoolean("archived", false);
+        item.archivedAt = s.isNull("archivedAt") ? "" : s.optString("archivedAt", "");
         item.updatedAt = s.optString("updatedAt", "");
         item.timestampMs = s.optLong("timestampMs", parseIsoMs(item.updatedAt));
         item.turnCount = s.optInt("turnCount", 0);

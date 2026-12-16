@@ -323,6 +323,7 @@ internal fun BoxScope.UnifiedChatComposer(
                 isReplaying = isReplaying,
                 modeReady = modeReady,
                 sessionWritable = session.writable,
+                sessionArchived = session.archived,
                 online = state.connMeta.online,
                 canWrite = canWrite,
                 canPauseRunningNow = canPauseRunningNow,
@@ -827,6 +828,7 @@ private fun UnifiedComposerInputBar(
     isReplaying: Boolean,
     modeReady: Boolean,
     sessionWritable: Boolean,
+    sessionArchived: Boolean,
     online: Boolean,
     canWrite: Boolean,
     canPauseRunningNow: Boolean,
@@ -861,7 +863,11 @@ private fun UnifiedComposerInputBar(
         else -> stringResource(R.string.chat_composer_send_queue_desc)
     }
     val readOnlyOrOfflinePlaceholder = stringResource(
-        if (!online) R.string.chat_composer_offline_draft else R.string.chat_composer_readonly_session,
+        when {
+            !online -> R.string.chat_composer_offline_draft
+            sessionArchived -> R.string.chat_composer_archived_session
+            else -> R.string.chat_composer_readonly_session
+        },
     )
 
     // Editor + toolbar: compact single-row horizontal bar on Landscape Pad, classic 2-row stack on Phone

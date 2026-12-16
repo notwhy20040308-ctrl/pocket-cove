@@ -31,7 +31,7 @@ internal class WorkbenchDirectoryController(
     internal val onCacheGatewayChanged: suspend () -> Unit = {},
     internal val onDirectoryRefreshed: (List<PocketModels.SessionItem>) -> Unit = {}
 ) {
-    internal var directoryRefreshJob: Job? = null
+    internal val directoryRefresh = DirectoryRefreshSlot()
     internal var loadMoreSessionsJob: Job? = null
     @Volatile internal var coldHistoryExpanded: Boolean = false
     @Volatile internal var lastLoadedSessionsSyncMs: Long = 0L
@@ -186,6 +186,16 @@ internal class WorkbenchDirectoryController(
 
     fun archiveSession(session: PocketModels.SessionItem) = performArchiveSession(session)
 
+    fun unarchiveSession(
+        sessionId: String,
+        displayTitle: String = "",
+        timestampMs: Long = 0L,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) = performUnarchiveSession(sessionId, displayTitle, timestampMs, onResult)
+
+    fun refreshDirectoryAfterRestore(restoredTimestampMs: Long = 0L) =
+        performRefreshDirectoryAfterRestore(restoredTimestampMs)
+
     fun renameActiveSession(alias: String) = performRenameActiveSession(alias)
 
     fun enterOfflineDemo(notifyToast: Boolean = true) = performEnterOfflineDemo(notifyToast)
@@ -216,10 +226,11 @@ internal class WorkbenchDirectoryController(
 
     fun syncSessionsArray(list: JSONArray): List<PocketModels.SessionItem> = performSyncSessionsArray(list)
 
-    fun refreshDirectory(includeTimeline: Boolean) {
-        performRefreshDirectory(includeTimeline)
-        scope.launch(Dispatchers.IO) {
-            V3CatalogRuntime.refreshFromGateway(appContext, store)
+    fun refreshDirectory(includeTimeline: Boolean, reuseActive: Boolean = false) {
+        if (state.value.offlineDemoMode) return
+        directoryRefresh.start(currentConnectionGeneration(), includeTimeline, reuseActive) {
+            if (includeTimeline) scope.launch(Dispatchers.IO) { V3CatalogRuntime.refreshFromGateway(appContext, store) }
+            performRefreshDirectory(includeTimeline)
         }
     }
 
@@ -451,7 +462,7 @@ internal class WorkbenchDirectoryController(
             lastProjectReadMs = 0L
             writingProjects.clear()
             state.update { it.copy(selectableProjects = emptySet(), projectEditingSupported = false) }
-            directoryRefreshJob?.cancel()
+            directoryRefresh.cancel()
             loadMoreSessionsJob?.cancel()
             sessionSearchJob?.cancel()
             lastDirectoryAccountsMs = 0

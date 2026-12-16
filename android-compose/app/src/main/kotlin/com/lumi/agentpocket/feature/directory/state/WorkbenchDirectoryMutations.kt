@@ -272,6 +272,72 @@ internal fun WorkbenchDirectoryController.performArchiveSession(session: PocketM
     }
 }
 
+internal fun shouldExpandColdHistoryAfterRestore(
+    restoredTimestampMs: Long,
+    warmWindowDays: Int,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
+    if (restoredTimestampMs <= 0L) return true
+    val warmDays = warmWindowDays.coerceIn(1, 365)
+    val hourBucketMs = (nowMs / 3_600_000L) * 3_600_000L
+    val warmAfterMs = (hourBucketMs - warmDays * 86_400_000L).coerceAtLeast(1L)
+    return restoredTimestampMs < warmAfterMs
+}
+
+internal fun WorkbenchDirectoryController.performRefreshDirectoryAfterRestore(
+    restoredTimestampMs: Long = 0L,
+) {
+    val warmDays = PairedHostRegistry(appContext).index().hosts
+        .firstOrNull { it.hostId == store.hostId }?.warmWindowDays
+        ?: HostEntry.DEFAULT_WARM_WINDOW_DAYS
+    if (shouldExpandColdHistoryAfterRestore(restoredTimestampMs, warmDays)) {
+        coldHistoryExpanded = true
+    }
+    store.put("etag_sessions", "")
+    store.put("etag_timeline_v2", "")
+    refreshDirectory(includeTimeline = true)
+}
+
+internal fun WorkbenchDirectoryController.performUnarchiveSession(
+    sessionId: String,
+    displayTitle: String = "",
+    timestampMs: Long = 0L,
+    onResult: (Result<Unit>) -> Unit = {},
+) {
+    val generation = currentConnectionGeneration()
+    scope.launch(Dispatchers.IO) {
+        try {
+            val path = MobileWireRoutes.sessionUnarchivePath(sessionId)
+            val payload = JSONObject().put("operationId", UUID.randomUUID().toString())
+            val receipt = PocketHttp.request(appContext, store, "POST", path, payload)
+            check(receipt.optBoolean("ok", true) && !receipt.optBoolean("archived", true)) {
+                appContext.localizedString(R.string.dir_err_unarchive_unconfirmed)
+            }
+            if (generation != currentConnectionGeneration()) return@launch
+            performRefreshDirectoryAfterRestore(timestampMs)
+            withContext(Dispatchers.Main) {
+                if (displayTitle.isNotBlank()) {
+                    showToast(appContext.localizedString(R.string.dir_toast_unarchived, displayTitle))
+                }
+                onResult(Result.success(Unit))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (generation != currentConnectionGeneration()) return@launch
+            withContext(Dispatchers.Main) {
+                showToast(
+                    appContext.localizedString(
+                        R.string.dir_toast_unarchive_failed,
+                        e.message ?: appContext.localizedString(R.string.dir_err_check_gateway),
+                    ),
+                )
+                onResult(Result.failure(e))
+            }
+        }
+    }
+}
+
 internal fun WorkbenchDirectoryController.performRenameActiveSession(alias: String) {
     val cur = state.value.activeSession ?: return
     if (WorkbenchFixtures.isOfflineDemoSessionId(cur.id)) {

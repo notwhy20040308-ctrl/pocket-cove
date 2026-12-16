@@ -419,4 +419,188 @@ class SlashCommandsTest {
         assertFalse(shouldAutoRetrySlashSync(true, online = false, hasSnapshot = false, SlashSyncStatus(SlashSyncState.ERROR)))
         assertFalse(shouldAutoRetrySlashSync(false, online = true, hasSnapshot = false, SlashSyncStatus(SlashSyncState.ERROR)))
     }
+
+    @Test fun codexCompleteAndLimitedGoalStatusesReconcileCleanly() {
+        val goalCmd = SlashCommand("session.goal", "goal", "设置并开始 Codex 目标", source = "builtin", kind = "rpc_action", revision = "r1")
+        val snapshot = SlashSnapshot("scope", "r1", "tag", listOf(goalCmd))
+        val intent = SlashIntent.create("codex:s1", snapshot, goalCmd, "Ship ISS-401")
+        val baseline = SlashSessionSignal(
+            chatStatus = "idle",
+            currentTurnId = "t1",
+            lastCompletedRunKey = "t1|completed|2026-12-13T10:00:00Z|",
+            serverGoalId = "goal-prev",
+            serverGoalStatus = "complete",
+            serverGoalMode = "long_goal",
+            nowMs = 50_000L
+        )
+        val accepted = SlashReceipt(
+            intent = intent,
+            message = "平台已受理 /goal",
+            mode = SlashReceipt.Mode.ACCEPTED,
+            accepted = true,
+            baseline = baseline,
+            observedRunning = false,
+            acceptedAtMs = 50_000L
+        )
+
+        assertTrue(isGoalReceiptTerminalStatus("complete"))
+        assertTrue(isGoalReceiptTerminalStatus(" COMPLETE "))
+        assertTrue(isGoalReceiptTerminalStatus("completed"))
+        assertTrue(isGoalReceiptActiveStatus("usageLimited"))
+        assertTrue(isGoalReceiptActiveStatus("budgetLimited"))
+        assertTrue(isGoalReceiptActiveStatus("usage_limited"))
+        assertTrue(isGoalReceiptActiveStatus("budget_limited"))
+
+        // Stale prior Codex "complete" goal with same goalId must NOT clear a newly submitted /goal receipt.
+        assertEquals(
+            SlashReceiptReconcile.Unchanged,
+            reconcileAcceptedSlashReceipt(
+                accepted,
+                baseline.copy(
+                    serverGoalId = "goal-prev",
+                    serverGoalStatus = "complete",
+                    serverGoalUpdatedAtMs = 50_100L,
+                    nowMs = 51_000L
+                )
+            )
+        )
+
+        // Codex usageLimited / budgetLimited keep the goal receipt alive past idle grace timeout.
+        for (limitedStatus in listOf("usageLimited", "budgetLimited", "usage_limited", "budget_limited")) {
+            assertEquals(
+                "Expected '$limitedStatus' to keep /goal receipt active",
+                SlashReceiptReconcile.Unchanged,
+                reconcileAcceptedSlashReceipt(
+                    accepted,
+                    baseline.copy(
+                        serverGoalId = "goal-new",
+                        serverGoalStatus = limitedStatus,
+                        serverGoalUpdatedAtMs = 55_000L,
+                        nowMs = 50_000L + SLASH_GOAL_ACCEPTED_GRACE_TIMEOUT_MS + 30_000L
+                    )
+                )
+            )
+        }
+
+        // Fresh Codex "complete" (and mixed-case/whitespace) terminal status dismisses the accepted /goal receipt.
+        for (terminalStatus in listOf("complete", " COMPLETE ")) {
+            assertEquals(
+                "Expected '$terminalStatus' to dismiss /goal receipt",
+                SlashReceiptReconcile.Dismiss,
+                reconcileAcceptedSlashReceipt(
+                    accepted,
+                    baseline.copy(
+                        serverGoalId = "goal-new",
+                        serverGoalStatus = terminalStatus,
+                        serverGoalUpdatedAtMs = 60_000L,
+                        nowMs = 61_000L
+                    )
+                )
+            )
+        }
+
+        // Fallback to lastCompletedGoalStatus == "complete" dismisses when live runProgress clears on idle.
+        assertEquals(
+            SlashReceiptReconcile.Dismiss,
+            reconcileAcceptedSlashReceipt(
+                accepted.copy(observedRunning = true),
+                baseline.copy(
+                    chatStatus = "idle",
+                    serverGoalId = null,
+                    serverGoalStatus = null,
+                    lastCompletedRunKey = "t2|completed|2026-12-13T10:05:00Z|",
+                    lastCompletedGoalStatus = "complete",
+                    lastCompletedGoalMode = "long_goal",
+                    lastCompletedGoalUpdatedAtMs = 62_000L,
+                    nowMs = 63_000L
+                )
+            )
+        )
+    }
+
+    @Test fun goalSearchRanksNamesAndAliasesWithoutPluginSkillDescriptionNoise() {
+        val goal = SlashCommand("session.goal", "goal", "设置并开始 Codex 目标", source = "builtin", kind = "rpc_action", revision = "r1")
+        val compact = SlashCommand("session.compact", "compact", "压缩上下文", source = "builtin", kind = "rpc_action", revision = "r1")
+        val plan = SlashCommand("session.plan", "plan", "先规划后实施", source = "builtin", kind = "rpc_action", revision = "r1")
+        val skillsGoal = SlashCommand("skill.goal", "skills:goal", "Workspace goal helper", source = "skill", kind = "rpc_action", revision = "r1")
+        val goalTracker = SlashCommand("skill.goal-tracker", "goal-tracker", "Track session objectives", source = "skill", kind = "rpc_action", revision = "r1")
+        val aliasCmd = SlashCommand(
+            "workflow.mission",
+            "mission",
+            "执行阶段任务",
+            source = "workflow",
+            kind = "rpc_action",
+            revision = "r1",
+            aliases = listOf("goal-run", "目标任务")
+        )
+        val pluginSkills = buildList {
+            for (i in 1..30) {
+                val slug = if (i == 1) "roadmap" else "doc-$i"
+                add(
+                    SlashCommand(
+                        id = "skill.openai-$i",
+                        name = "openai-templates:artifact-template-$slug",
+                        description = "Create a structured $slug artifact aligning team goals, project goal criteria, and quarterly milestones.",
+                        source = "skill",
+                        kind = "rpc_action",
+                        revision = "r1"
+                    )
+                )
+            }
+            for (i in 1..30) {
+                val slug = if (i == 1) "generate-onboarding-and-login" else "design-flow-$i"
+                add(
+                    SlashCommand(
+                        id = "skill.figma-$i",
+                        name = "figma:$slug",
+                        description = "Inspect Figma frames and align UI deliverables with product goals and design plan.",
+                        source = "skill",
+                        kind = "rpc_action",
+                        revision = "r1"
+                    )
+                )
+            }
+            for (i in 1..30) {
+                val slug = if (i == 1) "generate-operational-audit-log" else "security-check-$i"
+                add(
+                    SlashCommand(
+                        id = "skill.defense-$i",
+                        name = "defense-factory:$slug",
+                        description = "Run threat modeling and verify security goal coverage across services.",
+                        source = "skill",
+                        kind = "rpc_action",
+                        revision = "r1"
+                    )
+                )
+            }
+        }
+        val catalog = SlashCommand.merged(
+            SlashCommand.builtins + listOf(goal, compact, plan, skillsGoal, goalTracker, aliasCmd) + pluginSkills
+        )
+
+        // Searching /goal or /goa ranks exact name -> exact tail -> prefix name -> prefix alias with ZERO plugin noise.
+        assertEquals(
+            listOf("goal", "skills:goal", "goal-tracker", "mission"),
+            slashMatches(catalog, "goal").map { it.name }
+        )
+        assertEquals(
+            listOf("goal", "goal-tracker", "skills:goal", "mission"),
+            slashMatches(catalog, "goa").map { it.name }
+        )
+
+        // Even when no direct command name matches (e.g. typo /goals), plugin skills do NOT flood from long English descriptions.
+        assertTrue(slashMatches(catalog, "goals").isEmpty())
+
+        // Direct plugin name search still finds matching plugin skills cleanly.
+        assertEquals(30, slashMatches(catalog, "figma").size)
+        assertEquals(
+            listOf("openai-templates:artifact-template-roadmap"),
+            slashMatches(catalog, "roadmap").map { it.name }
+        )
+
+        // Existing Chinese description and subsequence fallback searches keep working cleanly.
+        assertEquals(listOf("compact"), slashMatches(catalog, "压缩").map { it.name })
+        assertEquals(listOf("compact"), slashMatches(catalog, "cpt").map { it.name })
+        assertEquals(listOf("goal"), slashMatches(SlashCommand.builtins + listOf(goal, compact) + pluginSkills, "目标").map { it.name })
+    }
 }

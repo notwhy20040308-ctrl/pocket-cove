@@ -28,6 +28,32 @@ class _MockAgentBus:
         self.expected_token = expected_token
         self.requests: list[dict] = []
         self.operations: dict[str, list[dict]] = {}
+        self.pending_operations: list[dict] = [
+            {
+                "id": "op-q-1001",
+                "operationId": "op-q-1001",
+                "reference": "P-Q1",
+                "receiptState": "queued",
+                "requestedMode": "queue",
+                "canCancel": True,
+                "canPromote": True,
+                "text": "Queued task one",
+            },
+            {
+                "id": "op-q-1002",
+                "operationId": "op-q-1002",
+                "reference": "P-Q2",
+                "receiptState": "queued",
+                "requestedMode": "queue",
+                "canCancel": True,
+                "canPromote": False,
+                "text": "Queued task two",
+            },
+        ]
+        self.by_ref: dict[str, dict] = {
+            "P-Q1": {"operationId": "op-q-1001", "sessionId": "codex:sess-1", "reference": "P-Q1", "receiptState": "queued"},
+            "P-Q2": {"operationId": "op-q-1002", "sessionId": "codex:sess-1", "reference": "P-Q2", "receiptState": "queued"},
+        }
         self.fail_steer_with_409 = False
         parent = self
 
@@ -103,7 +129,51 @@ class _MockAgentBus:
                         "messages": [{"id": "m1", "role": "assistant", "text": "Hello from AgentBus"}],
                         "nextBefore": None,
                     })
+                if method == "GET" and path == "/api/runtime/v1/sessions/codex%3Asess-1/status":
+                    return self._send(200, {
+                        "ok": True,
+                        "sessionKey": "codex:sess-1",
+                        "status": "running",
+                        "currentTurnId": "turn-1",
+                        "writable": True,
+                        "pendingOperations": list(parent.pending_operations),
+                    })
+                if method == "GET" and path == "/api/runtime/v1/sessions/codex%3Asess-1/operations":
+                    return self._send(200, {
+                        "ok": True,
+                        "operations": [
+                            {"operationId": "op-q-1001", "reference": "P-Q1", "receiptState": "queued", "queueDisposition": "queued"},
+                        ],
+                    })
                 if method == "POST" and path == "/api/runtime/v1/sessions/codex%3Asess-1/messages":
+                    qa = parsed_body.get("queueAction") if isinstance(parsed_body, dict) else None
+                    if isinstance(qa, dict):
+                        outer = parsed_body.get("operationId")
+                        target = qa.get("operationId")
+                        act = qa.get("action")
+                        if not outer or not target or outer == target or act not in {"promote", "cancel", "skip", "check"}:
+                            return self._send(422, {"ok": False, "error": "INVALID_QUEUE_ACTION"})
+                        matched = next((x for x in parent.pending_operations if x["operationId"] == target), None)
+                        ref = matched["reference"] if matched else "P-Q1"
+                        if act in {"cancel", "promote", "skip"}:
+                            parent.pending_operations = [x for x in parent.pending_operations if x["operationId"] != target]
+                        if act == "promote":
+                            return self._send(200, {
+                                "ok": True,
+                                "operation": {"operationId": target, "reference": ref, "receiptState": "rejected", "queueDisposition": "promoted"},
+                                "promoted": {"operationId": f"{target}-now", "receiptState": "applied"},
+                                "recalledInput": {"text": matched["text"] if matched else "Queued task", "attachmentIds": []},
+                            })
+                        if act == "cancel":
+                            return self._send(200, {
+                                "ok": True,
+                                "operation": {"operationId": target, "reference": ref, "receiptState": "rejected", "queueDisposition": "cancelled"},
+                                "recalledInput": {"text": matched["text"] if matched else "Queued task", "attachmentIds": []},
+                            })
+                        return self._send(200, {
+                            "ok": True,
+                            "operation": {"operationId": target, "reference": ref, "receiptState": "queued", "queueDisposition": act},
+                        })
                     return self._send(202, {
                         "ok": True,
                         "operationId": parsed_body["operationId"],
@@ -130,6 +200,12 @@ class _MockAgentBus:
                         "stopped": True,
                         "effective": "turn_interrupted" if path.endswith("/interrupt") else "emergency_stopped",
                     })
+                if method == "GET" and path.startswith("/api/runtime/v1/operations/by-ref/"):
+                    ref = unquote(path.rsplit("/", 1)[-1])
+                    found = parent.by_ref.get(ref)
+                    if not found:
+                        return self._send(404, {"ok": False, "error": "OPERATION_NOT_FOUND"})
+                    return self._send(200, {"ok": True, **found})
                 if method == "GET" and path.startswith("/api/runtime/v1/operations/"):
                     op_id = unquote(path.rsplit("/", 1)[-1])
                     seq = parent.operations.get(op_id)
@@ -330,6 +406,37 @@ class TestAgentBusCli(unittest.TestCase):
             client = RuntimeBusClient.from_config_file(cfg_path)
             self.assertEqual(client.base_url, "http://127.0.0.1:8898")
             self.assertEqual(client.auth_token, "tok-wild")
+
+    def test_subprocess_queue_list_promote_cancel_and_cancel_all(self):
+        cfg_args = ("--config", str(self.config_file))
+
+        res_status = self._run_cli(*cfg_args, "status", "codex:sess-1", "--text")
+        self.assertEqual(res_status.returncode, 0, res_status.stderr)
+        self.assertIn("queued=2", res_status.stdout)
+
+        res_list = self._run_cli(*cfg_args, "queue", "codex:sess-1", "list", "--include-recent")
+        self.assertEqual(res_list.returncode, 0, res_list.stderr)
+        listed = json.loads(res_list.stdout)
+        self.assertEqual(listed["action"], "queue_list")
+        self.assertEqual(listed["total"], 2)
+        self.assertEqual(len(listed["recentOperations"]), 1)
+
+        res_promote = self._run_cli(*cfg_args, "queue", "codex:sess-1", "send-now", "--ref", "p-q1", "--text")
+        self.assertEqual(res_promote.returncode, 0, res_promote.stderr)
+        self.assertIn("action=promote", res_promote.stdout)
+        self.assertIn("promotedOp=op-q-1001-now", res_promote.stdout)
+
+        res_cancel_all = self._run_cli(*cfg_args, "queue", "codex:sess-1", "cancel", "--all")
+        self.assertEqual(res_cancel_all.returncode, 0, res_cancel_all.stderr)
+        cleared = json.loads(res_cancel_all.stdout)
+        self.assertTrue(cleared["ok"])
+        self.assertEqual(len(cleared["cancelled"]), 1)
+        self.assertEqual(cleared["cancelled"][0]["operationId"], "op-q-1002")
+        self.assertEqual(len(self.bus.pending_operations), 0)
+
+        res_check = self._run_cli(*cfg_args, "queue", "codex:sess-1", "check", "--ref", "P-Q1")
+        self.assertEqual(res_check.returncode, 0, res_check.stderr)
+        self.assertEqual(json.loads(res_check.stdout)["queueAction"], "check")
 
 
 if __name__ == "__main__":

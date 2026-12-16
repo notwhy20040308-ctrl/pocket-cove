@@ -183,4 +183,66 @@ class GlassLiveThemeHotReloadTest {
         assertEquals(Color(0x801A2B3C), GlassLiveThemeParser.parseColorOrNull("#801A2B3C"))
         assertNull(GlassLiveThemeParser.parseColorOrNull("not-a-color"))
     }
+
+    @Test
+    fun motionTokensV3HotReloadParsesAndClampsSafely() {
+        val card = JSONObject().apply {
+            put("revision", "glass-motion-test-1")
+            put(
+                "palettes",
+                JSONObject().apply {
+                    put(
+                        "snowglobe",
+                        JSONObject().apply {
+                            put(
+                                "night",
+                                JSONObject().apply {
+                                    put(
+                                        "motion",
+                                        JSONObject().apply {
+                                            put("frostAnchor", "bottom-right")
+                                            put("imeFrostFade", 0.35)
+                                            put("focusTransitionMs", 320)
+                                            put("resizeDampMs", 180)
+                                            put("pauseBackdropOnResize", false)
+                                        },
+                                    )
+                                },
+                            )
+                            put(
+                                "day",
+                                JSONObject().apply {
+                                    put(
+                                        "motion",
+                                        JSONObject().apply {
+                                            put("frostAnchor", "invalid-anchor")
+                                            put("imeFrostFade", 9.0)
+                                            put("focusTransitionMs", 12)
+                                            put("resizeDampMs", 9999)
+                                        },
+                                    )
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+        val bundle = GlassLiveThemeParser.parseBundle(card)
+        val nightMotion = bundle.palettes["snowglobe"]?.night?.motion
+        assertNotNull(nightMotion)
+        assertEquals("bottom-right", nightMotion!!.frostAnchor)
+        assertEquals(0.35f, nightMotion.imeFrostFade, 0.0001f)
+        assertEquals(320, nightMotion.focusTransitionMs)
+        assertEquals(180, nightMotion.resizeDampMs)
+        assertFalse(nightMotion.pauseBackdropOnResize)
+
+        val dayMotion = bundle.palettes["snowglobe"]?.day?.motion
+        assertNotNull(dayMotion)
+        assertEquals("top-right", dayMotion!!.frostAnchor)
+        assertEquals(0.85f, dayMotion.imeFrostFade, 0.0001f)
+        assertEquals(80, dayMotion.focusTransitionMs)
+        assertEquals(400, dayMotion.resizeDampMs)
+        assertTrue(dayMotion.pauseBackdropOnResize)
+    }
 }

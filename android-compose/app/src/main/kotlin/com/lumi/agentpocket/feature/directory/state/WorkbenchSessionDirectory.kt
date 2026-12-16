@@ -1057,15 +1057,21 @@ internal fun WorkbenchBottomNav(
             }
         ) {
             Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
-                // Sliding Inlay Active Pill (single-layer tint inlay + crisp specular rim; zero Glass-on-Glass double blur)
+                // Sliding Inlay Active Pill (soft liquid crystal wash + feathered skylight rim; zero sharp double white outline)
                 if (hasMeasured && rowHeightPx > 0) {
                     val lensW = with(density) { animatedW.toDp() }
                     val lensH = with(density) { rowHeightPx.toDp() }
+                    val activePillFill = remember(night) {
+                        Brush.verticalGradient(
+                            0.00f to Color.White.copy(alpha = if (night) 0.14f else 0.24f),
+                            1.00f to Color.White.copy(alpha = if (night) 0.09f else 0.15f),
+                        )
+                    }
                     val specularRim = remember(night, accent) {
                         Brush.verticalGradient(
-                            0.00f to Color.White.copy(alpha = if (night) 0.42f else 0.88f),
-                            0.45f to accent.copy(alpha = if (night) 0.28f else 0.24f),
-                            1.00f to Color.White.copy(alpha = if (night) 0.14f else 0.46f)
+                            0.00f to Color.White.copy(alpha = if (night) 0.30f else 0.48f),
+                            0.48f to accent.copy(alpha = if (night) 0.18f else 0.12f),
+                            1.00f to Color.White.copy(alpha = if (night) 0.08f else 0.16f),
                         )
                     }
                     Box(
@@ -1076,20 +1082,14 @@ internal fun WorkbenchBottomNav(
                                 scaleX = 1f + travelProgress * 0.10f
                                 scaleY = 1f + travelProgress * 0.05f
                             }
-                            .let { mod ->
-                                with(surfaceProvider) {
-                                    mod.controlPillSurface(
-                                        tokens = skinTokens,
-                                        shape = dockCapsuleShape,
-                                        active = true,
-                                        tint = accent,
-                                    )
-                                }
-                            }
+                            .background(
+                                brush = activePillFill,
+                                shape = dockCapsuleShape,
+                            )
                             .border(
-                                width = 0.85.dp,
+                                width = 0.65.dp,
                                 brush = specularRim,
-                                shape = dockCapsuleShape
+                                shape = dockCapsuleShape,
                             )
                     )
                 }

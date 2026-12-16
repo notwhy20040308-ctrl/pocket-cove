@@ -19,7 +19,8 @@ data class RecapSummary(
     val peakHour: Int?,
     val peakHourRequests: Long,
     val cacheHitRate: Double?,
-    val deltaRequestsPct: Double?
+    val deltaRequestsPct: Double?,
+    val apiEstimate: ApiTokenEstimate? = null
 )
 
 data class RecapTokenBreakdown(
@@ -227,7 +228,8 @@ object UsageRecapModels {
             peakHour = s.optIntOrNull("peakHour"),
             peakHourRequests = s.optLong("peakHourRequests", 0L),
             cacheHitRate = s.optDoubleOrNull("cacheHitRate"),
-            deltaRequestsPct = s.optDoubleOrNull("deltaRequestsPct")
+            deltaRequestsPct = s.optDoubleOrNull("deltaRequestsPct"),
+            apiEstimate = ApiTokenEstimate.parse(s.optJSONObject("apiEstimate"))
         )
 
         val platformsArr = obj.optJSONArray("platforms")
@@ -397,6 +399,7 @@ object UsageRecapModels {
         slice.summary.peakHour?.let { summaryObj.put("peakHour", it) }
         slice.summary.cacheHitRate?.let { summaryObj.put("cacheHitRate", it) }
         slice.summary.deltaRequestsPct?.let { summaryObj.put("deltaRequestsPct", it) }
+        slice.summary.apiEstimate?.let { summaryObj.put("apiEstimate", it.toJson()) }
 
         val platArr = JSONArray()
         slice.platforms.forEach { p ->

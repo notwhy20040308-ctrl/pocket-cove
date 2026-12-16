@@ -3,23 +3,46 @@ package com.lumi.agentpocket
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +53,8 @@ import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
 import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Dual-skin Mobile-as-Hub Device Switcher & Management Sheet.
@@ -38,6 +63,7 @@ import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
  * - Human-friendly alias (shown on cards & notifications)
  * - Programmatic unique IDs (hostId + gatewayId)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeviceHubSheet(
     night: Boolean,
@@ -66,14 +92,38 @@ internal fun DeviceHubSheet(
 
     var editingHost by remember { mutableStateOf<HostEntry?>(null) }
     var deletingHost by remember { mutableStateOf<HostEntry?>(null) }
+    var workspaceHost by remember { mutableStateOf<Pair<HostEntry, DeviceMaintenanceStatus>?>(null) }
     val index = hostHub.index
+    val pool = LocalDeskPool.current
+    val appContext = LocalContext.current.applicationContext
+    val sheetNowMs = remember(index.hosts, activeOnline, activeRttMs) { System.currentTimeMillis() }
+    var showSessions by remember(index.active) { mutableStateOf(false) }
+    val multiple = index.hosts.size > 1 && pool != null
+    val exploring = multiple && showSessions
 
     AdaptiveThemeBottomSheet(
         onDismissRequest = onDismiss,
+        interceptBackPress = exploring,
+        onBackPress = if (exploring) ({ showSessions = false }) else null,
         night = night,
         palette = palette,
         entranceTravel = ChatInspectorEntry.Goal.travel
     ) {
+        if (exploring && pool != null) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(.84f)) {
+                DeskSessionDirectory(
+                    hosts = index.hosts,
+                    pool = pool,
+                    picking = false,
+                    onBack = { showSessions = false },
+                    onChoose = { row ->
+                        onDismiss()
+                        pool.openDeskSession(row)
+                    },
+                )
+            }
+            return@AdaptiveThemeBottomSheet
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,12 +174,73 @@ internal fun DeviceHubSheet(
                 }
             }
 
+            if (multiple) {
+                Row(
+                    modifier = with(provider) {
+                        Modifier.fillMaxWidth()
+                            .surfaceRole(UiSurfaceRole.INSET, tokens = tokens, shape = tokens.shapes.card, tint = accent, active = false)
+                            .clip(tokens.shapes.card)
+                            .clickable { showSessions = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = accent)
+                    Text(
+                        stringResource(R.string.desk_browse_sessions),
+                        Modifier.weight(1f), color = inkMain, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = inkSub)
+                }
+            }
+
+            if (index.hosts.size > 1) {
+                CollaborationCard(index, inkMain, inkSub, accent, cardBg)
+            }
+
             index.hosts.forEach { entry ->
                 val isActive = entry.hostId == index.active
                 val online = if (isActive) activeOnline else entry.online
                 val rtt = if (isActive) activeRttMs else entry.lastRttMs
                 val runningCount = if (isActive) activeRunningCount else entry.runningCount
                 val pendingCount = if (isActive) activePendingCount else entry.pendingCount
+                val maintenanceHint by produceState<Pair<String, DeviceMaintenanceStatus?>>(
+                    initialValue = "" to null,
+                    key1 = entry.hostId,
+                    key2 = online,
+                    key3 = rtt,
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching {
+                            PocketStore(appContext, entry.hostId).use { store ->
+                                val channel = store.get("last_good_channel", "")
+                                    .ifBlank {
+                                        when {
+                                            store.get("tailscale_base", "").isNotBlank() -> "tailscale"
+                                            store.get("lan_base", "").isNotBlank() -> "lan"
+                                            store.get("relay_base", "").isNotBlank() -> "relay"
+                                            else -> ""
+                                        }
+                                    }
+                                val cached = MaintenanceStatusModel.fromJsonString(
+                                    store.get(MaintenanceStatusModel.STORE_KEY_CACHED_STATUS, ""),
+                                )
+                                channel to cached
+                            }
+                        }.getOrDefault("" to null)
+                    }
+                }
+                val maintenanceStatus = remember(entry, online, rtt, maintenanceHint, sheetNowMs) {
+                    MaintenanceStatusModel.deriveFromHostEntry(
+                        entry = entry,
+                        online = online,
+                        rttMs = rtt,
+                        channelHint = maintenanceHint.first,
+                        cached = maintenanceHint.second,
+                        nowMs = sheetNowMs,
+                    )
+                }
                 val cardShape = skinTokens.shapes.card
                 val borderCol = if (isActive) accent.copy(alpha = 0.72f) else edge
 
@@ -248,11 +359,25 @@ internal fun DeviceHubSheet(
                         }
                     }
 
-                    Row(
+                    MaintenanceStatusCard(
+                        status = maintenanceStatus,
+                        nowMs = sheetNowMs,
+                        tokens = skinTokens,
+                    )
+
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        DeviceHubActionChip(
+                            label = stringResource(R.string.device_hub_action_workspace_tools),
+                            icon = Icons.Rounded.Build,
+                            tint = accent,
+                            shape = skinTokens.shapes.chip,
+                            edge = edge,
+                            onClick = { workspaceHost = entry to maintenanceStatus }
+                        )
                         DeviceHubActionChip(
                             label = stringResource(R.string.device_hub_action_identity),
                             icon = Icons.Rounded.Edit,
@@ -286,7 +411,6 @@ internal fun DeviceHubSheet(
                             )
                         }
                         if (index.hosts.size > 1 && entry.hostId != HostIndex.DEFAULT) {
-                            Spacer(Modifier.weight(1f))
                             DeviceHubActionChip(
                                 label = stringResource(R.string.device_hub_action_unbind),
                                 icon = Icons.Rounded.Delete,
@@ -349,7 +473,8 @@ internal fun DeviceHubSheet(
     }
 
     editingHost?.let { target ->
-        var shortInput by remember(target.hostId) { mutableStateOf(target.shortLabel) }
+        var shortInput by remember(target.hostId) { mutableStateOf(target.shortCode) }
+        val valid = shortInput.isBlank() || DeviceReference.shortCode(shortInput) != null
         var aliasInput by remember(target.hostId) { mutableStateOf(target.alias) }
         var warmDays by remember(target.hostId) { mutableIntStateOf(target.warmWindowDays) }
         val hotDays = target.hotWindowDays.coerceAtMost(warmDays)
@@ -363,21 +488,9 @@ internal fun DeviceHubSheet(
             title = { Text(stringResource(R.string.device_hub_edit_title), fontWeight = FontWeight.Bold, color = inkMain) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = shortInput,
-                        onValueChange = { shortInput = HostEntry.sanitizeShortLabel(it) },
-                        label = { Text(stringResource(R.string.device_hub_short_label, target.slotNumber)) },
-                        placeholder = { Text(stringResource(R.string.device_hub_short_placeholder, target.slotNumber)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = aliasInput,
-                        onValueChange = { aliasInput = HostEntry.sanitizeAlias(it) },
-                        label = { Text(stringResource(R.string.device_hub_alias_label)) },
-                        placeholder = { Text(stringResource(R.string.device_hub_alias_placeholder)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    DeviceIdentityFields(
+                        shortInput, aliasInput, valid, target.fallbackBadge(),
+                        { shortInput = it }, { aliasInput = it },
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -419,12 +532,12 @@ internal fun DeviceHubSheet(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = valid, onClick = {
                     hostHub.onUpdateIdentity(target.hostId, shortInput, aliasInput)
                     hostHub.onUpdateSyncWindows(target.hostId, hotDays, warmDays)
                     editingHost = null
                 }) {
-                    Text(stringResource(R.string.groups_rename), color = accent, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.groups_rename), color = if (valid) accent else inkSub, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -460,6 +573,16 @@ internal fun DeviceHubSheet(
                     Text(stringResource(R.string.device_hub_unbind_confirm), color = dangerColor, fontWeight = FontWeight.Bold)
                 }
             }
+        )
+    }
+
+    workspaceHost?.let { (target, maint) ->
+        RemoteWorkspaceToolsSheet(
+            entry = target,
+            maintenanceStatus = maint,
+            night = night,
+            palette = palette,
+            onDismiss = { workspaceHost = null },
         )
     }
 }

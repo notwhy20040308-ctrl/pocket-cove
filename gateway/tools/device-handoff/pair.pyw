@@ -47,7 +47,7 @@ def configure(alias, file, address, name, session):
 
 def main():
     window = tk.Tk()
-    window.title("Pocket Cove · 连接另一台电脑")
+    window.title("AgentPocket · 连接另一台电脑")
     pane = ttk.Frame(window, padding=20)
     pane.grid(sticky="nsew")
     window.columnconfigure(0, weight=1)

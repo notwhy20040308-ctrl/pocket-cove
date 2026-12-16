@@ -87,7 +87,7 @@ function sessionProjection(registry, metadata, aliases, holdSessionWrites, deliv
       ...(writable && canInterruptTurn ? ["interruptTurn"] : []),
       ...(writable && deliveries?.hasCancelableQueue?.(session.id, Boolean(platform.session.cancelNativeQueued)) ? ["cancelQueued"] : []),
       ...(writable && policy.emergencyStop ? ["emergencyStop"] : []),
-      ...(policy.canArchive && session.canArchive !== false ? ["archive"] : []),
+      ...(policy.canArchive && session.canArchive !== false ? (session.archived ? ["unarchive"] : ["archive"]) : []),
       ...(modelSettings ? ["modelSettings"] : []),
       ...(accountRef ? ["accountQuota"] : []),
       ...(platform.telemetry?.supported ? ["sessionContext", "sessionTelemetry"] : sessionContext ? ["sessionContext"] : [])];
@@ -164,13 +164,20 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       return { rows, missingPlatforms: new Set() };
     }
     const listPlatform = ({ id, session }) => snapshot(id, () => session.list(limit, query));
-    if (agent !== "all") return { rows: await listPlatform(registry.get(agent)), missingPlatforms: new Set() };
-    const platforms = [...registry.values()];
+    if (agent !== "all") {
+      const port = registry.get(agent);
+      if (query.archivedOnly && port.capabilities?.canArchive !== true) return { rows: [], missingPlatforms: new Set() };
+      return { rows: await listPlatform(port), missingPlatforms: new Set() };
+    }
+    const platforms = [...registry.values()].filter(port => !query.archivedOnly || port.capabilities?.canArchive === true);
     const results = await Promise.allSettled(platforms.map(listPlatform));
     const rows = [], missingPlatforms = new Set();
     for (const [index, result] of results.entries()) {
       if (result.status === "fulfilled" && result.value) rows.push(...result.value);
       else missingPlatforms.add(platforms[index].id);
+    }
+    if (query.archivedOnly && platforms.length > 0 && missingPlatforms.size === platforms.length) {
+      throw new HttpError(503, "ARCHIVED_SESSIONS_UNAVAILABLE", "无法读取已归档会话，请稍后重试");
     }
     return { rows, missingPlatforms };
   }
@@ -278,38 +285,45 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     const [{ rows, missingPlatforms }, state, pinState] = await Promise.all([
       readSessionSources(agent, limit, query, deadline), projectRead, pinSnapshot(agent, false, readPins),
     ]);
+    const archivedOnly = query?.archivedOnly === true;
     const candidates = new Map(rows.map(row => [row.id, row]));
-    const bindings = state?.sessionProjectBindings ?? state?.bindings ?? [];
-    const known = new Set([...relatedIds, ...groupMembers, ...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
-    for (const [key, value] of pinState) if (value.pinned) known.add(key);
-    const counts = Map.groupBy([...candidates.values()], row => row.agent);
-    const enrichmentDeadline = deadline === undefined ? undefined : deadline + 250;
     const incompleteMembers = new Set();
-    const extra = await Promise.allSettled([...known].map(async key => {
-      const platform = splitSessionKey(key)?.platform;
-      if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent) ||
-          (deadline !== undefined && missingPlatforms.has(platform))) return;
-      if (!groupMembers.has(key) && !relatedIds.has(key) && !pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
-      const peer = resolvePeer(key);
-      if (!peer.adapter.directoryMember) return;
-      if (enrichmentDeadline === undefined) return peer.adapter.directoryMember(peer.id, query);
-      const observed = await readDirectoryBefore(async () => {
-        try { return await peer.adapter.directoryMember(peer.id, query); }
-        catch (error) { if (error?.status !== 404) throw error; }
-      }, enrichmentDeadline);
-      if (!observed) incompleteMembers.add(platform);
-      return observed?.value;
-    }));
-    for (const result of extra) {
-      if (result.status === "fulfilled" && result.value) candidates.set(result.value.id, result.value);
+    const enrichmentDeadline = deadline === undefined ? undefined : deadline + 250;
+    if (!archivedOnly) {
+      const bindings = state?.sessionProjectBindings ?? state?.bindings ?? [];
+      const known = new Set([...relatedIds, ...groupMembers, ...(state?.manual?.keys() ?? []), ...bindings.map(row => row.sessionId)]);
+      for (const [key, value] of pinState) if (value.pinned) known.add(key);
+      const counts = Map.groupBy([...candidates.values()], row => row.agent);
+      const extra = await Promise.allSettled([...known].map(async key => {
+        const platform = splitSessionKey(key)?.platform;
+        if (candidates.has(key) || hidden?.has(key) || (agent !== "all" && platform !== agent) ||
+            (deadline !== undefined && missingPlatforms.has(platform))) return;
+        if (!groupMembers.has(key) && !relatedIds.has(key) && !pinState.get(key)?.pinned && (counts.get(platform)?.length ?? 0) < limit) return;
+        const peer = resolvePeer(key);
+        if (!peer.adapter.directoryMember) return;
+        if (enrichmentDeadline === undefined) return peer.adapter.directoryMember(peer.id, query);
+        const observed = await readDirectoryBefore(async () => {
+          try { return await peer.adapter.directoryMember(peer.id, query); }
+          catch (error) { if (error?.status !== 404) throw error; }
+        }, enrichmentDeadline);
+        if (!observed) incompleteMembers.add(platform);
+        return observed?.value;
+      }));
+      for (const result of extra) {
+        if (result.status === "fulfilled" && result.value) candidates.set(result.value.id, result.value);
+      }
     }
-    const visible = [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && matchesSessionFamily(row, query));
+    const visible = archivedOnly
+      ? [...candidates.values()]
+          .filter(row => (row.archived === true || Boolean(hidden?.has(row.id))) && matchesSessionFamily(row, query))
+          .map(row => row.archived === true ? row : { ...row, archived: true })
+      : [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && matchesSessionFamily(row, query));
     const projectUnavailable = deadline !== undefined && Boolean(projectContext) && !state;
     const metadata = state ? projectContext.metadata(state) : projectUnavailable ? () => ({}) : undefined;
     const sessions = await projectSessions(visible, metadata, true, enrichmentDeadline);
     for (const session of sessions) {
-      Object.assign(session, pinFact(pinState, session.id));
-      if (pins && !holdSessionWrites) session.capabilities.push("pin");
+      Object.assign(session, archivedOnly ? { pinned: false, pinnedAt: null, pinSource: "none" } : pinFact(pinState, session.id));
+      if (!archivedOnly && pins && !holdSessionWrites) session.capabilities.push("pin");
     }
     if (groupMemberIds) await enrichGroupActivity(sessions, groupMembers);
     if (deadline !== undefined) {
@@ -442,10 +456,14 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
         agent, fetchLimit + (hidden?.size ?? 0), query, undefined, undefined, deadline);
       const incomplete = missingPlatforms.size > 0 || projectUnavailable;
       const missing = missingPlatforms.size ? { missingPlatforms: [...missingPlatforms].sort() } : {};
+      const archivedOnly = query?.archivedOnly === true;
       const sorted = sessions.filter(row => projectId === undefined || row.projectId === projectId)
-        .sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
-          (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
-          b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+        .sort(archivedOnly
+          ? (a, b) => (b.archivedAt ?? b.updatedAt ?? "").localeCompare(a.archivedAt ?? a.updatedAt ?? "") ||
+              b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)
+          : (a, b) => Number(b.pinned) - Number(a.pinned) ||
+              (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") ||
+              b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       if (directoryOnly && q) {
         // Offset counts inspected directory entries, including misses. Do not open
         // per-session histories merely because a second PC is present in a picker.
@@ -478,7 +496,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       const total = matched.length;
       const sliced = matched.slice(offset, offset + limit);
-      await attachProgressPulses(sliced, foreground ? performance.now() + 150 : undefined);
+      if (!archivedOnly) await attachProgressPulses(sliced, foreground ? performance.now() + 150 : undefined);
       const visible = (hotAfterMs && !q) ? sliced.map(row => {
         const ts = Date.parse(row.updatedAt);
         if (row.pinned || running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;
@@ -502,10 +520,14 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     },
     async list(agent, limit, query) { return (await this.listPage(agent, limit, query)).sessions; },
     async runtimeListPage(agent, limit, query, { offset = 0, q = "", updatedAfterMs, hotAfterMs, signal } = {}) {
+      const archivedOnly = query?.archivedOnly === true;
       const fetchLimit = q || offset > 0 || limit > 60 ? Math.max(300, offset + limit + 1) : 100;
       const rows = (await readSessions(agent, fetchLimit + (hidden?.size ?? 0), query))
-        .filter(row => !row.archived && !hidden?.has(row.id))
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+        .filter(row => archivedOnly ? (row.archived === true || Boolean(hidden?.has(row.id))) : (!row.archived && !hidden?.has(row.id)))
+        .sort(archivedOnly
+          ? (a, b) => (b.archivedAt ?? b.updatedAt ?? "").localeCompare(a.archivedAt ?? a.updatedAt ?? "") ||
+              b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)
+          : (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
       const described = await Promise.all(rows.map(session => describeSession(session, registry.parse(session.id)?.id, false, false)));
       const baseMatched = q
         ? await searchDirectorySessions(described, q, { peerFor: (id) => this.peer(id), sanitize: false, signal })
@@ -523,7 +545,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       }
       const total = matched.length;
       const sliced = matched.slice(offset, offset + limit);
-      await attachProgressPulses(sliced);
+      if (!archivedOnly) await attachProgressPulses(sliced);
       const sessions = (hotAfterMs && !q) ? sliced.map(row => {
         const ts = Date.parse(row.updatedAt);
         if (running(row) || !Number.isFinite(ts) || ts >= hotAfterMs) return row;

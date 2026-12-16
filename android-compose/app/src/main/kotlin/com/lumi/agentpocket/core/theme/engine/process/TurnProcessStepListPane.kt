@@ -286,21 +286,48 @@ private fun TurnProcessLocalEntry(
                 messageKey = "${state.sessionId}:${node.id}:detail",
             )
         }
+        val processResources = state.resources
+        val processMediaLayout = remember(node.id, message.isUser, node.fullText, node.richRefs, processResources) {
+            if (!message.isUser && processResources != null && node.richRefs.isNotEmpty() && !node.fullText.isNullOrBlank()) {
+                splitChatMessageRichMediaBlocks(node.fullText, node.richRefs)
+            } else {
+                null
+            }
+        }
+        val useInlineProcessMedia = processResources != null && processMediaLayout?.hasInlineImages == true
         if (!node.fullText.isNullOrBlank()) {
             SelectionContainer {
                 CompositionLocalProvider(LocalContentColor provides ink) {
-                    RichParsedMarkdownBody(
-                        text = node.fullText,
-                        rules = state.xmlTagRules,
-                        nightMode = state.night,
-                        palette = state.palette,
-                        accent = accent,
-                        onAccentSurface = false,
-                        stableKey = "${state.sessionId}:${node.id}:detail",
-                        isStreaming = false,
-                        richRefs = node.richRefs,
-                        onOpenExternalLink = openLink,
-                    )
+                    if (useInlineProcessMedia && processMediaLayout != null) {
+                        ChatRichMediaBlocksColumn(
+                            blocks = processMediaLayout.blocks,
+                            gallery = processMediaLayout.allGalleryRefs,
+                            sessionId = state.sessionId,
+                            messageId = node.id,
+                            stableKeyPrefix = "${state.sessionId}:${node.id}:detail",
+                            resources = processResources,
+                            xmlTagRules = state.xmlTagRules,
+                            nightMode = state.night,
+                            palette = state.palette,
+                            accent = accent,
+                            onAccentSurface = false,
+                            onOpenLightbox = { reading?.richMedia = it },
+                            onOpenExternalLink = openLink,
+                        )
+                    } else {
+                        RichParsedMarkdownBody(
+                            text = node.fullText,
+                            rules = state.xmlTagRules,
+                            nightMode = state.night,
+                            palette = state.palette,
+                            accent = accent,
+                            onAccentSurface = false,
+                            stableKey = "${state.sessionId}:${node.id}:detail",
+                            isStreaming = false,
+                            richRefs = node.richRefs,
+                            onOpenExternalLink = openLink,
+                        )
+                    }
                 }
             }
         }
@@ -318,7 +345,18 @@ private fun TurnProcessLocalEntry(
             for (attachment in node.attachments) {
                 AttachmentBubbleItem(attachment, resources, { reading?.attachment = it }, state.night, state.palette)
             }
-            val media = remember(node) { node.richRefs.filter { it.isFetchableImage() || it.isPlayableClip() } }
+            val media = remember(node, useInlineProcessMedia, processMediaLayout) {
+                if (useInlineProcessMedia && processMediaLayout != null) {
+                    processMediaLayout.remainingMediaRefs
+                } else {
+                    node.richRefs.filter { it.isFetchableImage() || it.isPlayableClip() }
+                }
+            }
+            val gallery = if (useInlineProcessMedia && processMediaLayout != null) {
+                processMediaLayout.allGalleryRefs
+            } else {
+                media
+            }
             if (media.isNotEmpty()) {
                 RichMediaImageGallery(
                     state.sessionId,
@@ -328,6 +366,7 @@ private fun TurnProcessLocalEntry(
                     state.night,
                     state.palette,
                     onOpenLightbox = { reading?.richMedia = it },
+                    lightboxGallery = gallery,
                 )
             }
         }

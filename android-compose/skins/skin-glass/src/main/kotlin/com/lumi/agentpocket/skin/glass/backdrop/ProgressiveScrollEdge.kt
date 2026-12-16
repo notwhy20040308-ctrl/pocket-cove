@@ -29,6 +29,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lumi.agentpocket.skin.glass.surface.LocalKyantBackdrop
 import com.lumi.agentpocket.skin.glass.surface.LocalPocketHazeState
 import com.lumi.agentpocket.skin.glass.surface.isGlassRenderingEnabled
 import com.lumi.agentpocket.ui.contract.host.LocalUiSkinDiagnosticHook
@@ -365,12 +366,23 @@ private class StatusBarContentFadeNode(
 }
 
 /**
+ * Policy gate for full-screen [CompositingStrategy.Offscreen] `BlendMode.DstIn` Layer-B chrome fade:
+ * - Disables the redundant full-screen FBO on API < 33 (Android 12 / 12L) and on tablets when
+ *   form-factor is known, avoiding stacking a 3rd 4.1MP (16MB) offscreen surface on top of
+ *   `hazeSource` + `backdropLayer`. `TopScrollEdge` lightweight feather + live Haze bars mask edges.
+ * - Preserves full-screen `DstIn` edge dissolve on API 33+ phones.
+ */
+public fun shouldUseOffscreenChromeContentFade(
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    isTablet: Boolean = false,
+): Boolean = sdkInt >= Build.VERSION_CODES.TIRAMISU && !isTablet
+
+/**
  * Dual-edge progressive Layer-B content dissolve for Liquid Glass (P-2U4):
  * - Applied strictly to Layer B (scrolling chat stream / home list) inside a SINGLE
  *   [CompositingStrategy.Offscreen] pass, leaving Layer A (silk aurora backdrop) 100% untouched.
  * - Eliminates dark text bleeding through Top Bar & Bottom Composer and kills clipped text slivers
- *   peeking above the Top Bar or beneath the Bottom Composer — identically on Android 12+ Tablets
- *   and Android 13+ Phones (zero AGSL required).
+ *   peeking above the Top Bar or beneath the Bottom Composer on Android 13+ Phones (zero AGSL required).
  * - Reads [topChromeHeightPx] and [bottomChromeHeightPx] strictly in the draw phase so IME opens,
  *   multiline composer growth, and chrome tuck animations NEVER trigger LazyColumn recomposition.
  */
@@ -602,7 +614,7 @@ public fun BoxScope.ProgressiveScrollEdgeTop(
         )
         return
     }
-    val useOpticalBlur = LocalPocketHazeState.current != null &&
+    val useOpticalBlur = (LocalPocketHazeState.current != null || LocalKyantBackdrop.current != null) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val spec = remember(compact, night, useOpticalBlur) {
         ProgressiveScrollEdgeMath.resolveTopSpec(

@@ -14,8 +14,14 @@ internal data class DeviceDelivery(
     val reference: String = "",
     val draft: DeviceDraft? = null,
     val rejectedFileLimit: Int? = null,
+    val delegated: Boolean = false,
+    val revision: Long = -1L,
+    val transferred: Int = 0,
+    val bytes: Int = 0,
+    val answer: String = "",
+    val turnId: String = "",
 ) {
-    val pending get() = state !in TERMINAL_RECEIPT_STATES
+    val pending get() = state !in TERMINAL_RECEIPT_STATES && state !in setOf("returned", "return_rejected")
 
     fun encode(): JSONObject = JSONObject()
         .put("from", source.gatewayId).put("fromSid", source.sessionId)
@@ -24,6 +30,9 @@ internal data class DeviceDelivery(
         .put("operationId", operationId).put("state", state).put("reference", reference)
         .put("draft", draft?.encode())
         .put("rejectedFileLimit", rejectedFileLimit)
+        .put("delegated", delegated).put("revision", revision)
+        .put("transferred", transferred).put("bytes", bytes)
+        .put("answer", answer).put("turnId", turnId)
 
     companion object {
         fun decode(row: JSONObject) = DeviceDelivery(
@@ -33,6 +42,9 @@ internal data class DeviceDelivery(
             row.getString("operationId"), row.getString("state"), row.optString("reference"),
             row.optJSONObject("draft")?.let(DeviceDraft::decode),
             row.optInt("rejectedFileLimit").takeIf { it > 0 },
+            row.optBoolean("delegated"), row.optLong("revision", -1L),
+            row.optInt("transferred"), row.optInt("bytes"),
+            row.optString("answer"), row.optString("turnId"),
         )
     }
 }
@@ -77,14 +89,14 @@ internal class DeviceSendLedger(
         rejectedFileLimit: Int? = null,
     ): DeviceDelivery = synchronized(lock) {
         val current = entries().firstOrNull { it.operationId == command.operationId } ?: return command
-        if (current != command || current.state != "staged") return current
+        if (current != command || current.state != "staged" || current.delegated) return current
         current.copy(state = state, draft = null, rejectedFileLimit = rejectedFileLimit).also(::save)
     }
 
     fun postStaged(command: DeviceDelivery, post: () -> JSONObject): DeviceDelivery {
         val claimed = synchronized(lock) {
             val current = entries().firstOrNull { it.operationId == command.operationId } ?: return command
-            if (current != command || current.state != "staged") return current
+            if (current != command || current.state != "staged" || current.delegated) return current
             current.copy(state = "uncertain", draft = null).also(::save)
         }
         return dispatch(claimed, post)
@@ -105,14 +117,42 @@ internal class DeviceSendLedger(
             if (!PocketHttp.wasNotForwarded(e) && !(e is PocketHttp.ApiError && PocketHttp.wasDefinitelyRejected(e))) {
                 return command
             }
+            if (command.delegated) return synchronized(lock) {
+                val latest = entries().firstOrNull { it.operationId == command.operationId }
+                if (latest == command) command.copy(state = "rejected").also(::save) else latest ?: command
+            }
             JSONObject().put("state", "rejected")
         }
-        return accept(command, response)
+        return if (command.delegated) {
+            acceptDelegation(command, response.optJSONObject("delegation") ?: return command)
+        } else accept(command, response)
+    }
+
+    fun acceptDelegation(entry: DeviceDelivery, row: JSONObject): DeviceDelivery = synchronized(lock) {
+        val current = entries().firstOrNull { it.operationId == entry.operationId } ?: return entry
+        val revision = row.optLong("revision", -1)
+        fun matches(field: String, expected: DeviceSessionTarget): Boolean {
+            val address = row.optJSONObject(field) ?: return false
+            return address.optString("gatewayId").equals(expected.gatewayId, true) &&
+                address.optString("sessionId") == expected.sessionId
+        }
+        if (!current.delegated || !current.pending || revision < current.revision ||
+            current.operationId != row.optString("operationId") ||
+            !matches("source", current.source) || !matches("target", current.target)
+        ) return current
+        val state = row.optString("state")
+        val turn = row.optString("turnId")
+        if (state !in delegationStates || (state in setOf("returning", "returned") && turn.isBlank())) return current
+        current.copy(
+            state = state, revision = revision, reference = row.optString("reference"),
+            transferred = row.optInt("transferred"), bytes = row.optInt("bytes"),
+            turnId = turn, answer = if (turn.isBlank()) "" else row.optString("answer"),
+        ).also { if (it != current) save(it) }
     }
 
     fun accept(entry: DeviceDelivery, response: JSONObject): DeviceDelivery = synchronized(lock) {
         val current = entries().firstOrNull { it.operationId == entry.operationId } ?: return entry
-        if (!current.pending || current.state == "staged" || current.target != entry.target) return current
+        if (current.delegated || !current.pending || current.state == "staged" || current.target != entry.target) return current
         val parsed = SessionSendController.parseOperationReceipt(response)
         for (obj in listOfNotNull(response, response.optJSONObject("operation"))) {
             if (obj.optString("operationId").ifBlank { entry.operationId } != entry.operationId ||
@@ -127,6 +167,10 @@ internal class DeviceSendLedger(
 
     companion object {
         private val lock = Any()
+        private val delegationStates = setOf(
+            "staged", "claimed", "transferring", "accepted", "running", "returning",
+            "returned", "checking", "cancelled", "failed", "rejected", "return_rejected",
+        )
 
         fun forStore(store: PocketStore): DeviceSendLedger {
             val key = "device_deliveries_v1"

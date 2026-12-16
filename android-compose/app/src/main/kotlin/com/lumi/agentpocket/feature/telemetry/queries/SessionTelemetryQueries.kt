@@ -316,7 +316,12 @@ internal class SessionTelemetryQueries(
         val freshestOverview = selectFreshestSessionContext(entry.snapshot?.overview, it.sessionContext)
         val mergedTelemetry = entry.snapshot?.let { snap ->
             if (freshestOverview != null && freshestOverview !== snap.overview) {
-                snap.copy(overview = freshestOverview, alerts = freshestOverview.alerts)
+                val quote = snap.overview?.cost?.apiEstimate
+                val overview = if (quote != null && freshestOverview.cost?.apiEstimate == null) {
+                    val cost = freshestOverview.cost ?: SessionTelemetryModels.TelemetryCost(basis = "catalog_estimate")
+                    freshestOverview.copy(cost = cost.copy(apiEstimate = quote))
+                } else freshestOverview
+                snap.copy(overview = overview, alerts = overview.alerts)
             } else {
                 snap
             }

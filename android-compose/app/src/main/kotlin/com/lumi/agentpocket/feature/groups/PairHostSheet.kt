@@ -35,8 +35,6 @@ internal fun PairHostSheet(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var error by remember(uri) { mutableStateOf("") }
-    var shortLabel by remember(uri) { mutableStateOf("") }
-    var customAlias by remember(uri) { mutableStateOf("") }
     val uiTokens = LocalUiSkinTokens.current
 
     AdaptiveThemeBottomSheet(
@@ -81,14 +79,10 @@ internal fun PairHostSheet(
                         if (probed.isNotBlank()) probedGatewayId = probed
                     }
                 }
-                LaunchedEffect(pc.hostLabel, known?.hostId) {
-                    if (known != null) {
-                        if (shortLabel.isEmpty() && known.shortLabel.isNotBlank()) shortLabel = known.shortLabel
-                        if (customAlias.isEmpty()) customAlias = known.alias.ifBlank { pc.hostLabel }
-                    } else if (customAlias.isEmpty() && pc.hostLabel.isNotBlank()) {
-                        customAlias = pc.hostLabel
-                    }
-                }
+                var code by remember(pc) { mutableStateOf<String?>(null) }
+                var alias by remember(pc) { mutableStateOf<String?>(null) }
+                val shortInput = code ?: known?.shortCode.orEmpty()
+                val valid = shortInput.isBlank() || DeviceReference.shortCode(shortInput) != null
                 Text(
                     text = listOf(pc.hostLabel, pc.lanBase, pc.tailscaleUrl, pc.relayBase, pc.publicBase)
                         .filter { it.isNotBlank() }
@@ -97,19 +91,9 @@ internal fun PairHostSheet(
                     color = uiTokens.colors.inkSecondary,
                     fontSize = 12.5.sp
                 )
-                PocketTextField(
-                    value = shortLabel,
-                    onValueChange = { shortLabel = HostEntry.sanitizeShortLabel(it) },
-                    label = stringResource(R.string.device_hub_pair_short_label),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                PocketTextField(
-                    value = customAlias,
-                    onValueChange = { customAlias = HostEntry.sanitizeAlias(it) },
-                    label = stringResource(R.string.device_hub_pair_alias_label),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                DeviceIdentityFields(
+                    shortInput, alias ?: known?.alias?.ifBlank { pc.hostLabel } ?: pc.hostLabel,
+                    valid, known?.fallbackBadge(), { code = it }, { alias = it },
                 )
                 Text(
                     text = if (known != null) {
@@ -123,16 +107,18 @@ internal fun PairHostSheet(
                 PocketButton(
                     text = stringResource(if (known != null) R.string.groups_confirm_update else R.string.groups_confirm_pair),
                     tone = PocketButtonTone.PRIMARY,
-                    enabled = !saving,
+                    enabled = !saving && valid,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
+                        val editedCode = code
+                        val editedAlias = alias
                         saving = true
                         scope.launch {
                             try {
-                                val enriched = effectivePayload.copy(hostLabel = customAlias.ifBlank { pc.hostLabel })
-                                val pairedId = vm.pairHost(enriched)
-                                if (shortLabel.isNotBlank() || customAlias.isNotBlank()) {
-                                    vm.hosts.updateIdentity(pairedId, shortLabel, customAlias.ifBlank { pc.hostLabel })
+                                val pairedId = vm.pairHost(effectivePayload)
+                                if (editedCode != null || editedAlias != null) {
+                                    val paired = vm.hostIndex.value.hosts.single { it.hostId == pairedId }
+                                    vm.updateHostIdentity(pairedId, editedCode ?: paired.shortCode, editedAlias ?: paired.alias)
                                 }
                                 onPaired()
                             } catch (e: Exception) {
@@ -154,4 +140,33 @@ internal fun PairHostSheet(
             )
         }
     }
+}
+
+@Composable
+internal fun DeviceIdentityFields(
+    code: String,
+    alias: String,
+    valid: Boolean,
+    fallback: String?,
+    onCode: (String) -> Unit,
+    onAlias: (String) -> Unit,
+) {
+    PocketTextField(
+        value = code,
+        onValueChange = onCode,
+        label = stringResource(R.string.device_hub_pair_short_label),
+        placeholder = fallback?.let { stringResource(R.string.device_hub_short_placeholder, it) },
+        isError = !valid,
+        supportingText = if (valid) null else stringResource(R.string.device_hub_short_error),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    PocketTextField(
+        value = alias,
+        onValueChange = { onAlias(it.take(HostEntry.MAX_ALIAS_LENGTH)) },
+        label = stringResource(R.string.device_hub_alias_label),
+        placeholder = stringResource(R.string.device_hub_alias_placeholder),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

@@ -114,6 +114,7 @@ internal fun SessionHistoryState.restoreCachedHistory(
                     inFlight.forEach { controller.upsertMessage(it, session.id) }
                 }
                 nextBeforeCursor = if (cachedMsgs.isNull("nextBefore")) null else cachedMsgs.optString("nextBefore", "")
+                cachedHistoryTruncatedOnDisk = cachedMsgs.optBoolean("truncatedOnDisk", false)
             }
             val cachedSigs = activeMessages.map { toMessageSig(it) }
             hydratedQueued = buildHistoryQueuedList(
@@ -148,7 +149,7 @@ internal fun SessionHistoryState.restoreCachedHistory(
                     controller.upsertMessage(op, session.id)
                 }
             }
-            hydratedHasOlder = !nextBeforeCursor.isNullOrEmpty()
+            hydratedHasOlder = !nextBeforeCursor.isNullOrEmpty() || cachedMsgs.optBoolean("hasMore", false)
             hydratedEmpty = activeMessages.isEmpty()
             true
         }

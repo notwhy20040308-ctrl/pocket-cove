@@ -7,8 +7,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 import java.util.Locale
@@ -354,8 +352,6 @@ internal fun groupToolActivities(newestFirst: List<LiveToolActivity>): List<Acti
     return groups
 }
 
-private val activityDetailRequests = Semaphore(2)
-
 internal fun buildActivityDetailPath(
     sessionId: String,
     activityId: String,
@@ -390,10 +386,9 @@ internal suspend fun fetchActivityDetail(
     outputStream: String? = null,
     outputOffset: Long? = null,
 ): ToolActivityDetail =
-    activityDetailRequests.withPermit {
-        if (WorkbenchFixtures.isOfflineDemoSessionId(sessionId)) {
-            return@withPermit WorkbenchFixtures.offlineDemoActivityDetail(sessionId, id, context)
-        }
+    if (WorkbenchFixtures.isOfflineDemoSessionId(sessionId)) {
+        WorkbenchFixtures.offlineDemoActivityDetail(sessionId, id, context)
+    } else {
         withContext(Dispatchers.IO) {
             val path = buildActivityDetailPath(
                 sessionId = sessionId,
@@ -441,11 +436,7 @@ internal class ActivityImageResources(
         ref: PocketModels.RichMediaRef,
         load: suspend (String, PocketModels.RichMediaRef) -> Pair<Bitmap?, RichMediaOutcome>
     ): Pair<Bitmap?, RichMediaOutcome> {
-        val result = if (ref.isExpired(System.currentTimeMillis())) {
-            null to RichMediaOutcome.Expired()
-        } else {
-            load(activityId, ref)
-        }
+        val result = load(activityId, ref)
         if (result.second !is RichMediaOutcome.Expired && result.second !is RichMediaOutcome.GoneOrNotFound) return result
         val renewed = try {
             reload().images.firstOrNull { it.revision == ref.revision && it.mediaId != ref.mediaId }

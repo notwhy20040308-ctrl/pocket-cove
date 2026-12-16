@@ -24,6 +24,23 @@ class DeviceSendTest {
     private var data = "[]"
     private fun reopen() = DeviceSendLedger({ data }, { data = it })
 
+    @Test fun lostHandoffAcknowledgementNeverFallsThroughToTargetSendOrAcceptsAnOlderState() {
+        val command = delivery.copy(delegated = true)
+        val unknown = reopen().submit(command) { throw IOException("lost response") }
+        assertEquals(command, unknown)
+        assertEquals(command, reopen().submit(delivery) { error("no direct fallback") })
+        val row = JSONObject().put("operationId", command.operationId).put("revision", 2).put("state", "running")
+            .put("target", target.address()).put("source", target.address())
+        assertEquals(unknown, reopen().acceptDelegation(command, row))
+        val running = reopen().acceptDelegation(command, row.put("source", source.address()))
+        assertEquals("running", running.state)
+        assertEquals(running, reopen().acceptDelegation(command, row.put("revision", 1).put("state", "staged")))
+        assertEquals(running, reopen().acceptDelegation(command, row.put("revision", 3).put("state", "returned")))
+        val done = reopen().acceptDelegation(command, row.put("turnId", "turn-1").put("answer", "verified"))
+        assertEquals("verified", done.answer)
+        assertTrue(!done.pending)
+    }
+
     @Test fun stagedOperationSurvivesReopenAndOnlyOneControllerCanCrossPostBoundary() {
         val original = delivery.copy(state = "staged", draft = DeviceDraft("check"))
         assertEquals(original, reopen().stage(original))

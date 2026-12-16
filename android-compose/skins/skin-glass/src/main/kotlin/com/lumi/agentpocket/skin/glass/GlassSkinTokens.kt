@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousCapsule
@@ -156,9 +157,9 @@ public object GlassMaterialSource {
     )
 
     private val dayPhysics = GlassMaterialPhysics(
-        topSheenAlpha = 0.26f,
-        sheetTopSheenAlpha = 0.26f,
-        sheetRimHighlightAlpha = 0.90f,
+        topSheenAlpha = 0.14f,
+        sheetTopSheenAlpha = 0.18f,
+        sheetRimHighlightAlpha = 0.58f,
         dialogWindowBlurDp = 20f,
         dialogFrostedAlpha = 0.80f,
         dialogOpaqueFallbackAlpha = 0.94f,
@@ -298,7 +299,7 @@ public object GlassMaterialSource {
             bodyMid = Color.White,
             bodyBottom = Color(0xFFF8FAFC),
             cardBg = Color.White.copy(alpha = 0.42f),
-            insetBg = Color.White.copy(alpha = 0.32f),
+            insetBg = Color.White.copy(alpha = 0.16f),
             pillIdleBg = Color.White.copy(alpha = 0.36f),
             pillActiveBg = Color.White.copy(alpha = 0.78f),
             floatingIslandCore = Color.White.copy(alpha = 0.82f),
@@ -312,7 +313,7 @@ public object GlassMaterialSource {
             shellPaneBg = Color(0xFFF6FAFF).copy(alpha = 0.38f),
             shellPaneElevatedBg = Color(0xFFF6FAFF).copy(alpha = 0.94f),
             rimColor = Color.White,
-            borderColor = Color.White.copy(alpha = 0.90f),
+            borderColor = lerp(Color.White, bgMid, 0.22f).copy(alpha = 0.38f),
             backdropBaseTop = bgTop,
             backdropBaseMid = bgMid,
             backdropBaseBottom = bgBot,

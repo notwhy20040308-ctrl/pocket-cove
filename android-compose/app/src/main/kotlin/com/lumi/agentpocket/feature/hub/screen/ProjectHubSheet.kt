@@ -145,12 +145,6 @@ internal fun ProjectHubKeepAliveOverlay(
     if (visible && !keepMountedDuringExit) keepMountedDuringExit = true
     if (!visible && !keepMountedDuringExit) return
 
-    val visitProject = remember(hubKey) { initialProject }
-    val filteredHub = remember(rawState.projectHub, rawState.projects, visitProject) {
-        if (visitProject.isNullOrBlank()) rawState.projectHub
-        else rawState.hubForDrawerProject(visitProject)
-    }
-
     val actions = HubSheetActions(
         onRefresh = onRefresh, onAutoRefresh = null,
         onUploadIssueAttachment = onUploadIssueAttachment, onUpdateIssueDraft = onUpdateIssueDraft,
@@ -166,8 +160,8 @@ internal fun ProjectHubKeepAliveOverlay(
         inWindowKeepAlive = true, visible = visible, openNonce = openNonce, hubKey = hubKey,
         retainedVisits = retainedVisits, externalPages = pages, externalVisitStore = visitStore,
         onKeepAliveExitFinished = { if (!visible) keepMountedDuringExit = false },
-        state = rememberHubSheetState(rawState, filteredHub), overviewCache = overviewCache,
-        store = store, initialTab = initialTab, initialProject = visitProject, actions = actions
+        rawState = rawState, overviewCache = overviewCache,
+        store = store, initialTab = initialTab, initialProject = initialProject, actions = actions
     )
 }
 
@@ -214,7 +208,7 @@ internal fun ProjectHubSheet(
     )
     ProjectHubHost(
         inWindowKeepAlive = false, visible = true, openNonce = 0, hubKey = "", retainedVisits = emptySet(),
-        state = rememberHubSheetState(state, state.projectHub), overviewCache = remember { HubOverviewCache() },
+        rawState = state, overviewCache = remember { HubOverviewCache() },
         store = store, initialTab = initialTab, initialProject = initialProject, actions = actions
     )
 }
@@ -230,13 +224,85 @@ private fun ProjectHubHost(
     externalPages: SaveableStateHolder? = null,
     externalVisitStore: ProjectHubKeepAliveSessionStore? = null,
     onKeepAliveExitFinished: () -> Unit = {},
-    state: HubSheetState,
+    rawState: AgentPocketUiState,
     overviewCache: HubOverviewCache,
     store: PocketStore,
     initialTab: Int,
     initialProject: String?,
     actions: HubSheetActions,
 ) {
+    val rawHub = rawState.projectHub
+    val pages = externalPages ?: rememberSaveableStateHolder()
+    val visitStore = externalVisitStore ?: remember { ProjectHubKeepAliveSessionStore() }
+    val projectOptions = remember(rawHub, rawState.projects, rawState.sessions) {
+        HubProjectScopeStore.buildScopeOptions(rawHub, rawState.projects, rawState.sessions)
+    }
+    val availableProjectKeys = remember(projectOptions) {
+        projectOptions.mapTo(LinkedHashSet()) { it.key }
+    }
+    val totalOpenIssues = remember(rawHub.issues) {
+        rawHub.issues.count { it.isActiveWork() }
+    }
+    var selectedProject by remember(store.hostId) {
+        mutableStateOf(
+            HubProjectScopeStore.resolveInitialScope(
+                explicitProject = initialProject,
+                rawSavedValue = HubProjectScopeStore.readRawSavedValue(store),
+                availableKeys = availableProjectKeys,
+                coordinators = rawHub.coordinators,
+                allowUnlisted = rawHub.loading || rawHub.lastSyncedMs == 0L,
+            )
+        )
+    }
+
+    LaunchedEffect(visible, openNonce, hubKey, initialProject, store.hostId) {
+        if (!visible) return@LaunchedEffect
+        val existingVisit = if (inWindowKeepAlive && hubKey.isNotBlank()) visitStore.snapshotFor(hubKey) else null
+        if (existingVisit != null) {
+            selectedProject = existingVisit.selectedProject
+        } else {
+            val resolved = HubProjectScopeStore.resolveInitialScope(
+                explicitProject = initialProject,
+                rawSavedValue = HubProjectScopeStore.readRawSavedValue(store),
+                availableKeys = availableProjectKeys,
+                coordinators = rawHub.coordinators,
+                allowUnlisted = rawHub.loading || rawHub.lastSyncedMs == 0L,
+            )
+            selectedProject = resolved
+            if (!initialProject.isNullOrBlank() && resolved != null) {
+                HubProjectScopeStore.saveScope(store, resolved, rawHub.coordinators)
+            }
+        }
+    }
+
+    LaunchedEffect(visible, selectedProject, availableProjectKeys, rawHub.loading, rawHub.lastSyncedMs) {
+        val current = selectedProject ?: return@LaunchedEffect
+        if (visible && !rawHub.loading && rawHub.lastSyncedMs > 0L &&
+            availableProjectKeys.isNotEmpty() && current !in availableProjectKeys
+        ) {
+            selectedProject = null
+        }
+    }
+
+    val onSelectProject: (String?) -> Unit = { nextKey ->
+        val canonical = HubProjectScopeStore.resolveCanonicalKey(nextKey, rawHub.coordinators)
+        selectedProject = canonical
+        HubProjectScopeStore.saveScope(store, canonical, rawHub.coordinators)
+    }
+    val onRecordProjectOperation: (String) -> Unit = { rawProject ->
+        val canonical = HubProjectScopeStore.resolveCanonicalKey(rawProject, rawHub.coordinators)
+        if (canonical != null) {
+            HubProjectScopeStore.saveScope(store, canonical, rawHub.coordinators)
+            if (selectedProject != null && selectedProject != canonical) {
+                selectedProject = canonical
+            }
+        }
+    }
+
+    val filteredHub = remember(rawHub, rawState.projects, selectedProject) {
+        HubProjectScopeStore.filterHubForScope(rawHub, selectedProject, rawState.projects)
+    }
+    val state = rememberHubSheetState(rawState, filteredHub)
     val hub = state.projectHub
     val summary = remember(hub) { hub.summary() }
     val effectiveMissions = remember(hub) { hub.effectiveMissions() }
@@ -246,13 +312,14 @@ private fun ProjectHubHost(
     val skinTokens = theme
     val inkMain = skinTokens.colors.inkPrimary
     val accent = skinTokens.colors.accent
-    val pages = externalPages ?: rememberSaveableStateHolder()
-    val visitStore = externalVisitStore ?: remember { ProjectHubKeepAliveSessionStore() }
     val host = rememberHubHostSession(
         inWindowKeepAlive = inWindowKeepAlive, visible = visible, openNonce = openNonce, hubKey = hubKey,
         retainedVisits = retainedVisits, visitStore = visitStore, state = state,
         store = store, initialTab = initialTab,
-        initialProject = initialProject, actions = actions
+        initialProject = initialProject, selectedProject = selectedProject,
+        projectOptions = projectOptions, totalOpenIssues = totalOpenIssues,
+        onSelectProject = onSelectProject, onRecordProjectOperation = onRecordProjectOperation,
+        actions = actions
     )
     val activeMissionMembers = summary.attentionMembers + summary.workingMembers + summary.standbyMembers
 
@@ -275,8 +342,8 @@ private fun ProjectHubHost(
                 summary = summary, store = store, theme = theme,
                 actions = actions,
                 resolveOverview = {
-                    remember(initialProject, hub.issues, hub.ideas, hub.batches) {
-                        overviewCache.resolve(initialProject, hub)
+                    remember(selectedProject, hub.issues, hub.ideas, hub.batches) {
+                        overviewCache.resolve(selectedProject, hub)
                     }
                 }
             )
@@ -302,7 +369,11 @@ private fun ProjectHubHost(
 
     ProjectHubModalOverlays(
         state = state, effectiveMissions = effectiveMissions, store = store, accent = accent,
-        modals = host.modals, actions = actions, onRequestSettle = host.requestSettle, onRequestHalt = host.requestHalt
+        modals = host.modals, actions = actions,
+        selectedProject = host.selectedProject,
+        projectOptions = host.projectOptions,
+        onRecordProjectOperation = host.onRecordProjectOperation,
+        onRequestSettle = host.requestSettle, onRequestHalt = host.requestHalt
     )
 }
 

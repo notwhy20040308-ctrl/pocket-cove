@@ -108,7 +108,34 @@ object RichTagParser {
     private data class ParsedOpenTag(
         val tagName: String,
         val endExclusive: Int,
-        val selfClosing: Boolean
+        val selfClosing: Boolean,
+        val rawAttributes: String = ""
+    )
+
+    private val TAG_LABEL_ATTR_REGEX = Regex(
+        """(?:^|\s)(?:title|label|name)\s*=\s*(?:"([^"]+)"|'([^']+)')""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val LEADING_SUMMARY_REGEX = Regex(
+        """^\s*<summary(?:\s[^>]*)?>(.*?)</summary\s*>\s*""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+
+    private val EXCLUDED_GENERIC_HTML_TAGS: Set<String> = setOf(
+        "a", "abbr", "address", "area", "article", "aside", "audio",
+        "b", "base", "bdi", "bdo", "blockquote", "body", "br", "button",
+        "canvas", "caption", "center", "cite", "code", "col", "colgroup",
+        "data", "datalist", "dd", "del", "dfn", "dialog", "div", "dl", "dt",
+        "em", "embed", "fieldset", "figcaption", "figure", "font", "footer", "form",
+        "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html",
+        "i", "iframe", "img", "input", "ins", "kbd", "label", "legend", "li", "link",
+        "main", "map", "mark", "menu", "meta", "meter", "nav", "noscript",
+        "object", "ol", "optgroup", "option", "output", "p", "param", "picture", "pre", "progress",
+        "q", "rp", "rt", "ruby", "s", "samp", "script", "search", "section", "select", "slot",
+        "small", "source", "span", "strike", "strong", "style", "sub", "summary", "sup", "svg",
+        "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track", "tt",
+        "u", "ul", "var", "video", "wbr"
     )
 
     private data class FenceMarker(
@@ -140,25 +167,34 @@ object RichTagParser {
     }
 
     /**
-     * Parses [rawText] into ordered [RichSegment]s using enabled [rules].
+     * Parses [rawText] into ordered [RichSegment]s using enabled [rules], with optional generic
+     * fallback for balanced XML tag pairs (`<tag ...>...</tag>`).
      *
      * - Ignores XML-like tags inside Markdown fenced code blocks (``` / ~~~) and inline backtick spans.
-     * - Leaves unmatched tags untouched inside [RichSegment.Prose].
-     * - Streaming-safe: an unclosed matched `<tag>` emits [RichSegment.TaggedBlock] with `closed = false`.
+     * - Explicit enabled [rules] match first (including streaming unclosed tags with `closed = false`).
+     * - Explicit disabled [rules] opt that tag out of generic fallback.
+     * - When [collapseUnmatchedXml] is true, any other balanced non-HTML XML tag pair with non-blank
+     *   content becomes a collapsible [RichSegment.TaggedBlock] (`TagDisplayMode.COLLAPSE`).
+     * - Unclosed unmatched tags and standard HTML inline/layout tags stay untouched in [RichSegment.Prose].
      * - By default (`includeHidden = false`), [TagDisplayMode.HIDE] blocks are omitted from visible output;
      *   pass `includeHidden = true` to inspect hidden blocks alongside visible ones.
      */
     fun parse(
         rawText: String,
         rules: List<XmlTagRule> = DEFAULT_RULES,
-        includeHidden: Boolean = false
+        includeHidden: Boolean = false,
+        collapseUnmatchedXml: Boolean = true
     ): List<RichSegment> {
         if (rawText.isEmpty()) return emptyList()
         val compiled = rules.asSequence()
             .filter { it.enabled }
             .mapNotNull { compileRule(it) }
             .toList()
-        if (compiled.isEmpty()) return listOf(RichSegment.Prose(rawText))
+        val compiledDisabled = rules.asSequence()
+            .filter { !it.enabled }
+            .mapNotNull { compileRule(it) }
+            .toList()
+        if (compiled.isEmpty() && !collapseUnmatchedXml) return listOf(RichSegment.Prose(rawText))
         if (!rawText.contains('<')) return listOf(RichSegment.Prose(rawText))
 
         val rawSegments = ArrayList<RichSegment>()
@@ -249,7 +285,7 @@ object RichTagParser {
                         val block = RichSegment.TaggedBlock(
                             tagName = openTag.tagName,
                             label = matched.rule.label.ifBlank { openTag.tagName },
-                            content = bodyRaw.trim(),
+                            content = normalizeBlockContent(bodyRaw),
                             mode = matched.rule.mode,
                             closed = closed
                         )
@@ -270,6 +306,32 @@ object RichTagParser {
                         i = nextIdx
                         atLineStart = i == 0 || (i > 0 && rawText[i - 1] == '\n')
                         continue
+                    } else if (
+                        collapseUnmatchedXml &&
+                        !EXCLUDED_GENERIC_HTML_TAGS.contains(openTag.tagName.lowercase()) &&
+                        compiledDisabled.none { it.matcher(openTag.tagName) }
+                    ) {
+                        val closeRange = findMatchingClosingTag(rawText, openTag.endExclusive, openTag.tagName)
+                        if (closeRange != null) {
+                            val bodyRaw = rawText.substring(openTag.endExclusive, closeRange.first)
+                            val (resolvedLabel, resolvedBody) = resolveGenericBlockLabelAndBody(openTag, bodyRaw)
+                            if (resolvedBody.isNotBlank()) {
+                                matchedAnyBlock = true
+                                flushProse()
+                                rawSegments.add(
+                                    RichSegment.TaggedBlock(
+                                        tagName = openTag.tagName,
+                                        label = resolvedLabel,
+                                        content = resolvedBody,
+                                        mode = TagDisplayMode.COLLAPSE,
+                                        closed = true
+                                    )
+                                )
+                                i = closeRange.last + 1
+                                atLineStart = i == 0 || (i > 0 && rawText[i - 1] == '\n')
+                                continue
+                            }
+                        }
                     }
                 }
             }
@@ -432,7 +494,14 @@ object RichTagParser {
             if (ch == '<' || ch == '\n') return null
             if (ch == '>') {
                 val selfClose = k > start + 1 && text[k - 1] == '/'
-                return ParsedOpenTag(tagName = tagName, endExclusive = k + 1, selfClosing = selfClose)
+                val attrEnd = if (selfClose) k - 1 else k
+                val rawAttrs = if (attrEnd > j) text.substring(j, attrEnd).trim() else ""
+                return ParsedOpenTag(
+                    tagName = tagName,
+                    endExclusive = k + 1,
+                    selfClosing = selfClose,
+                    rawAttributes = rawAttrs
+                )
             }
             k++
         }
@@ -494,6 +563,15 @@ object RichTagParser {
                 continue
             }
 
+            if (c == '`') {
+                val spanEnd = findInlineCodeSpanEnd(text, i)
+                if (spanEnd != null) {
+                    atLineStart = text[spanEnd - 1] == '\n'
+                    i = spanEnd
+                    continue
+                }
+            }
+
             if (c == '<') {
                 val closeEndInclusive = parseClosingTag(text, i, tagName)
                 if (closeEndInclusive != null) {
@@ -518,6 +596,35 @@ object RichTagParser {
             i++
         }
         return null
+    }
+
+    private fun normalizeBlockContent(bodyRaw: String): String {
+        if (bodyRaw.isBlank()) return ""
+        return if (bodyRaw.contains('\n')) {
+            bodyRaw.trimIndent().trim()
+        } else {
+            bodyRaw.trim()
+        }
+    }
+
+    private fun extractTagLabelAttribute(rawAttributes: String): String? {
+        if (rawAttributes.isBlank()) return null
+        val match = TAG_LABEL_ATTR_REGEX.find(rawAttributes) ?: return null
+        return (match.groupValues[1].ifBlank { match.groupValues[2] }).trim().ifBlank { null }
+    }
+
+    private fun resolveGenericBlockLabelAndBody(openTag: ParsedOpenTag, bodyRaw: String): Pair<String, String> {
+        if (openTag.tagName.equals("details", ignoreCase = true)) {
+            val summaryMatch = LEADING_SUMMARY_REGEX.find(bodyRaw)
+            if (summaryMatch != null) {
+                val summaryTitle = summaryMatch.groupValues[1].replace('\n', ' ').trim()
+                val rest = normalizeBlockContent(bodyRaw.substring(summaryMatch.range.last + 1))
+                val label = summaryTitle.ifBlank { extractTagLabelAttribute(openTag.rawAttributes) ?: openTag.tagName }
+                return label to rest
+            }
+        }
+        val attrLabel = extractTagLabelAttribute(openTag.rawAttributes)
+        return (attrLabel ?: openTag.tagName) to normalizeBlockContent(bodyRaw)
     }
 
     private fun stripTrailingPartialClose(body: String, tagName: String): String {

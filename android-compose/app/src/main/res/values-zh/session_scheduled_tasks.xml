@@ -18,6 +18,9 @@
     <string name="session_task_recorded">已记录创建</string>
     <string name="session_task_unknown">状态未知</string>
     <string name="session_task_next">下次 %1$s</string>
+    <string name="session_task_triggered">上次触发 %1$s · 暂无结果记录</string>
+    <string name="session_task_silent_return">上次返回 %1$s · 静默</string>
+    <string name="session_task_return">上次返回 %1$s</string>
     <plurals name="session_task_minutes">
         <item quantity="other">每 %1$d 分钟</item>
     </plurals>

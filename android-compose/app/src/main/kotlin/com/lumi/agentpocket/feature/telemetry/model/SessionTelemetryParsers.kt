@@ -145,12 +145,14 @@ internal object SessionTelemetryParsers {
         val sessionUsd = map.optDouble("sessionUsd")
         val latestUsd = map.optDouble("latestStepUsd")
         val unpriced = map.optInt("unpricedCalls")
-        if (sessionUsd == null && latestUsd == null && unpriced == null) return null
+        val estimate = ApiTokenEstimate.parse(map.optMap("apiEstimate")?.let { org.json.JSONObject(it) })
+        if (sessionUsd == null && latestUsd == null && unpriced == null && estimate == null) return null
         return TelemetryCost(
             sessionUsd = sessionUsd,
             latestStepUsd = latestUsd,
             basis = map.optStr("basis") ?: "catalog_estimate",
-            unpricedCalls = unpriced
+            unpricedCalls = unpriced,
+            apiEstimate = estimate
         )
     }
 

@@ -33,4 +33,18 @@
     <string name="device_send_cancel_stage">Cancel pending send</string>
     <string name="device_send_not_posted">Target PC unavailable. No message has been sent.</string>
     <string name="device_send_refused">Target identity mismatch or access refused. Check the pairing.</string>
+    <string name="device_send_pc_staged">Staged on computer · You can leave</string>
+    <string name="device_send_claimed">Computer took over</string>
+    <string name="device_send_transferring">Transferring</string>
+    <string name="device_send_returning">Returning reply</string>
+    <string name="device_send_returned">Reply returned</string>
+    <string name="device_send_return_failed">Reply could not be returned</string>
+    <string name="device_send_check_result">Check result</string>
+    <string name="device_send_target_received">Received by destination</string>
+    <string name="device_send_source_offline">Sending computer unavailable. Refresh to retry.</string>
+    <string name="device_send_checking_route">Checking computer link…</string>
+    <string name="device_send_via_pc">Via %1$s · You can leave after handoff. The reply will come back here.</string>
+    <string name="device_send_direct">Send directly from this device</string>
+    <string name="device_send_refresh_failed">Could not refresh. Showing last known progress.</string>
+    <string name="device_send_cancel_failed">Could not cancel. Refresh to check progress.</string>
 </resources>

@@ -188,7 +188,7 @@ function antigravityRecord(record, offset, decorate, child) {
       ...message("ag-" + (record.step_index ?? offset),
         user ? "user" : "assistant", media?.text ?? body, iso(record.created_at), "final",
         assistant ? plannerMeta(activities || needsFullToolCalls(record), true, artifactRef) : undefined),
-      ...(assistant && (activities || needsFullToolCalls(record)) ? { [incompleteMediaSource]: true } : {}),
+      ...(assistant && needsFullContent(record) ? { [incompleteMediaSource]: true } : {}),
       ...(user && (needsFullContent(record) || needsFullMedia(record)) && { [incompleteTurnInput]: true }),
       ...(media ? { attachments: media.attachments } : {}),
       ...(userImages.length ? { [nativeUserImageSlots]: userImages } : {}),
@@ -556,12 +556,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const cleanedFirstPrompt = platformTitle || !file ? "" : await (version
       ? firstPrompts(id, JSON.stringify([file, version]), readPrompt) : readPrompt()).catch(() => "");
     const preview = result.messages.at(-1)?.text ?? "";
+    const hiddenMeta = hidden?.get?.("antigravity:" + id);
+    const archived = Boolean(hiddenMeta ?? hidden?.has("antigravity:" + id));
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), updatedAt,
         { preview: preview.replace(/\s+/g, " "),
-          writable: bridge.has(id) || native.hasRegistered(id) || (!!file && useNative(id)),
+          writable: !archived && (bridge.has(id) || native.hasRegistered(id) || (!!file && useNative(id))),
           status: result.status ?? "unknown" }),
-      ...family, workspace: titles.workspace(id), platformTitle, cleanedFirstPrompt, modelSettings: useNative(id), acceptsRunningQueue: acceptsRunningQueue(id),
+      ...family, workspace: titles.workspace(id), platformTitle, cleanedFirstPrompt, archived,
+      ...(hiddenMeta?.archivedAt ? { archivedAt: hiddenMeta.archivedAt } : {}),
+      modelSettings: !archived && useNative(id), acceptsRunningQueue: acceptsRunningQueue(id),
       slashCatalogProfile: useNative(id) ? modelProfiles?.read(id)?.profile : undefined,
       ...(config.antigravityUsageSnapshot !== null ? { accountRef: "antigravity:local", sessionContext: true } : {})
     };
@@ -569,7 +573,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   async function describe(id, { fresh = false, preserveReplyOrder = false } = {}) {
     const row = await get(id);
     const nativeSession = useNative(id);
-    const archived = Boolean(hidden?.has(row.scope));
+    const hiddenMeta = hidden?.get?.(row.scope);
+    const archived = Boolean(hiddenMeta ?? hidden?.has(row.scope));
     const [state, goalHistory, bgTasks] = await Promise.all([
       readStatus(id, { row, includeTurn: true, fresh, probe: true, preserveReplyOrder }),
       readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] })),
@@ -586,7 +591,9 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), row.updatedAt,
         { writable: !archived && (bridge.has(id) || nativeSession), status }),
-      ...family, platformTitle: title, workspace: titles.workspace(id), archived, extensions: mergedExtensions,
+      ...family, platformTitle: title, workspace: titles.workspace(id), archived,
+      ...(hiddenMeta?.archivedAt ? { archivedAt: hiddenMeta.archivedAt } : {}),
+      extensions: mergedExtensions,
       acceptsRunningQueue: acceptsRunningQueue(id),
       model, slashCatalogProfile: model,
       ...(goal ? { goal } : {}),
@@ -750,6 +757,8 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     } };
   }
   async function list(limit, query) {
+    const archivedOnly = query?.archivedOnly === true;
+    if (archivedOnly && !hidden) return [];
     if (!listing || Date.now() >= listing.expires) {
       listing = {
         expires: Date.now() + listingWindowMs, statuses: new Map(), value: inventory.read()
@@ -757,9 +766,19 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     }
     try {
       const families = titles.families();
-      const rows = (await listing.value)
-        .filter(({ id }) => !hidden?.has("antigravity:" + id) && matchesSessionFamily(families.get(id)?.family, query))
-        .slice(0, limit);
+      const filtered = (await listing.value)
+        .filter(({ id }) => {
+          const isHidden = Boolean(hidden?.has("antigravity:" + id));
+          return (archivedOnly ? isHidden : !isHidden) && matchesSessionFamily(families.get(id)?.family, query);
+        });
+      if (archivedOnly) {
+        filtered.sort((a, b) => {
+          const aAt = hidden?.get?.("antigravity:" + a.id)?.archivedAt ?? iso(a.date);
+          const bAt = hidden?.get?.("antigravity:" + b.id)?.archivedAt ?? iso(b.date);
+          return bAt.localeCompare(aAt) || b.date - a.date || a.id.localeCompare(b.id);
+        });
+      }
+      const rows = filtered.slice(0, limit);
       const results = [];
       // A short tail preview per selected session, with bounded file concurrency.
       for (let i = 0; i < rows.length; i += 24) {
@@ -982,13 +1001,17 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       await get(id);
       if (!hidden) throw new HttpError(501, "ARCHIVE_UNAVAILABLE", "当前网关未启用隐藏归档存储");
       listing = familyCounts = undefined;
-      return hidden.archive("antigravity:" + id);
+      const result = await hidden.archive("antigravity:" + id);
+      listing = familyCounts = undefined;
+      return result;
     },
     async unarchive(id) {
       if (!nativeId.test(id)) throw missing();
       if (!hidden) throw new HttpError(501, "ARCHIVE_UNAVAILABLE", "当前网关未启用隐藏归档存储");
       listing = familyCounts = undefined;
-      return hidden.unarchive("antigravity:" + id);
+      const result = await hidden.unarchive("antigravity:" + id);
+      listing = familyCounts = undefined;
+      return result;
     },
     async validateCursor(id, after) {
       const row = await get(id);

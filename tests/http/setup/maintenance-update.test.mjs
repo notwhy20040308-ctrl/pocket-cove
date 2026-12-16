@@ -112,7 +112,7 @@ test("update survives its CLI, skips a current release and restores the live che
       cli, phase, "--repo", repo, "--config", config, "--gateway-id", gatewayId, "--version", version, "--commit", commit,
     ], { env, windowsHide: true, timeout: 45_000 }).catch(error => error);
     assert.ok(!(stdout + stderr).includes(appKey));
-    assert.equal(code, exitCode, stderr || stdout);
+    assert.equal(code, exitCode, [stdout, stderr].filter(Boolean).join("\n"));
     const report = JSON.parse(stdout);
     assert.equal(report.status, expected, stdout);
     assert.equal(report.ok, exitCode === 0);

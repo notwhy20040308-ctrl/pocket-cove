@@ -13,6 +13,9 @@ internal fun ProjectHubModalOverlays(
     accent: Color,
     modals: HubModalState,
     actions: HubSheetActions,
+    selectedProject: String? = null,
+    projectOptions: List<HubProjectScopeOption> = emptyList(),
+    onRecordProjectOperation: (String) -> Unit = {},
     onRequestSettle: (BacklogModels.MissionItem, List<String>?) -> Unit,
     onRequestHalt: (BacklogModels.MissionItem, BacklogModels.MissionMemberItem) -> Unit,
 ) {
@@ -40,17 +43,34 @@ internal fun ProjectHubModalOverlays(
         )
     }
 
-    val hubProjectChoices = remember(hub.issues, hub.ideas, hub.batches, hub.missions, state.sessions) {
-        buildHubProjectChoices(hub, state.sessions)
+    val hubProjectChoices = remember(projectOptions, state.rawProjectHub, state.projects, state.sessions) {
+        if (projectOptions.isNotEmpty()) {
+            HubProjectScopeStore.toComposerProjectChoices(projectOptions)
+        } else {
+            buildHubProjectChoices(state.rawProjectHub, state.sessions, state.projects)
+        }
+    }
+    val defaultComposerProject = remember(selectedProject, projectOptions, state.rawProjectHub.coordinators) {
+        HubProjectScopeStore.resolveSubmitProjectName(
+            selectedProjectKey = selectedProject,
+            options = projectOptions,
+            coordinators = state.rawProjectHub.coordinators,
+        )
     }
 
     if (modals.showCreateIssue) {
+        val effectiveIssueDraft = if (!hub.issueDraft.hasContent() && defaultComposerProject != null) {
+            hub.issueDraft.copy(project = defaultComposerProject)
+        } else {
+            hub.issueDraft
+        }
         QuickCaptureIssueSheet(
-            draft = hub.issueDraft,
+            draft = effectiveIssueDraft,
             store = store,
             night = night,
             palette = palette,
             availableProjects = hubProjectChoices,
+            resetProject = defaultComposerProject ?: "agent-pocket",
             onUpdateDraft = actions.onUpdateIssueDraft,
             onClearDraft = actions.onClearIssueDraft,
             onAttachmentUploaded = actions.onAppendIssueDraftAttachment,
@@ -58,6 +78,7 @@ internal fun ProjectHubModalOverlays(
             onPreviewAttachment = { modals.previewAttachment = it },
             onSubmit = { project, title, desc, severity, module, evidenceRef, notifyCoordinator ->
                 modals.showCreateIssue = false
+                onRecordProjectOperation(project)
                 actions.onCreateIssue(project, title, desc, severity, module, evidenceRef, notifyCoordinator)
             },
             onDismiss = { modals.showCreateIssue = false }
@@ -65,12 +86,18 @@ internal fun ProjectHubModalOverlays(
     }
 
     if (modals.showCreateIdea) {
+        val effectiveIdeaDraft = if (!hub.ideaDraft.hasContent() && defaultComposerProject != null) {
+            hub.ideaDraft.copy(project = defaultComposerProject)
+        } else {
+            hub.ideaDraft
+        }
         QuickCaptureIdeaSheet(
-            draft = hub.ideaDraft,
+            draft = effectiveIdeaDraft,
             store = store,
             night = night,
             palette = palette,
             availableProjects = hubProjectChoices,
+            resetProject = defaultComposerProject ?: "agent-pocket",
             onUpdateDraft = actions.onUpdateIdeaDraft,
             onClearDraft = actions.onClearIdeaDraft,
             onAttachmentUploaded = actions.onAppendIdeaDraftAttachment,
@@ -78,6 +105,7 @@ internal fun ProjectHubModalOverlays(
             onPreviewAttachment = { modals.previewAttachment = it },
             onSubmit = { project, title, notes, tags ->
                 modals.showCreateIdea = false
+                onRecordProjectOperation(project)
                 actions.onCreateIdea(project, title, notes, tags)
             },
             onDismiss = { modals.showCreateIdea = false }
@@ -200,28 +228,11 @@ internal fun ProjectHubModalOverlays(
 internal fun buildHubProjectChoices(
     hub: BacklogModels.ProjectHubState,
     sessions: List<PocketModels.SessionItem>,
-): List<Pair<String, String>> {
-    val entries = LinkedHashMap<String, String>()
-    fun record(rawId: String?, rawLabel: String? = null) {
-        val trimmed = rawId?.trim().orEmpty()
-        if (trimmed.isEmpty()) return
-        val normalized = ProjectCoordinatorStore.normalizeProjectKey(trimmed)
-        if (entries.containsKey(normalized)) return
-        val label = rawLabel?.trim()?.takeIf { it.isNotEmpty() }
-            ?: ProjectCoordinatorStore.projectDisplayName(trimmed)
-        entries[normalized] = label
-    }
-    record("agent-pocket", "AgentPocket")
-    record("AIProjectManager", "APM")
-    hub.issues.forEach { record(it.project) }
-    hub.ideas.forEach { record(it.project) }
-    hub.batches.forEach { record(it.project) }
-    hub.missions.forEach { record(it.project) }
-    sessions.forEach { session ->
-        record(session.projectId, session.projectName)
-    }
-    return entries.entries.map { it.key to it.value }
-}
+    projects: List<TimelineModel.ProjectGroup> = emptyList(),
+): List<Pair<String, String>> =
+    HubProjectScopeStore.toComposerProjectChoices(
+        HubProjectScopeStore.buildScopeOptions(hub, projects, sessions)
+    )
 
 internal fun resolveHubProjectChoices(
     availableProjects: List<Pair<String, String>>,
@@ -236,7 +247,12 @@ internal fun resolveHubProjectChoices(
         )
     }
     val trimmedCurrent = currentProject.trim()
-    if (trimmedCurrent.isEmpty() || base.any { it.first.equals(trimmedCurrent, ignoreCase = true) }) {
+    val currentKey = ProjectCoordinatorStore.normalizeProjectKey(trimmedCurrent)
+    if (trimmedCurrent.isEmpty() || base.any {
+            it.first.equals(trimmedCurrent, ignoreCase = true) ||
+                ProjectCoordinatorStore.normalizeProjectKey(it.first) == currentKey
+        }
+    ) {
         return base
     }
     return base + (trimmedCurrent to ProjectCoordinatorStore.projectDisplayName(trimmedCurrent))

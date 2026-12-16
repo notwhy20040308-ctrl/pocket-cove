@@ -60,11 +60,57 @@ class PocketGatewayClient(
         agent: String = "all",
         query: String? = null,
         etag: String? = null,
+        archivedOnly: Boolean = false,
+        offset: Int = 0,
+        scope: String? = null,
     ): GatewayRead<SessionListResponse> =
         get<SessionListResponse, SessionListResponse>(
-            MobileWireRoutes.sessions(limit = limit, agent = agent, query = query),
+            MobileWireRoutes.sessions(
+                limit = limit,
+                agent = agent,
+                query = query,
+                archivedOnly = archivedOnly,
+                offset = offset,
+                scope = scope,
+            ),
             etag,
         ) { it }
+
+    suspend fun listArchivedSessions(
+        limit: Int = 60,
+        offset: Int = 0,
+        agent: String = "all",
+        query: String? = null,
+        scope: String? = "directory",
+        etag: String? = null,
+    ): GatewayRead<SessionListResponse> =
+        listSessions(
+            limit = limit,
+            agent = agent,
+            query = query,
+            etag = etag,
+            archivedOnly = true,
+            offset = offset,
+            scope = scope,
+        )
+
+    suspend fun archiveSession(
+        sessionId: String,
+        operationId: String = generateOperationId("archive"),
+    ): GatewayRead<SessionArchiveReceipt> =
+        post<SessionArchiveRequest, SessionArchiveReceipt>(
+            route = MobileWireRoutes.sessionArchivePath(sessionId),
+            payload = SessionArchiveRequest(operationId = operationId),
+        )
+
+    suspend fun unarchiveSession(
+        sessionId: String,
+        operationId: String = generateOperationId("unarchive"),
+    ): GatewayRead<SessionArchiveReceipt> =
+        post<SessionArchiveRequest, SessionArchiveReceipt>(
+            route = MobileWireRoutes.sessionUnarchivePath(sessionId),
+            payload = SessionArchiveRequest(operationId = operationId),
+        )
 
     suspend fun fetchMessages(
         sessionId: String,

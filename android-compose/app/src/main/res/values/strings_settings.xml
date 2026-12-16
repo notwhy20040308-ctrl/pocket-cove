@@ -91,7 +91,12 @@
     <string name="settings_test_completion_alert_value">Send banner</string>
     <string name="settings_preview_cache">Preview Cache</string>
     <string name="settings_preview_cache_limit">Preview Cache Limit</string>
-    <string name="settings_clear_cache_fmt">Clear Cache (%1$s)</string>
+    <string name="settings_preview_cache_summary_fmt">Img %1$s · Vid %2$s</string>
+    <string name="settings_image_cache_pool">Image Cache Pool</string>
+    <string name="settings_video_cache_pool">Video Cache Pool</string>
+    <string name="settings_clear_cache_fmt">Clear All Cache (%1$s)</string>
+    <string name="settings_clear_image_cache_fmt">Clear Images (%1$s)</string>
+    <string name="settings_clear_video_cache_fmt">Clear Videos (%1$s)</string>
     <string name="settings_clear_chat_preview_cache">Clear Chat Preview Cache</string>
     <string name="settings_session_cache_retention">Session Cache Retention</string>
     <string name="settings_session_cache_retention_hint">Only removes unopened sessions past the limit</string>

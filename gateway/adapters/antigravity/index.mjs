@@ -18,7 +18,7 @@ export const antigravityPlatform = {
   sessionScopes: { attachments: scopedId, configuration: scopedId, workChanges: scopedId, workEvidence: /^[A-Za-z0-9_-]{8,128}$/ },
   capabilities: {
     turnActions: { retryTurn: true, editAndResend: true, rollbackTurn: true, resetSession: "新建会话需要首条消息" },
-    requiresInitialMessage: true, quotaModel: "bucketed",
+    requiresInitialMessage: true, archiveMode: "hidden_local", quotaModel: "bucketed",
     parameterCapabilities: parameters,
     commentaryInProgress: true,
     canArchive: true, canCreate: true, canSteer: false, canInterrupt: false, supportsModelSwitch: false, firstMessage: FirstMessage.INLINE, attachmentMode: "local_path", supportsWorkChanges: true, modelSettingsScope: "gateway",

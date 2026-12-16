@@ -23,13 +23,57 @@ import java.util.regex.Pattern;
 
 /** Mobile wire selection is scoped to the paired host and the actual HTTP origin. */
 final class MobileTransport<T> {
-    private static final long TTL = TimeUnit.SECONDS.toNanos(600);
+    private static final long DEFAULT_TTL_NANOS = TimeUnit.SECONDS.toNanos(600);
+    private static final int IDENTITY_SCOPE_LEN = 5; // [hostId, entry, origin, expectedId, keyHash]
+    private final long ttlNanos;
     private final Map<List<String>, Lease<T>> leases = new HashMap<>();
+
+    MobileTransport() {
+        this(DEFAULT_TTL_NANOS);
+    }
+
+    MobileTransport(long ttlNanos) {
+        this.ttlNanos = ttlNanos;
+    }
 
     private static final class Lease<T> {
         final FutureTask<T> probe;
         final long started = System.nanoTime();
-        Lease(Callable<T> action) { probe = new FutureTask<>(action); }
+        volatile boolean verified;
+
+        Lease(Callable<T> action) {
+            probe = new FutureTask<>(() -> {
+                T result = action.call();
+                if (result != null) verified = true;
+                return result;
+            });
+        }
+    }
+
+    private static boolean hasVerifiedIdentity(List<String> scope) {
+        if (scope == null || scope.size() < IDENTITY_SCOPE_LEN) return false;
+        String expectedId = scope.get(3);
+        return expectedId != null && !expectedId.isEmpty();
+    }
+
+    private static boolean sameVerifiedIdentity(List<String> a, List<String> b) {
+        if (!hasVerifiedIdentity(a) || !hasVerifiedIdentity(b)) return false;
+        for (int i = 0; i < IDENTITY_SCOPE_LEN; i++) {
+            if (!java.util.Objects.equals(a.get(i), b.get(i))) return false;
+        }
+        return true;
+    }
+
+    private Lease<T> findVerifiedReusableLease(List<String> scope, long now) {
+        if (!hasVerifiedIdentity(scope)) return null;
+        Lease<T> best = null;
+        for (Map.Entry<List<String>, Lease<T>> entry : leases.entrySet()) {
+            Lease<T> prior = entry.getValue();
+            if (!prior.verified || !prior.probe.isDone() || now - prior.started >= ttlNanos) continue;
+            if (!sameVerifiedIdentity(entry.getKey(), scope)) continue;
+            if (best == null || prior.started > best.started) best = prior;
+        }
+        return best;
     }
 
     T available(List<String> scope, Callable<T> probe) throws Exception {
@@ -39,9 +83,17 @@ final class MobileTransport<T> {
             Iterator<Lease<T>> it = leases.values().iterator();
             while (it.hasNext()) {
                 Lease<T> prior = it.next();
-                if (prior.probe.isDone() && now - prior.started >= TTL) it.remove();
+                if (prior.probe.isDone() && now - prior.started >= ttlNanos) it.remove();
             }
             flight = leases.get(scope);
+            if (flight == null) {
+                flight = findVerifiedReusableLease(scope, now);
+                if (flight != null) {
+                    Lease<T> reused = flight;
+                    leases.entrySet().removeIf(entry -> entry.getValue() == reused && !scope.equals(entry.getKey()));
+                    leases.put(scope, reused);
+                }
+            }
             if (flight == null) {
                 flight = new Lease<>(probe);
                 leases.put(scope, flight);
@@ -57,8 +109,24 @@ final class MobileTransport<T> {
         }
     }
 
+    void rememberVerified(List<String> scope, T value) {
+        if (value == null || !hasVerifiedIdentity(scope)) return;
+        Lease<T> lease = new Lease<>(() -> value);
+        lease.probe.run();
+        synchronized (leases) {
+            long now = System.nanoTime();
+            Lease<T> existing = leases.get(scope);
+            if (existing == null || (existing.probe.isDone() && now - existing.started >= ttlNanos)) {
+                leases.put(scope, lease);
+            }
+        }
+    }
+
     void invalidate(String origin) {
-        synchronized (leases) { leases.keySet().removeIf(scope -> origin.equals(scope.get(2))); }
+        if (origin == null || origin.isEmpty()) return;
+        synchronized (leases) {
+            leases.keySet().removeIf(scope -> scope != null && scope.size() > 2 && origin.equals(scope.get(2)));
+        }
     }
 
     static String origin(String value) {

@@ -247,8 +247,8 @@ internal fun PocketAppMainStage(
                     androidx.compose.runtime.key(remoteHost.hostId) {
                         val other = remember(pool) { pool.runtimeFor(remoteHost.hostId) }
                         SecondaryChatHost(
-                            session, ctx, other, skin, themeHost, remember { mutableMapOf() }, hostOverlayOpen,
-                            showSettings, remote = remote,
+                            session, ctx, other, skin, themeHost, secondaryReading, hostOverlayOpen,
+                            showSettings, remote = remote, primary = vm,
                         )
                     }
                 }

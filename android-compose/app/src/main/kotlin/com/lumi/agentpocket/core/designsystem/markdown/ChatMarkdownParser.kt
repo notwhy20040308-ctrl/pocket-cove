@@ -254,29 +254,120 @@ private data class CachedMarkdownBlockSplit(
     val blocks: List<MarkdownRenderBlock>,
 )
 
+internal const val MARKDOWN_BLOCK_SPLIT_CACHE_MAX_ENTRIES = 160
+internal const val MARKDOWN_BLOCK_SPLIT_CACHE_MAX_BYTES = 4L * 1024L * 1024L
+
 /**
- * Pure-JVM & Android thread-safe LRU cache for [splitMarkdownIntoRenderBlocks] so scrolling
- * long completed replies never re-scans or re-splits Markdown blocks on the main thread.
+ * Pure-JVM & Android thread-safe dual-bounded LRU cache enforcing BOTH max entry count
+ * and estimated heap byte weight so a few giant code blocks cannot silently bloat memory.
+ */
+internal class WeightedLruCache<K : Any, V : Any>(
+    private val maxEntries: Int,
+    private val maxWeightBytes: Long,
+    private val weightOf: (V) -> Long,
+) {
+    init {
+        require(maxEntries >= 1) { "maxEntries must be >= 1" }
+        require(maxWeightBytes >= 1L) { "maxWeightBytes must be >= 1" }
+    }
+
+    private data class WeightedEntry<V>(
+        val value: V,
+        val weightBytes: Long,
+    )
+
+    private val map = LinkedHashMap<K, WeightedEntry<V>>(minOf(maxEntries, 64), 0.75f, true)
+    private var totalWeightBytes: Long = 0L
+
+    @Synchronized
+    fun get(key: K): V? = map[key]?.value
+
+    @Synchronized
+    fun put(key: K, value: V): Boolean {
+        val weight = weightOf(value).coerceAtLeast(1L)
+        val previous = map.remove(key)
+        if (previous != null) {
+            totalWeightBytes = (totalWeightBytes - previous.weightBytes).coerceAtLeast(0L)
+        }
+        if (weight > maxWeightBytes) {
+            // Single entry exceeds entire byte budget: skip caching instead of thrashing existing entries.
+            return false
+        }
+        map[key] = WeightedEntry(value, weight)
+        totalWeightBytes += weight
+        evictToLimits(maxEntries, maxWeightBytes)
+        return true
+    }
+
+    @Synchronized
+    fun size(): Int = map.size
+
+    @Synchronized
+    fun weightBytes(): Long = totalWeightBytes
+
+    @Synchronized
+    fun trimToHalf() {
+        evictToLimits(targetMaxEntries = map.size / 2, targetMaxBytes = totalWeightBytes / 2L)
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+        totalWeightBytes = 0L
+    }
+
+    private fun evictToLimits(targetMaxEntries: Int, targetMaxBytes: Long) {
+        val iter = map.entries.iterator()
+        while (iter.hasNext() && (map.size > targetMaxEntries || totalWeightBytes > targetMaxBytes)) {
+            val eldest = iter.next()
+            iter.remove()
+            totalWeightBytes = (totalWeightBytes - eldest.value.weightBytes).coerceAtLeast(0L)
+        }
+        if (map.isEmpty()) totalWeightBytes = 0L
+    }
+}
+
+/**
+ * Pure-JVM & Android thread-safe byte/entry-bounded LRU cache for [splitMarkdownIntoRenderBlocks]
+ * so scrolling long completed replies never re-scans or re-splits Markdown blocks on the main thread.
  */
 internal object MarkdownBlockSplitCache {
-    private const val MAX_ENTRIES = 160
-    private val cache = object : LinkedHashMap<String, CachedMarkdownBlockSplit>(MAX_ENTRIES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedMarkdownBlockSplit>?): Boolean =
-            size > MAX_ENTRIES
+    private val cache = WeightedLruCache<String, CachedMarkdownBlockSplit>(
+        maxEntries = MARKDOWN_BLOCK_SPLIT_CACHE_MAX_ENTRIES,
+        maxWeightBytes = MARKDOWN_BLOCK_SPLIT_CACHE_MAX_BYTES,
+        weightOf = { entry -> estimateEntryBytes(entry.source, entry.blocks) },
+    )
+
+    internal fun estimateEntryBytes(source: String, blocks: List<MarkdownRenderBlock>): Long {
+        var blockChars = 0L
+        for (block in blocks) {
+            blockChars += block.markdown.length.toLong()
+        }
+        return 256L + (source.length.toLong() + blockChars) * 2L + blocks.size.toLong() * 64L
     }
 
     private fun keyOf(markdown: String): String =
         "${markdown.length}:${markdown.hashCode()}:${markdown.take(24)}:${markdown.takeLast(16)}"
 
     fun get(markdown: String): List<MarkdownRenderBlock>? {
-        val hit = synchronized(cache) { cache[keyOf(markdown)] }
+        val hit = cache.get(keyOf(markdown))
         return if (hit != null && hit.source == markdown) hit.blocks else null
     }
 
     fun put(markdown: String, blocks: List<MarkdownRenderBlock>) {
-        synchronized(cache) {
-            cache[keyOf(markdown)] = CachedMarkdownBlockSplit(markdown, blocks)
-        }
+        cache.put(keyOf(markdown), CachedMarkdownBlockSplit(markdown, blocks))
+    }
+
+    fun size(): Int = cache.size()
+
+    fun weightBytes(): Long = cache.weightBytes()
+
+    fun trimToHalf() {
+        cache.trimToHalf()
+    }
+
+    fun clear() {
+        cache.clear()
     }
 }
 

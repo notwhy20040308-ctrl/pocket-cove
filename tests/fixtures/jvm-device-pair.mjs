@@ -2,6 +2,7 @@
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fixture, id, key } from "../e2e/gateway/fixture.mjs";
 
@@ -23,8 +24,15 @@ async function queue(site) {
   }));
 }
 try {
-  const home = await fixture(test);
   const work = await fixture(test, {}, factory ? (await import(pathToFileURL(factory))).createGateway : undefined);
+  const home = await fixture(test);
+  await home.close();
+  await home.start({
+    handoffProfile:join(home.root,"handoff.json"),
+    discoverCollaborationPeers:async()=>[{
+      name:"office",address:"127.0.0.1",port:new URL(work.url()).port,gatewayId:(await address(work)).gatewayId,
+    }],
+  });
   send({home:await address(home), work:await address(work), sessionId:"codex:"+id, key});
   for await (const line of createInterface({input:process.stdin})) {
     if (line==="restart") {

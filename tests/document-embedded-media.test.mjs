@@ -1,0 +1,285 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { createGateway } from "../gateway/create-gateway.mjs";
+import { extractMarkdownImageRefs } from "../gateway/shared/markdown-embedded-media.mjs";
+import { richMedia } from "../gateway/application/rich-media.mjs";
+import { fileReview } from "../gateway/application/file-review.mjs";
+import { reviewObservations } from "../gateway/storage/review-observations.mjs";
+import { listen } from "./helpers/listen.mjs";
+
+const exec = promisify(execFile);
+
+test("extractMarkdownImageRefs extracts prose & carousel images while skipping normal code fences", () => {
+  const docFile = "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1\\report.md";
+  const md = [
+    "# 锚图对比",
+    "",
+    "![封面图](C:/Users/Admin/.gemini/antigravity/brain/sess-1/cover.png)",
+    "",
+    "````carousel",
+    "![锚图 1 · 东区工业 (Gustave Doré 1872)](C:/Users/Admin/.gemini/antigravity/brain/sess-1/Anchor_01.jpg)",
+    "<!-- slide -->",
+    "![锚图 2 · 相对路径](./sub/Anchor_02.webp)",
+    "```markdown",
+    "![代码块示例不应解析](C:/Users/Admin/.gemini/antigravity/brain/sess-1/ignored_nested.png)",
+    "```",
+    "<!-- slide -->",
+    "![锚图 3 · file URL](file:///C:/Users/Admin/.gemini/antigravity/brain/sess-1/Anchor_03.png \"optional title\")",
+    "````",
+    "",
+    "```python",
+    "# ![普通代码块里的假图](C:/Users/Admin/.gemini/antigravity/brain/sess-1/ignored.jpg)",
+    "```",
+    "",
+    "![外链跳过](https://example.com/pic.png)",
+    "![非图片跳过](C:/Users/Admin/.gemini/antigravity/brain/sess-1/notes.md)",
+  ].join("\n");
+
+  const refs = extractMarkdownImageRefs(md, docFile);
+  assert.equal(refs.length, 4);
+  assert.deepEqual(
+    refs.map((r) => r.file),
+    [
+      "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1\\cover.png",
+      "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1\\Anchor_01.jpg",
+      "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1\\sub\\Anchor_02.webp",
+      "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1\\Anchor_03.png",
+    ]
+  );
+  assert.equal(refs[0].target, "C:/Users/Admin/.gemini/antigravity/brain/sess-1/cover.png");
+  assert.equal(refs[1].label, "锚图 1 · 东区工业 (Gustave Doré 1872)");
+  assert.equal(refs[2].target, "./sub/Anchor_02.webp");
+  assert.equal(refs[3].target, "file:///C:/Users/Admin/.gemini/antigravity/brain/sess-1/Anchor_03.png");
+});
+
+test("richMedia.projectDocumentMedia enforces roots allowlist and supports read & revocation", async () => {
+  const sessionKey = "antigravity:sess-1";
+  const root = "C:\\Users\\Admin\\.gemini\\antigravity\\brain\\sess-1";
+  const hidden = new Set();
+  const session = { id: sessionKey, archived: false, capabilities: ["read"] };
+  const fakeBytes = Buffer.from("webp-thumb-bytes");
+  let inspectCalls = 0;
+
+  const rm = richMedia({
+    gatewayId: "gw-test",
+    appKey: "test-key",
+    rootsFor: () => [root],
+    hidden,
+    peer: () => ({
+      async mediaSource(messageId) {
+        return { session, mediaWorkspace: "D:\\workspace\\dreambubble", message: { id: messageId, text: "see doc" } };
+      },
+    }),
+    storage: {
+      async inspect({ file }) {
+        inspectCalls++;
+        return {
+          identity: `id:${file}`,
+          aspectRatio: 1.5,
+          variants: ["thumb", "full", "lossless"],
+          sizeBytes: 12345,
+        };
+      },
+      async probe({ file }) {
+        return `id:${file}`;
+      },
+      async render() {
+        return fakeBytes;
+      },
+    },
+  });
+
+  try {
+    const content = [
+      "![允许图片](C:/Users/Admin/.gemini/antigravity/brain/sess-1/Anchor_01.jpg)",
+      "![越界图片](C:/Users/Admin/Desktop/secret.png)",
+    ].join("\n");
+
+    const items = await rm.projectDocumentMedia(sessionKey, {
+      session,
+      workspace: "D:\\workspace\\dreambubble",
+      messageId: "msg-1",
+      documentFile: `${root}\\plan.md`,
+      content,
+    });
+
+    assert.equal(items.length, 1);
+    assert.equal(inspectCalls, 1);
+    assert.equal(items[0].target, "C:/Users/Admin/.gemini/antigravity/brain/sess-1/Anchor_01.jpg");
+    assert.equal(items[0].kind, "image");
+    assert.equal(items[0].aspectRatio, 1.5);
+    assert.ok(items[0].mediaId.length >= 16);
+    assert.ok(items[0].revision.length === 64);
+
+    const downloaded = await rm.read({ key: sessionKey, id: items[0].mediaId, variant: "thumb" });
+    assert.deepEqual(downloaded.bytes, fakeBytes);
+
+    // Hide session -> existing document media grant is revoked.
+    hidden.add(sessionKey);
+    await assert.rejects(
+      () => rm.read({ key: sessionKey, id: items[0].mediaId, variant: "thumb" }),
+      (err) => err?.status === 404
+    );
+  } finally {
+    rm.close();
+  }
+});
+
+test("fileReview attaches live embeddedMedia on meta & body without persisting ephemeral tokens in SQLite", async () => {
+  const storage = reviewObservations(":memory:");
+  let enrichCount = 0;
+  const review = fileReview({
+    gatewayId: "gw-test",
+    key: "secret-key",
+    storage,
+    async grant(source) {
+      return {
+        file: "C:\\brain\\sess-1\\spec.md",
+        evidence: 1000,
+        mediaContext: { session: { id: source.key, capabilities: ["read"] }, workspace: "D:\\ws", messageId: source.messageId },
+        payload: {
+          ok: true,
+          sessionId: source.key,
+          title: "spec.md",
+          docKind: "markdown",
+          content: "# Spec\n\n![图1](C:/brain/sess-1/a.png)\n",
+          truncated: false,
+          mtimeMs: 1000,
+        },
+      };
+    },
+    async enrichDocumentMedia({ content }) {
+      enrichCount++;
+      assert.ok(content.includes("![图1]"));
+      return [
+        {
+          target: "C:/brain/sess-1/a.png",
+          kind: "image",
+          label: "图1",
+          mediaId: `live-token-${enrichCount}-12345678`,
+          revision: "a".repeat(64),
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          variants: ["thumb", "full"],
+        },
+      ];
+    },
+  });
+
+  try {
+    const source = { key: "antigravity:sess-1", view: "document", messageId: "msg-1", refIndex: 0 };
+    const meta1 = await review.read(source, new URLSearchParams("review=meta"));
+    assert.equal(meta1.embeddedMedia?.length, 1);
+    assert.equal(meta1.embeddedMedia[0].mediaId, "live-token-1-12345678");
+
+    const meta2 = await review.read(source, new URLSearchParams("review=meta"));
+    assert.equal(meta2.embeddedMedia?.length, 1);
+    assert.equal(meta2.embeddedMedia[0].mediaId, "live-token-2-12345678");
+
+    const body = await review.read(
+      source,
+      new URLSearchParams(`review=body&event=${meta2.review.eventId}&contentId=${meta2.review.contentId}`)
+    );
+    assert.equal(body.embeddedMedia?.length, 1);
+    assert.equal(body.embeddedMedia[0].mediaId, "live-token-3-12345678");
+  } finally {
+    review.close();
+  }
+});
+
+test("end-to-end HTTP review=meta/body & view=document serve embedded carousel images via /media/:id/:variant", { skip: process.platform !== "win32" }, async (t) => {
+  const baseTmp = join(process.cwd(), ".tmp");
+  await mkdir(baseTmp, { recursive: true });
+  const root = await mkdtemp(join(baseTmp, "doc-emb-media-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const convId = "docmedia1234";
+  const sessionKey = `antigravity:${convId}`;
+  const brain = join(root, "brain");
+  const convDir = join(brain, convId);
+  const logs = join(convDir, ".system_generated", "logs");
+  await mkdir(logs, { recursive: true });
+
+  const img1 = join(convDir, "Anchor_01.jpg");
+  const img2 = join(convDir, "Anchor_02.png");
+  const py = process.env.AGENT_POCKET_MEDIA_PYTHON || "python";
+  await exec(py, ["-I", "-B", "-c", [
+    "import sys; from PIL import Image",
+    "Image.new('RGB', (320, 180), '#4a6fa5').save(sys.argv[1], 'JPEG')",
+    "Image.new('RGBA', (200, 200), '#d97706').save(sys.argv[2], 'PNG')",
+  ].join("\n"), img1, img2], { windowsHide: true });
+
+  const docPath = join(convDir, "arch_comparison.md");
+  const docContent = [
+    "# 锚图方案对比",
+    "",
+    "````carousel",
+    `![锚图 1 · 工业密实](${img1.replaceAll("\\", "/")})`,
+    "<!-- slide -->",
+    "![锚图 2 · 相对路径](./Anchor_02.png)",
+    "````",
+  ].join("\n");
+  await writeFile(docPath, docContent, "utf8");
+
+  const msgText = `详见 [arch_comparison.md](file:///${docPath.replaceAll("\\", "/")})`;
+  const rows = JSON.stringify({
+    step_index: 101,
+    type: "PLANNER_RESPONSE",
+    source: "MODEL",
+    status: "DONE",
+    content: msgText,
+    created_at: "2026-12-16T01:00:00.000Z",
+  }) + "\n";
+  await writeFile(join(logs, "transcript.jsonl"), rows, "utf8");
+
+  const appKey = "doc-embedded-e2e-key";
+  gateway = await createGateway({
+    stateDir: join(root, "state"),
+    appKey,
+    antigravityBrain: brain,
+    antigravityUsageSnapshot: null,
+    codexHome: root,
+    lumiDatabase: join(root, "unused.sqlite"),
+  });
+  const port = await listen(gateway.server);
+  const req = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Pocket-App-Key": appKey } });
+  const encodedKey = encodeURIComponent(sessionKey);
+
+  const histRes = await req(`/api/agents/sessions/${encodedKey}/messages?limit=5`);
+  assert.equal(histRes.status, 200);
+  const hist = await histRes.json();
+  const msg = hist.messages.find((m) => m.role === "assistant");
+  assert.ok(msg?.documentRefs?.length >= 1, "expected documentRef on assistant message");
+
+  const docBase = `/api/agents/sessions/${encodedKey}/messages?view=document&messageId=${encodeURIComponent(msg.id)}&refIndex=0`;
+  const metaRes = await req(`${docBase}&review=meta`);
+  assert.equal(metaRes.status, 200);
+  const meta = await metaRes.json();
+  assert.equal(meta.embeddedMedia?.length, 2, "expected 2 embeddedMedia items in review=meta");
+
+  const bodyRes = await req(`${docBase}&review=body&event=${meta.review.eventId}&contentId=${meta.review.contentId}`);
+  assert.equal(bodyRes.status, 200);
+  const body = await bodyRes.json();
+  assert.equal(body.embeddedMedia?.length, 2, "expected 2 embeddedMedia items in review=body");
+
+  for (const item of meta.embeddedMedia) {
+    const thumbRes = await req(`/api/agents/sessions/${encodedKey}/media/${item.mediaId}/thumb`);
+    assert.equal(thumbRes.status, 200, `thumb download failed for ${item.target}`);
+    assert.equal(thumbRes.headers.get("content-type"), "image/webp");
+    const thumbBytes = await thumbRes.arrayBuffer();
+    assert.ok(thumbBytes.byteLength > 20);
+  }
+
+  // Plain view=document also returns embeddedMedia.
+  const plainRes = await req(docBase);
+  assert.equal(plainRes.status, 200);
+  const plain = await plainRes.json();
+  assert.equal(plain.embeddedMedia?.length, 2);
+});

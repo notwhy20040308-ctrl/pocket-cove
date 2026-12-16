@@ -83,8 +83,11 @@ internal sealed interface PocketIntent {
     data class SelectStreamPace(val pace: StreamingRenderPacer.PacePreset) : ControllerIntent
     data class SelectEdgeHandleSide(val left: Boolean) : ControllerIntent
     data class SelectRichMediaCacheQuota(val quotaMb: Int) : ControllerIntent
+    data class SelectRichMediaVideoCacheQuota(val quotaMb: Int) : ControllerIntent
     data class SelectSessionCacheRetention(val days: Int) : ControllerIntent
     data object ClearRichMediaCache : ControllerIntent
+    data object ClearRichMediaImageCache : ControllerIntent
+    data object ClearRichMediaVideoCache : ControllerIntent
     data object RefreshRichMediaCacheUsage : ControllerIntent
     data object Telemetry : PocketIntent
     data object Fixtures : PocketIntent

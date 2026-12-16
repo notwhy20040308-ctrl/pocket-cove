@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -174,6 +175,30 @@ internal fun resolveJumpPillTurnTargets(
     return prevUserRevIdx to nextUserRevIdx
 }
 
+internal fun resolveJumpPillTurnTargets(
+    hierarchy: TurnHierarchy,
+    visibleItems: List<LazyListItemInfo>,
+    firstVisibleItemIndex: Int,
+): Pair<Int?, Int?> {
+    val topVisibleIdx = if (visibleItems.isNotEmpty()) {
+        visibleItems[visibleItems.lastIndex].index
+    } else {
+        firstVisibleItemIndex
+    }
+    val prevUserRevIdx = hierarchy.previousMainReverseIndex(topVisibleIdx)
+        ?: hierarchy.previousMainReverseIndex(firstVisibleItemIndex)
+    var bottomAnchorIdx = firstVisibleItemIndex
+    for (i in visibleItems.indices) {
+        val item = visibleItems[i]
+        if (item.offset >= 0) {
+            bottomAnchorIdx = item.index
+            break
+        }
+    }
+    val nextUserRevIdx = hierarchy.nextMainReverseIndex(bottomAnchorIdx)
+    return prevUserRevIdx to nextUserRevIdx
+}
+
 @Composable
 internal fun rememberJumpPillNavigationState(
     listState: LazyListState,
@@ -189,11 +214,9 @@ internal fun rememberJumpPillNavigationState(
     }
     val turnTargets by remember(listState, hierarchy) {
         derivedStateOf {
-            val visible = listState.layoutInfo.visibleItemsInfo
             resolveJumpPillTurnTargets(
                 hierarchy = hierarchy,
-                visibleIndices = visible.map { it.index },
-                visibleOffsetsPx = visible.map { it.offset },
+                visibleItems = listState.layoutInfo.visibleItemsInfo,
                 firstVisibleItemIndex = listState.firstVisibleItemIndex,
             )
         }

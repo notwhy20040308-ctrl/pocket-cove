@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { readAgySqlite } from "../../../gateway/adapters/antigravity/sqlite-fallback.mjs";
 import { antigravityTelemetry } from "../../../gateway/adapters/antigravity/telemetry.mjs";
+import { createAntigravityUsage } from "../../../gateway/adapters/antigravity/usage.mjs";
 import { sessionTelemetry } from "../../../gateway/application/session-telemetry.mjs";
 
 const pack = (...values) => Buffer.concat(values);
@@ -19,6 +20,66 @@ function field(tag, value) {
   const body = Buffer.from(value);
   return pack(varint(tag * 8 + 2), varint(body.length), body);
 }
+
+test("observed model reads a linked native tail without rebuilding the ledger; rewind still uses the active branch", async t => {
+  const root = await mkdtemp(join(tmpdir(), "agy-model-tail-"));
+  const path = join(root, "trajectory.db");
+  const db = new DatabaseSync(path);
+  t.after(async () => { db.close(); await rm(root, { recursive:true, force:true }); });
+  db.exec("CREATE TABLE trajectory_meta(cascade_id); INSERT INTO trajectory_meta VALUES('root'); CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type,status,metadata); CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data)");
+  const add = db.prepare("INSERT INTO steps VALUES(?,15,3,?)");
+  const gen = db.prepare("INSERT INTO gen_metadata VALUES(?,?)");
+  for (const n of [1,2]) {
+    add.run(n,field(20,pack(field(2,n),field(3,10+n),field(4,"root"))));
+    gen.run(10+n,pack(field(1,pack(field(4,field(2,7)),field(19,"model-"+n),field(21,"Model High"))),field(2,n)));
+  }
+  let writes = 0;
+  const read = antigravityTelemetry({}, { read:async()=>undefined, resolveNative:async()=>path,
+    nativeStats:async()=>[await stat(path)] }, undefined, undefined, undefined, undefined,
+    { observeSessionSteps(_id, steps) { writes++; return steps; } });
+  const platform = {id:"antigravity",telemetry:{supported:true,supportsMainOnly:true,read}};
+  const telemetry = sessionTelemetry({ parse:()=>({platform,id:"root"}) });
+  const last = await telemetry.readObservedModel("antigravity:root");
+  assert.equal(last.actualModelId, "model-2");
+  assert.equal(last.thinkingEffort, "high");
+  assert.equal(writes, 0);
+  const full = await read("root",{mainOnly:true});
+  assert.equal(full.calls.total, 2);
+  assert.equal(writes, 1);
+  db.exec("DELETE FROM gen_metadata WHERE idx=12");
+  assert.equal((await telemetry.readObservedModel("antigravity:root")).actualModelId, "model-1");
+});
+
+test("native page reuse follows old-row edits, appends and the latest context breakdown", async t => {
+  const root = await mkdtemp(join(tmpdir(), "agy-pages-"));
+  const path = join(root, "trajectory.db");
+  const db = new DatabaseSync(path);
+  t.after(async () => { db.close(); await rm(root, { recursive:true, force:true }); });
+  db.exec("CREATE TABLE trajectory_meta(cascade_id); INSERT INTO trajectory_meta VALUES('root'); CREATE TABLE steps(idx INTEGER PRIMARY KEY,step_type,status,metadata); CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY,data)");
+  const append = n => {
+    db.prepare("INSERT INTO steps VALUES(?,15,3,?)").run(n,field(20,pack(field(2,n),field(3,n),field(4,"root"))));
+    const breakdown = field(1,pack(field(2,7),field(4,n)));
+    const report = field(9,field(10,field(3,breakdown)));
+    db.prepare("INSERT INTO gen_metadata VALUES(?,?)").run(n,pack(field(1,pack(field(4,field(2,7)),report)),field(2,n)));
+  };
+  db.exec("BEGIN");
+  for (let i=1;i<=600;i++) append(i);
+  db.exec("COMMIT");
+  const pages = {};
+  const initial = await readAgySqlite(path,"root",undefined,pages);
+  assert.equal(initial.steps.at(-1).contextBreakdown.messagesTokens,600);
+  assert.ok(pages.steps?.length > 1);
+  const retained = pages.steps[1];
+  db.exec("UPDATE steps SET status=4 WHERE idx=2");
+  append(601);
+  const updated = await readAgySqlite(path,"root",undefined,pages);
+  assert.equal(pages.steps[1],retained);
+  assert.deepEqual(updated,await readAgySqlite(path,"root"));
+  assert.equal(updated.steps[1].status,"error");
+  assert.equal(updated.steps.at(-1).contextBreakdown.messagesTokens,601);
+  db.exec("DELETE FROM gen_metadata WHERE idx>400");
+  assert.deepEqual(await readAgySqlite(path,"root",undefined,pages),await readAgySqlite(path,"root"));
+});
 
 test("SQLite distinguishes applied checkpoints from failed and unrelated steps, and keeps embedded provider counts", async () => {
   const root = await mkdtemp(join(tmpdir(), "agy-checkpoint-"));
@@ -57,6 +118,51 @@ function service(entries, families) {
   return sessionTelemetry({parse:()=>({platform,id:"root"})});
 }
 const id = "antigravity:root";
+
+test("large native telemetry shares in-flight projection, persists receipts and invalidates on update", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "agy-projection-"));
+  const path = join(dir, "root.db");
+  const db = new DatabaseSync(path);
+  const config = { stateDir: dir };
+  const source = {
+    read: async () => undefined,
+    nativeStats: async () => [await stat(path)],
+    resolveNative: async () => { resolutions++; return path; },
+  };
+  let resolutions = 0;
+  const usage = createAntigravityUsage(config, source);
+  const catalog = async () => ({ version: "1", labels: new Map([["raw", "Native high"]]) });
+  const read = antigravityTelemetry(config, source, undefined, undefined, undefined, catalog, usage);
+  t.after(async () => {
+    read.close();
+    usage.close();
+    db.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
+  db.exec("CREATE TABLE trajectory_meta(cascade_id); INSERT INTO trajectory_meta VALUES('root');" +
+    "CREATE TABLE steps(idx,step_type,status,metadata); CREATE TABLE gen_metadata(idx,data);" +
+    "CREATE TABLE padding(data); INSERT INTO padding VALUES(zeroblob(8388608))");
+  const append = n => {
+    db.prepare("INSERT INTO steps VALUES(?,15,3,?)").run(n, field(1,field(1,1800000000+n)));
+    const report = pack(field(3,"raw"), field(4,pack(field(2,128),field(3,17),field(5,0))));
+    db.prepare("INSERT INTO gen_metadata VALUES(?,?)").run(n,pack(field(1,report),field(2,n)));
+  };
+  append(1);
+  const [a,b] = await Promise.all([read("root"), read("root")]);
+  assert.equal(resolutions, 1);
+  assert.deepEqual(a.steps(2), b.steps(2));
+  assert.equal(a.latest.modelLabel, "Native high");
+  assert.equal(a.latest.promptTokens, 128);
+  append(2);
+  const now = new Date(Date.now() + 2000);
+  await utimes(path, now, now);
+  const fresh = await read("root");
+  assert.equal(fresh.calls.total, 2);
+  assert.equal(resolutions, 2);
+  const receipts = new DatabaseSync(join(dir,"antigravity-usage-receipts.sqlite"), { readOnly:true });
+  try { assert.equal(receipts.prepare("SELECT count(*) n FROM session_steps").get().n, 2); }
+  finally { receipts.close(); }
+});
 const options = (agentScope="all",overrides={}) => ({include:["overview","agents","steps","models"],agentScope,limit:20,...overrides});
 
 test("family totals, agent scopes and stable step cursor preserve the main context window", async t => {

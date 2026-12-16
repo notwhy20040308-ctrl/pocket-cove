@@ -104,8 +104,8 @@
     <string name="device_hub_add_second_title">Add a second computer (e.g. work PC)</string>
     <string name="device_hub_add_second_desc">Isolated local DB; loads 21d warm index &amp; 7d hot layer progressively</string>
     <string name="device_hub_edit_title">Edit device identity &amp; window</string>
-    <string name="device_hub_short_label">Short slot badge (top-left, blank = #%1$d)</string>
-    <string name="device_hub_short_placeholder">e.g. #%1$d / H / W</string>
+    <string name="device_hub_short_error">Use 1–6 letters (A–Z) or digits (0–9).</string>
+    <string name="device_hub_short_placeholder">Leave blank to show %1$s</string>
     <string name="device_hub_alias_label">Custom alias (hub &amp; notifications)</string>
     <string name="device_hub_alias_placeholder">e.g. Home PC / Work PC</string>
     <string name="device_hub_window_label">Default window:</string>
@@ -116,8 +116,22 @@
     <string name="device_hub_unbind_body">Removes "%1$s · %2$s" and deletes its isolated SQLite DB and local cache on this phone. Files on the PC are untouched.</string>
     <string name="device_hub_unbind_confirm">Unbind</string>
     <string name="device_hub_switching">Switching to %1$s · %2$s</string>
-    <string name="device_hub_pair_short_label">Short slot badge (optional, e.g. H / W)</string>
-    <string name="device_hub_pair_alias_label">Custom alias (hub &amp; notifications)</string>
+    <string name="device_hub_pair_short_label">Short code (optional, e.g. W1)</string>
     <string name="device_hub_pair_window_hint">Creates an isolated local DB and loads recent 21d sessions progressively (7d hot, 8-21d index, older on demand).</string>
     <string name="device_hub_pair_update_hint">Recognized existing computer "%1$s". Confirming will keep its local history and cache, updating only its address and key.</string>
+    <string name="pc_link_title">Computer collaboration</string>
+    <string name="pc_link_scope">Allow %1$s to send tasks and files to %2$s and retrieve their replies. No terminal access.</string>
+    <string name="pc_link_upgrade">Update both gateways to enable collaboration.</string>
+    <string name="pc_link_manual">Existing manual pairing retained.</string>
+    <string name="pc_link_route">The sender cannot reach the receiver. Check the device network.</string>
+    <string name="pc_link_failed">Could not confirm. Check both connections.</string>
+    <string name="pc_link_checking">Checking connection…</string>
+    <string name="pc_link_ready">Connected in this direction</string>
+    <string name="pc_link_partial">Authorized but connection unconfirmed</string>
+    <string name="pc_link_revoked">Access revoked</string>
+    <string name="pc_link_cleanup">Revoked. Sender entry pending removal.</string>
+    <string name="pc_link_off">Not authorized</string>
+    <string name="pc_link_revoke">Revoke</string>
+    <string name="pc_link_retry">Check again</string>
+    <string name="pc_link_allow">Allow</string>
 </resources>

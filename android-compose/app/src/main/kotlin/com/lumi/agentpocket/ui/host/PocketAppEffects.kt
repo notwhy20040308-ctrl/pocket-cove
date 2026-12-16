@@ -35,7 +35,7 @@ internal suspend fun runHomeDirectoryPolling(
     nextDelayMs: (hasActiveSession: Boolean, consecutiveUnchangedPolls: Int) -> Long?,
 ) {
     // Refresh immediately when returning to Home or resuming; pause while Engineering Hub is open.
-    vm.refreshSessionsAndTimeline()
+    vm.refreshHomeOnResume()
     var lastFingerprint = AdaptivePollingPolicy.directoryFingerprint(vm.state.value.sessions)
     var unchangedStreak = 0
     while (true) {
@@ -92,7 +92,15 @@ internal fun prewarmHubOverview(vm: AgentPocketViewModel, hubOverviewCache: HubO
         val snapshot = vm.state.value
         val session = snapshot.activeSession
         if (session == null) {
-            hubOverviewCache.resolve(null, snapshot.projectHub)
+            val savedScope = HubProjectScopeStore.readSavedScope(vm.store, snapshot.projectHub.coordinators)
+            if (savedScope != null) {
+                hubOverviewCache.resolve(
+                    savedScope,
+                    HubProjectScopeStore.filterHubForScope(snapshot.projectHub, savedScope, snapshot.projects)
+                )
+            } else {
+                hubOverviewCache.resolve(null, snapshot.projectHub)
+            }
         } else {
             val project = IdeaPanelPreferences(vm.store).recentProjects(session.id).firstOrNull()
                 ?: ProjectCoordinatorStore.normalizeProjectKey(session.projectId)

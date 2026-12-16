@@ -55,6 +55,8 @@ data class SessionSummary(
     val preview: String = "",
     val status: String = "idle",
     val writable: Boolean = true,
+    val archived: Boolean = false,
+    val archivedAt: String? = null,
     val updatedAt: String = "",
     val timestampMs: Long = 0L,
     val turnCount: Int = 0,
@@ -121,6 +123,22 @@ data class SessionMessagesResponse(
 data class SendMessageRequest(
     val text: String,
     val operationId: String,
+)
+
+@Serializable
+data class SessionArchiveRequest(
+    val operationId: String,
+)
+
+@Serializable
+data class SessionArchiveReceipt(
+    val ok: Boolean = true,
+    val gatewayId: String = "",
+    val sessionId: String = "",
+    val archived: Boolean = false,
+    val archivedAt: String? = null,
+    val restored: Boolean? = null,
+    val replayed: Boolean = false,
 )
 
 @Serializable

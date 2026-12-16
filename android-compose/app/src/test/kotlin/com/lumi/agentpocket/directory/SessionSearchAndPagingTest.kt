@@ -65,21 +65,21 @@ class SessionSearchAndPagingTest {
     }
 
     @Test
-    fun resolveLimitsKeepFastInitial60AndCapAt300() {
+    fun resolveLimitsKeepFastInitial60AndCapAt800() {
         assertEquals(60, SessionDirectoryPaging.resolveRefreshLimit(0))
         assertEquals(60, SessionDirectoryPaging.resolveRefreshLimit(18))
         assertEquals(120, SessionDirectoryPaging.resolveRefreshLimit(120))
-        assertEquals(300, SessionDirectoryPaging.resolveRefreshLimit(450))
+        assertEquals(800, SessionDirectoryPaging.resolveRefreshLimit(950))
 
         assertEquals(60, SessionDirectoryPaging.resolveNextPageLimit(60))
-        assertEquals(60, SessionDirectoryPaging.resolveNextPageLimit(240))
-        assertEquals(20, SessionDirectoryPaging.resolveNextPageLimit(280))
-        assertEquals(0, SessionDirectoryPaging.resolveNextPageLimit(300))
-        assertEquals(0, SessionDirectoryPaging.resolveNextPageLimit(340))
+        assertEquals(60, SessionDirectoryPaging.resolveNextPageLimit(740))
+        assertEquals(20, SessionDirectoryPaging.resolveNextPageLimit(780))
+        assertEquals(0, SessionDirectoryPaging.resolveNextPageLimit(800))
+        assertEquals(0, SessionDirectoryPaging.resolveNextPageLimit(840))
     }
 
     @Test
-    fun parsePageMetaHandlesNewGatewayOldGatewayAnd300Cap() {
+    fun parsePageMetaHandlesNewGatewayOldGatewayAnd800Cap() {
         // New gateway with explicit total & hasMore
         val newBody = JSONObject().apply {
             put("total", 142)
@@ -99,16 +99,16 @@ class SessionSearchAndPagingTest {
         assertEquals(60, metaOld.total)
         assertFalse(metaOld.hasMore)
 
-        // Cap at HOME_SESSIONS_MAX_LOADED (300) even when gateway says more exist
+        // Cap at HOME_SESSIONS_MAX_LOADED (800) even when gateway says more exist
         val hugeBody = JSONObject().apply {
-            put("total", 520)
-            put("offset", 240)
+            put("total", 1020)
+            put("offset", 740)
             put("limit", 60)
             put("hasMore", true)
         }
-        val metaCapped = SessionDirectoryPaging.parsePageMeta(hugeBody, loadedCountAfterMerge = 300, offset = 240, requestedLimit = 60)
-        assertEquals(520, metaCapped.total)
-        assertFalse("Must stop paginating once 300-session cache cap is reached", metaCapped.hasMore)
+        val metaCapped = SessionDirectoryPaging.parsePageMeta(hugeBody, loadedCountAfterMerge = 800, offset = 740, requestedLimit = 60)
+        assertEquals(1020, metaCapped.total)
+        assertFalse("Must stop paginating once 800-session cache cap is reached", metaCapped.hasMore)
     }
 
     @Test

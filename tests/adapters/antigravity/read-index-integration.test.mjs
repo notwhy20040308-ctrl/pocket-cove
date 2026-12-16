@@ -67,6 +67,21 @@ async function fixture(t, { live = false } = {}) {
   };
 }
 
+test("opening the latest tools never builds a cold transcript search index", async t => {
+  const { adapter, index, file, meter } = await fixture(t);
+  const store = index();
+  const old = lines(user(1, "Old"), planner(2, "x".repeat(1024 * 1024)));
+  await writeFile(file, old + lines(user(3, "Next"), planner(4, "", [call("tail")]), planner(5, "Done")));
+  const reader = adapter(store);
+  meter.reset();
+  assert.deepEqual((await reader.tools(id, "ag-5")).tools.map(tool => tool.id), ["tail"]);
+  assert.ok(meter.totalBytesRead < Buffer.byteLength(old));
+  assert.ok(!store.getWatermark(key));
+  await reader.searchMessages(id, "Done");
+  await appendFile(file, lines(planner(6, "", [call("more")])));
+  assert.deepEqual((await reader.tools(id, "ag-5")).tools.map(tool => tool.id), ["tail", "more"]);
+});
+
 test("Antigravity searches a warm 22 MiB transcript without reading it, then reads exactly the requested turn", async t => {
   const { adapter, index, file, meter } = await fixture(t);
   const filler = (step_index, label) => line({ ...planner(step_index, ""), type: "GENERIC", output: label + "x".repeat(256 * 1024) });

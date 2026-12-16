@@ -120,13 +120,6 @@ internal fun UnifiedMessageStream(
     )
     val reversedTurns = viewport.rows
     val latestScrollInProgress = rememberUpdatedState(onScrollInProgressChanged)
-    val hasScrollObserver = onScrollInProgressChanged != null
-    LaunchedEffect(viewport.listState, hasScrollObserver) {
-        if (!hasScrollObserver) return@LaunchedEffect
-        snapshotFlow { viewport.listState.isScrollInProgress }.collect { scrolling ->
-            latestScrollInProgress.value?.invoke(scrolling)
-        }
-    }
     val stickyHost = rememberStickyThoughtsHost(viewport.listState, topContentPadding, bottomContentPadding)
     val printedReply = remember(mapData.sessionId) { mutableStateOf<String?>(null) }
 
@@ -166,12 +159,30 @@ internal fun UnifiedMessageStream(
     val constrainInnerWidth = maxContentWidth != Dp.Unspecified
 
     val body: @Composable BoxScope.(onScrollInProgressChanged: ((Boolean) -> Unit)?) -> Unit = { hostScrollCallback ->
-        val effectiveScrollCallback = hostScrollCallback ?: onScrollInProgressChanged
-        if (effectiveScrollCallback != null) {
-            LaunchedEffect(viewport.listState, effectiveScrollCallback) {
-                snapshotFlow { viewport.listState.isScrollInProgress }
-                    .distinctUntilChanged()
-                    .collect { effectiveScrollCallback(it) }
+        val hasAnyScrollObserver = hostScrollCallback != null || onScrollInProgressChanged != null
+        if (hasAnyScrollObserver) {
+            LaunchedEffect(viewport.listState, hostScrollCallback) {
+                var lastScrolling = false
+                try {
+                    snapshotFlow { viewport.listState.isScrollInProgress }
+                        .distinctUntilChanged()
+                        .collect { scrolling ->
+                            lastScrolling = scrolling
+                            hostScrollCallback?.invoke(scrolling)
+                            val external = latestScrollInProgress.value
+                            if (external != null && external !== hostScrollCallback) {
+                                external(scrolling)
+                            }
+                        }
+                } finally {
+                    if (lastScrolling) {
+                        hostScrollCallback?.invoke(false)
+                        val external = latestScrollInProgress.value
+                        if (external != null && external !== hostScrollCallback) {
+                            external(false)
+                        }
+                    }
+                }
             }
         }
         if (reversedTurns.isEmpty()) {

@@ -190,6 +190,32 @@ function writeNativeTrajectory(file, id, entries) {
   db.close();
 }
 
+test("evicting decoded native rows keeps historical usage during subsequent appends", async t => {
+  const { root, source } = await fixture(t);
+  const scanner = source();
+  t.after(() => scanner.close());
+  const sec = Math.floor(Date.now() / 1000) - 5;
+  const first = join(root, "conversations", "first.db");
+  writeNativeTrajectory(first, "first", [{ index: 1, sec, input: 17, output: 1 }]);
+  const initial = await sweep(scanner);
+  const base = initial.changes.find(c => c.source.sourceKey === "antigravity:first");
+  assert.deepEqual(base.events.map(e => e.inputTokens), [17]);
+  const big = join(root, "conversations", "big.db");
+  writeNativeTrajectory(big, "big", []);
+  const db = new DatabaseSync(big);
+  db.exec("WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM s WHERE i<65536)" +
+    " INSERT INTO steps SELECT i,5,3,NULL FROM s");
+  db.close();
+  const full = await sweep(scanner, initial.cursor);
+  writeNativeTrajectory(first, "first", [{ index: 2, sec: sec+1, input: 23, output: 2 }]);
+  const appended = await sweep(scanner, full.cursor);
+  const change = appended.changes.find(c => c.source.sourceKey === "antigravity:first");
+  // A retained prefix must still be recognised after eviction. Losing the
+  // first event would produce replace=true and erase the existing ledger.
+  assert.equal(change.replace, false);
+  assert.deepEqual(change.events.map(e => e.inputTokens), [23]);
+});
+
 test("native-only Antigravity trajectories land in heatmap and recap without usage-monitor and adopt conversation titles", async t => {
   const root = await mkdtemp(join(tmpdir(), "ag-native-only-"));
   await mkdir(join(root, "conversations"));
@@ -303,4 +329,20 @@ test("upgrading a pre-fix index with stale monitor-only rollups backfills today 
   const idle = await upgradedIngestor.step(upgradedScanner);
   assert.equal(idle.done, true);
   assert.equal(idle.changes, 0);
+});
+
+test("monitor projections keep quoted delimiters, packed sessions, and never accept a truncated file", async t=>{
+  const {file,atMs,source}=await fixture(t);
+  const scan=source();
+  t.after(()=>scan.close());
+  const title='nested , } { [ ] " \\ 雪';
+  const steps=Array.from({length:48},(_,stepIndex)=>({stepIndex,createdAtMs:atMs+stepIndex,isComplete:true,inputTokens:7}));
+  await writeFile(file,"\uFEFF "+JSON.stringify({a:{title,steps},b:{steps:steps.slice(0,1)}},null,2)+"\n");
+  const first=await sweep(scan);
+  const events=first.changes.flatMap(c=>c.events);
+  assert.equal(events.length,49);
+  assert.ok(events.some(e=>e.sessionTitle===title));
+  await writeFile(file,JSON.stringify({a:{title,steps},b:{steps}}).slice(0,-3));
+  const broken=await sweep(scan,first.cursor);
+  assert.ok(!broken.changes.some(c=>c.events?.length));
 });

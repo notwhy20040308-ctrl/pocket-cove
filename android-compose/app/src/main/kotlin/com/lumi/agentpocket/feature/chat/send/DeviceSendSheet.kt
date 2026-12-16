@@ -57,10 +57,16 @@ private fun DeviceDelivery.label() = rejectedFileLimit?.let { DeviceSendLabel(R.
     ?: DeviceSendLabel(statusLabel())
 
 private fun DeviceDelivery.statusLabel() = when (state) {
-    "staged" -> R.string.device_send_staged
+    "staged" -> if (delegated) R.string.device_send_pc_staged else R.string.device_send_staged
+    "claimed" -> R.string.device_send_claimed
+    "transferring" -> R.string.device_send_transferring
+    "returning" -> R.string.device_send_returning
+    "returned" -> R.string.device_send_returned
+    "return_rejected" -> R.string.device_send_return_failed
+    "checking" -> R.string.device_send_check_result
     "cancelled" -> R.string.device_send_cancelled
     "queued" -> R.string.device_send_queued
-    "accepted" -> R.string.device_send_accepted
+    "accepted" -> if (delegated) R.string.device_send_target_received else R.string.device_send_accepted
     "running" -> R.string.device_send_running
     in TERMINAL_ACCEPTED_RECEIPT_STATES -> R.string.device_send_done
     in TERMINAL_ABORTED_RECEIPT_STATES -> R.string.device_send_failed
@@ -95,9 +101,25 @@ internal fun DeviceSendSheet(
     val progress = remember { MutableStateFlow<DeviceUploadProgress?>(null) }
     val transfer by progress.collectAsState()
     var failure by remember { mutableStateOf<DeviceSendLabel?>(null) }
-    var result by remember { mutableStateOf<DeviceDelivery?>(null) }
+    var result by remember(source) { mutableStateOf<DeviceDelivery?>(null) }
     var refresh by remember { mutableStateOf(0) }
-    var receipts by remember { mutableStateOf(emptyList<DeviceDelivery>()) }
+    var receipts by remember(source) { mutableStateOf(emptyList<DeviceDelivery>()) }
+    var linked by remember(source) { mutableStateOf<Set<String>?>(null) }
+    var stale by remember(source) { mutableStateOf(false) }
+    val tracking = receipts.any { it.delegated && it.pending }
+    LaunchedEffect(source, refresh, tracking) {
+        if (source == null || hosts.isEmpty()) return@LaunchedEffect
+        var wait = 3000L
+        do {
+            val peers = withContext(Dispatchers.IO) { runCatching { client.refreshDelegations(source) }.getOrNull() }
+            stale = peers == null
+            linked = peers ?: linked.orEmpty()
+            if (!tracking) break
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(30000L)
+        } while (true)
+    }
+    val delegated = linked.orEmpty().any { it.equals(selected?.target?.gatewayId, true) }
     val revision by DeviceSendClient.revision.collectAsState()
     LaunchedEffect(source, revision, refresh) {
         if (source != null) {
@@ -133,10 +155,11 @@ internal fun DeviceSendSheet(
         progress.value = null
         val message = text.trim()
         val selectedFile = file
+        val viaComputer = delegated
         scope.launch {
             try {
                 result = withContext(Dispatchers.IO) {
-                    client.submit(owner, destination, message, selectedFile, stage) { progress.value = it }
+                    client.submit(owner, destination, message, selectedFile, stage, viaComputer) { progress.value = it }
                 }
             } catch (_: InvalidDeviceFile) {
                 failure = DeviceSendLabel(R.string.device_send_file_error)
@@ -145,7 +168,7 @@ internal fun DeviceSendSheet(
             } catch (_: UnverifiedDeviceFile) {
                 failure = DeviceSendLabel(R.string.device_send_integrity_error)
             } catch (_: DestinationUnavailable) {
-                failure = DeviceSendLabel(R.string.device_send_not_posted)
+                failure = DeviceSendLabel(if (viaComputer) R.string.device_send_source_offline else R.string.device_send_not_posted)
             } catch (_: DestinationRefused) {
                 failure = DeviceSendLabel(R.string.device_send_refused)
             } catch (_: Exception) {
@@ -198,6 +221,12 @@ internal fun DeviceSendSheet(
                         "${host?.displayShortBadge().orEmpty()} ${host?.displayTitle().orEmpty()} · ${destination.title}",
                         color = tokens.colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    val mode = when {
+                        linked == null -> stringResource(R.string.device_send_checking_route)
+                        delegated -> stringResource(R.string.device_send_via_pc, index.activeEntry().displayTitle())
+                        else -> stringResource(R.string.device_send_direct)
+                    }
+                    Text(mode, color = tokens.colors.inkSecondary, fontSize = 13.sp)
                 }
                 val size = file?.size
                 val validSize = size == null || size in 1L..DeviceAttachmentLimits.CHUNKED.toLong()
@@ -219,7 +248,7 @@ internal fun DeviceSendSheet(
                     }
                     PocketButton(
                         stringResource(if (busy) R.string.device_send_sending else R.string.device_send_send),
-                        enabled = !busy && selected != null && (text.isNotBlank() || file != null) && validSize,
+                        enabled = !busy && linked != null && selected != null && (text.isNotBlank() || file != null) && validSize,
                         onClick = { send(false) },
                     )
                 }
@@ -230,7 +259,7 @@ internal fun DeviceSendSheet(
                         color = tokens.colors.accent,
                     )
                     !validSize -> Text(stringResource(R.string.device_send_file_error))
-                    failure?.resource == R.string.device_send_not_posted && selected != null -> {
+                    failure?.resource == R.string.device_send_not_posted && selected != null && !delegated -> {
                         Text(stringResource(R.string.device_send_not_posted))
                         PocketButton(
                             stringResource(R.string.device_send_stage), { send(true) },
@@ -245,6 +274,7 @@ internal fun DeviceSendSheet(
             if (recent != null) {
                 Text("${recent.title} · ${recent.label().text()}", color = tokens.colors.accent)
             }
+            if (tracking && stale) Text(stringResource(R.string.device_send_refresh_failed), color = tokens.colors.inkSecondary)
             DeviceSessionList(client, hosts, refresh, receipts, selected, showTargets = result == null) {
                 if (!busy) {
                     selected = it
@@ -275,6 +305,7 @@ private fun DeviceSessionList(
     val receiptScope = rememberCoroutineScope()
     val currentSelection by rememberUpdatedState(selected)
     var showHistory by remember { mutableStateOf(false) }
+    var cancelFailed by remember(refresh) { mutableStateOf(false) }
     if (showTargets) {
         LaunchedEffect(keys) {
             val destination = currentSelection
@@ -322,14 +353,25 @@ private fun DeviceSessionList(
                         entry.reference.ifBlank { entry.operationId.take(8) },
                     fontSize = 13.sp,
                 )
+                if (entry.state == "transferring" && entry.bytes > 0) {
+                    Text(stringResource(R.string.device_send_progress, entry.transferred, entry.bytes), color = colors.accent)
+                }
+                if (entry.answer.isNotBlank()) {
+                    Text(entry.answer, maxLines = if (showHistory) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+                }
                 if (entry.state == "staged") {
                     PocketButton(
                         stringResource(R.string.device_send_cancel_stage),
-                        { receiptScope.launch(Dispatchers.IO) { client.cancel(entry) } },
+                        {
+                            receiptScope.launch {
+                                cancelFailed = withContext(Dispatchers.IO) { runCatching { client.cancel(entry) }.isFailure }
+                            }
+                        },
                         tone = PocketButtonTone.GHOST, compact = true,
                     )
                 }
             }
+            if (cancelFailed) item { Text(stringResource(R.string.device_send_cancel_failed)) }
         }
         if (showTargets) {
             for (host in hosts) {

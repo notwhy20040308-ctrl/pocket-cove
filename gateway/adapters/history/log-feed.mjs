@@ -44,6 +44,15 @@ async function findEarlier(fd, offset, needle, accept) {
   }
 }
 
+export async function findEarlierRecord(file, offset, needle, accept) {
+  const fd = await openLog(file);
+  try {
+    return await findEarlier(fd, offset, needle, accept);
+  } finally {
+    await fd.close();
+  }
+}
+
 export async function firstPrompt(file, parse) {
   const fd = await openLog(file);
   try {

@@ -17,10 +17,9 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
                 vm.stopActiveSession()
             }
             PocketIntent.ClearGoal -> {
-                val state = vm.state.value
-                val session = state.activeSession ?: return false
-                val hasActiveGoal = state.sessionGoal != null || state.runProgress?.goal != null
-                if (!hasActiveGoal && (!session.writable || !state.sessionCanClearGoal)) return false
+                // A cleared server goal may leave a local command receipt. Only
+                // SessionPauseActions decides whether a native request is needed.
+                if (vm.state.value.activeSession == null) return false
                 vm.clearActiveSessionGoal()
             }
             is PocketIntent.Rename -> vm.renameActiveSession(intent.title)
@@ -74,8 +73,11 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
             is PocketIntent.SelectStreamPace -> vm.setStreamPacePreset(intent.pace)
             is PocketIntent.SelectEdgeHandleSide -> vm.setEdgeHandleLeft(intent.left)
             is PocketIntent.SelectRichMediaCacheQuota -> vm.setRichMediaCacheQuota(intent.quotaMb)
+            is PocketIntent.SelectRichMediaVideoCacheQuota -> vm.setRichMediaVideoCacheQuota(intent.quotaMb)
             is PocketIntent.SelectSessionCacheRetention -> vm.setSessionCacheRetention(intent.days)
             PocketIntent.ClearRichMediaCache -> vm.clearRichMediaCache()
+            PocketIntent.ClearRichMediaImageCache -> vm.clearRichMediaImageCache()
+            PocketIntent.ClearRichMediaVideoCache -> vm.clearRichMediaVideoCache()
             PocketIntent.RefreshRichMediaCacheUsage -> vm.refreshRichMediaCacheUsage()
         }
         return true

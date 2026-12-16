@@ -46,6 +46,8 @@ import com.lumi.agentpocket.core.port.HomeHeadlessPresenter
 import com.lumi.agentpocket.core.theme.LocalEngineeringHubController
 import com.lumi.agentpocket.core.theme.LocalFullscreenModeController
 import com.lumi.agentpocket.material.engine.LocalMaterialThemeV3
+import com.lumi.agentpocket.ui.components.controls.PocketButton
+import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.QuotaLayoutMode
@@ -89,6 +91,13 @@ internal fun UnifiedHomeScreen(
     LaunchedEffect(navigationCovered) { onSubrouteChanged(navigationCovered) }
     var homeSessionsTab by rememberSaveable { mutableIntStateOf(HomeSessionsTab.DEFAULT_INDEX) }
     var grouping by rememberSaveable { mutableStateOf(RecentGrouping.TIME) }
+    var showArchivedInRecent by rememberSaveable { mutableStateOf(false) }
+    var archivedRefreshNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(route) {
+        if (route != "recent" && showArchivedInRecent) {
+            showArchivedInRecent = false
+        }
+    }
     var quickPlatform by remember { mutableStateOf<String?>(null) }
     var quickSelection by remember { mutableStateOf<String?>(null) }
     var quickDragging by remember { mutableStateOf(false) }
@@ -161,7 +170,13 @@ internal fun UnifiedHomeScreen(
         inSubroute = route != "home",
         quickOpen = quickPlatform != null,
         closeQuick = ::closeQuick,
-        goHome = { route = "home" },
+        goHome = {
+            if (route == "recent" && showArchivedInRecent) {
+                showArchivedInRecent = false
+            } else {
+                route = "home"
+            }
+        },
     )
 
     val density = LocalDensity.current
@@ -234,7 +249,11 @@ internal fun UnifiedHomeScreen(
                                 onRequestArchiveSession = onRequestArchiveSession,
                             )
                         } else {
-                            val listKey = if (route == "recent") "$route-${grouping.name}" else route
+                            val listKey = if (route == "recent") {
+                                "$route-${if (showArchivedInRecent) "ARCHIVED" else grouping.name}"
+                            } else {
+                                route
+                            }
                             savedLists.SaveableStateProvider(listKey) {
                                 val listState = rememberLazyListState()
                                 LaunchedEffect(listState, onScrollInProgress) {
@@ -360,6 +379,16 @@ internal fun UnifiedHomeScreen(
                                             homeSectionOrder.forEach { section ->
                                                 when (section) {
                                                     HomeLayoutSection.SESSIONS -> item(key = "home_sessions_tabs") {
+                                                        val openArchivedFromHome: (() -> Unit)? =
+                                                            if (!offline && !state.offlineDemoMode) {
+                                                                {
+                                                                    search.close()
+                                                                    showArchivedInRecent = true
+                                                                    route = "recent"
+                                                                }
+                                                            } else {
+                                                                null
+                                                            }
                                                         Box(modifier = Modifier.fillMaxWidth().testTag(section.testTag)) {
                                                             HomeDirectorySessions(
                                                                 presentation = presentation,
@@ -373,6 +402,7 @@ internal fun UnifiedHomeScreen(
                                                                 onOpenSession = onOpenSession,
                                                                 onRequestArchiveSession = onRequestArchiveSession,
                                                                 onShowMore = { route = "recent" },
+                                                                onOpenArchived = openArchivedFromHome,
                                                             ) {
                                                                 val sessionsPhase = resolveHomeSessionsSurfacePhase(
                                                                     sessionCount = sessions.size,
@@ -434,6 +464,21 @@ internal fun UnifiedHomeScreen(
                                                                                 tokens = tokens,
                                                                                 provider = provider,
                                                                             )
+                                                                            if (!offline && !state.offlineDemoMode) {
+                                                                                PocketButton(
+                                                                                    text = stringResource(R.string.home_archived_action_view_entry),
+                                                                                    onClick = {
+                                                                                        search.close()
+                                                                                        showArchivedInRecent = true
+                                                                                        route = "recent"
+                                                                                    },
+                                                                                    tone = PocketButtonTone.SECONDARY,
+                                                                                    compact = true,
+                                                                                    leadingIcon = { tint ->
+                                                                                        ArchivedBoxGlyph(tint = tint, size = 14.dp)
+                                                                                    },
+                                                                                )
+                                                                            }
                                                                         }
 
                                                                         HomeSessionsSurfacePhase.CONTENT -> UnifiedHomeSessionsSection(
@@ -445,6 +490,7 @@ internal fun UnifiedHomeScreen(
                                                                             onOpenSession = onOpenSession,
                                                                             onRequestArchiveSession = onRequestArchiveSession,
                                                                             onShowMore = { route = "recent" },
+                                                                            onOpenArchived = openArchivedFromHome,
                                                                             tokens = tokens,
                                                                             provider = provider,
                                                                         )
@@ -526,6 +572,8 @@ internal fun UnifiedHomeScreen(
                                         onOpenSession = onOpenSession,
                                         onRequestArchiveSession = onRequestArchiveSession,
                                         onLoadMoreSessions = onLoadMoreSessions,
+                                        showArchivedInRecent = showArchivedInRecent,
+                                        archivedRefreshNonce = archivedRefreshNonce,
                                         tokens = tokens,
                                         provider = provider,
                                     )
@@ -550,15 +598,37 @@ internal fun UnifiedHomeScreen(
                 runningCount = running.size,
                 platformSessionCount = activePlatform?.let { byPlatform[it].orEmpty().size } ?: sessions.size,
                 grouping = grouping,
+                archivedSelected = showArchivedInRecent,
                 onHeaderHeightChanged = { headerHeightPx = it },
                 onBackToHome = onDirectoryBack,
-                onSelectGrouping = { grouping = it },
+                onSelectGrouping = {
+                    showArchivedInRecent = false
+                    grouping = it
+                },
+                onSelectArchived = {
+                    search.close()
+                    showArchivedInRecent = true
+                },
+                onToggleArchived = {
+                    if (showArchivedInRecent) {
+                        showArchivedInRecent = false
+                    } else {
+                        search.close()
+                        showArchivedInRecent = true
+                    }
+                },
                 onOpenTelemetry = onOpenTelemetry,
                 onOpenCreateSession = onOpenCreateSession,
                 onToggleNight = onToggleNight,
                 onOpenSettings = onOpenSettings,
                 onOpenUsageHeatmap = onOpenUsageHeatmap,
-                onRefresh = onRefresh,
+                onRefresh = {
+                    if (route == "recent" && showArchivedInRecent) {
+                        archivedRefreshNonce++
+                    } else {
+                        onRefresh()
+                    }
+                },
                 search = search,
                 tokens = tokens,
                 provider = provider,

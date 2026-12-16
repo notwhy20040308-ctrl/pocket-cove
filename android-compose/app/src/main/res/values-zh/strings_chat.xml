@@ -88,6 +88,7 @@
     <string name="chat_composer_input_desc">消息输入框</string>
     <string name="chat_composer_interrupt_turn_desc">中止本轮</string>
     <string name="chat_composer_offline_draft">离线状态 · 草稿仅存本地</string>
+    <string name="chat_composer_archived_session">该会话已归档，当前仅可查看</string>
     <string name="chat_composer_readonly_session">当前会话为只读</string>
     <string name="chat_composer_replay_inplace_desc">将修改后的内容追加到会话</string>
     <string name="chat_composer_send_message">发送消息</string>
@@ -388,10 +389,12 @@
     <string name="chat_subagent_open_dashboard">查看执行看板</string>
     <string name="chat_subagent_running">子代理正在执行任务</string>
     <string name="chat_table_scroll_hint">左右滑动查看完整表格</string>
+    <string name="chat_tag_chars_count">%1$d 字</string>
     <string name="chat_tag_empty_block">（空块）</string>
     <string name="chat_tag_empty_content">（空内容）</string>
     <string name="chat_tag_generating">生成中…</string>
     <string name="chat_tag_generating_content">正在生成内容…</string>
+    <string name="chat_tag_lines_count">%1$d 行</string>
     <string name="chat_telemetry_basis_excludes_cache">输入口径：不含缓存复用</string>
     <string name="chat_telemetry_basis_includes_cache">输入口径：含缓存复用</string>
     <string name="chat_telemetry_context_and_status_desc">上下文占用与会话状态</string>
@@ -712,6 +715,18 @@
     <string name="chat_reader_html_exit_fullscreen">退出全屏</string>
     <string name="chat_reader_html_review_toggle">审阅</string>
     <string name="chat_reader_html_text_zoom_desc">切换报告字号缩放</string>
+    <string name="chat_markdown_carousel_counter">多图 %1$d / %2$d</string>
+    <string name="chat_markdown_carousel_prev_cd">上一页</string>
+    <string name="chat_markdown_carousel_next_cd">下一页</string>
+    <string name="chat_markdown_image_expand_caption">展开图注</string>
+    <string name="chat_markdown_image_collapse_caption">收起图注</string>
+    <string name="chat_markdown_image_unavailable">该本地图片暂不可预览</string>
+    <string name="chat_markdown_image_tap_zoom">查看大图</string>
+    <string name="chat_markdown_alert_note">说明</string>
+    <string name="chat_markdown_alert_tip">提示</string>
+    <string name="chat_markdown_alert_important">重要</string>
+    <string name="chat_markdown_alert_warning">注意</string>
+    <string name="chat_markdown_alert_caution">警示</string>
 
     <!-- P-1OD / P-1OF: Goal Mode Status Strip & Edge Handle Beacon -->
     <string name="chat_goal_mode_active_title">目标模式运行中</string>

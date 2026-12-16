@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -100,6 +104,9 @@ internal fun PadHomeSessionsColumn(
     onArchiveSession: (String) -> Unit,
     onLoadMoreSessions: () -> Unit,
     modifier: Modifier = Modifier,
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    onDismissModal: (() -> Unit)? = null,
+    externalRefreshNonce: Int = 0,
     onScrollInProgressChanged: ((Boolean) -> Unit)? = null,
     fastScrollerSide: FastScrollerSide = LocalFastScrollerSide.current,
 ) {
@@ -151,6 +158,8 @@ internal fun PadHomeSessionsColumn(
     var selectedTabIndex by rememberSaveable {
         mutableIntStateOf(memory?.tab?.pageIndex ?: HomeSessionsTab.DEFAULT_INDEX)
     }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    var archivedRefreshNonce by remember { mutableIntStateOf(0) }
 
     val sortedSessions = remember(view.sessions) {
         HomeHeadlessPresenter.sortSessions(view.sessions)
@@ -215,7 +224,7 @@ internal fun PadHomeSessionsColumn(
             .then(cardMod)
             .padding(top = 10.dp),
     ) {
-        if (platformFilter != null) {
+        if (platformFilter != null && !showArchived) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -261,6 +270,99 @@ internal fun PadHomeSessionsColumn(
             }
         }
 
+        if (showArchived) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val backLabel = stringResource(R.string.home_archived_back_all)
+                val backChipMod = with(surfaceProvider) {
+                    Modifier
+                        .clip(tokens.shapes.chip)
+                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                        .semantics { contentDescription = backLabel }
+                        .clickable(role = Role.Button) { showArchived = false }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                }
+                Row(
+                    modifier = backChipMod,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = tokens.colors.inkPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = backLabel,
+                        fontSize = 11.5.sp,
+                        fontFamily = tokens.typography.metaFont,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.colors.inkPrimary,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    ArchivedBoxGlyph(tint = tokens.colors.accent, size = 15.dp)
+                    Text(
+                        text = stringResource(R.string.home_archived_title),
+                        fontSize = 13.sp,
+                        fontFamily = tokens.typography.titleFont,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.inkPrimary,
+                        maxLines = 1,
+                    )
+                }
+                val refreshDesc = stringResource(R.string.common_refresh)
+                val refreshChipMod = with(surfaceProvider) {
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                        .semantics { contentDescription = refreshDesc }
+                        .clickable(role = Role.Button) { archivedRefreshNonce++ }
+                }
+                Box(
+                    modifier = refreshChipMod,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = tokens.colors.inkSecondary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                surfaceProvider.ChromeDivider(tokens = tokens)
+            }
+            ArchivedSessionsPane(
+                embeddedInPad = true,
+                topPadding = 4.dp,
+                bottomPadding = 12.dp,
+                externalQuery = searchQuery,
+                onExternalQueryChange = onSearchQueryChange,
+                refreshNonce = archivedRefreshNonce + externalRefreshNonce,
+                onSessionOpened = { onDismissModal?.invoke() },
+                tokens = tokens,
+                provider = surfaceProvider,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+            return@Column
+        }
+
         val buttonColors = ButtonDefaults.textButtonColors(contentColor = tokens.colors.accent)
         CyclicSwipeTabs(
             tabCount = HomeSessionsTab.entries.size,
@@ -281,19 +383,49 @@ internal fun PadHomeSessionsColumn(
                 )
             },
             tabBar = { motion, selectTab ->
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     UnifiedHomeSlidingTabBar(
                         motion = motion,
                         projection = projection,
                         colors = colors,
                         tokens = tokens,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         onSelectTab = selectTab,
                     )
+                    val archivedLabel = stringResource(R.string.home_group_archived)
+                    val archivedPillMod = with(surfaceProvider) {
+                        Modifier
+                            .clip(tokens.shapes.chip)
+                            .chipSurface(tokens = tokens, tint = tokens.colors.accent, selected = false)
+                            .semantics {
+                                contentDescription = archivedLabel
+                                selected = false
+                            }
+                            .clickable(role = Role.Button) { showArchived = true }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    }
+                    Row(
+                        modifier = archivedPillMod,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ArchivedBoxGlyph(tint = tokens.colors.inkSecondary, size = 13.5.dp)
+                        Text(
+                            text = archivedLabel,
+                            fontSize = 11.5.sp,
+                            fontFamily = tokens.typography.metaFont,
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.colors.inkSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 HorizontalDivider(
                     thickness = dividerThickness,

@@ -58,6 +58,10 @@ test("a discovered PC receives only its invitation; explicit local confirmation 
   assert.equal(installs,0);
   assert.equal((await ui.confirm({...input,administrator:true})).ok,true);
   assert.equal(installs,1);
+  assert.deepEqual(await ui.peers(async()=>[]),[{name:home.name,gatewayId:home.gatewayId,incomingOnly:true}]);
+  const liveHome = {name:home.name,gatewayId:home.gatewayId,address:home.ip};
+  assert.deepEqual(await ui.peers(async()=>[liveHome]),[liveHome]);
+  assert.deepEqual(await ui.peers(async()=>[{...liveHome,gatewayId:work.gatewayId}]),[{...liveHome,gatewayId:work.gatewayId}]);
   const args=await home.link.connection(work.gatewayId);
   assert.equal(args.at(-1),work.ip);
   assert.equal(args.at(-2),"developer");
@@ -65,6 +69,24 @@ test("a discovered PC receives only its invitation; explicit local confirmation 
   const output=execFileSync("ssh",["-G",...args],{encoding:"utf8",windowsHide:true,stdio:["ignore","pipe","pipe"]});
   assert.match(output,/^user developer\r?$/m);
   assert.match(output,/^hostname 100\.80\.0\.2\r?$/m);
+  // Switching direction must not reuse the first grant, even between the same PCs.
+  const local = enrollment(home,{link:home.link,user:async()=>({account:"homeuser",administrator:false}),
+    install:async item=>{
+      assert.equal(item.ip,work.ip);
+      assert.equal(item.address,home.ip);
+      assert.notEqual(item.fingerprint,offer.fingerprint);
+      return {ok:true,hostKey};
+    }});
+  assert.deepEqual((await local.pending()).outgoing,[{gatewayId:work.gatewayId,status:"configured"}]);
+  assert.equal((await ui.request(home.gatewayId)).status,"waiting_for_local_approval");
+  assert.deepEqual((await ui.pending()).outgoing,[{gatewayId:home.gatewayId,status:"requested"}]);
+  const [reverse] = (await local.pending()).requests;
+  assert.equal(reverse.accepted,false);
+  assert.equal((await ui.pending()).requests[0].accepted,true);
+  assert.equal((await local.confirm({...reverse,account:"homeuser",administrator:false})).code,"CONFIGURED");
+  assert.equal((await ui.request(home.gatewayId)).status,"configured");
+  assert.deepEqual((await work.link.connection(home.gatewayId)).slice(-2),["homeuser",home.ip]);
+  assert.equal(installs,1);
   offline=true;
   assert.deepEqual(await home.link.connection(work.gatewayId),args);
 });

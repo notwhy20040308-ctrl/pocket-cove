@@ -2,6 +2,7 @@ package com.lumi.agentpocket
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -110,12 +111,31 @@ internal suspend fun WorkbenchDirectoryController.observeCacheGateway(response: 
     cacheGatewayId = observed
 }
 
-internal fun WorkbenchDirectoryController.performRefreshDirectory(includeTimeline: Boolean) {
-    if (state.value.offlineDemoMode) return
-    if (!includeTimeline && directoryRefreshJob?.isActive == true) return
-    directoryRefreshJob?.cancel()
+/** One slot per PC. Cancellation alone cannot stop a blocking HTTP read. */
+internal class DirectoryRefreshSlot {
+    private var job: Job? = null
+    private var generation = -1L
+    private var full = false
+
+    @Synchronized
+    fun start(epoch: Long, includeTimeline: Boolean, reuseActive: Boolean, launch: () -> Job) {
+        if (job?.isActive == true && epoch == generation && (!includeTimeline || (reuseActive && full))) return
+        job?.cancel()
+        generation = epoch
+        full = includeTimeline
+        job = launch()
+    }
+
+    @Synchronized
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
+
+internal fun WorkbenchDirectoryController.performRefreshDirectory(includeTimeline: Boolean): Job {
     val reqToken = directoryEpoch.captureToken()
-    directoryRefreshJob = scope.launch(Dispatchers.IO) {
+    return scope.launch(Dispatchers.IO) {
         try {
             val accountCacheDue = android.os.SystemClock.elapsedRealtime() - lastDirectoryAccountsMs >= ACCOUNT_REFRESH_INTERVAL_MS
             val prefetchAccounts = state.value.fixtureScenario == WorkbenchModels.FixtureScenario.LIVE &&

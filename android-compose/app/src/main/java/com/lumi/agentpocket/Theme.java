@@ -6,14 +6,14 @@ import android.graphics.Color;
  * Pure color & label helpers retained for Java model synthesis (`PocketModels`).
  */
 final class Theme {
-    // Pure luminous bubble colors (Mint, Iris, Coral, Amber, Azure, Rose)
+    // Pure luminous bubble colors (Mint, Iris, Coral, Amber, Azure, Rose) — pure ARGB so PocketModels stays JVM-testable.
     static final int[] BUBBLE_HUES = new int[]{
-            Color.rgb(42, 186, 170),  // Mint Teal
-            Color.rgb(122, 104, 224), // Lavender Iris
-            Color.rgb(238, 108, 138), // Rose Coral
-            Color.rgb(74, 154, 236),  // Sky Azure
-            Color.rgb(238, 158, 62),  // Sunlit Amber
-            Color.rgb(168, 106, 214)  // Orchid Violet
+            0xFF2ABAAA, // Mint Teal
+            0xFF7A68E0, // Lavender Iris
+            0xFFEE6C8A, // Rose Coral
+            0xFF4A9AEC, // Sky Azure
+            0xFFEE9E3E, // Sunlit Amber
+            0xFFA86AD6  // Orchid Violet
     };
 
     static int stableHue(String key) {
@@ -39,10 +39,25 @@ final class Theme {
     }
 
     static int parseColorSafe(String hex, int fallback) {
-        if (hex == null || hex.trim().isEmpty()) return fallback;
+        if (hex == null) return fallback;
+        String trimmed = hex.trim();
+        if (trimmed.isEmpty()) return fallback;
+        if (trimmed.startsWith("#")) {
+            String digits = trimmed.substring(1);
+            try {
+                if (digits.length() == 6) {
+                    return 0xFF000000 | Integer.parseInt(digits, 16);
+                }
+                if (digits.length() == 8) {
+                    return (int) Long.parseLong(digits, 16);
+                }
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
         try {
-            return Color.parseColor(hex.trim());
-        } catch (Exception e) {
+            return Color.parseColor(trimmed);
+        } catch (Throwable e) {
             return fallback;
         }
     }
