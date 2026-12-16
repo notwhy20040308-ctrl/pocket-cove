@@ -105,6 +105,8 @@ jobs:
             process.exit(r.status ?? 1);
           '
         shell: bash
+      - name: Pack & Smoke-Test Portable Gateway ZIP
+        run: node scripts/smoke_portable_gateway.mjs
 
   android:
     name: Android JVM Unit Tests & Ratchets

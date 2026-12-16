@@ -1,25 +1,24 @@
 {
   "schemaVersion": 1,
   "project": "agent-pocket",
-  "title": "AgentPocket 系统架构唯一真相源",
+  "title": "Pocket Cove 系统架构唯一真相源",
   "stage": {
-    "mode": "personal_single_user_evolution",
-    "label": "个人单用户高频演进期",
+    "mode": "open_source_local_first",
+    "label": "本地优先开源演进期",
     "allowsControlledBreakingChanges": true,
     "principles": [
-      "真机可用优先，快速迭代",
-      "允许高收益的受控破坏性架构重构",
-      "保留上一稳定版回退与写域隔离",
-      "按原生能力呈现平台差异"
+      "本地优先与零云中转，真机流畅体验优先",
+      "单份组件契约 + SPI 皮肤解耦",
+      "保留上一稳定版回退与发布强门禁",
+      "按原生能力诚实呈现平台差异"
     ]
   },
   "baseline": {
-    "repoCommit": "eb9ea3a9",
-    "gatewayVersion": "0.1.0-coordination.143",
-    "androidVersion": "1.0.213",
-    "androidVersionCode": 231,
-    "apmCommit": "8ebe3a9",
-    "updatedAt": "2026-12-02T03:43:00+08:00"
+    "releaseVersion": "0.1.14",
+    "gatewayVersion": "0.1.0-coordination.277",
+    "androidPackageName": "com.pocketcove.app",
+    "mobileRoutesRevision": "mobile-v2.6",
+    "updatedAt": "2026-12-16T00:00:00Z"
   },
   "syncTargets": [
     {
@@ -46,11 +45,11 @@
       "tags": [
         "stage"
       ],
-      "summary": "固定四端版本及三条演进路线",
+      "summary": "开源基线版本与演进路线",
       "hasDiagrams": false,
-      "sha256": "a3447b6d166328c00fa29ffa8d8276f6fcd7e4e90655f85a4ea118efed5b8781",
-      "bytes": 2339,
-      "lineCount": 16
+      "sha256": "177d3a54b3dd5c0cf38811856000a3cc822cf69f11db060f53fbcb0883bed206",
+      "bytes": 2310,
+      "lineCount": 15
     },
     {
       "id": "01-layers-and-topology",
@@ -114,10 +113,10 @@
       "tags": [
         "platform"
       ],
-      "summary": "四平台逐项差异和拟议动作声明",
+      "summary": "开源平台能力矩阵与扩展契约",
       "hasDiagrams": false,
-      "sha256": "6c66af3c54a77414e249e5083c518a3a978aaee4a492c309eb563aefac495e90",
-      "bytes": 5870,
+      "sha256": "3ed0f971660f8bab403523933f5d63b728b24ea9f47a7f49c38edbec5965183f",
+      "bytes": 5913,
       "lineCount": 34
     },
     {
@@ -133,8 +132,8 @@
       ],
       "summary": "七个接口域及二期架构读取契约",
       "hasDiagrams": false,
-      "sha256": "4a00f44959e597bc6594413d69bc9e17bc0a2d0becfe23c50ec2f759b53d1f29",
-      "bytes": 17910,
+      "sha256": "1c4b4689bc2ddc48501d4ab979cbddf0cf8d18dd3104e682107d32ed1f3d7f6c",
+      "bytes": 17914,
       "lineCount": 122
     },
     {
@@ -184,11 +183,11 @@
         "theme",
         "plugins"
       ],
-      "summary": "页面归属、换肤、独立更新与故障恢复",
+      "summary": "SPI 双皮肤、光学管线、v3 动态主题与新手引导",
       "hasDiagrams": true,
-      "sha256": "bb8b381edd7f15b689d40eedc31d682576c3fb5fe575ce42b712d01409594b2e",
-      "bytes": 23106,
-      "lineCount": 151
+      "sha256": "8e1c1cb6d5f457ac631aeaf8a4119a20066bedc2425bd82d57b033287a48d06a",
+      "bytes": 6311,
+      "lineCount": 52
     }
   ]
 }

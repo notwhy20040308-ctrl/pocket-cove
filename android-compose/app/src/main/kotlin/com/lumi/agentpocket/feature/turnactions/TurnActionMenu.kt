@@ -41,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.theme.LocalizedAlertDialog
+import com.lumi.agentpocket.ui.components.controls.PocketButton
+import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.components.controls.PocketSwitch
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CancellationException
@@ -690,8 +692,8 @@ internal fun ProvideTurnActions(
     val confirmation = confirmationState.current ?: return
     if (confirmation.sessionId != sessionId) return
     SideEffect { confirmation.expireIfOutdated(refreshSignal) }
-    LaunchedEffect(confirmation, confirmation.result) {
-        val result = confirmation.result ?: return@LaunchedEffect
+    LaunchedEffect(confirmation, confirmation.settledResult) {
+        val result = confirmation.settledResult ?: return@LaunchedEffect
         if (!confirmation.receiptOnly && confirmationState.current === confirmation) {
             confirmationState.current = null
             finished(result)
@@ -978,6 +980,15 @@ internal fun ProvideTurnActions(
                 }
             },
             dismissButton = {
+                if (confirmation.result == null && confirmation.hasAttempt && !confirmation.busy && !canEdit) {
+                    PocketButton(
+                        text = stringResource(R.string.turn_actions_discard_receipt),
+                        onClick = { confirmationState.discard(confirmation) },
+                        tone = PocketButtonTone.GHOST,
+                        compact = true,
+                        accentColor = if (confirmation.needsReceipt) dangerColor else supportingInk,
+                    )
+                }
                 TextButton(
                     onClick = dismiss,
                     enabled = !confirmation.busy,

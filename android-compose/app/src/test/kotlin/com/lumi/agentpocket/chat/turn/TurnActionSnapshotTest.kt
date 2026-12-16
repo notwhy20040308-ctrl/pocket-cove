@@ -575,6 +575,172 @@ class TurnActionSnapshotTest {
         assertFalse(twoInputSnap.requiresMultiInputLossWarning(TurnAction.editAndResend, revertOriginal = true))
     }
 
+    @Test fun appendOnlyEditAndResendStaysEditableDuringLiveStreamingAndUsesPreflightExpectedTurnId() {
+        fun signal(
+            running: Boolean = false,
+            currentTurnId: String = "head-1",
+            queuedCount: Int = 0,
+            chatLoadedNonce: Long = 1L,
+            hasCancelableQueued: Boolean = false,
+            writable: Boolean = true,
+            capabilities: Set<String> = setOf("turnActions"),
+            platformAgent: String = "antigravity",
+            chatOpenNonce: Long = 3L,
+            turnWriteRevision: Long = 2L,
+            rowTurnId: String = TURN
+        ) = TurnActionRefreshSignal(
+            running = running,
+            currentTurnId = currentTurnId,
+            queuedCount = queuedCount,
+            chatLoadedNonce = chatLoadedNonce,
+            hasCancelableQueued = hasCancelableQueued,
+            writable = writable,
+            capabilities = capabilities,
+            online = true,
+            platformAgent = platformAgent,
+            chatOpenNonce = chatOpenNonce,
+            turnWriteRevision = turnWriteRevision
+        ).apply {
+            history = history(row("input-a", "user", rowTurnId).put("text", "Original input"))
+        }
+
+        fun editWire(expectedTurnId: String, mode: String = "queue") = JSONObject("""{"expectedTurnId":"$expectedTurnId",
+            "turnActions":{"editAndResend":{"supported":true,"available":true,"mode":"$mode"},
+            "rollbackTurn":{"supported":true,"available":${mode == "revertAndResend"},"mode":"native"}},
+            "input":{"messageId":"input-a","text":"Original input"}}""")
+
+        val anchor = TurnActionAnchor(turnId = TURN)
+        val initial = signal()
+        val choice = anchor.putInto(
+            JSONObject().put("session", SESSION).put("action", "editAndResend")
+                .put("op", "op-stream-append").put("snapshot", editWire("head-1", mode = "queue"))
+                .put("source", JSONObject().put("messageId", "input-a").put("role", "user"))
+        ).toString()
+        val confirmation = TurnActionConfirmation(choice, initial)
+        assertFalse(confirmation.willRevertNow)
+
+        // Live streaming ticks must NOT expire an append-only edit while the user is typing.
+        val streaming = signal(
+            running = true,
+            currentTurnId = "head-2",
+            queuedCount = 2,
+            chatLoadedNonce = 9L,
+            hasCancelableQueued = true
+        )
+        confirmation.expireIfOutdated(streaming)
+        assertFalse(confirmation.expired)
+        assertTrue(confirmation.allowsSubmission(streaming))
+        confirmation.edited = "Revised while streaming"
+
+        val posts = mutableListOf<JSONObject>()
+        val client = TurnActionClient { method, path, body ->
+            when {
+                path == HEALTH -> gateway(176)
+                method == "GET" -> editWire("head-2", mode = "queue")
+                else -> {
+                    val sent = requireNotNull(body)
+                    posts += sent
+                    JSONObject().put("operationId", sent.getString("operationId")).put("sessionId", SESSION)
+                        .put("operation", JSONObject().put("operationId", "ta-stream-append")
+                            .put("sessionId", SESSION).put("receiptState", "queued"))
+                }
+            }
+        }
+
+        val receipt = requireNotNull(client.submitConfirmed(confirmation, { streaming }, { true }))
+        confirmation.recordReceipt(receipt)
+        assertEquals(TurnActionReceiptState.ACCEPTED, receipt.state)
+        assertNotNull(confirmation.settledResult)
+        val sent = posts.single()
+        assertEquals("head-2", sent.getString("expectedTurnId"))
+        assertEquals("Revised while streaming", sent.getString("text"))
+        assertFalse(sent.getBoolean("revert"))
+
+        // Genuine authority changes MUST still expire append-only editAndResend.
+        val revocations = listOf(
+            signal(writable = false),
+            signal(chatOpenNonce = 4L),
+            signal(turnWriteRevision = 3L),
+            signal(capabilities = emptySet()),
+            signal(platformAgent = "codex"),
+            signal(rowTurnId = "rebound-turn")
+        )
+        for (revoked in revocations) {
+            val fresh = TurnActionConfirmation(choice, initial)
+            fresh.expireIfOutdated(revoked)
+            assertTrue("Expected append edit to expire on authority change: $revoked", fresh.expired)
+            assertFalse(fresh.allowsSubmission(revoked))
+        }
+    }
+
+    @Test fun rollbackAndRevertingEditStillStrictlyExpireOnStreamingOrPlanDrift() {
+        val initial = TurnActionRefreshSignal(
+            running = false, currentTurnId = "head-1", queuedCount = 0, chatLoadedNonce = 1L,
+            capabilities = setOf("turnActions"), platformAgent = "antigravity"
+        )
+        val streamingDrifts = listOf(
+            initial.copy(running = true),
+            initial.copy(currentTurnId = "head-2"),
+            initial.copy(queuedCount = 1),
+            initial.copy(chatLoadedNonce = 2L),
+            initial.copy(hasCancelableQueued = true)
+        )
+        val revertWire = JSONObject("""{"expectedTurnId":"head-1",
+            "turnActions":{"rollbackTurn":{"supported":true,"available":true,"mode":"native"},
+                "editAndResend":{"supported":true,"available":true,"mode":"revertAndResend"}},
+            "rollbackPreview":{"removedStepCount":2,"fileChanges":[{"path":"App.kt","action":"modify"}]},
+            "input":{"messageId":"input-a","text":"Original input"}}""")
+
+        fun makeConfirmation(action: TurnAction, op: String) = TurnActionConfirmation(
+            TurnActionAnchor(TURN).putInto(
+                JSONObject().put("session", SESSION).put("action", action.name)
+                    .put("op", op).put("snapshot", revertWire)
+            ).toString(),
+            initial
+        )
+
+        for (action in listOf(TurnAction.rollbackTurn, TurnAction.editAndResend)) {
+            for (drifted in streamingDrifts) {
+                val conf = makeConfirmation(action, "op-strict-${action.name}")
+                assertTrue(conf.willRevertNow)
+                conf.expireIfOutdated(drifted)
+                assertTrue("$action with willRevertNow=true must expire on $drifted", conf.expired)
+                assertFalse(conf.allowsSubmission(drifted))
+            }
+        }
+
+        // Preflight expectedTurnId or rollbackPreview drift must still reject reverting editAndResend.
+        for (changedWire in listOf(
+            JSONObject(revertWire.toString()).put("expectedTurnId", "head-2"),
+            JSONObject(revertWire.toString()).put(
+                "rollbackPreview",
+                JSONObject("""{"removedStepCount":3,"fileChanges":[{"path":"Other.kt","action":"modify"}]}""")
+            )
+        )) {
+            val conf = makeConfirmation(TurnAction.editAndResend, "op-revert-drift")
+            conf.edited = "New text"
+            val client = TurnActionClient { method, path, _ ->
+                assertEquals("GET", method)
+                if (path == HEALTH) gateway(176) else changedWire
+            }
+            assertNull(client.submitConfirmed(conf, { initial }, { true }))
+            assertTrue(conf.expired)
+            assertTrue(conf.rollbackPlanChanged)
+            assertFalse(conf.hasAttempt)
+        }
+
+        // Toggling revertOriginal off during streaming keeps it editable, and toggling back on expires immediately.
+        val toggled = makeConfirmation(TurnAction.editAndResend, "op-toggle-back")
+        toggled.revertOriginal = false
+        val drifted = initial.copy(running = true, currentTurnId = "head-2")
+        toggled.expireIfOutdated(drifted)
+        assertFalse(toggled.expired)
+        toggled.revertOriginal = true
+        toggled.expireIfOutdated(drifted)
+        assertTrue(toggled.expired)
+        assertFalse(toggled.allowsSubmission(drifted))
+    }
+
     private companion object {
         const val SESSION = "codex:s99"
         const val TURN = "native 99/step"

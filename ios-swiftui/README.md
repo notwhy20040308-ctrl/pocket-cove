@@ -6,7 +6,7 @@ Native Apple SwiftUI client for AgentPocket (iOS 17+ base, with progressive `#av
 
 No local Mac is required to verify compilation or produce an unsigned `.ipa`:
 
-1. Trigger **Actions -> `iOS SwiftUI Build (KMP XCFramework)`** (`workflow_dispatch`), or push changes touching `android-compose/core/protocol-kmp/**`, `ios-swiftui/**`, or `.github/workflows/ios-build.yml`.
+1. Trigger **Actions -> `iOS SwiftUI Build (KMP XCFramework)`** (`workflow_dispatch`) manually whenever testing iOS changes.
 2. The `macos-15` runner executes:
    - `python3 android-compose/tools/check_structure.py`
    - `./gradlew :core:protocol-kmp:jvmTest :core:protocol-kmp:iosSimulatorArm64Test :core:protocol-kmp:assembleAgentPocketProtocolReleaseXCFramework`

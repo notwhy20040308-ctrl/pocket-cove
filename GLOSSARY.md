@@ -37,7 +37,7 @@
 
 ## UI & Theme
 
-- **Skin**: A concrete visual material implementation (`liquid_glass`, `paper_journal`, `brushed_metal`, or `v3:*` dynamic theme) that renders surfaces, borders, elevation, and optical effects behind `UiSurfaceProvider`.
+- **Skin**: A concrete visual material implementation (`liquid_glass`, `paper_journal`, or `v3:*` dynamic theme) that renders surfaces, borders, elevation, and optical effects behind `UiSurfaceProvider`.
 - **Theme**: The active combination of a Skin, lighting mode (`night`), and Palette resolved into immutable `UiSkinTokens` at runtime.
 - **Palette**: A named semantic color accent set (e.g., `mint`, `sky`, `cream`) that parameterizes a Skin's ink, accent, and status hues without changing surface material rules.
 - **UiSurfaceProvider**: The authoritative `:core:ui-contract` interface (`LocalUiSurfaceProvider`) that owns all surface, backdrop, overlay, and input-field modifiers so features never branch on concrete skin identities.

@@ -68,7 +68,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | C03 | Attachments | Pick images or files, monitor upload progress, preview thumbnails, or remove items before sending. |
 | C04 | Slash commands | Type `/` or open the slash menu to search and invoke platform commands. |
 | C05 | Quote reply | Long-press an assistant reply to quote text into the composer. |
-| C06 | Re-edit input | Long-press a sent user message to load its text back into the composer. |
+| C06 | Re-edit & Edit-Resend | Long-press a sent user message to load its text back into the composer or open Edit & Resend; accepted/queued resends settle cleanly so consecutive edits open immediately, append-only edits remain editable while streaming, and uncertain network-drop receipts expose a Discard & Start New escape button. |
 | C07 | Manage queued inputs | Expand the queued-operations tray to inspect, promote, recall, or cancel pending items. |
 | C08 | Interrupt active turn | Tap interrupt to stop the current turn (and optionally recall queued/interrupted text). |
 | C09 | Live progress & pending approvals | Expand the progress bar to view active steps, tool details, and pending confirmations. |

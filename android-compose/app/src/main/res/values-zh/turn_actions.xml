@@ -56,4 +56,5 @@
     <string name="turn_actions_receipt_missing_reselect">网关暂未找到原操作。请关闭弹窗，查看当前轮次后重新选择并确认。</string>
     <string name="turn_actions_receipt_completed">原操作已完成。</string>
     <string name="turn_actions_receipt_executing">原操作已开始执行，可再次查回执查看结果。</string>
+    <string name="turn_actions_discard_receipt">放弃旧回执</string>
 </resources>

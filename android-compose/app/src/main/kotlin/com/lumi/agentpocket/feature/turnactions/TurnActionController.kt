@@ -183,7 +183,8 @@ internal data class TurnActionReceipt(
     val state: TurnActionReceiptState,
     val result: JSONObject? = null,
     val reason: String? = null,
-    val deliveryOperationId: String? = null
+    val deliveryOperationId: String? = null,
+    val settledPayload: JSONObject? = result
 )
 
 internal class TurnActionSubmission(val body: JSONObject)
@@ -197,7 +198,9 @@ internal class TurnActionConfirmationState {
     private var failureReviewed by mutableStateOf(false)
 
     val blocksSelection: Boolean
-        get() = current?.let { it.busy || it.hasAttempt && !(hidden && failureReviewed) } == true
+        get() = current?.let {
+            it.busy || it.hasAttempt && !it.isSettledReceipt && !(hidden && failureReviewed)
+        } == true
 
     fun select(confirmation: TurnActionConfirmation) {
         if (!blocksSelection) {
@@ -212,8 +215,18 @@ internal class TurnActionConfirmationState {
         if (confirmation.receipt?.state == TurnActionReceiptState.REJECTED) {
             failureReviewed = true
             hidden = true
+        } else if (confirmation.isSettledReceipt) {
+            current = null
+            hidden = false
         } else if (confirmation.needsReceipt) hidden = true
         else current = null
+    }
+
+    fun discard(confirmation: TurnActionConfirmation) {
+        if (current !== confirmation || confirmation.busy) return
+        current = null
+        hidden = false
+        failureReviewed = false
     }
 
     fun reopen() { hidden = false }
@@ -257,6 +270,27 @@ internal class TurnActionConfirmation(
     var deliveryOperationId by mutableStateOf<String?>(null)
         private set
     val result: JSONObject? get() = receipt?.result
+    val isResendAction: Boolean
+        get() = action == TurnAction.editAndResend || action == TurnAction.retryTurn
+    val isSettledReceipt: Boolean
+        get() = when (receipt?.state) {
+            TurnActionReceiptState.COMPLETED -> true
+            TurnActionReceiptState.ACCEPTED, TurnActionReceiptState.EXECUTING -> isResendAction
+            else -> false
+        }
+    val settledResult: JSONObject?
+        get() {
+            val currentReceipt = receipt ?: return null
+            if (currentReceipt.state == TurnActionReceiptState.COMPLETED) {
+                return currentReceipt.result ?: currentReceipt.settledPayload
+            }
+            if (isResendAction && (currentReceipt.state == TurnActionReceiptState.ACCEPTED ||
+                currentReceipt.state == TurnActionReceiptState.EXECUTING)
+            ) {
+                return currentReceipt.settledPayload ?: JSONObject()
+            }
+            return null
+        }
     var error by mutableStateOf("")
         private set
     var expired by mutableStateOf(false)
@@ -284,14 +318,26 @@ internal class TurnActionConfirmation(
         }
     val willRevertNow: Boolean
         get() = action == TurnAction.rollbackTurn || (canRevertResend && revertOriginal)
+    private val isAppendEdit: Boolean
+        get() = action == TurnAction.editAndResend && !willRevertNow
 
     // The gateway can expire finished lifecycle receipts after 24 hours.
     val retryWindowClosed: Boolean
         get() = attemptedAt?.let { System.nanoTime() - it >= TimeUnit.HOURS.toNanos(24) } == true
 
-    private fun sameAuthority(current: TurnActionRefreshSignal?): Boolean =
-        current != null && current.writable && current.copy(online = true) == selectedUnder?.copy(online = true) &&
-            (source == null || snapshot.bindsSource(anchor, source, sessionId, current.history))
+    private fun sameAuthority(current: TurnActionRefreshSignal?): Boolean {
+        val origin = selectedUnder ?: return false
+        if (current == null || !current.writable) return false
+        val sessionMatches = if (isAppendEdit) {
+            current.platformAgent == origin.platformAgent &&
+                current.chatOpenNonce == origin.chatOpenNonce &&
+                current.turnWriteRevision == origin.turnWriteRevision &&
+                current.capabilities == origin.capabilities
+        } else {
+            current.copy(online = true) == origin.copy(online = true)
+        }
+        return sessionMatches && (source == null || snapshot.bindsSource(anchor, source, sessionId, current.history))
+    }
 
     fun allowsSubmission(current: TurnActionRefreshSignal?): Boolean =
         activeSubmission == null && !expired && current?.online == true && sameAuthority(current) &&
@@ -381,15 +427,21 @@ internal class TurnActionConfirmation(
     ): TurnActionSubmission? {
         expireIfOutdated(current)
         if (!allowsSubmission(current)) return null
-        val confirmed = if (willRevertNow) snapshot.matchesRollbackPlan(latestPlan, action, anchor)
-            else snapshot.matchesConfirmedTarget(latestPlan, action, anchor)
+        val existingBody = body
+        val confirmed = when {
+            willRevertNow -> snapshot.matchesRollbackPlan(latestPlan, action, anchor)
+            isAppendEdit -> snapshot.matchesAppendEditTarget(latestPlan, anchor) &&
+                (existingBody == null || JSONObject(existingBody).opt("expectedTurnId") == latestPlan.data.opt("expectedTurnId"))
+            else -> snapshot.matchesConfirmedTarget(latestPlan, action, anchor)
+        }
         if (!confirmed) {
             rollbackPlanChanged = willRevertNow
             expired = true
             return null
         }
 
-        val attempt = TurnActionSubmission(request())
+        val expectedTurnIdOverride = if (isAppendEdit) latestPlan.data.opt("expectedTurnId") else null
+        val attempt = TurnActionSubmission(request(expectedTurnIdOverride = expectedTurnIdOverride))
         activeSubmission = attempt
         if (!hasAttempt) attemptedAt = System.nanoTime()
         receipt = TurnActionReceipt(TurnActionReceiptState.UNKNOWN)
@@ -411,7 +463,7 @@ internal class TurnActionConfirmation(
     }
 
     /** Keep the exact effect and operation ID for receipt lookup and an explicitly authorized retry. */
-    fun request(): JSONObject {
+    fun request(expectedTurnIdOverride: Any? = null): JSONObject {
         body?.let { return JSONObject(it) }
         return snapshot.request(
             action = action,
@@ -419,7 +471,8 @@ internal class TurnActionConfirmation(
             anchor = anchor,
             edited = edited,
             revert = canRevertResend && revertOriginal,
-            confirmFileRevert = willRevertNow && hasFileReverts
+            confirmFileRevert = willRevertNow && hasFileReverts,
+            expectedTurnIdOverride = expectedTurnIdOverride
         ).also { body = it.toString() }
     }
 }

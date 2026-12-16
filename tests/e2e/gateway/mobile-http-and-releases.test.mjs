@@ -3,7 +3,7 @@ import { loadBrandConfig } from "../../../gateway/shared/brand-config.mjs";
 const expectedPackageName = loadBrandConfig().androidPackageName;
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createAgentControl } from "../../../gateway/create-agent-control.mjs";
@@ -117,7 +117,10 @@ test("both theme URL forms return the stable object's exact bounded bytes", asyn
   const releases = join(f.root, "theme-test");
   const objects = join(releases, "themes", "objects");
   await mkdir(objects, {recursive:true});
-  const bytes = await readFile(new URL("../../../themes/examples/tidal-drawer.theme.json", import.meta.url));
+  const bytes = Buffer.from(
+    JSON.stringify({ schemaVersion: 1, id: "fixture-theme", version: "1.0.0", label: "Fixture Theme" }, null, 2) + "\n",
+    "utf8",
+  );
   const hash = createHash("sha256").update(bytes).digest("hex");
   const object = join(objects, hash + ".json");
   await writeFile(object, bytes);

@@ -62,7 +62,7 @@ def build_synthetic_repo(root: Path, *, include_tailscale_guide: bool = True) ->
     write_text(root / "gateway/contracts/app-release.json", '{"schemaVersion":1}\n')
     write_text(root / "gateway/adapters/codex/adapter.mjs", "export const ok = true;\n")
     write_text(root / "relay/protocol.mjs", "export const proto = 1;\n")
-    write_text(root / "themes/examples/sample.json", '{"theme":"sample"}\n')
+    write_text(root / "themes/sample/theme.json", '{"theme":"sample"}\n')
 
     # Decoy secrets, caches, backups, VCS, dependencies, and internal-only modules
     write_text(root / "gateway.json", '{"appKey":"root-secret"}\n')
@@ -145,7 +145,7 @@ class PackageGatewayReleaseTest(unittest.TestCase):
                 self.assertIn("gateway/contracts/app-release.json", lite_names)
                 self.assertIn("gateway/adapters/codex/adapter.mjs", lite_names)
                 self.assertIn("relay/protocol.mjs", lite_names)
-                self.assertIn("themes/examples/sample.json", lite_names)
+                self.assertIn("themes/sample/theme.json", lite_names)
 
                 self.assertNotIn("runtime/node.exe", lite_names)
                 self.assertNotIn("PORTABLE-README.txt", lite_names)

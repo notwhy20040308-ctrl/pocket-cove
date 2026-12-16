@@ -500,16 +500,21 @@ class StreamHostFloorTest {
         assertTrue(original.receiptOnly)
         assertSame(original, state.current)
         assertEquals(TurnActionReceiptState.UNKNOWN, original.receipt?.state)
-        original.recordReceipt(requireNotNull(response))
-        assertEquals(TurnActionReceiptState.ACCEPTED, original.receipt?.state)
-        assertNull(original.result)
-
-        state.select(queueConfirmation("another-choice", key))
+        assertTrue(state.blocksSelection)
+        state.select(queueConfirmation("blocked-while-unknown", key))
         assertSame(original, state.current)
         assertFalse(state.hidden)
         state.dismiss(original)
         assertTrue(state.hidden)
+
+        original.recordReceipt(requireNotNull(response))
+        assertEquals(TurnActionReceiptState.ACCEPTED, original.receipt?.state)
+        assertNull(original.result)
+        assertNotNull(original.settledResult)
+        assertFalse(state.blocksSelection)
+
         state.reopen()
+        assertFalse(state.hidden)
         original.recordReceipt(client.lookupReceipt(original))
         assertEquals("completed", original.result?.getJSONObject("operation")?.getString("receiptState"))
         assertEquals(sends.single(), original.body)
@@ -519,6 +524,101 @@ class StreamHostFloorTest {
 
         state.dismiss(original)
         assertNull(state.current)
+    }
+
+    @Test fun acceptedEditAndResendSettlesCleanlyAndAllowsImmediateSecondEditableDialog() {
+        val key = TurnActionRefreshSignal(false, "head", 0, 1L, capabilities = setOf("turnActions"))
+        for ((mode, wireState, expectedState) in listOf(
+            Triple("queue", "queued", TurnActionReceiptState.ACCEPTED),
+            Triple("revertAndResend", "accepted", TurnActionReceiptState.ACCEPTED),
+            Triple("queue", "running", TurnActionReceiptState.EXECUTING)
+        )) {
+            val state = TurnActionConfirmationState()
+            val first = editConfirmation("op-edit-1-$mode-$wireState", key, mode)
+            first.edited = "First revised text"
+            state.select(first)
+            val client = TurnActionClient { method, _, body ->
+                if (method == "POST") {
+                    JSONObject().put("operationId", requireNotNull(body).getString("operationId"))
+                        .put("sessionId", first.sessionId)
+                        .put("operation", deliveryReceipt(first, wireState))
+                } else first.snapshot.data
+            }
+
+            val receipt = requireNotNull(client.submitConfirmed(first, { key }, { true }))
+            first.recordReceipt(receipt)
+            assertEquals(expectedState, first.receipt?.state)
+            assertNull(first.result)
+            assertNotNull(first.settledResult)
+            assertFalse(state.blocksSelection)
+
+            state.dismiss(first)
+            assertNull(state.current)
+            assertFalse(state.hidden)
+
+            val second = editConfirmation("op-edit-2-$mode-$wireState", key, mode)
+            state.select(second)
+            assertSame(second, state.current)
+            assertNull(second.body)
+            assertFalse(second.expired)
+            assertTrue(second.allowsSubmission(key))
+        }
+
+        // Non-resend actions (rollbackTurn) must NOT settle on ACCEPTED.
+        val rollbackState = TurnActionConfirmationState()
+        val rollback = turnConfirmation(TurnAction.rollbackTurn, "op-rb-accepted", key, "native")
+        rollbackState.select(rollback)
+        val attempt = requireNotNull(rollback.requestForSubmission(key, rollback.snapshot))
+        rollback.finishSubmission(attempt, notAdmitted = false)
+        rollback.recordReceipt(TurnActionReceipt(TurnActionReceiptState.ACCEPTED))
+        assertNull(rollback.settledResult)
+        assertTrue(rollbackState.blocksSelection)
+        rollbackState.dismiss(rollback)
+        assertSame(rollback, rollbackState.current)
+        assertTrue(rollbackState.hidden)
+    }
+
+    @Test fun discardClearsUncertainAttemptOnlyWhenNotBusy() {
+        val key = TurnActionRefreshSignal(false, "head", 0, 1L, capabilities = setOf("turnActions"))
+        val state = TurnActionConfirmationState()
+        val dropped = editConfirmation("op-dropped", key, "queue")
+        dropped.edited = "Edited text"
+        state.select(dropped)
+        val client = TurnActionClient { method, _, _ ->
+            if (method == "POST") throw java.io.IOException("Connection dropped mid-POST")
+            dropped.snapshot.data
+        }
+        assertThrows(java.io.IOException::class.java) { client.submitConfirmed(dropped, { key }, { true }) }
+        assertEquals(TurnActionReceiptState.UNKNOWN, dropped.receipt?.state)
+        assertTrue(state.blocksSelection)
+        state.dismiss(dropped)
+        assertTrue(state.hidden)
+        assertSame(dropped, state.current)
+
+        val blocked = editConfirmation("op-blocked", key, "queue")
+        state.select(blocked)
+        assertSame(dropped, state.current)
+        assertFalse(state.hidden)
+
+        // Busy guard: discard must not clear while a receipt check is running.
+        dropped.schedule(TurnActionWorkKind.CHECK_RECEIPT, key)
+        val checkWork = requireNotNull(dropped.work)
+        assertTrue(dropped.busy)
+        state.discard(dropped)
+        assertSame(dropped, state.current)
+
+        dropped.finishWork(checkWork)
+        assertFalse(dropped.busy)
+        state.discard(dropped)
+        assertNull(state.current)
+        assertFalse(state.hidden)
+        assertFalse(state.blocksSelection)
+
+        val fresh = editConfirmation("op-fresh", key, "queue")
+        state.select(fresh)
+        assertSame(fresh, state.current)
+        assertNull(fresh.body)
+        assertTrue(fresh.allowsSubmission(key))
     }
 
     @Test fun expiredMissingReceiptStaysAvailableAfterLeaveUntilExplicitlyClosedWhenNeverForwarded() {
@@ -736,6 +836,15 @@ class StreamHostFloorTest {
             .put("action", "retryTurn").put("op", op)
             .put("snapshot", JSONObject("""{"expectedTurnId":"head","input":{"messageId":"question","text":"Original input"},
                 "turnActions":{"retryTurn":{"supported":true,"available":true,"mode":"queue"}}}"""))
+            .toString(), key
+    )
+
+    private fun editConfirmation(op: String, key: TurnActionRefreshSignal, mode: String) = TurnActionConfirmation(
+        JSONObject().put("session", "fixture:floor").put("messageId", "question")
+            .put("action", "editAndResend").put("op", op)
+            .put("snapshot", JSONObject("""{"expectedTurnId":"head","input":{"messageId":"question","text":"Original input"},
+                "turnActions":{"editAndResend":{"supported":true,"available":true,"mode":"$mode"},
+                "rollbackTurn":{"supported":true,"available":${mode == "revertAndResend"},"mode":"native"}}}"""))
             .toString(), key
     )
 

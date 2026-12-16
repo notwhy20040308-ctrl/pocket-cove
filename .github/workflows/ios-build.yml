@@ -2,16 +2,6 @@ name: iOS SwiftUI Build (KMP XCFramework)
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "android-compose/core/protocol-kmp/**"
-      - "ios-swiftui/**"
-      - ".github/workflows/ios-build.yml"
-  pull_request:
-    paths:
-      - "android-compose/core/protocol-kmp/**"
-      - "ios-swiftui/**"
-      - ".github/workflows/ios-build.yml"
 
 concurrency:
   group: ios-build-${{ github.ref }}

@@ -2,6 +2,18 @@
 
 All notable changes to **Pocket Cove** are documented in this file.
 
+## [0.1.15] - 2026-12-16
+
+### Fixed & Hardened
+- **Edit & Resend Reliability (`TurnActionClient` / `TurnActionController` / `TurnActionMenu`)**:
+  - Accepted/queued resend responses (`ACCEPTED` / `EXECUTING`) now settle cleanly and clear `TurnActionConfirmationState` instead of silently hijacking and freezing the 2nd Edit & Resend tap with a disabled text field.
+  - Non-reverting append-only Edit & Resend stays editable while the active AI turn is streaming (using the fresh preflight `expectedTurnId`), while preserving strict rollback/file-revert guards for `rollbackTurn` and reverting edits.
+  - Added a **Discard & Start New** escape button on uncertain network-drop receipts so users are never trapped.
+- **Hardened OSS Hygiene & Portable Gateway CI Gates**:
+  - `scripts/oss-hygiene-check.mjs` now enforces `config/brand.json` `androidMinifyRelease === true`, zero retired v1 theme files, and zero personal path/domain leaks in public docs.
+  - Added reusable `scripts/smoke_portable_gateway.mjs` wired into GitHub Actions CI (`ubuntu-latest` & `windows-latest`) to pack, extract outside the repo, and live-boot the portable gateway ZIP verifying `/api/health` and `/setup`.
+  - Removed retired v1 `themes/examples/tidal-drawer.theme.json`, cleaned stale historical architecture docs, fixed `tests/local-setup-ui.test.mjs` `START.cmd` regex for `--setup`, and switched experimental `.github/workflows/ios-build.yml` to manual `workflow_dispatch`.
+
 ## [0.1.14] - 2026-12-16
 
 ### Added & Improved

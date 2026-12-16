@@ -8,6 +8,9 @@
  *   3. Zero forbidden secret/artifact files committed.
  *   4. Zero private key PEM headers (except documented test fixture AppLogManagerTest.kt).
  *   5. START.cmd uses CRLF line endings and contains zero PowerShell invocations.
+ *   6. config/brand.json enforces androidMinifyRelease === true and com.pocketcove.app package name.
+ *   7. Zero retired legacy clutter (themes/examples/*, *.aptheme, brand.internal.json).
+ *   8. Zero personal Windows paths or private domains in public docs/ and root *.md files.
  *
  * Exit codes:
  *   0 — all checks passed
@@ -69,6 +72,24 @@ const BINARY_EXTENSIONS = new Set([
 const STRAY_AGPL_RE = new RegExp("\\bAGPL" + "-3\\.0\\b", "i");
 const PRIVATE_KEY_PEM_RE = new RegExp("-----" + "BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY" + "-----");
 const POWERSHELL_RE = /\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b/i;
+const PERSONAL_PATH_LEAK_RE = new RegExp(
+  [
+    "D:[\\\\/]AI[\\\\/]",
+    "D:[\\\\/]VideoWorkSpace",
+    "D:[\\\\/]ArtSource",
+    "idotrue" + "loveyou",
+    "duckdns" + "\\.org",
+  ].join("|"),
+  "i",
+);
+
+const EXPECTED_OSS_PACKAGE_NAME = "com.pocketcove.app";
+
+function isPublicDocMarkdown(relPath) {
+  if (relPath.startsWith("tests/")) return false;
+  if (relPath.startsWith("docs/")) return true;
+  return !relPath.includes("/") && relPath.toLowerCase().endsWith(".md");
+}
 
 function toPosix(relPath) {
   return relPath.split("\\").join("/");
@@ -205,17 +226,27 @@ function main() {
     }
   }
 
-  // 3 & 4. Forbidden committed secret/artifact files + text scans (legacy license tokens & private key PEM headers)
+  // 3, 4, 7 & 8. Forbidden artifacts, retired clutter & text scans (license, PEM, personal path leaks)
   const pemHits = [];
   const agplHits = [];
+  const personalLeakHits = [];
 
   for (const relPath of files) {
     const base = basename(relPath).toLowerCase();
     const ext = extname(relPath).toLowerCase();
+    const lowerRel = relPath.toLowerCase();
     if (FORBIDDEN_BASENAMES.has(base)) {
       fail("forbidden-artifacts", relPath, 1, `forbidden secret/config file committed (${base})`);
     } else if (FORBIDDEN_EXTENSIONS.has(ext)) {
       fail("forbidden-artifacts", relPath, 1, `forbidden secret/artifact extension committed (${ext})`);
+    }
+
+    if (lowerRel.startsWith("themes/examples/")) {
+      fail("no-retired-clutter", relPath, 1, "retired v1 theme example file under themes/examples/ must be removed");
+    } else if (lowerRel.endsWith(".aptheme")) {
+      fail("no-retired-clutter", relPath, 1, "retired legacy .aptheme archive must not be committed");
+    } else if (base === "brand.internal.json") {
+      fail("no-retired-clutter", relPath, 1, "internal brand override file (brand.internal.json) must not be committed");
     }
 
     const fullPath = join(REPO_ROOT, relPath);
@@ -239,6 +270,12 @@ function main() {
         pemHits.push({ relPath, line: hit.line, snippet: hit.snippet });
       }
     }
+
+    if (isPublicDocMarkdown(relPath) && PERSONAL_PATH_LEAK_RE.test(text)) {
+      for (const hit of findMatchingLines(text, PERSONAL_PATH_LEAK_RE)) {
+        personalLeakHits.push({ relPath, line: hit.line, snippet: hit.snippet });
+      }
+    }
   }
 
   for (const hit of agplHits) {
@@ -247,6 +284,10 @@ function main() {
 
   for (const hit of pemHits) {
     fail("private-key-pem", hit.relPath, hit.line, `private key PEM header found (${hit.snippet})`);
+  }
+
+  for (const hit of personalLeakHits) {
+    fail("no-personal-path-leaks", hit.relPath, hit.line, `personal path or private domain leak (${hit.snippet})`);
   }
 
   // 5. START.cmd uses CRLF line endings and contains zero PowerShell invocations
@@ -281,6 +322,37 @@ function main() {
     }
   }
 
+  // 6. config/brand.json enforces release R8 minification and canonical OSS Android package name
+  const brandPath = join(REPO_ROOT, "config", "brand.json");
+  if (!existsSync(brandPath) || !statSync(brandPath).isFile()) {
+    fail("brand-release-minify", "config/brand.json", 1, "config/brand.json is missing");
+  } else {
+    try {
+      const brandText = readFileSync(brandPath, "utf8");
+      const brand = JSON.parse(brandText);
+      if (brand.androidMinifyRelease !== true) {
+        const lineHit = findMatchingLines(brandText, /"androidMinifyRelease"\s*:/)[0]?.line ?? 1;
+        fail(
+          "brand-release-minify",
+          "config/brand.json",
+          lineHit,
+          `expected "androidMinifyRelease": true (R8 minification required), found ${JSON.stringify(brand.androidMinifyRelease)}`,
+        );
+      }
+      if (brand.androidPackageName !== EXPECTED_OSS_PACKAGE_NAME) {
+        const lineHit = findMatchingLines(brandText, /"androidPackageName"\s*:/)[0]?.line ?? 1;
+        fail(
+          "brand-release-minify",
+          "config/brand.json",
+          lineHit,
+          `expected "androidPackageName": ${JSON.stringify(EXPECTED_OSS_PACKAGE_NAME)}, found ${JSON.stringify(brand.androidPackageName)}`,
+        );
+      }
+    } catch (error) {
+      fail("brand-release-minify", "config/brand.json", 1, `invalid JSON: ${error.message}`);
+    }
+  }
+
   const elapsedMs = Date.now() - startedAt;
   const checkNames = [
     "required-root-files",
@@ -288,6 +360,9 @@ function main() {
     "forbidden-artifacts",
     "private-key-pem",
     "start-cmd",
+    "brand-release-minify",
+    "no-retired-clutter",
+    "no-personal-path-leaks",
   ];
   const summaryRows = checkNames.map((name) => [name, !failures.some((item) => item.check === name)]);
 

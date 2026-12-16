@@ -80,7 +80,7 @@
 主源：[SnowglobeBackdrop.kt](../android-compose/skins/skin-glass/src/main/kotlin/com/lumi/agentpocket/skin/glass/snowglobe/SnowglobeBackdrop.kt)（`SNOWGLOBE_PALETTE_ID = "snowglobe"` / `SnowFlakeKind` / `SnowglobeSnowProfile`）、[SnowglobeShaders.kt](../android-compose/skins/skin-glass/src/main/kotlin/com/lumi/agentpocket/skin/glass/snowglobe/SnowglobeShaders.kt) 与 [ProceduralSnowCrystalAtlas.kt](../android-compose/skins/skin-glass/src/main/kotlin/com/lumi/agentpocket/skin/glass/snowglobe/ProceduralSnowCrystalAtlas.kt)。
 
 - **双时相纯代码晶体渲染**：离线纯代码生成四类物理雪晶形态（六角星枝 `DENDRITE`、六边形薄冰片 `HEX_PLATE`、蓬松雪绒 `FLURRY`、悬浮微冰尘 `DIAMOND_DUST`），区分夜间「圣诞水晶球」（柔缓液中旋浮雪粒 + 暖色炉火散景与闪烁彩灯）与日间「冬日雪景」（明快斜向北欧冬风 + 暖冬晨光微尘），并与 `glassCurvedBevelFinish` 的无色通透晶壁协同呈现净透玻璃质感。
-- **运动节律与省电暂停**：统一接入 `UiSurfaceMotionGovernor` 与 `GlassScrollMotionGate`，在滚动、后台切换、窗口缩放（已修复缩放锁泄漏 `P-3ED`）及设置预览时自动暂停或限帧，系统开启减少动画或低动效档位回退静态雪景；纸质手账与拉丝金属皮肤严格零加载。
+- **运动节律与省电暂停**：统一接入 `UiSurfaceMotionGovernor` 与 `GlassScrollMotionGate`，在滚动、后台切换、窗口缩放及设置预览时自动暂停或限帧，系统开启减少动画或低动效档位回退静态雪景；纸质手账及其他非玻璃皮肤严格零加载。
 
 ## 2. Paper Journal（纸质手账）
 

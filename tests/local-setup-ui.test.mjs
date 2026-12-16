@@ -1227,7 +1227,7 @@ test("START.cmd: uses CRLF, zero PowerShell, restarts on double-click, and offer
   assert.doesNotMatch(startRaw, /powershell|pwsh|wmic/i);
   assert.match(startRaw, /:missing_node/);
   assert.match(startRaw, /:old_node/);
-  assert.match(startRaw, /if not "%~1"=="" goto manual_node_help/i);
+  assert.match(startRaw, /if not "%~1"==""(?: if \/i not "%~1"=="--setup")? goto manual_node_help/i);
   assert.match(startRaw, /where winget\.exe/i);
   assert.match(startRaw, /choice \/c YN/i);
   assert.match(startRaw, /winget\.exe install -e --id OpenJS\.NodeJS\.LTS --accept-package-agreements --accept-source-agreements/);

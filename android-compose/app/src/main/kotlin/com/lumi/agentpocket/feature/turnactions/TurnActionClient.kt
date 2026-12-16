@@ -284,6 +284,12 @@ internal class TurnActionSnapshot(val data: JSONObject) {
             (action != TurnAction.editAndResend && action != TurnAction.retryTurn ||
                 hasResendInput() && latest.hasResendInput())
 
+    fun matchesAppendEditTarget(latest: TurnActionSnapshot, anchor: TurnActionAnchor): Boolean =
+        binds(anchor) && latest.binds(anchor) &&
+            TurnAction.editAndResend in latest.available &&
+            inputMessageId == latest.inputMessageId && text == latest.text &&
+            hasResendInput() && latest.hasResendInput()
+
     fun matchesRollbackPlan(
         latest: TurnActionSnapshot, action: TurnAction, anchor: TurnActionAnchor = TurnActionAnchor()
     ): Boolean =
@@ -296,11 +302,13 @@ internal class TurnActionSnapshot(val data: JSONObject) {
         anchor: TurnActionAnchor,
         edited: String,
         revert: Boolean = false,
-        confirmFileRevert: Boolean = false
+        confirmFileRevert: Boolean = false,
+        expectedTurnIdOverride: Any? = null
     ): JSONObject {
         require(action in available && binds(anchor) && (action != TurnAction.resetSession || anchor.isLatest))
+        val expectedTurnId = expectedTurnIdOverride ?: data.get("expectedTurnId")
         return JSONObject().put("action", action.name).put("operationId", operationId)
-            .put("expectedTurnId", data.get("expectedTurnId")).apply {
+            .put("expectedTurnId", expectedTurnId).apply {
                 if (action != TurnAction.resetSession) anchor.putInto(this)
                 if (action == TurnAction.editAndResend) put("text", edited)
                 // The executor re-evaluates capabilities. An append request must carry its original intent.
@@ -572,13 +580,18 @@ internal class TurnActionClient(
                 }
             }
         }
+        val responsePayload = payload ?: reply
+        val isResend = confirmation.action == TurnAction.editAndResend || confirmation.action == TurnAction.retryTurn
+        val settled = state == TurnActionReceiptState.COMPLETED ||
+            (isResend && (state == TurnActionReceiptState.ACCEPTED || state == TurnActionReceiptState.EXECUTING))
         return TurnActionReceipt(
             state = state,
-            result = (payload ?: reply).takeIf { state == TurnActionReceiptState.COMPLETED },
+            result = responsePayload.takeIf { state == TurnActionReceiptState.COMPLETED },
             reason = (delivery?.wireString("message") ?: reply.wireString("message")).takeIf {
                 state == TurnActionReceiptState.REJECTED
             },
-            deliveryOperationId = deliveryId
+            deliveryOperationId = deliveryId,
+            settledPayload = responsePayload.takeIf { settled }
         )
     }
 

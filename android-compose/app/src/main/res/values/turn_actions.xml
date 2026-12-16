@@ -56,4 +56,5 @@
     <string name="turn_actions_receipt_missing_reselect">The gateway could not find the previous operation. Close this dialog to review the current turn and confirm a new request.</string>
     <string name="turn_actions_receipt_completed">This operation has completed.</string>
     <string name="turn_actions_receipt_executing">This operation has started. Check the receipt again for its result.</string>
+    <string name="turn_actions_discard_receipt">Discard &amp; Start New</string>
 </resources>
