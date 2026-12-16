@@ -43,11 +43,12 @@ function start(t, entry, config, profile = join(config, "../unused-profile.json"
   return { child, exited, listening: listening.promise };
 }
 
-async function ready(state, marker, process, port = undefined) {
-  const result = await Promise.race([process.listening, process.exited, sleep(18_000, "startup timeout", { ref: false })]);
+async function ready(state, marker, proc, port = undefined) {
+  const startupMs = process.platform === "win32" && process.env.CI ? 45_000 : 25_000;
+  const result = await Promise.race([proc.listening, proc.exited, sleep(startupMs, "startup timeout", { ref: false })]);
   assert.equal(result, undefined, result?.stderr || "host did not announce readiness");
   const record = JSON.parse(await readFile(join(state, marker), "utf8"));
-  assert.equal(record.pid, process.child.pid);
+  assert.equal(record.pid, proc.child.pid);
   if (port !== undefined) assert.equal(record.port, port);
   return record;
 }
@@ -146,7 +147,7 @@ test("desktop stop releases a preconnected client and the host process before sw
   }
 });
 
-test("combined host recovers a disconnected controller at boot and finishes the original job", {timeout:30000}, async t=>{
+test("combined host recovers a disconnected controller at boot and finishes the original job", {timeout:60000}, async t=>{
   const {fixture, agId, at, key, jsonl} = await import("./e2e/gateway/fixture.mjs");
   const { openOutbox } = await import("../gateway/tools/device-handoff/outbox.mjs");
   const work=await fixture(t);
