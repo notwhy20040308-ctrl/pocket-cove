@@ -2,9 +2,13 @@
 
 All notable changes to **Pocket Cove** are documented in this file.
 
-## [0.1.15] - 2026-12-16
+## [0.1.15] - 2026-12-17
 
 ### Fixed & Hardened
+- **Liquid Glass Zero-Cascade Performance, Continuous Snowfall & 3D Chrome Lens Optics**:
+  - Split `ViewportBackdropHost` into a static sky `bgKyantBackdrop` + transparent scrolling `contentKyantBackdrop` combined via `rememberCombinedBackdrop`, keeping `SnowglobeParticleOverlay` and `RiverCurrentOverlay` outside all backdrop captures inside isolated zero-FBO `graphicsLayer {}` RenderNodes (cutting idle Snowglobe GPU in half while letting snow & star currents flow continuously during scroll).
+  - Replaced per-resize main-thread `new RuntimeShader(...)` recompilation with bounded `RuntimeShader` pooling (cap 48) + `Modifier.Node` uniform reuse (`GlassCurvedBevelNode` & `FrozenGlassIceShader`), dropping main-thread `draw` median from `5–6 ms` down to `1 ms` and eliminating long-session thermal frame drops.
+  - Upgraded Chat TopBar & Bottom Composer (`CHROME`) optics from flat `7.5–8.0 dp` blur to crisp `4.2–4.8 dp` crystal blur + `24 dp / 44 dp` 3D convex perimeter lens (`depthEffect=true`, corner `chromaticAberration=true`), while moving scrolling cards & bubbles off per-item `drawBackdrop` FBOs and replacing `ShadowNode` FBOs with zero-FBO `exteriorDropShadow`.
 - **Edit & Resend Reliability (`TurnActionClient` / `TurnActionController` / `TurnActionMenu`)**:
   - Accepted/queued resend responses (`ACCEPTED` / `EXECUTING`) now settle cleanly and clear `TurnActionConfirmationState` instead of silently hijacking and freezing the 2nd Edit & Resend tap with a disabled text field.
   - Non-reverting append-only Edit & Resend stays editable while the active AI turn is streaming (using the fresh preflight `expectedTurnId`), while preserving strict rollback/file-revert guards for `rollbackTurn` and reverting edits.

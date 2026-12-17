@@ -458,10 +458,10 @@ fun Modifier.chatBubbleGlass(
     val snowglobeNight = night && palette == SNOWGLOBE_PALETTE_ID
     val userMaterial = if (isUser) resolveGlassUserBubbleMaterial(night, resolvedAccent) else null
 
-    // Android 13+ Phones with Layer-A wallpaper backdrop: real zero-blur GPU curved-lens refraction
-    // + unified C-infinity unclipped curved-glass bevel (preserves 1.0.435 clear transmission while
-    // eliminating clipped BlendMode.Plus white wireframes and 2 offscreen FBO passes per bubble, ISS-428).
-    if (bgBackdrop != null && !highlighted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    // Android 13+: preserve 1.0.437 crystal veil, exterior float shadow, and pooled C-infinity AGSL
+    // curved-glass bevel while skipping per-bubble drawBackdrop(bgBackdrop) FBOs during 120Hz scrolling
+    // (ISS-428 / ISS-445).
+    if (!highlighted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val userFloatShadow = if (isUser) {
             Modifier.exteriorDropShadow(
                 shape = fastShape,
@@ -472,64 +472,70 @@ fun Modifier.chatBubbleGlass(
         } else {
             Modifier
         }
-        return@run this
-            .then(userFloatShadow)
-            .drawBackdrop(
-                backdrop = bgBackdrop,
-                shape = { fastShape },
-                effects = {
-                    colorControls(
-                        brightness = if (night) 0.01f else if (isUser) 0.045f else 0.03f,
-                        contrast = if (night) 0.94f else 0.92f,
-                        saturation = if (night) 1.24f else if (isUser) 1.26f else 1.18f,
-                    )
-                    val targetH = (if (isUser) 11.dp else 9.dp).toPx()
-                    val safeH = minOf(targetH, size.minDimension * 0.38f).coerceAtLeast(1f)
-                    lens(
-                        refractionHeight = safeH,
-                        refractionAmount = (if (isUser) 20.dp else 14.dp).toPx(),
-                        depthEffect = false,
-                        chromaticAberration = false,
-                    )
-                },
-                highlight = { null },
-                shadow = { null },
-                innerShadow = { null },
-                onDrawSurface = {
-                    val fillBrush = when {
-                        userMaterial != null -> Brush.linearGradient(
-                            0.0f to userMaterial.top,
-                            1.0f to userMaterial.bottom,
-                        )
-                        night -> Brush.verticalGradient(
-                            0.00f to bubbleRecipe.assistantBubbleTop.copy(
-                                alpha = liveMode?.assistantBubbleAlphaTop
-                                    ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
-                            ),
-                            0.50f to bubbleRecipe.assistantBubbleMid.copy(
-                                alpha = liveMode?.assistantBubbleAlphaMid
-                                    ?: if (snowglobeNight) 0.26f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
-                            ),
-                            1.00f to bubbleRecipe.assistantBubbleBottom.copy(
-                                alpha = liveMode?.assistantBubbleAlphaBot
-                                    ?: if (snowglobeNight) 0.32f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
-                            ),
-                        )
-                        else -> Brush.verticalGradient(
-                            0.00f to bubbleRecipe.assistantBubbleTop.copy(
-                                alpha = liveMode?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
-                            ),
-                            0.50f to bubbleRecipe.assistantBubbleMid.copy(
-                                alpha = liveMode?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
-                            ),
-                            1.00f to bubbleRecipe.assistantBubbleBottom.copy(
-                                alpha = liveMode?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
-                            ),
-                        )
-                    }
-                    drawRect(fillBrush)
-                },
+        val fillBrush = when {
+            userMaterial != null -> Brush.linearGradient(
+                0.0f to userMaterial.top,
+                1.0f to userMaterial.bottom,
             )
+            night -> Brush.verticalGradient(
+                0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                    alpha = liveMode?.assistantBubbleAlphaTop
+                        ?: if (snowglobeNight) 0.34f else AssistantBubbleOpticalTokens.NIGHT_VEIL_TOP_ALPHA,
+                ),
+                0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                    alpha = liveMode?.assistantBubbleAlphaMid
+                        ?: if (snowglobeNight) 0.26f else AssistantBubbleOpticalTokens.NIGHT_VEIL_MID_ALPHA,
+                ),
+                1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                    alpha = liveMode?.assistantBubbleAlphaBot
+                        ?: if (snowglobeNight) 0.32f else AssistantBubbleOpticalTokens.NIGHT_VEIL_BOTTOM_ALPHA,
+                ),
+            )
+            else -> Brush.verticalGradient(
+                0.00f to bubbleRecipe.assistantBubbleTop.copy(
+                    alpha = liveMode?.assistantBubbleAlphaTop ?: AssistantBubbleOpticalTokens.DAY_VEIL_TOP_ALPHA,
+                ),
+                0.50f to bubbleRecipe.assistantBubbleMid.copy(
+                    alpha = liveMode?.assistantBubbleAlphaMid ?: AssistantBubbleOpticalTokens.DAY_VEIL_MID_ALPHA,
+                ),
+                1.00f to bubbleRecipe.assistantBubbleBottom.copy(
+                    alpha = liveMode?.assistantBubbleAlphaBot ?: AssistantBubbleOpticalTokens.DAY_VEIL_BOTTOM_ALPHA,
+                ),
+            )
+        }
+        val useWallpaperLens = bgBackdrop != null && shouldUseScrollingSurfaceWallpaperLens()
+        val backed = if (useWallpaperLens) {
+            this
+                .then(userFloatShadow)
+                .drawBackdrop(
+                    backdrop = requireNotNull(bgBackdrop),
+                    shape = { fastShape },
+                    effects = {
+                        colorControls(
+                            brightness = if (night) 0.01f else if (isUser) 0.045f else 0.03f,
+                            contrast = if (night) 0.94f else 0.92f,
+                            saturation = if (night) 1.24f else if (isUser) 1.26f else 1.18f,
+                        )
+                        val targetH = (if (isUser) 11.dp else 9.dp).toPx()
+                        val safeH = minOf(targetH, size.minDimension * 0.38f).coerceAtLeast(1f)
+                        lens(
+                            refractionHeight = safeH,
+                            refractionAmount = (if (isUser) 20.dp else 14.dp).toPx(),
+                            depthEffect = false,
+                            chromaticAberration = false,
+                        )
+                    },
+                    highlight = { null },
+                    shadow = { null },
+                    innerShadow = { null },
+                    onDrawSurface = {
+                        drawRect(fillBrush)
+                    },
+                )
+        } else {
+            this.then(userFloatShadow)
+        }
+        return@run backed
             .clip(fastShape)
             .glassCurvedBevelFinish(
                 shape = fastShape,
@@ -543,6 +549,7 @@ fun Modifier.chatBubbleGlass(
                 curvatureShadeAlpha = if (night) 0f else (if (isUser) 0.036f else 0.024f),
                 outerSealAlpha = if (isUser) (if (night) 0.20f else 0.042f) else (if (night) 0.16f else 0.032f),
                 skylightPeak = if (isUser) (if (night) 0.050f else 0.085f) else (if (night) 0.030f else 0.045f),
+                bodyBrushOverride = if (useWallpaperLens) null else fillBrush,
             )
     }
 

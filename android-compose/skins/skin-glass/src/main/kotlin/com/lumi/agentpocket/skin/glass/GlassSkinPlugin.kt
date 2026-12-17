@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.lumi.agentpocket.skin.glass.backdrop.DreamyStaticSkyBackdrop
@@ -65,7 +66,8 @@ import com.lumi.agentpocket.skin.glass.backdrop.ProgressiveScrollEdgeTop
 import com.lumi.agentpocket.skin.glass.backdrop.SilkBackdropBitmapCache
 import com.lumi.agentpocket.skin.glass.backdrop.chromeEdgeContentFadeMask
 import com.lumi.agentpocket.skin.glass.backdrop.shouldUseOffscreenChromeContentFade
-import com.lumi.agentpocket.skin.glass.river.RiverBackdrop
+import com.lumi.agentpocket.skin.glass.river.RiverCurrentOverlay
+import com.lumi.agentpocket.skin.glass.river.RiverStaticSky
 import com.lumi.agentpocket.skin.glass.river.rememberRiverScene
 import com.lumi.agentpocket.skin.glass.snowglobe.SNOWGLOBE_PALETTE_ID
 import com.lumi.agentpocket.skin.glass.snowglobe.SnowglobeParticleOverlay
@@ -100,6 +102,7 @@ import com.lumi.agentpocket.skin.glass.surface.resolveGlassSheetOpticalSpec
 import com.lumi.agentpocket.skin.glass.surface.resolveShellBackdropReplayOffset
 import com.lumi.agentpocket.skin.glass.surface.shouldEnableLiveHazeBackdrop
 import com.lumi.agentpocket.skin.glass.surface.shouldObserveGlassScrollMotionGate
+import com.lumi.agentpocket.skin.glass.surface.shouldSplitKyantStaticSkyAndContent
 import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.skin.glass.surface.shouldUseKyantOpticalBackdrop
 import com.lumi.agentpocket.skin.glass.surface.toGlassSheetPreset
@@ -176,7 +179,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         .then(if (bgKyantBackdrop != null) Modifier.layerBackdrop(bgKyantBackdrop) else Modifier),
                 ) {
                     if (river != null) {
-                        RiverBackdrop(river)
+                        RiverStaticSky(night = tokens.night, modifier = Modifier.fillMaxSize())
                     } else {
                         DreamyStaticSkyBackdrop(
                             nightMode = tokens.night,
@@ -185,7 +188,9 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         )
                     }
                 }
-                if (showSnowglobeParticles) {
+                if (river != null) {
+                    RiverCurrentOverlay(scene = river, modifier = Modifier.fillMaxSize())
+                } else if (showSnowglobeParticles) {
                     SnowglobeParticleOverlay(
                         nightMode = tokens.night,
                         palette = tokens.palette,
@@ -240,7 +245,7 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                     },
             ) {
                 if (river != null) {
-                    RiverBackdrop(river)
+                    RiverStaticSky(night = tokens.night, modifier = Modifier.fillMaxSize())
                 } else {
                     DreamyStaticSkyBackdrop(
                         nightMode = tokens.night,
@@ -249,7 +254,9 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                     )
                 }
             }
-            if (showSnowglobeParticles) {
+            if (river != null) {
+                RiverCurrentOverlay(scene = river, modifier = Modifier.fillMaxSize())
+            } else if (showSnowglobeParticles) {
                 SnowglobeParticleOverlay(
                     nightMode = tokens.night,
                     palette = tokens.palette,
@@ -357,8 +364,97 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             backdropProvidedByShell = backdropProvidedByShell,
             hasShellBackdropLayer = shellBackdrop != null,
         )
+        val liveRev = GlassLiveOverrides.composeRevision
+        val liveMode = remember(tokens.night, tokens.palette, liveRev) {
+            GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
+        }
+        val showViewportSnowglobeParticles = provideScreenBackdrop &&
+            tokens.palette != GlassSkinManifest.RIVER &&
+            isSnowglobeSeasonalBackdrop(
+                nightMode = tokens.night,
+                palette = tokens.palette,
+                liveMode = liveMode,
+            )
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        // API 33+ Phone zero-cascade split topology (ISS-445):
+        // Layer A1 (static sky -> bgKyantBackdrop, 0fps) + Layer A2 (live snow/river OUTSIDE all captures)
+        // + Layer B (transparent scrolling content -> contentKyantBackdrop, 0 idle invalidations)
+        // + Layer C (floating CHROME/MODAL overlays sampling combinedChromeBackdrop = bg + content).
+        if (shouldSplitKyantStaticSkyAndContent(useKyantOptical = kyantBackdrop != null, backingMode = backingMode)) {
+            val river = if (tokens.palette == GlassSkinManifest.RIVER) rememberRiverScene(tokens.night) else null
+            val bgKyantBackdrop = rememberLayerBackdrop()
+            val contentKyantBackdrop = requireNotNull(kyantBackdrop)
+            val combinedChromeBackdrop = rememberCombinedBackdrop(bgKyantBackdrop, contentKyantBackdrop)
+            val hostModifier = river?.observe(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()
+            Box(modifier = hostModifier) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(bgKyantBackdrop),
+                ) {
+                    if (river != null) {
+                        RiverStaticSky(night = tokens.night, modifier = Modifier.fillMaxSize())
+                    } else {
+                        DreamyStaticSkyBackdrop(
+                            nightMode = tokens.night,
+                            palette = tokens.palette,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                if (river != null) {
+                    RiverCurrentOverlay(scene = river, modifier = Modifier.fillMaxSize())
+                } else if (showViewportSnowglobeParticles) {
+                    SnowglobeParticleOverlay(
+                        nightMode = tokens.night,
+                        palette = tokens.palette,
+                        liveMode = liveMode,
+                        liveRevision = liveRev,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(contentKyantBackdrop),
+                ) {
+                    CompositionLocalProvider(
+                        LocalInsideGlassHazeSource provides true,
+                        LocalPocketHazeState provides null,
+                        LocalKyantBackdrop provides null,
+                        LocalKyantBgBackdrop provides bgKyantBackdrop,
+                        content = { content(onScrollChanged) },
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalPocketHazeState provides null,
+                    LocalKyantBackdrop provides combinedChromeBackdrop,
+                    LocalKyantBgBackdrop provides bgKyantBackdrop,
+                ) {
+                    UiOverlayPortalHost(
+                        modifier = Modifier.matchParentSize(),
+                        content = overlay,
+                    )
+                }
+            }
+            return
+        }
+
+        val embedRiver = if (backingMode == GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP &&
+            tokens.palette == GlassSkinManifest.RIVER
+        ) {
+            rememberRiverScene(tokens.night)
+        } else {
+            null
+        }
+        val hostRootModifier = embedRiver?.observe(Modifier.fillMaxSize()) ?: Modifier.fillMaxSize()
+        val hasCaptureLayer = kyantBackdrop != null || hazeState != null
+        val hoistParticlesOutsideCapture = hasCaptureLayer &&
+            (backingMode == GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP ||
+                backingMode == GlassHazeSourceBackingMode.REPLAY_SHELL_BACKDROP_LAYER) &&
+            showViewportSnowglobeParticles
+
+        Box(modifier = hostRootModifier) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -372,35 +468,46 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
             ) {
                 when (backingMode) {
                     GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP -> {
-                        CompositionLocalProvider(LocalInsideGlassHazeSource provides true) {
-                            ScreenBackdrop(
-                                tokens = tokens,
-                                captureContent = false,
-                            ) {
+                        if (hasCaptureLayer) {
+                            // Keep Haze/LayerBackdrop capture strictly free of 20-30fps snow invalidation (ISS-445).
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (embedRiver != null) {
+                                    RiverStaticSky(night = tokens.night, modifier = Modifier.fillMaxSize())
+                                    RiverCurrentOverlay(scene = embedRiver, modifier = Modifier.fillMaxSize())
+                                } else {
+                                    DreamyStaticSkyBackdrop(
+                                        nightMode = tokens.night,
+                                        palette = tokens.palette,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                                 CompositionLocalProvider(
+                                    LocalInsideGlassHazeSource provides true,
                                     LocalPocketHazeState provides null,
                                     LocalKyantBackdrop provides null,
                                     content = { content(onScrollChanged) },
                                 )
                             }
+                        } else {
+                            CompositionLocalProvider(LocalInsideGlassHazeSource provides true) {
+                                ScreenBackdrop(
+                                    tokens = tokens,
+                                    captureContent = false,
+                                ) {
+                                    CompositionLocalProvider(
+                                        LocalPocketHazeState provides null,
+                                        LocalKyantBackdrop provides null,
+                                        content = { content(onScrollChanged) },
+                                    )
+                                }
+                            }
                         }
                     }
                     GlassHazeSourceBackingMode.REPLAY_SHELL_BACKDROP_LAYER -> {
                         var hostRootOrigin by remember { mutableStateOf(Offset.Zero) }
-                        val liveRev = GlassLiveOverrides.composeRevision
-                        val liveMode = remember(tokens.night, tokens.palette, liveRev) {
-                            GlassLiveOverrides.modeFor(palette = tokens.palette, night = tokens.night)
-                        }
                         val fallbackRecipe = remember(tokens.night, tokens.palette, liveRev) {
                             GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
                         }
-                        val replaySnowglobeParticles = provideScreenBackdrop &&
-                            tokens.palette != GlassSkinManifest.RIVER &&
-                            isSnowglobeSeasonalBackdrop(
-                                nightMode = tokens.night,
-                                palette = tokens.palette,
-                                liveMode = liveMode,
-                            )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -444,15 +551,6 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                                     }
                                 },
                         ) {
-                            if (replaySnowglobeParticles) {
-                                SnowglobeParticleOverlay(
-                                    nightMode = tokens.night,
-                                    palette = tokens.palette,
-                                    liveMode = liveMode,
-                                    liveRevision = liveRev,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
                             CompositionLocalProvider(
                                 LocalPocketHazeState provides null,
                                 LocalKyantBackdrop provides null,
@@ -461,7 +559,6 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         }
                     }
                     GlassHazeSourceBackingMode.FALLBACK_PALETTE_GRADIENT -> {
-                        val liveRev = GlassLiveOverrides.composeRevision
                         val fallbackRecipe = remember(tokens.night, tokens.palette, liveRev) {
                             GlassMaterialSource.resolve(night = tokens.night, palette = tokens.palette)
                         }
@@ -495,6 +592,16 @@ public object GlassUiSurfaceProvider : UiSurfaceProvider {
                         )
                     }
                 }
+            }
+
+            if (hoistParticlesOutsideCapture) {
+                SnowglobeParticleOverlay(
+                    nightMode = tokens.night,
+                    palette = tokens.palette,
+                    liveMode = liveMode,
+                    liveRevision = liveRev,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             CompositionLocalProvider(

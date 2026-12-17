@@ -4,12 +4,12 @@
     {
       "versionName": "0.1.15",
       "versionCode": 17,
-      "date": "2026-12-16",
-      "title": "Fix Edit & Resend 2nd-Attempt Lock, OSS Hygiene Hardening & Portable Gateway CI Smoke Gate",
+      "date": "2026-12-17",
+      "title": "Liquid Glass Zero-Cascade Perf & 3D Chrome Lens, Edit & Resend Fix, and Hardened OSS CI Gates",
       "highlights": [
+        "Liquid Glass & Snowglobe zero-cascade rendering overhaul: split ViewportBackdropHost via rememberCombinedBackdrop so Snowglobe & Star River particles render outside all blur captures inside isolated zero-FBO RenderNodes (cutting idle GPU in half while keeping snowfall continuous during scroll), pooled RuntimeShaders (cap 48) to drop main-thread draw to ~1ms, and upgraded Chat TopBar/Composer to crisp 4.2-4.8dp blur + 24dp/44dp 3D convex lens with depthEffect & corner chromatic dispersion",
         "Fixed Edit & Resend locking on 2nd attempt and during active streaming: accepted/queued resends now settle and release confirmation state cleanly so consecutive edits open fresh editable dialogs immediately, append-only edits stay editable while the AI is streaming, and uncertain network-drop receipts expose a Discard & Start New escape action",
-        "Hardened OSS release and CI gates: oss-hygiene-check enforces androidMinifyRelease=true, zero retired v1 theme clutter, and zero personal path leaks; CI now builds, extracts, and live-boots the portable gateway ZIP against /api/health and /setup on both Ubuntu and Windows",
-        "Cleaned legacy v1 themes/examples clutter, rewrote stale architecture docs to match current OSS dual-skin SPI + Snowglobe 60fps implementation, and restricted experimental iOS workflow to manual dispatch"
+        "Hardened OSS release and CI gates: oss-hygiene-check enforces androidMinifyRelease=true, zero retired v1 theme clutter, and zero personal path leaks; CI now builds, extracts, and live-boots the portable gateway ZIP against /api/health and /setup on both Ubuntu and Windows, and restricts experimental iOS workflow to manual dispatch"
       ]
     },
     {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -14,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,7 +43,6 @@ import com.lumi.agentpocket.skin.glass.GlassLiveMotionConfig
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassLiveParticleConfig
 import com.lumi.agentpocket.skin.glass.GlassSkinManifest
-import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.render.LocalUiSurfaceRenderState
 import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
@@ -388,14 +387,19 @@ public fun isSnowglobeSeasonalBackdrop(
 
 /**
  * Pure particle-tick pause gate shared by [SnowglobeParticleOverlay] on BOTH phones and tablets:
- * pauses particle animation during active viewport scroll/fling ([GlassScrollMotionGate]) and
- * surface resizes so 120Hz scrolling stays completely free of background particle invalidations.
+ * because seasonal particles render strictly OUTSIDE all backdrop capture layers (ISS-445),
+ * normal list scrolling keeps snowflakes drifting smoothly without mid-air freezes, pausing only
+ * during active surface/IME resizes when [pauseOnResize] is enabled.
  */
 public fun shouldPauseSnowglobeParticleTick(
     pauseOnResize: Boolean,
     isResizing: Boolean,
-    isScrolling: Boolean,
-): Boolean = (pauseOnResize && isResizing) || isScrolling
+    isScrolling: Boolean = false,
+): Boolean {
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredScroll = isScrolling
+    return pauseOnResize && isResizing
+}
 
 public data class SnowglobeFrostRect(
     val left: Float,
@@ -731,10 +735,9 @@ public fun SnowglobeAtmosphereSky(
  * Lightweight hardware-textured animated Snowglobe particle layer (3D-tumbling hexagonal ice
  * crystals, powder flurries, diamond dust, warm bokeh orbs, and twinkling fairy lights).
  *
- * Rendered ABOVE `bgKyantBackdrop` (and BELOW chat messages/cards) so snowflakes drift gently
- * behind translucent glass at `<= 0.5ms` GPU without ever invalidating `bgKyantBackdrop` lenses,
- * and pauses automatically whenever [GlassScrollMotionGate.isScrolling] is true on BOTH phones
- * and tablets (P-40E).
+ * Rendered strictly OUTSIDE `bgKyantBackdrop` / `contentKyantBackdrop` / `hazeSource` inside its
+ * own zero-FBO `graphicsLayer {}` RenderNode so snowflakes keep falling smoothly during both idle
+ * and 120Hz scrolling without ever invalidating backdrop lenses (ISS-445 / P-46I).
  */
 @Composable
 public fun SnowglobeParticleOverlay(
@@ -808,7 +811,7 @@ public fun SnowglobeParticleOverlay(
             timeSec = SNOWGLOBE_STATIC_SKY_TIME_SEC
             return@LaunchedEffect
         }
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastStepNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->
@@ -816,7 +819,7 @@ public fun SnowglobeParticleOverlay(
                         shouldPauseSnowglobeParticleTick(
                             pauseOnResize = pauseOnResize,
                             isResizing = latestRenderState.isResizing || UiSurfaceMotionGovernor.isAnySurfaceResizing,
-                            isScrolling = GlassScrollMotionGate.isScrolling,
+                            isScrolling = false,
                         )
                     ) {
                         lastStepNanos = frameNanos
@@ -837,7 +840,7 @@ public fun SnowglobeParticleOverlay(
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = modifier.fillMaxSize().graphicsLayer {}) {
         val w = size.width
         val h = size.height
         if (w < 2f || h < 2f) return@Canvas
@@ -1262,9 +1265,17 @@ public fun Modifier.snowglobeFrozenGlassFinish(
     val active = palette == SNOWGLOBE_PALETTE_ID || liveMode?.hasSurfaceOverlay == true
     if (!active || intensity <= 0.05f) return this
     val customOverlayAgsl = liveMode?.surfaceOverlayAgsl
-    val iceShader = remember(customOverlayAgsl, liveRevision) {
-        FrozenGlassIceShader.createShaderOrNull(customSource = customOverlayAgsl)
+    val leasedShader = remember(customOverlayAgsl, liveRevision) {
+        FrozenGlassIceShader.acquireShaderOrNull(customSource = customOverlayAgsl)
     }
+    DisposableEffect(leasedShader) {
+        onDispose {
+            if (leasedShader != null) {
+                FrozenGlassIceShader.releaseShader(leasedShader.first, leasedShader.second)
+            }
+        }
+    }
+    val iceShader = leasedShader?.first
     val stableInstance = remember { allocateStableFrostInstance() }
     val motion = liveMode?.motion ?: GlassLiveMotionConfig.DEFAULT
     val renderState = LocalUiSurfaceRenderState.current
@@ -1282,9 +1293,10 @@ public fun Modifier.snowglobeFrozenGlassFinish(
         imeFrostFade = motion.imeFrostFade,
     )
 
-    // Android 13+ GPU fast path: reuse the compiled ShaderBrush with zero per-frame Brush
-    // allocation and rasterize ONLY non-overlapping active corner quads/strips on tall bubbles/cards
-    // (skipping 70-85% of empty interior fragments while preserving 100% pixel-exact frost & glow, P-40E).
+    // Android 13+ GPU fast path: reuse a pooled RuntimeShader per composable (zero SkSL
+    // recompilation on LazyColumn recycle), cache uniform updates + ShaderBrush in drawWithCache
+    // (zero per-frame JNI uniform flushes on unchanged draws), and rasterize ONLY non-overlapping
+    // active corner quads/strips on tall bubbles/cards (P-40E / ISS-445).
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && iceShader != null) {
         val param0 = liveMode?.shaderParam0
         val param1 = liveMode?.shaderParam1
@@ -1292,12 +1304,13 @@ public fun Modifier.snowglobeFrozenGlassFinish(
         val drawPlanCache = remember(mode, snowLip, surfaceRole, hasCustomShader) {
             CachedSnowglobeFrostPlan()
         }
-        return this.drawWithContent {
-            drawContent()
+        return this.drawWithCache {
             val activeRevisionToken = GlassLiveOverrides.composeRevision
             val w = size.width
             val h = size.height
-            if (activeRevisionToken.isEmpty() || w < 64.dp.toPx() || h < 28.dp.toPx()) return@drawWithContent
+            if (activeRevisionToken.isEmpty() || w < 64.dp.toPx() || h < 28.dp.toPx()) {
+                return@drawWithCache onDrawWithContent { drawContent() }
+            }
             val radiusPx = (cornerRadiusDp.dp.toPx()).coerceAtMost(minOf(w, h) * 0.5f)
             val gpuIceBrush = FrozenGlassIceShader.buildBrushOrNull(
                 compiled = iceShader,
@@ -1318,7 +1331,7 @@ public fun Modifier.snowglobeFrozenGlassFinish(
                 scrolling = renderState.scrolling,
                 imeOpen = renderState.imeOpen,
                 resizeVel = renderState.resizeActivity,
-            ) ?: return@drawWithContent
+            ) ?: return@drawWithCache onDrawWithContent { drawContent() }
             val plan = drawPlanCache.getOrCompute(
                 widthPx = w,
                 heightPx = h,
@@ -1328,20 +1341,24 @@ public fun Modifier.snowglobeFrozenGlassFinish(
                 surfaceRoleShaderValue = surfaceRole.shaderValue,
                 hasCustomShader = hasCustomShader,
             )
-            if (plan.useFullRoundRect) {
-                drawRoundRect(
-                    brush = gpuIceBrush,
-                    cornerRadius = CornerRadius(radiusPx, radiusPx),
-                )
-            } else {
-                val rects = plan.rects
-                for (i in rects.indices) {
-                    val r = rects[i]
-                    drawRect(
+            val cornerRadius = CornerRadius(radiusPx, radiusPx)
+            onDrawWithContent {
+                drawContent()
+                if (plan.useFullRoundRect) {
+                    drawRoundRect(
                         brush = gpuIceBrush,
-                        topLeft = Offset(r.left, r.top),
-                        size = Size(r.width, r.height),
+                        cornerRadius = cornerRadius,
                     )
+                } else {
+                    val rects = plan.rects
+                    for (i in rects.indices) {
+                        val r = rects[i]
+                        drawRect(
+                            brush = gpuIceBrush,
+                            topLeft = Offset(r.left, r.top),
+                            size = Size(r.width, r.height),
+                        )
+                    }
                 }
             }
         }

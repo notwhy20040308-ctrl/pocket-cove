@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -27,8 +29,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
-import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.ui.contract.render.LocalReadingSurface
 import com.lumi.agentpocket.ui.contract.render.LocalUiRenderPolicy
 import com.lumi.agentpocket.ui.contract.render.UiSurfaceMotionGovernor
@@ -98,33 +98,63 @@ internal fun riverTextureSize(width: Int, height: Int): IntSize {
     return if (width < height) IntSize(base, longSide) else IntSize(longSide, base)
 }
 
+/**
+ * Static baked River sky texture (0fps invalidation) safe inside `bgKyantBackdrop` and shared
+ * shell `GraphicsLayer` captures so live water currents/ripples never cascade full-screen blurs (ISS-445).
+ */
 @Composable
-internal fun RiverBackdrop(scene: RiverScene) {
-    val owner = LocalLifecycleOwner.current
-    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
-    val reading by rememberUpdatedState(LocalReadingSurface.current)
-    var frame by remember(scene) { mutableIntStateOf(0) }
+internal fun RiverStaticSky(
+    night: Boolean,
+    modifier: Modifier = Modifier,
+) {
     var resolution by remember { mutableStateOf(IntSize.Zero) }
-    var sky by remember(scene.night) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    LaunchedEffect(resolution, scene.night) {
+    var sky by remember(night) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(resolution, night) {
         val size = resolution
         if (size == IntSize.Zero) return@LaunchedEffect
         if (sky != null) delay(140) // keep the old image during window drags and keyboard transitions
         sky = withContext(Dispatchers.Default) {
-            val pixels = RiverLight.bake(size.width, size.height, scene.night)
+            val pixels = RiverLight.bake(size.width, size.height, night)
             Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888)
                 .apply { prepareToDraw() }.asImageBitmap()
         }
     }
-    val pauseDuringScroll = shouldSuspendLiveHazeDuringScroll(isTablet = tablet)
-    LaunchedEffect(scene, owner, tablet, pauseDuringScroll) {
+    Canvas(
+        modifier.fillMaxSize().onSizeChanged {
+            resolution = riverTextureSize(it.width, it.height)
+        },
+    ) {
+        val backdrop = sky
+        if (backdrop == null) {
+            drawRect(if (night) Color(0xFF0A122F) else Color(0xFFDCE8FF))
+        } else {
+            drawImage(backdrop, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+        }
+    }
+}
+
+/**
+ * Animated River water currents & touch ripples rendered OUTSIDE `LayerBackdrop` / `HazeState`
+ * capture layers inside an isolated zero-FBO `graphicsLayer {}` RenderNode so currents flow
+ * continuously during scroll without cascading backdrop invalidations (ISS-445 / P-46I).
+ */
+@Composable
+internal fun RiverCurrentOverlay(
+    scene: RiverScene,
+    modifier: Modifier = Modifier,
+) {
+    val owner = LocalLifecycleOwner.current
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val reading by rememberUpdatedState(LocalReadingSurface.current)
+    var frame by remember(scene) { mutableIntStateOf(0) }
+    LaunchedEffect(scene, owner, tablet) {
         if (!scene.animated) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var last = 0L
             scene.current.clearRipples()
             while (true) {
                 withFrameNanos { now ->
-                    if (!UiSurfaceMotionGovernor.isAnySurfaceResizing && !(pauseDuringScroll && GlassScrollMotionGate.isScrolling)) {
+                    if (!UiSurfaceMotionGovernor.isAnySurfaceResizing) {
                         if (last != 0L) scene.current.advance((now - last) / 1_000_000_000f, reading)
                         frame++
                     }
@@ -138,17 +168,17 @@ internal fun RiverBackdrop(scene: RiverScene) {
             }
         }
     }
-    Canvas(Modifier.fillMaxSize().onSizeChanged {
-        resolution = riverTextureSize(it.width, it.height)
-    }) {
-        val backdrop = sky
-        if (backdrop == null) {
-            drawRect(if (scene.night) Color(0xFF0A122F) else Color(0xFFDCE8FF))
-        } else {
-            drawImage(backdrop, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
-        }
+    Canvas(modifier.fillMaxSize().graphicsLayer {}) {
         @Suppress("UNUSED_VARIABLE") val drawingFrame = frame
         scene.draw(drawContext.canvas.nativeCanvas, size.width, size.height, reading)
         if (reading) drawRect(readingVeil(scene.night))
+    }
+}
+
+@Composable
+internal fun RiverBackdrop(scene: RiverScene) {
+    Box(Modifier.fillMaxSize()) {
+        RiverStaticSky(night = scene.night)
+        RiverCurrentOverlay(scene = scene)
     }
 }

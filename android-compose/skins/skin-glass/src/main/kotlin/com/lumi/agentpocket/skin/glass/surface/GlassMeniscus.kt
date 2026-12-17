@@ -1,4 +1,5 @@
 package com.lumi.agentpocket.skin.glass.surface
+import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -8,12 +9,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousCapsule
 import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnostics
@@ -210,13 +217,7 @@ public fun Modifier.dayGlassSurface(
     bodyBrushOverride: Brush? = null,
     edgeSpec: GlassEdgeTransitionSpec? = null,
     drawBody: Boolean = true,
-): Modifier = drawWithCache {
-    val w = size.width.coerceAtLeast(1f)
-    val h = size.height.coerceAtLeast(1f)
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
-    val pigment = resolveDayGlassPigment(tint)
-    val luminousEdge = resolveDayGlassEdgeColor(tint)
+): Modifier {
     val resolvedSpec = edgeSpec ?: resolveGlassEdgeTransitionSpec(
         level = UnifiedGlassLevel.CHROME,
         night = false,
@@ -224,6 +225,81 @@ public fun Modifier.dayGlassSurface(
         emphasized = active,
         isTablet = reducedBevelBands,
     )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && resolvedSpec.useContinuousAgslShader) {
+        val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
+        val pigment = resolveDayGlassPigment(tint)
+        val luminousEdge = resolveDayGlassEdgeColor(tint)
+        val isOpaqueModalShield = surfaceCore != Color.Unspecified && surfaceCore.alpha >= 0.85f
+        val resolvedBodyTriple: Triple<Color, Color, Color>? = when {
+            !drawBody -> null
+            bodyStops != null -> bodyStops
+            bodyBrushOverride != null -> null
+            lightweight -> {
+                val base = when {
+                    surfaceCore != Color.Unspecified -> surfaceCore.copy(alpha = 1f)
+                    active -> lerp(Color.White, pigment, 0.09f)
+                    else -> Color.White
+                }
+                if (isOpaqueModalShield) {
+                    val minAlpha = surfaceCore.alpha.coerceAtLeast(0.93f)
+                    Triple(
+                        Color.White.copy(alpha = (minAlpha + 0.03f).coerceAtMost(0.98f)),
+                        base.copy(alpha = minAlpha),
+                        lerp(base, pigment, if (hasTint) 0.03f else 0.015f).copy(alpha = (minAlpha + 0.02f).coerceAtMost(0.97f)),
+                    )
+                } else {
+                    Triple(
+                        Color.White.copy(alpha = if (active) 0.84f else 0.80f),
+                        lerp(base, pigment, if (hasTint) 0.045f else 0.02f).copy(alpha = if (active) 0.68f else 0.62f),
+                        lerp(base, pigment, if (hasTint) 0.10f else 0.04f).copy(alpha = if (active) 0.80f else 0.74f),
+                    )
+                }
+            }
+            else -> {
+                val liveCore = resolveLiveOpticalDayVeil(
+                    surfaceCore = surfaceCore,
+                    pigment = pigment,
+                    hasTint = hasTint,
+                    active = active,
+                    maxVeilAlpha = maxLiveVeilAlpha,
+                )
+                val coreRgb = liveCore.copy(alpha = 1f)
+                val topA = (liveCore.alpha * 1.15f).coerceIn(0f, maxLiveVeilAlpha)
+                val midA = (liveCore.alpha * 0.62f).coerceIn(0f, maxLiveVeilAlpha)
+                val botA = (liveCore.alpha * 0.92f).coerceIn(0f, maxLiveVeilAlpha)
+                Triple(
+                    lerp(Color.White, coreRgb, 0.42f).copy(alpha = topA),
+                    coreRgb.copy(alpha = midA),
+                    lerp(coreRgb, luminousEdge, if (hasTint) 0.08f else 0.04f).copy(alpha = botA),
+                )
+            }
+        }
+        val requestedBevelDp = if (edgeSpec != null) resolvedSpec.bevelDp else maxOf(bevel.value, resolvedSpec.bevelDp)
+        return this.glassCurvedBevelFinish(
+            shape = shape,
+            night = false,
+            rimColor = Color.White,
+            edgeTint = tint,
+            bevelDp = requestedBevelDp,
+            rimWidthDp = resolvedSpec.rimWidthDp,
+            rimPeak = (rimPeakAlpha ?: 0.54f).coerceIn(0f, 0.64f),
+            cushionPeak = resolvedSpec.cushionPeakAlpha,
+            curvatureShadeAlpha = resolvedSpec.curvatureShadeAlpha,
+            outerSealAlpha = resolvedSpec.outerSealAlpha,
+            skylightPeak = (sheenAlpha ?: 0.08f).coerceIn(0f, 0.22f),
+            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
+            bodyStops = resolvedBodyTriple,
+            bodyBrushOverride = if (drawBody && resolvedBodyTriple == null) bodyBrushOverride else null,
+        )
+    }
+
+    return drawWithCache {
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
+    val pigment = resolveDayGlassPigment(tint)
+    val luminousEdge = resolveDayGlassEdgeColor(tint)
 
     val isOpaqueModalShield = surfaceCore != Color.Unspecified && surfaceCore.alpha >= 0.85f
     val resolvedBodyTriple: Triple<Color, Color, Color>? = when {
@@ -290,78 +366,6 @@ public fun Modifier.dayGlassSurface(
     val peakRim = (rimPeakAlpha ?: 0.54f).coerceIn(0f, 0.64f)
     val peakSheen = (sheenAlpha ?: 0.08f).coerceIn(0f, 0.22f)
     val atmosphericEdge = resolveAtmosphericGlassEdgeColor(tint)
-
-    // Path 1 (Android 13+ / API 33+): Continuous per-pixel AGSL rounded-box SDF optics.
-    // Eliminates Canvas stroke stairsteps & clipped opaque white frames across ALL glass controls.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && resolvedSpec.useContinuousAgslShader) {
-        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
-            shape = shape,
-            size = size,
-            layoutDirection = layoutDirection,
-            density = this,
-        )
-        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
-        val rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx()
-        val hasAgslBody = resolvedBodyTriple != null
-        val bevelStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(bevelPx * 3.5f, 24f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
-        )
-        val rimStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
-        )
-        val bevelStrips = if (!hasAgslBody) resolvePerimeterStripRects(w, h, bevelStripPx) else null
-        val rimStrips = resolvePerimeterStripRects(w, h, rimStripPx)
-        val hwSkylightBrush = if (bevelStrips != null && peakSheen > 0.002f) {
-            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = peakSheen)
-        } else {
-            null
-        }
-        val agslBodyTop = resolvedBodyTriple?.first ?: Color.Transparent
-        val agslBodyMid = resolvedBodyTriple?.second ?: Color.Transparent
-        val agslBodyBot = resolvedBodyTriple?.third ?: Color.Transparent
-        val agslBodyBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            bevelPx = bevelPx,
-            bodyTop = agslBodyTop,
-            bodyMid = agslBodyMid,
-            bodyBot = agslBodyBot,
-            jewelTint = atmosphericEdge,
-            chromaticDepth = resolvedSpec.curvatureShadeAlpha,
-            rimColor = Color.White,
-            shoulderPeak = resolvedSpec.cushionPeakAlpha,
-            skylightPeak = if (bevelStrips != null) 0f else peakSheen,
-            grazingWrap = resolvedSpec.rimMinGrazingFactor,
-            night = false,
-        )
-        val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            rimWidthPx = rimWidthPx,
-            jewelTint = atmosphericEdge,
-            rimColor = Color.White,
-            rimPeak = peakRim,
-            shoulderPeak = 0f,
-            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
-            outerSealAlpha = resolvedSpec.outerSealAlpha,
-            night = false,
-        )
-        if (agslBodyBrush != null && agslRimBrush != null) {
-            return@drawWithCache onDrawWithContent {
-                if (drawBody && bodyBrushOverride != null && resolvedBodyTriple == null) {
-                    drawOutline(outline, bodyBrushOverride)
-                }
-                if (hwSkylightBrush != null) {
-                    drawOutline(outline, hwSkylightBrush)
-                }
-                drawPerimeterStrips(bevelStrips, agslBodyBrush)
-                drawContent()
-                drawPerimeterStrips(rimStrips, agslRimBrush)
-            }
-        }
-    }
 
     // Path 2 (API < 33 Tablet / JVM fallback): crisp, restrained non-chalky directional glass finish.
     val bodyBrush: Brush? = when {
@@ -465,6 +469,7 @@ public fun Modifier.dayGlassSurface(
             drawOutline(outline, outerSealColor, style = outerSealStroke)
         }
     }
+    }
 }
 
 /**
@@ -488,100 +493,46 @@ public fun Modifier.nightCurvedGlassSurface(
     tint: Color = Color.Unspecified,
     emphasized: Boolean = false,
     edgeSpec: GlassEdgeTransitionSpec? = null,
-): Modifier = drawWithCache {
-    val w = size.width.coerceAtLeast(1f)
-    val h = size.height.coerceAtLeast(1f)
-    val outline = shape.createOutline(size, layoutDirection, this)
+): Modifier {
     val resolvedSpec = edgeSpec ?: resolveGlassEdgeTransitionSpec(
         level = UnifiedGlassLevel.CHROME,
         night = true,
         hasLiveBlur = !drawBody,
         emphasized = emphasized,
     )
-    val hasTint = tint != Color.Unspecified && tint.alpha > 0.01f
-    val crystalRim = lerp(rimColor, Color(0xFFE6F3FF), 0.35f)
-    val jewelTint = if (emphasized && hasTint) lerp(tint.copy(alpha = 1f), crystalRim, 0.35f) else crystalRim
-
-    val dimCapPx = (size.minDimension * 0.28f).coerceAtLeast(2.0.dp.toPx())
-    val maxCornerPx = if (shape is CornerBasedShape) {
-        maxOf(
-            shape.topStart.toPx(size, this),
-            shape.topEnd.toPx(size, this),
-            shape.bottomStart.toPx(size, this),
-            shape.bottomEnd.toPx(size, this),
-        )
-    } else {
-        Float.POSITIVE_INFINITY
-    }
-    val cornerCapPx = if (maxCornerPx > 1f) (maxCornerPx * 0.85f).coerceAtLeast(2.5.dp.toPx()) else dimCapPx
-    val requestedBevelDp = if (edgeSpec != null) resolvedSpec.bevelDp.dp else maxOf(bevel, resolvedSpec.bevelDp.dp)
-    val bevelPx = requestedBevelDp.toPx()
-        .coerceAtLeast(2.5.dp.toPx())
-        .coerceAtMost(minOf(dimCapPx, cornerCapPx))
-
-    // Path 1 (Android 13+ / API 33+): Continuous per-pixel AGSL SDF night obsidian glass optics.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && resolvedSpec.useContinuousAgslShader) {
-        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
-            shape = shape,
-            size = size,
-            layoutDirection = layoutDirection,
-            density = this,
-        )
-        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
-        val rimWidthPx = resolvedSpec.rimWidthDp.dp.toPx()
-        val bevelStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(bevelPx * 3.5f, 24f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
-        )
-        val rimStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
-        )
-        val bevelStrips = if (!drawBody) resolvePerimeterStripRects(w, h, bevelStripPx) else null
-        val rimStrips = resolvePerimeterStripRects(w, h, rimStripPx)
-        val hwSkylightBrush = if (bevelStrips != null && sheenAlpha > 0.002f) {
-            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = sheenAlpha)
+        val requestedBevelDp = if (edgeSpec != null) resolvedSpec.bevelDp else maxOf(bevel.value, resolvedSpec.bevelDp)
+        val nightBody = if (drawBody) {
+            Triple(
+                topBase.copy(alpha = topAlpha),
+                midBase.copy(alpha = midAlpha),
+                botBase.copy(alpha = botAlpha),
+            )
         } else {
             null
         }
-        val agslBodyBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            bevelPx = bevelPx,
-            bodyTop = if (drawBody) topBase.copy(alpha = topAlpha) else Color.Transparent,
-            bodyMid = if (drawBody) midBase.copy(alpha = midAlpha) else Color.Transparent,
-            bodyBot = if (drawBody) botBase.copy(alpha = botAlpha) else Color.Transparent,
-            jewelTint = jewelTint,
-            chromaticDepth = resolvedSpec.chromaticDepth,
-            rimColor = crystalRim,
-            shoulderPeak = resolvedSpec.cushionPeakAlpha,
-            skylightPeak = if (bevelStrips != null) 0f else sheenAlpha,
-            grazingWrap = resolvedSpec.rimMinGrazingFactor,
+        return this.glassCurvedBevelFinish(
+            shape = shape,
             night = true,
-        )
-        val agslRimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            rimWidthPx = rimWidthPx,
-            jewelTint = jewelTint,
-            rimColor = crystalRim,
+            rimColor = rimColor,
+            edgeTint = tint,
+            bevelDp = requestedBevelDp,
+            rimWidthDp = resolvedSpec.rimWidthDp,
             rimPeak = rimPeakAlpha.coerceIn(0f, 0.60f),
-            shoulderPeak = 0f,
-            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
+            cushionPeak = resolvedSpec.cushionPeakAlpha,
+            curvatureShadeAlpha = resolvedSpec.chromaticDepth,
             outerSealAlpha = resolvedSpec.outerSealAlpha,
-            night = true,
+            skylightPeak = sheenAlpha,
+            rimMinGrazing = resolvedSpec.rimMinGrazingFactor,
+            bodyStops = nightBody,
         )
-        if (agslBodyBrush != null && agslRimBrush != null) {
-            return@drawWithCache onDrawWithContent {
-                if (hwSkylightBrush != null) {
-                    drawOutline(outline, hwSkylightBrush)
-                }
-                drawPerimeterStrips(bevelStrips, agslBodyBrush)
-                drawContent()
-                drawPerimeterStrips(rimStrips, agslRimBrush)
-            }
-        }
     }
+
+    return drawWithCache {
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val crystalRim = lerp(rimColor, Color(0xFFE6F3FF), 0.35f)
 
     // Path 2 (API < 33 Tablet / JVM fallback): crisp curved obsidian bevel without chalky white bands.
     val bodyBrush = if (drawBody) {
@@ -639,6 +590,7 @@ public fun Modifier.nightCurvedGlassSurface(
         }
         drawOutline(outline = outline, brush = primaryRimBrush, style = primaryRimStroke)
         drawOutline(outline = outline, color = outerSealColor, style = outerSealStroke)
+    }
     }
 }
 
@@ -825,12 +777,10 @@ private fun createDiagonalSkylightBrush(
 }
 
 /**
- * Unified cached AGSL curved-glass bevel & unclipped directional Fresnel edge finish for
- * `kyant-backdrop`-powered surfaces (`CHROME` bars/dock/orbs, `SURFACE` wallpaper-lens cards,
- * `MODAL` sheets, and `chatBubbleGlass`), replacing `kyant-backdrop`'s `BlendMode.Plus`
- * `HighlightNode` and `InnerShadowNode` (eliminating clipped `#FFFFFF` wireframes and 2 offscreen
- * GraphicsLayer passes per control while keeping 100% of real `lens` refraction and clear
- * interior transmission intact, ISS-428 / P-3ZN / P-3ZR / P-3ZS).
+ * Unified cached & pooled AGSL curved-glass bevel & unclipped directional Fresnel edge finish for
+ * `kyant-backdrop`-powered surfaces (`CHROME` bars/dock/orbs, `SURFACE` cards, `MODAL` sheets,
+ * and `chatBubbleGlass`), reusing pre-compiled [RuntimeShader] instances per attached Modifier.Node
+ * across resizes, streaming growth, and LazyColumn recycles (ISS-428 / ISS-445).
  */
 internal fun Modifier.glassCurvedBevelFinish(
     shape: Shape,
@@ -845,100 +795,353 @@ internal fun Modifier.glassCurvedBevelFinish(
     outerSealAlpha: Float,
     skylightPeak: Float,
     rimMinGrazing: Float = if (night) 0.045f else 0.040f,
-): Modifier = drawWithCache {
-    if (size.width < 1f || size.height < 1f) {
-        return@drawWithCache onDrawWithContent { drawContent() }
-    }
-    val w = size.width
-    val h = size.height
-    val minDim = size.minDimension
-    val bevelPx = resolveSafeGlassBevelPx(
-        requestedPx = bevelDp.dp.toPx(),
-        minBevelPx = 2.5.dp.toPx(),
-        minDimensionPx = minDim,
-    )
-    val rimWidthPx = rimWidthDp.dp.toPx().coerceAtLeast(1f)
-    val resolvedRim = if (night) lerp(rimColor, Color(0xFFE6F3FF), 0.38f) else Color.White
-    val atmosphericEdge = if (night) Color.Black else resolveAtmosphericGlassEdgeColor(edgeTint)
+    bodyStops: Triple<Color, Color, Color>? = null,
+    bodyBrushOverride: Brush? = null,
+): Modifier = this.then(
+    GlassCurvedBevelElement(
+        shape = shape,
+        night = night,
+        rimColor = rimColor,
+        edgeTint = edgeTint,
+        bevelDp = bevelDp,
+        rimWidthDp = rimWidthDp,
+        rimPeak = rimPeak,
+        cushionPeak = cushionPeak,
+        curvatureShadeAlpha = curvatureShadeAlpha,
+        outerSealAlpha = outerSealAlpha,
+        skylightPeak = skylightPeak,
+        rimMinGrazing = rimMinGrazing,
+        bodyStops = bodyStops,
+        bodyBrushOverride = bodyBrushOverride,
+    ),
+)
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+private data class GlassCurvedBevelElement(
+    val shape: Shape,
+    val night: Boolean,
+    val rimColor: Color,
+    val edgeTint: Color,
+    val bevelDp: Float,
+    val rimWidthDp: Float,
+    val rimPeak: Float,
+    val cushionPeak: Float,
+    val curvatureShadeAlpha: Float,
+    val outerSealAlpha: Float,
+    val skylightPeak: Float,
+    val rimMinGrazing: Float,
+    val bodyStops: Triple<Color, Color, Color>?,
+    val bodyBrushOverride: Brush?,
+) : ModifierNodeElement<GlassCurvedBevelNode>() {
+    override fun create(): GlassCurvedBevelNode = GlassCurvedBevelNode(
+        shape = shape,
+        night = night,
+        rimColor = rimColor,
+        edgeTint = edgeTint,
+        bevelDp = bevelDp,
+        rimWidthDp = rimWidthDp,
+        rimPeak = rimPeak,
+        cushionPeak = cushionPeak,
+        curvatureShadeAlpha = curvatureShadeAlpha,
+        outerSealAlpha = outerSealAlpha,
+        skylightPeak = skylightPeak,
+        rimMinGrazing = rimMinGrazing,
+        bodyStops = bodyStops,
+        bodyBrushOverride = bodyBrushOverride,
+    )
+
+    override fun update(node: GlassCurvedBevelNode) {
+        node.updateParams(
             shape = shape,
-            size = size,
-            layoutDirection = layoutDirection,
-            density = this,
+            night = night,
+            rimColor = rimColor,
+            edgeTint = edgeTint,
+            bevelDp = bevelDp,
+            rimWidthDp = rimWidthDp,
+            rimPeak = rimPeak,
+            cushionPeak = cushionPeak,
+            curvatureShadeAlpha = curvatureShadeAlpha,
+            outerSealAlpha = outerSealAlpha,
+            skylightPeak = skylightPeak,
+            rimMinGrazing = rimMinGrazing,
+            bodyStops = bodyStops,
+            bodyBrushOverride = bodyBrushOverride,
         )
-        val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
-        val bevelStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(bevelPx * 3.5f, 24f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "glassCurvedBevelFinish"
+        properties["night"] = night
+        properties["bevelDp"] = bevelDp
+        properties["rimPeak"] = rimPeak
+    }
+}
+
+private class GlassCurvedBevelNode(
+    private var shape: Shape,
+    private var night: Boolean,
+    private var rimColor: Color,
+    private var edgeTint: Color,
+    private var bevelDp: Float,
+    private var rimWidthDp: Float,
+    private var rimPeak: Float,
+    private var cushionPeak: Float,
+    private var curvatureShadeAlpha: Float,
+    private var outerSealAlpha: Float,
+    private var skylightPeak: Float,
+    private var rimMinGrazing: Float,
+    private var bodyStops: Triple<Color, Color, Color>?,
+    private var bodyBrushOverride: Brush?,
+) : Modifier.Node(), DrawModifierNode {
+    private var bevelShader: RuntimeShader? = null
+    private var rimShader: RuntimeShader? = null
+
+    private var dirty: Boolean = true
+    private var lastW: Float = Float.NaN
+    private var lastH: Float = Float.NaN
+    private var lastDensity: Float = Float.NaN
+    private var lastLayoutDirection: LayoutDirection? = null
+
+    private var cachedBodyBrush: Brush? = null
+    private var cachedBodyOutline: Outline? = null
+    private var cachedSkylightBrush: Brush? = null
+    private var cachedBevelStrips: List<PerimeterStripRect>? = null
+    private var cachedRimStrips: List<PerimeterStripRect>? = null
+    private var cachedBevelBrush: Brush? = null
+    private var cachedRimBrush: Brush? = null
+    private var cachedFallbackOutline: Outline? = null
+    private var cachedFallbackRimBrush: Brush? = null
+    private var cachedFallbackStroke: Stroke? = null
+
+    override fun onAttach() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            bevelShader = GlassEdgeOpticsShader.acquireBodyShader()
+            rimShader = GlassEdgeOpticsShader.acquireRimShader()
+        }
+        dirty = true
+    }
+
+    override fun onDetach() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            GlassEdgeOpticsShader.releaseBodyShader(bevelShader)
+            GlassEdgeOpticsShader.releaseRimShader(rimShader)
+        }
+        bevelShader = null
+        rimShader = null
+        clearCache()
+    }
+
+    fun updateParams(
+        shape: Shape,
+        night: Boolean,
+        rimColor: Color,
+        edgeTint: Color,
+        bevelDp: Float,
+        rimWidthDp: Float,
+        rimPeak: Float,
+        cushionPeak: Float,
+        curvatureShadeAlpha: Float,
+        outerSealAlpha: Float,
+        skylightPeak: Float,
+        rimMinGrazing: Float,
+        bodyStops: Triple<Color, Color, Color>?,
+        bodyBrushOverride: Brush?,
+    ) {
+        this.shape = shape
+        this.night = night
+        this.rimColor = rimColor
+        this.edgeTint = edgeTint
+        this.bevelDp = bevelDp
+        this.rimWidthDp = rimWidthDp
+        this.rimPeak = rimPeak
+        this.cushionPeak = cushionPeak
+        this.curvatureShadeAlpha = curvatureShadeAlpha
+        this.outerSealAlpha = outerSealAlpha
+        this.skylightPeak = skylightPeak
+        this.rimMinGrazing = rimMinGrazing
+        this.bodyStops = bodyStops
+        this.bodyBrushOverride = bodyBrushOverride
+        dirty = true
+    }
+
+    private fun clearCache() {
+        cachedBodyBrush = null
+        cachedBodyOutline = null
+        cachedSkylightBrush = null
+        cachedBevelStrips = null
+        cachedRimStrips = null
+        cachedBevelBrush = null
+        cachedRimBrush = null
+        cachedFallbackOutline = null
+        cachedFallbackRimBrush = null
+        cachedFallbackStroke = null
+        lastW = Float.NaN
+        lastH = Float.NaN
+        lastDensity = Float.NaN
+        lastLayoutDirection = null
+        dirty = true
+    }
+
+    private fun rebuildCache(scope: ContentDrawScope) {
+        val w = scope.size.width
+        val h = scope.size.height
+        val densityVal = scope.density
+        val layoutDir = scope.layoutDirection
+        lastW = w
+        lastH = h
+        lastDensity = densityVal
+        lastLayoutDirection = layoutDir
+        dirty = false
+
+        val minDim = scope.size.minDimension
+        val bevelPx = resolveSafeGlassBevelPx(
+            requestedPx = with(scope) { bevelDp.dp.toPx() },
+            minBevelPx = with(scope) { 2.5.dp.toPx() },
+            minDimensionPx = minDim,
         )
-        val rimStripPx = resolveCornerSafePerimeterStripPx(
-            reachPx = maxOf(rimWidthPx * 4.8f, 10f),
-            maxCornerRadiusPx = maxCornerRadiusPx,
-        )
-        val bevelStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = bevelStripPx)
-        val rimStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = rimStripPx)
-        val hwSkylightBrush = if (bevelStrips != null && skylightPeak > 0.002f) {
-            createDiagonalSkylightBrush(w = w, h = h, skylightPeak = skylightPeak)
+        val rimWidthPx = with(scope) { rimWidthDp.dp.toPx() }.coerceAtLeast(1f)
+        val resolvedRim = if (night) lerp(rimColor, Color(0xFFE6F3FF), 0.38f) else Color.White
+        val atmosphericEdge = if (night) Color.Black else resolveAtmosphericGlassEdgeColor(edgeTint)
+
+        val stops = bodyStops
+        cachedBodyBrush = when {
+            stops != null -> Brush.verticalGradient(
+                0.00f to stops.first,
+                0.48f to stops.second,
+                1.00f to stops.third,
+            )
+            bodyBrushOverride != null -> bodyBrushOverride
+            else -> null
+        }
+        cachedBodyOutline = if (cachedBodyBrush != null) {
+            shape.createOutline(scope.size, layoutDir, scope)
         } else {
             null
         }
-        val bevelBrush = GlassEdgeOpticsShader.createBodyAndBevelBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            bevelPx = bevelPx,
-            bodyTop = Color.Transparent,
-            bodyMid = Color.Transparent,
-            bodyBot = Color.Transparent,
-            jewelTint = atmosphericEdge,
-            chromaticDepth = if (night) 0f else curvatureShadeAlpha,
-            rimColor = resolvedRim,
-            shoulderPeak = cushionPeak,
-            skylightPeak = if (bevelStrips != null) 0f else skylightPeak,
-            grazingWrap = rimMinGrazing,
-            night = night,
-        )
-        val rimBrush = GlassEdgeOpticsShader.createSpecularRimBrush(
-            size = size,
-            cornerRadiiPx = radiiPx,
-            rimWidthPx = rimWidthPx,
-            jewelTint = atmosphericEdge,
-            rimColor = resolvedRim,
-            rimPeak = rimPeak,
-            shoulderPeak = 0f,
-            rimMinGrazing = rimMinGrazing,
-            outerSealAlpha = outerSealAlpha,
-            night = night,
-        )
-        if (bevelBrush != null && rimBrush != null) {
-            return@drawWithCache onDrawWithContent {
-                if (hwSkylightBrush != null) {
-                    drawRect(brush = hwSkylightBrush)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activeBevelShader = bevelShader ?: GlassEdgeOpticsShader.acquireBodyShader().also { bevelShader = it }
+            val activeRimShader = rimShader ?: GlassEdgeOpticsShader.acquireRimShader().also { rimShader = it }
+            if (activeBevelShader != null && activeRimShader != null) {
+                val radiiPx = GlassEdgeOpticsShader.resolveCornerRadiiPx(
+                    shape = shape,
+                    size = scope.size,
+                    layoutDirection = layoutDir,
+                    density = scope,
+                )
+                val maxCornerRadiusPx = radiiPx.maxOrNull() ?: 0f
+                val bevelStripPx = resolveCornerSafePerimeterStripPx(
+                    reachPx = maxOf(bevelPx * 3.5f, 24f),
+                    maxCornerRadiusPx = maxCornerRadiusPx,
+                )
+                val rimStripPx = resolveCornerSafePerimeterStripPx(
+                    reachPx = maxOf(rimWidthPx * 4.8f, 10f),
+                    maxCornerRadiusPx = maxCornerRadiusPx,
+                )
+                val bevelStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = bevelStripPx)
+                val rimStrips = resolvePerimeterStripRects(widthPx = w, heightPx = h, stripPx = rimStripPx)
+                val hwSkylightBrush = if (bevelStrips != null && skylightPeak > 0.002f) {
+                    createDiagonalSkylightBrush(w = w, h = h, skylightPeak = skylightPeak)
+                } else {
+                    null
                 }
-                drawPerimeterStrips(bevelStrips, bevelBrush)
-                drawContent()
-                drawPerimeterStrips(rimStrips, rimBrush)
+                val bevelBrush = GlassEdgeOpticsShader.updateBodyAndBevelBrush(
+                    shader = activeBevelShader,
+                    size = scope.size,
+                    cornerRadiiPx = radiiPx,
+                    bevelPx = bevelPx,
+                    bodyTop = Color.Transparent,
+                    bodyMid = Color.Transparent,
+                    bodyBot = Color.Transparent,
+                    jewelTint = atmosphericEdge,
+                    chromaticDepth = if (night) 0f else curvatureShadeAlpha,
+                    rimColor = resolvedRim,
+                    shoulderPeak = cushionPeak,
+                    skylightPeak = if (bevelStrips != null) 0f else skylightPeak,
+                    grazingWrap = rimMinGrazing,
+                    night = night,
+                )
+                val rimBrush = GlassEdgeOpticsShader.updateSpecularRimBrush(
+                    shader = activeRimShader,
+                    size = scope.size,
+                    cornerRadiiPx = radiiPx,
+                    rimWidthPx = rimWidthPx,
+                    jewelTint = atmosphericEdge,
+                    rimColor = resolvedRim,
+                    rimPeak = rimPeak,
+                    shoulderPeak = 0f,
+                    rimMinGrazing = rimMinGrazing,
+                    outerSealAlpha = outerSealAlpha,
+                    night = night,
+                )
+                if (bevelBrush != null && rimBrush != null) {
+                    cachedSkylightBrush = hwSkylightBrush
+                    cachedBevelStrips = bevelStrips
+                    cachedRimStrips = rimStrips
+                    cachedBevelBrush = bevelBrush
+                    cachedRimBrush = rimBrush
+                    cachedFallbackOutline = null
+                    cachedFallbackRimBrush = null
+                    cachedFallbackStroke = null
+                    return
+                }
             }
         }
+
+        // Defensive Canvas fallback if RuntimeShader creation fails on an unusual GPU driver.
+        cachedBevelBrush = null
+        cachedRimBrush = null
+        cachedBevelStrips = null
+        cachedRimStrips = null
+        cachedSkylightBrush = null
+        cachedFallbackOutline = shape.createOutline(scope.size, layoutDir, scope)
+        val normal = Offset(1f / w, 1f / h)
+        val lightAxis = normal * (2f / normal.getDistanceSquared())
+        cachedFallbackRimBrush = Brush.linearGradient(
+            0.00f to resolvedRim.copy(alpha = rimPeak.coerceIn(0f, 0.64f)),
+            0.22f to resolvedRim.copy(alpha = (rimPeak * 0.28f).coerceIn(0f, 0.28f)),
+            0.50f to resolvedRim.copy(alpha = (rimPeak * rimMinGrazing).coerceIn(0f, 0.08f)),
+            0.82f to resolvedRim.copy(alpha = (rimPeak * 0.24f).coerceIn(0f, 0.22f)),
+            1.00f to resolvedRim.copy(alpha = (rimPeak * 0.54f).coerceIn(0f, 0.40f)),
+            start = Offset.Zero,
+            end = lightAxis,
+        )
+        cachedFallbackStroke = Stroke(width = 2f * (rimWidthPx * 0.65f))
     }
 
-    // Defensive Canvas fallback if RuntimeShader creation fails on an unusual GPU driver.
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val normal = Offset(1f / w, 1f / h)
-    val lightAxis = normal * (2f / normal.getDistanceSquared())
-    val rimBrush = Brush.linearGradient(
-        0.00f to resolvedRim.copy(alpha = rimPeak.coerceIn(0f, 0.64f)),
-        0.22f to resolvedRim.copy(alpha = (rimPeak * 0.28f).coerceIn(0f, 0.28f)),
-        0.50f to resolvedRim.copy(alpha = (rimPeak * rimMinGrazing).coerceIn(0f, 0.08f)),
-        0.82f to resolvedRim.copy(alpha = (rimPeak * 0.24f).coerceIn(0f, 0.22f)),
-        1.00f to resolvedRim.copy(alpha = (rimPeak * 0.54f).coerceIn(0f, 0.40f)),
-        start = Offset.Zero,
-        end = lightAxis,
-    )
-    val stroke = Stroke(width = 2f * (rimWidthPx * 0.65f))
-    onDrawWithContent {
+    override fun ContentDrawScope.draw() {
+        val w = size.width
+        val h = size.height
+        if (w < 1f || h < 1f) {
+            drawContent()
+            return
+        }
+        if (dirty || lastW != w || lastH != h || lastDensity != density || lastLayoutDirection != layoutDirection) {
+            rebuildCache(this)
+        }
+        val bodyBrush = cachedBodyBrush
+        if (bodyBrush != null) {
+            val bodyOutline = cachedBodyOutline
+            if (bodyOutline != null) {
+                drawOutline(outline = bodyOutline, brush = bodyBrush)
+            } else {
+                drawRect(brush = bodyBrush)
+            }
+        }
+        val bevelBrush = cachedBevelBrush
+        val rimBrush = cachedRimBrush
+        if (bevelBrush != null && rimBrush != null) {
+            cachedSkylightBrush?.let { drawRect(brush = it) }
+            drawPerimeterStrips(cachedBevelStrips, bevelBrush)
+            drawContent()
+            drawPerimeterStrips(cachedRimStrips, rimBrush)
+            return
+        }
         drawContent()
-        drawOutline(outline = outline, brush = rimBrush, style = stroke)
+        val fallbackOutline = cachedFallbackOutline
+        val fallbackRim = cachedFallbackRimBrush
+        val fallbackStroke = cachedFallbackStroke
+        if (fallbackOutline != null && fallbackRim != null && fallbackStroke != null) {
+            drawOutline(outline = fallbackOutline, brush = fallbackRim, style = fallbackStroke)
+        }
     }
 }

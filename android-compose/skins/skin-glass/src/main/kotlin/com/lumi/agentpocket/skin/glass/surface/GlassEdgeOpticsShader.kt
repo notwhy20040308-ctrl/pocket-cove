@@ -290,7 +290,35 @@ half4 main(float2 coord) {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    internal fun createBodyAndBevelBrush(
+    internal fun acquireBodyShader(): RuntimeShader? =
+        bodyShaderPool.acquire() ?: runCatching { RuntimeShader(BODY_AND_BEVEL_AGSL) }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun releaseBodyShader(shader: RuntimeShader?) {
+        if (shader != null) {
+            bodyShaderPool.release(shader)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun acquireRimShader(): RuntimeShader? =
+        rimShaderPool.acquire() ?: runCatching { RuntimeShader(SPECULAR_RIM_AGSL) }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun releaseRimShader(shader: RuntimeShader?) {
+        if (shader != null) {
+            rimShaderPool.release(shader)
+        }
+    }
+
+    private val bodyShaderPool = BoundedGlassShaderPool<RuntimeShader>(maxSize = MAX_POOLED_SHADERS)
+    private val rimShaderPool = BoundedGlassShaderPool<RuntimeShader>(maxSize = MAX_POOLED_SHADERS)
+
+    internal const val MAX_POOLED_SHADERS: Int = 48
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun updateBodyAndBevelBrush(
+        shader: RuntimeShader,
         size: Size,
         cornerRadiiPx: FloatArray,
         bevelPx: Float,
@@ -305,7 +333,6 @@ half4 main(float2 coord) {
         grazingWrap: Float,
         night: Boolean,
     ): ShaderBrush? = runCatching {
-        val shader = RuntimeShader(BODY_AND_BEVEL_AGSL)
         shader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
         shader.setFloatUniform(
             "uCornerRadii",
@@ -331,7 +358,42 @@ half4 main(float2 coord) {
     }.getOrNull()
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    internal fun createSpecularRimBrush(
+    internal fun createBodyAndBevelBrush(
+        size: Size,
+        cornerRadiiPx: FloatArray,
+        bevelPx: Float,
+        bodyTop: Color,
+        bodyMid: Color,
+        bodyBot: Color,
+        jewelTint: Color,
+        chromaticDepth: Float,
+        rimColor: Color,
+        shoulderPeak: Float,
+        skylightPeak: Float,
+        grazingWrap: Float,
+        night: Boolean,
+    ): ShaderBrush? = runCatching {
+        updateBodyAndBevelBrush(
+            shader = RuntimeShader(BODY_AND_BEVEL_AGSL),
+            size = size,
+            cornerRadiiPx = cornerRadiiPx,
+            bevelPx = bevelPx,
+            bodyTop = bodyTop,
+            bodyMid = bodyMid,
+            bodyBot = bodyBot,
+            jewelTint = jewelTint,
+            chromaticDepth = chromaticDepth,
+            rimColor = rimColor,
+            shoulderPeak = shoulderPeak,
+            skylightPeak = skylightPeak,
+            grazingWrap = grazingWrap,
+            night = night,
+        )
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun updateSpecularRimBrush(
+        shader: RuntimeShader,
         size: Size,
         cornerRadiiPx: FloatArray,
         rimWidthPx: Float,
@@ -343,7 +405,6 @@ half4 main(float2 coord) {
         outerSealAlpha: Float,
         night: Boolean,
     ): ShaderBrush? = runCatching {
-        val shader = RuntimeShader(SPECULAR_RIM_AGSL)
         shader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
         shader.setFloatUniform(
             "uCornerRadii",
@@ -364,4 +425,61 @@ half4 main(float2 coord) {
         )
         ShaderBrush(shader)
     }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    internal fun createSpecularRimBrush(
+        size: Size,
+        cornerRadiiPx: FloatArray,
+        rimWidthPx: Float,
+        jewelTint: Color,
+        rimColor: Color,
+        rimPeak: Float,
+        shoulderPeak: Float,
+        rimMinGrazing: Float,
+        outerSealAlpha: Float,
+        night: Boolean,
+    ): ShaderBrush? = runCatching {
+        updateSpecularRimBrush(
+            shader = RuntimeShader(SPECULAR_RIM_AGSL),
+            size = size,
+            cornerRadiiPx = cornerRadiiPx,
+            rimWidthPx = rimWidthPx,
+            jewelTint = jewelTint,
+            rimColor = rimColor,
+            rimPeak = rimPeak,
+            shoulderPeak = shoulderPeak,
+            rimMinGrazing = rimMinGrazing,
+            outerSealAlpha = outerSealAlpha,
+            night = night,
+        )
+    }.getOrNull()
+}
+
+/**
+ * Bounded LIFO object pool for pre-compiled AGSL [RuntimeShader] wrappers (ISS-445).
+ * Recycles attached shaders across `LazyColumn` scroll detach/reattach and keeps total native Skia
+ * shader allocations strictly capped over multi-hour sessions without main-thread SkSL recompilation.
+ */
+internal class BoundedGlassShaderPool<T : Any>(
+    val maxSize: Int,
+) {
+    private val items = ArrayDeque<T>(maxSize.coerceAtLeast(1))
+
+    val size: Int
+        @Synchronized get() = items.size
+
+    @Synchronized
+    fun acquire(): T? = if (items.isEmpty()) null else items.removeLast()
+
+    @Synchronized
+    fun release(item: T): Boolean {
+        if (maxSize <= 0 || items.size >= maxSize) return false
+        items.addLast(item)
+        return true
+    }
+
+    @Synchronized
+    fun clear() {
+        items.clear()
+    }
 }

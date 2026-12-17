@@ -271,8 +271,9 @@ class SnowglobeBackdropTest {
         assertEquals(SNOWGLOBE_TABLET_API31_MAX_FPS, resolveSnowglobeTargetFps(isTablet = true, sdkInt = 35))
         assertEquals(SNOWGLOBE_TABLET_API31_MAX_FPS, resolveSnowglobeTargetFps(isTablet = false, sdkInt = 31))
         assertTrue(isSnowglobeSeasonalBackdrop(nightMode = true, palette = SNOWGLOBE_PALETTE_ID))
-        assertTrue(shouldPauseSnowglobeParticleTick(pauseOnResize = true, isResizing = false, isScrolling = true))
+        assertFalse(shouldPauseSnowglobeParticleTick(pauseOnResize = true, isResizing = false, isScrolling = true))
         assertFalse(shouldPauseSnowglobeParticleTick(pauseOnResize = true, isResizing = false, isScrolling = false))
+        assertTrue(shouldPauseSnowglobeParticleTick(pauseOnResize = true, isResizing = true, isScrolling = false))
     }
 
     private fun frostRectsDoNotOverlap(a: SnowglobeFrostRect, b: SnowglobeFrostRect): Boolean =

@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -28,7 +27,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.shadow.Shadow
 import com.kyant.capsule.ContinuousCapsule
 import com.lumi.agentpocket.skin.glass.GlassLiveOverrides
 import com.lumi.agentpocket.skin.glass.GlassMaterialSource
@@ -175,15 +173,15 @@ public fun resolveGlassChromeOpticalPreset(
     )
     UnifiedGlassLevel.CHROME, UnifiedGlassLevel.SURFACE -> if (overTextOverlay) {
         // Pure colorless liquid-droplet crystal for bottom dock, top orbs, jump pills, and floating strips:
-        // crisp light blur (5-5.5dp) keeps underlying cards/icons vivid so strong 3D convex lens refraction
-        // (16dp height, 34dp amount, depthEffect=true, chromaticAberration=true) visibly bends the UI behind it!
+        // crisp optical blur (4.2-4.5dp) keeps underlying cards/text vivid so strong 3D convex lens refraction
+        // (18dp height, 38dp amount, depthEffect=true, chromaticAberration=true) visibly bends the UI behind it!
         GlassChromeOpticalPreset(
-            blurDp = if (night) 5.0f else 5.5f,
-            lensHeightDp = 16f,
-            lensAmountDp = 34f,
+            blurDp = if (night) 4.2f else 4.5f,
+            lensHeightDp = 18f,
+            lensAmountDp = 38f,
             brightness = if (night) 0.02f else 0.03f,
-            contrast = if (night) 0.94f else 0.92f,
-            saturation = if (night) 1.34f else 1.38f,
+            contrast = if (night) 0.92f else 0.90f,
+            saturation = if (night) 1.36f else 1.40f,
             dayCoreAlpha = 0.045f,
             dayMaxVeilAlpha = 0.12f,
             dayCoreBackdropMix = 0.06f,
@@ -196,24 +194,25 @@ public fun resolveGlassChromeOpticalPreset(
             sheenAlpha = if (night) 0.060f else 0.085f,
         )
     } else {
-        // Pure colorless crystal lens bar for Top Bar & Bottom Composer:
-        // balanced 8dp blur preserves crisp readability AND real refracted shapes around the 16dp/30dp
-        // bezel lens without milky color-card fill or interior text distortion (depthEffect=false).
+        // True 3D sculpted crystal lens bar for Chat Top Bar & Bottom Composer (P-46I):
+        // crisp optical blur (4.2-4.8dp instead of flat 8dp fog) + wider 24dp/44dp convex perimeter lens
+        // with depthEffect=true & corner chromaticAberration=true visibly bends scrolling text lines
+        // along the glass bevel while keeping the central title/input band calm and razor-legible.
         GlassChromeOpticalPreset(
-            blurDp = if (night) 7.5f else 8.0f,
-            lensHeightDp = 16f,
-            lensAmountDp = 30f,
+            blurDp = if (night) 4.2f else 4.8f,
+            lensHeightDp = 24f,
+            lensAmountDp = 44f,
             brightness = if (night) 0.02f else 0.035f,
-            contrast = if (night) 0.92f else 0.90f,
-            saturation = if (night) 1.32f else 1.32f,
+            contrast = if (night) 0.90f else 0.88f,
+            saturation = if (night) 1.34f else 1.36f,
             dayCoreAlpha = 0.045f,
             dayMaxVeilAlpha = 0.12f,
             dayCoreBackdropMix = 0.06f,
             nightTopAlpha = 0.28f,
             nightMidAlpha = 0.16f,
             nightBotAlpha = 0.24f,
-            chromaticAberration = false,
-            depthEffect = false,
+            chromaticAberration = true,
+            depthEffect = true,
             rimPeakAlpha = if (night) 0.52f else 0.58f,
             sheenAlpha = if (night) 0.055f else 0.075f,
         )
@@ -544,9 +543,15 @@ public fun Modifier.unifiedGlassSurface(
     // - Inline chips/unblurred controls: pure achromatic crystal glass (zero dark pigment trench, zero milky cardboard).
     val wantsLiveBackdrop = level == UnifiedGlassLevel.CHROME || level == UnifiedGlassLevel.MODAL
     val liveKyantBackdrop: Backdrop? = if (wantsLiveBackdrop) LocalKyantBackdrop.current else null
-    val wallpaperKyantBackdrop: Backdrop? = if (!wantsLiveBackdrop && enableWallpaperLens) LocalKyantBgBackdrop.current else null
+    val wallpaperKyantBackdrop: Backdrop? = if (!wantsLiveBackdrop && enableWallpaperLens && shouldUseScrollingSurfaceWallpaperLens()) {
+        LocalKyantBgBackdrop.current
+    } else {
+        null
+    }
     val activeKyantBackdrop: Backdrop? = liveKyantBackdrop ?: wallpaperKyantBackdrop
     val isWallpaperLensCard = wallpaperKyantBackdrop != null
+    val isDirectCrystalCard = !wantsLiveBackdrop && enableWallpaperLens && !isWallpaperLensCard &&
+        !isTablet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val activeHazeState: HazeState? = if (wantsLiveBackdrop && liveKyantBackdrop == null) LocalPocketHazeState.current else null
     val hasLiveFrost = activeKyantBackdrop != null || activeHazeState != null
     val windowBlurActive = windowBlur?.appliesTo(LocalView.current) == true
@@ -600,9 +605,9 @@ public fun Modifier.unifiedGlassSurface(
             )
         } else {
             Triple(
-                liveMode?.surfaceAlphaTop ?: if (isWallpaperLensCard) 0.15f else 0.24f,
-                liveMode?.surfaceAlphaMid ?: if (isWallpaperLensCard) 0.07f else 0.13f,
-                liveMode?.surfaceAlphaBot ?: if (isWallpaperLensCard) 0.11f else 0.19f,
+                liveMode?.surfaceAlphaTop ?: if (isWallpaperLensCard || isDirectCrystalCard) 0.16f else 0.24f,
+                liveMode?.surfaceAlphaMid ?: if (isWallpaperLensCard || isDirectCrystalCard) 0.08f else 0.13f,
+                liveMode?.surfaceAlphaBot ?: if (isWallpaperLensCard || isDirectCrystalCard) 0.12f else 0.19f,
             )
         }
         UnifiedGlassLevel.CHROME -> when {
@@ -764,24 +769,9 @@ public fun Modifier.unifiedGlassSurface(
         val effectiveSaturation = if (isWallpaperLensCard) (if (night) 1.24f else 1.22f) else opticalPreset.saturation
         val effectiveDepth = if (isWallpaperLensCard) false else opticalPreset.depthEffect
         val effectiveChroma = if (isWallpaperLensCard) false else opticalPreset.chromaticAberration
-        val shadowSpec = remember(level, night, isWallpaperLensCard, overTextOverlay) {
-            if (isWallpaperLensCard) {
-                null
-            } else {
-                val radius = if (level == UnifiedGlassLevel.MODAL) 18.dp else 12.dp
-                val offsetY = if (level == UnifiedGlassLevel.MODAL) 6.dp else 3.8.dp
-                val dayAlpha = if (overTextOverlay) 0.11f else 0.10f
-                val nightAlpha = if (overTextOverlay) 0.48f else 0.46f
-                Shadow(
-                    radius = radius,
-                    offset = DpOffset(0.dp, offsetY),
-                    color = if (night) Color.Black.copy(alpha = nightAlpha) else Color(0xFF0A192F).copy(alpha = dayAlpha),
-                )
-            }
-        }
-        // Whisper-soft zero-FBO exterior float shadow on scrolling SURFACE cards so they hold
-        // genuine 3D spatial elevation above the silk backdrop without allocating a per-card FBO (P-3ZS).
-        val cardFloatShadow = if (isWallpaperLensCard) {
+        // Zero-FBO hardware-stroked exterior drop shadow across ALL kyant surfaces (eliminates
+        // kyant-backdrop ShadowNode GraphicsLayer + BlurMaskFilter FBOs per floating bar/orb, ISS-445).
+        val floatShadow = if (isWallpaperLensCard) {
             Modifier.exteriorDropShadow(
                 shape = fastShape,
                 blurDp = 9.dp,
@@ -789,7 +779,16 @@ public fun Modifier.unifiedGlassSurface(
                 color = if (night) Color.Black.copy(alpha = 0.24f) else Color(0xFF0A201E).copy(alpha = 0.065f),
             )
         } else {
-            Modifier
+            val shadowBlurDp = if (level == UnifiedGlassLevel.MODAL) 18.dp else 13.dp
+            val shadowOffsetYDp = if (level == UnifiedGlassLevel.MODAL) 6.dp else 4.2.dp
+            val dayAlpha = if (overTextOverlay) 0.15f else 0.14f
+            val nightAlpha = if (overTextOverlay) 0.48f else 0.46f
+            Modifier.exteriorDropShadow(
+                shape = fastShape,
+                blurDp = shadowBlurDp,
+                offsetYDp = shadowOffsetYDp,
+                color = if (night) Color.Black.copy(alpha = nightAlpha) else Color(0xFF0A192F).copy(alpha = dayAlpha),
+            )
         }
         val kyantSurfaceBrush = remember(
             night, level, isWallpaperLensCard, overTextOverlay, topBase, midBase, botBase, topA, midA, botA,
@@ -813,9 +812,9 @@ public fun Modifier.unifiedGlassSurface(
                 else -> {
                     val lift = if (overTextOverlay) 0.015f else 0f
                     Brush.verticalGradient(
-                        0.00f to Color.White.copy(alpha = 0.055f + lift),
-                        0.50f to Color.White.copy(alpha = 0.012f + lift * 0.5f),
-                        1.00f to Color.White.copy(alpha = 0.032f + lift),
+                        0.00f to Color.White.copy(alpha = 0.065f + lift),
+                        0.50f to Color.White.copy(alpha = 0.022f + lift * 0.5f),
+                        1.00f to Color.White.copy(alpha = 0.040f + lift),
                     )
                 }
             }
@@ -859,7 +858,7 @@ public fun Modifier.unifiedGlassSurface(
             else -> if (night) 0.055f else 0.075f
         }
         this
-            .then(cardFloatShadow)
+            .then(floatShadow)
             .drawBackdrop(
                 backdrop = activeKyantBackdrop,
                 shape = { fastShape },
@@ -874,15 +873,16 @@ public fun Modifier.unifiedGlassSurface(
                     }
                     val maxFraction = if (effectiveDepth) 0.46f else 0.42f
                     val safeRefractHeight = minOf(lensHeightDp.toPx(), size.minDimension * maxFraction).coerceAtLeast(1f)
+                    val safeRefractAmount = minOf(lensAmountDp.toPx(), size.minDimension * 0.62f).coerceAtLeast(1f)
                     lens(
                         refractionHeight = safeRefractHeight,
-                        refractionAmount = lensAmountDp.toPx(),
+                        refractionAmount = safeRefractAmount,
                         depthEffect = effectiveDepth,
                         chromaticAberration = effectiveChroma,
                     )
                 },
                 highlight = { null },
-                shadow = { shadowSpec },
+                shadow = { null },
                 innerShadow = { null },
                 onDrawSurface = {
                     drawRect(kyantSurfaceBrush)
@@ -901,6 +901,45 @@ public fun Modifier.unifiedGlassSurface(
                 curvatureShadeAlpha = kyantShadeAlpha,
                 outerSealAlpha = kyantOuterSeal,
                 skylightPeak = kyantSkylight,
+            )
+    } else if (isDirectCrystalCard) {
+        val cardFloatShadow = Modifier.exteriorDropShadow(
+            shape = fastShape,
+            blurDp = 9.dp,
+            offsetYDp = 2.5.dp,
+            color = if (night) Color.Black.copy(alpha = 0.24f) else Color(0xFF0A201E).copy(alpha = 0.065f),
+        )
+        val directCardStops = remember(night, hasAccent, topBase, midBase, botBase, topA, midA, botA) {
+            if (night || hasAccent) {
+                Triple(
+                    topBase.copy(alpha = topA),
+                    midBase.copy(alpha = midA),
+                    botBase.copy(alpha = botA),
+                )
+            } else {
+                Triple(
+                    Color.White.copy(alpha = topA),
+                    Color.White.copy(alpha = midA),
+                    Color.White.copy(alpha = botA),
+                )
+            }
+        }
+        this
+            .then(cardFloatShadow)
+            .clip(fastShape)
+            .glassCurvedBevelFinish(
+                shape = fastShape,
+                night = night,
+                rimColor = rimColor,
+                edgeTint = surfaceMeniscusTint,
+                bevelDp = 10.5f,
+                rimWidthDp = 1.45f,
+                rimPeak = if (night) 0.44f else 0.54f,
+                cushionPeak = if (night) 0.090f else 0.138f,
+                curvatureShadeAlpha = if (night) 0f else 0.034f,
+                outerSealAlpha = if (night) 0.20f else 0.038f,
+                skylightPeak = if (night) 0.045f else 0.070f,
+                bodyStops = directCardStops,
             )
     } else {
         this
@@ -932,9 +971,9 @@ public fun Modifier.unifiedGlassSurface(
                 },
             )
     }
-    // When kyant-backdrop owns the real optical pipeline (colorControls + blur + lens + additive Highlight),
-    // do NOT stack a second painted Beer-Lambert color ring or opaque white border on top of it (ISS-428).
-    val finishedSurface = if (activeKyantBackdrop != null) {
+    // When kyant-backdrop or the direct API 33+ crystal card path owns the pooled C-infinity AGSL
+    // finish, do NOT stack a second painted Beer-Lambert color ring or opaque white border (ISS-428 / ISS-445).
+    val finishedSurface = if (activeKyantBackdrop != null || isDirectCrystalCard) {
         baseSurface
     } else if (!night) {
         if (hasLiveFrost) {
@@ -1084,7 +1123,7 @@ public fun Modifier.glassSidebarPanelSurface(
     }
     val liveKyantBackdrop = LocalKyantBackdrop.current
     val hazeState = if (liveKyantBackdrop == null) LocalPocketHazeState.current else null
-    val shadow = if (floating && allowLargeShadow && liveKyantBackdrop == null) {
+    val shadow = if (floating && allowLargeShadow) {
         Modifier.exteriorDropShadow(
             shape = shape,
             blurDp = if (night) 14.dp else 11.dp,
@@ -1096,18 +1135,8 @@ public fun Modifier.glassSidebarPanelSurface(
     }
     val base = when {
         liveKyantBackdrop != null -> {
-            val shadowSpec = remember(night, floating, allowLargeShadow) {
-                if (floating && allowLargeShadow) {
-                    Shadow(
-                        radius = if (night) 14.dp else 11.dp,
-                        offset = DpOffset(0.dp, 4.dp),
-                        color = if (night) Color.Black.copy(alpha = 0.42f) else Color(0xFF0A244D).copy(alpha = 0.14f),
-                    )
-                } else {
-                    null
-                }
-            }
             return this
+                .then(shadow)
                 .drawBackdrop(
                     backdrop = liveKyantBackdrop,
                     shape = { shape },
@@ -1127,7 +1156,7 @@ public fun Modifier.glassSidebarPanelSurface(
                         )
                     },
                     highlight = { null },
-                    shadow = { shadowSpec },
+                    shadow = { null },
                     innerShadow = { null },
                     onDrawSurface = {
                         drawRect(surfaceTint.copy(alpha = if (night) 0.44f else 0.24f))

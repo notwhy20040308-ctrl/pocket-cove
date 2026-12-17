@@ -17,6 +17,7 @@ import com.lumi.agentpocket.skin.glass.snowglobe.resolveEffectiveSnowProfile
 import com.lumi.agentpocket.skin.glass.snowglobe.resolveSnowglobeSnowProfile
 import com.lumi.agentpocket.skin.glass.snowglobe.resolveSnowglobeTargetFps
 import com.lumi.agentpocket.skin.glass.snowglobe.shouldPauseSnowglobeParticleTick
+import com.lumi.agentpocket.skin.glass.surface.BoundedGlassShaderPool
 import com.lumi.agentpocket.skin.glass.surface.GlassHazeSourceBackingMode
 import com.lumi.agentpocket.skin.glass.surface.GlassScrollMotionGate
 import com.lumi.agentpocket.skin.glass.surface.GlassSheetPreset
@@ -27,6 +28,7 @@ import com.lumi.agentpocket.skin.glass.surface.PocketHazeDefaults
 import com.lumi.agentpocket.skin.glass.surface.UnifiedGlassLevel
 import com.lumi.agentpocket.skin.glass.surface.chatBubbleGlass
 import com.lumi.agentpocket.skin.glass.surface.exteriorDropShadow
+import com.lumi.agentpocket.skin.glass.surface.glassCurvedBevelFinish
 import com.lumi.agentpocket.skin.glass.surface.resolveBlurredDialogVeilStops
 import com.lumi.agentpocket.skin.glass.surface.resolveCornerSafePerimeterStripPx
 import com.lumi.agentpocket.skin.glass.surface.resolveDayGlassEdgeColor
@@ -46,10 +48,13 @@ import com.lumi.agentpocket.skin.glass.surface.resolveShellBackdropReplayOffset
 import com.lumi.agentpocket.skin.glass.surface.resolveUnblurredChromeCrystalStops
 import com.lumi.agentpocket.skin.glass.surface.resolveUnblurredDialogVeilStops
 import com.lumi.agentpocket.skin.glass.surface.shouldAllocateGlassTouchLumen
+import com.lumi.agentpocket.skin.glass.surface.shouldEmbedAnimatedParticlesInBackdropCapture
 import com.lumi.agentpocket.skin.glass.surface.shouldEnableLiveHazeBackdrop
 import com.lumi.agentpocket.skin.glass.surface.shouldObserveGlassScrollMotionGate
+import com.lumi.agentpocket.skin.glass.surface.shouldSplitKyantStaticSkyAndContent
 import com.lumi.agentpocket.skin.glass.surface.shouldSuspendLiveHazeDuringScroll
 import com.lumi.agentpocket.skin.glass.surface.shouldUseKyantOpticalBackdrop
+import com.lumi.agentpocket.skin.glass.surface.shouldUseScrollingSurfaceWallpaperLens
 import com.lumi.agentpocket.skin.glass.surface.unblurredModalVeilAlpha
 import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnosticHook
 import com.lumi.agentpocket.ui.contract.host.UiSkinDiagnostics
@@ -1010,14 +1015,15 @@ class GlassSkinPluginTest {
     }
 
     @Test
-    fun phoneKyantScrollMotionGatePausesSnowglobeParticlesWithoutSuspendingPhoneBlur() {
-        // API 33+ Phones do NOT suspend Haze blur, yet MUST observe GlassScrollMotionGate so Snowglobe particles pause.
+    fun decoupledSnowglobeParticlesKeepFlowingDuringScrollAndOnlyPauseOnResize() {
+        // API 33+ Phones keep live kyant-backdrop glass and decoupled particles flowing smoothly during
+        // scroll without observing Haze scroll suspension; Tablets/API 31-32 still observe Haze scroll gate.
         assertFalse(shouldSuspendLiveHazeDuringScroll(isTablet = false, sdkInt = 35))
-        assertTrue(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = false, useKyantOptical = true))
+        assertFalse(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = false, useKyantOptical = true))
         assertTrue(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = true, useKyantOptical = false))
         assertFalse(shouldObserveGlassScrollMotionGate(suspendHazeOnScroll = false, useKyantOptical = false))
 
-        // Snowglobe particle tick pauses whenever GlassScrollMotionGate.isScrolling is true (both phones & tablets).
+        // Snowglobe particle tick keeps flowing during normal scroll (P-46I) and pauses only on surface resize.
         GlassScrollMotionGate.reset()
         try {
             assertFalse(
@@ -1028,7 +1034,7 @@ class GlassSkinPluginTest {
                 ),
             )
             GlassScrollMotionGate.beginScroll()
-            assertTrue(
+            assertFalse(
                 shouldPauseSnowglobeParticleTick(
                     pauseOnResize = true,
                     isResizing = false,
@@ -1073,6 +1079,96 @@ class GlassSkinPluginTest {
                 liveMode = GlassLiveModeOverride(particles = GlassLiveParticleConfig(enabled = true)),
             ),
         )
+    }
+
+    @Test
+    fun zeroCascadeViewportTopologyAndBoundedShaderPoolPreventIdleAndLongSessionJank() {
+        // 1. Phone API 33+ embedded backdrop MUST split static sky (bgKyantBackdrop) and transparent
+        //    content (contentKyantBackdrop) so animated Snowglobe/River particles sit between them
+        //    without invalidating either LayerBackdrop (ISS-445).
+        assertTrue(
+            shouldSplitKyantStaticSkyAndContent(
+                useKyantOptical = true,
+                backingMode = GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP,
+            ),
+        )
+        assertFalse(
+            shouldSplitKyantStaticSkyAndContent(
+                useKyantOptical = false,
+                backingMode = GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP,
+            ),
+        )
+        assertFalse(
+            shouldSplitKyantStaticSkyAndContent(
+                useKyantOptical = true,
+                backingMode = GlassHazeSourceBackingMode.REPLAY_SHELL_BACKDROP_LAYER,
+            ),
+        )
+        assertFalse(shouldEmbedAnimatedParticlesInBackdropCapture())
+        assertFalse(shouldUseScrollingSurfaceWallpaperLens())
+
+        // 2. BoundedGlassShaderPool reuses shaders LIFO and caps native capacity strictly.
+        val pool = BoundedGlassShaderPool<String>(maxSize = 2)
+        assertEquals(0, pool.size)
+        assertEquals(null, pool.acquire())
+        assertTrue(pool.release("shader-a"))
+        assertTrue(pool.release("shader-b"))
+        assertFalse("Pool must drop excess releases beyond cap", pool.release("shader-c"))
+        assertEquals(2, pool.size)
+        assertEquals("shader-b", pool.acquire())
+        assertEquals("shader-a", pool.acquire())
+        assertEquals(null, pool.acquire())
+        pool.release("shader-d")
+        pool.clear()
+        assertEquals(0, pool.size)
+
+        val zeroCap = BoundedGlassShaderPool<String>(maxSize = 0)
+        assertFalse(zeroCap.release("shader-x"))
+        assertEquals(0, zeroCap.size)
+
+        // 3. Equivalent glassCurvedBevelFinish modifiers compare equal so Compose keeps the same
+        //    attached Modifier.Node and pooled RuntimeShader pair across recompositions.
+        val m1 = Modifier.glassCurvedBevelFinish(
+            shape = ContinuousCapsule,
+            night = true,
+            rimColor = Color.White,
+            edgeTint = Color.Cyan,
+            bevelDp = 10.5f,
+            rimWidthDp = 1.45f,
+            rimPeak = 0.46f,
+            cushionPeak = 0.095f,
+            curvatureShadeAlpha = 0f,
+            outerSealAlpha = 0.20f,
+            skylightPeak = 0.05f,
+        )
+        val m2 = Modifier.glassCurvedBevelFinish(
+            shape = ContinuousCapsule,
+            night = true,
+            rimColor = Color.White,
+            edgeTint = Color.Cyan,
+            bevelDp = 10.5f,
+            rimWidthDp = 1.45f,
+            rimPeak = 0.46f,
+            cushionPeak = 0.095f,
+            curvatureShadeAlpha = 0f,
+            outerSealAlpha = 0.20f,
+            skylightPeak = 0.05f,
+        )
+        val m3 = Modifier.glassCurvedBevelFinish(
+            shape = ContinuousCapsule,
+            night = false,
+            rimColor = Color.White,
+            edgeTint = Color.Cyan,
+            bevelDp = 10.5f,
+            rimWidthDp = 1.45f,
+            rimPeak = 0.46f,
+            cushionPeak = 0.095f,
+            curvatureShadeAlpha = 0f,
+            outerSealAlpha = 0.20f,
+            skylightPeak = 0.05f,
+        )
+        assertEquals(m1, m2)
+        assertNotEquals(m1, m3)
     }
 
     private fun perimeterRectsDisjoint(a: PerimeterStripRect, b: PerimeterStripRect): Boolean =

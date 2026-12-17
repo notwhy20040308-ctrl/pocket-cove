@@ -57,6 +57,35 @@ public fun shouldUseKyantOpticalBackdrop(
 ): Boolean = liveBackdropEnabled && !isTablet && sdkInt >= Build.VERSION_CODES.TIRAMISU
 
 /**
+ * Authoritative scrolling-surface FBO gate (ISS-445):
+ * Real-time `kyant-backdrop` `colorControls + blur + lens` is reserved for floating `CHROME` & `MODAL`
+ * overlays (TopBar, BottomNav, Composer, JumpPill, Orbs, Sheets, Sidebars) that float over crisp
+ * scrolling UI. Scrolling `SURFACE` cards and chat bubbles sit over smooth wallpaper gradients and
+ * render with zero-FBO crystal veil + exterior drop shadow + pooled C-infinity AGSL curved bevels,
+ * eliminating 6-10 redundant per-frame `RenderEffect` FBOs during 120Hz scroll and idle ticks.
+ */
+public fun shouldUseScrollingSurfaceWallpaperLens(): Boolean = false
+
+/**
+ * Authoritative Phone `ViewportBackdropHost` zero-cascade topology gate (ISS-445):
+ * On API 33+ Phones with embedded screen backdrop (`EMBED_SCREEN_BACKDROP`), separates static sky
+ * (`bgKyantBackdrop`) and transparent scrolling content (`contentKyantBackdrop`) combined via
+ * `rememberCombinedBackdrop` so animated seasonal particles (`SnowglobeParticleOverlay`) and
+ * `RiverCurrentOverlay` draw strictly BETWEEN them without ever invalidating either `LayerBackdrop`.
+ */
+public fun shouldSplitKyantStaticSkyAndContent(
+    useKyantOptical: Boolean,
+    backingMode: GlassHazeSourceBackingMode,
+): Boolean = useKyantOptical && backingMode == GlassHazeSourceBackingMode.EMBED_SCREEN_BACKDROP
+
+/**
+ * Hard architectural invariant (ISS-445): animated seasonal particle layers (`SnowglobeParticleOverlay`)
+ * MUST NEVER be nested inside a `Modifier.layerBackdrop(...)` or `Modifier.hazeSource(...)` capture
+ * subtree, preventing 30fps full-screen blur/lens cascades and long-session thermal throttling.
+ */
+public fun shouldEmbedAnimatedParticlesInBackdropCapture(): Boolean = false
+
+/**
  * On API 31-32, replaces continuous superellipse paths (which force slow Skia software path
  * clipping on Adreno 650 / Mali GPUs) with hardware-accelerated rounded shapes.
  */
@@ -184,14 +213,18 @@ public class HazeScrollBlurStateMachine {
 
 /**
  * Pure policy deciding whether `ViewportBackdropHost` attaches a lightweight scroll observer:
- * - Tablets / API < 33 (`suspendHazeOnScroll == true`): suspends Haze blur AND drives [GlassScrollMotionGate].
- * - API 33+ Phones (`useKyantOptical == true`): drives ONLY [GlassScrollMotionGate] so Snowglobe
- *   particles pause cleanly during active 120Hz scroll/fling without ever turning off `kyant-backdrop` glass.
+ * - Tablets / API < 33 (`suspendHazeOnScroll == true`): suspends Haze blur during active fling.
+ * - API 33+ Phones (`useKyantOptical == true`, `suspendHazeOnScroll == false`): `false` — seasonal
+ *   particles already sit outside all capture layers and flow continuously during scroll (P-46I).
  */
 public fun shouldObserveGlassScrollMotionGate(
     suspendHazeOnScroll: Boolean,
     useKyantOptical: Boolean,
-): Boolean = suspendHazeOnScroll || useKyantOptical
+): Boolean {
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredOptical = useKyantOptical
+    return suspendHazeOnScroll
+}
 
 /**
  * Lightweight refcounted scroll-activity gate inside `:skins:skin-glass` so animated backdrops

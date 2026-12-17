@@ -23,8 +23,8 @@ flowchart TD
 
 | 皮肤模块 | 核心材质与渲染管线 | 性能与隔离约束 |
 | --- | --- | --- |
-| **液态玻璃（`:skins:skin-glass`）** | Android 12（API 31–32）与平板使用 `Haze 1.7.2` 实时模糊；Android 13+（API 33+）手机端叠加 `kyant-backdrop` 真实 GPU 曲边透镜折射、逐像素连续 `C∞` 曲边倒角着色器（`GlassMeniscus.kt` · `glassCurvedBevelFinish` / `resolveSafeGlassBevelPx` 与 `GlassEdgeOpticsShader.kt`）、零离屏 FBO 3D 悬浮投影与 `AppliedGlassWindowBlur` 实证窗口模糊 | 省去每个玻璃控件 2 次离屏 FBO 渲染，消除过曝白线框；跨窗 Dialog 未获实证模糊时自动回退防透字高密底材 |
-| **冬日水晶球 & 梦幻星河（`Snowglobe` / `Star River`）** | 静态离屏缓存天空（`SnowglobeAtmosphereSky`）与轻量粒子层（`SnowglobeParticleOverlay`）完全解耦，采用 3-octave FBM 早退与圆角安全倒角光栅化 | 统一接入 `GlassScrollMotionGate` 与 `UiSurfaceMotionGovernor`，滚动/惯性滑动、后台切换与低动效档位自动暂停粒子帧，保障手机 60fps 流畅度 |
+| **液态玻璃（`:skins:skin-glass`）** | Android 12（API 31–32）与平板使用 `Haze 1.7.2` 实时模糊；Android 13+（API 33+）手机端以 `rememberCombinedBackdrop` 拆分静态天空与透明内容捕获层，浮层顶底栏与胶囊启用通透 `4.2–4.8dp` 光学模糊 + `24dp/44dp` 3D 凸透镜折射（开启 `depthEffect` 与四角棱镜色散）、对象池化 `C∞` 曲边倒角着色器（`GlassMeniscus.kt` · `GlassCurvedBevelNode` 与 `GlassEdgeOpticsShader.kt`，上限 48）、零 FBO `exteriorDropShadow` 与 `AppliedGlassWindowBlur` 实证窗口模糊 | 滚动列表卡片与聊天气泡走零 `drawBackdrop` FBO 直绘通道，消除主线程 SkSL 重复编译与多 FBO 掉帧；跨窗 Dialog 未获实证模糊时自动回退防透字高密底材 |
+| **冬日水晶球 & 梦幻星河（`Snowglobe` / `Star River`）** | 静态离屏缓存天空（`SnowglobeAtmosphereSky` / `RiverStaticSky`）与轻量粒子层（`SnowglobeParticleOverlay` / `RiverCurrentOverlay`）彻底解耦，粒子严格绘制于全部模糊捕获层之外并独立挂载零 FBO `graphicsLayer {}` RenderNode，冰霜着色器走对象池与 `drawWithCache` 缓存 | 彻底消除 30fps 静止级联与发热降频；列表滚动期间雪花与星河照常自然飘落，仅在后台（`RESUMED` 门禁）、窗口/键盘缩放（`UiSurfaceMotionGovernor`）与减少动画档位暂停或静态回退 |
 | **纸质手账（`:skins:skin-paper`）** | 暖白宣纸与夜读黑纸材质层级、衬线排印与朱砂/松烟克制印泥体系，完整覆盖首页、聊天、过程、设置、长文编辑、工程中枢与横屏平板双栏 | 严格保持 `0 GlassProbe`、`0 backdrop`、`0 AGSL` 与 `0` 装饰粒子加载，低端机零 GPU 模糊开销 |
 
 ### 3. v3 动态主题与零发版 DivKit 积木

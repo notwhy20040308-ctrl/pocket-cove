@@ -3,6 +3,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ShaderBrush
+import com.lumi.agentpocket.skin.glass.surface.BoundedGlassShaderPool
 
 /**
  * Pure-code AGSL GPU shaders for the seasonal Crystal Snowglobe Glass theme (`palette == "snowglobe"`):
@@ -176,11 +177,27 @@ public object SnowglobeAtmosphereShader {
         }
     """
 
+    private val defaultShaderPool = BoundedGlassShaderPool<CompiledAgslShader>(maxSize = 48)
+
     fun createShaderOrNull(customSource: String? = null): CompiledAgslShader? {
         if (!customSource.isNullOrBlank()) {
             CompiledAgslShader.compileOrNull(customSource)?.let { return it }
         }
         return CompiledAgslShader.compileOrNull(SOURCE)
+    }
+
+    internal fun acquireShaderOrNull(customSource: String? = null): Pair<CompiledAgslShader, Boolean>? {
+        if (!customSource.isNullOrBlank()) {
+            CompiledAgslShader.compileOrNull(customSource)?.let { return it to false }
+        }
+        val pooled = defaultShaderPool.acquire() ?: CompiledAgslShader.compileOrNull(SOURCE) ?: return null
+        return pooled to true
+    }
+
+    internal fun releaseShader(compiled: CompiledAgslShader?, isPooled: Boolean) {
+        if (compiled != null && isPooled) {
+            defaultShaderPool.release(compiled)
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -217,7 +234,7 @@ public object SnowglobeAtmosphereShader {
                     param1?.getOrNull(3) ?: 0f,
                 )
             }
-            compiled.cachedBrush ?: ShaderBrush(shader)
+            ShaderBrush(shader)
         }.getOrNull()
     }
 }
@@ -397,11 +414,27 @@ public object FrozenGlassIceShader {
         }
     """
 
+    private val defaultShaderPool = BoundedGlassShaderPool<CompiledAgslShader>(maxSize = 48)
+
     fun createShaderOrNull(customSource: String? = null): CompiledAgslShader? {
         if (!customSource.isNullOrBlank()) {
             CompiledAgslShader.compileOrNull(customSource)?.let { return it }
         }
         return CompiledAgslShader.compileOrNull(SOURCE)
+    }
+
+    internal fun acquireShaderOrNull(customSource: String? = null): Pair<CompiledAgslShader, Boolean>? {
+        if (!customSource.isNullOrBlank()) {
+            CompiledAgslShader.compileOrNull(customSource)?.let { return it to false }
+        }
+        val pooled = defaultShaderPool.acquire() ?: CompiledAgslShader.compileOrNull(SOURCE) ?: return null
+        return pooled to true
+    }
+
+    internal fun releaseShader(compiled: CompiledAgslShader?, isPooled: Boolean) {
+        if (compiled != null && isPooled) {
+            defaultShaderPool.release(compiled)
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -457,7 +490,7 @@ public object FrozenGlassIceShader {
                     param1?.getOrNull(3) ?: 0f,
                 )
             }
-            compiled.cachedBrush ?: ShaderBrush(shader)
+            ShaderBrush(shader)
         }.getOrNull()
     }
 }

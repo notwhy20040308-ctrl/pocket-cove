@@ -4,7 +4,7 @@
 
 > Control your local **Codex** & **Antigravity** coding agents from your **phone or landscape tablet** — zero cloud relay, 3D curved-bevel **Liquid Glass** & **Paper Journal** dual skins (with **Snowglobe** Winter & **Star River** themes), rich Markdown & offline sandboxed HTML report reader, 1-tap archived session recovery, resizable dual-pane tablet split view, and a 5-second Offline Demo you can try right now.
 
-[中文说明](#中文简介) · [**Download APK & Portable Gateway (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [What's New (v0.1.14)](#whats-new-in-v0113--v0114) · [Quick Start](#quick-start) · [5G Remote Access (Tailscale)](docs/guides/remote-access-tailscale.md) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Security](#security)
+[中文说明](#中文简介) · [**Download APK & Portable Gateway (Releases)**](https://github.com/notwhy20040308-ctrl/pocket-cove/releases/latest) · [What's New (v0.1.15)](#whats-new-in-v0114--v0115) · [Quick Start](#quick-start) · [5G Remote Access (Tailscale)](docs/guides/remote-access-tailscale.md) · [Tablet Workbench](#landscape-tablet-command-workbench) · [Multi-device setup / 多电脑协作](docs/specs/multi-device-workspace.md) · [Architecture](#architecture) · [Security](#security)
 
 ---
 
@@ -33,8 +33,12 @@ On landscape tablets (`≥ 840 dp`), Pocket Cove automatically switches to a ful
   <sub><em>Live Android tablet recording: Bento Command Dashboard → Dual-Agent Split with draggable divider → Docked 64 KiB Diff</em></sub>
 </p>
 
-## What's New in v0.1.13 – v0.1.14
+## What's New in v0.1.14 – v0.1.15
 
+- **Liquid Glass Zero-Cascade Perf, Continuous Snowfall & 3D Chrome Lens (`v0.1.15`)**:
+  Split `ViewportBackdropHost` via `rememberCombinedBackdrop` so **Snowglobe** & **Star River** particles render outside all blur captures inside isolated zero-FBO `graphicsLayer {}` RenderNodes (cutting idle GPU in half while letting snowfall keep flowing during scroll), pooled `RuntimeShader` instances (`GlassCurvedBevelNode` & `FrozenGlassIceShader`) to bring main-thread `draw` down to `~1 ms`, and upgraded Chat TopBar & Bottom Composer to crisp `4.2–4.8 dp` blur + `24 dp / 44 dp` 3D convex perimeter lens (`depthEffect` + corner prism dispersion).
+- **Reliable Consecutive Edit & Resend + Hardened Portable Gateway CI (`v0.1.15`)**:
+  Accepted/queued resends settle cleanly so consecutive edits never lock the input box, append-only edits remain editable while streaming, and CI now live-boots the portable gateway ZIP on both Ubuntu and Windows alongside enforced R8 release minification.
 - **60fps Snowglobe GPU Overhaul & ~60% Smaller R8-Optimized APK (`v0.1.14`)**:
   Decoupled static offscreen Snowglobe sky from lightweight particles (pausing ticks during phone scroll), optimized AGSL ice & bevel shaders (`FrozenGlassIceShader` / `glassCurvedBevelFinish`), and enabled R8 release minification (`~72 MB → ~27 MB` APK) for full parity and faster cold starts.
 - **Streamlined 3-Step Onboarding, Live Phone Handshake & Instant Archived Cache (`v0.1.14`)**:
