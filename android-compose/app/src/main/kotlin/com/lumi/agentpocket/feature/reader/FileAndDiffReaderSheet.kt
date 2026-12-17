@@ -656,23 +656,6 @@ internal fun FileAndDiffReaderContent(
                     )
                 } else when (viewMode) {
                     DocumentViewMode.RENDERED -> {
-                        if (payload.isHtml) {
-                            ReaderHtmlViewport(
-                                rawHtml = payload.content,
-                                stableKey = "reader-html:${request.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
-                                truncated = payload.truncated,
-                                viewportMode = htmlViewportMode,
-                                textZoomPercent = htmlTextZoom,
-                                immersiveFullscreen = htmlImmersiveNow,
-                                onExitFullscreen = { htmlImmersiveFullscreen = false },
-                                onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
-                                onSwitchToRaw = {
-                                    htmlImmersiveFullscreen = false
-                                    viewMode = DocumentViewMode.RAW
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
                         var renewedEmbeddedMedia by remember(request, selectedEvent, reloadNonce, payload.revision) {
                             mutableStateOf<Pair<Map<String, PocketModels.RichMediaRef>, List<PocketModels.RichMediaRef>>?>(null)
                         }
@@ -689,9 +672,13 @@ internal fun FileAndDiffReaderContent(
                                         selectedEvent
                                     )
                                     if (refreshed != null) {
-                                        renewedEmbeddedMedia = refreshed
+                                        withContext(Dispatchers.Main.immediate) {
+                                            renewedEmbeddedMedia = refreshed
+                                        }
                                     }
-                                    refreshed?.second.orEmpty()
+                                    refreshed?.first?.values
+                                        ?.distinctBy { it.revision.ifBlank { it.mediaId } }
+                                        .orEmpty()
                                 }
                             }
                         }
@@ -715,22 +702,42 @@ internal fun FileAndDiffReaderContent(
                                 null
                             }
                         }
-                        CompositionLocalProvider(LocalMarkdownRichMedia provides mediaHost) {
-                            ReaderMarkdownRenderedBody(
-                                chunks = s.markdownChunks,
-                                stableKey = "reader-doc:${request.sessionId}:${payload.fileName}:${payload.revision}",
+                        if (payload.isHtml) {
+                            ReaderHtmlViewport(
+                                rawHtml = payload.content,
+                                stableKey = "reader-html:${request.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
                                 truncated = payload.truncated,
-                                night = tokens.night,
-                                tokens = tokens,
+                                viewportMode = htmlViewportMode,
+                                textZoomPercent = htmlTextZoom,
+                                immersiveFullscreen = htmlImmersiveNow,
+                                onExitFullscreen = { htmlImmersiveFullscreen = false },
+                                embeddedAssets = payload.embeddedAssets,
+                                mediaHost = mediaHost,
                                 onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
-                                jumpToChunkIndex = outlineTargetChunk,
-                                jumpNonce = outlineJumpNonce,
-                                onFirstVisibleChunkChanged = { visibleChunk ->
-                                    val matched = s.headings.lastOrNull { it.chunkIndex <= visibleChunk }
-                                    if (matched != null) activeHeadingTitle = matched.title
+                                onSwitchToRaw = {
+                                    htmlImmersiveFullscreen = false
+                                    viewMode = DocumentViewMode.RAW
                                 },
                                 modifier = Modifier.weight(1f)
                             )
+                        } else {
+                            CompositionLocalProvider(LocalMarkdownRichMedia provides mediaHost) {
+                                ReaderMarkdownRenderedBody(
+                                    chunks = s.markdownChunks,
+                                    stableKey = "reader-doc:${request.sessionId}:${payload.fileName}:${payload.revision}",
+                                    truncated = payload.truncated,
+                                    night = tokens.night,
+                                    tokens = tokens,
+                                    onOpenExternalLink = { href -> SafeExternalLink.openExternalHttpsLink(ctx, href, onToast) },
+                                    jumpToChunkIndex = outlineTargetChunk,
+                                    jumpNonce = outlineJumpNonce,
+                                    onFirstVisibleChunkChanged = { visibleChunk ->
+                                        val matched = s.headings.lastOrNull { it.chunkIndex <= visibleChunk }
+                                        if (matched != null) activeHeadingTitle = matched.title
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                         val activeLightbox = openedLightbox
                         if (activeLightbox != null && docResources != null) {
@@ -740,7 +747,6 @@ internal fun FileAndDiffReaderContent(
                                 onDismiss = { openedLightbox = null }
                             )
                         }
-                    }
                     }
                     DocumentViewMode.RAW -> {
                         ReaderRawSourceBody(

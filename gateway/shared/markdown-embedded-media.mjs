@@ -1,7 +1,15 @@
 import { posix, win32 } from "node:path";
 
-const MAX_DOCUMENT_EMBEDDED_IMAGES = 48;
+const MAX_DOCUMENT_EMBEDDED_IMAGES = 64;
+const MAX_HTML_EMBEDDED_TEXT_ASSETS = 12;
 const SUPPORTED_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
+const SUPPORTED_HTML_MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i;
+const HTML_TEXT_ASSET_MIME = Object.freeze({
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".svg": "image/svg+xml",
+});
 const CONTROL_CHARS = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 const FORBIDDEN_PATH_CHARS = /[%<>|"?*]/;
 const FENCE_OPEN = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
@@ -39,10 +47,10 @@ function parseDestination(raw) {
   return s;
 }
 
-export function resolveLocalImageFile(rawTarget, documentFile, { baseDir } = {}) {
+export function resolveLocalImageFile(rawTarget, documentFile, { baseDir, allowVideo = false } = {}) {
   const raw = parseDestination(rawTarget);
   if (!raw) return null;
-  if (/^(?:https?:|data:|mailto:|javascript:|#)/i.test(raw)) return null;
+  if (/^(?:https?:|data:|blob:|mailto:|javascript:|#)/i.test(raw)) return null;
 
   let decoded;
   try {
@@ -62,6 +70,10 @@ export function resolveLocalImageFile(rawTarget, documentFile, { baseDir } = {})
     } else {
       return null;
     }
+  } else {
+    const qIdx = decoded.search(/[?#]/);
+    if (qIdx >= 0) decoded = decoded.slice(0, qIdx).trim();
+    if (!decoded) return null;
   }
 
   let resolved;
@@ -96,7 +108,8 @@ export function resolveLocalImageFile(rawTarget, documentFile, { baseDir } = {})
   }
 
   if (!resolved || CONTROL_CHARS.test(resolved) || FORBIDDEN_PATH_CHARS.test(resolved)) return null;
-  if (!SUPPORTED_IMAGE_EXT.test(resolved)) return null;
+  const extRe = allowVideo ? SUPPORTED_HTML_MEDIA_EXT : SUPPORTED_IMAGE_EXT;
+  if (!extRe.test(resolved)) return null;
 
   const rest = winMode ? resolved.slice(3) : resolved.slice(1);
   const segments = rest.split(/[/\\]/);
@@ -254,5 +267,148 @@ export function extractMarkdownImageRefs(content, documentFile, { maxImages = MA
     });
   }
 
+  return out;
+}
+
+function normalizeHtmlRelativeTarget(rawTarget) {
+  if (typeof rawTarget !== "string") return "";
+  let s = rawTarget.trim().replaceAll("&amp;", "&");
+  if (!s || s.length > 512) return "";
+  if (/^(?:https?:|data:|blob:|mailto:|javascript:|file:|\/\/|#)/i.test(s)) return "";
+  if (s.includes("${") || CONTROL_CHARS.test(s)) return "";
+  const qIdx = s.search(/[?#]/);
+  if (qIdx >= 0) s = s.slice(0, qIdx).trim();
+  if (!s) return "";
+  if (isWinPath(s) || s.startsWith("/") || s.includes("\\")) return "";
+  while (s.startsWith("./")) s = s.slice(2);
+  if (!s) return "";
+  let decoded;
+  try {
+    decoded = decodeURIComponent(s);
+  } catch {
+    return "";
+  }
+  const segments = decoded.split("/");
+  if (segments.some(seg => !seg || seg === "." || seg === ".." || seg.includes("\\") || seg.includes(":"))) {
+    return "";
+  }
+  return s;
+}
+
+/**
+ * Extracts local image/video references from an HTML document, covering both
+ * static HTML/CSS attributes (`src`, `poster`, `href`, `srcset`, `url(...)`)
+ * and quoted relative media filenames inside inline `<script>` / JSON blocks.
+ */
+export function extractHtmlImageRefs(content, documentFile, { maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES } = {}) {
+  if (typeof content !== "string" || !content || typeof documentFile !== "string" || !documentFile.trim()) {
+    return [];
+  }
+  const out = [];
+  const seenTargets = new Set();
+
+  const tryAdd = (rawTarget, labelHint = "") => {
+    if (out.length >= maxImages) return;
+    const cleanTarget = normalizeHtmlRelativeTarget(rawTarget);
+    if (!cleanTarget) return;
+    const key = cleanTarget.toLowerCase();
+    if (seenTargets.has(key)) return;
+    const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
+    if (!resolved) return;
+    seenTargets.add(key);
+    out.push({
+      target: cleanTarget,
+      label: cleanLabel(labelHint, resolved.fileName),
+      file: resolved.file,
+    });
+  };
+
+  // 1. HTML attributes: src / poster / href / srcset
+  const attrRe = /\b(?:src|poster|href)\s*=\s*(?:"([^"\r\n<>]{1,512})"|'([^'\r\n<>]{1,512})'|([^\s"'<>`]{1,512}))/gi;
+  for (const m of content.matchAll(attrRe)) {
+    tryAdd(m[1] ?? m[2] ?? m[3] ?? "");
+    if (out.length >= maxImages) return out;
+  }
+  const srcsetRe = /\bsrcset\s*=\s*(?:"([^"\r\n<>]{1,2048})"|'([^'\r\n<>]{1,2048})')/gi;
+  for (const m of content.matchAll(srcsetRe)) {
+    const raw = m[1] ?? m[2] ?? "";
+    for (const part of raw.split(",")) {
+      const candidate = part.trim().split(/\s+/)[0];
+      if (candidate) tryAdd(candidate);
+      if (out.length >= maxImages) return out;
+    }
+  }
+
+  // 2. CSS url(...)
+  const cssUrlRe = /url\(\s*(?:"([^"\r\n<>]{1,512})"|'([^'\r\n<>]{1,512})'|([^)"'\s\r\n<>]{1,512}))\s*\)/gi;
+  for (const m of content.matchAll(cssUrlRe)) {
+    tryAdd(m[1] ?? m[2] ?? m[3] ?? "");
+    if (out.length >= maxImages) return out;
+  }
+
+  // 3. Quoted relative media filenames/paths inside inline scripts/JSON galleries
+  const quotedMediaRe = /["']([^"'\r\n<>]{1,512}?\.(?:png|jpe?g|webp|gif|bmp|mp4)(?:[?#][^"'\r\n<>]{0,128})?)["']/gi;
+  for (const m of content.matchAll(quotedMediaRe)) {
+    tryAdd(m[1] ?? "");
+    if (out.length >= maxImages) return out;
+  }
+
+  return out;
+}
+
+/**
+ * Extracts strictly relative companion text/vector assets (`.css`, `.js`, `.mjs`, `.svg`)
+ * referenced inside an HTML document so local stylesheets, scripts and SVG figures resolve
+ * inside the offline sandbox without network access.
+ */
+export function extractHtmlTextAssetRefs(content, documentFile, { maxAssets = MAX_HTML_EMBEDDED_TEXT_ASSETS } = {}) {
+  if (typeof content !== "string" || !content || typeof documentFile !== "string" || !documentFile.trim()) {
+    return [];
+  }
+  const baseDoc = stripDrivePrefix(documentFile.trim());
+  const winMode = isWinPath(baseDoc);
+  if (!winMode && !baseDoc.startsWith("/")) return [];
+  const baseDir = winMode ? win32.dirname(baseDoc) : posix.dirname(baseDoc);
+
+  const out = [];
+  const seen = new Set();
+  const tryAdd = (rawTarget) => {
+    if (out.length >= maxAssets) return;
+    const cleanTarget = normalizeHtmlRelativeTarget(rawTarget);
+    if (!cleanTarget) return;
+    const extMatch = /\.(css|mjs|js|svg)$/i.exec(cleanTarget);
+    if (!extMatch) return;
+    const ext = "." + extMatch[1].toLowerCase();
+    const mime = HTML_TEXT_ASSET_MIME[ext];
+    if (!mime) return;
+    const key = cleanTarget.toLowerCase();
+    if (seen.has(key)) return;
+
+    let decoded;
+    try {
+      decoded = decodeURIComponent(cleanTarget);
+    } catch {
+      return;
+    }
+    const resolved = winMode ? win32.resolve(baseDir, decoded) : posix.resolve(baseDir, decoded);
+    if (!resolved || CONTROL_CHARS.test(resolved) || FORBIDDEN_PATH_CHARS.test(resolved)) return;
+    const rel = winMode ? win32.relative(baseDir, resolved) : posix.relative(baseDir, resolved);
+    if (!rel || rel === ".." || rel.startsWith("..") || (winMode ? win32.isAbsolute(rel) : posix.isAbsolute(rel))) {
+      return;
+    }
+    seen.add(key);
+    out.push({ target: cleanTarget, file: resolved, ext, mime });
+  };
+
+  const tagAttrRe = /\b(?:src|href)\s*=\s*(?:"([^"\r\n<>]{1,512})"|'([^'\r\n<>]{1,512})'|([^\s"'<>`]{1,512}))/gi;
+  for (const m of content.matchAll(tagAttrRe)) {
+    tryAdd(m[1] ?? m[2] ?? m[3] ?? "");
+    if (out.length >= maxAssets) return out;
+  }
+  const cssSvgRe = /url\(\s*(?:"([^"\r\n<>]{1,512}\.svg(?:[?#][^"\r\n<>]{0,128})?)"|'([^'\r\n<>]{1,512}\.svg(?:[?#][^'\r\n<>]{0,128})?)'|([^)"'\s\r\n<>]{1,512}\.svg(?:[?#][^)"'\s\r\n<>]{0,128})?))\s*\)/gi;
+  for (const m of content.matchAll(cssSvgRe)) {
+    tryAdd(m[1] ?? m[2] ?? m[3] ?? "");
+    if (out.length >= maxAssets) return out;
+  }
   return out;
 }

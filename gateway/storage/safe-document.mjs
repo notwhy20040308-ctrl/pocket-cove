@@ -429,7 +429,7 @@ export function documentStorage({
     idlePool.push(worker);
   }
 
-  async function runWindows({ op = "read", file, roots, maxBytes = defaultMaxRead, ifHandleIdentity, topLevelOnly = false }, signal) {
+  async function runWindows({ op = "read", file, roots, maxBytes = defaultMaxRead, ifHandleIdentity, topLevelOnly = false, allowHtmlAsset = false }, signal) {
     await acquire(signal);
     let worker;
     let shouldReuse = false;
@@ -470,6 +470,7 @@ export function documentStorage({
               roots,
               maxBytes,
               ...(topLevelOnly ? { topLevelOnly: true } : {}),
+              ...(allowHtmlAsset ? { allowHtmlAsset: true } : {}),
               ...(typeof ifHandleIdentity === "string" && ifHandleIdentity ? { ifHandleIdentity } : {}),
             };
         try {

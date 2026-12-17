@@ -760,4 +760,158 @@ class HtmlReportSandboxTest {
         collectLinks(astState.node)
         assertEquals(listOf("pocket-doc://ref/2", "pocket-doc://ref/6"), destinations)
     }
+
+    // -------------------------------------------------------------------------
+    // 7. ISS-450: HTML embedded local media & companion text assets in sandbox
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun htmlDocumentEmbeddedMediaAndCompanionAssetsFollowStrictAllowlistAndLightboxPolicy() {
+        assertEquals("p03_specimen_noon.png", normalizeSandboxDocumentAssetKey("/P03_Specimen_Noon.png"))
+        assertEquals("shots/shot 1.png", normalizeSandboxDocumentAssetKey("./shots/Shot%201.png?v=2#top"))
+        assertEquals("花瓣.png", normalizeSandboxDocumentAssetKey("/%E8%8A%B1%E7%93%A3.png"))
+        assertNull(normalizeSandboxDocumentAssetKey("../secret.png"))
+        assertNull(normalizeSandboxDocumentAssetKey("/sub/..%2fsecret.png"))
+        assertNull(normalizeSandboxDocumentAssetKey("/%2e%2e/secret.png"))
+        assertNull(normalizeSandboxDocumentAssetKey("/sub\\secret.png"))
+        assertNull(normalizeSandboxDocumentAssetKey("/report"))
+        assertNull(normalizeSandboxDocumentAssetKey("/__assets/tailwind-browser.min.js"))
+
+        val allowedAssets = setOf("p03_specimen_noon.png", "shots/shot 1.png", "styles/theme.css")
+        val allowedMedia = setOf("p03_specimen_noon.png", "shots/shot 1.png")
+
+        val imgDecision = resolveSandboxRequest(
+            profile = SandboxProfile.HTML_REPORT,
+            method = "GET",
+            url = "https://report.invalid/P03_Specimen_Noon.png",
+            isForMainFrame = false,
+            mainDocumentHtml = "",
+            allowedDocumentAssets = allowedAssets,
+        )
+        assertEquals(
+            SandboxRequestDecision.ServeDocumentAsset(
+                assetKey = "p03_specimen_noon.png",
+                responseHeaders = DOCUMENT_ASSET_HEADERS,
+            ),
+            imgDecision,
+        )
+
+        val encodedSpaceDecision = resolveSandboxRequest(
+            profile = SandboxProfile.HTML_REPORT,
+            method = "GET",
+            url = "https://report.invalid/shots/Shot%201.png",
+            isForMainFrame = false,
+            mainDocumentHtml = "",
+            allowedDocumentAssets = allowedAssets,
+        )
+        assertEquals(
+            SandboxRequestDecision.ServeDocumentAsset(
+                assetKey = "shots/shot 1.png",
+                responseHeaders = DOCUMENT_ASSET_HEADERS,
+            ),
+            encodedSpaceDecision,
+        )
+
+        // Main-frame loads, unlisted files, traversal and non-GET requests stay denied
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "GET",
+                url = "https://report.invalid/P03_Specimen_Noon.png",
+                isForMainFrame = true,
+                mainDocumentHtml = "",
+                allowedDocumentAssets = allowedAssets,
+            ) is SandboxRequestDecision.DenyForbidden,
+        )
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "GET",
+                url = "https://report.invalid/unlisted.png",
+                isForMainFrame = false,
+                mainDocumentHtml = "",
+                allowedDocumentAssets = allowedAssets,
+            ) is SandboxRequestDecision.DenyForbidden,
+        )
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "GET",
+                url = "https://report.invalid/shots/..%2fsecret.png",
+                isForMainFrame = false,
+                mainDocumentHtml = "",
+                allowedDocumentAssets = allowedAssets,
+            ) is SandboxRequestDecision.DenyForbidden,
+        )
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "POST",
+                url = "https://report.invalid/P03_Specimen_Noon.png",
+                isForMainFrame = false,
+                mainDocumentHtml = "",
+                allowedDocumentAssets = allowedAssets,
+            ) is SandboxRequestDecision.DenyForbidden,
+        )
+
+        // Navigation: allowlisted image href opens native lightbox; unlisted same-origin stays blocked
+        assertEquals(
+            SandboxNavigationDecision.OpenDocumentAsset("p03_specimen_noon.png"),
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = "https://report.invalid/P03_Specimen_Noon.png",
+                isForMainFrame = true,
+                allowedDocumentMedia = allowedMedia,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.OpenDocumentAsset("shots/shot 1.png"),
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = "https://report.invalid/shots/Shot%201.png",
+                isForMainFrame = true,
+                allowedDocumentMedia = allowedMedia,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.Block,
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = "https://report.invalid/styles/theme.css",
+                isForMainFrame = true,
+                allowedDocumentMedia = allowedMedia,
+            ),
+        )
+
+        // Payload parser keeps safe companion assets and strips traversal / disallowed MIME
+        val payloadJson = JSONObject(
+            """
+            {
+              "document": {
+                "title": "index.html",
+                "displayPath": "preview/index.html",
+                "docKind": "html",
+                "ext": ".html",
+                "content": "<html><body><img src='P03_Specimen_Noon.png'></body></html>",
+                "embeddedAssets": [
+                  { "target": "styles/theme.css", "mime": "text/css", "content": "body{color:#fff}" },
+                  { "target": "icons/badge.svg", "mime": "image/svg+xml", "content": "<svg/>" },
+                  { "target": "../escape.css", "mime": "text/css", "content": "bad" },
+                  { "target": "evil.html", "mime": "text/html", "content": "<script>1</script>" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        val parsed = parseMarkdownDocResponse(payloadJson, "index.html")
+        assertNotNull(parsed)
+        assertEquals(setOf("styles/theme.css", "icons/badge.svg"), parsed?.embeddedAssets?.keys)
+        assertEquals("text/css", parsed?.embeddedAssets?.get("styles/theme.css")?.mime)
+
+        // Magic byte MIME sniffing for streamed cached media files
+        assertEquals("image/webp", detectCachedMediaMimeType("RIFF1234WEBP".toByteArray(), "a.png"))
+        assertEquals("image/png", detectCachedMediaMimeType(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A), "a.bin"))
+        assertEquals("image/jpeg", detectCachedMediaMimeType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), "a.bin"))
+        assertEquals("video/mp4", detectCachedMediaMimeType(byteArrayOf(0, 0, 0, 24, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte()), "clip.mp4"))
+    }
 }

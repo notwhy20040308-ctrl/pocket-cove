@@ -93,6 +93,18 @@ internal class SessionChatResources(
         return client.loadFullBitmap(parentSessionId, messageId, ref, 2560)
     }
 
+    override suspend fun richMediaFullFile(
+        messageId: String,
+        ref: PocketModels.RichMediaRef
+    ): RichMediaOutcome {
+        val client = richMediaClient ?: return RichMediaOutcome.Failed(ctx.localizedString(R.string.rich_media_channel_not_ready))
+        return if (ref.supportsVariant(RichMediaVariant.FULL)) {
+            client.fetchFull(parentSessionId, messageId, ref)
+        } else {
+            client.fetchThumb(parentSessionId, messageId, ref)
+        }
+    }
+
     override fun openRichClip(sessionId: String, ref: PocketModels.RichMediaRef): ClipRangeReader? =
         if (parentSessionId == sessionId) richMediaClient?.openClip(sessionId, ref) else null
 

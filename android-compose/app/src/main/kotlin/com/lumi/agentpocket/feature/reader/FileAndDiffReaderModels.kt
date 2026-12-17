@@ -86,6 +86,13 @@ internal enum class ReaderDocumentKind {
     HTML
 }
 
+@Immutable
+internal data class HtmlEmbeddedAsset(
+    val target: String,
+    val mime: String,
+    val content: String,
+)
+
 internal data class MarkdownDocPayload(
     val fileName: String,
     val content: String,
@@ -99,6 +106,7 @@ internal data class MarkdownDocPayload(
     val ext: String = "",
     val embeddedMedia: Map<String, PocketModels.RichMediaRef> = emptyMap(),
     val embeddedMediaGallery: List<PocketModels.RichMediaRef> = emptyList(),
+    val embeddedAssets: Map<String, HtmlEmbeddedAsset> = emptyMap(),
 ) {
     val isHtml: Boolean get() = docKind == ReaderDocumentKind.HTML
 }

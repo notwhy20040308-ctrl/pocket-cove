@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.SocketTimeoutException
 import java.net.URLEncoder
@@ -205,6 +206,9 @@ private fun estimateMarkdownPayloadBytes(payload: MarkdownDocPayload, etag: Stri
         payload.fileName.toByteArray(Charsets.UTF_8).size +
         payload.displayPath.toByteArray(Charsets.UTF_8).size +
         payload.title.toByteArray(Charsets.UTF_8).size +
+        payload.embeddedAssets.values.sumOf { asset ->
+            asset.content.toByteArray(Charsets.UTF_8).size + asset.target.length + asset.mime.length + 16
+        } +
         etag.toByteArray(Charsets.UTF_8).size + 64
 
 private fun estimateDiffPayloadBytes(payload: FileDiffPayload, etag: String): Int =
@@ -379,6 +383,9 @@ internal fun parseMarkdownDocResponse(
     val (embeddedMedia, embeddedMediaGallery) = parseEmbeddedDocumentMedia(
         docObj.optJSONArray("embeddedMedia") ?: response.optJSONArray("embeddedMedia")
     )
+    val embeddedAssets = parseHtmlEmbeddedAssets(
+        docObj.optJSONArray("embeddedAssets") ?: response.optJSONArray("embeddedAssets")
+    )
     return MarkdownDocPayload(
         fileName = fileName,
         content = content,
@@ -392,7 +399,30 @@ internal fun parseMarkdownDocResponse(
         ext = ext,
         embeddedMedia = embeddedMedia,
         embeddedMediaGallery = embeddedMediaGallery,
+        embeddedAssets = embeddedAssets,
     )
+}
+
+private val ALLOWED_HTML_EMBEDDED_ASSET_MIMES = setOf(
+    "text/css",
+    "text/javascript",
+    "application/javascript",
+    "image/svg+xml",
+)
+
+internal fun parseHtmlEmbeddedAssets(arr: JSONArray?): Map<String, HtmlEmbeddedAsset> {
+    if (arr == null || arr.length() == 0) return emptyMap()
+    val out = LinkedHashMap<String, HtmlEmbeddedAsset>(arr.length())
+    for (i in 0 until arr.length()) {
+        val item = arr.optJSONObject(i) ?: continue
+        val target = item.optString("target", "").trim()
+        val mime = item.optString("mime", "").trim().lowercase(Locale.ROOT)
+        val content = item.opt("content") as? String ?: continue
+        if (target.isEmpty() || mime !in ALLOWED_HTML_EMBEDDED_ASSET_MIMES) continue
+        val key = normalizeSandboxDocumentAssetKey(target) ?: continue
+        out[key] = HtmlEmbeddedAsset(target = target, mime = mime, content = content)
+    }
+    return out
 }
 
 internal fun classifyReaderException(error: Throwable): ReaderErrorClassification {

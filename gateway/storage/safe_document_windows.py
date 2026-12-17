@@ -13,6 +13,7 @@ import sys
 import threading
 
 ALLOWED_EXTENSIONS = {".md", ".markdown", ".html", ".htm"}
+HTML_ASSET_EXTENSIONS = {".css", ".js", ".mjs", ".svg"}
 MAX_READ_LIMIT = 512 * 1024 + 8192
 DEFAULT_IDLE_SEC = 25.0
 FORBIDDEN_NAMES = {
@@ -223,7 +224,8 @@ def read_verified_document(request):
         raise AccessRejected("FORBIDDEN", "invalid_op")
 
     file_path = local_path(request.get("file"))
-    if file_path.suffix.lower() not in ALLOWED_EXTENSIONS:
+    allowed_exts = ALLOWED_EXTENSIONS | HTML_ASSET_EXTENSIONS if request.get("allowHtmlAsset") is True else ALLOWED_EXTENSIONS
+    if file_path.suffix.lower() not in allowed_exts:
         raise AccessRejected("FORBIDDEN", "unsupported_extension")
     raw_roots = request.get("roots")
     if not isinstance(raw_roots, list) or not raw_roots:

@@ -91,7 +91,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           path:diff.path,op:diff.op,diffScope:diff.diffScope,added:diff.added,removed:diff.removed,
           diff:diff.diff,truncated:diff.truncated,byteLength:diff.byteLength} };
     },
-    async enrichDocumentMedia({ source, documentFile, content, mediaContext }, signal) {
+    async enrichDocumentMedia({ source, documentFile, content, docKind, mediaContext }, signal) {
       if (!mediaContext?.session) return [];
       return media.projectDocumentMedia(source.key, {
         session: mediaContext.session,
@@ -99,6 +99,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         messageId: mediaContext.messageId,
         documentFile,
         content,
+        docKind,
       }, signal);
     },
   });
@@ -398,9 +399,8 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
             signal
           ));
           if (!result.notModified &&
-              result.payload?.docKind !== "html" &&
               typeof result.payload?.content === "string" &&
-              result.payload.content.includes("![") &&
+              (result.payload?.docKind === "html" || result.payload.content.includes("![")) &&
               result.session) {
             embeddedMedia = await media.projectDocumentMedia(key, {
               session: result.session,
@@ -408,6 +408,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               messageId,
               documentFile: result.reviewFile,
               content: result.payload.content,
+              docKind: result.payload?.docKind,
             }, signal).catch(() => []);
           }
         } finally { res.off("close", abort); }

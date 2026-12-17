@@ -81,12 +81,14 @@ export function fileReview({ gatewayId, key, storage, grant, enrichDocumentMedia
     const result = { ...JSON.parse(row.metadata), review:descriptor(row) };
     if (live.kind === "document" && row.id !== current.id) result.sourceKind = "captured_snapshot";
     async function attachEmbeddedMedia(docText) {
-      if (!enrichDocumentMedia || live.kind !== "document" || result.docKind === "html") return;
-      if (typeof docText !== "string" || !docText.includes("![")) return;
+      if (!enrichDocumentMedia || live.kind !== "document") return;
+      const isHtml = result.docKind === "html";
+      if (typeof docText !== "string" || (!isHtml && !docText.includes("!["))) return;
       const items = await enrichDocumentMedia({
         source,
         documentFile: live.file,
         content: docText,
+        docKind: result.docKind,
         mediaContext: live.mediaContext,
       }, signal).catch(() => []);
       if (Array.isArray(items) && items.length) {

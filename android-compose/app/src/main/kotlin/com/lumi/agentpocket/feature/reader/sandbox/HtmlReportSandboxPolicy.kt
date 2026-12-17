@@ -1,6 +1,7 @@
 package com.lumi.agentpocket
 
 import java.net.URI
+import java.net.URLDecoder
 import java.util.Locale
 
 internal const val ARCHITECTURE_SANDBOX_HOST = "architecture.invalid"
@@ -30,6 +31,7 @@ internal const val HTML_REPORT_CSP =
         "script-src 'self' 'unsafe-inline'; " +
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob:; " +
+        "media-src 'self' data: blob:; " +
         "font-src 'self' data:; " +
         "connect-src 'none'; " +
         "frame-src 'none'; " +
@@ -101,6 +103,11 @@ internal sealed interface SandboxRequestDecision {
         val responseHeaders: Map<String, String> = emptyMap(),
     ) : SandboxRequestDecision
 
+    data class ServeDocumentAsset(
+        val assetKey: String,
+        val responseHeaders: Map<String, String> = emptyMap(),
+    ) : SandboxRequestDecision
+
     data class DenyForbidden(
         val reason: String,
     ) : SandboxRequestDecision
@@ -108,6 +115,7 @@ internal sealed interface SandboxRequestDecision {
 
 internal sealed interface SandboxNavigationDecision {
     data object AllowInPageFragment : SandboxNavigationDecision
+    data class OpenDocumentAsset(val assetKey: String) : SandboxNavigationDecision
     data class DelegateExternalHttps(val href: String) : SandboxNavigationDecision
     data object Block : SandboxNavigationDecision
 }
@@ -228,6 +236,112 @@ private val CORS_SCRIPT_HEADERS = mapOf(
     "Access-Control-Allow-Origin" to "https://$REPORT_SANDBOX_HOST",
     "X-Content-Type-Options" to "nosniff",
 )
+
+internal val DOCUMENT_ASSET_HEADERS = mapOf(
+    "X-Content-Type-Options" to "nosniff",
+    "Cache-Control" to "private, max-age=300",
+)
+
+private val FORBIDDEN_ENCODED_PATH_REGEX = Regex("""%(?:00|2e|2f|5c)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Normalizes a strictly relative document asset path or same-origin sandbox URL path
+ * into a lowercase canonical key (e.g. `"/shots/Shot%201.png"` -> `"shots/shot 1.png"`).
+ * Rejects traversal, backslashes, encoded slashes/dots, control chars, and reserved sandbox paths.
+ */
+internal fun normalizeSandboxDocumentAssetKey(rawPath: String?): String? {
+    val trimmed = rawPath?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed.length > 512) return null
+    val withoutFragmentOrQuery = trimmed.substringBefore('#').substringBefore('?').trim()
+    if (withoutFragmentOrQuery.isEmpty()) return null
+    if (withoutFragmentOrQuery.contains('\u0000') ||
+        withoutFragmentOrQuery.contains('\\') ||
+        withoutFragmentOrQuery.contains("..") ||
+        FORBIDDEN_ENCODED_PATH_REGEX.containsMatchIn(withoutFragmentOrQuery)
+    ) {
+        return null
+    }
+    var rel = withoutFragmentOrQuery.trimStart('/')
+    while (rel.startsWith("./")) {
+        rel = rel.substring(2)
+    }
+    if (rel.isEmpty()) return null
+    val decoded = runCatching {
+        if ('%' in rel) URLDecoder.decode(rel.replace("+", "%2B"), "UTF-8") else rel
+    }.getOrNull()?.trim() ?: return null
+    if (decoded.isEmpty()) return null
+    val segments = decoded.split('/')
+    if (segments.any { seg ->
+            seg.isEmpty() ||
+                seg == "." ||
+                seg == ".." ||
+                seg.contains('\\') ||
+                seg.contains(':') ||
+                seg.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+        }
+    ) {
+        return null
+    }
+    val lower = decoded.lowercase(Locale.ROOT)
+    if (lower == "report" || lower == "__assets" || lower.startsWith("__assets/")) return null
+    return lower
+}
+
+internal fun detectCachedMediaMimeType(headerBytes: ByteArray, assetKey: String): String {
+    if (headerBytes.size >= 12 &&
+        headerBytes[0] == 'R'.code.toByte() &&
+        headerBytes[1] == 'I'.code.toByte() &&
+        headerBytes[2] == 'F'.code.toByte() &&
+        headerBytes[3] == 'F'.code.toByte() &&
+        headerBytes[8] == 'W'.code.toByte() &&
+        headerBytes[9] == 'E'.code.toByte() &&
+        headerBytes[10] == 'B'.code.toByte() &&
+        headerBytes[11] == 'P'.code.toByte()
+    ) {
+        return "image/webp"
+    }
+    if (headerBytes.size >= 8 &&
+        headerBytes[0] == 0x89.toByte() &&
+        headerBytes[1] == 'P'.code.toByte() &&
+        headerBytes[2] == 'N'.code.toByte() &&
+        headerBytes[3] == 'G'.code.toByte()
+    ) {
+        return "image/png"
+    }
+    if (headerBytes.size >= 3 &&
+        headerBytes[0] == 0xFF.toByte() &&
+        headerBytes[1] == 0xD8.toByte() &&
+        headerBytes[2] == 0xFF.toByte()
+    ) {
+        return "image/jpeg"
+    }
+    if (headerBytes.size >= 6 &&
+        headerBytes[0] == 'G'.code.toByte() &&
+        headerBytes[1] == 'I'.code.toByte() &&
+        headerBytes[2] == 'F'.code.toByte() &&
+        headerBytes[3] == '8'.code.toByte()
+    ) {
+        return "image/gif"
+    }
+    if (headerBytes.size >= 8 &&
+        headerBytes[4] == 'f'.code.toByte() &&
+        headerBytes[5] == 't'.code.toByte() &&
+        headerBytes[6] == 'y'.code.toByte() &&
+        headerBytes[7] == 'p'.code.toByte()
+    ) {
+        return "video/mp4"
+    }
+    val lower = assetKey.lowercase(Locale.ROOT)
+    return when {
+        lower.endsWith(".mp4") -> "video/mp4"
+        lower.endsWith(".svg") -> "image/svg+xml"
+        lower.endsWith(".png") -> "image/png"
+        lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+        lower.endsWith(".gif") -> "image/gif"
+        lower.endsWith(".bmp") -> "image/bmp"
+        else -> "image/webp"
+    }
+}
 
 internal fun classifySupportedCdnUrl(rawUrl: String?): SupportedCdnAsset? {
     val trimmed = rawUrl?.trim().orEmpty()
@@ -395,6 +509,7 @@ internal fun resolveSandboxRequest(
     url: String?,
     isForMainFrame: Boolean,
     mainDocumentHtml: String,
+    allowedDocumentAssets: Set<String> = emptySet(),
 ): SandboxRequestDecision {
     val cleanMethod = method?.trim().orEmpty()
     if (!cleanMethod.equals("GET", ignoreCase = true)) {
@@ -423,23 +538,30 @@ internal fun resolveSandboxRequest(
     val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
     val path = uri.path.orEmpty()
     val rawPath = uri.rawPath.orEmpty()
-    if (host.isEmpty() || rawPath != path || path.contains("..")) {
+    if (host.isEmpty()) {
         return SandboxRequestDecision.DenyForbidden("Invalid host or path")
     }
 
     return when (profile) {
-        SandboxProfile.ARCHITECTURE_CHAPTER -> resolveArchitectureRequest(
-            host = host,
-            path = path,
-            isForMainFrame = isForMainFrame,
-            mainDocumentHtml = mainDocumentHtml,
-        )
+        SandboxProfile.ARCHITECTURE_CHAPTER -> {
+            if (rawPath != path || path.contains("..")) {
+                return SandboxRequestDecision.DenyForbidden("Invalid host or path")
+            }
+            resolveArchitectureRequest(
+                host = host,
+                path = path,
+                isForMainFrame = isForMainFrame,
+                mainDocumentHtml = mainDocumentHtml,
+            )
+        }
         SandboxProfile.HTML_REPORT -> resolveHtmlReportRequest(
             rawUrl = rawUrl,
             host = host,
             path = path,
+            rawPath = rawPath,
             isForMainFrame = isForMainFrame,
             mainDocumentHtml = mainDocumentHtml,
+            allowedDocumentAssets = allowedDocumentAssets,
         )
     }
 }
@@ -471,39 +593,56 @@ private fun resolveHtmlReportRequest(
     rawUrl: String,
     host: String,
     path: String,
+    rawPath: String,
     isForMainFrame: Boolean,
     mainDocumentHtml: String,
+    allowedDocumentAssets: Set<String>,
 ): SandboxRequestDecision {
     if (host == REPORT_SANDBOX_HOST) {
-        if (isForMainFrame && (path == "/report" || path == "/report/")) {
-            return SandboxRequestDecision.ServeMainDocument(
-                html = mainDocumentHtml,
-                responseHeaders = REPORT_MAIN_HEADERS,
-            )
+        if (rawPath == path && !path.contains("..")) {
+            if (isForMainFrame && (path == "/report" || path == "/report/")) {
+                return SandboxRequestDecision.ServeMainDocument(
+                    html = mainDocumentHtml,
+                    responseHeaders = REPORT_MAIN_HEADERS,
+                )
+            }
+            when (path) {
+                REPORT_ASSET_TAILWIND_PATH -> return SandboxRequestDecision.ServeLocalAsset(
+                    assetPath = ASSET_TAILWIND_BROWSER_JS,
+                    mimeType = "text/javascript",
+                    responseHeaders = LOCAL_SCRIPT_HEADERS,
+                )
+                REPORT_ASSET_MERMAID_PATH -> return SandboxRequestDecision.ServeLocalAsset(
+                    assetPath = ASSET_MERMAID_JS,
+                    mimeType = "text/javascript",
+                    responseHeaders = LOCAL_SCRIPT_HEADERS,
+                )
+                REPORT_ASSET_MERMAID_ESM_PATH -> return SandboxRequestDecision.ServeInlineScript(
+                    scriptBody = MERMAID_ESM_BRIDGE_SCRIPT,
+                    mimeType = "text/javascript",
+                    responseHeaders = CORS_SCRIPT_HEADERS,
+                )
+                REPORT_ASSET_ENHANCER_PATH -> return SandboxRequestDecision.ServeLocalAsset(
+                    assetPath = ASSET_REPORT_ENHANCER_JS,
+                    mimeType = "text/javascript",
+                    responseHeaders = LOCAL_SCRIPT_HEADERS,
+                )
+            }
         }
-        return when (path) {
-            REPORT_ASSET_TAILWIND_PATH -> SandboxRequestDecision.ServeLocalAsset(
-                assetPath = ASSET_TAILWIND_BROWSER_JS,
-                mimeType = "text/javascript",
-                responseHeaders = LOCAL_SCRIPT_HEADERS,
-            )
-            REPORT_ASSET_MERMAID_PATH -> SandboxRequestDecision.ServeLocalAsset(
-                assetPath = ASSET_MERMAID_JS,
-                mimeType = "text/javascript",
-                responseHeaders = LOCAL_SCRIPT_HEADERS,
-            )
-            REPORT_ASSET_MERMAID_ESM_PATH -> SandboxRequestDecision.ServeInlineScript(
-                scriptBody = MERMAID_ESM_BRIDGE_SCRIPT,
-                mimeType = "text/javascript",
-                responseHeaders = CORS_SCRIPT_HEADERS,
-            )
-            REPORT_ASSET_ENHANCER_PATH -> SandboxRequestDecision.ServeLocalAsset(
-                assetPath = ASSET_REPORT_ENHANCER_JS,
-                mimeType = "text/javascript",
-                responseHeaders = LOCAL_SCRIPT_HEADERS,
-            )
-            else -> SandboxRequestDecision.DenyForbidden("Unlisted report sandbox path: $path")
+        if (!isForMainFrame && allowedDocumentAssets.isNotEmpty()) {
+            val assetKey = normalizeSandboxDocumentAssetKey(rawPath)
+            if (assetKey != null && assetKey in allowedDocumentAssets) {
+                return SandboxRequestDecision.ServeDocumentAsset(
+                    assetKey = assetKey,
+                    responseHeaders = DOCUMENT_ASSET_HEADERS,
+                )
+            }
         }
+        return SandboxRequestDecision.DenyForbidden("Unlisted report sandbox path: $rawPath")
+    }
+
+    if (rawPath != path || path.contains("..")) {
+        return SandboxRequestDecision.DenyForbidden("Invalid host or path")
     }
 
     return when (classifySupportedCdnUrl(rawUrl)) {
@@ -530,6 +669,7 @@ internal fun resolveSandboxNavigation(
     profile: SandboxProfile,
     targetUrl: String?,
     isForMainFrame: Boolean,
+    allowedDocumentMedia: Set<String> = emptySet(),
 ): SandboxNavigationDecision {
     if (profile != SandboxProfile.HTML_REPORT || !isForMainFrame) {
         return SandboxNavigationDecision.Block
@@ -538,6 +678,22 @@ internal fun resolveSandboxNavigation(
     if (trimmed.isEmpty()) return SandboxNavigationDecision.Block
     if (trimmed.startsWith("$REPORT_MAIN_URL#", ignoreCase = false)) {
         return SandboxNavigationDecision.AllowInPageFragment
+    }
+    if (allowedDocumentMedia.isNotEmpty()) {
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase(Locale.ROOT)
+        val host = uri?.host?.lowercase(Locale.ROOT)
+        if (uri != null &&
+            scheme == "https" &&
+            host == REPORT_SANDBOX_HOST &&
+            uri.rawUserInfo == null &&
+            (uri.port == -1 || uri.port == 443)
+        ) {
+            val assetKey = normalizeSandboxDocumentAssetKey(uri.rawPath)
+            if (assetKey != null && assetKey in allowedDocumentMedia) {
+                return SandboxNavigationDecision.OpenDocumentAsset(assetKey)
+            }
+        }
     }
     val validHttps = SafeExternalLink.validateHttpsUrl(trimmed) ?: return SandboxNavigationDecision.Block
     if (validHttps.asciiHost == REPORT_SANDBOX_HOST || validHttps.asciiHost == ARCHITECTURE_SANDBOX_HOST) {

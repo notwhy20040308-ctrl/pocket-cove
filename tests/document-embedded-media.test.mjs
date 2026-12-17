@@ -5,7 +5,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createGateway } from "../gateway/create-gateway.mjs";
-import { extractMarkdownImageRefs } from "../gateway/shared/markdown-embedded-media.mjs";
+import {
+  extractHtmlImageRefs,
+  extractHtmlTextAssetRefs,
+  extractMarkdownImageRefs,
+} from "../gateway/shared/markdown-embedded-media.mjs";
 import { richMedia } from "../gateway/application/rich-media.mjs";
 import { fileReview } from "../gateway/application/file-review.mjs";
 import { reviewObservations } from "../gateway/storage/review-observations.mjs";
@@ -282,4 +286,163 @@ test("end-to-end HTTP review=meta/body & view=document serve embedded carousel i
   assert.equal(plainRes.status, 200);
   const plain = await plainRes.json();
   assert.equal(plain.embeddedMedia?.length, 2);
+});
+
+test("extractHtmlImageRefs & extractHtmlTextAssetRefs extract HTML attrs, CSS url(), script arrays, and sibling assets safely", () => {
+  const docFile = "C:\\mock\\workspace\\preview\\index.html";
+  const html = `<!doctype html>
+<html>
+<head>
+  <link rel="stylesheet" href="./styles/theme.css?v=2">
+  <link rel="stylesheet" href="../outside.css">
+  <link rel="stylesheet" href="https://cdn.example.com/app.css">
+  <script src="viewer.js"></script>
+  <style>.hero { background-image: url("bg/hero_banner.webp#top"); }</style>
+</head>
+<body>
+  <img src="P03_Specimen_Noon.png" srcset="P03_Specimen_Noon.png 1x, sub/P03_HiRes.jpg 2x" alt="Specimen">
+  <img src="icons/badge.svg" alt="Badge">
+  <img src="https://example.com/remote.png">
+  <img src="data:image/png;base64,AAAA">
+  <video poster="poster_frame.jpg" src="demo_clip.mp4"></video>
+  <a href="P04_Petals_Noon.png">Original</a>
+  <script>
+    const GROUPS = [
+      { id: "petals", shots: [["Noon", "P04_Petals_Noon.png"], ["Dusk", "./shots/P05_Dusk.png"]] },
+      { id: "bad", shots: [["Escape", "../../secret.png"], ["Remote", "https://example.com/x.png"]] },
+    ];
+  </script>
+</body>
+</html>`;
+
+  const mediaRefs = extractHtmlImageRefs(html, docFile);
+  assert.deepEqual(
+    mediaRefs.map((r) => r.target),
+    [
+      "P03_Specimen_Noon.png",
+      "poster_frame.jpg",
+      "demo_clip.mp4",
+      "P04_Petals_Noon.png",
+      "sub/P03_HiRes.jpg",
+      "bg/hero_banner.webp",
+      "shots/P05_Dusk.png",
+    ]
+  );
+
+  const assetRefs = extractHtmlTextAssetRefs(html, docFile);
+  assert.deepEqual(
+    assetRefs.map((r) => [r.target, r.mime]),
+    [
+      ["styles/theme.css", "text/css"],
+      ["viewer.js", "text/javascript"],
+      ["icons/badge.svg", "image/svg+xml"],
+    ]
+  );
+});
+
+test("end-to-end HTTP review=meta/body & view=document serve HTML embeddedMedia and sibling embeddedAssets", { skip: process.platform !== "win32" }, async (t) => {
+  const baseTmp = join(process.cwd(), ".tmp");
+  await mkdir(baseTmp, { recursive: true });
+  const root = await mkdtemp(join(baseTmp, "html-emb-media-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const convId = "htmlmedia5678";
+  const sessionKey = `antigravity:${convId}`;
+  const brain = join(root, "brain");
+  const convDir = join(brain, convId);
+  const logs = join(convDir, ".system_generated", "logs");
+  const previewDir = join(convDir, "Botanical_Preview");
+  await mkdir(logs, { recursive: true });
+  await mkdir(previewDir, { recursive: true });
+
+  const img1 = join(previewDir, "P03_Specimen_Noon.png");
+  const img2 = join(previewDir, "P04_Petals_Noon.png");
+  const py = process.env.AGENT_POCKET_MEDIA_PYTHON || "python";
+  await exec(py, ["-I", "-B", "-c", [
+    "import sys; from PIL import Image",
+    "Image.new('RGB', (320, 180), '#2d6a4f').save(sys.argv[1], 'PNG')",
+    "Image.new('RGB', (240, 160), '#b56576').save(sys.argv[2], 'PNG')",
+  ].join("\n"), img1, img2], { windowsHide: true });
+
+  await writeFile(join(previewDir, "theme.css"), "body { background: #101414; }\n", "utf8");
+  await writeFile(join(previewDir, "badge.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"></svg>\n", "utf8");
+  await writeFile(join(convDir, "secret.css"), "/* outside preview dir */\n", "utf8");
+
+  const htmlPath = join(previewDir, "index.html");
+  const htmlContent = [
+    "<!doctype html><html><head>",
+    "<link rel=\"stylesheet\" href=\"theme.css\">",
+    "<link rel=\"stylesheet\" href=\"../secret.css\">",
+    "</head><body>",
+    "<img src=\"P03_Specimen_Noon.png\" alt=\"Specimen\">",
+    "<img src=\"badge.svg\" alt=\"Badge\">",
+    "<script>const SHOTS = [[\"Petals\", \"P04_Petals_Noon.png\"]];</script>",
+    "</body></html>",
+  ].join("\n");
+  await writeFile(htmlPath, htmlContent, "utf8");
+
+  const msgText = `打开报告 [index.html](file:///${htmlPath.replaceAll("\\", "/")})`;
+  const rows = JSON.stringify({
+    step_index: 201,
+    type: "PLANNER_RESPONSE",
+    source: "MODEL",
+    status: "DONE",
+    content: msgText,
+    created_at: "2026-12-17T10:00:00.000Z",
+  }) + "\n";
+  await writeFile(join(logs, "transcript.jsonl"), rows, "utf8");
+
+  const appKey = "html-embedded-e2e-key";
+  gateway = await createGateway({
+    stateDir: join(root, "state"),
+    appKey,
+    antigravityBrain: brain,
+    antigravityUsageSnapshot: null,
+    codexHome: root,
+    lumiDatabase: join(root, "unused.sqlite"),
+  });
+  const port = await listen(gateway.server);
+  const req = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Pocket-App-Key": appKey } });
+  const encodedKey = encodeURIComponent(sessionKey);
+
+  const histRes = await req(`/api/agents/sessions/${encodedKey}/messages?limit=5`);
+  assert.equal(histRes.status, 200);
+  const hist = await histRes.json();
+  const msg = hist.messages.find((m) => m.role === "assistant");
+  assert.ok(msg?.documentRefs?.length >= 1, "expected HTML documentRef on assistant message");
+
+  const docBase = `/api/agents/sessions/${encodedKey}/messages?view=document&messageId=${encodeURIComponent(msg.id)}&refIndex=0`;
+  const metaRes = await req(`${docBase}&review=meta`);
+  assert.equal(metaRes.status, 200);
+  const meta = await metaRes.json();
+  assert.equal(meta.docKind, "html");
+  assert.equal(meta.embeddedMedia?.length, 2, "expected 2 HTML embeddedMedia items in review=meta");
+  assert.deepEqual(
+    meta.embeddedAssets?.map((a) => [a.target, a.mime]),
+    [["theme.css", "text/css"], ["badge.svg", "image/svg+xml"]]
+  );
+
+  const bodyRes = await req(`${docBase}&review=body&event=${meta.review.eventId}&contentId=${meta.review.contentId}`);
+  assert.equal(bodyRes.status, 200);
+  const body = await bodyRes.json();
+  assert.equal(body.embeddedMedia?.length, 2, "expected 2 HTML embeddedMedia items in review=body");
+  assert.equal(body.embeddedAssets?.length, 2, "expected 2 HTML embeddedAssets items in review=body");
+
+  for (const item of meta.embeddedMedia) {
+    const fullRes = await req(`/api/agents/sessions/${encodedKey}/media/${item.mediaId}/full`);
+    assert.equal(fullRes.status, 200, `full download failed for ${item.target}`);
+    assert.equal(fullRes.headers.get("content-type"), "image/webp");
+    const fullBytes = await fullRes.arrayBuffer();
+    assert.ok(fullBytes.byteLength > 20);
+  }
+
+  const plainRes = await req(docBase);
+  assert.equal(plainRes.status, 200);
+  const plain = await plainRes.json();
+  assert.equal(plain.embeddedMedia?.length, 2);
+  assert.equal(plain.embeddedAssets?.length, 2);
 });

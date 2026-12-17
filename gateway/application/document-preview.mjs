@@ -15,11 +15,14 @@ import {
   normalizeMarkdownFileTarget,
   safeDocumentLabel,
 } from "../shared/markdown-file-refs.mjs";
+import { extractHtmlTextAssetRefs } from "../shared/markdown-embedded-media.mjs";
 import { documentRoots, resolveAllowedDocumentPath, tempReportRoot } from "../contracts/document-roots.mjs";
 import { documentStorage } from "../storage/safe-document.mjs";
 
 const MAX_DOCUMENT_BYTES = 131072;
 const MAX_HTML_DOCUMENT_BYTES = 524288;
+const MAX_HTML_TEXT_ASSET_BYTES = 65536;
+const MAX_HTML_TEXT_ASSETS_TOTAL_BYTES = 262144;
 const READ_HEADROOM_BYTES = 8192;
 const MAX_FALLBACK_PAGES = 10;
 const MAX_CACHE_BYTES = 4 * 1024 * 1024;
@@ -305,7 +308,7 @@ export function documentPreview({
     });
   }
 
-  function buildPayload(key, messageId, refIndex, resolved, entry) {
+  function buildPayload(key, messageId, refIndex, resolved, entry, embeddedAssets = []) {
     return {
       ok: true,
       sessionId: key,
@@ -320,11 +323,48 @@ export function documentPreview({
       truncated: entry.truncated,
       byteLength: entry.byteLength,
       mtimeMs: entry.mtimeMs,
+      ...(embeddedAssets.length ? { embeddedAssets } : {}),
     };
   }
 
-  function getRouteValidator(entry, key, messageId, refIndex, currentRev, resolved) {
-    const routeKey = JSON.stringify([key, messageId, refIndex, currentRev, resolved.displayPath]);
+  async function readHtmlEmbeddedAssets(documentFile, content, roots, signal, { topLevelOnly = false } = {}) {
+    if (topLevelOnly || typeof content !== "string" || !content) return [];
+    const refs = extractHtmlTextAssetRefs(content, documentFile);
+    if (!refs.length) return [];
+    const assets = [];
+    let totalBytes = 0;
+    for (const ref of refs) {
+      signal?.throwIfAborted();
+      if (totalBytes >= MAX_HTML_TEXT_ASSETS_TOTAL_BYTES) break;
+      try {
+        const remaining = MAX_HTML_TEXT_ASSETS_TOTAL_BYTES - totalBytes;
+        const limit = Math.min(MAX_HTML_TEXT_ASSET_BYTES, remaining);
+        const readResult = await storage.read(
+          { file: ref.file, roots, maxBytes: limit + 1, topLevelOnly: false, allowHtmlAsset: true },
+          signal
+        );
+        if (readResult.hasMore || readResult.bytes.length > limit) continue;
+        const rawUtf8 = readResult.bytes.toString("utf8").replace(/^\uFEFF/, "");
+        const redacted = redactTextForPreview(rawUtf8, {
+          maxBytes: limit,
+          maxInputBytes: limit,
+          stripAbsolutePathHeaders: false,
+        });
+        if (redacted.truncated || totalBytes + redacted.byteLength > MAX_HTML_TEXT_ASSETS_TOTAL_BYTES) continue;
+        totalBytes += redacted.byteLength;
+        assets.push({ target: ref.target, mime: ref.mime, content: redacted.text });
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+      }
+    }
+    return assets;
+  }
+
+  function getRouteValidator(entry, key, messageId, refIndex, currentRev, resolved, embeddedAssets = []) {
+    const assetsDigest = embeddedAssets.length
+      ? sha(JSON.stringify(embeddedAssets.map((a) => [a.target, a.mime, a.content]))).slice(0, 16)
+      : "";
+    const routeKey = JSON.stringify([key, messageId, refIndex, currentRev, resolved.displayPath, assetsDigest]);
     const existing = entry.routes.get(routeKey);
     if (existing) return existing;
 
@@ -332,7 +372,7 @@ export function documentPreview({
       '"' +
       sha(
         JSON.stringify([
-          "doc-preview-v1",
+          resolved.docKind === "html" ? "doc-preview-html-v2" : "doc-preview-v1",
           key,
           messageId,
           refIndex,
@@ -341,11 +381,12 @@ export function documentPreview({
           resolved.displayPath,
           entry.content,
           entry.truncated,
+          assetsDigest,
         ])
       ).slice(0, 32) +
       '"';
     const gzipValidator = etagForValidator(validator, true);
-    const payload = buildPayload(key, messageId, refIndex, resolved, entry);
+    const payload = buildPayload(key, messageId, refIndex, resolved, entry, embeddedAssets);
     const varies = Buffer.byteLength(JSON.stringify(payload), "utf8") >= 1024;
     const meta = { validator, gzipValidator, varies };
     entry.routes.set(routeKey, meta);
@@ -406,8 +447,14 @@ export function documentPreview({
       throw error;
     }
 
+    const embeddedAssets = resolved.docKind === "html"
+      ? await readHtmlEmbeddedAssets(resolved.file, entry.content, effectiveRoots, signal, {
+          topLevelOnly: resolved.isTempReport === true,
+        })
+      : [];
+
     // 6. Compute/retrieve strong validators for both identity and gzip encodings.
-    const routeMeta = getRouteValidator(entry, key, messageId, refIndex, currentRev, resolved);
+    const routeMeta = getRouteValidator(entry, key, messageId, refIndex, currentRev, resolved, embeddedAssets);
     const useGzip = routeMeta.varies && gzipAccepted(acceptEncoding);
     const etag = useGzip ? routeMeta.gzipValidator : routeMeta.validator;
 
@@ -421,7 +468,7 @@ export function documentPreview({
       };
     }
 
-    const payload = routeMeta.payload ?? buildPayload(key, messageId, refIndex, resolved, entry);
+    const payload = routeMeta.payload ?? buildPayload(key, messageId, refIndex, resolved, entry, embeddedAssets);
     return {
       notModified: false,
       reviewFile: resolved.file,

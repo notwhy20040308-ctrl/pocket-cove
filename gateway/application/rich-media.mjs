@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
 import { incompleteMediaSource, nativeGeneratedImageSlots, nativeMediaScope, nativeUserImageSlots, requiresNativeMediaScope, richMessageSource, toolMediaSlots } from "../contracts/rich-media-source.mjs";
 import { HttpError } from "../shared/common.mjs";
-import { extractMarkdownImageRefs, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
+import { extractHtmlImageRefs, extractMarkdownImageRefs, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
 import { imageStorage } from "../storage/rich-media.mjs";
 import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
 
@@ -305,9 +305,13 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return media.length ? { ...publicDetail, media } : publicDetail;
   }
 
-  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content }, signal) {
-    if (!readable(key, session) || typeof content !== "string" || !content.includes("![")) return [];
-    const extracted = extractMarkdownImageRefs(content, documentFile);
+  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content, docKind }, signal) {
+    if (!readable(key, session) || typeof content !== "string") return [];
+    const isHtml = docKind === "html";
+    if (!isHtml && !content.includes("![")) return [];
+    const extracted = isHtml
+      ? extractHtmlImageRefs(content, documentFile)
+      : extractMarkdownImageRefs(content, documentFile);
     if (!extracted.length) return [];
     const allowed = rootsFor(key, workspace);
     if (!allowed.length) return [];
@@ -377,7 +381,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       const { transcode: _transcode, ...publicPreview } = preview;
       results.push({
         target: item.target,
-        kind: "image",
+        kind: publicPreview.kind || "image",
         label: item.label,
         ...publicPreview,
         mediaId: grant.id,

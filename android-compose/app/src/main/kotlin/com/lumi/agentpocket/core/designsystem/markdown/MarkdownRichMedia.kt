@@ -215,6 +215,17 @@ internal class OfflineDemoAssetChatResources(
         ref: PocketModels.RichMediaRef,
     ): Pair<Bitmap?, RichMediaOutcome> = loadAsset(ref)
 
+    override suspend fun richMediaFullFile(
+        messageId: String,
+        ref: PocketModels.RichMediaRef,
+    ): RichMediaOutcome = withContext(Dispatchers.IO) {
+        val path = resolveAssetPath(ref)
+            ?: return@withContext RichMediaOutcome.Failed("Asset unavailable")
+        val cachedFile = materializeCacheFile(path)
+            ?: return@withContext RichMediaOutcome.Failed("Cache unavailable")
+        RichMediaOutcome.Success(file = cachedFile, fromCache = true)
+    }
+
     override suspend fun richMediaLossless(
         messageId: String,
         ref: PocketModels.RichMediaRef,
@@ -301,14 +312,14 @@ internal fun parseEmbeddedDocumentMedia(
             if (optString("kind", "").isBlank()) put("kind", "image")
         }
         val parsed = PocketModels.parseRichRefs(JSONArray().put(synthetic), "x").firstOrNull() ?: continue
-        if (!parsed.isFetchableImage()) continue
+        if (!parsed.isFetchableImage() && !parsed.isPlayableClip()) continue
         byTarget[target] = parsed
         val normKey = normalizeMarkdownMediaTargetKey(target)
         if (normKey.isNotEmpty() && normKey !in byTarget) {
             byTarget[normKey] = parsed
         }
         val identity = parsed.revision.ifBlank { parsed.mediaId }
-        if (seenIdentity.add(identity)) {
+        if (parsed.isFetchableImage() && seenIdentity.add(identity)) {
             gallery.add(parsed)
         }
     }
@@ -540,8 +551,35 @@ internal class DocumentImageResources(
     override suspend fun richMediaFull(messageId: String, ref: PocketModels.RichMediaRef) =
         loadWithRenewal(messageId, ref, delegate::richMediaFull)
 
+    override suspend fun richMediaFullFile(messageId: String, ref: PocketModels.RichMediaRef) =
+        loadFileWithRenewal(messageId, ref, delegate::richMediaFullFile)
+
+    override suspend fun richMediaClipFile(messageId: String, ref: PocketModels.RichMediaRef) =
+        loadFileWithRenewal(messageId, ref) { id, item ->
+            delegate.richMediaClipFile(id, item) ?: RichMediaOutcome.Failed("未配置富媒体通道")
+        }
+
     override suspend fun richMediaLossless(messageId: String, ref: PocketModels.RichMediaRef) =
         loadWithRenewal(messageId, ref, delegate::richMediaLossless)
+
+    private suspend fun loadFileWithRenewal(
+        docKey: String,
+        ref: PocketModels.RichMediaRef,
+        load: suspend (String, PocketModels.RichMediaRef) -> RichMediaOutcome,
+    ): RichMediaOutcome {
+        val result = load(docKey, ref)
+        if (result !is RichMediaOutcome.Expired && result !is RichMediaOutcome.GoneOrNotFound) {
+            return result
+        }
+        val renewed = try {
+            reload().firstOrNull { it.revision == ref.revision && it.mediaId != ref.mediaId }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+        return if (renewed == null) result else load(docKey, renewed)
+    }
 
     private suspend fun loadWithRenewal(
         docKey: String,

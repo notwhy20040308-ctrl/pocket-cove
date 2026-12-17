@@ -1,5 +1,6 @@
 package com.lumi.agentpocket
 
+import android.webkit.WebResourceResponse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,12 +30,24 @@ import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
 import com.lumi.agentpocket.ui.components.controls.PocketSurface
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
+import java.io.File
+import java.io.FileInputStream
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 internal fun composeColorToRgbHex(color: Color): String {
     val rgb = color.toArgb() and 0x00FFFFFF
     return String.format(Locale.US, "#%06x", rgb)
 }
+
+private fun readFileHeaderBytes(file: File, maxBytes: Int = 16): ByteArray = runCatching {
+    FileInputStream(file).use { input ->
+        val buf = ByteArray(maxBytes)
+        val count = input.read(buf)
+        if (count > 0) buf.copyOf(count) else ByteArray(0)
+    }
+}.getOrDefault(ByteArray(0))
 
 @Composable
 internal fun ReaderHtmlViewport(
@@ -47,8 +61,29 @@ internal fun ReaderHtmlViewport(
     textZoomPercent: Int = 100,
     immersiveFullscreen: Boolean = false,
     onExitFullscreen: (() -> Unit)? = null,
+    embeddedAssets: Map<String, HtmlEmbeddedAsset> = emptyMap(),
+    mediaHost: MarkdownRichMediaHost? = null,
     onRetry: () -> Unit = {},
 ) {
+    val currentEmbeddedAssets by rememberUpdatedState(embeddedAssets)
+    val currentMediaHost by rememberUpdatedState(mediaHost)
+    val allowedDocumentAssets = remember(embeddedAssets, mediaHost) {
+        buildSet {
+            addAll(embeddedAssets.keys)
+            mediaHost?.mediaByTarget?.keys?.forEach { target ->
+                normalizeSandboxDocumentAssetKey(target)?.let(::add)
+            }
+        }
+    }
+    val allowedDocumentMedia = remember(mediaHost) {
+        buildSet {
+            mediaHost?.mediaByTarget?.forEach { (target, ref) ->
+                if (ref.isFetchableImage()) {
+                    normalizeSandboxDocumentAssetKey(target)?.let(::add)
+                }
+            }
+        }
+    }
     val uiTokens = LocalUiSkinTokens.current
     val opaqueSurface = remember(uiTokens.colors.cardBg, uiTokens.colors.modalBg) {
         uiTokens.colors.cardBg.compositeOver(uiTokens.colors.modalBg.copy(alpha = 1f))
@@ -161,6 +196,70 @@ internal fun ReaderHtmlViewport(
                     useWideViewPort = true,
                     loadWithOverviewMode = isDesktopPanorama,
                     textZoomPercent = if (isDesktopPanorama) 100 else textZoomPercent,
+                    allowedDocumentAssets = allowedDocumentAssets,
+                    allowedDocumentMedia = allowedDocumentMedia,
+                    onLoadDocumentAsset = { assetKey ->
+                        val textAsset = currentEmbeddedAssets[assetKey]
+                        if (textAsset != null) {
+                            WebResourceResponse(
+                                textAsset.mime,
+                                "UTF-8",
+                                200,
+                                "OK",
+                                DOCUMENT_ASSET_HEADERS,
+                                textAsset.content.byteInputStream(Charsets.UTF_8),
+                            )
+                        } else {
+                            val host = currentMediaHost
+                            val ref = host?.resolve(assetKey)
+                            if (host == null || ref == null) {
+                                null
+                            } else {
+                                val outcome = runCatching {
+                                    runBlocking(Dispatchers.IO) {
+                                        if (ref.isPlayableClip()) {
+                                            host.resources.richMediaClipFile(host.documentKey, ref)
+                                        } else {
+                                            host.resources.richMediaFullFile(host.documentKey, ref)
+                                        }
+                                    }
+                                }.getOrNull()
+                                val file = (outcome as? RichMediaOutcome.Success)?.file
+                                if (file == null || !file.isFile || file.length() <= 0L) {
+                                    null
+                                } else {
+                                    val mime = detectCachedMediaMimeType(readFileHeaderBytes(file), assetKey)
+                                    val stream = runCatching { FileInputStream(file) }.getOrNull()
+                                    if (stream == null) {
+                                        null
+                                    } else {
+                                        WebResourceResponse(
+                                            mime,
+                                            null,
+                                            200,
+                                            "OK",
+                                            DOCUMENT_ASSET_HEADERS,
+                                            stream,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onOpenDocumentMedia = { assetKey ->
+                        val host = currentMediaHost ?: return@OfflineSandboxWebView
+                        val ref = host.resolve(assetKey) ?: return@OfflineSandboxWebView
+                        if (!ref.isFetchableImage()) return@OfflineSandboxWebView
+                        host.onOpenLightbox(
+                            OpenedRichMediaImage(
+                                sessionId = host.sessionId,
+                                messageId = host.documentKey,
+                                ref = ref,
+                                gallery = host.gallery.ifEmpty { listOf(ref) },
+                                initialIndex = host.galleryIndexFor(ref),
+                            )
+                        )
+                    },
                     onExternalLinkClick = onOpenExternalLink,
                     onRenderFailure = {
                         viewportState = reduceHtmlSandboxViewportState(
