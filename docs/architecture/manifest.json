@@ -14,11 +14,11 @@
     ]
   },
   "baseline": {
-    "releaseVersion": "0.1.14",
+    "releaseVersion": "0.1.15",
     "gatewayVersion": "0.1.0-coordination.277",
     "androidPackageName": "com.pocketcove.app",
     "mobileRoutesRevision": "mobile-v2.6",
-    "updatedAt": "2026-12-16T00:00:00Z"
+    "updatedAt": "2026-12-17T00:00:00Z"
   },
   "syncTargets": [
     {
@@ -185,8 +185,8 @@
       ],
       "summary": "SPI 双皮肤、光学管线、v3 动态主题与新手引导",
       "hasDiagrams": true,
-      "sha256": "8e1c1cb6d5f457ac631aeaf8a4119a20066bedc2425bd82d57b033287a48d06a",
-      "bytes": 6311,
+      "sha256": "c6e271226e651b023456902fecba7c21401dcfa7795d19b4a4b46fbd35058585",
+      "bytes": 6712,
       "lineCount": 52
     }
   ]
