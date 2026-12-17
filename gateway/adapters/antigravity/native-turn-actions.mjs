@@ -42,7 +42,7 @@ export function pocketAntigravityInput(record) {
 
 export function createNativeTurnActions(config, connection, execution) {
   const { endpoint, has, invalidateSummary, nativeRequest, owner, summarySnapshot, trajectories } = connection;
-  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, terminalExecution } = execution;
+  const { confirmTerminal, executionSteps, executionTail, invalidateStepProbe, invalidateTurn, terminalExecution } = execution;
   const revertedSessions = new Map();
 
   function taggedInput(body, operationId) {
@@ -325,7 +325,8 @@ export function createNativeTurnActions(config, connection, execution) {
     }, 8000).catch(error => {
       throw new HttpError(502, "ROLLBACK_FAILED", error?.message || "Antigravity 回滚请求失败");
     });
-    invalidateStepProbe(id);
+    if (invalidateTurn) invalidateTurn(id);
+    else invalidateStepProbe(id);
     invalidateSummary();
     revertedSessions.set(id, { atMs: Date.now(), ceilingStepIndex: facts.rollbackUserStepIndex });
     let confirmed = false;
@@ -343,6 +344,7 @@ export function createNativeTurnActions(config, connection, execution) {
     }
     return {
       removedStepCount: facts.rollbackPreview.removedStepCount,
+      rollbackStepIndex: facts.rollbackUserStepIndex,
       fileChanges,
     };
   }

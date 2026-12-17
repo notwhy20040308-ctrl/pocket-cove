@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 // Compact transcripts can remain truncated across disconnects and gateway restarts.
 export function antigravityReplyRepairs(stateDir) {
   const file = stateDir && join(stateDir, "antigravity-reply-repairs.sqlite");
-  let db, select, selectSession, selectLatest, upsert, exported, prune;
+  let db, select, selectSession, selectLatest, selectLatestUnexported, upsert, exported, prune, deleteFrom;
   let closed = false;
   let reported = false;
   const fallback = new Map();
@@ -24,9 +24,11 @@ export function antigravityReplyRepairs(stateDir) {
       select = opened.prepare("SELECT text FROM replies WHERE session_id = ? AND message_id = ?");
       selectSession = opened.prepare("SELECT 1 FROM replies WHERE session_id = ? LIMIT 1");
       selectLatest = opened.prepare("SELECT message_id, text, created_at, phase FROM replies WHERE session_id = ? AND step_index > ? AND step_index < ? ORDER BY step_index DESC LIMIT 51");
-      upsert = opened.prepare("INSERT INTO replies (session_id, message_id, text, step_index, created_at, phase) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, message_id) DO UPDATE SET text = excluded.text, phase = excluded.phase WHERE replies.exported_at IS NULL");
+      selectLatestUnexported = opened.prepare("SELECT message_id, text, created_at, phase FROM replies WHERE session_id = ? AND step_index > ? AND step_index < ? AND exported_at IS NULL ORDER BY step_index DESC LIMIT 51");
+      upsert = opened.prepare("INSERT INTO replies (session_id, message_id, text, step_index, created_at, phase) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (session_id, message_id) DO UPDATE SET text = excluded.text, created_at = excluded.created_at, phase = excluded.phase, exported_at = CASE WHEN excluded.created_at > replies.created_at THEN NULL ELSE replies.exported_at END WHERE replies.exported_at IS NULL OR excluded.created_at > replies.created_at");
       exported = opened.prepare("UPDATE replies SET text = ?, phase = ?, exported_at = COALESCE(exported_at, ?) WHERE session_id = ? AND message_id = ?");
       prune = opened.prepare("DELETE FROM replies WHERE session_id = ? AND exported_at < ?");
+      deleteFrom = opened.prepare("DELETE FROM replies WHERE session_id = ? AND step_index >= ?");
       db = opened;
       return true;
     } catch (error) {
@@ -83,8 +85,9 @@ export function antigravityReplyRepairs(stateDir) {
     },
     latest(sessionId, afterStep, beforeStep = Number.MAX_SAFE_INTEGER) {
       const replies = new Map();
+      const stmt = beforeStep === Number.MAX_SAFE_INTEGER ? selectLatestUnexported : selectLatest;
       try {
-        if (ready()) for (const row of selectLatest.all(sessionId, afterStep, beforeStep)) {
+        if (ready()) for (const row of stmt.all(sessionId, afterStep, beforeStep)) {
           replies.set(row.message_id, message(row.message_id, "assistant", row.text, row.created_at, "final", row.phase ? { phase: row.phase } : undefined));
         }
       } catch (error) { report(error); }
@@ -93,6 +96,15 @@ export function antigravityReplyRepairs(stateDir) {
         if (ref.startsWith(sessionId + ":") && step > afterStep && step < beforeStep) replies.set(reply.id, reply);
       }
       return [...replies.values()].sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))).slice(-51);
+    },
+    truncateFrom(sessionId, minStepIndex) {
+      if (!Number.isSafeInteger(minStepIndex) || minStepIndex < 0) return;
+      for (const [ref, reply] of [...fallback]) {
+        if (ref.startsWith(sessionId + ":") && Number(reply.id.slice(3)) >= minStepIndex) fallback.delete(ref);
+      }
+      try {
+        if (ready()) deleteFrom.run(sessionId, minStepIndex);
+      } catch (error) { report(error); }
     },
     confirmExport(sessionId, { id, text, meta }) {
       fallback.delete(key(sessionId, id));

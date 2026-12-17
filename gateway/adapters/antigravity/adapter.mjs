@@ -379,7 +379,18 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   const firstPrompts = versionedRead();
   const backgroundTasksCache = versionedRead();
   const messagePages = new Map();
+  const rollbackByteCutoffs = new Map();
   const coalescePage = createInFlightCoalescer();
+  async function assertNotPreRollbackCursor(id, file, after) {
+    const cutoff = rollbackByteCutoffs.get(id);
+    if (cutoff === undefined || !file || !after) return;
+    const baseOffset = eventOffset(transcriptCursor(after).base);
+    if (!Number.isFinite(baseOffset) || baseOffset > cutoff) return;
+    const info = await statLog(file).catch(() => undefined);
+    if (info && info.size > cutoff) {
+      throw new HttpError(410, "CURSOR_EXPIRED", "反重力历史已回滚，请刷新会话");
+    }
+  }
   const fileStamp = info => snapshotStamp(info) + ":" + (info?.ctimeMs ?? "");
   async function readBackgroundTasks(id, row) {
     const database = row?.database ?? await source.resolveNative(id).catch(() => undefined);
@@ -641,7 +652,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const turns = budget === undefined ? exportedHistoryTurns(row.database, id, antigravityUserBody, row.file) : undefined;
       let degraded = false;
       try {
-        parsed = await logPage(row.file, row.scope, recordFor(id, row.scope, { full: budget === undefined, pending, child, questions, turns }),
+        parsed = await logPage(row.file, row.scope, recordFor(id, row.scope, { full: budget === undefined, pending, confirmExport: false, child, questions, turns }),
           fileBefore, limit, budget, { captureOffsets: budget === undefined,
             mediaPage: budget === undefined ? (info, start) => mediaRecord.page(row.file, info, start) : undefined });
         degraded = Boolean(questions?.degraded || turns?.degraded);
@@ -649,6 +660,14 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const collapsed = collapseRolledBackMessages(parsed.messages, parsed.messageOffsets);
       parsed.messages = collapsed.messages;
       if (collapsed.offsets) parsed.messageOffsets = collapsed.offsets;
+      if (budget === undefined) {
+        const provisional = new Set(parsed.provisionalMessageIds);
+        for (const msg of parsed.messages) {
+          if (msg.role === "assistant" && msg.text?.trim() && !provisional.has(msg.id)) {
+            replyRepairs.confirmExport(id, msg);
+          }
+        }
+      }
       if (pending.length) parsed.pendingOffsets = pending;
       if (degraded) parsed.degraded = true;
       return parsed;
@@ -719,9 +738,16 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
         ? readSessionGoalHistory(row, id).catch(() => ({ goal: undefined, pastGoals: [] }))
         : Promise.resolve({ goal: undefined, pastGoals: [] }),
     ]);
-    const tailStep = Number(/^ag-(\d+)$/.exec(parsed.messages.at(-1)?.id)?.[1] ?? -1);
-    const unexportedMessages = row.file && nativeSession && (before == null || replyPage) && budget === undefined
-      ? await cachedPhases(id, replyRepairs.latest(id, tailStep, replyPage ? Number(replyPage[1]) : undefined)) : [];
+    const tailMessage = parsed.messages.at(-1);
+    const tailStep = Number(/^ag-(\d+)$/.exec(tailMessage?.id)?.[1] ?? -1);
+    const tailCreatedMs = Date.parse(tailMessage?.createdAt);
+    const rawUnexported = row.file && nativeSession && (before == null || replyPage) && budget === undefined
+      ? replyRepairs.latest(id, tailStep, replyPage ? Number(replyPage[1]) : undefined).filter(reply => {
+        if (replyPage || !Number.isFinite(tailCreatedMs)) return true;
+        const replyMs = Date.parse(reply.createdAt);
+        return !Number.isFinite(replyMs) || replyMs + 1000 >= tailCreatedMs;
+      }) : [];
+    const unexportedMessages = rawUnexported.length ? await cachedPhases(id, rawUnexported) : [];
     if (unexportedMessages.length) {
       const exportedSlots = Math.max(0, limit - unexportedMessages.length);
       const nativePage = unexportedMessages.slice(-limit);
@@ -1017,6 +1043,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
       const row = await get(id);
       if (!row.file) return nativeHistory(row.database, id, { after, validateOnly: true });
       if (isNativeCursor(after)) throw new HttpError(410, "CURSOR_EXPIRED", "反重力历史已导出，请刷新会话");
+      await assertNotPreRollbackCursor(id, row.file, after);
       return validateLogCursor(row.file, row.scope, transcriptCursor(after).base);
     },
     async withRepairCursors(id, after, repairs) {
@@ -1074,6 +1101,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
           ...(live.terminalTurnId ? { turnEnded: true, terminalTurnId: live.terminalTurnId, terminalMessages: live.terminalMessages } : {}) };
       }
       if (isNativeCursor(after)) throw new HttpError(410, "CURSOR_EXPIRED", "反重力历史已导出，请刷新会话");
+      await assertNotPreRollbackCursor(id, row.file, after);
       const { base, offsets, history, registrations } = transcriptCursor(after);
       const pending = [];
       let progress;
@@ -1311,7 +1339,24 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     async rollbackTurn(id, expectedTurnId, selection) {
       const row = await get(id);
       if (hidden?.has(row.scope) || !useNative(id)) throw new HttpError(409, "TURN_ACTION_UNAVAILABLE", "当前连接无法回滚");
-      const result = await native.rollbackTurn(id, expectedTurnId, selection);
+      const { rollbackStepIndex, ...result } = await native.rollbackTurn(id, expectedTurnId, selection);
+      if (Number.isSafeInteger(rollbackStepIndex)) {
+        replyRepairs.truncateFrom(id, rollbackStepIndex);
+      }
+      const transcriptFile = row.file ?? await source.resolveTranscript(id).catch(() => undefined);
+      if (transcriptFile) {
+        const info = await statLog(transcriptFile).catch(() => undefined);
+        if (info && Number.isFinite(info.size)) {
+          rollbackByteCutoffs.delete(id);
+          rollbackByteCutoffs.set(id, Math.max(rollbackByteCutoffs.get(id) ?? 0, info.size));
+          if (rollbackByteCutoffs.size > 256) rollbackByteCutoffs.delete(rollbackByteCutoffs.keys().next().value);
+        }
+      }
+      const keyPrefix = JSON.stringify([id]).slice(0, -1) + ",";
+      for (const cacheKey of [...messagePages.keys()]) {
+        if (cacheKey.startsWith(keyPrefix)) messagePages.delete(cacheKey);
+      }
+      indexed?.markStale(row.scope);
       invalidateListing();
       return result;
     },
