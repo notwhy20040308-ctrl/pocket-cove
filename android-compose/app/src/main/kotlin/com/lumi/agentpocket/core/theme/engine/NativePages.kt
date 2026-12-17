@@ -45,6 +45,12 @@ internal interface NativePages {
             onOpenSession = { session -> dispatch(PocketIntent.OpenSession(session.id)) },
             onRefresh = { dispatch(PocketIntent.Refresh) },
             onLoadMoreSessions = { dispatch(PocketIntent.LoadMoreSessions) },
+            onLoadPlatformSessions = { platform, force ->
+                dispatch(PocketIntent.LoadPlatformSessions(platform, force))
+            },
+            onLaunchPlatformBrowserBridge = { platform ->
+                dispatch(PocketIntent.LaunchPlatformBrowserBridge(platform))
+            },
             onSearchSessions = { query -> dispatch(PocketIntent.SearchSessions(query)) },
             onToggleNight = { dispatch(PocketIntent.ToggleNight) },
             onCyclePalette = { dispatch(PocketIntent.CyclePalette) },

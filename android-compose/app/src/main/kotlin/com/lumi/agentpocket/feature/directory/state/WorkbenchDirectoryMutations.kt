@@ -244,7 +244,11 @@ internal fun WorkbenchDirectoryController.performArchiveSession(session: PocketM
                 store.put("etag_sessions", "")
                 syncSessionsArray(rows)
                 state.update {
+                    val nextPlatformMap = it.platformSessionsByAgent.mapValues { (_, list) ->
+                        list.filterNot { row -> row.id == sid }
+                    }
                     it.copy(
+                        platformSessionsByAgent = nextPlatformMap,
                         pendingPins = it.pendingPins - sid,
                         activePinRow = it.activePinRow?.takeUnless { row -> row.id == sid }
                     )

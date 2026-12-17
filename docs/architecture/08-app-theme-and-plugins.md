@@ -40,6 +40,7 @@ flowchart TD
   2. **已配对但主机离线**：提供一键重试与 Tailscale 5G 远程访问指引；
   3. **已连接但 0 会话**：直接展示本机已就绪引擎徽标与「发起首条对话」主按钮。
 - **60s 已归档会话秒开缓存**：已归档列表在主机池层维护 60 秒缓存，支持零转圈重进、下拉强制刷新以及归档/恢复操作后的即时乐观失效。
+- **平台全量计数与单组件网页桥控制**：首页双皮肤（Bento 卡片与纸质手账账本）与平板驾驶舱均优先展示服务端 `platformCounts`，进入单平台页或平台筛选时自动拉取该平台历史；支持网页桥的平台通过皮肤无关单组件 `PlatformBrowserBridgeBanner`（`PocketSurface` + `PocketButton`）呈现实时连接状态与一键电脑端拉起入口。
 - **5 秒离线体验与多端一致能力**：脱敏数据包（`assets/offline-demo/pack-{en,zh}.json`）内置 GitHub Alerts、`carousel` 多图轮播、零联网 `.html` 沙盒报告与跨机已归档恢复样本；应用内支持原地零闪屏中英文切换（`AppLanguage`）、可配会话缓存保留（`SessionCacheRetention`）及横屏平板 `PadWorkbenchShell` 双栏驾驶舱。
 
 ### 5. 宿主边界与自动化门禁

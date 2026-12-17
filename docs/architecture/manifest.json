@@ -15,7 +15,7 @@
   },
   "baseline": {
     "releaseVersion": "0.1.15",
-    "gatewayVersion": "0.1.0-coordination.278",
+    "gatewayVersion": "0.1.0-coordination.281",
     "androidPackageName": "com.pocketcove.app",
     "mobileRoutesRevision": "mobile-v2.6",
     "updatedAt": "2026-12-17T00:00:00Z"
@@ -115,8 +115,8 @@
       ],
       "summary": "开源平台能力矩阵与扩展契约",
       "hasDiagrams": false,
-      "sha256": "97f7bc970d989029a2cfd92997acf76c0ccfd891c9697a5e8fdffeb7bf27ea8d",
-      "bytes": 6222,
+      "sha256": "3d346510af59602714b9ccbf578086af4185db14fdefe3ebd65b6c2b5b25c1fe",
+      "bytes": 6373,
       "lineCount": 35
     },
     {
@@ -132,9 +132,9 @@
       ],
       "summary": "七个接口域及二期架构读取契约",
       "hasDiagrams": false,
-      "sha256": "c2e854cc959d825975505d46849629320c65d93273e95497d54bd44c4ea112ca",
-      "bytes": 18095,
-      "lineCount": 122
+      "sha256": "105eda8c77fffe7432a46f1876a6f88e8d123e880fa648d76b543d47b4c1af91",
+      "bytes": 19135,
+      "lineCount": 124
     },
     {
       "id": "06-human-guide",
@@ -185,9 +185,9 @@
       ],
       "summary": "SPI 双皮肤、光学管线、v3 动态主题与新手引导",
       "hasDiagrams": true,
-      "sha256": "c6e271226e651b023456902fecba7c21401dcfa7795d19b4a4b46fbd35058585",
-      "bytes": 6712,
-      "lineCount": 52
+      "sha256": "35eeb935d01a158e319ce5bd5c0dc24be35119721adbd3957690a9d663253ef5",
+      "bytes": 7125,
+      "lineCount": 53
     }
   ]
 }

@@ -34,6 +34,8 @@ internal class WorkbenchDirectoryController(
 ) {
     internal val directoryRefresh = DirectoryRefreshSlot()
     internal var loadMoreSessionsJob: Job? = null
+    internal val platformSessionJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    internal val platformSessionsFetchedAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile internal var coldHistoryExpanded: Boolean = false
     @Volatile internal var lastLoadedSessionsSyncMs: Long = 0L
     internal var sessionSearchJob: Job? = null
@@ -76,7 +78,9 @@ internal class WorkbenchDirectoryController(
         val rttMs: Long,
         val fixtureScenario: WorkbenchModels.FixtureScenario,
         val hasMoreSessions: Boolean = false,
-        val totalSessionCount: Int = sessions.size
+        val totalSessionCount: Int = sessions.size,
+        val platformCounts: Map<String, Int> = emptyMap(),
+        val platformSessionsByAgent: Map<String, List<PocketModels.SessionItem>> = emptyMap(),
     )
 
     data class CachedDirectorySnapshot(
@@ -162,7 +166,26 @@ internal class WorkbenchDirectoryController(
                 pendingSessionCreate = null
                 state.update { st ->
                     val nextList = listOf(created) + st.sessions.filterNot { it.id == created.id }
-                    st.copy(creatingSession = false, sessions = nextList)
+                    val prevAgentList = st.platformSessionsByAgent[created.agent]
+                    val nextPlatformMap = if (prevAgentList != null) {
+                        st.platformSessionsByAgent + (
+                            created.agent to (listOf(created) + prevAgentList.filterNot { it.id == created.id })
+                        )
+                    } else {
+                        st.platformSessionsByAgent
+                    }
+                    val nextCounts = if (created.agent.isNotBlank()) {
+                        val existingCount = st.platformCounts[created.agent] ?: 0
+                        st.platformCounts + (created.agent to maxOf(existingCount + 1, nextPlatformMap[created.agent]?.size ?: 1))
+                    } else {
+                        st.platformCounts
+                    }
+                    st.copy(
+                        creatingSession = false,
+                        sessions = nextList,
+                        platformSessionsByAgent = nextPlatformMap,
+                        platformCounts = nextCounts,
+                    )
                 }
                 refreshDirectory(includeTimeline = true)
                 withContext(Dispatchers.Main) {
@@ -236,6 +259,12 @@ internal class WorkbenchDirectoryController(
     }
 
     fun loadMoreSessions() = performLoadMoreSessions()
+
+    fun loadPlatformSessions(platform: String, force: Boolean = false) =
+        performLoadPlatformSessions(platform, force)
+
+    fun launchPlatformBrowserBridge(platform: String) =
+        performLaunchPlatformBrowserBridge(platform)
 
     fun searchSessions(rawQuery: String) = performSearchSessions(rawQuery)
 
@@ -466,6 +495,9 @@ internal class WorkbenchDirectoryController(
             state.update { it.copy(selectableProjects = emptySet(), projectEditingSupported = false) }
             directoryRefresh.cancel()
             loadMoreSessionsJob?.cancel()
+            platformSessionJobs.values.forEach { it.cancel() }
+            platformSessionJobs.clear()
+            platformSessionsFetchedAtMs.clear()
             sessionSearchJob?.cancel()
             lastDirectoryAccountsMs = 0
             state.update {
@@ -473,6 +505,10 @@ internal class WorkbenchDirectoryController(
                     hasPairedHost = hasPairedAfterSave,
                     directoryAccounts = emptyMap(),
                     platformDescriptors = emptyMap(),
+                    platformCounts = emptyMap(),
+                    platformSessionsByAgent = emptyMap(),
+                    loadingPlatformAgents = emptySet(),
+                    launchingBridgePlatforms = emptySet(),
                     accountQuota = null,
                     sessionContext = null,
                     hasMoreSessions = false,

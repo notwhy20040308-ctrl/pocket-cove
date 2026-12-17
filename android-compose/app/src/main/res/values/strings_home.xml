@@ -70,6 +70,17 @@
     <string name="home_empty_running_subtitle">No running or streaming tasks right now</string>
     <string name="home_empty_platform_title">No %1$s sessions</string>
     <string name="home_empty_sessions_short">No sessions</string>
+    <string name="home_browser_bridge_connected">Browser bridge connected</string>
+    <string name="home_browser_bridge_disconnected">Browser bridge offline</string>
+    <string name="home_browser_bridge_not_configured">Browser bridge not configured</string>
+    <string name="home_browser_bridge_connected_hint">PC browser bridge is ready for live sync</string>
+    <string name="home_browser_bridge_disconnected_hint">Launch the dedicated browser on your PC to sync sessions</string>
+    <string name="home_browser_bridge_not_configured_hint">Configure the browser bridge in PC /setup first</string>
+    <string name="home_browser_bridge_launch_action">Launch %1$s</string>
+    <string name="home_browser_bridge_wake_action">Open Window</string>
+    <string name="home_browser_bridge_launching">Launching…</string>
+    <string name="home_browser_bridge_launched_toast">Launching %1$s browser on PC…</string>
+    <string name="home_browser_bridge_launch_failed_toast">Failed to launch %1$s browser: %2$s</string>
     <string name="home_onboarding_unpaired_title">Connect Your PC in 30s</string>
     <string name="home_onboarding_unpaired_subtitle">Review chats, approve tools, and track tasks on mobile</string>
     <string name="home_onboarding_cta_scan_qr">Scan QR Code</string>

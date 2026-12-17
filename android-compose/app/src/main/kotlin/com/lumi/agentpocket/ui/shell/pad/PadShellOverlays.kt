@@ -131,6 +131,8 @@ internal fun BoxScope.PadShellOverlays(
                 },
                 onArchiveSession = shellCtx.callbacks.onArchiveSession,
                 onLoadMoreSessions = shellCtx.callbacks.onLoadMoreSessions,
+                onLoadPlatformSessions = shellCtx.callbacks.onLoadPlatformSessions,
+                onLaunchPlatformBrowserBridge = shellCtx.callbacks.onLaunchPlatformBrowserBridge,
                 onRefreshDirectory = shellCtx.callbacks.onRefreshDirectory,
                 onOpenSettings = {
                     onDismissModal()

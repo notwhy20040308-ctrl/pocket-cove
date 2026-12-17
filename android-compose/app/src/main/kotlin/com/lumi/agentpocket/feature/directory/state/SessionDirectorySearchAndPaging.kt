@@ -65,6 +65,23 @@ internal object SessionDirectoryPaging {
     }
 
     /**
+     * Parses per-platform total non-archived session counts returned by gateway (`platformCounts`),
+     * returning `null` when omitted by older gateways so callers preserve existing values.
+     */
+    fun parsePlatformCounts(body: JSONObject?): Map<String, Int>? {
+        val raw = body?.optJSONObject("platformCounts") ?: return null
+        val out = LinkedHashMap<String, Int>()
+        val keys = raw.keys()
+        while (keys.hasNext()) {
+            val key = keys.next().trim()
+            if (key.isEmpty()) continue
+            val count = raw.optInt(key, -1)
+            if (count >= 0) out[key] = count
+        }
+        return out
+    }
+
+    /**
      * Merges a newly fetched page of raw session JSON objects onto existing rows,
      * deduplicating by `id` (preserving existing order and updating matched rows in place),
      * capped at [maxCount].

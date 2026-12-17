@@ -76,7 +76,7 @@ test("all registered platforms meet the same startup contract", async t => {
 
   const modules = registry.values();
   assert.deepEqual(modules.map(item => item.id), platformDeclarations.map(item => item.id));
-  assert.equal(modules.length, 2);
+  assert.equal(modules.length, 3);
   for (const module of modules) {
     assert.equal(validatePlatformModule(module), module);
     assert.throws(() => validatePlatformModule({ ...module, session: { ...module.session, page: undefined } }), /session\.page/);

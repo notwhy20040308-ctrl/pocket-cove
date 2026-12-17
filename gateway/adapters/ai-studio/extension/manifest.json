@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "AgentPocket · AI Studio 网页会话桥",
+  "version": "0.7.0",
+  "description": "将本机 Google AI Studio 已保存对话一键接入 AgentPocket 手机端（仅连本机 127.0.0.1 网关）",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://aistudio.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://aistudio.google.com/*"
+      ],
+      "js": [
+        "page-mirror.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://aistudio.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

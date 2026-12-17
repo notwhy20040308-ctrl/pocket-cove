@@ -30,6 +30,10 @@ internal data class DirectorySlice(
     val hasMoreSessions: Boolean = false,
     val loadingMoreSessions: Boolean = false,
     val totalSessionCount: Int = 0,
+    val platformCounts: Map<String, Int> = emptyMap(),
+    val platformSessionsByAgent: Map<String, List<SessionProjection>> = emptyMap(),
+    val loadingPlatformAgents: Set<String> = emptySet(),
+    val launchingBridgePlatforms: Set<String> = emptySet(),
     val sessionSearchQuery: String = "",
     val sessionSearchRemoteResults: List<SessionProjection> = emptyList(),
     val sessionSearchLoading: Boolean = false,
@@ -241,6 +245,15 @@ internal fun AgentPocketUiState.toDirectorySlice(): DirectorySlice = DirectorySl
     hasMoreSessions = hasMoreSessions,
     loadingMoreSessions = loadingMoreSessions,
     totalSessionCount = totalSessionCount,
+    platformCounts = platformCounts,
+    platformSessionsByAgent = platformSessionsByAgent.mapValues { (_, items) ->
+        items.map { item ->
+            val row = item.forTheme()
+            if (item.id in pendingPins) row.copy(pinPending = true, capabilities = row.capabilities - "pin") else row
+        }
+    },
+    loadingPlatformAgents = loadingPlatformAgents,
+    launchingBridgePlatforms = launchingBridgePlatforms,
     sessionSearchQuery = sessionSearchQuery,
     sessionSearchRemoteResults = sessionSearchRemoteResults.map { it.forTheme() },
     sessionSearchLoading = sessionSearchLoading,
@@ -383,6 +396,10 @@ internal fun directoryFieldsChanged(prev: AgentPocketUiState, next: AgentPocketU
         prev.hasMoreSessions != next.hasMoreSessions ||
         prev.loadingMoreSessions != next.loadingMoreSessions ||
         prev.totalSessionCount != next.totalSessionCount ||
+        prev.platformCounts != next.platformCounts ||
+        prev.platformSessionsByAgent != next.platformSessionsByAgent ||
+        prev.loadingPlatformAgents != next.loadingPlatformAgents ||
+        prev.launchingBridgePlatforms != next.launchingBridgePlatforms ||
         prev.sessionSearchQuery != next.sessionSearchQuery ||
         prev.sessionSearchRemoteResults != next.sessionSearchRemoteResults ||
         prev.sessionSearchLoading != next.sessionSearchLoading ||

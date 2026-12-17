@@ -1,0 +1,1 @@
+-keep class com.lumi.agentpocket.ext.aistudio.AiStudioFeatureExtension { public <init>(); }

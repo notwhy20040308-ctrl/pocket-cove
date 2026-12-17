@@ -38,6 +38,7 @@ class PocketGatewayClientTest {
                     {"ok":true,"schemaVersion":1,"platforms":[{"id":"demo","label":"Demo","iconKey":"agent",
                      "ready":true,"quotaModel":"windowed","accentColor":null,"accountQuota":{"accountRef":"demo:1"},
                      "platformMeta":{"requiresInitialMessage":true},
+                     "browserBridge":{"supported":true,"configured":true,"connected":false,"launchable":true},
                      "capabilities":{"canCreate":true,"canArchive":false,"canSteer":"true","attachmentMode":"local_path"}}]}
                 """
                 "/m/v1/json/_transport/capabilities" -> """
@@ -58,6 +59,10 @@ class PocketGatewayClientTest {
             assertEquals("demo:1", platform.accountRef)
             assertEquals("local_path", platform.attachmentMode)
             assertEquals(setOf("canCreate"), platform.capabilities)
+            assertTrue(platform.browserBridgeSupported)
+            assertTrue(platform.browserBridgeConfigured)
+            assertEquals(false, platform.browserBridgeConnected)
+            assertTrue(platform.browserBridgeLaunchable)
             assertEquals(true, platform.requiresInitialMessage)
             assertNull(platform.accentColor)
             assertEquals(listOf("gateway"), assertIs<GatewayRead.Found<TransportCapabilities>>(client.transportCapabilities()).value.hops)

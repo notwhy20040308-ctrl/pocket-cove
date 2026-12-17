@@ -370,6 +370,36 @@ ${SETUP_PAGE_CSS}
               <div class="adapter-grid" id="adapterList"></div>
               <div class="diag-list hidden" id="diagBox"></div>
             </div>
+
+            <!-- OPTIONAL BROWSER BRIDGE (AUTO-VISIBLE WHEN INSTALLED) -->
+            <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
+              <div class="tile-row">
+                <div class="tile-left">
+                  <span class="dot neutral" id="studioDot"></span>
+                  <span class="tile-title" id="studioTitle"></span>
+                </div>
+                <div class="btn-group">
+                  <button type="button" class="mini primary hidden" id="studioLaunchNowBtn"></button>
+                  <button type="button" class="mini hidden" id="studioDynamicBtn"></button>
+                  <button type="button" class="mini" id="studioToggleBtn"></button>
+                </div>
+              </div>
+              <p class="sheet-body" id="studioStatus" aria-live="polite"></p>
+              <div id="studioRestart" class="banner warn hidden"></div>
+              <div id="studioToast" class="banner hidden" role="status" aria-live="polite"></div>
+              <details id="studioCommands" class="advanced hidden">
+                <summary id="studioCommandsTitle"></summary>
+                <p class="field-hint" id="studioCommandHint"></p>
+                <p class="field-hint" id="studioOutputPath"></p>
+                <div class="mono-code" id="studioBuildCommand"></div>
+                <button type="button" class="mini" id="studioBuildCopy"></button>
+                <div id="studioLauncher">
+                  <div class="mono-code" id="studioLaunchCommand"></div>
+                  <button type="button" class="mini" id="studioLaunchCopy"></button>
+                </div>
+              </details>
+              <div id="studioError" class="banner hidden"></div>
+            </section>
           </div>
         </div>
       </div>
@@ -428,30 +458,6 @@ ${SETUP_PAGE_CSS}
             </div>
           </div>
           <p class="field-hint" id="sshSetupHint"></p>
-        </section>
-
-        <section class="tile hidden" id="browserBridgeTile" aria-labelledby="studioTitle">
-          <div class="tile-row">
-            <span class="tile-title" id="studioTitle"></span>
-            <div class="btn-group">
-              <button type="button" class="mini hidden" id="studioDynamicBtn"></button>
-              <button type="button" class="mini" id="studioToggleBtn"></button>
-            </div>
-          </div>
-          <p class="sheet-body" id="studioStatus" aria-live="polite"></p>
-          <div id="studioRestart" class="banner warn hidden"></div>
-          <details id="studioCommands" class="advanced hidden">
-            <summary id="studioCommandsTitle"></summary>
-            <p class="field-hint" id="studioCommandHint"></p>
-            <p class="field-hint" id="studioOutputPath"></p>
-            <div class="mono-code" id="studioBuildCommand"></div>
-            <button type="button" class="mini" id="studioBuildCopy"></button>
-            <div id="studioLauncher">
-              <div class="mono-code" id="studioLaunchCommand"></div>
-              <button type="button" class="mini" id="studioLaunchCopy"></button>
-            </div>
-          </details>
-          <div id="studioError" class="banner hidden"></div>
         </section>
       </div>
     </details>

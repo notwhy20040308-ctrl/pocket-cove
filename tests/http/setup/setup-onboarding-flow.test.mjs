@@ -300,7 +300,7 @@ test("Setup UI 3-step onboarding flow: live phone handshake banner, 1-click auto
           firewallHistory: { available: true, observed: true, revision: 1, seenRevision: 1, hasUnread: false },
           autostart: { supported: true, enabled: autostartEnabled },
           mobileActivity: { lastSeenAt: null, totalAuthenticatedRequests: mobileReqs, recentClientCount: 0 },
-          browserBridge: { label: "Browser Bridge", configured: false, dynamic: false, adapterLoaded: false, browserConnected: false, restartRequired: false, commands: { build: "b", launch: "l" } },
+          browserBridge: { label: "Browser Bridge", configured: false, dynamic: false, adapterLoaded: false, browserConnected: false, canLaunch: true, restartRequired: false, commands: { build: "b", launch: "l" } },
           adapters: [],
           fields: [],
           config: { host: "0.0.0.0", port: 8899 },
@@ -338,6 +338,9 @@ test("Setup UI 3-step onboarding flow: live phone handshake banner, 1-click auto
     }
     if (url === "/__agent_pocket/setup/browser-bridge") {
       return { ok: true, status: 200, json: async () => ({ configured: true, dynamic: true, restartReasons: ["browserBridge"] }) };
+    }
+    if (url === "/__agent_pocket/setup/browser-bridge/launch") {
+      return { ok: true, status: 200, json: async () => ({ ok: true, launched: true, pid: 12345 }) };
     }
     if (url === "/__agent_pocket/setup/terminal") return { ok: true, status: 200, json: async () => ({ ok: true, requests: [], outgoing: [] }) };
     if (url === "/__agent_pocket/setup/peers") return { ok: true, status: 200, json: async () => ({ ok: true, peers: [] }) };
@@ -414,8 +417,13 @@ test("Setup UI 3-step onboarding flow: live phone handshake banner, 1-click auto
   assert.ok(calls.some((c) => c.url === "/__agent_pocket/setup/update-apply" && c.body?.confirm === true));
   assert.match(byId.get("updateBannerText").textContent, /已更新至 v0\.1\.14/);
 
-  // Active warning inside advancedOpsDetails (e.g. browser bridge restartRequired) auto-opens drawer
+  // Browser bridge card sits directly in Step 3: enable + one-click launch works without expanding advancedOpsDetails
   byId.get("studioToggleBtn").dispatch("click");
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(byId.get("advancedOpsDetails").open, true);
+  assert.equal(byId.get("studioRestart").classList.contains("hidden"), false);
+  assert.equal(byId.get("studioLaunchNowBtn").classList.contains("hidden"), false);
+  byId.get("studioLaunchNowBtn").dispatch("click");
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(calls.some((c) => c.method === "POST" && c.url === "/__agent_pocket/setup/browser-bridge/launch"));
+  assert.equal(byId.get("studioToast").classList.contains("hidden"), false);
 });

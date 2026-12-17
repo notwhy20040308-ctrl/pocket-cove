@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -268,10 +269,12 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
     val directoryChanged: Boolean
     val cm: PocketModels.ConnectionMeta
     val pageMeta: SessionsPageMeta?
+    val parsedPlatformCounts: Map<String, Int>?
     if (sessResp == null) {
         list = rawSessions
         directoryChanged = false
         pageMeta = null
+        parsedPlatformCounts = null
         cm = PocketModels.ConnectionMeta().apply {
             via = state.value.connMeta.via
             observedAt = state.value.connMeta.observedAt
@@ -282,6 +285,7 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
         list = rawSessions
         directoryChanged = false
         pageMeta = null
+        parsedPlatformCounts = null
         cm = PocketModels.ConnectionMeta().apply {
             via = store.get("last_good_channel", "").ifBlank { state.value.connMeta.via }
             observedAt = PocketModels.nowIsoUtc()
@@ -305,6 +309,7 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
             offset = 0,
             requestedLimit = SessionDirectoryPaging.resolveRefreshLimit(list.length())
         )
+        parsedPlatformCounts = SessionDirectoryPaging.parsePlatformCounts(res)
         cm = PocketModels.parseConnection(res, PocketHttp.activeBase(store)).also {
             if (it.observedAt.isEmpty()) it.observedAt = PocketModels.nowIsoUtc()
         }
@@ -371,6 +376,7 @@ private suspend fun WorkbenchDirectoryController.applyDirectoryReads(
             sessions = parsed,
             hasMoreSessions = pageMeta?.hasMore ?: it.hasMoreSessions,
             totalSessionCount = pageMeta?.total ?: maxOf(it.totalSessionCount, parsed.size),
+            platformCounts = parsedPlatformCounts ?: it.platformCounts,
             projects = groups,
             selectableProjects = if (readProjects) TimelineModel.fromServer(catalogue).map { group -> group.id }.toSet() else it.selectableProjects,
             projectEditingSupported = catalogue?.optBoolean("apmAvailable", true) == true && !projectWritesUnavailable,
@@ -475,6 +481,7 @@ internal fun WorkbenchDirectoryController.performLoadMoreSessions() {
                     offset = offset,
                     requestedLimit = nextLimit
                 )
+                val parsedCounts = SessionDirectoryPaging.parsePlatformCounts(res)
                 rawSessions = merged
                 store.saveSessions(merged)
                 store.put("etag_sessions", "")
@@ -487,6 +494,7 @@ internal fun WorkbenchDirectoryController.performLoadMoreSessions() {
                         projects = groups,
                         hasMoreSessions = meta.hasMore && incoming.length() > 0,
                         totalSessionCount = maxOf(meta.total, parsed.size),
+                        platformCounts = parsedCounts ?: st.platformCounts,
                         loadingMoreSessions = false
                     )
                 }
@@ -532,6 +540,131 @@ internal fun resolveDirectoryConnection(
         }
     }
     return directory
+}
+
+internal fun WorkbenchDirectoryController.performLoadPlatformSessions(
+    platform: String,
+    force: Boolean = false,
+) {
+    val agent = platform.trim()
+    if (agent.isEmpty()) return
+    val current = state.value
+    if (current.offlineDemoMode || !current.connMeta.online || current.connMeta.stale) return
+    if (!force && agent in current.loadingPlatformAgents) return
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    val lastFetched = platformSessionsFetchedAtMs[agent] ?: 0L
+    if (!force && agent in current.platformSessionsByAgent && nowMs - lastFetched < 15_000L) return
+    platformSessionJobs[agent]?.cancel()
+    val connGen = currentConnectionGeneration()
+    state.update { it.copy(loadingPlatformAgents = it.loadingPlatformAgents + agent) }
+    val job = scope.launch(Dispatchers.IO) {
+        try {
+            val encodedAgent = URLEncoder.encode(agent, "UTF-8")
+            val res = PocketHttp.request(
+                appContext,
+                store,
+                "GET",
+                "/api/agents/sessions?agent=$encodedAgent&limit=$HOME_SESSIONS_INITIAL_LIMIT&offset=0",
+                null
+            )
+            if (connGen != currentConnectionGeneration()) return@launch
+            val rows = res.optJSONArray("sessions") ?: JSONArray()
+            val parsed = parseSessions(rows)
+            val totalForAgent = res.optInt("total", parsed.size).coerceAtLeast(parsed.size)
+            val serverCounts = SessionDirectoryPaging.parsePlatformCounts(res)
+            platformSessionsFetchedAtMs[agent] = android.os.SystemClock.elapsedRealtime()
+            state.update { st ->
+                if (connGen != currentConnectionGeneration() || st.offlineDemoMode) return@update st
+                val nextCounts = LinkedHashMap<String, Int>(st.platformCounts).apply {
+                    serverCounts?.forEach { (k, v) -> put(k, v) }
+                    put(agent, maxOf(totalForAgent, parsed.size))
+                }
+                st.copy(
+                    platformSessionsByAgent = st.platformSessionsByAgent + (agent to parsed),
+                    platformCounts = nextCounts,
+                    loadingPlatformAgents = st.loadingPlatformAgents - agent,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            state.update { st ->
+                if (connGen == currentConnectionGeneration()) {
+                    st.copy(loadingPlatformAgents = st.loadingPlatformAgents - agent)
+                } else st
+            }
+        }
+    }
+    platformSessionJobs[agent] = job
+}
+
+internal fun WorkbenchDirectoryController.performLaunchPlatformBrowserBridge(platform: String) {
+    val agent = platform.trim()
+    if (agent.isEmpty()) return
+    val current = state.value
+    if (current.offlineDemoMode || !current.connMeta.online || agent in current.launchingBridgePlatforms) return
+    val connGen = currentConnectionGeneration()
+    val label = resolvePlatformLabel(
+        agent = agent,
+        context = appContext,
+        descriptors = current.platformDescriptors,
+    ).ifBlank { agent }
+    state.update { it.copy(launchingBridgePlatforms = it.launchingBridgePlatforms + agent) }
+    scope.launch(Dispatchers.IO) {
+        try {
+            val encodedAgent = URLEncoder.encode(agent, "UTF-8")
+            PocketHttp.request(
+                appContext,
+                store,
+                "POST",
+                "/api/agents/platforms/$encodedAgent/launch-bridge",
+                JSONObject()
+            )
+            if (connGen != currentConnectionGeneration()) return@launch
+            showToast(appContext.localizedString(R.string.home_browser_bridge_launched_toast, label))
+            suspend fun refreshBridgeDescriptor(): Boolean {
+                val descriptors = directoryRead {
+                    val response = PocketHttp.request(
+                        appContext,
+                        store,
+                        "GET",
+                        MobileWireRoutes.PLATFORMS + "?readonly=1",
+                        null
+                    )
+                    PlatformDescriptor.parseCatalogue(response.toString())
+                }.getOrNull() ?: return false
+                if (connGen != currentConnectionGeneration()) return false
+                state.update { st ->
+                    if (connGen == currentConnectionGeneration()) st.copy(platformDescriptors = descriptors) else st
+                }
+                return descriptors[agent]?.browserBridgeConnected == true
+            }
+            delay(1_500L)
+            if (connGen != currentConnectionGeneration()) return@launch
+            val connectedNow = refreshBridgeDescriptor()
+            loadPlatformSessions(agent, force = true)
+            if (!connectedNow) {
+                delay(2_500L)
+                if (connGen != currentConnectionGeneration()) return@launch
+                refreshBridgeDescriptor()
+                loadPlatformSessions(agent, force = true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (connGen == currentConnectionGeneration()) {
+                val detail = e.message?.takeIf { it.isNotBlank() }
+                    ?: appContext.localizedString(R.string.dir_err_check_gateway)
+                showToast(appContext.localizedString(R.string.home_browser_bridge_launch_failed_toast, label, detail))
+            }
+        } finally {
+            state.update { st ->
+                if (connGen == currentConnectionGeneration()) {
+                    st.copy(launchingBridgePlatforms = st.launchingBridgePlatforms - agent)
+                } else st
+            }
+        }
+    }
 }
 
 private fun directoryAgentLabel(agent: String): String =

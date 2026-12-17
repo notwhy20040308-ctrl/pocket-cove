@@ -92,6 +92,15 @@ internal fun AgentPocketUiState.directoryProjection() = DirectoryProjection(
     developerArchitecture = architecture.developerEnabled,
     directoryAccounts = directoryAccounts,
     platformDescriptors = platformDescriptors,
+    platformCounts = platformCounts,
+    platformSessionsByAgent = platformSessionsByAgent.mapValues { (_, items) ->
+        items.map { item ->
+            val row = item.forTheme()
+            if (item.id in pendingPins) row.copy(pinPending = true, capabilities = row.capabilities - "pin") else row
+        }
+    },
+    loadingPlatformAgents = loadingPlatformAgents,
+    launchingBridgePlatforms = launchingBridgePlatforms,
     fixtureScenario = fixtureScenario,
     nightMode = nightMode,
     projectHub = projectHub.summary(),

@@ -60,6 +60,8 @@ internal class ThemeControllerDispatch(private val vm: AgentPocketViewModel) {
             PocketIntent.ResetOfflineDemo -> vm.resetOfflineDemo()
             PocketIntent.LoadOlder -> vm.loadOlderMessages()
             PocketIntent.LoadMoreSessions -> vm.loadMoreSessions()
+            is PocketIntent.LoadPlatformSessions -> vm.loadPlatformSessions(intent.platform, intent.force)
+            is PocketIntent.LaunchPlatformBrowserBridge -> vm.launchPlatformBrowserBridge(intent.platform)
             is PocketIntent.SearchSessions -> vm.searchSessions(intent.query)
             is PocketIntent.SearchSessionMessages -> vm.searchSessionMessages(intent.query, intent.forceImmediate)
             is PocketIntent.PollReceipt -> vm.pollOperationReceipt(intent.id)

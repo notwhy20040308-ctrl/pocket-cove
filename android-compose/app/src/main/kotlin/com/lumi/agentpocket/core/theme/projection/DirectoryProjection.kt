@@ -23,5 +23,9 @@ internal class DirectoryProjection(
     val sessionSearchRemoteResults: List<SessionProjection> = emptyList(),
     val sessionSearchLoading: Boolean = false,
     val platformDescriptors: Map<String, PlatformDescriptor> = emptyMap(),
+    val platformCounts: Map<String, Int> = emptyMap(),
+    val platformSessionsByAgent: Map<String, List<SessionProjection>> = emptyMap(),
+    val loadingPlatformAgents: Set<String> = emptySet(),
+    val launchingBridgePlatforms: Set<String> = emptySet(),
     val hasPairedHost: Boolean = false,
 )

@@ -59,6 +59,8 @@ import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 @Immutable
 private data class PadHomeSessionsView(
     val sessions: List<SessionProjection>,
+    val platformSessionsByAgent: Map<String, List<SessionProjection>>,
+    val launchingBridgePlatforms: Set<String>,
     val sessionSearchRemoteResults: List<SessionProjection>,
     val archivingSessionIds: Set<String>,
     val hasMoreSessions: Boolean,
@@ -104,6 +106,7 @@ internal fun PadHomeSessionsColumn(
     onArchiveSession: (String) -> Unit,
     onLoadMoreSessions: () -> Unit,
     modifier: Modifier = Modifier,
+    onLaunchPlatformBrowserBridge: (String) -> Unit = {},
     onSearchQueryChange: ((String) -> Unit)? = null,
     onDismissModal: (() -> Unit)? = null,
     externalRefreshNonce: Int = 0,
@@ -117,6 +120,8 @@ internal fun PadHomeSessionsColumn(
         directorySlice.map { slice ->
             PadHomeSessionsView(
                 sessions = slice.sessions,
+                platformSessionsByAgent = slice.platformSessionsByAgent,
+                launchingBridgePlatforms = slice.launchingBridgePlatforms,
                 sessionSearchRemoteResults = slice.sessionSearchRemoteResults,
                 archivingSessionIds = slice.archivingSessionIds,
                 hasMoreSessions = slice.hasMoreSessions,
@@ -130,6 +135,8 @@ internal fun PadHomeSessionsColumn(
         val slice = directorySlice.value
         PadHomeSessionsView(
             sessions = slice.sessions,
+            platformSessionsByAgent = slice.platformSessionsByAgent,
+            launchingBridgePlatforms = slice.launchingBridgePlatforms,
             sessionSearchRemoteResults = slice.sessionSearchRemoteResults,
             archivingSessionIds = slice.archivingSessionIds,
             hasMoreSessions = slice.hasMoreSessions,
@@ -161,8 +168,13 @@ internal fun PadHomeSessionsColumn(
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var archivedRefreshNonce by remember { mutableIntStateOf(0) }
 
-    val sortedSessions = remember(view.sessions) {
-        HomeHeadlessPresenter.sortSessions(view.sessions)
+    val sortedSessions = remember(view.sessions, view.platformSessionsByAgent, platformFilter) {
+        val platformDedicated = platformFilter?.let { view.platformSessionsByAgent[it] }.orEmpty()
+        if (platformDedicated.isEmpty()) {
+            HomeHeadlessPresenter.sortSessions(view.sessions)
+        } else {
+            HomeHeadlessPresenter.sortSessions(view.sessions + platformDedicated)
+        }
     }
     val offline = remember(view.online, view.stale) {
         HomeHeadlessPresenter.isOffline(view.stale, view.online)
@@ -266,6 +278,18 @@ internal fun PadHomeSessionsColumn(
                     fontSize = 11.sp,
                     fontFamily = tokens.typography.metaFont,
                     style = TabularNumStyle,
+                )
+            }
+            val filterDescriptor = LocalPlatformDescriptors.current[platformFilter]
+            if (filterDescriptor?.browserBridgeSupported == true) {
+                PlatformBrowserBridgeBanner(
+                    platformLabel = localizedPlatformName(platformFilter),
+                    descriptor = filterDescriptor,
+                    launching = platformFilter in view.launchingBridgePlatforms,
+                    offline = offline,
+                    onLaunch = { onLaunchPlatformBrowserBridge(platformFilter) },
+                    tokens = tokens,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
             }
         }

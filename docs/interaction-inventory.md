@@ -13,7 +13,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | H01 | Switch views | Switch between platform directory and project view from the bottom bar. |
 | H02 | Refresh home | Pull to refresh sessions and timeline on the home screen or platform detail view. |
 | H03 | Preserve scroll position | Returning from a chat restores the previous view, tab, and scroll offset. |
-| H04 | Inspect platforms & quota | Tap a platform card to open its sessions, account quota details, usage, or create a new session. |
+| H04 | Inspect platforms & quota | Tap a platform card to open its sessions (including per-platform server counts and lazy per-platform history fetch), account quota details, browser-bridge status/launch controls when supported, usage, or create a new session. |
 | H05 | Usage heatmap & recap | Open usage from the home heatmap or platform detail to inspect daily activity and periodic recaps. |
 | H06 | Connection diagnostics | Tap the connection status pill to inspect active link latency and health (also in Settings). |
 | H07 | App update banner | Tap an available update banner to inspect release metadata or dismiss it. |

@@ -52,6 +52,8 @@ internal sealed interface PocketIntent {
     data object OpenQrScanner : PocketIntent
     data object LoadOlder : ControllerIntent
     data object LoadMoreSessions : ControllerIntent
+    data class LoadPlatformSessions(val platform: String, val force: Boolean = false) : ControllerIntent
+    data class LaunchPlatformBrowserBridge(val platform: String) : ControllerIntent
     data class SearchSessions(val query: String) : ControllerIntent
     data class SearchSessionMessages(val query: String, val forceImmediate: Boolean = false) : ControllerIntent
     data class PollReceipt(val id: String) : ControllerIntent

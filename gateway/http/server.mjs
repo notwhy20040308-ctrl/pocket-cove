@@ -35,15 +35,16 @@ import { localSetupUiRoutes, resolveSetupToken } from "./local-setup-ui.mjs";
 import { attachMobileActivity, createMobileActivityTracker, isTrackedMobilePath } from "./setup/mobile-activity.mjs";
 import { sessionRoutes } from "./session-routes.mjs";
 import { discoverPlatforms, isRuntimePath, requestAuth, resolveRuntimeRoute } from "./runtime-routes.mjs";
-import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, isWorkbenchPath, missionsPath,
+import { attachmentUploadPath, clientLogsMaxBytes, clientLogsPath, gatewayIdHeader, gatewayPermitted, healthPath, isWorkbenchPath, matchPlatformLaunchBridgePath, missionsPath,
   platformsPath, requestLimit } from "../contracts/mobile-routes.mjs";
 import { fileTransferLimits } from "../contracts/transport-contract.mjs";
+import { browserBridge } from "../tools/setup/browser-bridge.mjs";
 
 import { collaborationPath, delegationOperation, handoffPath } from "../contracts/mobile-routes.mjs";
 import { collaboration } from "./collaboration.mjs";
 import { deviceFileRoutes } from "./device-files.mjs";
 
-const gatewayVersion = "0.1.0-coordination.280";
+const gatewayVersion = "0.1.0-coordination.281";
 
 export async function createHttpGateway(config, { assemble, directory, nativeMappingTable, createProjectContext, closeProjectContext, createExtensions, setupProvider, usageIndex }) {
   const saveClientLog = clientLogStore(config.clientLogsDirectory ?? join(config.stateDir, "client-logs"));
@@ -229,11 +230,46 @@ export async function createHttpGateway(config, { assemble, directory, nativeMap
       if (req.method === "GET" && path === platformsPath) {
         const readOnly = url.searchParams.get("readonly") === "1" || url.searchParams.get("readonly") === "true";
         const healthOptions = readOnly ? { readOnly: true } : undefined;
+        const activeBridge = setupProvider?.browserBridge ?? browserBridge;
+        const bridgeSettings = activeBridge?.settings?.(config);
+        const platforms = (await platformsFor(runtime, healthOptions)).map(item => {
+          if (!activeBridge || item.id !== activeBridge.id) return item;
+          const configured = Boolean(bridgeSettings?.configured);
+          const launchable = Boolean(
+            configured && typeof activeBridge.launch === "function" && activeBridge.canLaunch !== false && config.configFile
+          );
+          return {
+            ...item,
+            browserBridge: {
+              supported: true,
+              configured,
+              connected: Boolean(item.ready),
+              launchable,
+            },
+          };
+        });
         json(res, 200, {
           ok: true,
           schemaVersion: 1,
-          platforms: await platformsFor(runtime, healthOptions),
+          platforms,
         });
+        return;
+      }
+      const launchBridgeId = !runtime && req.method === "POST" ? matchPlatformLaunchBridgePath(path) : undefined;
+      if (launchBridgeId) {
+        const activeBridge = setupProvider?.browserBridge ?? browserBridge;
+        if (!activeBridge || launchBridgeId !== activeBridge.id || typeof activeBridge.launch !== "function") {
+          throw new HttpError(404, "BRIDGE_UNAVAILABLE", "该平台不支持一键启动浏览器桥");
+        }
+        if (activeBridge.canLaunch === false) {
+          throw new HttpError(400, "BRIDGE_LAUNCH_UNSUPPORTED", "当前电脑环境不支持一键启动专用浏览器");
+        }
+        const bridgeSettings = activeBridge.settings?.(config);
+        if (!bridgeSettings?.configured) {
+          throw new HttpError(409, "BRIDGE_NOT_ENABLED", "请先在电脑端配置页启用该网页桥并重启网关");
+        }
+        const launchResult = await activeBridge.launch(config.configFile);
+        json(res, 200, { ok: true, platform: launchBridgeId, ...launchResult });
         return;
       }
       if (req.method === "GET" && path === "/api/metrics") {

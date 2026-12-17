@@ -144,6 +144,7 @@ class PackageGatewayReleaseTest(unittest.TestCase):
                 )
                 self.assertIn("gateway/contracts/app-release.json", lite_names)
                 self.assertIn("gateway/adapters/codex/adapter.mjs", lite_names)
+                self.assertIn("gateway/adapters/ai-studio/bridge.mjs", lite_names)
                 self.assertIn("relay/protocol.mjs", lite_names)
                 self.assertIn("themes/sample/theme.json", lite_names)
 
@@ -164,7 +165,6 @@ class PackageGatewayReleaseTest(unittest.TestCase):
                     "gateway/__pycache__/mod.cpython-314.pyc",
                     "gateway/stray.pyc",
                     "gateway/.git/HEAD",
-                    "gateway/adapters/ai-studio/bridge.mjs",
                     "gateway/adapters/lumi/session.mjs",
                     "gateway/adapters/cyberlife/core.mjs",
                     "gateway/adapters/fridge/api.mjs",
@@ -302,7 +302,6 @@ class PackageGatewayReleaseTest(unittest.TestCase):
             "relay/node_modules/pkg/index.js",
             "gateway/__pycache__/a.pyc",
             "gateway/adapters/lumi/index.mjs",
-            "gateway/adapters/ai-studio/index.mjs",
             "gateway/adapters/cyberlife/index.mjs",
             "gateway/adapters/fridge/index.mjs",
             "gateway/main.mjs.bak",

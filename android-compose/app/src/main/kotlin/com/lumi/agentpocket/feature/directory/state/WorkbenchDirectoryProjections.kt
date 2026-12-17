@@ -177,6 +177,7 @@ internal fun WorkbenchDirectoryController.performSearchSessions(rawQuery: String
 internal fun WorkbenchDirectoryController.performFindSessionItem(sid: String): PocketModels.SessionItem? {
     val current = state.value
     current.sessions.firstOrNull { it.id == sid }?.let { return it }
+    current.platformSessionsByAgent.values.asSequence().flatten().firstOrNull { it.id == sid }?.let { return it }
     current.sessionSearchRemoteResults.firstOrNull { it.id == sid }?.let { return it }
     val group = current.projects.firstOrNull { g ->
         g.entries.any { it.optString("kind") == "session" && it.optString("sessionId") == sid }
@@ -366,7 +367,9 @@ internal fun capturePreDemoLiveSnapshot(
     rttMs = state.rttMs,
     fixtureScenario = state.fixtureScenario,
     hasMoreSessions = state.hasMoreSessions,
-    totalSessionCount = state.totalSessionCount
+    totalSessionCount = state.totalSessionCount,
+    platformCounts = state.platformCounts,
+    platformSessionsByAgent = state.platformSessionsByAgent,
 )
 
 internal fun buildOfflineDemoEnterState(
@@ -389,6 +392,10 @@ internal fun buildOfflineDemoEnterState(
         hasMoreSessions = false,
         loadingMoreSessions = false,
         totalSessionCount = demoSessions.size,
+        platformCounts = emptyMap(),
+        platformSessionsByAgent = emptyMap(),
+        loadingPlatformAgents = emptySet(),
+        launchingBridgePlatforms = emptySet(),
         sessionSearchQuery = "",
         sessionSearchRemoteResults = emptyList(),
         sessionSearchLoading = false,
@@ -414,6 +421,10 @@ internal fun buildOfflineDemoExitState(
             hasMoreSessions = false,
             loadingMoreSessions = false,
             totalSessionCount = realSessions.size,
+            platformCounts = emptyMap(),
+            platformSessionsByAgent = emptyMap(),
+            loadingPlatformAgents = emptySet(),
+            launchingBridgePlatforms = emptySet(),
             sessionSearchQuery = "",
             sessionSearchRemoteResults = emptyList(),
             sessionSearchLoading = false,
@@ -427,6 +438,10 @@ internal fun buildOfflineDemoExitState(
         hasMoreSessions = snapshot.hasMoreSessions,
         loadingMoreSessions = false,
         totalSessionCount = snapshot.totalSessionCount,
+        platformCounts = snapshot.platformCounts,
+        platformSessionsByAgent = snapshot.platformSessionsByAgent,
+        loadingPlatformAgents = emptySet(),
+        launchingBridgePlatforms = emptySet(),
         sessionSearchQuery = "",
         sessionSearchRemoteResults = emptyList(),
         sessionSearchLoading = false,

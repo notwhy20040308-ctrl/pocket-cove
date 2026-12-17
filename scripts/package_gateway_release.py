@@ -71,7 +71,6 @@ EXCLUDED_DIR_NAMES = frozenset({
 })
 
 EXCLUDED_SUBTREES = (
-    "gateway/adapters/ai-studio",
     "gateway/adapters/lumi",
     "gateway/adapters/cyberlife",
     "gateway/adapters/fridge",

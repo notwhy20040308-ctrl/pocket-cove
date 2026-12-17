@@ -1,0 +1,14 @@
+// ==UserScript==
+// @name         AgentPocket · Google AI Studio 网页会话桥
+// @namespace    https://agentpocket.local/ai-studio
+// @version      0.7.0
+// @description  将本机 Google AI Studio 已保存对话一键接入 AgentPocket 手机端（动态开关、免改配置重启、仅连本机回环）
+// @match        https://aistudio.google.com/*
+// @connect      127.0.0.1
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==

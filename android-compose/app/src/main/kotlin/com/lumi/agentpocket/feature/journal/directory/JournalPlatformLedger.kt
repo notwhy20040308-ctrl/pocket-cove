@@ -52,6 +52,7 @@ internal fun JournalPlatformLedgerSection(
     onOpenHeatmap: () -> Unit,
     online: Boolean = true,
     loading: Boolean = false,
+    platformCounts: Map<String, Int> = emptyMap(),
     sectionTitle: String? = null,
     heatmapLabel: String? = null,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
@@ -137,12 +138,13 @@ internal fun JournalPlatformLedgerSection(
                 val primaryAccount = accounts.firstOrNull()
                 val descriptor = LocalPlatformDescriptors.current[p]
                 val runningCount = remember(list) { list.count { it.status in activeStates } }
-                val sessionsCountText = stringResource(R.string.home_ledger_sessions_count, list.size)
+                val displaySessionCount = maxOf(list.size, platformCounts[p] ?: 0)
+                val sessionsCountText = stringResource(R.string.home_ledger_sessions_count, displaySessionCount)
                 val snapshotLabelText = stringResource(R.string.home_quota_snapshot)
-                val rowModel = remember(p, list.size, runningCount, accounts, nowMs, sessionsCountText, snapshotLabelText) {
+                val rowModel = remember(p, displaySessionCount, runningCount, accounts, nowMs, sessionsCountText, snapshotLabelText) {
                     JournalPlatformLedgerModels.buildPlatformRow(
                         platform = p,
-                        sessionCount = list.size,
+                        sessionCount = displaySessionCount,
                         runningCount = runningCount,
                         account = primaryAccount,
                         nowMs = nowMs,

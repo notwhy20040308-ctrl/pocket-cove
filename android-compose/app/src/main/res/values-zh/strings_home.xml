@@ -70,6 +70,17 @@
     <string name="home_empty_running_subtitle">当前没有正在运行或流式输出的任务</string>
     <string name="home_empty_platform_title">%1$s 暂无会话</string>
     <string name="home_empty_sessions_short">暂无会话</string>
+    <string name="home_browser_bridge_connected">网页桥已连接</string>
+    <string name="home_browser_bridge_disconnected">网页桥未连接</string>
+    <string name="home_browser_bridge_not_configured">网页桥未配置</string>
+    <string name="home_browser_bridge_connected_hint">电脑端专用浏览器已就绪，可随时同步或唤起窗口</string>
+    <string name="home_browser_bridge_disconnected_hint">点右侧按钮可在电脑端一键拉起专用浏览器</string>
+    <string name="home_browser_bridge_not_configured_hint">请先在电脑 /setup 完成网页桥配置</string>
+    <string name="home_browser_bridge_launch_action">启动 %1$s 浏览器</string>
+    <string name="home_browser_bridge_wake_action">唤起窗口</string>
+    <string name="home_browser_bridge_launching">启动中…</string>
+    <string name="home_browser_bridge_launched_toast">正在电脑端启动 %1$s 浏览器…</string>
+    <string name="home_browser_bridge_launch_failed_toast">启动 %1$s 浏览器失败：%2$s</string>
     <string name="home_onboarding_unpaired_title">30 秒连接电脑 AI</string>
     <string name="home_onboarding_unpaired_subtitle">手机随时查看对话、审批命令与跟进任务</string>
     <string name="home_onboarding_cta_scan_qr">扫二维码连接电脑</string>

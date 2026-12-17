@@ -15,7 +15,7 @@
 | 上下文构成 | 总量取最近请求的模型回执。按消息角色、指令块和调用 ID 区分基础指令、项目规则、技能、工具定义与返回、用户输入、模型输出和代理协作。可见正文用 o200k_base 本地分词，结合相邻回执推算，各项之和等于实际输入。支持按原生交互轮次统计与分页回读，缓存独立统计，续写会话按跨日志真实压缩事件数重建并保留调用口径 | 原生分项快照、按交互轮次统计与后续请求用量，支持重启翻页 | 暂无用量回执 |
 | 额度 | 桌面账号额度与观测时间 | 本机额度监测快照 | 无接入的额度源 |
 
-APM 的 /swarm 任务与原生子代理关系分开读取。跨平台蜂群的归属看 missions，打开子会话看 parentSessionId。指标保留 available、stale、unavailable、unsupported 及来源时间。手机端双皮肤在聊天顶栏统一透传 Codex 与 Antigravity 原生权限命名，采用三态风险语义色图标（只读锁 / 平衡盾 / 高权限警示盾）；同时提供中英文原地无重启切换（`AppLanguage`）、双皮肤 5 秒离线体验脱敏沙盒、`npm run up` 跨平台一键健康核验配对与默认 14 天可配本地会话缓存保留（7/14/30 天/不限）。开源版内置 Codex 与 Antigravity 适配器（AI Studio 仅为可选实验性客户端桥接）。[Codex](../../gateway/adapters/codex/index.mjs) · [Antigravity](../../gateway/adapters/antigravity/index.mjs) · [Antigravity 权限](../../gateway/adapters/antigravity/permissions.mjs)
+APM 的 /swarm 任务与原生子代理关系分开读取。跨平台蜂群的归属看 missions，打开子会话看 parentSessionId。指标保留 available、stale、unavailable、unsupported 及来源时间。手机端双皮肤在聊天顶栏统一透传 Codex 与 Antigravity 原生权限命名，采用三态风险语义色图标（只读锁 / 平衡盾 / 高权限警示盾）；同时提供中英文原地无重启切换（`AppLanguage`）、双皮肤 5 秒离线体验脱敏沙盒、`npm run up` 跨平台一键健康核验配对与默认 14 天可配本地会话缓存保留（7/14/30 天/不限）。开源版内置 Codex 与 Antigravity 适配器，以及按需启用的 AI Studio 浏览器桥扩展（默认关闭，可在 `/setup` 或移动平台页一键配置并拉起专用浏览器）。[Codex](../../gateway/adapters/codex/index.mjs) · [Antigravity](../../gateway/adapters/antigravity/index.mjs) · [AI Studio](../../gateway/adapters/ai-studio/index.mjs) · [Antigravity 权限](../../gateway/adapters/antigravity/permissions.mjs)
 
 ### 平台专属动作（设计契约）
 

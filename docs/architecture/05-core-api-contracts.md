@@ -115,8 +115,10 @@ Codex 对本机已迁移的会话读取线程索引 `is_pinned`，旧版桌面 I
 
 [移动路由](../../gateway/bff/routes.mjs) · [下载处理](../../gateway/bff/app-releases.mjs) · [端侧更新](../../android-compose/app/src/main/kotlin/com/lumi/agentpocket/core/update/)
 
-### v0.1.13 – v0.1.14 接口补充
+### v0.1.13 – v0.1.15 接口补充
 - `GET /api/agents/sessions?archivedOnly=true`：返回已归档会话分页列表，支持 `q` 标题搜索与跨主机聚合（端侧主机池层缓存 60s 秒开，支持下拉强刷与归档/恢复即时失效）。
-- `GET S/messages?view=document`：同步支持 Markdown 内嵌本地图片与离线 `.html` 沙盒报告读取，预览子目录放行 `exports` / `review_bundle` 且支持在 `/setup` 常规设置直接增配 `defaultWorkspaces`；图片/视频预览采用独立 LRU 缓存池并支持大视频自动转码流式透传。
+- `GET /api/agents/sessions`：响应补充 `platformCounts`（截断 `limit` / `updatedAfterMs` 之前的全量非归档按平台计数），避免低频平台被首页时间窗/页数截断后误显示 0 会话；端侧进入单平台页或平板平台筛选时按 `agent=<platform>` 懒加载该平台完整近期历史。
+- `GET /api/agents/platforms`、`POST /api/agents/platforms/{id}/launch-bridge` 与 `/setup` `POST /__agent_pocket/setup/browser-bridge/launch`：平台描述符透传通用 `browserBridge`（`supported` / `configured` / `connected` / `launchable`）状态，并在电脑 `/setup` 步骤 3 与手机/平板平台详情页提供一键拉起已配置专用浏览器的无参受控入口（纳入移动路由白名单，支持局域网与 Tailscale）。
+- `GET S/messages?view=document`：同步支持 Markdown 内嵌本地图片与离线 `.html` 沙盒报告读取，预览子目录放行 `exports` / `review_bundle` 且支持在 `/setup` 常规设置直接增配 `defaultWorkspaces`；HTML 同目录相对引用的图片与配套 CSS/JS/SVG 资产自动签发随单 `embeddedMedia` / `companionAssets` 授权，大于 512 KiB 的自包含 HTML 内联 `data:image/...;base64,...` 自动外置为 `__pocket_inline/<hash>.<ext>` 避免正文截断；图片/视频预览采用独立 LRU 缓存池并支持大视频自动转码流式透传。
 - `GET /api/agents/sessions/:id/messages`：支持 Codex 回复内联图片引用与 Antigravity `carousel` 多图/GitHub Alerts 富文本投影。
 - `GET /__agent_pocket/setup/status`、`GET /__agent_pocket/setup/update-check`、`POST /__agent_pocket/setup/update-apply`：环回 `/setup` 专属状态与便携包 2 MB 轻量更新接口，提供手机首次扫码连上实时回执与 SHA-256 校验原地热更新（保留 `runtime/` 与 `gateway.json`）。

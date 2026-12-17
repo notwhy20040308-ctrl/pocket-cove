@@ -61,6 +61,8 @@ internal fun PadHomeDashboard(
     onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenArchitecture: () -> Unit = {},
+    onLoadPlatformSessions: (String, Boolean) -> Unit = { _, _ -> },
+    onLaunchPlatformBrowserBridge: (String) -> Unit = {},
     embeddedInModal: Boolean = false,
     onDismissModal: (() -> Unit)? = null,
     onOpenInSplit: ((String) -> Unit)? = null,
@@ -80,10 +82,21 @@ internal fun PadHomeDashboard(
     val handleRefresh: () -> Unit = {
         externalRefreshNonce++
         onRefreshDirectory()
+        platformFilter?.let { onLoadPlatformSessions(it, true) }
     }
 
     val togglePlatformFilter: (String) -> Unit = { platform ->
-        platformFilter = if (platformFilter == platform) null else platform
+        val next = if (platformFilter == platform) null else platform
+        platformFilter = next
+        if (next != null) {
+            onLoadPlatformSessions(next, false)
+        }
+    }
+    LaunchedEffect(platformFilter) {
+        val selected = platformFilter
+        if (selected != null) {
+            onLoadPlatformSessions(selected, false)
+        }
     }
     val homeWidgetContext = remember(
         directorySlice,
@@ -194,6 +207,7 @@ internal fun PadHomeDashboard(
                             onOpenInSplit = onOpenInSplit,
                             onArchiveSession = onArchiveSession,
                             onLoadMoreSessions = onLoadMoreSessions,
+                            onLaunchPlatformBrowserBridge = onLaunchPlatformBrowserBridge,
                             onSearchQueryChange = updateSearch,
                             onDismissModal = onDismissModal,
                             externalRefreshNonce = externalRefreshNonce,
@@ -248,6 +262,7 @@ internal fun PadHomeDashboard(
                             onOpenInSplit = onOpenInSplit,
                             onArchiveSession = onArchiveSession,
                             onLoadMoreSessions = onLoadMoreSessions,
+                            onLaunchPlatformBrowserBridge = onLaunchPlatformBrowserBridge,
                             onSearchQueryChange = updateSearch,
                             onDismissModal = onDismissModal,
                             externalRefreshNonce = externalRefreshNonce,

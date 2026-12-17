@@ -21,6 +21,10 @@ data class PlatformDescriptor(
     val requiresInitialMessage: Boolean = false,
     val createPolicySupported: Boolean = false,
     val attachmentMode: String = "none",
+    val browserBridgeSupported: Boolean = false,
+    val browserBridgeConfigured: Boolean = false,
+    val browserBridgeConnected: Boolean = false,
+    val browserBridgeLaunchable: Boolean = false,
 ) {
     companion object {
         fun parseCatalogue(rawJson: String): Map<String, PlatformDescriptor> =
@@ -33,6 +37,7 @@ data class PlatformDescriptor(
                 val caps = item.getValue("capabilities").jsonObject
                 val account = item["accountQuota"] as? JsonObject
                 val meta = item["platformMeta"] as? JsonObject
+                val bridge = item["browserBridge"] as? JsonObject
                 id to PlatformDescriptor(
                     id = id,
                     label = item.getValue("label").jsonPrimitive.content,
@@ -45,6 +50,10 @@ data class PlatformDescriptor(
                     requiresInitialMessage = (meta?.get("requiresInitialMessage") as? JsonPrimitive)?.booleanOrNull == true,
                     createPolicySupported = (meta?.get("createPolicySupported") as? JsonPrimitive)?.booleanOrNull == true,
                     attachmentMode = caps.text("attachmentMode") ?: "none",
+                    browserBridgeSupported = (bridge?.get("supported") as? JsonPrimitive)?.booleanOrNull == true,
+                    browserBridgeConfigured = (bridge?.get("configured") as? JsonPrimitive)?.booleanOrNull == true,
+                    browserBridgeConnected = (bridge?.get("connected") as? JsonPrimitive)?.booleanOrNull == true,
+                    browserBridgeLaunchable = (bridge?.get("launchable") as? JsonPrimitive)?.booleanOrNull == true,
                 )
             }
     }

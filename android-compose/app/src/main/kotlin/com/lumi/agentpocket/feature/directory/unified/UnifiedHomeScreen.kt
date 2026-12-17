@@ -55,6 +55,8 @@ internal fun UnifiedHomeScreen(
     onOpenSession: (SessionProjection) -> Unit,
     onRefresh: () -> Unit,
     onLoadMoreSessions: () -> Unit = {},
+    onLoadPlatformSessions: (String, Boolean) -> Unit = { _, _ -> },
+    onLaunchPlatformBrowserBridge: (String) -> Unit = {},
     onSearchSessions: (String) -> Unit = {},
     onToggleNight: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onCyclePalette: () -> Unit = {},
@@ -113,6 +115,8 @@ internal fun UnifiedHomeScreen(
         state.statusLine,
         state.directoryAccounts,
         state.platformDescriptors,
+        state.platformCounts,
+        state.platformSessionsByAgent,
         state.fixtureScenario,
         state.offlineDemoMode,
         engineeringHubEnabled,
@@ -498,6 +502,7 @@ internal fun UnifiedHomeScreen(
                                                             presentation = UnifiedQuotaCardPresentation.BENTO_UNFRAMED,
                                                             online = !offline,
                                                             loading = loading,
+                                                            platformCounts = derived.platformCounts,
                                                             onQuickPlatform = { showQuick(it, false) },
                                                             onHoldPlatform = { showQuick(it, true) },
                                                             onMoveQuick = ::dragQuick,
@@ -560,6 +565,8 @@ internal fun UnifiedHomeScreen(
                                         onOpenSession = onOpenSession,
                                         onRequestArchiveSession = onRequestArchiveSession,
                                         onLoadMoreSessions = onLoadMoreSessions,
+                                        onLoadPlatformSessions = onLoadPlatformSessions,
+                                        onLaunchPlatformBrowserBridge = onLaunchPlatformBrowserBridge,
                                         showArchivedInRecent = showArchivedInRecent,
                                         archivedRefreshNonce = archivedRefreshNonce,
                                         tokens = tokens,
@@ -584,7 +591,7 @@ internal fun UnifiedHomeScreen(
                 offline = offline,
                 sessionCount = sessions.size,
                 runningCount = running.size,
-                platformSessionCount = activePlatform?.let { byPlatform[it].orEmpty().size } ?: sessions.size,
+                platformSessionCount = activePlatform?.let { derived.sessionCountForPlatform(it) } ?: sessions.size,
                 grouping = grouping,
                 archivedSelected = showArchivedInRecent,
                 onHeaderHeightChanged = { headerHeightPx = it },
@@ -615,6 +622,7 @@ internal fun UnifiedHomeScreen(
                         archivedRefreshNonce++
                     } else {
                         onRefresh()
+                        activePlatform?.let { onLoadPlatformSessions(it, true) }
                     }
                 },
                 search = search,

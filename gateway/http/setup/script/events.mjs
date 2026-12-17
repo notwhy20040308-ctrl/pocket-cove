@@ -399,6 +399,23 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
       syncAdvancedOpsDrawer();
     }
   }
+  async function launchStudioNow() {
+    const btn = $("studioLaunchNowBtn");
+    if (!state?.browserBridge?.configured || !state?.browserBridge?.canLaunch || !btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = t("studioLaunching");
+    $("studioError").classList.add("hidden");
+    $("studioToast")?.classList.add("hidden");
+    try {
+      await api("/__agent_pocket/setup/browser-bridge/launch", { method: "POST", body: {} });
+      showToast($("studioToast"), t("studioLaunchOk", { bridgeName: state.browserBridge.label }), "ok");
+      setTimeout(() => void loadState(), 2500);
+    } catch (error) {
+      showToast($("studioError"), localizedError(error), "err");
+    } finally {
+      renderStudio();
+    }
+  }
   async function setAutostartEnabled(enabled) {
     const btn = $("autostartToggleBtn");
     if (!state?.configWritable || !state?.autostart?.supported || btn.disabled) return;
@@ -425,6 +442,7 @@ export const eventsScript = terminalConsentScript + `  async function submitFire
   $("autostartToggleBtn").addEventListener("click", () => void setAutostartEnabled(!state?.autostart?.enabled));
   $("pairSuccessAutostartBtn").addEventListener("click", () => void setAutostartEnabled(true));
   $("sshServicesCopy").addEventListener("click", () => void copyText("services.msc", $("sshServicesCopy")));
+  $("studioLaunchNowBtn")?.addEventListener("click", () => void launchStudioNow());
   $("studioToggleBtn").addEventListener("click", () => void setStudioEnabled(!state.browserBridge.configured));
   $("studioDynamicBtn").addEventListener("click", () => void setStudioEnabled(true));
   $("studioBuildCopy").addEventListener("click", () => void copyText(state.browserBridge.commands.build, $("studioBuildCopy")));

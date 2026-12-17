@@ -178,6 +178,8 @@ internal fun PocketAppMainStage(
             onCreateSession = { platform -> themeHost.dispatch(PocketIntent.OpenCreateSession(platform)) },
             onArchiveSession = { id -> themeHost.dispatch(PocketIntent.RequestArchiveSession(id)) },
             onLoadMoreSessions = vm::loadMoreSessions,
+            onLoadPlatformSessions = vm::loadPlatformSessions,
+            onLaunchPlatformBrowserBridge = vm::launchPlatformBrowserBridge,
             onRefreshDirectory = { themeHost.dispatch(PocketIntent.Refresh) },
             onToggleNightMode = { themeHost.dispatch(PocketIntent.ToggleNight) },
             onOpenProjectHub = { tab -> themeHost.dispatch(PocketIntent.OpenProjectHub(tab)) },

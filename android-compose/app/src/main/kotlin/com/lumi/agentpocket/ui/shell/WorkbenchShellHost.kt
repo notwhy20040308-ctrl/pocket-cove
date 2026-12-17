@@ -24,6 +24,8 @@ internal data class WorkbenchShellCallbacks(
     val onCreateSession: (String) -> Unit = {},
     val onArchiveSession: (String) -> Unit = {},
     val onLoadMoreSessions: () -> Unit = {},
+    val onLoadPlatformSessions: (String, Boolean) -> Unit = { _, _ -> },
+    val onLaunchPlatformBrowserBridge: (String) -> Unit = {},
     val onRefreshDirectory: () -> Unit = {},
     val onToggleNightMode: () -> Unit = {},
     val onOpenProjectHub: (Int) -> Unit = {},

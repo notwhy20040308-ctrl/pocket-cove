@@ -187,6 +187,7 @@ internal fun SecondaryChatHost(
             PocketIntent.ClearRichMediaVideoCache, PocketIntent.RefreshRichMediaCacheUsage,
             is PocketIntent.SelectFixtureScenario, PocketIntent.EnterOfflineDemo,
             PocketIntent.ExitOfflineDemo, PocketIntent.ResetOfflineDemo, PocketIntent.LoadMoreSessions,
+            is PocketIntent.LoadPlatformSessions, is PocketIntent.LaunchPlatformBrowserBridge,
             is PocketIntent.SearchSessions, PocketIntent.Refresh, is PocketIntent.DismissUpdate,
             is PocketIntent.SaveXmlTagRules, PocketIntent.ResetXmlTagRules,
             -> return themeHost.dispatch(intent)

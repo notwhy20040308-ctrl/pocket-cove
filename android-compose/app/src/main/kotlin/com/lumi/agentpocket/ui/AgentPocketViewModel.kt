@@ -84,6 +84,8 @@ class AgentPocketViewModel private constructor(
                 sessions = source.sessions,
                 directoryAccounts = source.directoryAccounts,
                 platformDescriptors = source.platformDescriptors,
+                platformCounts = source.platformCounts,
+                platformSessionsByAgent = source.platformSessionsByAgent,
                 connMeta = source.connMeta,
                 nightMode = source.nightMode,
                 themePalette = source.themePalette,
@@ -651,6 +653,10 @@ class AgentPocketViewModel private constructor(
         backlog.refreshIfStale(minIntervalMs = 2_000L, silent = true)
     }
     fun loadMoreSessions() = directory.loadMoreSessions()
+    fun loadPlatformSessions(platform: String, force: Boolean = false) =
+        directory.loadPlatformSessions(platform, force)
+    fun launchPlatformBrowserBridge(platform: String) =
+        directory.launchPlatformBrowserBridge(platform)
     fun searchSessions(query: String) = directory.searchSessions(query)
     fun refreshWorkbenchStatus() = directory.refreshDirectory(includeTimeline = false)
     fun findSessionItem(sid: String): PocketModels.SessionItem? = directory.findSessionItem(sid)

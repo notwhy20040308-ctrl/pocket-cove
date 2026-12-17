@@ -41,8 +41,19 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     $("browserBridgeTile").classList.toggle("hidden", !studio);
     if (!studio) return;
     $("studioTitle").textContent = studio.label;
+    const dot = $("studioDot");
+    if (dot) {
+      dot.className = "dot " + (studio.browserConnected ? "ready" : studio.configured ? "warn" : "neutral");
+    }
     const status = studio.browserConnected ? "studioConnected" : studio.adapterLoaded ? "studioLoaded" : "studioStopped";
     $("studioStatus").textContent = t(studio.configured ? "studioConfigured" : "studioDisabled") + " · " + t(status);
+    const launchBtn = $("studioLaunchNowBtn");
+    if (launchBtn) {
+      const canLaunchNow = Boolean(studio.configured && studio.canLaunch);
+      launchBtn.classList.toggle("hidden", !canLaunchNow);
+      launchBtn.textContent = t("studioLaunchNow", { bridgeName: studio.label });
+      launchBtn.disabled = !canLaunchNow;
+    }
     $("studioToggleBtn").textContent = t(studio.configured ? "studioOff" : "studioOn");
     $("studioToggleBtn").disabled = !state.configWritable;
     $("studioDynamicBtn").textContent = t("studioDynamic");
@@ -164,10 +175,8 @@ export const statusAndSettingsScript = `  function statusLabel(code) {
     const meta = $("advancedOpsMeta");
     if (!details || !meta) return;
     const hasPendingTerminal = Boolean(terminalSetup?.requests?.some(r => !r.accepted));
-    const hasStudioRestart = Boolean(state?.browserBridge?.restartRequired);
-    const hasStudioError = !$("studioError").classList.contains("hidden");
     const hasPairToast = !$("pairToast").classList.contains("hidden");
-    const needsAttention = hasPendingTerminal || hasStudioRestart || hasStudioError || hasPairToast;
+    const needsAttention = hasPendingTerminal || hasPairToast;
     meta.className = "tag " + (needsAttention ? "warn" : "neutral");
     meta.textContent = t(needsAttention ? "advancedOpsMetaAttention" : "advancedOpsMetaDefault");
     if (needsAttention) details.open = true;

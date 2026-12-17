@@ -144,6 +144,10 @@ const platformPermissionsPath = /^\/api\/agents\/([a-z][a-z0-9_-]{0,31})\/permis
 export function matchPlatformPermissionsPath(path) {
   return platformPermissionsPath.exec(path)?.[1];
 }
+const platformLaunchBridgePath = /^\/api\/agents\/platforms\/([a-z][a-z0-9_-]{0,31})\/launch-bridge$/;
+export function matchPlatformLaunchBridgePath(path) {
+  return platformLaunchBridgePath.exec(path)?.[1];
+}
 const sessionTurnToolsRoute = new RegExp("^" + sessionsPath + "/([^/]+)/turns/([^/]+)/tools$");
 export function matchSessionTurnToolsPath(path) {
   const match = sessionTurnToolsRoute.exec(path);
@@ -365,6 +369,11 @@ export function permitted(method, target) {
     const policy = mobilePlatform(platformPermsId);
     if (!policy?.platformPermissions) return false;
     return (method === "GET" || method === "PATCH") && target === path;
+  }
+  const launchBridgeId = matchPlatformLaunchBridgePath(path);
+  if (launchBridgeId) {
+    const policy = mobilePlatform(launchBridgeId);
+    return method === "POST" && target === path && Boolean(policy?.browserControls);
   }
   const session = sessionEndpoint(path);
   if (session) {

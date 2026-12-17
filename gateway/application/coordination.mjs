@@ -483,6 +483,14 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       const baseMatched = q
         ? await searchDirectorySessions(sorted, q, { peerFor: (id) => this.peer(id), sanitize: true, signal })
         : sorted;
+      const platformCounts = !q && !archivedOnly
+        ? Object.fromEntries(
+            baseMatched.reduce((acc, row) => {
+              if (row?.agent) acc.set(row.agent, (acc.get(row.agent) ?? 0) + 1);
+              return acc;
+            }, new Map())
+          )
+        : undefined;
       let matched = baseMatched;
       let olderCount = 0;
       if (updatedAfterMs && !q) {
@@ -506,6 +514,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       return {
         sessions: visible,
         total,
+        ...(platformCounts ? { platformCounts } : {}),
         offset,
         limit,
         hasMore: !incomplete && (offset + visible.length < total || olderCount > 0),

@@ -86,7 +86,9 @@ class HomePortTest {
         projectNames: Map<String, String> = emptyMap(),
         offlineDemoMode: Boolean = false,
         hasPairedHost: Boolean = false,
-        platformDescriptors: Map<String, PlatformDescriptor> = emptyMap()
+        platformDescriptors: Map<String, PlatformDescriptor> = emptyMap(),
+        platformCounts: Map<String, Int> = emptyMap(),
+        platformSessionsByAgent: Map<String, List<SessionProjection>> = emptyMap(),
     ) = DirectoryProjection(
         appUpdate = AppUpdater.AppUpdateUiState(),
         archivingSessionIds = emptySet(),
@@ -103,6 +105,8 @@ class HomePortTest {
         themePalette = "mint",
         offlineDemoMode = offlineDemoMode,
         platformDescriptors = platformDescriptors,
+        platformCounts = platformCounts,
+        platformSessionsByAgent = platformSessionsByAgent,
         hasPairedHost = hasPairedHost
     )
 
@@ -604,5 +608,37 @@ class HomePortTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun deriveUsesPlatformCountsAndMergesPerPlatformSessions() {
+        val global = listOf(
+            session("codex:1", agent = "codex", timestampMs = 500L),
+            session("webbridge:1", agent = "webbridge", timestampMs = 200L)
+        )
+        val perPlatform = mapOf(
+            "webbridge" to listOf(
+                session("webbridge:1", agent = "webbridge", timestampMs = 200L),
+                session("webbridge:2", agent = "webbridge", timestampMs = 300L),
+                session("webbridge:3", agent = "webbridge", timestampMs = 100L)
+            )
+        )
+        val derived = HomeHeadlessPresenter.derive(
+            state = directoryState(
+                sessions = global,
+                platformCounts = mapOf("codex" to 12, "webbridge" to 4, "quiet" to 3),
+                platformSessionsByAgent = perPlatform,
+            )
+        )
+        assertEquals(12, derived.sessionCountForPlatform("codex"))
+        assertEquals(4, derived.sessionCountForPlatform("webbridge"))
+        assertEquals(3, derived.sessionCountForPlatform("quiet"))
+        assertEquals(
+            listOf("webbridge:2", "webbridge:1", "webbridge:3"),
+            derived.sessionsForPlatform("webbridge").map { it.id }
+        )
+        assertTrue("quiet" in derived.visiblePlatforms)
+        // Global recent list stays untouched by per-platform lazy fetch
+        assertEquals(listOf("codex:1", "webbridge:1"), derived.sortedSessions.map { it.id })
     }
 }

@@ -50,6 +50,7 @@ internal fun PlatformQuotaGridTile(
     wideMode: Boolean = false,
     online: Boolean = true,
     loading: Boolean = false,
+    sessionCountOverride: Int? = null,
     onOpen: () -> Unit,
     onQuick: () -> Unit,
     onHold: () -> Unit,
@@ -67,6 +68,7 @@ internal fun PlatformQuotaGridTile(
     val glassEdge = skinTokens.colors.divider
     val runningAccent = skinTokens.colors.runningAccent
     val latest = sessions.firstOrNull()
+    val displaySessionCount = maxOf(sessions.size, sessionCountOverride ?: 0)
     val primary = accounts.firstOrNull()
     val activeCount = remember(sessions) { sessions.count { it.status in activeStates } }
     val hasActive = activeCount > 0
@@ -290,10 +292,10 @@ internal fun PlatformQuotaGridTile(
                     }
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (sessions.size == 1) {
+                        text = if (displaySessionCount == 1) {
                             stringResource(R.string.home_card_sessions_count_one)
                         } else {
-                            stringResource(R.string.home_card_sessions_count, sessions.size)
+                            stringResource(R.string.home_card_sessions_count, displaySessionCount)
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -304,7 +306,7 @@ internal fun PlatformQuotaGridTile(
                     Chevron(inkSub)
                 } else {
                     Text(
-                        text = "${sessions.size}",
+                        text = "$displaySessionCount",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = inkSub,
@@ -421,10 +423,10 @@ internal fun PlatformQuotaGridTile(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = if (sessions.size == 1) {
+                        text = if (displaySessionCount == 1) {
                             stringResource(R.string.home_card_sessions_hero_one)
                         } else {
-                            stringResource(R.string.home_card_sessions_hero, sessions.size)
+                            stringResource(R.string.home_card_sessions_hero, displaySessionCount)
                         },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -445,6 +447,35 @@ internal fun PlatformQuotaGridTile(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    } else if (descriptor?.browserBridgeSupported == true) {
+                        val bridgeConnected = descriptor.browserBridgeConnected
+                        val bridgeLabel = stringResource(
+                            when {
+                                bridgeConnected -> R.string.home_browser_bridge_connected
+                                descriptor.browserBridgeConfigured -> R.string.home_browser_bridge_disconnected
+                                else -> R.string.home_browser_bridge_not_configured
+                            }
+                        )
+                        val bridgeColor = if (bridgeConnected) skinTokens.colors.connectedAccent else skinTokens.colors.warn
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(bridgeColor)
+                            )
+                            Text(
+                                text = bridgeLabel,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = bridgeColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     } else if (badgeLabel.isNotEmpty()) {
                         Text(
                             text = badgeLabel,

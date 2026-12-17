@@ -7,9 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const source = fileURLToPath(new URL("../gateway/", import.meta.url));
-const privateTrees = new Set(["adapters/lumi", "adapters/ai-studio", "bff/fridge"]);
+const privateTrees = new Set(["adapters/lumi", "bff/fridge"]);
+const isolatedExtensions = new Set(["adapters/ai-studio", "tools/ai-studio"]);
 const fromSource = file => relative(source, file).replaceAll("\\", "/");
-const isPrivate = file => [...privateTrees].some(dir => file === dir || file.startsWith(dir + "/")) ||
+const isPrivate = file => [...privateTrees].some(dir => file === dir || file.startsWith(dir + "/"));
+const isIsolated = file => isPrivate(file) ||
+  [...isolatedExtensions].some(dir => file === dir || file.startsWith(dir + "/")) ||
   file === "tools/setup/ai-studio.mjs";
 
 function violations(name, code) {
@@ -30,7 +33,7 @@ async function scanCore(directory, root = directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const file = resolve(directory, entry.name);
     const name = relative(root, file).replaceAll("\\", "/");
-    if (isPrivate(name)) continue;
+    if (isIsolated(name)) continue;
     if (entry.isDirectory()) problems.push(...await scanCore(file, root));
     else if (/\.(?:[cm]?js|[cm]?ts)$/.test(entry.name)) problems.push(...violations(name, await readFile(file, "utf8")));
   }
@@ -79,7 +82,7 @@ test("the gateway starts from a copy with only the public platform and BFF modul
     assert.equal(response.status, 200, path);
     return response.json();
   };
-  const expected = ["codex", "antigravity"];
+  const expected = ["codex", "antigravity", "aistudio"];
   assert.deepEqual(gateway.registry.catalog().map(item => item.id), expected);
   const health = await get("/api/health");
   assert.equal(health.ok, true);

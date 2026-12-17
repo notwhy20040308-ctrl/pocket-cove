@@ -91,10 +91,14 @@ internal data class HomeDirectoryDerivation(
     val unassignedSessions: List<SessionProjection>,
     val effectiveSectionOrder: List<HomeLayoutSection>,
     val quickJumpSession: SessionProjection?,
-    val emptyStateMode: HomeEmptyStateMode = HomeEmptyStateMode.ActiveSessions
+    val emptyStateMode: HomeEmptyStateMode = HomeEmptyStateMode.ActiveSessions,
+    val platformCounts: Map<String, Int> = emptyMap(),
 ) {
     fun sessionsForPlatform(platform: String): List<SessionProjection> =
         sessionsByPlatform[platform].orEmpty()
+
+    fun sessionCountForPlatform(platform: String): Int =
+        maxOf(sessionsForPlatform(platform).size, platformCounts[platform] ?: 0)
 
     fun accountsForPlatform(platform: String): List<WorkbenchModels.AccountQuotaOverview> =
         accountsByPlatform[platform].orEmpty()
@@ -137,11 +141,15 @@ internal object HomeHeadlessPresenter {
         hasPairedHost: Boolean = state.hasPairedHost
     ): HomeDirectoryDerivation {
         val sortedSessions = sortSessions(state.sessions)
-        val sessionsByPlatform = groupSessionsByPlatform(sortedSessions)
+        val sessionsByPlatform = mergePlatformSessions(
+            base = groupSessionsByPlatform(sortedSessions),
+            perPlatform = state.platformSessionsByAgent,
+        )
         val visiblePlatforms = resolveVisiblePlatforms(
             sessionsByPlatform = sessionsByPlatform,
             descriptors = state.platformDescriptors,
             accountPlatforms = state.directoryAccounts.values.map { it.platform },
+            platformCounts = state.platformCounts,
             offlineDemoMode = state.offlineDemoMode
         )
         val offline = if (state.offlineDemoMode) false else isOffline(stale = state.connMeta.stale, online = state.connMeta.online)
@@ -188,7 +196,8 @@ internal object HomeHeadlessPresenter {
             unassignedSessions = unassignedSessions,
             effectiveSectionOrder = effectiveSectionOrder,
             quickJumpSession = quickJumpSession,
-            emptyStateMode = emptyStateMode
+            emptyStateMode = emptyStateMode,
+            platformCounts = state.platformCounts,
         )
     }
 
@@ -242,15 +251,36 @@ internal object HomeHeadlessPresenter {
         sortedSessions: List<SessionProjection>
     ): Map<String, List<SessionProjection>> = sortedSessions.groupBy { it.agent }
 
+    fun mergePlatformSessions(
+        base: Map<String, List<SessionProjection>>,
+        perPlatform: Map<String, List<SessionProjection>>,
+    ): Map<String, List<SessionProjection>> {
+        if (perPlatform.isEmpty()) return base
+        val merged = LinkedHashMap<String, List<SessionProjection>>(base.size + perPlatform.size)
+        for (platform in (base.keys + perPlatform.keys)) {
+            if (platform.isBlank()) continue
+            val globalList = base[platform].orEmpty()
+            val dedicatedList = perPlatform[platform].orEmpty()
+            merged[platform] = when {
+                dedicatedList.isEmpty() -> globalList
+                globalList.isEmpty() -> sortSessions(dedicatedList)
+                else -> sortSessions(globalList + dedicatedList)
+            }
+        }
+        return merged
+    }
+
     fun resolveVisiblePlatforms(
         sessionsByPlatform: Map<String, List<SessionProjection>>,
         descriptors: Map<String, PlatformDescriptor> = emptyMap(),
         accountPlatforms: Collection<String> = emptyList(),
+        platformCounts: Map<String, Int> = emptyMap(),
         offlineDemoMode: Boolean = false
     ): List<String> {
         val observed = sessionsByPlatform.keys.filter { !sessionsByPlatform[it].isNullOrEmpty() }
         if (offlineDemoMode) return observed
-        return (descriptors.keys + accountPlatforms + observed).filter(String::isNotBlank).distinct()
+        val counted = platformCounts.entries.filter { it.value > 0 }.map { it.key }
+        return (descriptors.keys + accountPlatforms + observed + counted).filter(String::isNotBlank).distinct()
     }
 
     fun filterRunningSessions(

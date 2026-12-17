@@ -524,6 +524,8 @@ internal object PadWorkbenchShell : WorkbenchShellPlugin {
                                     onCreateSession = shellCtx.callbacks.onCreateSession,
                                     onArchiveSession = shellCtx.callbacks.onArchiveSession,
                                     onLoadMoreSessions = shellCtx.callbacks.onLoadMoreSessions,
+                                    onLoadPlatformSessions = shellCtx.callbacks.onLoadPlatformSessions,
+                                    onLaunchPlatformBrowserBridge = shellCtx.callbacks.onLaunchPlatformBrowserBridge,
                                     onRefreshDirectory = shellCtx.callbacks.onRefreshDirectory,
                                     onOpenSettings = shellCtx.callbacks.onOpenSettings,
                                     onToggleNightMode = shellCtx.callbacks.onToggleNightMode,

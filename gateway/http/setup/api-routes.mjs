@@ -262,11 +262,13 @@ export function createSetupApiHandler({
   function bridgeStatus(raw, adapters) {
     if (!bridge) return null;
     const adapter = adapters.find(item => item.id === bridge.id);
+    const settings = bridge.settings(raw);
     return {
       label: bridge.label,
-      ...bridge.settings(raw),
+      ...settings,
       adapterLoaded: Boolean(adapter),
       browserConnected: Boolean(adapter?.ready),
+      canLaunch: Boolean(typeof bridge.launch === "function" && bridge.canLaunch !== false && configPathOf()),
       restartRequired: bridge.needsRestart(raw, config),
       commands: bridge.commands(configPathOf()),
     };
@@ -674,6 +676,23 @@ export function createSetupApiHandler({
         ...bridge.settings(next),
         restartReasons,
       });
+      return true;
+    }
+
+    if (bridge && path === "/__agent_pocket/setup/browser-bridge/launch") {
+      if (req.method !== "POST") throw new HttpError(405, "METHOD_NOT_ALLOWED", "Use POST");
+      assertLocalOrigin(req, actualPort);
+      if (typeof bridge.launch !== "function" || bridge.canLaunch === false) {
+        throw new HttpError(400, "BRIDGE_LAUNCH_UNSUPPORTED", "当前环境不支持一键启动专用浏览器");
+      }
+      const configPath = configPathOf();
+      const rawDisk = configPath ? await readRawConfigFile(configPath).catch(() => null) : null;
+      const settings = bridge.settings(rawDisk ?? config);
+      if (!settings?.configured) {
+        throw new HttpError(409, "BRIDGE_NOT_ENABLED", "请先启用浏览器连接配置");
+      }
+      const result = await bridge.launch(configPath);
+      json(res, 200, { ok: true, ...result });
       return true;
     }
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -641,6 +642,16 @@ internal fun PadHomeScrollColumn(
  * Narrow [DirectorySlice] collector feeding the single-owner [UnifiedPlatformQuotaCard]
  * shared between Phone and Pad homes.
  */
+@Immutable
+private data class PadHomeQuotaView(
+    val sessions: List<SessionProjection>,
+    val platformSessionsByAgent: Map<String, List<SessionProjection>>,
+    val platformCounts: Map<String, Int>,
+    val directoryAccounts: Map<String, WorkbenchModels.AccountQuotaOverview>,
+    val online: Boolean,
+    val loading: Boolean,
+)
+
 @Composable
 internal fun PadHomeQuotaSection(
     directorySlice: StateFlow<DirectorySlice>,
@@ -652,7 +663,14 @@ internal fun PadHomeQuotaSection(
         directorySlice.map {
             val offline = HomeHeadlessPresenter.isOffline(stale = it.connMeta.stale, online = it.connMeta.online)
             val loading = HomeHeadlessPresenter.isDirectorySyncing(statusLine = it.statusLine, offline = offline)
-            Triple(it.sessions, it.directoryAccounts, !offline to loading)
+            PadHomeQuotaView(
+                sessions = it.sessions,
+                platformSessionsByAgent = it.platformSessionsByAgent,
+                platformCounts = it.platformCounts,
+                directoryAccounts = it.directoryAccounts,
+                online = !offline,
+                loading = loading,
+            )
         }.distinctUntilChanged()
     }
     val initialOffline = HomeHeadlessPresenter.isOffline(
@@ -663,26 +681,36 @@ internal fun PadHomeQuotaSection(
         statusLine = directorySlice.value.statusLine,
         offline = initialOffline,
     )
-    val (sessions, directoryAccounts, netState) = quotaFlow.collectAsStateWithLifecycle(
-        initialValue = Triple(
-            directorySlice.value.sessions,
-            directorySlice.value.directoryAccounts,
-            !initialOffline to initialLoading,
+    val view = quotaFlow.collectAsStateWithLifecycle(
+        initialValue = PadHomeQuotaView(
+            sessions = directorySlice.value.sessions,
+            platformSessionsByAgent = directorySlice.value.platformSessionsByAgent,
+            platformCounts = directorySlice.value.platformCounts,
+            directoryAccounts = directorySlice.value.directoryAccounts,
+            online = !initialOffline,
+            loading = initialLoading,
         )
     ).value
-    val (online, loading) = netState
 
-    val sessionsByPlatform = remember(sessions) {
-        HomeHeadlessPresenter.groupSessionsByPlatform(sessions)
+    val sessionsByPlatform = remember(view.sessions, view.platformSessionsByAgent) {
+        HomeHeadlessPresenter.mergePlatformSessions(
+            base = HomeHeadlessPresenter.groupSessionsByPlatform(view.sessions),
+            perPlatform = view.platformSessionsByAgent,
+        )
     }
     val descriptors = LocalPlatformDescriptors.current
-    val platforms = remember(descriptors, directoryAccounts, sessionsByPlatform) {
-        HomeHeadlessPresenter.resolveVisiblePlatforms(sessionsByPlatform, descriptors, directoryAccounts.values.map { it.platform })
+    val platforms = remember(descriptors, view.directoryAccounts, sessionsByPlatform, view.platformCounts) {
+        HomeHeadlessPresenter.resolveVisiblePlatforms(
+            sessionsByPlatform = sessionsByPlatform,
+            descriptors = descriptors,
+            accountPlatforms = view.directoryAccounts.values.map { it.platform },
+            platformCounts = view.platformCounts,
+        )
     }
-    val accountsByPlatform = remember(platforms, directoryAccounts, sessionsByPlatform) {
+    val accountsByPlatform = remember(platforms, view.directoryAccounts, sessionsByPlatform) {
         platforms.associateWith { platform ->
             HomeHeadlessPresenter.resolveDirectoryAccounts(
-                directoryAccounts = directoryAccounts,
+                directoryAccounts = view.directoryAccounts,
                 fixtureScenario = WorkbenchModels.FixtureScenario.LIVE,
                 platform = platform,
                 platformSessions = sessionsByPlatform[platform].orEmpty(),
@@ -697,8 +725,9 @@ internal fun PadHomeQuotaSection(
         onOpenPlatform = onSelectPlatform,
         onOpenHeatmap = { onOpenHeatmap(null) },
         presentation = UnifiedQuotaCardPresentation.BENTO_UNFRAMED,
-        online = online,
-        loading = loading,
+        online = view.online,
+        loading = view.loading,
+        platformCounts = view.platformCounts,
     )
 }
 

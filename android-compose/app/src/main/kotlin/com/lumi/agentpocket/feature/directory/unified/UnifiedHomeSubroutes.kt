@@ -1,21 +1,38 @@
 package com.lumi.agentpocket
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lumi.agentpocket.core.port.HomeDirectoryDerivation
+import com.lumi.agentpocket.ui.components.controls.PocketButton
+import com.lumi.agentpocket.ui.components.controls.PocketButtonTone
+import com.lumi.agentpocket.ui.components.controls.PocketSurface
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.surface.UiSurfaceProvider
+import com.lumi.agentpocket.ui.contract.surface.UiSurfaceRole
 import com.lumi.agentpocket.ui.contract.tokens.LocalUiSkinTokens
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
 
@@ -32,6 +49,8 @@ internal fun UnifiedHomeSubrouteContent(
     onOpenSession: (SessionProjection) -> Unit,
     onRequestArchiveSession: (SessionProjection) -> Unit,
     onLoadMoreSessions: () -> Unit,
+    onLoadPlatformSessions: (String, Boolean) -> Unit = { _, _ -> },
+    onLaunchPlatformBrowserBridge: (String) -> Unit = {},
     showArchivedInRecent: Boolean = false,
     archivedRefreshNonce: Int = 0,
     tokens: UiSkinTokens = LocalUiSkinTokens.current,
@@ -274,12 +293,26 @@ internal fun UnifiedHomeSubrouteContent(
             val platform = route.removePrefix("platform:")
             val platformLabel = localizedPlatformName(platform)
             val platformSessions = derived.sessionsForPlatform(platform)
+            val descriptor = state.platformDescriptors[platform]
+            val showBrowserBridge = !state.offlineDemoMode && descriptor?.browserBridgeSupported == true
+            val isLaunchingBridge = platform in state.launchingBridgePlatforms
+            val isPlatformLoading = derived.initialLoading ||
+                (platform in state.loadingPlatformAgents && platformSessions.isEmpty())
             val accounts = derived.accountsByPlatform[platform]
                 ?: directoryAccounts(state, platform, platformSessions)
+            LaunchedEffect(platform, state.connMeta.online, state.connMeta.stale, state.offlineDemoMode) {
+                if (!state.offlineDemoMode && state.connMeta.online && !state.connMeta.stale) {
+                    onLoadPlatformSessions(platform, false)
+                }
+            }
             val platformPhase = resolveHomeSessionsSurfacePhase(
                 sessionCount = platformSessions.size,
-                loading = derived.initialLoading,
+                loading = isPlatformLoading,
             )
+            val platformFooter = loadMoreFooter.takeUnless {
+                platform in state.platformSessionsByAgent &&
+                    platformSessions.size >= derived.sessionCountForPlatform(platform)
+            }
             AnimatedContent(
                 targetState = platformPhase,
                 transitionSpec = {
@@ -302,6 +335,18 @@ internal fun UnifiedHomeSubrouteContent(
                     ) {
                         item(key = "account") {
                             AccountPanel(accounts, tokens.night, tokens.palette)
+                        }
+                        if (showBrowserBridge) {
+                            item(key = "browser_bridge") {
+                                PlatformBrowserBridgeBanner(
+                                    platformLabel = platformLabel,
+                                    descriptor = descriptor,
+                                    launching = isLaunchingBridge,
+                                    offline = derived.offline,
+                                    onLaunch = { onLaunchPlatformBrowserBridge(platform) },
+                                    tokens = tokens,
+                                )
+                            }
                         }
                         item(key = "platform_state") {
                             if (phase == HomeSessionsSurfacePhase.LOADING) {
@@ -340,15 +385,119 @@ internal fun UnifiedHomeSubrouteContent(
                         night = tokens.night,
                         palette = tokens.palette,
                         onOpenSession = onOpenSession,
-                        header = { AccountPanel(accounts, tokens.night, tokens.palette) },
+                        header = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AccountPanel(accounts, tokens.night, tokens.palette)
+                                if (showBrowserBridge) {
+                                    PlatformBrowserBridgeBanner(
+                                        platformLabel = platformLabel,
+                                        descriptor = descriptor,
+                                        launching = isLaunchingBridge,
+                                        offline = derived.offline,
+                                        onLaunch = { onLaunchPlatformBrowserBridge(platform) },
+                                        tokens = tokens,
+                                    )
+                                }
+                            }
+                        },
                         showPlatform = false,
                         topPadding = topListPad,
                         autoGroupAndFoldSubagents = true,
                         archivingIds = state.archivingSessionIds,
                         onArchiveSession = onRequestArchiveSession,
-                        footer = loadMoreFooter,
+                        footer = platformFooter,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlatformBrowserBridgeBanner(
+    platformLabel: String,
+    descriptor: PlatformDescriptor,
+    launching: Boolean,
+    offline: Boolean,
+    onLaunch: () -> Unit,
+    modifier: Modifier = Modifier,
+    tokens: UiSkinTokens = LocalUiSkinTokens.current,
+) {
+    val connected = descriptor.browserBridgeConnected
+    val configured = descriptor.browserBridgeConfigured
+    val statusColor = if (connected) tokens.colors.connectedAccent else tokens.colors.warn
+    val statusTitle = stringResource(
+        when {
+            connected -> R.string.home_browser_bridge_connected
+            configured -> R.string.home_browser_bridge_disconnected
+            else -> R.string.home_browser_bridge_not_configured
+        }
+    )
+    val statusHint = stringResource(
+        when {
+            connected -> R.string.home_browser_bridge_connected_hint
+            configured -> R.string.home_browser_bridge_disconnected_hint
+            else -> R.string.home_browser_bridge_not_configured_hint
+        }
+    )
+    val actionLabel = when {
+        launching -> stringResource(R.string.home_browser_bridge_launching)
+        connected -> stringResource(R.string.home_browser_bridge_wake_action)
+        else -> stringResource(R.string.home_browser_bridge_launch_action, platformLabel)
+    }
+
+    PocketSurface(
+        role = UiSurfaceRole.CARD,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = statusTitle,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = tokens.typography.titleFont,
+                        color = tokens.colors.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = statusHint,
+                    fontSize = 11.5.sp,
+                    fontFamily = tokens.typography.bodyFont,
+                    color = tokens.colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (descriptor.browserBridgeLaunchable) {
+                PocketButton(
+                    text = actionLabel,
+                    onClick = onLaunch,
+                    tone = if (connected) PocketButtonTone.SECONDARY else PocketButtonTone.PRIMARY,
+                    enabled = !launching && !offline,
+                    compact = true,
+                )
             }
         }
     }

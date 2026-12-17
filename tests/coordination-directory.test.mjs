@@ -130,3 +130,22 @@ test("local queue cancellation invalidates the directory before replying", async
   await coordination.list("all", 60);
   assert.equal(scans.length, 8);
 });
+
+test("listPage reports per-platform platformCounts even when limit or updatedAfterMs slices quieter platforms off page 0", async () => {
+  const f = fixture();
+  f.registry.get("one").session.list = () => [
+    { id: "one:new-1", agent: "one", nativeId: "new-1", title: "New 1", status: "idle", updatedAt: "2026-12-17T10:00:00.000Z" },
+    { id: "one:new-2", agent: "one", nativeId: "new-2", title: "New 2", status: "idle", updatedAt: "2026-12-17T09:00:00.000Z" },
+  ];
+  f.registry.get("two").session.list = () => [
+    { id: "two:old-1", agent: "two", nativeId: "old-1", title: "Quiet 1", status: "idle", updatedAt: "2026-12-10T01:00:00.000Z" },
+    { id: "two:old-2", agent: "two", nativeId: "old-2", title: "Quiet 2", status: "idle", updatedAt: "2026-12-09T01:00:00.000Z" },
+  ];
+  const page = await f.coordination.listPage("all", 1, {}, undefined, {
+    updatedAfterMs: Date.parse("2026-12-16T00:00:00.000Z"),
+  });
+  assert.equal(page.sessions.length, 1);
+  assert.equal(page.sessions[0].agent, "one");
+  assert.equal(page.platformCounts?.one, 2);
+  assert.equal(page.platformCounts?.two, 2);
+});
