@@ -45,7 +45,7 @@ def verify_envelope(public, envelope):
 def root_key_lines(raw_text):
     return [line.strip() for line in raw_text.splitlines() if line.strip()]
 
-def load_key(directory):
+def load_key(directory, package_name=PACKAGE):
     from cryptography.hazmat.primitives import serialization
     leaf = serialization.load_pem_private_key((directory / "publisher.pem").read_bytes(), password=None)
     root = serialization.load_der_public_key(decoded((directory / "root.txt").read_text().strip()))
@@ -54,31 +54,32 @@ def load_key(directory):
     key = encoded(leaf.public_key().public_bytes(serialization.Encoding.DER,
                                                  serialization.PublicFormat.SubjectPublicKeyInfo))
     expires = datetime.fromisoformat(grant["expiresAt"]).timestamp()
-    if (grant["schema"], grant["packageName"], grant["channel"], grant["publicKey"]) != (1, PACKAGE, "stable", key):
+    if (grant["schema"], grant["packageName"], grant["channel"], grant["publicKey"]) != (1, package_name, "stable", key):
         raise ValueError("Publisher grant does not authorize this key or channel")
     if expires <= time.time():
         raise ValueError("Publisher grant has expired")
     return leaf, envelope, grant
 
-def authorize(root_file, publisher, expires_at, first_version, last_version):
+def authorize(root_file, publisher, expires_at, first_version, last_version, channel="stable", package_name=PACKAGE):
     from cryptography.hazmat.primitives import serialization
     grant_file = publisher / "grant.json"
     if grant_file.exists():
         existing = json.loads(decoded(json.loads(grant_file.read_bytes())["payload"]))
-        if existing.get("channel") != "stable":
-            raise ValueError("Use a stable publisher directory")
+        if existing.get("channel") != channel:
+            raise ValueError("Use a matching channel publisher directory")
     root = serialization.load_pem_private_key(root_file.read_bytes(), password=None)
     leaf = serialization.load_pem_private_key((publisher / "publisher.pem").read_bytes(), password=None)
     public = lambda key: encoded(key.public_key().public_bytes(serialization.Encoding.DER,
                                                                serialization.PublicFormat.SubjectPublicKeyInfo))
-    grant = signed(root, {"schema": 1, "packageName": PACKAGE, "channel": "stable",
+    grant = signed(root, {"schema": 1, "packageName": package_name, "channel": channel,
                           "publicKey": public(leaf), "firstVersion": first_version,
                           "lastVersion": last_version, "expiresAt": expires_at})
     (publisher / "root.txt").write_text(public(root) + "\n", encoding="ascii")
     (publisher / "grant.json").write_bytes(serialized(grant) + b"\n")
 
 def make_offer(directory, target_path, record, signer_directory, base_count, write_atomic):
-    leaf, grant, constraints = load_key(signer_directory)
+    expected_package = record.get("packageName") or PACKAGE
+    leaf, grant, constraints = load_key(signer_directory, package_name=expected_package)
     with ZipFile(target_path) as apk:
         path = "assets/agent-pocket-update-root.txt"
         if path in apk.namelist():
@@ -98,7 +99,7 @@ def make_offer(directory, target_path, record, signer_directory, base_count, wri
     for base_version, metadata in reversed(candidates[-base_count:]):
         prev = json.loads(metadata.read_text(encoding="utf-8"))
         base_file = directory / f"{base_version}.apk"
-        if (prev.get("channel", "stable") != "stable" or prev.get("packageName") != PACKAGE or prev.get("versionCode") != base_version
+        if (prev.get("channel", "stable") != "stable" or prev.get("packageName") != expected_package or prev.get("versionCode") != base_version
                 or prev.get("signerSha256") != record["signerSha256"] or not base_file.is_file()
                 or not 0 < base_file.stat().st_size <= MAX_APK):
             continue
@@ -124,6 +125,7 @@ def make_offer(directory, target_path, record, signer_directory, base_count, wri
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", choices=("stable",), default="stable")
+    parser.add_argument("--package-name", default=PACKAGE)
     parser.add_argument("--root-private", type=Path)
     parser.add_argument("--publisher", type=Path)
     parser.add_argument("--first-version", type=int)
@@ -150,7 +152,8 @@ def main():
     expiry = datetime.fromisoformat(args.expires_at)
     if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
         parser.error("Choose a future expiry with explicit time zone")
-    authorize(args.root_private, args.publisher, expiry.isoformat(), args.first_version, args.last_version)
+    authorize(args.root_private, args.publisher, expiry.isoformat(), args.first_version, args.last_version,
+              channel=args.channel, package_name=args.package_name.strip())
 
 if __name__ == "__main__":
     main()

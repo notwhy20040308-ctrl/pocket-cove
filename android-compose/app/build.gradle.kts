@@ -109,6 +109,27 @@ fun Map<String, Any?>.boolOrNull(key: String): Boolean? =
   this[key] as? Boolean
 
 val repoRootDir: File? = rootDir.parentFile
+val privateOverlayDir: File? = providers.gradleProperty("privateOverlayDir")
+  .orElse(providers.environmentVariable("AGENT_POCKET_OVERLAY_DIR"))
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?.let(::File)
+  ?.takeIf { it.isDirectory }
+val privateJavaDir: File? = providers.gradleProperty("privateJavaDir")
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?.let(::File)
+  ?.takeIf { it.isDirectory }
+val privateAssetsDir: File? = providers.gradleProperty("privateAssetsDir")
+  .orNull
+  ?.trim()
+  ?.takeIf { it.isNotEmpty() }
+  ?.let(::File)
+  ?.takeIf { it.isDirectory }
+val overlayResDir: File? = privateOverlayDir?.resolve("android-compose/app-res")?.takeIf { it.isDirectory }
+
 val excludeInternalBrand = providers.gradleProperty("excludeInternalBrand")
   .orNull
   ?.trim()
@@ -123,6 +144,9 @@ if (repoRootDir != null) {
   mergedBrandMap.putAll(readBrandJsonMap(repoRootDir.resolve("config/brand.json")))
   if (!excludeInternalBrand) {
     mergedBrandMap.putAll(readBrandJsonMap(repoRootDir.resolve("config/brand.internal.json")))
+    privateOverlayDir?.resolve("config/brand.internal.json")?.let { overlayBrand ->
+      mergedBrandMap.putAll(readBrandJsonMap(overlayBrand))
+    }
   }
 }
 if (customBrandFileProp != null) {
@@ -232,6 +256,18 @@ android {
     }
   }
   sourceSets.configureEach {
+    if (name == "main") {
+      if (privateJavaDir != null) {
+        java.directories.add(privateJavaDir.absolutePath)
+      } else {
+        java.directories.add("src/ossConfig/java")
+      }
+      if (overlayResDir != null) {
+        res.directories.add(overlayResDir.absolutePath)
+      } else {
+        res.directories.add("src/ossRes")
+      }
+    }
     if (name == "nonMinifiedBenchmark" || name == "benchmarkBenchmark") {
       manifest.srcFile("src/benchmark/AndroidManifest.xml")
     }
@@ -273,6 +309,9 @@ androidComponents.onVariants { variant ->
     generateBrandRes,
     GenerateBrandResourcesTask::outputDir,
   )
+  if (privateAssetsDir != null) {
+    variant.sources.assets?.addStaticSourceDirectory(privateAssetsDir.absolutePath)
+  }
 }
 
 baselineProfile {
@@ -286,15 +325,11 @@ dependencies {
   implementation(project(":core:ui-contract"))
   implementation(project(":core:ui-components"))
   implementation(project(":core:material-engine"))
-  rootDir.resolve("skins")
-    .listFiles { dir ->
-      dir.isDirectory &&
-        dir.name.startsWith("skin-") &&
-        dir.resolve("build.gradle.kts").isFile
-    }
-    ?.sortedBy { it.name }
-    ?.forEach { skinDir ->
-      implementation(project(":skins:${skinDir.name}"))
+  rootProject.subprojects
+    .filter { it.path.startsWith(":skins:") }
+    .sortedBy { it.path }
+    .forEach { skinProject ->
+      implementation(skinProject)
     }
   rootProject.subprojects
     .filter { it.path.startsWith(":extensions:") }

@@ -11,9 +11,48 @@ import re
 import shutil
 import subprocess
 import uuid
+import zipfile
+
+DEFAULT_PACKAGE_NAME = "com.pocketcove.app"
+CHANGELOG_ASSET_ENTRY = "assets/release-changelog.json"
 
 
-def verify(toolchain, apk, expected_signer):
+def extract_release_notes_from_apk(apk_path, version_name, version_code):
+    """Read matching release notes from bundled assets/release-changelog.json inside an APK."""
+    try:
+        with zipfile.ZipFile(apk_path, "r") as archive:
+            if CHANGELOG_ASSET_ENTRY not in archive.namelist():
+                return None
+            raw = archive.read(CHANGELOG_ASSET_ENTRY).decode("utf-8-sig")
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError):
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    releases = data.get("releases") if isinstance(data, dict) else None
+    if not isinstance(releases, list):
+        return None
+    target_vc = int(version_code)
+    target_ver = str(version_name).strip()
+    for entry in releases:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("versionCode") != target_vc:
+            continue
+        entry_ver = str(entry.get("versionName", "")).strip()
+        if target_ver and entry_ver != target_ver:
+            continue
+        title = str(entry.get("title", "")).strip()
+        raw_highlights = entry.get("highlights")
+        highlights = [str(item).strip() for item in raw_highlights] if isinstance(raw_highlights, list) else []
+        highlights = [item for item in highlights if item]
+        if title and highlights:
+            return "\n".join([title, *[f"• {item}" for item in highlights]])
+    return None
+
+
+def verify(toolchain, apk, expected_signer, *, package_name=DEFAULT_PACKAGE_NAME):
     def run(*command):
         return subprocess.check_output(command, text=True, encoding="utf-8", errors="replace")
 
@@ -37,12 +76,13 @@ def verify(toolchain, apk, expected_signer):
             last_err = err
     if badging is None:
         raise last_err or SystemExit("No working aapt2/aapt binary found")
-    package = re.search(r"^package: name='com\.pocketcove\.app' versionCode='([1-9]\d*)' versionName='([^']+)'", badging, re.M)
+    escaped_pkg = re.escape(package_name)
+    package = re.search(rf"^package: name='{escaped_pkg}' versionCode='([1-9]\d*)' versionName='([^']+)'", badging, re.M)
     if not package:
-        raise SystemExit("APK package or version is invalid")
+        raise SystemExit(f"APK package or version is invalid (expected package {package_name})")
     with apk.open("rb") as file:
         checksum = hashlib.file_digest(file, "sha256").hexdigest()
-    return {"packageName": "com.pocketcove.app", "versionCode": int(package[1]), "versionName": package[2],
+    return {"packageName": package_name, "versionCode": int(package[1]), "versionName": package[2],
             "sha256": checksum, "signerSha256": expected_signer, "bytes": apk.stat().st_size}
 
 
@@ -55,14 +95,15 @@ def _load_sibling_module(name, filename):
 
 
 def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_bases=3,
-            keep_versions=None, prune_grace_seconds=600):
+            keep_versions=None, prune_grace_seconds=600, package_name=DEFAULT_PACKAGE_NAME,
+            notes=None, require_notes=False):
     helper = _load_sibling_module("pocket_update_artifacts", "update_artifacts.py")
     if update_signer is None:
         configured = directory.parent / "keys" / "update-publisher"
         if configured.exists():
             update_signer = configured
     if update_signer is not None:
-        helper.load_key(update_signer)
+        helper.load_key(update_signer, package_name=package_name)
     directory.mkdir(parents=True, exist_ok=True)
     current = directory / "current.json"
     token = uuid.uuid4().hex
@@ -71,8 +112,20 @@ def publish(apk, directory, toolchain, signer, *, update_signer=None, delta_base
     # Stage directly inside `directory` so Windows NTFS preserves inherited ACLs on `os.replace`.
     try:
         shutil.copyfile(apk, staged)
-        record = verify(toolchain, staged, signer)
+        if package_name == DEFAULT_PACKAGE_NAME:
+            record = verify(toolchain, staged, signer)
+        else:
+            record = verify(toolchain, staged, signer, package_name=package_name)
         version = record["versionCode"]
+        explicit_notes = notes.strip() if isinstance(notes, str) else ""
+        resolved_notes = explicit_notes or extract_release_notes_from_apk(staged, record["versionName"], version)
+        if require_notes and not resolved_notes:
+            raise SystemExit(
+                f"RELEASE GATE BLOCKED: APK v{record['versionName']} (versionCode={version}) has no matching release "
+                f"changelog entry in {CHANGELOG_ASSET_ENTRY} and no --notes override."
+            )
+        if resolved_notes:
+            record["notes"] = resolved_notes
         retention = _load_sibling_module("pocket_ota_retention", "ota_retention.py")
         with retention.ota_publish_lock(directory):
             previous = None
@@ -152,10 +205,16 @@ def main():
     parser.add_argument("--signer-sha256", required=True)
     parser.add_argument("--update-signer", type=Path)
     parser.add_argument("--delta-bases", type=int, choices=range(1, 6), default=3)
+    parser.add_argument("--package-name", default=DEFAULT_PACKAGE_NAME,
+                        help=f"Expected Android applicationId (default: {DEFAULT_PACKAGE_NAME})")
     parser.add_argument("--keep-versions", type=int, default=None,
                         help="Optional: prune older unreferenced OTA artifacts after publish, keeping at least N versions")
     parser.add_argument("--prune-grace-seconds", type=int, default=600,
                         help="Grace window in seconds protecting recently modified OTA files during pruning (default: 600)")
+    parser.add_argument("--notes", type=str, default=None,
+                        help="Optional release notes override; defaults to matching entry in APK assets/release-changelog.json")
+    parser.add_argument("--require-notes", action="store_true",
+                        help="Fail publish if neither --notes nor a matching bundled release-changelog.json entry is present")
     args = parser.parse_args()
     if args.keep_versions is not None and args.keep_versions < 1:
         parser.error("--keep-versions must be >= 1")
@@ -166,7 +225,8 @@ def main():
         parser.error("Provide the SHA-256 fingerprint of the release signing certificate")
     record = publish(args.apk.resolve(strict=True), args.directory.resolve(), args.build_tools.resolve(strict=True), signer,
                      update_signer=args.update_signer, delta_bases=args.delta_bases,
-                     keep_versions=args.keep_versions, prune_grace_seconds=args.prune_grace_seconds)
+                     keep_versions=args.keep_versions, prune_grace_seconds=args.prune_grace_seconds,
+                     package_name=args.package_name.strip(), notes=args.notes, require_notes=args.require_notes)
     print(json.dumps(record, ensure_ascii=False))
 
 

@@ -82,6 +82,11 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
       throw new Error("Configure lanHost as the gateway's private IPv4 address");
     }
   }
+  const ingress = cfg.mobileIngressTokens;
+  if (ingress !== undefined && (!ingress || typeof ingress !== "object" || Array.isArray(ingress)
+      || Object.entries(ingress).some(([k, v]) => !["relay", "tailscale"].includes(k) ||
+        typeof v !== "string" || !/^[\w-]{32,128}$/.test(v) || v === cfg.appKey || v === cfg.runtimeToken)
+      || (ingress.relay && ingress.relay === ingress.tailscale))) throw new Error("Invalid mobileIngressTokens");
   const bridge = (value) => value ? {
     url: localBase(value.url), key: value.key,
     sessions: new Set(value.sessions ?? []), reconcile: value.reconcile === true
@@ -93,6 +98,7 @@ export async function readConfig(file = process.env.AGENT_POCKET_CONFIG ?? join(
     port,
     appKey: cfg.appKey,
     appPackageName: cfg.appPackageName,
+    mobileIngressTokens: ingress,
     runtimeToken: cfg.runtimeToken,
     agentBusUrl,
     defaultWorkspaces,

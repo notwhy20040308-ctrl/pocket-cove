@@ -85,8 +85,15 @@ def local_path(value):
     return PureWindowsPath(value)
 
 
+EXTRA_TOP_LEVEL_ROOTS = frozenset(
+    part.strip().lower()
+    for part in re.split(r"[,;]+", os.environ.get("AGENT_POCKET_MEDIA_EXTRA_ROOTS", ""))
+    if part.strip()
+)
+
+
 def allowed(file, root, session):
-    if root == file or root not in file.parents or len(root.parts) < 3:
+    if root == file or root not in file.parents:
         return False
     parts = [p.lower() for p in file.parts]
     if "brain" in parts:
@@ -95,6 +102,10 @@ def allowed(file, root, session):
     if "appdata" in parts:
         return False
     names = [p.lower() for p in root.parts[1:]]
+    if names and names[0] in EXTRA_TOP_LEVEL_ROOTS:
+        return True
+    if len(root.parts) < 3:
+        return False
     if names == ["ai", "outputs"]:
         return False
     return ("artifacts" in names or "outputs" in names or names[-1] in {".evidence", "docs", "assets", "exports", "review_bundle"} or

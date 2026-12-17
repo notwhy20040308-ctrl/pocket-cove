@@ -1607,9 +1607,62 @@ def check_window_blur_claims() -> list[str]:
     return errors
 
 
+def check_overlay_modules(overlay_root: pathlib.Path) -> tuple[list[str], list[str]]:
+    """Validate optional external private overlay skins and extensions with the same decoupling rules."""
+    errors: list[str] = []
+    advisories: list[str] = []
+    compose_overlay = overlay_root / "android-compose"
+    if not compose_overlay.is_dir():
+        return errors, advisories
+    overlay_mods: list[tuple[pathlib.Path, str, tuple[str, ...]]] = []
+    for _, skin_name in discover_skin_module_rels(compose_overlay):
+        deps = (":app", ":skins:", ":extensions:") if skin_name == "skin-glass" else (
+            ":app", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule"
+        )
+        overlay_mods.append((compose_overlay / "skins" / skin_name, f"overlay/skins/{skin_name}", deps))
+    for _, ext_name in discover_extension_module_rels(compose_overlay):
+        overlay_mods.append((
+            compose_overlay / "extensions" / ext_name,
+            f"overlay/extensions/{ext_name}",
+            (":app", ":skins:", ":extensions:", "kyant.backdrop", "kyant.capsule"),
+        ))
+    for mod, label, forbidden_tokens in overlay_mods:
+        gradle_file = mod / "build.gradle.kts"
+        raw = gradle_file.read_text(encoding="utf-8", errors="ignore")
+        no_comments = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", " ", raw)
+        for dep in forbidden_tokens:
+            if dep in no_comments:
+                errors.append(f"Forbidden Gradle dependency '{dep}' in {label}/build.gradle.kts")
+        for src_kind in ("main", "test"):
+            kotlin_root = mod / "src" / src_kind / "kotlin"
+            if not kotlin_root.exists():
+                continue
+            by_dir: dict[pathlib.Path, list[pathlib.Path]] = collections.defaultdict(list)
+            for kt in kotlin_root.rglob("*.kt"):
+                by_dir[kt.parent].append(kt)
+                rel_dir = kt.parent.relative_to(kotlin_root)
+                expected_pkg = ".".join(rel_dir.parts)
+                text = kt.read_text(encoding="utf-8", errors="ignore")
+                m = PKG_RE.search(text)
+                actual_pkg = m.group(1) if m else "<none>"
+                rel_label = f"{label}/{kt.relative_to(mod).as_posix()}"
+                if actual_pkg != expected_pkg:
+                    errors.append(f"Package mismatch in {rel_label}: expected '{expected_pkg}', got '{actual_pkg}'")
+                if mod.parent.name == "extensions":
+                    code = strip_comments_and_strings(text)
+                    for forbidden in FORBIDDEN_SKIN_SYMBOLS + EXTENSION_FORBIDDEN_SYMBOLS:
+                        if re.search(rf"\b{re.escape(forbidden)}\b", code):
+                            errors.append(f"Skin/optical symbol leakage '{forbidden}' forbidden in {rel_label}")
+            for d, files in by_dir.items():
+                if len(files) > MAX_FILES_PER_DIR:
+                    errors.append(f"Folder exceeds {MAX_FILES_PER_DIR} files ({len(files)}): {label}/{d.relative_to(mod).as_posix()}")
+    return errors, advisories
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Android UI decoupling, dependency-edge & test-sync gate.")
     parser.add_argument("--root", type=pathlib.Path, help="Override android-compose root directory (used by negative tests).")
+    parser.add_argument("--overlay-dir", type=pathlib.Path, help="Optional private overlay root containing android-compose/{skins,extensions}.")
     parser.add_argument("--diff", metavar="BASE_REF", help="Check diff against BASE_REF for fake source-grep tests.")
     parser.add_argument("--zombies", action="store_true", help="List advisory test-only prod candidates.")
     args = parser.parse_args()
@@ -1623,6 +1676,10 @@ def main() -> int:
         errors.append(str(exc))
     mod_errors, advisories = check_strict_modules()
     errors.extend(mod_errors)
+    if args.overlay_dir is not None:
+        ov_errors, ov_advisories = check_overlay_modules(args.overlay_dir.resolve())
+        errors.extend(ov_errors)
+        advisories.extend(ov_advisories)
     errors.extend(check_fake_source_grep_tests())
     errors.extend(check_dynamic_platform_and_mobile_routes())
     errors.extend(check_app_ui_layer_isolation())
