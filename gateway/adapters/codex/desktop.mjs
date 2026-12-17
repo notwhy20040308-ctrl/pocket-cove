@@ -646,10 +646,13 @@ export function codexDesktop(config, lookup, options = {}) {
       return interruptOwnedTurn({ call: (method, params) => native.call(method, params, owner) }, id, expectedTurnId);
     },
     async hasQueuedAdmission(id, admissionId) {
-      if (!candidate(id)) return false;
+      if (!candidate(id)) return;
       const owner = await native.binding();
       const queue = await native.call("thread/queue/list", { threadId: id, limit: 1 }, owner);
-      return Array.isArray(queue?.data) && queue.data.some(item => item?.id === admissionId);
+      if (!Array.isArray(queue?.data)) return;
+      if (queue.data.some(item => item?.id === admissionId)) return true;
+      // The bridge returns at most one entry. A different head is inconclusive.
+      if (!queue.data.length && queue.nextCursor == null) return false;
     },
     async retryQueuedStart(id, admissionId, canStart) {
       if (!candidate(id)) return;

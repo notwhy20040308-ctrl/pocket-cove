@@ -204,7 +204,11 @@ export function codexSessionCommands({ ensureRpc, nativeId, get, recordFor, titl
         desktop?.controls?.(id), late, observation);
       if (fact || !observation?.checkQueuePresence || !desktop?.hasQueuedAdmission) return fact;
       const { admissionId } = observation;
-      if (await desktop.hasQueuedAdmission(id, admissionId).catch(() => false)) {
+      const present = await desktop.hasQueuedAdmission(id, admissionId).catch(() => undefined);
+      if (present === false && observation.checkInlineStart) {
+        return { operationId, sessionId: "codex:" + id, state: "unconfirmed", admissionId, queueEmpty: true };
+      }
+      if (present) {
         return { operationId, sessionId: "codex:" + id, state: "queued", admissionId, queuePresent: true };
       }
     },

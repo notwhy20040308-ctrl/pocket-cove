@@ -10,7 +10,7 @@ import { codexSessionCommands } from "../../gateway/adapters/codex/session-comma
 import { sessionDelivery } from "../../gateway/application/session-delivery.mjs";
 import { operations } from "../../gateway/storage/operations.mjs";
 
-test("a current Codex queue admission stays pending past a day and survives a brief read failure", async t => {
+async function fixture(t) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const evidence = process.env.AGENT_POCKET_EVIDENCE ?? tmpdir();
   await mkdir(evidence, { recursive: true });
@@ -23,6 +23,7 @@ test("a current Codex queue admission stays pending past a day and survives a br
   const hour = 60 * 60 * 1000;
   let now = Date.now();
   let unavailable = false;
+  let empty = false;
   let queueReadFailures = 0;
   let historyFact;
   let store;
@@ -36,7 +37,8 @@ test("a current Codex queue admission stays pending past a day and survives a br
         queueReadFailures++;
         return res.writeHead(503).end();
       }
-      return res.end(JSON.stringify({ result: { data: [{ id: liveTicket }], nextCursor: "more" } }));
+      return res.end(JSON.stringify({ result: empty ? { data: [], nextCursor: null }
+        : { data: [{ id: liveTicket }], nextCursor: "more" } }));
     }
     res.writeHead(422).end();
   }).listen(0, "127.0.0.1");
@@ -70,6 +72,45 @@ test("a current Codex queue admission stays pending past a day and survives a br
     await worker.settled();
   };
   start();
+  return { get store() { return store; }, sessionId, tick, hour, liveTicket,
+    get queueReadFailures() { return queueReadFailures; },
+    restart:async () => { worker.stop(); await store.close(); start(); },
+    offline:value => { unavailable = value; }, drain:() => { empty = true; },
+    history:value => { historyFact = value; } };
+}
+
+test("an unconfirmed inline Codex admission leaves the pending list only after an empty native queue; late history still wins", async t => {
+  const f = await fixture(t);
+  let dispatched = 0;
+  const submit = () => f.store.send(f.sessionId, "live", "hello", () => {}, () => {
+    dispatched++;
+    return { admissionId:"lost-ticket", startUnconfirmed:true, nativeAccepted:true, idleAdmissionConfirmed:true };
+  }, { mode:"steer", canReconcile:true, expectedText:"hello" });
+  const send = await submit();
+  const waiting = () => f.store.pendingSnapshot(f.sessionId).pendingOperations.map(row => row.reference);
+  await f.tick(181000);
+  assert.deepEqual(waiting(),[send.reference], "another head with a cursor cannot prove absence");
+  f.offline(true);
+  await f.tick(31000);
+  assert.deepEqual(waiting(),[send.reference]);
+  f.offline(false);
+  f.drain();
+  await f.restart();
+  await f.tick(31000);
+  assert.deepEqual(waiting(),[]);
+  assert.equal(f.store.get("live").receiptState,"uncertain");
+  assert.equal(f.store.get("live").waitReason,"NATIVE_INPUT_UNCONFIRMED");
+  await assert.rejects(async () => submit(), { code:"DELIVERY_UNCERTAIN" });
+  assert.equal(dispatched,1);
+  f.history({state:"completed",sessionId:f.sessionId,operationId:"live",desktopInput:true,
+    observedText:"hello",turnId:"late-turn",inputId:"late-input"});
+  await f.tick(61000);
+  assert.equal(f.store.get("live").receiptState,"completed");
+});
+
+test("a current Codex queue admission stays pending past a day and survives a brief read failure", async t => {
+  const f = await fixture(t);
+  const { store, sessionId, tick, hour, liveTicket } = f;
   const send = (id, ticket) => store.send(sessionId, id, id, () => {},
     () => ({ admissionId: ticket, ticket }), { mode: "queue", canReconcile: true });
   const live = await send("live", liveTicket);
@@ -77,21 +118,19 @@ test("a current Codex queue admission stays pending past a day and survives a br
   await tick(23 * hour + 1000);
   await tick(2 * hour);
 
-  worker.stop();
-  await store.close();
-  start();
-  assert.deepEqual(store.pendingSnapshot(sessionId).pendingOperations.map(row => row.reference), [live.reference]);
-  assert.equal(store.getReference(live.reference).receiptState, "queued");
-  assert.equal(store.cancelableAdmissionId(sessionId, "live"), liveTicket);
+  await f.restart();
+  assert.deepEqual(f.store.pendingSnapshot(sessionId).pendingOperations.map(row => row.reference), [live.reference]);
+  assert.equal(f.store.getReference(live.reference).receiptState, "queued");
+  assert.equal(f.store.cancelableAdmissionId(sessionId, "live"), liveTicket);
 
-  unavailable = true;
+  f.offline(true);
   await tick(21 * hour);
-  assert.equal(queueReadFailures, 1);
-  assert.equal(store.getReference(live.reference).receiptState, "queued");
-  unavailable = false;
+  assert.equal(f.queueReadFailures, 1);
+  assert.equal(f.store.getReference(live.reference).receiptState, "queued");
+  f.offline(false);
   await tick(60_000);
 
-  historyFact = { state: "completed", operationId: "live", sessionId, admissionId: liveTicket, inputId: "native-input" };
+  f.history({ state: "completed", operationId: "live", sessionId, admissionId: liveTicket, inputId: "native-input" });
   await tick(2 * hour);
-  assert.equal(store.getReference(live.reference).receiptState, "completed");
+  assert.equal(f.store.getReference(live.reference).receiptState, "completed");
 });

@@ -189,6 +189,14 @@ function storedIdentity(row) {
   return nativeIdentity({ admissionId: row.admission_id, inputId: row.input_id, turnId: row.turn_id });
 }
 
+function unresolvedInlineStart(row, at) {
+  if (row.dispatch_mode !== "steer" || row.phase !== "recorded" || row.outcome !== "queued" ||
+      !row.admission_id || row.input_id || row.turn_id || row.history_visible_at != null ||
+      row.submitted_at == null || at - row.submitted_at < queueConfirmationWindowMs) return false;
+  const saved = JSON.parse(row.receipt ?? "{}");
+  return saved.startUnconfirmed === true && saved.ticket === row.admission_id;
+}
+
 function tracksNativeAdmission(row) {
   return row.next_check != null && row.dispatch_mode !== "steer" && ["accepted", "queued"].includes(row.outcome) &&
     ["accepted", "native_queued"].includes(row.queue_disposition) && row.admission_id && !row.input_id && !row.turn_id;
@@ -769,6 +777,10 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
     observationOffset(id) { return read.get(sha(id))?.observation_offset ?? undefined; },
     observationContext(id) {
       const row = read.get(sha(id));
+      if (row && unresolvedInlineStart(row, clock())) {
+        return { ...storedIdentity(row), nativeTarget:row.native_target ?? undefined,
+          checkQueuePresence:true, checkInlineStart:true };
+      }
       return row ? { ...storedIdentity(row), nativeTarget: row.native_target ?? undefined,
         ...(tracksNativeAdmission(row) && clock() - (row.updated ?? row.created) >= day - hour
           ? { checkQueuePresence: true } : {}) } : {};
@@ -962,7 +974,20 @@ export function operations(file, clock = Date.now, { observesTicketlessSteer = (
         return transaction(db, () => {
           const row = read.get(key);
           if (row?.operation_id !== operationId || row.session_id !== fact.sessionId ||
-              pending.has(key) || row.outcome !== "accepted") return;
+              pending.has(key)) return;
+          if (fact.state === "unconfirmed" && fact.queueEmpty === true) {
+            const at = clock();
+            if (fact.operationId !== operationId || fact.admissionId !== row.admission_id ||
+                !unresolvedInlineStart(row, at)) return;
+            // No queue entry and no native echo. Keep the original ticket for
+            // delayed evidence and idempotent replay, never resubmit the input.
+            const detail = { ...JSON.parse(row.receipt), ok:false, queued:false, status:409,
+              error:failure, message:uncertainMessage };
+            markUncertain.run(JSON.stringify(detail), at, at + lateReceiptIntervalMs, null, key);
+            wake(row, at);
+            return;
+          }
+          if (row.outcome !== "accepted") return;
           if (fact.state === "unconfirmed") {
             finish(JSON.stringify({ status: 502, error: failure, message: uncertainMessage }),
               "uncertain", clock(), null, key);
