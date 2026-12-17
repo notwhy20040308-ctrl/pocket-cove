@@ -15,7 +15,7 @@
   },
   "baseline": {
     "releaseVersion": "0.1.15",
-    "gatewayVersion": "0.1.0-coordination.277",
+    "gatewayVersion": "0.1.0-coordination.278",
     "androidPackageName": "com.pocketcove.app",
     "mobileRoutesRevision": "mobile-v2.6",
     "updatedAt": "2026-12-17T00:00:00Z"
@@ -115,9 +115,9 @@
       ],
       "summary": "开源平台能力矩阵与扩展契约",
       "hasDiagrams": false,
-      "sha256": "3ed0f971660f8bab403523933f5d63b728b24ea9f47a7f49c38edbec5965183f",
-      "bytes": 5913,
-      "lineCount": 34
+      "sha256": "97f7bc970d989029a2cfd92997acf76c0ccfd891c9697a5e8fdffeb7bf27ea8d",
+      "bytes": 6222,
+      "lineCount": 35
     },
     {
       "id": "05-core-api-contracts",
@@ -132,8 +132,8 @@
       ],
       "summary": "七个接口域及二期架构读取契约",
       "hasDiagrams": false,
-      "sha256": "1c4b4689bc2ddc48501d4ab979cbddf0cf8d18dd3104e682107d32ed1f3d7f6c",
-      "bytes": 17914,
+      "sha256": "c2e854cc959d825975505d46849629320c65d93273e95497d54bd44c4ea112ca",
+      "bytes": 18095,
       "lineCount": 122
     },
     {

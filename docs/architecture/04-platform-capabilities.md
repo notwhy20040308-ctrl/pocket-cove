@@ -5,7 +5,7 @@
 | 能力 | Codex | Antigravity | AI Studio |
 | --- | --- | --- | --- |
 | 建会话 | 桌面所有者支持或受管实例，创建后投首条；支持首轮预设审批与沙盒 | IDE 或 CLI 创建，首条随创建方式决定 | 选择已登记网页 |
-| queue / steer | 队列；所有者可用且轮次匹配时插队，空闲按 new_turn；支持中断重编与排队撤回回填（不误清队列） | 队列；原生 Agent API 与轮次决定即时可用性 | 浏览器桥排队发文字 |
+| queue / steer | 队列；所有者可用且轮次匹配时插队，空闲按 new_turn；支持中断重编、排队撤回回填（不误清队列），以及原生队列实证排空后自动结算未确认开轮的滞留票据 | 队列；原生 Agent API 与轮次决定即时可用性 | 浏览器桥排队发文字 |
 | 图片与文档预览 | localImage 指向本地文件；支持授权工作区内 Markdown 文档按需预览与脱敏 | media[].inlineData；支持授权工作区内 Markdown 文档按需预览与脱敏 | attachmentMode=none |
 | 进度与步骤 | rollout 工具、工具活动子项展开与按需文件 Diff（512 项偏移索引 + 有界扫描）、update_plan、子代理 | trajectory 工具、按需文件 Diff 与 update_steps | 页面忙闲与回复片段 |
 | 子代理 / 蜂群 | 原生父子线程 | 原生父子轨迹 | 无父子目录 |
@@ -32,3 +32,4 @@ APM 的 /swarm 任务与原生子代理关系分开读取。跨平台蜂群的�
 - **已归档会话检索与跨设备恢复**：Codex 与 Antigravity 均支持 `GET /api/agents/sessions?archivedOnly=true` 与 `POST S/unarchive`，客户端可按标题检索、按电脑筛选、只读回看历史并一键恢复至原主机。
 - **性能与大库隔离**：SQLite 读索引采用后台发布线程 + Node 22 空 `BLOB` 安全绑定（`COALESCE(?, X'')`），独立索引 Worker 内存与慢读隔离，避免主请求循环阻塞。
 - **开机自启与统一配置页（v0.1.14）**：`START.cmd` 优先识别免装绿色包内嵌 `runtime/node.exe`、支持 `--update` 2 MB 轻量热更与装完 Node 自动续跑；`/setup` 收敛为 3 步信息流（含手机扫码成功实时回执、`defaultWorkspaces` 工作区授权、折叠高阶运维抽屉与跨平台开机自启），配套 [Tailscale 5G 远程指南](../guides/remote-access-tailscale.md)。
+- **外挂扩展发现钩子（v0.1.15+）**：网关适配器与 BFF 目录支持通过 `AGENT_POCKET_OVERLAY_DIR` 可选挂载外部扩展目录并自动回落解析核心模块；默认留空时仅加载开源仓内建模块。

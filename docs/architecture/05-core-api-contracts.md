@@ -41,7 +41,7 @@
 | 回复和工具图片目录 | 两者使用同一份目录清单。已登记工作区及指定的直接子工作树使用自身的 `artifacts`、`outputs`、`var/previews`。按 `defaultWorkspaces` 的项目键在 `toolMediaWorkspaces` 登记 `{worktreeParent,roots}` 可授权额外的只读图片目录。Antigravity 可读配置的 `antigravityBrain` 下本会话的图片。会话级 `richMediaRoots` 优先，空数组关闭图片。读取器按文件句柄复核目录、文件身份与图像格式，排除私有日志、链接和重解析点。原生工具返回的图块绑定调用与会话。 |
 | POST S/messages | text、operationId、mode=queue 或 steer。线上字段是 attachments（最多 8 个 ID 或带 id 的对象）；attachmentIds 是服务内部名称 |
 | POST S/steer | 运行中带匹配的 expectedTurnId，空闲且 immediate.target=new_turn 时省略该字段。按 sendModes 决定可用性 |
-| GET /api/operations/{operationId}、GET S/operations | 重连用原操作号查回执。同号不同载荷冲突。收到 accepted 后仍需跟踪投递结果 |
+| GET /api/operations/{operationId}、GET S/operations | 重连用原操作号查回执。同号不同载荷冲突。收到 accepted 后仍需跟踪投递结果；若 Codex 已获票据但长期未确认开轮且实证原生队列已排空，则自动移出 `pendingOperations` 并保留原票据为待核对，避免永久卡在等待发送 |
 | POST S/interrupt、POST S/stop | mode=interrupt_turn 或 emergency_stop；可带 expectedTurnId、clearQueue，按能力分别呈现，支持中断重编与排队撤回回填且不误清其余队列 |
 | 编辑历史并重发 | Android 有能力门控的 POST S/turns/{messageId}/edit 调用方；当前会话路由尚未注册 edit 处理器。手机在能力出现前保持入口关闭 |
 
