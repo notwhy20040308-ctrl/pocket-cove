@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { createGateway } from "../gateway/create-gateway.mjs";
 import {
+  externalizeHtmlInlineImages,
   extractHtmlImageRefs,
   extractHtmlTextAssetRefs,
   extractMarkdownImageRefs,
@@ -445,4 +446,101 @@ test("end-to-end HTTP review=meta/body & view=document serve HTML embeddedMedia 
   const plain = await plainRes.json();
   assert.equal(plain.embeddedMedia?.length, 2);
   assert.equal(plain.embeddedAssets?.length, 2);
+});
+
+test("end-to-end HTTP externalizes >512KiB self-contained HTML inline data:image blobs without truncating markup", { skip: process.platform !== "win32" }, async (t) => {
+  const baseTmp = join(process.cwd(), ".tmp");
+  await mkdir(baseTmp, { recursive: true });
+  const root = await mkdtemp(join(baseTmp, "html-inline-datauri-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const convId = "htmlinline9999";
+  const sessionKey = `antigravity:${convId}`;
+  const brain = join(root, "brain");
+  const convDir = join(brain, convId);
+  const logs = join(convDir, ".system_generated", "logs");
+  await mkdir(logs, { recursive: true });
+
+  // Generate 2 real high-entropy WebP/PNG data URIs totaling >700 KiB so raw HTML exceeds 512 KiB
+  const py = process.env.AGENT_POCKET_MEDIA_PYTHON || "python";
+  const { stdout: b64Out } = await exec(py, ["-I", "-B", "-c", [
+    "import base64, io, json, os; from PIL import Image",
+    "def mk(fmt, size):",
+    "  raw = os.urandom(size[0]*size[1]*3)",
+    "  im = Image.frombytes('RGB', size, raw)",
+    "  buf = io.BytesIO(); im.save(buf, fmt); return base64.b64encode(buf.getvalue()).decode('ascii')",
+    "print(json.dumps([mk('WEBP', (640, 480)), mk('PNG', (400, 300))]))",
+  ].join("\n")], { windowsHide: true });
+  const [webpB64, pngB64] = JSON.parse(b64Out.trim());
+  assert.ok(webpB64.length + pngB64.length > 560_000, "fixture inline data URIs should exceed 512 KiB");
+
+  const htmlPath = join(convDir, "self_contained_gallery.html");
+  const htmlContent = [
+    "<!doctype html><html><head><title>Self Contained</title></head><body>",
+    `<img id="shot1" src="data:image/webp;base64,${webpB64}">`,
+    `<img id="shot2" src="data:image/png;base64,${pngB64}">`,
+    `<img id="shot1_dup" src="data:image/webp;base64,${webpB64}">`,
+    "<script>window.__READY__ = true;</script>",
+    "</body></html>",
+  ].join("\n");
+  assert.ok(Buffer.byteLength(htmlContent, "utf8") > 560_000);
+  await writeFile(htmlPath, htmlContent, "utf8");
+
+  const { html: rewrittenPreview, inlineImages } = externalizeHtmlInlineImages(htmlContent);
+  assert.equal(inlineImages.length, 2, "duplicate inline data URI should be deduplicated");
+  assert.ok(rewrittenPreview.length < 1024, "rewritten markup should drop below 1 KiB");
+
+  const msgText = `查看图册 [self_contained_gallery.html](file:///${htmlPath.replaceAll("\\", "/")})`;
+  await writeFile(join(logs, "transcript.jsonl"), JSON.stringify({
+    step_index: 301,
+    type: "PLANNER_RESPONSE",
+    source: "MODEL",
+    status: "DONE",
+    content: msgText,
+    created_at: "2026-12-17T11:20:00.000Z",
+  }) + "\n", "utf8");
+
+  const appKey = "html-inline-e2e-key";
+  gateway = await createGateway({
+    stateDir: join(root, "state"),
+    appKey,
+    antigravityBrain: brain,
+    antigravityUsageSnapshot: null,
+    codexHome: root,
+    lumiDatabase: join(root, "unused.sqlite"),
+  });
+  const port = await listen(gateway.server);
+  const req = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Pocket-App-Key": appKey } });
+  const encodedKey = encodeURIComponent(sessionKey);
+
+  const hist = await (await req(`/api/agents/sessions/${encodedKey}/messages?limit=5`)).json();
+  const msg = hist.messages.find((m) => m.role === "assistant");
+  const docBase = `/api/agents/sessions/${encodedKey}/messages?view=document&messageId=${encodeURIComponent(msg.id)}&refIndex=0`;
+
+  const metaRes = await req(`${docBase}&review=meta`);
+  assert.equal(metaRes.status, 200);
+  const meta = await metaRes.json();
+  assert.equal(meta.docKind, "html");
+  assert.equal(meta.truncated, false, "externalized self-contained HTML must not truncate");
+  assert.equal(meta.embeddedMedia?.length, 2);
+  assert.ok(meta.embeddedMedia.every((m) => m.target.startsWith("__pocket_inline/")));
+
+  const bodyRes = await req(`${docBase}&review=body&event=${meta.review.eventId}&contentId=${meta.review.contentId}`);
+  assert.equal(bodyRes.status, 200);
+  const body = await bodyRes.json();
+  assert.equal(body.truncated, false);
+  assert.ok(body.content.includes("window.__READY__ = true;"), "trailing script must survive intact");
+  assert.ok(!body.content.includes("data:image/webp;base64,"), "large inline base64 blob should be externalized");
+
+  for (const item of meta.embeddedMedia) {
+    const fullRes = await req(`/api/agents/sessions/${encodedKey}/media/${item.mediaId}/full`);
+    assert.equal(fullRes.status, 200, `inline media /full failed for ${item.target}`);
+    assert.equal(fullRes.headers.get("content-type"), "image/webp");
+    const fullBytes = await fullRes.arrayBuffer();
+    assert.ok(fullBytes.byteLength > 100);
+  }
 });

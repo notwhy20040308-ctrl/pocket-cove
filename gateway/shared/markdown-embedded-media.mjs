@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { posix, win32 } from "node:path";
 
 const MAX_DOCUMENT_EMBEDDED_IMAGES = 64;
 const MAX_HTML_EMBEDDED_TEXT_ASSETS = 12;
+export const INLINE_HTML_MEDIA_PREFIX = "__pocket_inline/";
 const SUPPORTED_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif|bmp)$/i;
 const SUPPORTED_HTML_MEDIA_EXT = /\.(?:png|jpe?g|webp|gif|bmp|mp4)$/i;
 const HTML_TEXT_ASSET_MIME = Object.freeze({
@@ -310,7 +312,7 @@ export function extractHtmlImageRefs(content, documentFile, { maxImages = MAX_DO
   const tryAdd = (rawTarget, labelHint = "") => {
     if (out.length >= maxImages) return;
     const cleanTarget = normalizeHtmlRelativeTarget(rawTarget);
-    if (!cleanTarget) return;
+    if (!cleanTarget || cleanTarget.toLowerCase().startsWith(INLINE_HTML_MEDIA_PREFIX)) return;
     const key = cleanTarget.toLowerCase();
     if (seenTargets.has(key)) return;
     const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
@@ -411,4 +413,82 @@ export function extractHtmlTextAssetRefs(content, documentFile, { maxAssets = MA
     if (out.length >= maxAssets) return out;
   }
   return out;
+}
+
+const INLINE_IMAGE_DATA_URI_RE = /data:image\/(png|jpe?g|webp|gif|bmp)\s*;\s*base64\s*,([A-Za-z0-9+/=\s]{1024,})/gi;
+
+function isValidInlineImageMagic(bytes, ext) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 16) return false;
+  if (ext === "webp") {
+    return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  }
+  if (ext === "png") {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  }
+  if (ext === "jpg") {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (ext === "gif") {
+    return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  }
+  if (ext === "bmp") {
+    return bytes[0] === 0x42 && bytes[1] === 0x4d;
+  }
+  return false;
+}
+
+/**
+ * Replaces large inline `data:image/...;base64,...` blobs inside self-contained HTML
+ * reports with compact same-origin virtual paths (`__pocket_inline/<hash>.<ext>`) so
+ * HTML markup stays well below the 512 KiB text cap while images stream lazily
+ * through the existing rich-media WebP & cache pipeline.
+ */
+export function externalizeHtmlInlineImages(
+  rawHtml,
+  {
+    maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES,
+    minBase64Chars = 1024,
+    maxImageBytes = 8 * 1024 * 1024,
+    maxTotalBytes = 24 * 1024 * 1024,
+  } = {}
+) {
+  if (typeof rawHtml !== "string" || rawHtml.length < minBase64Chars || !/data:image\//i.test(rawHtml)) {
+    return { html: rawHtml, inlineImages: [] };
+  }
+  const inlineImages = [];
+  const byTarget = new Map();
+  let totalBytes = 0;
+
+  const html = rawHtml.replace(INLINE_IMAGE_DATA_URI_RE, (match, rawFmt, rawB64) => {
+    const cleanB64 = rawB64.replace(/\s+/g, "");
+    if (cleanB64.length < minBase64Chars) return match;
+    const estBytes = Math.floor((cleanB64.length * 3) / 4);
+    if (estBytes > maxImageBytes) return match;
+    const fmt = String(rawFmt).toLowerCase();
+    const ext = fmt === "jpeg" ? "jpg" : fmt;
+    const bytes = Buffer.from(cleanB64, "base64");
+    if (bytes.length < 16 || bytes.length > maxImageBytes || !isValidInlineImageMagic(bytes, ext)) {
+      return match;
+    }
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const target = `${INLINE_HTML_MEDIA_PREFIX}${digest.slice(0, 16)}.${ext}`;
+    if (byTarget.has(target)) return target;
+    if (inlineImages.length >= maxImages || totalBytes + bytes.length > maxTotalBytes) {
+      return match;
+    }
+    totalBytes += bytes.length;
+    const entry = {
+      target,
+      label: `inline-${String(inlineImages.length + 1).padStart(2, "0")}.${ext}`,
+      ext,
+      digest,
+      bytes,
+    };
+    byTarget.set(target, entry);
+    inlineImages.push(entry);
+    return target;
+  });
+
+  return { html, inlineImages };
 }

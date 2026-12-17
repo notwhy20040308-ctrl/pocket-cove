@@ -15,14 +15,20 @@ import {
   normalizeMarkdownFileTarget,
   safeDocumentLabel,
 } from "../shared/markdown-file-refs.mjs";
-import { extractHtmlTextAssetRefs } from "../shared/markdown-embedded-media.mjs";
+import {
+  externalizeHtmlInlineImages,
+  extractHtmlTextAssetRefs,
+} from "../shared/markdown-embedded-media.mjs";
 import { documentRoots, resolveAllowedDocumentPath, tempReportRoot } from "../contracts/document-roots.mjs";
 import { documentStorage } from "../storage/safe-document.mjs";
 
 const MAX_DOCUMENT_BYTES = 131072;
 const MAX_HTML_DOCUMENT_BYTES = 524288;
+const MAX_HTML_RAW_READ_BYTES = 16 * 1024 * 1024;
 const MAX_HTML_TEXT_ASSET_BYTES = 65536;
 const MAX_HTML_TEXT_ASSETS_TOTAL_BYTES = 262144;
+const MAX_INLINE_MEDIA_CACHE_BYTES = 32 * 1024 * 1024;
+const MAX_INLINE_MEDIA_CACHE_DOCS = 8;
 const READ_HEADROOM_BYTES = 8192;
 const MAX_FALLBACK_PAGES = 10;
 const MAX_CACHE_BYTES = 4 * 1024 * 1024;
@@ -63,6 +69,8 @@ export function documentPreview({
   const coalesceRead = createInFlightCoalescer();
   const redactedCache = new Map();
   let cachedBytes = 0;
+  const inlineMediaCache = new Map();
+  let inlineMediaCachedBytes = 0;
   const latestHandleByFile = new Map();
   const parsedRefsCache = new Map();
   const existsCache = new Map();
@@ -146,6 +154,37 @@ export function documentPreview({
     latestHandleByFile.set(fileKey, handleIdentity);
     if (latestHandleByFile.size > MAX_HANDLE_HINTS) {
       latestHandleByFile.delete(latestHandleByFile.keys().next().value);
+    }
+  }
+
+  function getCachedInlineImages(identity) {
+    if (!identity) return undefined;
+    const hit = inlineMediaCache.get(identity);
+    if (!hit) return undefined;
+    inlineMediaCache.delete(identity);
+    inlineMediaCache.set(identity, hit);
+    return hit.inlineImages;
+  }
+
+  function putCachedInlineImages(identity, inlineImages) {
+    if (!identity || !inlineImages?.length) return;
+    const totalBytes = inlineImages.reduce((sum, item) => sum + (item.bytes?.length ?? 0), 0);
+    if (totalBytes > MAX_INLINE_MEDIA_CACHE_BYTES) return;
+    const existing = inlineMediaCache.get(identity);
+    if (existing) {
+      inlineMediaCachedBytes -= existing.totalBytes;
+      inlineMediaCache.delete(identity);
+    }
+    inlineMediaCache.set(identity, { inlineImages, totalBytes });
+    inlineMediaCachedBytes += totalBytes;
+    while (
+      (inlineMediaCachedBytes > MAX_INLINE_MEDIA_CACHE_BYTES || inlineMediaCache.size > MAX_INLINE_MEDIA_CACHE_DOCS) &&
+      inlineMediaCache.size > 0
+    ) {
+      const oldestKey = inlineMediaCache.keys().next().value;
+      const oldest = inlineMediaCache.get(oldestKey);
+      inlineMediaCachedBytes -= oldest.totalBytes;
+      inlineMediaCache.delete(oldestKey);
     }
   }
 
@@ -256,15 +295,20 @@ export function documentPreview({
     throw notFound();
   }
 
-  async function readOrVerifyFile(file, roots, maxDocBytes, signal, { topLevelOnly = false } = {}) {
-    const maxBytes = maxDocBytes + READ_HEADROOM_BYTES;
+  async function readOrVerifyFile(file, roots, maxDocBytes, signal, { topLevelOnly = false, isHtml = false } = {}) {
+    const readMaxBytes = (isHtml ? MAX_HTML_RAW_READ_BYTES : maxDocBytes) + READ_HEADROOM_BYTES;
     const canonicalFile = process.platform === "win32" ? file.toLowerCase() : file;
-    const fileKey = `${canonicalFile}\0${maxBytes}\0${topLevelOnly ? "1" : "0"}`;
-    const flightKey = JSON.stringify([canonicalFile, maxBytes, topLevelOnly, roots]);
+    const fileKey = `${canonicalFile}\0${maxDocBytes}\0${topLevelOnly ? "1" : "0"}\0${isHtml ? "h" : "m"}`;
+    const flightKey = JSON.stringify([canonicalFile, maxDocBytes, topLevelOnly, isHtml, roots]);
     return coalesceRead(flightKey, signal, async (sharedSignal) => {
       const knownHandle = latestHandleByFile.get(fileKey);
-      const cachedKey = knownHandle ? `${knownHandle}\0${maxBytes}` : undefined;
-      const cached = cachedKey ? redactedCache.get(cachedKey) : undefined;
+      const cachedKey = knownHandle ? `${knownHandle}\0${maxDocBytes}` : undefined;
+      let cached = cachedKey ? redactedCache.get(cachedKey) : undefined;
+      let cachedInline = cached?.hasInlineImages ? getCachedInlineImages(cached.identity) : [];
+      if (cached?.hasInlineImages && !cachedInline) {
+        // Inline image buffers were evicted from the bounded cache; force a fresh read.
+        cached = undefined;
+      }
       if (cached) {
         touchRedactedCache(cachedKey, cached);
       }
@@ -273,7 +317,7 @@ export function documentPreview({
         {
           file,
           roots,
-          maxBytes,
+          maxBytes: readMaxBytes,
           topLevelOnly,
           ...(cached?.handleIdentity ? { ifHandleIdentity: cached.handleIdentity } : {}),
         },
@@ -282,29 +326,36 @@ export function documentPreview({
 
       if (readResult.notModified === true && cached && readResult.handleIdentity === cached.handleIdentity) {
         touchRedactedCache(cachedKey, cached);
-        return cached;
+        return { entry: cached, inlineImages: cachedInline ?? [] };
       }
 
       const rawUtf8 = readResult.bytes.toString("utf8").replace(/^\uFEFF/, "");
-      const redacted = redactTextForPreview(rawUtf8, {
+      const { html: preparedUtf8, inlineImages } = isHtml
+        ? externalizeHtmlInlineImages(rawUtf8)
+        : { html: rawUtf8, inlineImages: [] };
+      const redacted = redactTextForPreview(preparedUtf8, {
         maxBytes: maxDocBytes,
-        maxInputBytes: maxBytes,
+        maxInputBytes: maxDocBytes + READ_HEADROOM_BYTES,
         stripAbsolutePathHeaders: false,
       });
       const truncated = readResult.hasMore || redacted.truncated;
       const entry = {
-        maxBytes,
+        maxBytes: maxDocBytes,
         handleIdentity: typeof readResult.handleIdentity === "string" ? readResult.handleIdentity : null,
         identity: readResult.identity,
         content: redacted.text,
         truncated,
         byteLength: redacted.byteLength,
         mtimeMs: readResult.mtimeMs,
+        hasInlineImages: inlineImages.length > 0,
         estBytes: redacted.byteLength + 512,
         routes: new Map(),
       };
       putRedactedCache(fileKey, entry.handleIdentity, entry);
-      return entry;
+      if (inlineImages.length) {
+        putCachedInlineImages(entry.identity, inlineImages);
+      }
+      return { entry, inlineImages };
     });
   }
 
@@ -372,7 +423,7 @@ export function documentPreview({
       '"' +
       sha(
         JSON.stringify([
-          resolved.docKind === "html" ? "doc-preview-html-v2" : "doc-preview-v1",
+          resolved.docKind === "html" ? "doc-preview-html-v3" : "doc-preview-v1",
           key,
           messageId,
           refIndex,
@@ -435,19 +486,24 @@ export function documentPreview({
     if (resolved.error) throw resolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
 
     // 5. Verify current regular-file handle identity (and read bounded bytes only on miss/change).
-    const maxDocBytes = resolved.docKind === "html" ? MAX_HTML_DOCUMENT_BYTES : MAX_DOCUMENT_BYTES;
+    const isHtml = resolved.docKind === "html";
+    const maxDocBytes = isHtml ? MAX_HTML_DOCUMENT_BYTES : MAX_DOCUMENT_BYTES;
     const effectiveRoots = resolved.isTempReport ? [resolved.root] : roots;
     let entry;
+    let inlineImages = [];
     try {
-      entry = await readOrVerifyFile(resolved.file, effectiveRoots, maxDocBytes, signal, {
+      const verified = await readOrVerifyFile(resolved.file, effectiveRoots, maxDocBytes, signal, {
         topLevelOnly: resolved.isTempReport === true,
+        isHtml,
       });
+      entry = verified.entry;
+      inlineImages = verified.inlineImages ?? [];
     } catch (error) {
       if (error?.code === "ENOENT" || error?.code === "ENOTDIR") throw fileMissing();
       throw error;
     }
 
-    const embeddedAssets = resolved.docKind === "html"
+    const embeddedAssets = isHtml
       ? await readHtmlEmbeddedAssets(resolved.file, entry.content, effectiveRoots, signal, {
           topLevelOnly: resolved.isTempReport === true,
         })
@@ -476,6 +532,7 @@ export function documentPreview({
       workspace,
       sourceRevision: currentRev,
       payload,
+      ...(inlineImages.length ? { inlineImages } : {}),
       validator: routeMeta.validator,
       etag,
       varies: routeMeta.varies,

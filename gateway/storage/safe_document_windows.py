@@ -15,6 +15,7 @@ import threading
 ALLOWED_EXTENSIONS = {".md", ".markdown", ".html", ".htm"}
 HTML_ASSET_EXTENSIONS = {".css", ".js", ".mjs", ".svg"}
 MAX_READ_LIMIT = 512 * 1024 + 8192
+MAX_HTML_READ_LIMIT = 16 * 1024 * 1024 + 8192
 DEFAULT_IDLE_SEC = 25.0
 FORBIDDEN_NAMES = {
     ".git",
@@ -239,8 +240,10 @@ def read_verified_document(request):
     if request.get("topLevelOnly") is True and len(rel.parts) != 1:
         raise AccessRejected("FORBIDDEN", "outside_roots")
 
+    ext = file_path.suffix.lower()
+    read_limit = MAX_HTML_READ_LIMIT if ext in {".html", ".htm"} else MAX_READ_LIMIT
     max_read = int(request.get("maxBytes", 131072 + 8192))
-    if max_read < 1 or max_read > MAX_READ_LIMIT:
+    if max_read < 1 or max_read > read_limit:
         max_read = 131072 + 8192
 
     canonical = root / rel

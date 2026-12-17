@@ -305,23 +305,26 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return media.length ? { ...publicDetail, media } : publicDetail;
   }
 
-  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content, docKind }, signal) {
+  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content, docKind, inlineImages = [] }, signal) {
     if (!readable(key, session) || typeof content !== "string") return [];
     const isHtml = docKind === "html";
     if (!isHtml && !content.includes("![")) return [];
     const extracted = isHtml
       ? extractHtmlImageRefs(content, documentFile)
       : extractMarkdownImageRefs(content, documentFile);
-    if (!extracted.length) return [];
     const allowed = rootsFor(key, workspace);
-    if (!allowed.length) return [];
-    const eligible = extracted.filter(item => isAllowedFile(allowed, item.file));
-    if (!eligible.length) return [];
+    const eligible = allowed.length ? extracted.filter(item => isAllowedFile(allowed, item.file)) : [];
+    const validInline = isHtml && Array.isArray(inlineImages)
+      ? inlineImages.filter(img => img && typeof img.target === "string" && typeof img.ext === "string" &&
+          typeof img.digest === "string" && Buffer.isBuffer(img.bytes) && img.bytes.length > 0)
+      : [];
+    if (!eligible.length && !validInline.length) return [];
 
     const normalizedDoc = typeof documentFile === "string" ? documentFile.replaceAll("/", "\\").toLowerCase() : "";
     const stateKey = JSON.stringify(["document", key, normalizedDoc || messageId || ""]);
     const uniqueFiles = [...new Set(eligible.map(item => item.file))];
-    const source = hash(JSON.stringify([allowed, uniqueFiles]));
+    const inlineSig = validInline.map(img => [img.target, img.digest]);
+    const source = hash(JSON.stringify([allowed, uniqueFiles, inlineSig]));
     let state = messages.get(stateKey);
     if (state && (state.until <= clock() || state.source !== source)) {
       revoke(state);
@@ -389,6 +392,66 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
         expiresAt: new Date(grant.until).toISOString(),
       });
     }
+
+    if (validInline.length) {
+      const inlineResults = await Promise.all(validInline.map(async (img) => {
+        if (deadline.aborted) return null;
+        const slot = `inline:${img.target.toLowerCase()}`;
+        const identity = `result-${img.digest}`;
+        let grant = state.files.get(slot);
+        if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+          if (grant) dropGrant(grant);
+          const request = { session: key, roots: allowed, mime: img.ext };
+          let preview;
+          if (storage.inspect) {
+            try {
+              const { identity: checked, ...details } = await storage.inspect(
+                { ...request, bytes: img.bytes, identity },
+                deadline
+              );
+              if (checked !== identity) return null;
+              preview = details;
+            } catch {
+              signal?.throwIfAborted();
+              return null;
+            }
+          } else {
+            preview = { variants: ["thumb", "full"], sizeBytes: img.bytes.length };
+          }
+          if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+          grant = {
+            id: randomBytes(16).toString("base64url"),
+            key,
+            messageId,
+            documentFile: normalizedDoc || "document",
+            source,
+            request,
+            inlineBytes: img.bytes,
+            identity,
+            preview,
+            tags: new Map(),
+            until: state.until,
+            revision: revision(["document-inline", key, normalizedDoc, slot, identity]),
+          };
+          state.files.set(slot, grant);
+          grants.set(grant.id, grant);
+        }
+        const { transcode: _transcode, ...publicPreview } = grant.preview ?? {};
+        return {
+          target: img.target,
+          kind: publicPreview.kind || "image",
+          label: img.label,
+          ...publicPreview,
+          mediaId: grant.id,
+          revision: grant.revision,
+          expiresAt: new Date(grant.until).toISOString(),
+        };
+      }));
+      for (const entry of inlineResults) {
+        if (entry) results.push(entry);
+      }
+    }
+
     if (!state.files.size && messages.get(stateKey) === state) revoke(state);
     return results;
   }
@@ -411,12 +474,16 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
       return slot?.bytes ?? Boolean(slot);
     }
     if (grant.documentFile) {
+      let ok;
       if (reader.mediaSource && grant.messageId) {
         const view = await reader.mediaSource(grant.messageId, signal);
-        return inScope(grant, view) && view.message?.id === grant.messageId;
+        ok = inScope(grant, view) && view.message?.id === grant.messageId;
+      } else {
+        const page = await reader.page(null, 1, { includeProject: false, signal });
+        ok = inScope(grant, page);
       }
-      const page = await reader.page(null, 1, { includeProject: false, signal });
-      return inScope(grant, page);
+      if (!ok) return false;
+      return grant.inlineBytes ?? true;
     }
     if (reader.mediaSource) {
       const view = await reader.mediaSource(grant.messageId, signal);

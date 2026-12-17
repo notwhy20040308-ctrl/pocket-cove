@@ -77,7 +77,12 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
           payload:doc.payload,
           locator:{...source,rev:doc.sourceRevision},
           evidence:doc.payload.mtimeMs,
-          mediaContext:{ session:doc.session, workspace:doc.workspace, messageId:source.messageId },
+          mediaContext:{
+            session:doc.session,
+            workspace:doc.workspace,
+            messageId:source.messageId,
+            ...(doc.inlineImages?.length ? { inlineImages: doc.inlineImages } : {}),
+          },
         };
       }
       const owner = coordination.peer(source.key);
@@ -100,6 +105,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         documentFile,
         content,
         docKind,
+        inlineImages: mediaContext.inlineImages,
       }, signal);
     },
   });
@@ -409,6 +415,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               documentFile: result.reviewFile,
               content: result.payload.content,
               docKind: result.payload?.docKind,
+              inlineImages: result.inlineImages,
             }, signal).catch(() => []);
           }
         } finally { res.off("close", abort); }
