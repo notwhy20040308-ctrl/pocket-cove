@@ -46,9 +46,16 @@ def desktop_entry(action, path, node, *, shortcuts=None, detector=find_codex, na
             name = "Codex（AgentPocket）.lnk" if config.get("codexNativeDesktop") else "Codex（Pocket Cove）.lnk"
             ensure_shortcut(folder / name, pythonw, subprocess.list2cmdline(["-B", str(script)]), root)
             return "SHORTCUT_READY"
-        launch([str(pythonw), "-B", str(script)], cwd=root, stdin=subprocess.DEVNULL,
-               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-               creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        base_flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        breakaway_flag = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+        try:
+            launch([str(pythonw), "-B", str(script)], cwd=root, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=base_flags | breakaway_flag)
+        except PermissionError:
+            launch([str(pythonw), "-B", str(script)], cwd=root, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=base_flags)
         return "OPEN_REQUESTED"
 
 

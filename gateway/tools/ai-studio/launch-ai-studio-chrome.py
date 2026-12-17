@@ -81,13 +81,25 @@ def profile_in_use(profile):
     raise ctypes.WinError(error)
 
 
+CREATE_BREAKAWAY_FROM_JOB = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+
+
+def spawn_detached(command, *, extra_flags=0):
+    """Launch a long-lived desktop/tray child outside any parent gateway memory Job Object."""
+    base_flags = extra_flags | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        return subprocess.Popen(command, creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB)
+    except PermissionError:
+        return subprocess.Popen(command, creationflags=base_flags)
+
+
 def start_tray(profile, browser, start_hidden):
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     command = [str(pythonw if pythonw.is_file() else sys.executable), "-B", "-X", "utf8", str(TRAY),
                "--profile-dir", str(profile), "--browser", str(browser)]
     if start_hidden:
         command.append("--start-hidden")
-    subprocess.Popen(command, creationflags=subprocess.CREATE_NO_WINDOW)
+    spawn_detached(command, extra_flags=subprocess.CREATE_NO_WINDOW)
 
 
 def main(argv=None):
@@ -141,7 +153,7 @@ def main(argv=None):
         if first_run:
             command.append(manager)
         command.append(STUDIO)
-        subprocess.Popen(command)
+        spawn_detached(command)
         if not args.no_tray:
             start_tray(profile, browser, args.start_hidden)
     except subprocess.CalledProcessError as error:

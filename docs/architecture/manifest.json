@@ -15,7 +15,7 @@
   },
   "baseline": {
     "releaseVersion": "0.1.15",
-    "gatewayVersion": "0.1.0-coordination.281",
+    "gatewayVersion": "0.1.0-coordination.282",
     "androidPackageName": "com.pocketcove.app",
     "mobileRoutesRevision": "mobile-v2.6",
     "updatedAt": "2026-12-17T00:00:00Z"

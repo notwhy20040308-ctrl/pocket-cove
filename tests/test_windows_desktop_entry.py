@@ -124,6 +124,8 @@ class WindowsDesktopEntryTest(unittest.TestCase):
         self.assertEqual(action("open"), "OPEN_REQUESTED")
         launch.assert_called_once()
         self.assertEqual(launch.call_args.args[0][-1],str(root / "open-native-desktop.pyw"))
+        breakaway_flag = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+        self.assertTrue(launch.call_args.kwargs["creationflags"] & breakaway_flag)
         self.assertEqual((root / "bridge.auth").read_bytes(), auth)
         self.assertEqual(self.profile.read_bytes(), original)
         link.unlink()

@@ -44,16 +44,20 @@ class StudioLauncher(unittest.TestCase):
         self.err = self.enterContext(redirect_stderr(io.StringIO()))
 
     def test_default_edge_prepares_extension_then_launches_dedicated_profile(self):
-        def require_build(_command):
+        def require_build(_command, **_kwargs):
             self.build.assert_called_once()
         self.start.side_effect = require_build
         launcher.main(["--from-gateway-config", str(self.config)])
         extension = self.config.parent / "extensions/ai-studio-bridge"
         self.build.assert_called_once_with([sys.executable, "-B", "-X", "utf8", str(launcher.BUILD),
                                            "--from-gateway-config", str(self.config), str(extension)], check=True)
-        self.start.assert_called_once_with([str(self.edge), f"--user-data-dir={self.profile}",
-                                           *launcher.BACKGROUND_FLAGS, f"--load-extension={extension}",
-                                           "edge://extensions", launcher.STUDIO])
+        expected_flags = subprocess.CREATE_NEW_PROCESS_GROUP | launcher.CREATE_BREAKAWAY_FROM_JOB
+        self.start.assert_called_once_with(
+            [str(self.edge), f"--user-data-dir={self.profile}",
+             *launcher.BACKGROUND_FLAGS, f"--load-extension={extension}",
+             "edge://extensions", launcher.STUDIO],
+            creationflags=expected_flags,
+        )
         self.tray.assert_called_once_with(self.profile, self.edge, False)
         self.assertIn(str(extension), self.out.getvalue())
 
@@ -64,8 +68,12 @@ class StudioLauncher(unittest.TestCase):
         profile.mkdir()
         (profile / "Local State").write_text("{}", encoding="utf-8")
         launcher.main(["--chrome", str(chrome), "--profile-dir", str(profile), "--no-tray"])
-        self.start.assert_called_once_with([str(chrome), f"--user-data-dir={profile}",
-                                           *launcher.BACKGROUND_FLAGS, launcher.STUDIO])
+        expected_flags = subprocess.CREATE_NEW_PROCESS_GROUP | launcher.CREATE_BREAKAWAY_FROM_JOB
+        self.start.assert_called_once_with(
+            [str(chrome), f"--user-data-dir={profile}",
+             *launcher.BACKGROUND_FLAGS, launcher.STUDIO],
+            creationflags=expected_flags,
+        )
         self.assertIn("chrome://extensions", self.out.getvalue())
         self.tray.assert_not_called()
 
@@ -125,6 +133,117 @@ class StudioLauncher(unittest.TestCase):
             kernel.CloseHandle(handle)
         launcher.main([])
         self.start.assert_called_once()
+
+    def test_spawn_detached_falls_back_when_parent_job_denies_breakaway(self):
+        self.start.side_effect = [PermissionError("access denied"), "ok"]
+        result = launcher.spawn_detached(["demo.exe"], extra_flags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(result, "ok")
+        base = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        self.assertEqual(
+            self.start.call_args_list,
+            [
+                call(["demo.exe"], creationflags=base | launcher.CREATE_BREAKAWAY_FROM_JOB),
+                call(["demo.exe"], creationflags=base),
+            ],
+        )
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows Job Object integration")
+class StudioLauncherJobBreakaway(unittest.TestCase):
+    def test_spawn_detached_actually_breaks_out_of_win32_memory_job(self):
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+            )]
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel.SetInformationJobObject.restype = wintypes.BOOL
+        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+        kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        kernel.IsProcessInJob.restype = wintypes.BOOL
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.TerminateProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        job = kernel.CreateJobObjectW(None, None)
+        self.assertTrue(job)
+        h_parent = None
+        h_child = None
+        parent = None
+        try:
+            ext = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            ext.BasicLimitInformation.LimitFlags = 0x00000200 | 0x00000800  # JOB_MEMORY | BREAKAWAY_OK
+            ext.JobMemoryLimit = 2048 * 1024 * 1024
+            self.assertTrue(kernel.SetInformationJobObject(job, 9, ctypes.byref(ext), ctypes.sizeof(ext)))
+
+            helper = (
+                f"import importlib.util, sys; "
+                f"sys.path.insert(0, {str(SCRIPT.parent)!r}); "
+                f"spec = importlib.util.spec_from_file_location('s', {str(SCRIPT)!r}); "
+                f"m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
+                f"sys.stdin.readline(); "
+                f"p = m.spawn_detached([sys.executable, '-c', 'import time; time.sleep(10)']); "
+                f"print(p.pid, flush=True)"
+            )
+            parent = subprocess.Popen(
+                [sys.executable, "-B", "-c", helper],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            )
+            h_parent = kernel.OpenProcess(0x0100 | 0x0001 | 0x1000, False, parent.pid)
+            self.assertTrue(kernel.AssignProcessToJobObject(job, h_parent))
+
+            parent.stdin.write("go\n")
+            parent.stdin.flush()
+            child_pid = int(parent.stdout.readline().strip())
+            h_child = kernel.OpenProcess(0x1000 | 0x0001, False, child_pid)
+            self.assertTrue(h_child)
+            in_job = wintypes.BOOL(True)
+            self.assertTrue(kernel.IsProcessInJob(h_child, job, ctypes.byref(in_job)))
+            self.assertFalse(bool(in_job.value))
+        finally:
+            if h_child:
+                kernel.TerminateProcess(h_child, 0)
+                kernel.CloseHandle(h_child)
+            if parent:
+                if parent.stdin:
+                    parent.stdin.close()
+                if parent.stdout:
+                    parent.stdout.close()
+                parent.wait(timeout=5)
+            if h_parent:
+                kernel.CloseHandle(h_parent)
+            kernel.CloseHandle(job)
 
 
 if __name__ == "__main__":
