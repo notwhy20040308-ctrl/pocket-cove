@@ -241,6 +241,28 @@ class WindowsDesktopEntryTest(unittest.TestCase):
                                       capture_output=True, check=True, timeout=15).stdout
         self.assertIn(b"Python ", fallback_out)
 
+        # Store/Start-Menu launch simulation: only CODEX_CLI_PATH is present (no POCKET_PROBE_* env vars).
+        # launcher must hydrate bridge config from adjacent desktop.json, strip CODEX_CLI_PATH, and route app-server.
+        store_env = {k: v for k, v in os.environ.items() if not k.startswith("POCKET_PROBE_")}
+        store_env["CODEX_CLI_PATH"] = str(launcher)
+        store_out = subprocess.run([launcher, "app-server", "--from-store"], env=store_env, input=b"",
+                                   capture_output=True, check=True, timeout=15).stdout
+        self.assertEqual(json.loads(store_out), ["new release", "app-server", "--from-store"])
+        stripped_out = subprocess.run(
+            [launcher, "-c", "import os; print(os.environ.get('CODEX_CLI_PATH', 'STRIPPED'))"],
+            env=store_env, input=b"", capture_output=True, check=True, timeout=15,
+        ).stdout.strip()
+        self.assertEqual(stripped_out, b"STRIPPED")
+
+        # Fail-open safety: if nodeExe is missing, app-server falls through to real executable instead of bricking Codex.
+        broken_cfg = {**config, "nodeExe": str(self.root / "missing-node.exe")}
+        config_file.write_text(json.dumps(broken_cfg), encoding="utf-8")
+        fail_open_out = subprocess.run(
+            [launcher, "-c", "import sys; print('FAIL_OPEN', sys.argv[1:])", "app-server"],
+            env=store_env, input=b"", capture_output=True, check=True, timeout=15,
+        ).stdout.strip()
+        self.assertEqual(fail_open_out, b"FAIL_OPEN ['app-server']")
+
     def test_dependency_errors_have_json_receipts(self):
         result = subprocess.run([sys.executable, "-B", self.entry.__file__, "ensure", "--node", self.node,
                                  "--config", self.root / "absent.json"],capture_output=True,check=True)
