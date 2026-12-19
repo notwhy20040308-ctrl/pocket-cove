@@ -10,6 +10,7 @@ import {
   extractHtmlImageRefs,
   extractHtmlTextAssetRefs,
   extractMarkdownImageRefs,
+  normalizeHtmlDocumentMediaTarget,
 } from "../gateway/shared/markdown-embedded-media.mjs";
 import { richMedia } from "../gateway/application/rich-media.mjs";
 import { fileReview } from "../gateway/application/file-review.mjs";
@@ -542,5 +543,154 @@ test("end-to-end HTTP externalizes >512KiB self-contained HTML inline data:image
     assert.equal(fullRes.headers.get("content-type"), "image/webp");
     const fullBytes = await fullRes.arrayBuffer();
     assert.ok(fullBytes.byteLength > 100);
+  }
+});
+
+test("ISS-468: HTML report serves parent-relative worktree media statically and JS-concatenated media on demand via view=document-media within workspace boundary", { skip: process.platform !== "win32" }, async (t) => {
+  assert.equal(
+    normalizeHtmlDocumentMediaTarget("../../../.worktrees/worker-a/art/renders/Hero_01.png?v=1#top"),
+    "../../../.worktrees/worker-a/art/renders/Hero_01.png"
+  );
+  assert.equal(normalizeHtmlDocumentMediaTarget("../../../.worktrees/worker-a/notes.md"), "");
+  assert.equal(normalizeHtmlDocumentMediaTarget("file:///D:/secret.png"), "");
+  assert.equal(normalizeHtmlDocumentMediaTarget("../../../.worktrees/a\\b.png"), "");
+
+  const baseTmp = join(process.cwd(), ".tmp");
+  await mkdir(baseTmp, { recursive: true });
+  const root = await mkdtemp(join(baseTmp, "html-dynamic-media-"));
+  let gateway;
+  t.after(async () => {
+    await gateway?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const projectsDir = join(root, "projects");
+  const projectDir = join(projectsDir, "sample-world");
+  const siblingDir = join(projectsDir, "other-world");
+  const htmlDir = join(projectDir, ".evidence", "coordination", "VisualT4");
+  const wtStaticDir = join(projectDir, ".worktrees", "worker-a", "art", "renders");
+  const wtDynamicDir = join(projectDir, ".worktrees", "worker-b", "art", "walk");
+  const evDynamicDir = join(projectDir, ".evidence", "archive", "shots");
+  const gitHiddenDir = join(projectDir, ".git");
+  const convId = "htmldyn4680";
+  const sessionKey = `antigravity:${convId}`;
+  const brain = join(root, "brain");
+  const logs = join(brain, convId, ".system_generated", "logs");
+
+  await Promise.all([
+    mkdir(htmlDir, { recursive: true }),
+    mkdir(wtStaticDir, { recursive: true }),
+    mkdir(wtDynamicDir, { recursive: true }),
+    mkdir(evDynamicDir, { recursive: true }),
+    mkdir(gitHiddenDir, { recursive: true }),
+    mkdir(siblingDir, { recursive: true }),
+    mkdir(logs, { recursive: true }),
+  ]);
+
+  const staticImg = join(wtStaticDir, "hero_01.png");
+  const dynamicWtImg = join(wtDynamicDir, "EntryHall.png");
+  const dynamicEvImg = join(evDynamicDir, "Shot_02.png");
+  const gitImg = join(gitHiddenDir, "hidden.png");
+  const siblingImg = join(siblingDir, "secret.png");
+
+  const py = process.env.AGENT_POCKET_MEDIA_PYTHON || "python";
+  await exec(py, ["-I", "-B", "-c", [
+    "import sys; from PIL import Image",
+    "for p, col in zip(sys.argv[1:], ['#2a9d8f', '#e76f51', '#264653', '#111111', '#999999']):",
+    "  Image.new('RGB', (320, 240), col).save(p, 'PNG')",
+  ].join("\n"), staticImg, dynamicWtImg, dynamicEvImg, gitImg, siblingImg], { windowsHide: true });
+
+  const htmlPath = join(htmlDir, "review.html");
+  const htmlContent = [
+    "<!doctype html><html><body>",
+    "<img id=\"hero\">",
+    "<script>",
+    "const dirs = { t: ['../../../.worktrees/worker-b/art/walk/', '../../../.evidence/archive/shots/'] };",
+    "const rows = [['EntryHall', '厅堂'], ['Shot_02', '归档']];",
+    "const extra = ['../../../.worktrees/worker-a/art/renders/hero_01.png'];",
+    "const dynamicSrc = (i) => dirs.t[i] + rows[i][0] + '.png';",
+    "</script>",
+    "</body></html>",
+  ].join("\n");
+  await writeFile(htmlPath, htmlContent, "utf8");
+
+  const summaryPath = join(root, "conversation_summaries.db");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { pathToFileURL } = await import("node:url");
+  const db = new DatabaseSync(summaryPath);
+  db.exec("CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, workspace_uris TEXT)");
+  db.prepare("INSERT INTO conversation_summaries VALUES(?, ?)").run(convId, JSON.stringify([pathToFileURL(projectDir).href]));
+  db.close();
+
+  await writeFile(join(logs, "transcript.jsonl"), JSON.stringify({
+    step_index: 401,
+    type: "PLANNER_RESPONSE",
+    source: "MODEL",
+    status: "DONE",
+    content: `查看评审页 [review.html](file:///${htmlPath.replaceAll("\\", "/")})`,
+    created_at: "2026-12-20T00:40:00.000Z",
+  }) + "\n", "utf8");
+
+  const appKey = "html-dynamic-media-e2e-key";
+  gateway = await createGateway({
+    stateDir: join(root, "state"),
+    appKey,
+    workspaceRoots: [projectsDir],
+    antigravityBrain: brain,
+    antigravitySummaries: summaryPath,
+    antigravityUsageSnapshot: null,
+    codexHome: join(root, "empty-codex"),
+    lumiDatabase: join(root, "unused.sqlite"),
+  });
+  const port = await listen(gateway.server);
+  const req = (path) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Pocket-App-Key": appKey } });
+  const encodedKey = encodeURIComponent(sessionKey);
+
+  const hist = await (await req(`/api/agents/sessions/${encodedKey}/messages?limit=5`)).json();
+  const msg = hist.messages.find((m) => m.role === "assistant");
+  assert.ok(msg?.documentRefs?.length === 1);
+  const ref = msg.documentRefs[0];
+  const docQuery = `messageId=${encodeURIComponent(msg.id)}&refIndex=${ref.refIndex}&rev=${ref.rev}`;
+
+  // 1. Static parent-relative worktree image is pre-projected in embeddedMedia and downloadable
+  const docRes = await req(`/api/agents/sessions/${encodedKey}/messages?view=document&${docQuery}`);
+  assert.equal(docRes.status, 200);
+  const doc = await docRes.json();
+  assert.equal(doc.displayPath, ".evidence/coordination/VisualT4/review.html");
+  assert.equal(doc.embeddedMedia?.length, 1);
+  assert.equal(doc.embeddedMedia[0].target, "../../../.worktrees/worker-a/art/renders/hero_01.png");
+  const staticDl = await req(`/api/agents/sessions/${encodedKey}/media/${doc.embeddedMedia[0].mediaId}/full`);
+  assert.equal(staticDl.status, 200);
+  assert.equal(staticDl.headers.get("content-type"), "image/webp");
+  assert.ok((await staticDl.arrayBuffer()).byteLength > 50);
+
+  // 2. Dynamically JS-concatenated worktree & .evidence images resolve on demand via view=document-media
+  for (const relTarget of [
+    "../../../.worktrees/worker-b/art/walk/EntryHall.png",
+    "../../../.evidence/archive/shots/Shot_02.png",
+  ]) {
+    const dynRes = await req(
+      `/api/agents/sessions/${encodedKey}/messages?view=document-media&${docQuery}&target=${encodeURIComponent(relTarget)}`
+    );
+    assert.equal(dynRes.status, 200, `view=document-media failed for ${relTarget}`);
+    const dynJson = await dynRes.json();
+    assert.equal(dynJson.media?.target, relTarget);
+    assert.ok(dynJson.media?.mediaId?.length >= 16);
+    const imgRes = await req(`/api/agents/sessions/${encodedKey}/media/${dynJson.media.mediaId}/full`);
+    assert.equal(imgRes.status, 200, `/media/full failed for ${relTarget}`);
+    assert.equal(imgRes.headers.get("content-type"), "image/webp");
+    assert.ok((await imgRes.arrayBuffer()).byteLength > 50);
+  }
+
+  // 3. Sibling project traversal, .git sensitive segment, and non-media extensions fail closed with 404
+  for (const blockedTarget of [
+    "../../../../other-world/secret.png",
+    "../../../.git/hidden.png",
+    "../../../.evidence/coordination/VisualT4/review.html",
+  ]) {
+    const badRes = await req(
+      `/api/agents/sessions/${encodedKey}/messages?view=document-media&${docQuery}&target=${encodeURIComponent(blockedTarget)}`
+    );
+    assert.equal(badRes.status, 404, `expected 404 for blocked target ${blockedTarget}`);
   }
 });

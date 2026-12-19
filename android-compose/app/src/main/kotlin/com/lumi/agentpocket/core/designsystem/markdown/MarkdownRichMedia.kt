@@ -23,6 +23,8 @@ internal data class MarkdownRichMediaHost(
     val gallery: List<PocketModels.RichMediaRef>,
     val resources: ChatResources,
     val onOpenLightbox: (OpenedRichMediaImage) -> Unit,
+    val resolveDynamicTarget: (suspend (relativeTarget: String, forceRefresh: Boolean) -> PocketModels.RichMediaRef?)? = null,
+    val dynamicGalleryProvider: (() -> List<PocketModels.RichMediaRef>)? = null,
 ) {
     fun resolve(rawTarget: String): PocketModels.RichMediaRef? {
         if (mediaByTarget.isEmpty()) return null
@@ -36,8 +38,21 @@ internal data class MarkdownRichMediaHost(
         return null
     }
 
-    fun galleryIndexFor(ref: PocketModels.RichMediaRef): Int {
-        val idx = gallery.indexOfFirst {
+    fun effectiveGallery(fallback: PocketModels.RichMediaRef? = null): List<PocketModels.RichMediaRef> {
+        val combined = ArrayList<PocketModels.RichMediaRef>(gallery.size + 8)
+        val seen = LinkedHashSet<String>()
+        fun addUnique(ref: PocketModels.RichMediaRef) {
+            val id = ref.revision.ifBlank { ref.mediaId }
+            if (seen.add(id)) combined.add(ref)
+        }
+        gallery.forEach(::addUnique)
+        dynamicGalleryProvider?.invoke()?.forEach(::addUnique)
+        if (fallback != null) addUnique(fallback)
+        return combined
+    }
+
+    fun galleryIndexFor(ref: PocketModels.RichMediaRef, list: List<PocketModels.RichMediaRef> = gallery): Int {
+        val idx = list.indexOfFirst {
             (ref.revision.isNotEmpty() && it.revision == ref.revision) ||
                 (ref.mediaId.isNotEmpty() && it.mediaId == ref.mediaId)
         }
@@ -295,6 +310,17 @@ internal fun normalizeMarkdownMediaTargetKey(raw: String): String {
     return path.lowercase(Locale.ROOT)
 }
 
+internal fun parseSingleEmbeddedMediaRef(rawObj: JSONObject?): PocketModels.RichMediaRef? {
+    if (rawObj == null) return null
+    val synthetic = JSONObject(rawObj.toString()).apply {
+        put("start", 0)
+        put("end", 1)
+        if (optString("kind", "").isBlank()) put("kind", "image")
+    }
+    val parsed = PocketModels.parseRichRefs(JSONArray().put(synthetic), "x").firstOrNull() ?: return null
+    return parsed.takeIf { it.isFetchableImage() || it.isPlayableClip() }
+}
+
 internal fun parseEmbeddedDocumentMedia(
     arr: JSONArray?,
 ): Pair<Map<String, PocketModels.RichMediaRef>, List<PocketModels.RichMediaRef>> {
@@ -306,13 +332,7 @@ internal fun parseEmbeddedDocumentMedia(
         val rawObj = arr.optJSONObject(i) ?: continue
         val target = parseMarkdownImageDestination(rawObj.optString("target", ""))
         if (target.isEmpty()) continue
-        val synthetic = JSONObject(rawObj.toString()).apply {
-            put("start", 0)
-            put("end", 1)
-            if (optString("kind", "").isBlank()) put("kind", "image")
-        }
-        val parsed = PocketModels.parseRichRefs(JSONArray().put(synthetic), "x").firstOrNull() ?: continue
-        if (!parsed.isFetchableImage() && !parsed.isPlayableClip()) continue
+        val parsed = parseSingleEmbeddedMediaRef(rawObj) ?: continue
         byTarget[target] = parsed
         val normKey = normalizeMarkdownMediaTargetKey(target)
         if (normKey.isNotEmpty() && normKey !in byTarget) {

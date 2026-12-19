@@ -22,8 +22,10 @@ private class OfflineSandboxWebViewClient(
     private val appContext: Context,
     private val profile: SandboxProfile,
     private val documentHtml: String,
+    private val mainDocumentUrl: String,
     private val allowedDocumentAssetsProvider: () -> Set<String>,
     private val allowedDocumentMediaProvider: () -> Set<String>,
+    private val allowDynamicDocumentMediaProvider: () -> Boolean,
     private val onLoadDocumentAsset: ((String) -> WebResourceResponse?)?,
     private val onOpenDocumentMedia: ((String) -> Unit)?,
     private val onExternalLinkClick: ((String) -> Unit)?,
@@ -44,11 +46,13 @@ private class OfflineSandboxWebViewClient(
                 targetUrl = request.url?.toString(),
                 isForMainFrame = request.isForMainFrame,
                 allowedDocumentMedia = allowedDocumentMediaProvider(),
+                mainDocumentUrl = mainDocumentUrl,
+                allowDynamicDocumentMedia = allowDynamicDocumentMediaProvider(),
             )
         ) {
             SandboxNavigationDecision.AllowInPageFragment -> false
             is SandboxNavigationDecision.OpenDocumentAsset -> {
-                onOpenDocumentMedia?.invoke(decision.assetKey)
+                onOpenDocumentMedia?.invoke(decision.relativeTarget)
                 true
             }
             is SandboxNavigationDecision.DelegateExternalHttps -> {
@@ -67,6 +71,8 @@ private class OfflineSandboxWebViewClient(
             isForMainFrame = request.isForMainFrame,
             mainDocumentHtml = documentHtml,
             allowedDocumentAssets = allowedDocumentAssetsProvider(),
+            mainDocumentUrl = mainDocumentUrl,
+            allowDynamicDocumentMedia = allowDynamicDocumentMediaProvider(),
         )
         return when (decision) {
             is SandboxRequestDecision.ServeMainDocument -> WebResourceResponse(
@@ -99,7 +105,7 @@ private class OfflineSandboxWebViewClient(
                 decision.scriptBody.byteInputStream(Charsets.UTF_8),
             )
             is SandboxRequestDecision.ServeDocumentAsset ->
-                onLoadDocumentAsset?.invoke(decision.assetKey) ?: notFoundSandboxResponse()
+                onLoadDocumentAsset?.invoke(decision.relativeTarget) ?: notFoundSandboxResponse()
             is SandboxRequestDecision.DenyForbidden -> forbiddenSandboxResponse()
         }
     }
@@ -146,8 +152,10 @@ internal fun OfflineSandboxWebView(
     useWideViewPort: Boolean = false,
     loadWithOverviewMode: Boolean = false,
     textZoomPercent: Int = 100,
+    mainDocumentUrl: String = REPORT_MAIN_URL,
     allowedDocumentAssets: Set<String> = emptySet(),
     allowedDocumentMedia: Set<String> = emptySet(),
+    allowDynamicDocumentMedia: Boolean = false,
     onLoadDocumentAsset: ((String) -> WebResourceResponse?)? = null,
     onOpenDocumentMedia: ((String) -> Unit)? = null,
     onExternalLinkClick: ((String) -> Unit)? = null,
@@ -155,6 +163,7 @@ internal fun OfflineSandboxWebView(
 ) {
     val currentAllowedAssets by rememberUpdatedState(allowedDocumentAssets)
     val currentAllowedMedia by rememberUpdatedState(allowedDocumentMedia)
+    val currentAllowDynamicMedia by rememberUpdatedState(allowDynamicDocumentMedia)
     val currentLoadDocumentAsset by rememberUpdatedState(onLoadDocumentAsset)
     val currentOpenDocumentMedia by rememberUpdatedState(onOpenDocumentMedia)
     val currentExternalClick by rememberUpdatedState(onExternalLinkClick)
@@ -162,7 +171,7 @@ internal fun OfflineSandboxWebView(
     val clampedTextZoom = textZoomPercent.coerceIn(70, 160)
     val entryUrl = when (profile) {
         SandboxProfile.ARCHITECTURE_CHAPTER -> ARCHITECTURE_MAIN_URL
-        SandboxProfile.HTML_REPORT -> REPORT_MAIN_URL
+        SandboxProfile.HTML_REPORT -> mainDocumentUrl
     }
 
     key(profile, stableKey) {
@@ -182,10 +191,12 @@ internal fun OfflineSandboxWebView(
                         appContext = context.applicationContext,
                         profile = profile,
                         documentHtml = documentHtml,
+                        mainDocumentUrl = entryUrl,
                         allowedDocumentAssetsProvider = { currentAllowedAssets },
                         allowedDocumentMediaProvider = { currentAllowedMedia },
-                        onLoadDocumentAsset = { assetKey -> currentLoadDocumentAsset?.invoke(assetKey) },
-                        onOpenDocumentMedia = { assetKey -> currentOpenDocumentMedia?.invoke(assetKey) },
+                        allowDynamicDocumentMediaProvider = { currentAllowDynamicMedia },
+                        onLoadDocumentAsset = { target -> currentLoadDocumentAsset?.invoke(target) },
+                        onOpenDocumentMedia = { target -> currentOpenDocumentMedia?.invoke(target) },
                         onExternalLinkClick = { href -> currentExternalClick?.invoke(href) },
                         onRenderFailure = { currentRenderFailure() },
                     )

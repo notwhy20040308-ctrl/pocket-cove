@@ -914,4 +914,148 @@ class HtmlReportSandboxTest {
         assertEquals("image/jpeg", detectCachedMediaMimeType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), "a.bin"))
         assertEquals("video/mp4", detectCachedMediaMimeType(byteArrayOf(0, 0, 0, 24, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte()), "clip.mp4"))
     }
+
+    // -------------------------------------------------------------------------
+    // 8. ISS-468: Virtual document base URL, parent-relative & dynamic HTML media
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun virtualDocumentBaseUrlResolvesParentRelativeAndDynamicMediaWithoutClampingOrEscape() = runBlocking {
+        val mainUrl = buildHtmlReportMainUrl(".evidence/coordination/VisualT4/review.html")
+        assertTrue(mainUrl.startsWith("https://report.invalid/__doc/"))
+        assertTrue(mainUrl.endsWith("/.evidence/coordination/VisualT4/review.html"))
+        assertEquals(REPORT_MAIN_URL, buildHtmlReportMainUrl(""))
+        assertEquals(REPORT_MAIN_URL, buildHtmlReportMainUrl("../escape/review.html"))
+
+        // CJK / space filenames encode cleanly and serve main document
+        val cjkMainUrl = buildHtmlReportMainUrl("设计/对比 1.html")
+        assertTrue(cjkMainUrl.contains("%E8%AE%BE%E8%AE%A1"))
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "GET",
+                url = cjkMainUrl,
+                isForMainFrame = true,
+                mainDocumentHtml = "<html>cjk</html>",
+                mainDocumentUrl = cjkMainUrl,
+            ) is SandboxRequestDecision.ServeMainDocument,
+        )
+
+        // Simulate Chromium RFC 3986 resolution of `../../../.worktrees/.../EntryHall.png` against virtual mainUrl
+        val resolvedDynamicUrl = java.net.URI(mainUrl)
+            .resolve("../../../.worktrees/worker-b/art/walk/EntryHall.png")
+            .toString()
+        val dynamicDecision = resolveSandboxRequest(
+            profile = SandboxProfile.HTML_REPORT,
+            method = "GET",
+            url = resolvedDynamicUrl,
+            isForMainFrame = false,
+            mainDocumentHtml = "",
+            allowedDocumentAssets = emptySet(),
+            mainDocumentUrl = mainUrl,
+            allowDynamicDocumentMedia = true,
+        ) as SandboxRequestDecision.ServeDocumentAsset
+        assertEquals("../../../.worktrees/worker-b/art/walk/entryhall.png", dynamicDecision.assetKey)
+        assertEquals("../../../.worktrees/worker-b/art/walk/EntryHall.png", dynamicDecision.relativeTarget)
+
+        // Same-directory relative image resolves cleanly without `../`
+        val siblingUrl = java.net.URI(mainUrl).resolve("P03_Specimen_Noon.png").toString()
+        val siblingDecision = resolveSandboxRequest(
+            profile = SandboxProfile.HTML_REPORT,
+            method = "GET",
+            url = siblingUrl,
+            isForMainFrame = false,
+            mainDocumentHtml = "",
+            allowedDocumentAssets = setOf("p03_specimen_noon.png"),
+            mainDocumentUrl = mainUrl,
+            allowDynamicDocumentMedia = false,
+        ) as SandboxRequestDecision.ServeDocumentAsset
+        assertEquals("p03_specimen_noon.png", siblingDecision.assetKey)
+        assertEquals("P03_Specimen_Noon.png", siblingDecision.relativeTarget)
+
+        // Excessive parent traversal climbs above `/__doc/` -> denied
+        val escapedUrl = java.net.URI(mainUrl)
+            .resolve("../../../../../../../../../../../../../../etc/secret.png")
+            .toString()
+        assertFalse(escapedUrl.contains("/__doc/"))
+        assertTrue(
+            resolveSandboxRequest(
+                profile = SandboxProfile.HTML_REPORT,
+                method = "GET",
+                url = escapedUrl,
+                isForMainFrame = false,
+                mainDocumentHtml = "",
+                mainDocumentUrl = mainUrl,
+                allowDynamicDocumentMedia = true,
+            ) is SandboxRequestDecision.DenyForbidden,
+        )
+
+        // Dynamic mode strictly rejects non-media extensions & encoded traversal
+        for (blockedRel in listOf("../../../README.md", "../../../wharf-credits.html", "theme.css", "__pocket_inline/a.webp")) {
+            val u = java.net.URI(mainUrl).resolve(blockedRel).toString()
+            assertTrue(
+                "Expected DenyForbidden for dynamic non-media $blockedRel",
+                resolveSandboxRequest(
+                    profile = SandboxProfile.HTML_REPORT,
+                    method = "GET",
+                    url = u,
+                    isForMainFrame = false,
+                    mainDocumentHtml = "",
+                    mainDocumentUrl = mainUrl,
+                    allowDynamicDocumentMedia = true,
+                ) is SandboxRequestDecision.DenyForbidden,
+            )
+        }
+
+        // In-page fragment & dynamic image navigation (`打开原图 ↗`) work on virtual mainUrl
+        assertEquals(
+            SandboxNavigationDecision.AllowInPageFragment,
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = "$mainUrl#tavern",
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDynamicDocumentMedia = true,
+            ),
+        )
+        assertEquals(
+            SandboxNavigationDecision.OpenDocumentAsset(
+                assetKey = "../../../.worktrees/worker-b/art/walk/entryhall.png",
+                relativeTarget = "../../../.worktrees/worker-b/art/walk/EntryHall.png",
+            ),
+            resolveSandboxNavigation(
+                profile = SandboxProfile.HTML_REPORT,
+                targetUrl = resolvedDynamicUrl,
+                isForMainFrame = true,
+                mainDocumentUrl = mainUrl,
+                allowDynamicDocumentMedia = true,
+            ),
+        )
+
+        // Mobile guardrails keep height:auto inside @layer base so author gallery height:100%/object-fit:contain wins
+        assertTrue(HTML_MOBILE_GUARDRAILS_CSS.contains("@layer base{img,svg,canvas,video{height:auto;}}"))
+        assertFalse(HTML_MOBILE_GUARDRAILS_CSS.contains("img,svg,canvas,video{max-width:100%!important;height:auto!important;}"))
+
+        // DocumentDynamicMediaResolver coalesces concurrent requests & refreshes on demand
+        var fetchCount = 0
+        var nowMs = 1_000L
+        val resolver = DocumentDynamicMediaResolver(
+            fetchRef = { target ->
+                fetchCount++
+                PocketModels.RichMediaRef(
+                    0, 1, "image", target, "media-id-$fetchCount-000000", "rev-$fetchCount",
+                    "2099-01-01T00:00:00Z", 10_000L, 1.5f, "", true,
+                )
+            },
+            clock = { nowMs },
+        )
+        val first = resolver.resolve("../../../.worktrees/worker-b/art/walk/EntryHall.png")
+        val cached = resolver.resolve("../../../.worktrees/worker-b/art/walk/entryhall.png")
+        assertEquals(1, fetchCount)
+        assertEquals(first?.mediaId, cached?.mediaId)
+        assertEquals(1, resolver.snapshotGallery().size)
+        val refreshed = resolver.resolve("../../../.worktrees/worker-b/art/walk/EntryHall.png", forceRefresh = true)
+        assertEquals(2, fetchCount)
+        assertEquals("media-id-2-000000", refreshed?.mediaId)
+    }
 }

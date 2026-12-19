@@ -272,7 +272,9 @@ export function extractMarkdownImageRefs(content, documentFile, { maxImages = MA
   return out;
 }
 
-function normalizeHtmlRelativeTarget(rawTarget) {
+const MAX_HTML_PARENT_DEPTH = 12;
+
+function normalizeHtmlRelativeTarget(rawTarget, { allowParent = false } = {}) {
   if (typeof rawTarget !== "string") return "";
   let s = rawTarget.trim().replaceAll("&amp;", "&");
   if (!s || s.length > 512) return "";
@@ -290,11 +292,49 @@ function normalizeHtmlRelativeTarget(rawTarget) {
   } catch {
     return "";
   }
-  const segments = decoded.split("/");
-  if (segments.some(seg => !seg || seg === "." || seg === ".." || seg.includes("\\") || seg.includes(":"))) {
+  if (!decoded || CONTROL_CHARS.test(decoded) || decoded.includes("\\") || decoded.includes(":")) {
     return "";
   }
-  return s;
+  const rawSegments = decoded.split("/");
+  if (!allowParent) {
+    if (rawSegments.some(seg => !seg || seg === "." || seg === "..")) {
+      return "";
+    }
+    return s;
+  }
+  if (rawSegments.some(seg => !seg)) return "";
+  const normalized = posix.normalize(decoded);
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("/") || normalized.endsWith("/")) {
+    return "";
+  }
+  const normSegments = normalized.split("/");
+  let parentCount = 0;
+  let seenRegular = false;
+  for (const seg of normSegments) {
+    if (!seg || seg === "." || seg.includes("\\") || seg.includes(":")) return "";
+    if (seg === "..") {
+      if (seenRegular) return "";
+      parentCount++;
+      if (parentCount > MAX_HTML_PARENT_DEPTH) return "";
+    } else {
+      seenRegular = true;
+    }
+  }
+  if (!seenRegular) return "";
+  return normalized;
+}
+
+/**
+ * Normalizes a relative image/video target requested on demand by an HTML document
+ * (including bounded parent-relative `../` paths that remain within the session's
+ * authorized document/media roots).
+ */
+export function normalizeHtmlDocumentMediaTarget(rawTarget) {
+  const clean = normalizeHtmlRelativeTarget(rawTarget, { allowParent: true });
+  if (!clean) return "";
+  if (clean.toLowerCase().startsWith(INLINE_HTML_MEDIA_PREFIX)) return "";
+  if (!SUPPORTED_HTML_MEDIA_EXT.test(clean)) return "";
+  return clean;
 }
 
 /**
@@ -302,7 +342,11 @@ function normalizeHtmlRelativeTarget(rawTarget) {
  * static HTML/CSS attributes (`src`, `poster`, `href`, `srcset`, `url(...)`)
  * and quoted relative media filenames inside inline `<script>` / JSON blocks.
  */
-export function extractHtmlImageRefs(content, documentFile, { maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES } = {}) {
+export function extractHtmlImageRefs(
+  content,
+  documentFile,
+  { maxImages = MAX_DOCUMENT_EMBEDDED_IMAGES, allowParent = false } = {}
+) {
   if (typeof content !== "string" || !content || typeof documentFile !== "string" || !documentFile.trim()) {
     return [];
   }
@@ -311,7 +355,7 @@ export function extractHtmlImageRefs(content, documentFile, { maxImages = MAX_DO
 
   const tryAdd = (rawTarget, labelHint = "") => {
     if (out.length >= maxImages) return;
-    const cleanTarget = normalizeHtmlRelativeTarget(rawTarget);
+    const cleanTarget = normalizeHtmlRelativeTarget(rawTarget, { allowParent });
     if (!cleanTarget || cleanTarget.toLowerCase().startsWith(INLINE_HTML_MEDIA_PREFIX)) return;
     const key = cleanTarget.toLowerCase();
     if (seenTargets.has(key)) return;

@@ -447,11 +447,7 @@ export function documentPreview({
     return { ...meta, payload };
   }
 
-  async function readDocument(
-    key,
-    { messageId, refIndex, rev, ifNoneMatch, acceptEncoding },
-    signal
-  ) {
+  async function authorizeDocumentRef(key, { messageId, refIndex, rev }, signal) {
     if (typeof messageId !== "string" || !/^[\w.:|-]{1,200}$/.test(messageId)) {
       throw new HttpError(400, "INVALID_MESSAGE", "请选择实际消息");
     }
@@ -484,6 +480,36 @@ export function documentPreview({
     const resolved = resolveAllowedDocumentPath(ref.rawPath, { workspace, roots, tempReportDir: tempDir });
     if (resolved.error === "UNSUPPORTED_TYPE") throw unsupportedType();
     if (resolved.error) throw resolved.reason === "OUTSIDE_ROOT" ? outsideRoot() : forbidden();
+
+    return { session, workspace, currentRev, roots, resolved };
+  }
+
+  async function resolveDocumentTarget(key, { messageId, refIndex, rev }, signal) {
+    const { session, workspace, currentRev, resolved } = await authorizeDocumentRef(
+      key,
+      { messageId, refIndex, rev },
+      signal
+    );
+    return {
+      session,
+      workspace,
+      sourceRevision: currentRev,
+      reviewFile: resolved.file,
+      docKind: resolved.docKind ?? "markdown",
+      isTempReport: resolved.isTempReport === true,
+    };
+  }
+
+  async function readDocument(
+    key,
+    { messageId, refIndex, rev, ifNoneMatch, acceptEncoding },
+    signal
+  ) {
+    const { session, workspace, currentRev, roots, resolved } = await authorizeDocumentRef(
+      key,
+      { messageId, refIndex, rev },
+      signal
+    );
 
     // 5. Verify current regular-file handle identity (and read bounded bytes only on miss/change).
     const isHtml = resolved.docKind === "html";
@@ -531,6 +557,7 @@ export function documentPreview({
       session,
       workspace,
       sourceRevision: currentRev,
+      isTempReport: resolved.isTempReport === true,
       payload,
       ...(inlineImages.length ? { inlineImages } : {}),
       validator: routeMeta.validator,
@@ -543,5 +570,5 @@ export function documentPreview({
     storage.close?.();
   }
 
-  return { projectMessage, projectRefs, readDocument, close };
+  return { projectMessage, projectRefs, resolveDocumentTarget, readDocument, close };
 }

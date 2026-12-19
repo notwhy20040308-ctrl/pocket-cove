@@ -682,14 +682,32 @@ internal fun FileAndDiffReaderContent(
                                 }
                             }
                         }
+                        val dynamicResolver = remember(
+                            request,
+                            selectedEvent,
+                            reloadNonce,
+                            payload.revision,
+                            payload.isHtml,
+                        ) {
+                            if (payload.isHtml && activeMarkdownRequest != null && !isReaderDemoSession(request.sessionId)) {
+                                DocumentDynamicMediaResolver(
+                                    fetchRef = { relativeTarget ->
+                                        fetchDocumentMediaRef(ctx.applicationContext, activeMarkdownRequest, relativeTarget)
+                                    },
+                                )
+                            } else {
+                                null
+                            }
+                        }
                         val mediaHost = remember(
                             request.sessionId,
                             payload.fileName,
                             payload.revision,
                             effectiveMedia,
                             docResources,
+                            dynamicResolver,
                         ) {
-                            if (docResources != null && effectiveMedia.first.isNotEmpty()) {
+                            if (docResources != null && (effectiveMedia.first.isNotEmpty() || dynamicResolver != null)) {
                                 MarkdownRichMediaHost(
                                     sessionId = request.sessionId,
                                     documentKey = "doc:${payload.fileName}:${payload.revision}",
@@ -697,6 +715,8 @@ internal fun FileAndDiffReaderContent(
                                     gallery = effectiveMedia.second,
                                     resources = docResources,
                                     onOpenLightbox = { openedLightbox = it },
+                                    resolveDynamicTarget = dynamicResolver?.let { r -> { target, force -> r.resolve(target, force) } },
+                                    dynamicGalleryProvider = dynamicResolver?.let { r -> { r.snapshotGallery() } },
                                 )
                             } else {
                                 null
@@ -707,6 +727,7 @@ internal fun FileAndDiffReaderContent(
                                 rawHtml = payload.content,
                                 stableKey = "reader-html:${request.sessionId}:${payload.fileName}:${payload.revision}:${payload.review?.content.orEmpty()}",
                                 truncated = payload.truncated,
+                                displayPath = payload.displayPath.ifBlank { payload.fileName },
                                 viewportMode = htmlViewportMode,
                                 textZoomPercent = htmlTextZoom,
                                 immersiveFullscreen = htmlImmersiveNow,

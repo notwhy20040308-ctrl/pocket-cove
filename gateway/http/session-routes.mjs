@@ -11,7 +11,8 @@ import { documentPreview } from "../application/document-preview.mjs";
 import { downloadMedia } from "./rich-media.mjs";
 import { richMessageSource } from "../contracts/rich-media-source.mjs";
 import { sessionScheduledTasks } from "../contracts/scheduled-tasks.mjs";
-import { mediaRoots } from "../contracts/rich-media-roots.mjs";
+import { documentMediaRoots, mediaRoots } from "../contracts/rich-media-roots.mjs";
+import { documentRoots } from "../contracts/document-roots.mjs";
 import { safeCopies, safeDisplay } from "../application/rich-text.mjs";
 import { activityExecutionQuery } from "../contracts/activity-execution.mjs";
 import { supportsQueuePromotion } from "../application/send-modes.mjs";
@@ -53,7 +54,9 @@ function scheduledTaskUpdates(readTasks) {
 
 export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessionCommands, modelSettings, files, sends,
     lifecycle, streams, metrics, registry, telemetry, publications, sharedRead, shutdown, hidden }) {
-  const media = richMedia({ gatewayId, appKey: config.appKey, rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
+  const media = richMedia({ gatewayId, appKey: config.appKey,
+    rootsFor: (key, workspace) => mediaRoots(config, key, workspace),
+    documentMediaRootsFor: (key, workspace) => documentMediaRoots(config, key, workspace, documentRoots(config, key, workspace)),
     storage: imageStorage({ previewCacheDir: config.stateDir ? join(config.stateDir, "rich-media-previews") : undefined }),
     toolResultAllowed:key => !Object.hasOwn(config.richMediaRoots ?? {}, key) || mediaRoots(config, key).length > 0,
     sessionTargetAllowed: key => Boolean(registry.parse(key)),
@@ -81,6 +84,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
             session:doc.session,
             workspace:doc.workspace,
             messageId:source.messageId,
+            isTempReport:doc.isTempReport === true,
             ...(doc.inlineImages?.length ? { inlineImages: doc.inlineImages } : {}),
           },
         };
@@ -106,6 +110,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         content,
         docKind,
         inlineImages: mediaContext.inlineImages,
+        includeDocRoots: mediaContext.isTempReport !== true,
       }, signal);
     },
   });
@@ -379,6 +384,39 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
         json(res, 200, { ok: true, sessionId: key, activity }, { validator: true });
         return;
       }
+      if (url.searchParams.get("view") === "document-media") {
+        if (runtime) throw new HttpError(404, "DOCUMENT_NOT_FOUND", "当前入口未开放文档预览");
+        const messageId = url.searchParams.get("messageId") ?? "";
+        const rawIndex = url.searchParams.get("refIndex") ?? "";
+        if (!/^\d{1,3}$/.test(rawIndex)) throw new HttpError(400, "INVALID_REF_INDEX", "文档索引格式有误");
+        const refIndex = Number(rawIndex);
+        const rev = url.searchParams.has("rev") ? url.searchParams.get("rev") : undefined;
+        const rawTarget = url.searchParams.get("target") ?? "";
+        if (!rawTarget || rawTarget.length > 512) throw new HttpError(400, "INVALID_MEDIA_TARGET", "媒体路径无效");
+        const closed = new AbortController();
+        const abort = () => closed.abort();
+        res.once("close", abort);
+        try {
+          const signal = AbortSignal.any([closed.signal, shutdown, AbortSignal.timeout(11000)]);
+          const doc = await timed("document", () => documents.resolveDocumentTarget(
+            key,
+            { messageId, refIndex, rev },
+            signal
+          ));
+          const item = await media.resolveDocumentMedia(key, {
+            session: doc.session,
+            workspace: doc.workspace,
+            messageId,
+            documentFile: doc.reviewFile,
+            rawTarget,
+            includeDocRoots: doc.isTempReport !== true,
+          }, signal);
+          if (!item) throw new HttpError(404, "MEDIA_NOT_FOUND", "图片不可用");
+          res.setHeader("Cache-Control", "no-store");
+          json(res, 200, { ok: true, media: item });
+        } finally { res.off("close", abort); }
+        return;
+      }
       if (url.searchParams.get("view") === "document") {
         if (runtime) throw new HttpError(404, "DOCUMENT_NOT_FOUND", "当前入口未开放文档预览");
         const messageId = url.searchParams.get("messageId") ?? "";
@@ -416,6 +454,7 @@ export function sessionRoutes({ config, gatewayId, coordination, catalogs, sessi
               content: result.payload.content,
               docKind: result.payload?.docKind,
               inlineImages: result.inlineImages,
+              includeDocRoots: result.isTempReport !== true,
             }, signal).catch(() => []);
           }
         } finally { res.off("close", abort); }

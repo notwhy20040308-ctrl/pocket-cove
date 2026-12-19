@@ -142,11 +142,11 @@ export function imageStorage({
     if (hints.size > 2048) hints.delete(hints.keys().next().value);
     return result;
   }
-  async function inspectFiles(session, roots, paths, signal) {
+  async function inspectFiles(session, roots, paths, signal, { documentMedia = false } = {}) {
     const found = new Map();
     for (let start = 0; start < paths.length;) {
       const files = [];
-      let headerSize = Buffer.byteLength(JSON.stringify({ session, roots })) + 100;
+      let headerSize = Buffer.byteLength(JSON.stringify({ session, roots, ...(documentMedia ? { document_media: true } : {}) })) + 100;
       while (start < paths.length && files.length < 32) {
         const file = paths[start];
         const item = { file, hint: hints.get(JSON.stringify([session, file]))?.identity };
@@ -158,7 +158,7 @@ export function imageStorage({
         headerSize += size;
       }
       if (!files.length) continue;
-      const { bytes } = await run({ session, roots, files, variant: "probe-files" }, signal);
+      const { bytes } = await run({ session, roots, files, variant: "probe-files", ...(documentMedia ? { document_media: true } : {}) }, signal);
       const results = JSON.parse(bytes.toString("utf8"));
       for (const [index, item] of files.entries()) {
         const key = JSON.stringify([session, item.file]);

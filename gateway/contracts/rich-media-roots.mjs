@@ -74,3 +74,23 @@ export function mediaRoots(config, sessionKey, workspace) {
   }
   return [...new Map(roots.map(path => [normalize(path), path])).values()];
 }
+
+/**
+ * Resolves allowed media roots for images/videos embedded inside an already-authorized
+ * Markdown or HTML document. Respects explicit per-session `richMediaRoots` overrides
+ * (including `[]` to disable) while allowing media inside the session's authorized
+ * `documentRoots` (e.g. nested worktree art/renders alongside a project report).
+ */
+export function documentMediaRoots(config, sessionKey, workspace, docRoots = []) {
+  if (Object.hasOwn(config?.richMediaRoots ?? {}, sessionKey)) {
+    const declared = config.richMediaRoots[sessionKey];
+    return Array.isArray(declared) ? declared.filter(p => typeof p === "string") : [];
+  }
+  const combined = [...mediaRoots(config ?? {}, sessionKey, workspace)];
+  for (const root of Array.isArray(docRoots) ? docRoots : []) {
+    if (typeof root === "string" && win32.isAbsolute(root)) {
+      combined.push(drivePath(root));
+    }
+  }
+  return [...new Map(combined.map(path => [normalize(path), path])).values()];
+}

@@ -92,7 +92,7 @@ EXTRA_TOP_LEVEL_ROOTS = frozenset(
 )
 
 
-def allowed(file, root, session):
+def allowed(file, root, session, document_media=False):
     if root == file or root not in file.parents:
         return False
     parts = [p.lower() for p in file.parts]
@@ -108,6 +108,10 @@ def allowed(file, root, session):
         return False
     if names == ["ai", "outputs"]:
         return False
+    if document_media:
+        if len(names) == 2 and names[0] == "users":
+            return False
+        return True
     return ("artifacts" in names or "outputs" in names or names[-1] in {".evidence", "docs", "assets", "exports", "review_bundle"} or
             names[-2:] == ["var", "previews"] or names[:2] == ["ai", "tests"] or
             len(names) >= 4 and names[:2] == ["ai", "data"] and names[3] == "designs")
@@ -139,7 +143,8 @@ def checked_handle(path, directory):
 def verified(request):
     file = local_path(request["file"])
     roots = [local_path(value) for value in request["roots"]]
-    root = next((p for p in roots if allowed(file, p, request["session"])), None)
+    document_media = bool(request.get("document_media"))
+    root = next((p for p in roots if allowed(file, p, request["session"], document_media=document_media)), None)
     if file.suffix.lower() not in FORMATS or root is None or drive_type(file.anchor) != 3:
         raise ValueError()
     file = root / file.relative_to(root)
@@ -443,7 +448,8 @@ def main():
         output = io.BytesIO()
         try:
             serve(dict(session=request["session"], roots=request["roots"], file=item["file"],
-                       hint=item.get("hint", ""), variant="probe"), peak, output)
+                       hint=item.get("hint", ""), variant="probe",
+                       document_media=bool(request.get("document_media"))), peak, output)
             results.append(json.loads(output.getvalue()))
         except Exception:
             results.append(None)

@@ -8,6 +8,22 @@
   const isDark = document.documentElement.getAttribute("data-pocket-theme") === "dark";
   const viewportMode = document.documentElement.getAttribute("data-pocket-viewport") || "mobile";
 
+  // Route same-origin image window.open() fallbacks (e.g. after requestFullscreen rejection in WebView)
+  // through top-level navigation so the Android sandbox opens the native zoomable Lightbox without leaving the page.
+  const origWindowOpen = typeof window.open === "function" ? window.open.bind(window) : null;
+  window.open = function (url) {
+    if (typeof url === "string" && url.trim()) {
+      try {
+        const resolved = new URL(url, location.href);
+        if (resolved.origin === location.origin && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(resolved.pathname)) {
+          location.assign(resolved.href);
+          return null;
+        }
+      } catch (_) {}
+    }
+    return origWindowOpen ? origWindowOpen.apply(window, arguments) : null;
+  };
+
   function injectEnhancerStyles() {
     if (document.getElementById("pk-enhancer-style")) return;
     const style = document.createElement("style");

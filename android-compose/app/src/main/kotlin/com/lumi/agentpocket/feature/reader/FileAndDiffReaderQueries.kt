@@ -253,6 +253,22 @@ internal fun buildMarkdownDocPath(request: ReaderSheetRequest.MessageMarkdownDoc
     }
 }
 
+internal fun buildDocumentMediaPath(
+    request: ReaderSheetRequest.MessageMarkdownDoc,
+    relativeTarget: String,
+): String {
+    val sid = URLEncoder.encode(request.sessionId, "UTF-8")
+    val mid = URLEncoder.encode(request.messageId, "UTF-8")
+    val target = URLEncoder.encode(relativeTarget, "UTF-8")
+    val base = "/api/agents/sessions/$sid/messages?view=document-media&messageId=$mid&refIndex=${request.refIndex}&target=$target"
+    val rev = request.rev.trim()
+    return if (rev.isNotEmpty()) {
+        "$base&rev=${URLEncoder.encode(rev, "UTF-8")}"
+    } else {
+        base
+    }
+}
+
 /**
  * Parses Gateway's flat top-level diff JSON (`diff` String, `path`/`displayPath`, `op`,
  * `diffScope`, `added`, `removed`, `truncated`, `byteLength`) FIRST, while keeping fallback
@@ -683,6 +699,29 @@ internal suspend fun refreshMarkdownDocEmbeddedMedia(
                     body.optJSONArray("embeddedMedia")
                         ?: body.optJSONObject("document")?.optJSONArray("embeddedMedia")
                 )
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+internal suspend fun fetchDocumentMediaRef(
+    context: Context,
+    request: ReaderSheetRequest.MessageMarkdownDoc,
+    relativeTarget: String,
+): PocketModels.RichMediaRef? {
+    if (isReaderDemoSession(request.sessionId)) return null
+    val trimmed = relativeTarget.trim()
+    if (trimmed.isEmpty() || trimmed.length > 512) return null
+    return withContext(Dispatchers.IO) {
+        try {
+            val path = buildDocumentMediaPath(request, trimmed)
+            PocketStore(context).use { store ->
+                val body = PocketHttp.request(context, store, "GET", path, null)
+                parseSingleEmbeddedMediaRef(body.optJSONObject("media"))
             }
         } catch (cancel: CancellationException) {
             throw cancel

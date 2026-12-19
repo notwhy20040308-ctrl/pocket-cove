@@ -11,6 +11,9 @@ internal const val ARCHITECTURE_MAIN_URL = "https://architecture.invalid/chapter
 internal const val REPORT_SANDBOX_HOST = "report.invalid"
 internal const val REPORT_SANDBOX_ORIGIN = "https://report.invalid/"
 internal const val REPORT_MAIN_URL = "https://report.invalid/report"
+internal const val REPORT_DOC_VIRTUAL_PREFIX = "/__doc/"
+private const val REPORT_DOC_ANCHOR_PREFIX = "/__doc/a/b/c/d/e/f/g/h/"
+private const val MAX_SANDBOX_PARENT_DEPTH = 12
 
 internal const val REPORT_ASSET_TAILWIND_PATH = "/__assets/tailwind-browser.min.js"
 internal const val REPORT_ASSET_MERMAID_PATH = "/__assets/mermaid.min.js"
@@ -106,6 +109,7 @@ internal sealed interface SandboxRequestDecision {
     data class ServeDocumentAsset(
         val assetKey: String,
         val responseHeaders: Map<String, String> = emptyMap(),
+        val relativeTarget: String = assetKey,
     ) : SandboxRequestDecision
 
     data class DenyForbidden(
@@ -115,7 +119,10 @@ internal sealed interface SandboxRequestDecision {
 
 internal sealed interface SandboxNavigationDecision {
     data object AllowInPageFragment : SandboxNavigationDecision
-    data class OpenDocumentAsset(val assetKey: String) : SandboxNavigationDecision
+    data class OpenDocumentAsset(
+        val assetKey: String,
+        val relativeTarget: String = assetKey,
+    ) : SandboxNavigationDecision
     data class DelegateExternalHttps(val href: String) : SandboxNavigationDecision
     data object Block : SandboxNavigationDecision
 }
@@ -212,7 +219,8 @@ internal const val HTML_MOBILE_GUARDRAILS_CSS =
         "main,article,section,header,footer{max-width:100%!important;box-sizing:border-box;}" +
         "code,.font-mono,kbd,samp{overflow-wrap:anywhere!important;word-break:break-word!important;}" +
         "pre{max-width:100%!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;}" +
-        "img,svg,canvas,video{max-width:100%!important;height:auto!important;}" +
+        "@layer base{img,svg,canvas,video{height:auto;}}" +
+        "img,svg,canvas,video{max-width:100%!important;}" +
         ".mermaid{max-width:100%!important;overflow-x:auto!important;}" +
         "@media (max-width:640px){" +
         "main{padding:14px 12px 84px!important;}" +
@@ -243,24 +251,108 @@ internal val DOCUMENT_ASSET_HEADERS = mapOf(
 )
 
 private val FORBIDDEN_ENCODED_PATH_REGEX = Regex("""%(?:00|2e|2f|5c)""", RegexOption.IGNORE_CASE)
+private val DYNAMIC_HTML_IMAGE_EXTS = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+private val DYNAMIC_HTML_MEDIA_EXTS = DYNAMIC_HTML_IMAGE_EXTS + ".mp4"
+
+internal fun isSupportedDynamicHtmlImageKey(assetKey: String): Boolean {
+    val lower = assetKey.lowercase(Locale.ROOT)
+    if (lower.startsWith("__assets/") || lower.startsWith("__pocket_inline/")) return false
+    return DYNAMIC_HTML_IMAGE_EXTS.any { lower.endsWith(it) }
+}
+
+internal fun isSupportedDynamicHtmlMediaKey(assetKey: String): Boolean {
+    val lower = assetKey.lowercase(Locale.ROOT)
+    if (lower.startsWith("__assets/") || lower.startsWith("__pocket_inline/")) return false
+    return DYNAMIC_HTML_MEDIA_EXTS.any { lower.endsWith(it) }
+}
+
+private fun encodeSandboxPathSegment(segment: String): String {
+    val bytes = segment.toByteArray(Charsets.UTF_8)
+    val sb = StringBuilder(bytes.size)
+    for (b in bytes) {
+        val c = b.toInt() and 0xFF
+        val unreserved = (c in 'a'.code..'z'.code) ||
+            (c in 'A'.code..'Z'.code) ||
+            (c in '0'.code..'9'.code) ||
+            c == '-'.code || c == '.'.code || c == '_'.code || c == '~'.code
+        if (unreserved) {
+            sb.append(c.toChar())
+        } else {
+            sb.append('%')
+            sb.append(String.format(Locale.ROOT, "%02X", c))
+        }
+    }
+    return sb.toString()
+}
 
 /**
- * Normalizes a strictly relative document asset path or same-origin sandbox URL path
- * into a lowercase canonical key (e.g. `"/shots/Shot%201.png"` -> `"shots/shot 1.png"`).
- * Rejects traversal, backslashes, encoded slashes/dots, control chars, and reserved sandbox paths.
+ * Builds a virtual same-origin sandbox URL reflecting the HTML document's workspace-relative
+ * directory depth with bounded parent padding so Chromium resolves `../` relative media URLs
+ * without RFC 3986 root clamping, while never exposing host paths.
  */
-internal fun normalizeSandboxDocumentAssetKey(rawPath: String?): String? {
+internal fun buildHtmlReportMainUrl(displayPath: String?): String {
+    val raw = displayPath?.trim().orEmpty().replace('\\', '/').trimStart('/')
+    if (raw.isEmpty() || raw.length > 512) return REPORT_MAIN_URL
+    val clean = raw.substringBefore('#').substringBefore('?').trim()
+    if (clean.isEmpty() || clean.contains('\u0000') || clean.contains(':')) return REPORT_MAIN_URL
+    val rawSegments = clean.split('/').filter { it.isNotEmpty() }
+    if (rawSegments.isEmpty()) return REPORT_MAIN_URL
+    if (rawSegments.any { seg ->
+            seg == "." || seg == ".." || seg.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+        }
+    ) {
+        return REPORT_MAIN_URL
+    }
+    val encoded = rawSegments.joinToString("/") { encodeSandboxPathSegment(it) }
+    return "https://$REPORT_SANDBOX_HOST$REPORT_DOC_ANCHOR_PREFIX$encoded"
+}
+
+private fun decodeAndValidateSandboxPathSegments(rawPath: String): List<String>? {
+    if (rawPath.isEmpty() || rawPath.length > 1024) return null
+    val withoutQuery = rawPath.substringBefore('#').substringBefore('?').trim()
+    if (withoutQuery.isEmpty() ||
+        withoutQuery.contains('\u0000') ||
+        withoutQuery.contains('\\') ||
+        FORBIDDEN_ENCODED_PATH_REGEX.containsMatchIn(withoutQuery)
+    ) {
+        return null
+    }
+    val trimmed = withoutQuery.trimStart('/')
+    if (trimmed.isEmpty()) return null
+    val rawParts = trimmed.split('/')
+    val decoded = ArrayList<String>(rawParts.size)
+    for (part in rawParts) {
+        if (part.isEmpty()) return null
+        val dec = runCatching {
+            if ('%' in part) URLDecoder.decode(part.replace("+", "%2B"), "UTF-8") else part
+        }.getOrNull()?.trim() ?: return null
+        if (dec.isEmpty() ||
+            dec == "." ||
+            dec == ".." ||
+            dec.contains('/') ||
+            dec.contains('\\') ||
+            dec.contains(':') ||
+            dec.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+        ) {
+            return null
+        }
+        decoded.add(dec)
+    }
+    return decoded
+}
+
+private fun normalizeRelativeTargetPreservingCase(rawPath: String?, allowParent: Boolean): String? {
     val trimmed = rawPath?.trim().orEmpty()
     if (trimmed.isEmpty() || trimmed.length > 512) return null
     val withoutFragmentOrQuery = trimmed.substringBefore('#').substringBefore('?').trim()
     if (withoutFragmentOrQuery.isEmpty()) return null
     if (withoutFragmentOrQuery.contains('\u0000') ||
         withoutFragmentOrQuery.contains('\\') ||
-        withoutFragmentOrQuery.contains("..") ||
         FORBIDDEN_ENCODED_PATH_REGEX.containsMatchIn(withoutFragmentOrQuery)
     ) {
         return null
     }
+    if (!allowParent && withoutFragmentOrQuery.contains("..")) return null
     var rel = withoutFragmentOrQuery.trimStart('/')
     while (rel.startsWith("./")) {
         rel = rel.substring(2)
@@ -271,20 +363,101 @@ internal fun normalizeSandboxDocumentAssetKey(rawPath: String?): String? {
     }.getOrNull()?.trim() ?: return null
     if (decoded.isEmpty()) return null
     val segments = decoded.split('/')
-    if (segments.any { seg ->
-            seg.isEmpty() ||
-                seg == "." ||
-                seg == ".." ||
-                seg.contains('\\') ||
-                seg.contains(':') ||
-                seg.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+    if (!allowParent) {
+        if (segments.any { seg ->
+                seg.isEmpty() ||
+                    seg == "." ||
+                    seg == ".." ||
+                    seg.contains('\\') ||
+                    seg.contains(':') ||
+                    seg.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+            }
+        ) {
+            return null
         }
-    ) {
-        return null
+        val lower = decoded.lowercase(Locale.ROOT)
+        if (lower == "report" || lower == "__assets" || lower.startsWith("__assets/")) return null
+        return decoded
     }
-    val lower = decoded.lowercase(Locale.ROOT)
+    val stack = ArrayList<String>(segments.size)
+    var parentCount = 0
+    for (seg in segments) {
+        if (seg.isEmpty() ||
+            seg.contains('\\') ||
+            seg.contains(':') ||
+            seg.any { ch -> ch.code < 0x20 || ch.code == 0x7F }
+        ) {
+            return null
+        }
+        when (seg) {
+            "." -> continue
+            ".." -> {
+                if (stack.isNotEmpty() && stack.last() != "..") {
+                    stack.removeAt(stack.lastIndex)
+                } else {
+                    parentCount++
+                    if (parentCount > MAX_SANDBOX_PARENT_DEPTH) return null
+                    stack.add("..")
+                }
+            }
+            else -> stack.add(seg)
+        }
+    }
+    if (stack.isEmpty() || stack.all { it == ".." }) return null
+    val normalized = stack.joinToString("/")
+    val lower = normalized.lowercase(Locale.ROOT)
     if (lower == "report" || lower == "__assets" || lower.startsWith("__assets/")) return null
-    return lower
+    return normalized
+}
+
+/**
+ * Normalizes a relative document asset path or same-origin sandbox URL path into a lowercase
+ * canonical key (e.g. `"/shots/Shot%201.png"` -> `"shots/shot 1.png"`).
+ * When [allowParent] is false (default), strictly rejects any `..` segments; when true,
+ * preserves bounded leading `../` segments for workspace-relative HTML reports.
+ */
+internal fun normalizeSandboxDocumentAssetKey(
+    rawPath: String?,
+    allowParent: Boolean = false,
+): String? = normalizeRelativeTargetPreservingCase(rawPath, allowParent)?.lowercase(Locale.ROOT)
+
+/**
+ * Resolves an intercepted same-origin subresource path against [mainDocumentUrl] into
+ * `(canonicalLowerKey, originalCaseRelativeTarget)` relative to the HTML document's directory.
+ */
+internal fun resolveRelativeDocumentAssetFromUrl(
+    mainDocumentUrl: String,
+    requestRawPath: String?,
+): Pair<String, String>? {
+    val rawReq = requestRawPath?.trim().orEmpty()
+    if (rawReq.isEmpty() || rawReq.contains("..")) return null
+    val mainRawPath = runCatching { URI(mainDocumentUrl).rawPath }.getOrNull().orEmpty()
+    if (mainRawPath.startsWith(REPORT_DOC_VIRTUAL_PREFIX)) {
+        if (!rawReq.startsWith(REPORT_DOC_VIRTUAL_PREFIX)) return null
+        val mainSegments = decodeAndValidateSandboxPathSegments(mainRawPath) ?: return null
+        val reqSegments = decodeAndValidateSandboxPathSegments(rawReq) ?: return null
+        if (mainSegments.size < 2 || reqSegments.size < 2) return null
+        val baseDir = mainSegments.dropLast(1)
+        var common = 0
+        val limit = minOf(baseDir.size, reqSegments.size)
+        while (common < limit && baseDir[common] == reqSegments[common]) {
+            common++
+        }
+        val upCount = baseDir.size - common
+        if (upCount > MAX_SANDBOX_PARENT_DEPTH) return null
+        val tail = reqSegments.subList(common, reqSegments.size)
+        if (tail.isEmpty()) return null
+        val relParts = ArrayList<String>(upCount + tail.size)
+        repeat(upCount) { relParts.add("..") }
+        relParts.addAll(tail)
+        val relTarget = relParts.joinToString("/")
+        if (relTarget.length > 512) return null
+        val lower = relTarget.lowercase(Locale.ROOT)
+        if (lower == "report" || lower == "__assets" || lower.startsWith("__assets/")) return null
+        return lower to relTarget
+    }
+    val preserved = normalizeRelativeTargetPreservingCase(rawReq, allowParent = false) ?: return null
+    return preserved.lowercase(Locale.ROOT) to preserved
 }
 
 internal fun detectCachedMediaMimeType(headerBytes: ByteArray, assetKey: String): String {
@@ -510,6 +683,8 @@ internal fun resolveSandboxRequest(
     isForMainFrame: Boolean,
     mainDocumentHtml: String,
     allowedDocumentAssets: Set<String> = emptySet(),
+    mainDocumentUrl: String = REPORT_MAIN_URL,
+    allowDynamicDocumentMedia: Boolean = false,
 ): SandboxRequestDecision {
     val cleanMethod = method?.trim().orEmpty()
     if (!cleanMethod.equals("GET", ignoreCase = true)) {
@@ -562,6 +737,8 @@ internal fun resolveSandboxRequest(
             isForMainFrame = isForMainFrame,
             mainDocumentHtml = mainDocumentHtml,
             allowedDocumentAssets = allowedDocumentAssets,
+            mainDocumentUrl = mainDocumentUrl,
+            allowDynamicDocumentMedia = allowDynamicDocumentMedia,
         )
     }
 }
@@ -589,6 +766,19 @@ private fun resolveArchitectureRequest(
     return SandboxRequestDecision.DenyForbidden("Unlisted architecture asset: $path")
 }
 
+private fun isMatchingReportMainPath(mainDocumentUrl: String, path: String, rawPath: String): Boolean {
+    if (path.contains("..") || rawPath.contains("..") || FORBIDDEN_ENCODED_PATH_REGEX.containsMatchIn(rawPath)) {
+        return false
+    }
+    if (mainDocumentUrl == REPORT_MAIN_URL) {
+        return rawPath == path && (path == "/report" || path == "/report/")
+    }
+    val mainUri = runCatching { URI(mainDocumentUrl) }.getOrNull() ?: return false
+    val mainRaw = mainUri.rawPath.orEmpty()
+    val mainDecoded = mainUri.path.orEmpty()
+    return (mainRaw.isNotEmpty() && rawPath == mainRaw) || (mainDecoded.isNotEmpty() && path == mainDecoded)
+}
+
 private fun resolveHtmlReportRequest(
     rawUrl: String,
     host: String,
@@ -597,15 +787,17 @@ private fun resolveHtmlReportRequest(
     isForMainFrame: Boolean,
     mainDocumentHtml: String,
     allowedDocumentAssets: Set<String>,
+    mainDocumentUrl: String,
+    allowDynamicDocumentMedia: Boolean,
 ): SandboxRequestDecision {
     if (host == REPORT_SANDBOX_HOST) {
+        if (isForMainFrame && isMatchingReportMainPath(mainDocumentUrl, path, rawPath)) {
+            return SandboxRequestDecision.ServeMainDocument(
+                html = mainDocumentHtml,
+                responseHeaders = REPORT_MAIN_HEADERS,
+            )
+        }
         if (rawPath == path && !path.contains("..")) {
-            if (isForMainFrame && (path == "/report" || path == "/report/")) {
-                return SandboxRequestDecision.ServeMainDocument(
-                    html = mainDocumentHtml,
-                    responseHeaders = REPORT_MAIN_HEADERS,
-                )
-            }
             when (path) {
                 REPORT_ASSET_TAILWIND_PATH -> return SandboxRequestDecision.ServeLocalAsset(
                     assetPath = ASSET_TAILWIND_BROWSER_JS,
@@ -629,13 +821,20 @@ private fun resolveHtmlReportRequest(
                 )
             }
         }
-        if (!isForMainFrame && allowedDocumentAssets.isNotEmpty()) {
-            val assetKey = normalizeSandboxDocumentAssetKey(rawPath)
-            if (assetKey != null && assetKey in allowedDocumentAssets) {
-                return SandboxRequestDecision.ServeDocumentAsset(
-                    assetKey = assetKey,
-                    responseHeaders = DOCUMENT_ASSET_HEADERS,
-                )
+        if (!isForMainFrame && (allowedDocumentAssets.isNotEmpty() || allowDynamicDocumentMedia)) {
+            val resolved = resolveRelativeDocumentAssetFromUrl(mainDocumentUrl, rawPath)
+            if (resolved != null) {
+                val (assetKey, relativeTarget) = resolved
+                if (assetKey in allowedDocumentAssets ||
+                    (allowDynamicDocumentMedia && isSupportedDynamicHtmlMediaKey(assetKey))
+                ) {
+                    val useOriginalCase = mainDocumentUrl != REPORT_MAIN_URL || allowDynamicDocumentMedia
+                    return SandboxRequestDecision.ServeDocumentAsset(
+                        assetKey = assetKey,
+                        responseHeaders = DOCUMENT_ASSET_HEADERS,
+                        relativeTarget = if (useOriginalCase) relativeTarget else assetKey,
+                    )
+                }
             }
         }
         return SandboxRequestDecision.DenyForbidden("Unlisted report sandbox path: $rawPath")
@@ -670,16 +869,20 @@ internal fun resolveSandboxNavigation(
     targetUrl: String?,
     isForMainFrame: Boolean,
     allowedDocumentMedia: Set<String> = emptySet(),
+    mainDocumentUrl: String = REPORT_MAIN_URL,
+    allowDynamicDocumentMedia: Boolean = false,
 ): SandboxNavigationDecision {
     if (profile != SandboxProfile.HTML_REPORT || !isForMainFrame) {
         return SandboxNavigationDecision.Block
     }
     val trimmed = targetUrl?.trim().orEmpty()
     if (trimmed.isEmpty()) return SandboxNavigationDecision.Block
-    if (trimmed.startsWith("$REPORT_MAIN_URL#", ignoreCase = false)) {
+    if (trimmed.startsWith("$mainDocumentUrl#", ignoreCase = false) ||
+        trimmed.startsWith("$REPORT_MAIN_URL#", ignoreCase = false)
+    ) {
         return SandboxNavigationDecision.AllowInPageFragment
     }
-    if (allowedDocumentMedia.isNotEmpty()) {
+    if (allowedDocumentMedia.isNotEmpty() || allowDynamicDocumentMedia) {
         val uri = runCatching { URI(trimmed) }.getOrNull()
         val scheme = uri?.scheme?.lowercase(Locale.ROOT)
         val host = uri?.host?.lowercase(Locale.ROOT)
@@ -689,9 +892,18 @@ internal fun resolveSandboxNavigation(
             uri.rawUserInfo == null &&
             (uri.port == -1 || uri.port == 443)
         ) {
-            val assetKey = normalizeSandboxDocumentAssetKey(uri.rawPath)
-            if (assetKey != null && assetKey in allowedDocumentMedia) {
-                return SandboxNavigationDecision.OpenDocumentAsset(assetKey)
+            val resolved = resolveRelativeDocumentAssetFromUrl(mainDocumentUrl, uri.rawPath)
+            if (resolved != null) {
+                val (assetKey, relativeTarget) = resolved
+                if (assetKey in allowedDocumentMedia ||
+                    (allowDynamicDocumentMedia && isSupportedDynamicHtmlImageKey(assetKey))
+                ) {
+                    val useOriginalCase = mainDocumentUrl != REPORT_MAIN_URL || allowDynamicDocumentMedia
+                    return SandboxNavigationDecision.OpenDocumentAsset(
+                        assetKey = assetKey,
+                        relativeTarget = if (useOriginalCase) relativeTarget else assetKey,
+                    )
+                }
             }
         }
     }

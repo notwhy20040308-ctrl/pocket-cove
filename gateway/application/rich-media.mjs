@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
 import { incompleteMediaSource, nativeGeneratedImageSlots, nativeMediaScope, nativeUserImageSlots, requiresNativeMediaScope, richMessageSource, toolMediaSlots } from "../contracts/rich-media-source.mjs";
 import { HttpError } from "../shared/common.mjs";
-import { extractHtmlImageRefs, extractMarkdownImageRefs, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
+import { extractHtmlImageRefs, extractMarkdownImageRefs, normalizeHtmlDocumentMediaTarget, resolveLocalImageFile } from "../shared/markdown-embedded-media.mjs";
 import { imageStorage } from "../storage/rich-media.mjs";
 import { richNodes, safeDisplay, streamingText } from "./rich-text.mjs";
 
@@ -29,7 +29,7 @@ const formal = (m, key) => m?.role === "assistant" && m.status === "final" &&
   (!m.meta?.phase || m.meta.phase === "final_answer" || m.meta.phase === "commentary") &&
   !m.truncated && typeof m.id === "string" && typeof m.text === "string";
 
-export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResultAllowed = () => true,
+export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, documentMediaRootsFor, toolResultAllowed = () => true,
     sessionTargetAllowed = () => false, peer, clock = Date.now, storage = imageStorage(), hidden }) {
   const grants = new Map();
   const userAttachments = new Map();
@@ -305,14 +305,20 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return media.length ? { ...publicDetail, media } : publicDetail;
   }
 
-  async function projectDocumentMedia(key, { session, workspace, messageId, documentFile, content, docKind, inlineImages = [] }, signal) {
+  async function projectDocumentMedia(
+    key,
+    { session, workspace, messageId, documentFile, content, docKind, inlineImages = [], includeDocRoots = false },
+    signal
+  ) {
     if (!readable(key, session) || typeof content !== "string") return [];
     const isHtml = docKind === "html";
     if (!isHtml && !content.includes("![")) return [];
     const extracted = isHtml
-      ? extractHtmlImageRefs(content, documentFile)
+      ? extractHtmlImageRefs(content, documentFile, { allowParent: includeDocRoots })
       : extractMarkdownImageRefs(content, documentFile);
-    const allowed = rootsFor(key, workspace);
+    const allowed = includeDocRoots && documentMediaRootsFor
+      ? documentMediaRootsFor(key, workspace)
+      : rootsFor(key, workspace);
     const eligible = allowed.length ? extracted.filter(item => isAllowedFile(allowed, item.file)) : [];
     const validInline = isHtml && Array.isArray(inlineImages)
       ? inlineImages.filter(img => img && typeof img.target === "string" && typeof img.ext === "string" &&
@@ -339,13 +345,13 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     let batch;
     const probed = new Map();
     if (uniqueFiles.length > 1 && storage.inspectFiles) {
-      batch = await storage.inspectFiles(key, allowed, uniqueFiles, deadline).catch(() => new Map());
+      batch = await storage.inspectFiles(key, allowed, uniqueFiles, deadline, { documentMedia: includeDocRoots }).catch(() => new Map());
     }
 
     const results = [];
     for (const item of eligible) {
       if (deadline.aborted) break;
-      const request = { session: key, roots: allowed, file: item.file };
+      const request = { session: key, roots: allowed, file: item.file, ...(includeDocRoots ? { document_media: true } : {}) };
       let metadata = batch ? batch.get(item.file) : probed.get(item.file);
       if (batch && !metadata) continue;
       if (!metadata) {
@@ -370,6 +376,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
           key,
           messageId,
           documentFile: normalizedDoc || "document",
+          includeDocRoots,
           source,
           request,
           identity,
@@ -424,6 +431,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
             key,
             messageId,
             documentFile: normalizedDoc || "document",
+            includeDocRoots,
             source,
             request,
             inlineBytes: img.bytes,
@@ -456,14 +464,100 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return results;
   }
 
+  async function resolveDocumentMedia(
+    key,
+    { session, workspace, messageId, documentFile, rawTarget, includeDocRoots = false },
+    signal
+  ) {
+    if (!readable(key, session) || typeof documentFile !== "string" || !documentFile.trim()) return null;
+    const cleanTarget = normalizeHtmlDocumentMediaTarget(rawTarget);
+    if (!cleanTarget) return null;
+    const resolved = resolveLocalImageFile(cleanTarget, documentFile, { allowVideo: true });
+    if (!resolved) return null;
+    const allowed = includeDocRoots && documentMediaRootsFor
+      ? documentMediaRootsFor(key, workspace)
+      : rootsFor(key, workspace);
+    if (!allowed.length || !isAllowedFile(allowed, resolved.file)) return null;
+
+    const normalizedDoc = documentFile.replaceAll("/", "\\").toLowerCase();
+    const slot = resolved.file.replaceAll("/", "\\").toLowerCase();
+    const stateKey = JSON.stringify(["document-asset", key, normalizedDoc, slot]);
+    const source = hash(JSON.stringify([allowed, resolved.file]));
+    let state = messages.get(stateKey);
+    if (state && (state.until <= clock() || state.source !== source)) {
+      revoke(state);
+      state = undefined;
+    }
+    if (!state) {
+      if (messages.size >= 1024) {
+        for (const candidate of messages.values()) {
+          if (candidate.isDynamicAsset) {
+            revoke(candidate);
+            if (messages.size < 1024) break;
+          }
+        }
+      }
+      state = { key: stateKey, until: clock() + lifetime, files: new Map(), source, isDynamicAsset: true };
+      messages.set(stateKey, state);
+    }
+
+    const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000);
+    const request = { session: key, roots: allowed, file: resolved.file, ...(includeDocRoots ? { document_media: true } : {}) };
+    let metadata;
+    try {
+      metadata = storage.inspect
+        ? await storage.inspect(request, deadline)
+        : { identity: await storage.probe(request, deadline) };
+    } catch {
+      signal?.throwIfAborted();
+      if (!state.files.size && messages.get(stateKey) === state) revoke(state);
+      return null;
+    }
+    if (messages.get(stateKey) !== state || state.until <= clock()) return null;
+    const { identity, ...preview } = metadata;
+    let grant = state.files.get(slot);
+    if (!grant || grant.identity !== identity || !grants.has(grant.id)) {
+      if (grant) dropGrant(grant);
+      grant = {
+        id: randomBytes(16).toString("base64url"),
+        key,
+        messageId,
+        documentFile: normalizedDoc || "document",
+        includeDocRoots,
+        source,
+        request,
+        identity,
+        preview,
+        tags: new Map(),
+        until: state.until,
+        revision: revision(["document", key, normalizedDoc, slot, identity]),
+      };
+      state.files.set(slot, grant);
+      grants.set(grant.id, grant);
+    }
+    const { transcode: _transcode, ...publicPreview } = preview;
+    return {
+      target: cleanTarget,
+      kind: publicPreview.kind || "image",
+      label: resolved.fileName,
+      ...publicPreview,
+      mediaId: grant.id,
+      revision: grant.revision,
+      expiresAt: new Date(grant.until).toISOString(),
+    };
+  }
+
   function matches(grant, message, provisional) {
     if (provisional) throw new Error("Source repair pending");
     return message?.id === grant.messageId && formal(message, grant.key) && sourceVersion(message) === grant.source;
   }
   function inScope(grant, view) {
     if (!view?.session || !Array.isArray(view.session.capabilities)) throw new Error("Incomplete session read");
+    const currentRoots = grant.includeDocRoots && documentMediaRootsFor
+      ? documentMediaRootsFor(grant.key, view.mediaWorkspace)
+      : rootsFor(grant.key, view.mediaWorkspace);
     return readable(grant.key, view.session) &&
-      JSON.stringify(rootsFor(grant.key, view.mediaWorkspace)) === JSON.stringify(grant.request.roots);
+      JSON.stringify(currentRoots) === JSON.stringify(grant.request.roots);
   }
   async function confirm(grant, reader, signal, preflight) {
     signal?.throwIfAborted();
@@ -599,7 +693,7 @@ export function richMedia({ gatewayId, appKey, referencesFor, rootsFor, toolResu
     return { bytes, etag,
       seconds: Math.floor((grant.until - clock()) / 1000) };
   }
-  return { project, projectActivity, projectDocumentMedia, userAttachment, read, close() {
+  return { project, projectActivity, projectDocumentMedia, resolveDocumentMedia, userAttachment, read, close() {
     clearInterval(timer); messages.clear(); grants.clear(); userAttachments.clear();
   } };
 }
