@@ -4,7 +4,7 @@ const stamp = s => [s.dev, s.ino, s.birthtimeNs, s.ctimeNs, s.mtimeNs, s.size].j
 
 // Index the newest occurrence of each native ID while walking backwards. A
 // lookup below the frontier continues from there. Only byte spans are retained.
-export function mediaRecords(identify, { maxRecordBytes, acceptLarge } = {}) {
+export function mediaRecords(identify, { maxRecordBytes, acceptLarge, mayAcceptLarge } = {}) {
   const files = new Map();
   function index(file, info) {
     const version = stamp(info);
@@ -54,7 +54,7 @@ export function mediaRecords(identify, { maxRecordBytes, acceptLarge } = {}) {
             state.newest ??= key;
           }
           return key === id ? { offset } : undefined;
-        }, () => true, { beforeOffset:state.before, budget:Infinity, signal, maxRecordBytes, acceptLarge });
+        }, () => true, { beforeOffset:state.before, budget:Infinity, signal, maxRecordBytes, acceptLarge, mayAcceptLarge });
         state.before = Math.min(state.before, result.records[0]?.offset ?? 0);
       };
       const pending = state.pending.then(scan);

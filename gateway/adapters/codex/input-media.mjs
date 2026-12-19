@@ -5,6 +5,8 @@ import { generatedImageId } from "./generated-media.mjs";
 // Desktop turns carry their image bytes inline in the same JSONL record as the text.
 export const codexMediaRecordOptions = {
   maxRecordBytes: 6 * 1024 * 1024,
+  mayAcceptLarge: line => line.includes('"image_gen.generation"') ||
+    (line.includes('"input_image"') && line.includes('"message"') && line.includes('"user"')),
   acceptLarge: row => Boolean(generatedImageId(row)) || (row?.type === "response_item" && row.payload?.type === "message" &&
     row.payload.role === "user" && Array.isArray(row.payload.content) &&
     row.payload.content.some(part => part?.type === "input_image")),

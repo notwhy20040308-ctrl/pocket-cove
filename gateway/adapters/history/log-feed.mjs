@@ -6,6 +6,8 @@ const block = 64 * 1024;
 const maxLine = 1024 * 1024;
 const scanBudget = 8 * 1024 * 1024;
 const sparsePageBudget = 3 * scanBudget;
+const maxSparseReadBudget = 6 * scanBudget;
+const minSparsePageMessages = 10;
 const lf = 10;
 export const openLog = file => file?.open ? file.open() : open(file, "r");
 export const statLog = (file, options) => file?.stat ? file.stat(options) : stat(file, options);
@@ -16,12 +18,22 @@ async function read(fd, at, length) {
   return part.subarray(0, bytesRead);
 }
 
-function parseLine(line, parse, start, observe, maxRecordBytes = maxLine, acceptLarge) {
+function parseLine(line, parse, start, observe, maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge, onRejectedLarge) {
   if (line.length < 2 || line.length > maxRecordBytes) return;
+  if (line.length > maxLine && mayAcceptLarge && !mayAcceptLarge(line)) {
+    onRejectedLarge?.(line.length);
+    return;
+  }
   let value;
   try { value = JSON.parse(line.toString("utf8")); }
-  catch { return; }
-  if (line.length > maxLine && !acceptLarge?.(value)) return;
+  catch {
+    if (line.length > maxLine) onRejectedLarge?.(line.length);
+    return;
+  }
+  if (line.length > maxLine && !acceptLarge?.(value)) {
+    onRejectedLarge?.(line.length);
+    return;
+  }
   observe?.(value, start, line.length);
   return parse(value, start);
 }
@@ -88,7 +100,7 @@ export async function logCursor(file, scope, atEnd = false) {
   return cursor(fileScope(scope, info), atEnd ? Number(info.size) : 0);
 }
 
-export async function logPage(file, scope, parser, before, limit, budget = scanBudget, { captureOffsets = false, mediaPage, maxRecordBytes = maxLine, acceptLarge } = {}) {
+export async function logPage(file, scope, parser, before, limit, budget = scanBudget, { captureOffsets = false, mediaPage, maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge } = {}) {
   const fd = await openLog(file);
   try {
     const info = await fd.stat({ bigint: true });
@@ -108,24 +120,35 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
     // An EOF without newline may still be receiving a record.
     let complete = start === 0 || (await read(fd, start - 1, 1))[0] === lf;
     let head = complete ? start : undefined;
-    const sparseBudget = budget === scanBudget ? sparsePageBudget : budget;
+    const isDefaultBudget = budget === scanBudget;
+    const sparseBudget = isDefaultBudget ? sparsePageBudget : budget;
+    const hardBudget = isDefaultBudget ? maxSparseReadBudget : budget;
+    const sparseTarget = isDefaultBudget ? Math.min(limit, minSparsePageMessages) : 0;
     let pageBudget = budget;
+    let skippedLargeBytes = 0;
+    const effectiveScanned = (bytes = start - pos) => Math.max(0, bytes - skippedLargeBytes);
+    const onRejectedLarge = rejectedLen => { skippedLargeBytes += rejectedLen + 1; };
     while (pos > 0 && out.length < limit + 1 &&
-        (start - pos < pageBudget || (out.length === 0 && start - pos < sparseBudget))) {
+        start - pos < hardBudget &&
+        (effectiveScanned() < pageBudget || (out.length < sparseTarget && effectiveScanned() < sparseBudget))) {
       const left = Math.max(0, pos - block);
       const data = await read(fd, left, pos - left);
       let cut = data.length;
       for (let i = data.lastIndexOf(lf); i >= 0; i = i > 0 ? data.lastIndexOf(lf, i - 1) : -1) {
         const offset = left + i + 1;
         head ??= offset;
-        if (!discard && complete) {
-          let entry = parseLine(Buffer.concat([data.subarray(i + 1, cut), ...parts.toReversed()]), parser, offset, media?.observe, maxRecordBytes, acceptLarge);
+        if (discard) {
+          skippedLargeBytes += (cut - (i + 1)) + 1;
+        } else if (complete) {
+          const lineBuf = parts.length ? Buffer.concat([data.subarray(i + 1, cut), ...parts.toReversed()]) : data.subarray(i + 1, cut);
+          let entry = parseLine(lineBuf, parser, offset, media?.observe, maxRecordBytes, acceptLarge, mayAcceptLarge, onRejectedLarge);
           if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, offset, needle, accept));
           keepLinks(entry, offset);
           if (entry?.status && status === undefined) status = entry.status;
           if (entry?.message) {
-            if (out.length === 0 && start - offset >= budget) {
-              pageBudget = Math.min(sparseBudget, start - offset + budget);
+            const scannedToMessage = effectiveScanned(start - offset);
+            if (out.length === 0 && scannedToMessage >= budget) {
+              pageBudget = Math.min(sparseBudget, scannedToMessage + budget);
             }
             out.push({ message: entry.message, start: offset, end, provisional: entry.provisional });
           }
@@ -140,12 +163,18 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
       }
       const remaining = data.subarray(0, cut);
       length += remaining.length;
+      const wasDiscarded = discard;
       discard ||= length > maxRecordBytes;
-      if (!discard && remaining.length) parts.push(remaining);
+      if (discard) {
+        skippedLargeBytes += wasDiscarded ? remaining.length : length;
+      } else if (remaining.length) {
+        parts.push(remaining);
+      }
       pos = left;
     }
     if (pos === 0 && out.length <= limit && complete && !discard) {
-      let entry = parseLine(Buffer.concat(parts.toReversed()), parser, 0, media?.observe, maxRecordBytes, acceptLarge);
+      const lineBuf = parts.length === 1 ? parts[0] : Buffer.concat(parts.toReversed());
+      let entry = parseLine(lineBuf, parser, 0, media?.observe, maxRecordBytes, acceptLarge, mayAcceptLarge);
       if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, 0, needle, accept));
       keepLinks(entry, 0);
       if (entry?.status && status === undefined) status = entry.status;
@@ -168,7 +197,7 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
   }
 }
 
-export async function logChanges(file, scope, parser, after, limit = 100, { maxRecordBytes = maxLine, acceptLarge } = {}) {
+export async function logChanges(file, scope, parser, after, limit = 100, { maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge } = {}) {
   const fd = await openLog(file);
   try {
     const info = await fd.stat({ bigint: true });
@@ -189,7 +218,8 @@ export async function logChanges(file, scope, parser, after, limit = 100, { maxR
       for (let i = 0; i < data.length; i++) {
         if (data[i] !== lf) continue;
         if (!discard && length + i - from <= maxRecordBytes) {
-          let entry = parseLine(Buffer.concat([...parts, data.subarray(from, i)]), parser, start, undefined, maxRecordBytes, acceptLarge);
+          const lineBuf = parts.length ? Buffer.concat([...parts, data.subarray(from, i)]) : data.subarray(from, i);
+          let entry = parseLine(lineBuf, parser, start, undefined, maxRecordBytes, acceptLarge, mayAcceptLarge);
           if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, start, needle, accept));
           if (entry?.message || entry?.activities?.length) {
             events.push({ id: cursor(versioned, at + i + 1),
@@ -229,7 +259,7 @@ export async function logRecentRecords(file, scope, parser, boundary, options) {
   finally { await fd.close(); }
 }
 
-export async function scanRecentRecords(fd, scope, parser, boundary, { budget = sparsePageBudget, accept, beforeOffset, signal, maxRecordBytes = maxLine, acceptLarge } = {}) {
+export async function scanRecentRecords(fd, scope, parser, boundary, { budget = sparsePageBudget, accept, beforeOffset, signal, maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge } = {}) {
   const info = await fd.stat({ bigint: true });
   const size = Math.min(Number(info.size), beforeOffset ?? Number(info.size));
   const versioned = fileScope(scope, info);
@@ -245,7 +275,7 @@ export async function scanRecentRecords(fd, scope, parser, boundary, { budget = 
   };
   const take = (data, offset) => {
     if (accept && !accept(data, offset)) return false;
-    const entry = parseLine(data, row => parser(row, offset, data.length), offset, undefined, maxRecordBytes, acceptLarge);
+    const entry = parseLine(data, row => parser(row, offset, data.length), offset, undefined, maxRecordBytes, acceptLarge, mayAcceptLarge);
     return entry?.resolve ? entry.resolve().then(keep) : keep(entry);
   };
   while (at > 0 && size - at < budget && !found) {

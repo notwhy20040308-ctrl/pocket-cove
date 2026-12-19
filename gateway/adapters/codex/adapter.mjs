@@ -856,6 +856,16 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
   const coalesceDiff = createInFlightCoalescer();
   const messagePages = new Map();
+  const pageWindowStartMs = Symbol("pageWindowStartMs");
+  function pageLowerBoundMs(messages, scannedStartMs) {
+    let oldest = Infinity;
+    for (const item of messages) {
+      const ms = Date.parse(item?.createdAt);
+      if (Number.isFinite(ms) && ms < oldest) oldest = ms;
+    }
+    if (Number.isFinite(oldest)) return oldest;
+    return Number.isFinite(scannedStartMs) ? scannedStartMs : Infinity;
+  }
   async function readActivity(row, activityId, options) {
     const query = { ...options, threadId: row.id };
     const read = reader => codexActivityDetail(reader, activityId, query);
@@ -864,8 +874,17 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
   async function messagePage(row, before, limit) {
     const active = data.rolloutReader(row.file);
-    const read = (reader, source, cursor, count) => logPage(reader, row.scope, recordFor(row.id, reader), cursor, count, undefined,
-      { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions });
+    let oldestScannedMs = Infinity;
+    const read = (reader, source, cursor, count) => {
+      const parse = recordFor(row.id, reader);
+      const trackedParse = before == null ? (record, offset) => {
+        const ms = Date.parse(record?.timestamp);
+        if (Number.isFinite(ms) && ms < oldestScannedMs) oldestScannedMs = ms;
+        return parse(record, offset);
+      } : parse;
+      return logPage(reader, row.scope, trackedParse, cursor, count, undefined,
+        { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions });
+    };
     let cacheKey, cacheVer;
     if (before == null) {
       const { info: { size, mtimeMs }, identity } = await active.inspect();
@@ -894,26 +913,30 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     // Only cache pure child-segment head pages (where nextBefore stays inside active rollout,
     // never touching historyParents or inherited cursors) so parent-chain changes can never serve stale history.
     if (before == null && page.nextBefore && cacheKey) {
+      const cached = { ...page, [pageWindowStartMs]: oldestScannedMs };
       messagePages.delete(cacheKey);
-      messagePages.set(cacheKey, { version: cacheVer, value: page });
+      messagePages.set(cacheKey, { version: cacheVer, value: cached });
       if (messagePages.size > 24) messagePages.delete(messagePages.keys().next().value);
       return {
-        ...page,
-        messages: page.messages.slice(),
-        ...(page.activities ? { activities: page.activities.slice() } : {}),
+        ...cached,
+        messages: cached.messages.slice(),
+        ...(cached.activities ? { activities: cached.activities.slice() } : {}),
       };
     }
-    if (page.nextBefore) return page;
+    if (page.nextBefore) return before == null ? { ...page, [pageWindowStartMs]: oldestScannedMs } : page;
     for (const { reader } of older ?? await historyParents(row)) {
       const free = limit - page.messages.length;
-      if (!free) return { ...page, nextBefore: await logCursor(reader, row.scope, true) };
+      if (!free) {
+        const bounded = { ...page, nextBefore: await logCursor(reader, row.scope, true) };
+        return before == null ? { ...bounded, [pageWindowStartMs]: oldestScannedMs } : bounded;
+      }
       const part = await read(reader, reader, null, free);
       const activities = [...(part.activities ?? []), ...(page.activities ?? [])].slice(-40);
       page = { ...page, messages: [...part.messages, ...page.messages], nextBefore: part.nextBefore,
         ...(activities.length && { activities }) };
       if (page.nextBefore) break;
     }
-    return page;
+    return before == null ? { ...page, [pageWindowStartMs]: oldestScannedMs } : page;
   }
   async function inheritedCursor(row, after, error) {
     if (error.code !== "INVALID_CURSOR") throw error;
@@ -1270,24 +1293,34 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       const [result, sessionTitles] = await Promise.all([
         messagePage(row, before, limit), titles()
       ]);
+      const { [pageWindowStartMs]: scannedStartMs, ...pageResult } = result;
       const session = await project(row, sessionTitles.get(id), row.file,
-        { historyOnly, status: historyOnly ? "unknown" : result.status, turn });
+        { historyOnly, status: historyOnly ? "unknown" : pageResult.status, turn });
       if (!historyOnly && !row.archived && desktop?.controls(id)) {
         const snapshot = await desktop.previousReply(id);
         if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
-          const messages = new Set(result.messages.map(item => item.id));
-          for (const item of snapshot.items) {
-            if (messages.has(item.itemId)) continue;
-            const text = await desktopReplyText(row, item, item.turnId);
-            if (!text) continue;
-            result.messages.push({ ...message(item.itemId, "assistant", text, iso(item.at)),
-              turnId: item.turnId, kind: "retained_partial" });
-            messages.add(item.itemId);
+          const lowerBoundMs = pageResult.nextBefore != null
+            ? pageLowerBoundMs(pageResult.messages, scannedStartMs)
+            : -Infinity;
+          if (lowerBoundMs !== Infinity) {
+            const messages = new Set(pageResult.messages.map(item => item.id));
+            let added = false;
+            for (const item of snapshot.items) {
+              if (messages.has(item.itemId)) continue;
+              const itemAtMs = Date.parse(item.at);
+              if (!Number.isFinite(itemAtMs) || itemAtMs < lowerBoundMs) continue;
+              const text = await desktopReplyText(row, item, item.turnId);
+              if (!text) continue;
+              pageResult.messages.push({ ...message(item.itemId, "assistant", text, iso(item.at)),
+                turnId: item.turnId, kind: "retained_partial" });
+              messages.add(item.itemId);
+              added = true;
+            }
+            if (added) pageResult.messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
           }
-          result.messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         }
       }
-      return { ...result, session };
+      return { ...pageResult, session };
     },
     async searchMessages(
       id,

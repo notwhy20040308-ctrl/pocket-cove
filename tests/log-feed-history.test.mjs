@@ -48,3 +48,61 @@ test("a page budget boundary halfway through an earlier message preserves it onc
   assert.deepEqual(second.messages,[{role:"user",text:message}]);
   assert.equal(second.nextBefore,null);
 });
+
+test("rejected multi-MiB tool blobs do not starve default logPage budget or trigger JSON.parse", async (t) => {
+  const file = await fixture(t);
+  const bigTool = JSON.stringify({
+    type: "response_item",
+    payload: { type: "custom_tool_call_output", output: "b".repeat(2 * 1024 * 1024) },
+  }) + "\n";
+  const bigAccepted = JSON.stringify({
+    role: "user",
+    text: "user-with-image",
+    marker: "input_image",
+    blob: "c".repeat(1200 * 1024),
+  }) + "\n";
+
+  // Older messages sit behind >10 MiB of rejected 2 MiB tool blobs after the newest message.
+  let body = "";
+  for (let i = 1; i <= 4; i++) body += row("user", `msg-${i}`);
+  body += bigAccepted;
+  for (let i = 0; i < 3; i++) body += bigTool; // 6 MiB of rejected blobs
+  body += row("assistant", "msg-5");
+  for (let i = 0; i < 3; i++) body += bigTool; // 6 MiB more of rejected blobs at EOF
+  await writeFile(file, body);
+
+  let acceptLargeCalls = 0;
+  const page = await logPage(file, "large-blobs", value => {
+    if (value?.role === "user" || value?.role === "assistant") {
+      return { message: { role: value.role, text: value.text } };
+    }
+    return undefined;
+  }, null, 10, undefined, {
+    maxRecordBytes: 6 * 1024 * 1024,
+    mayAcceptLarge: line => line.includes('"input_image"'),
+    acceptLarge: value => {
+      acceptLargeCalls++;
+      return value?.marker === "input_image";
+    },
+  });
+
+  assert.equal(acceptLargeCalls, 1, "only lines passing mayAcceptLarge should reach acceptLarge");
+  assert.deepEqual(page.messages.map(m => m.text), [
+    "msg-1", "msg-2", "msg-3", "msg-4", "user-with-image", "msg-5",
+  ]);
+  assert.equal(page.nextBefore, null);
+});
+
+test("sparse default page does not stop at 1 message when additional messages sit within sparse budget", async (t) => {
+  const file = await fixture(t);
+  const filler = row("tool", "z".repeat(850 * 1024)); // <1 MiB normal line
+  let body = row("user", "earlier-1") + row("assistant", "earlier-2");
+  for (let i = 0; i < 6; i++) body += filler; // ~5.1 MiB between earlier-2 and latest-1
+  body += row("assistant", "latest-1");
+  for (let i = 0; i < 5; i++) body += filler; // ~4.25 MiB after latest-1 (total > 9.3 MiB > 8 MiB)
+  await writeFile(file, body);
+
+  const page = await logPage(file, "sparse-floor", parse, null, 20);
+  assert.deepEqual(page.messages.map(m => m.text), ["earlier-1", "earlier-2", "latest-1"]);
+  assert.equal(page.nextBefore, null);
+});
