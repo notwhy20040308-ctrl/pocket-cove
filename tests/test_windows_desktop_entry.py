@@ -97,6 +97,32 @@ class WindowsDesktopEntryTest(unittest.TestCase):
                                                 "codexExe": str(custom_cli)}), encoding="utf-8")
             verify_launch(custom_desktop, custom_cli)
 
+            # When a verified MSIX AppExecutionAlias exists, launch via alias for Package Identity
+            # while keeping cwd at the resolved package app folder and custom CLI env intact.
+            alias = self.root / "Microsoft/WindowsApps/chatgpt-desktop.exe"
+            alias.parent.mkdir(parents=True)
+            alias.touch()
+            desktop_json.write_text(json.dumps(config), encoding="utf-8")
+            launcher = runpy.run_path(str(bridge / "start-native-desktop.pyw"))
+            install_ns = runpy.run_path(str(bridge / "codex_installation.py"))
+            with patch.dict(install_ns["find_codex_alias"].__globals__,
+                            is_codex_app_execution_alias=lambda p: Path(p) == alias):
+                self.assertEqual(install_ns["find_codex_alias"](current / "app/ChatGPT.exe"), alias)
+                self.assertIsNone(install_ns["find_codex_alias"](custom_desktop))
+            real_run_path = runpy.run_path
+            def patched_run_path(path, *args, **kwargs):
+                ns = real_run_path(path, *args, **kwargs)
+                if Path(path).name == "codex_installation.py":
+                    ns["find_codex_alias"].__globals__["is_codex_app_execution_alias"] = lambda p: Path(p) == alias
+                return ns
+            with patch("runpy.run_path", side_effect=patched_run_path), patch("subprocess.Popen") as spawn:
+                launcher["start_desktop"]()
+            self.assertEqual(spawn.call_args.args[0], [str(alias)])
+            self.assertEqual(spawn.call_args.kwargs["cwd"], current / "app")
+            self.assertEqual(spawn.call_args.kwargs["env"]["POCKET_PROBE_CODEX"], str(current / "app/resources/codex.exe"))
+            breakaway_flag = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+            self.assertTrue(spawn.call_args.kwargs["creationflags"] & breakaway_flag)
+
     def test_create_restore_reuse_and_open_preserve_profile(self):
         # Use the system compiler and Shell Link COM against a temporary
         # profile. Only the desktop application launch itself is intercepted.
@@ -199,6 +225,21 @@ class WindowsDesktopEntryTest(unittest.TestCase):
         self.profile.write_text(json.dumps({"gatewayEntry":str(new_entry)}), encoding="utf-8")
         self.assertEqual(json.loads(run("app-server")), ["new release", "app-server"])
         self.assertIn(b"Python ", run("--version"))
+        # One-shot app-server introspection flags must bypass the bridge and invoke real CLI directly.
+        self.assertEqual(run("-c", "import sys; print(sys.argv[1:])", "app-server", "--print-startup-config").strip(),
+                         b"['app-server', '--print-startup-config']")
+        # Non-UTF8 / raw binary chunks without trailing newline must pass through intact.
+        raw_out = run("-c", "import sys; sys.stdout.buffer.write(b'\\x80\\xffraw-chunk')")
+        self.assertEqual(raw_out, b"\x80\xffraw-chunk")
+        # If POCKET_PROBE_CODEX points to a deleted package path, fallback to cached OpenAI/Codex/bin/*/codex.exe.
+        fallback_cli = self.root / "OpenAI/Codex/bin/fallback/codex.exe"
+        fallback_cli.parent.mkdir(parents=True)
+        shutil.copyfile(sys.executable, fallback_cli)
+        stale_env = {**environment, "LOCALAPPDATA": str(self.root),
+                     "POCKET_PROBE_CODEX": str(self.root / "deleted/codex.exe")}
+        fallback_out = subprocess.run([launcher, "--version"], env=stale_env, input=b"",
+                                      capture_output=True, check=True, timeout=15).stdout
+        self.assertIn(b"Python ", fallback_out)
 
     def test_dependency_errors_have_json_receipts(self):
         result = subprocess.run([sys.executable, "-B", self.entry.__file__, "ensure", "--node", self.node,

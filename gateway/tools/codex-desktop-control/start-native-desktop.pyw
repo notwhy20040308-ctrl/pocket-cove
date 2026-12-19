@@ -99,6 +99,8 @@ def wait_for_idle():
 def start_desktop():
     installation = runpy.run_path(str(ROOT / "codex_installation.py"))
     exe, cli = installation["resolve_codex"](CFG["desktopExe"], CFG["codexExe"])
+    find_alias = installation.get("find_codex_alias")
+    launch_target = (find_alias(exe) if find_alias else None) or exe
     launcher = ROOT / "codex-native-dispatch.exe"
     if not launcher.is_file():
         launcher = ROOT / "codex-native-control.exe"
@@ -107,8 +109,14 @@ def start_desktop():
       "POCKET_PROBE_MODULE":CFG["broker"],"POCKET_PROBE_GATEWAY_CONFIG":str(GATEWAY)}
     for key in ("CODEX_APP_SERVER_WS_URL","CODEX_APP_SERVER_FORCE_CLI","CODEX_APP_SERVER_USE_LOCAL_DAEMON"):
         env.pop(key,None)
-    return subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-       stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    base_flags = subprocess.CREATE_NEW_PROCESS_GROUP
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    try:
+        return subprocess.Popen([str(launch_target)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+           stderr=subprocess.DEVNULL,creationflags=base_flags | breakaway)
+    except OSError:
+        return subprocess.Popen([str(launch_target)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+           stderr=subprocess.DEVNULL,creationflags=base_flags)
 
 def restore_taskbar(process):
     restore = TASKBAR.get("restore_taskbar_identity")

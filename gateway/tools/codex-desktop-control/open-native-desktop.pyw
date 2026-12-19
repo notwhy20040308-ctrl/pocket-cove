@@ -199,16 +199,20 @@ def codex_is_idle(launcher):
         return False
 
 
-def close_codex_for_upgrade(pids, launcher):
-    old_ready = {}
-    try:
-        old_ready = launcher["rjson"](ROOT / "bridge-ready.json")
-    except (OSError, ValueError):
-        old_ready = {}
-    launcher["close_window"](pids)
-    wait_for_desktop_exit(pids, 4)
+def close_codex_processes(pids, launcher, *, allow_force=True):
+    live_ready = None
+    bridge_status = launcher.get("bridge_status")
+    if callable(bridge_status):
+        try:
+            live_ready = bridge_status()
+        except Exception:
+            live_ready = None
+    close_window = launcher.get("close_window")
+    if close_window:
+        close_window(pids)
+        wait_for_desktop_exit(pids, 5)
     remaining = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
-    if remaining and codex_is_idle(launcher):
+    if remaining and allow_force:
         KERNEL.TerminateProcess.argtypes = (w.HANDLE, w.UINT)
         for pid in sorted(remaining):
             handle = KERNEL.OpenProcess(0x00101001, False, pid)
@@ -221,11 +225,19 @@ def close_codex_for_upgrade(pids, launcher):
                 KERNEL.CloseHandle(handle)
         wait_for_desktop_exit(remaining, 10)
     remaining = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
-    if not remaining:
-        KERNEL.TerminateProcess.argtypes = (w.HANDLE, w.UINT)
-        for key in ("pid", "nativePid"):
-            stale = old_ready.get(key)
+    if not remaining and isinstance(live_ready, dict):
+        stale_targets = []
+        for key, expected_name in (("pid", "node.exe"), ("nativePid", "codex.exe")):
+            stale = live_ready.get(key)
             if isinstance(stale, int) and stale > 0:
+                stale_targets.append((stale, expected_name))
+        if stale_targets:
+            wait_for_desktop_exit([pid for pid, _ in stale_targets], 2)
+            KERNEL.TerminateProcess.argtypes = (w.HANDLE, w.UINT)
+            for stale, expected_name in stale_targets:
+                image = PROCESS["process_image"](stale)
+                if not image or Path(image).name.casefold() != expected_name:
+                    continue
                 handle = KERNEL.OpenProcess(0x00100001, False, stale)
                 if handle:
                     try:
@@ -235,57 +247,56 @@ def close_codex_for_upgrade(pids, launcher):
     return remaining
 
 
-def open_pocket(launcher, gateway_only):
+def close_codex_for_upgrade(pids, launcher):
+    return close_codex_processes(pids, launcher, allow_force=codex_is_idle(launcher))
+
+
+def open_pocket(launcher, gateway_only, force_relaunch=False):
     health = ensure_gateway(launcher)
     if gateway_only:
         report("gateway_ready", gateway_only=True, version=health["version"])
         return
     pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
-    if pids and health.get("codexNativeControl") is True and bridge_outdated(launcher) and codex_is_idle(launcher):
-        pids = close_codex_for_upgrade(pids, launcher)
-    if pids and health.get("codexDesktopBridge", {}).get("state") != "detached":
-        decision = recover_hung(pids, launcher)
-        if decision == "kept":
-            report("kept_existing_desktop")
-            return
-        if decision == "exited":
-            pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
+    bridged = health.get("codexNativeControl") is True and (health.get("codexDesktopBridge") or {}).get("state") != "detached"
+    if pids:
+        if force_relaunch:
+            relaunch = True
+        else:
+            if bridged:
+                prompt = ("检测到受控的 Codex 已在运行。\n\n"
+                          "是否关闭当前 Codex 进程并重新拉起受控的 Codex？\n\n"
+                          "选「是」将关闭并重新拉起；选「否」将直接切到当前窗口。")
+                flags = 0x50124  # MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST
+            else:
+                prompt = ("检测到 Codex 正在运行，但尚未接入 AgentPocket 控制桥。\n\n"
+                          "是否关闭当前 Codex 进程，并重新拉起受控的 Codex？\n\n"
+                          "选「是」将关闭并重新拉起受控版；选「否」将保留当前窗口。")
+                flags = 0x50024  # MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST
+            relaunch = USER.MessageBoxW(None, prompt, "Codex（AgentPocket）", flags) == 6
+        if relaunch:
+            report("closing_existing_desktop")
+            pids = close_codex_processes(pids, launcher, allow_force=True)
             if pids:
-                # Electron helpers can outlive their parent briefly. Never terminate them by name.
-                if not wait_for_desktop_exit(pids, 5):
-                    report("desktop_helpers_still_exiting")
-                    return
-                pids = {pid for pid in launcher["desktop_pids"]() if is_codex(pid)}
-    started = None
-    if not pids:
-        started = launcher["start_desktop"]()
-    elif not activate(pids) and health.get("codexNativeControl"):
-        # Reopen a hidden window only after the existing desktop has a local host.
-        if local_host(launcher)["localHost"] == "connected":
-            started = launcher["start_desktop"]()
+                report("desktop_close_failed", version=health["version"], nativeControl=bridged)
+                if not force_relaunch:
+                    USER.MessageBoxW(None, "无法完全关闭当前 Codex 进程，请先手动退出后再重试。",
+                                     "Codex（AgentPocket）", 0x50030)
+                return
+            ensure_gateway(launcher)
+        else:
+            activate(pids)
+            if bridged and await_bridge(launcher, 8, None):
+                return
+            report("kept_existing_desktop", version=health["version"], nativeControl=bridged)
+            return
 
-    if await_bridge(launcher, 8 if pids else 45, started):
+    started = launcher["start_desktop"]()
+    if await_bridge(launcher, 45, started):
         return
     report("desktop_bridge_offline", version=health["version"], nativeControl=False)
-    if pids:
-        answer = USER.MessageBoxW(None, "当前 Codex 的手机桌面桥尚未连接。要等你退出后自动接上吗？\n\n"
-            "选「是」，然后在五分钟内从 Codex 菜单退出。AgentPocket 会自动重新打开一次。选「否」可继续当前聊天。",
-            "Codex（AgentPocket）", 0x24)
-        if answer != 6:
-            return
-        report("waiting_for_user_exit")
-        if not wait_for_desktop_exit(pids):
-            report("wait_expired")
-            return
-        ensure_gateway(launcher)
-        started = None
-        if not any(is_codex(pid) for pid in launcher["desktop_pids"]()):
-            started = launcher["start_desktop"]()
-        if await_bridge(launcher, 45, started):
-            return
-    report("desktop_bridge_offline", version=health["version"], nativeControl=False)
-    USER.MessageBoxW(None, "网关在线，Codex 桌面桥仍未连接。手机审批暂时不可用。",
-                     "Codex（AgentPocket）", 0x30)
+    if not force_relaunch:
+        USER.MessageBoxW(None, "网关在线，Codex 桌面桥仍未连接。手机审批暂时不可用。",
+                         "Codex（AgentPocket）", 0x50030)
 
 
 def recover_hung(pids, launcher):
@@ -293,7 +304,7 @@ def recover_hung(pids, launcher):
     return recovery["recover"](pids, is_codex, launcher["gateway_request"])
 
 
-def main(gateway_only):
+def main(gateway_only, force_relaunch=False):
     launcher = runpy.run_path(str(ROOT / "start-native-desktop.pyw"))
     c.set_last_error(0)
     mutex = KERNEL.CreateMutexW(None, False, "Local\\AgentPocketGatewayLogon" if gateway_only else "Local\\AgentPocketDesktopOpen")
@@ -303,14 +314,14 @@ def main(gateway_only):
     try:
         if not exists:
             try:
-                open_pocket(launcher, gateway_only)
+                open_pocket(launcher, gateway_only, force_relaunch=force_relaunch)
             finally:
                 try:
                     checker = runpy.run_path(str(ROOT / "launch_connectivity.py"))
-                    checker["diagnose"](launcher["GATEWAY"], notify=not gateway_only)
+                    checker["diagnose"](launcher["GATEWAY"], notify=not gateway_only and not force_relaunch)
                 except (OSError, RuntimeError, ValueError, KeyError):
                     # Preserve the desktop startup receipt and its original exception.
-                    if not gateway_only:
+                    if not gateway_only and not force_relaunch:
                         USER.MessageBoxW(None, "连接自测未完成。请运行 SETUP.cmd --status 查看分项结果。",
                                          "AgentPocket", 0x30)
     finally:
@@ -318,11 +329,13 @@ def main(gateway_only):
 
 
 if __name__ == "__main__":
-    gateway_only = sys.argv[1:] == ["--gateway-only"]
+    args = set(sys.argv[1:])
+    gateway_only = args == {"--gateway-only"}
+    force_relaunch = "--relaunch" in args
     try:
-        main(gateway_only)
+        main(gateway_only, force_relaunch=force_relaunch)
     except Exception as error:
         report("failed", gateway_only=gateway_only, error=type(error).__name__, detail=str(error)[:180])
-        if not gateway_only:
+        if not gateway_only and not force_relaunch:
             USER.MessageBoxW(None, str(error), "Codex（AgentPocket）", 0x10)
         raise

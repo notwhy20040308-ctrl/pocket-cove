@@ -8,6 +8,64 @@ import tempfile
 
 PACKAGE_FAMILY = "OpenAI.Codex_2p2nqsd0c76g0"
 PACKAGE_NAME, PUBLISHER = PACKAGE_FAMILY.casefold().split("_")
+APP_EXECUTION_ALIAS = "chatgpt-desktop.exe"
+APP_USER_MODEL_ID = f"{PACKAGE_FAMILY}!App"
+_IO_REPARSE_TAG_APPEXECLINK = 0x8000001B
+_FSCTL_GET_REPARSE_POINT = 0x000900A8
+_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+
+def is_codex_app_execution_alias(path):
+    """Verify that path is a Windows MSIX AppExecutionAlias targeting OpenAI.Codex!App."""
+    if os.name != "nt":
+        return False
+    target = Path(path)
+    if not target.exists():
+        return False
+    kernel = ctypes.windll.kernel32
+    kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+                                   ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    kernel.DeviceIoControl.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
+                                       ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.c_void_p]
+    kernel.DeviceIoControl.restype = ctypes.c_int
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.CreateFileW(
+        str(target), 0, 7, None, 3,
+        _FILE_FLAG_OPEN_REPARSE_POINT | _FILE_FLAG_BACKUP_SEMANTICS, None,
+    )
+    if not handle or handle == _INVALID_HANDLE_VALUE:
+        return False
+    try:
+        buf = ctypes.create_string_buffer(4096)
+        returned = ctypes.c_uint32(0)
+        if not kernel.DeviceIoControl(handle, _FSCTL_GET_REPARSE_POINT, None, 0,
+                                      buf, len(buf), ctypes.byref(returned), None):
+            return False
+        if returned.value < 12:
+            return False
+        tag = int.from_bytes(buf.raw[:4], "little")
+        if tag != _IO_REPARSE_TAG_APPEXECLINK:
+            return False
+        payload = buf.raw[8:returned.value].decode("utf-16le", errors="ignore")
+        return APP_USER_MODEL_ID.casefold() in payload.casefold()
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def find_codex_alias(desktop=None):
+    """Return the MSIX AppExecutionAlias so launched Codex retains full Windows Package Identity."""
+    if desktop is not None:
+        desktop_path = Path(desktop)
+        if not is_codex_package(desktop_path.parent.parent):
+            return None
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        return None
+    alias = Path(local_app_data) / "Microsoft/WindowsApps" / APP_EXECUTION_ALIAS
+    return alias if is_codex_app_execution_alias(alias) else None
 
 
 def find_codex():

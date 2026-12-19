@@ -28,55 +28,102 @@ class LauncherTest(unittest.TestCase):
             self.scope["report"].assert_called_once_with("gateway_ready", gateway_only=True, version="fixture")
         self.services["desktop_pids"].assert_not_called()
 
-    def test_ready_desktop_is_reused_and_confirmed(self):
-        with patch.dict(self.scope, activate=Mock(return_value=99), is_codex=lambda pid: True, report=Mock()), patch("subprocess.run") as run:
+    def test_cold_launch_starts_desktop_without_prompt(self):
+        self.services["desktop_pids"].return_value = set()
+        user = Mock()
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda pid: True, report=Mock(), USER=user):
             self.api(self.services, False)
+            user.MessageBoxW.assert_not_called()
+            self.services["start_desktop"].assert_called_once()
+            self.scope["report"].assert_called_once_with("ready", version="fixture", nativeControl=True, localHost="connected")
+
+    def test_running_bridged_desktop_no_reuses_and_confirms(self):
+        user = Mock()
+        user.MessageBoxW.return_value = 7  # IDNO
+        with patch.dict(self.scope, activate=Mock(return_value=99), is_codex=lambda pid: True, report=Mock(), USER=user), patch("subprocess.run") as run:
+            self.api(self.services, False)
+            user.MessageBoxW.assert_called_once()
+            self.scope["activate"].assert_called_once_with({99})
             self.scope["report"].assert_called_once_with("ready", version="fixture", nativeControl=True, localHost="connected")
             self.services["start_desktop"].assert_not_called()
             run.assert_not_called()
 
-    def test_unrelated_chatgpt_process_does_not_block_cold_launch(self):
-        with patch.dict(self.scope, activate=Mock(), is_codex=lambda pid: False, report=Mock()):
+    def test_running_bridged_desktop_yes_closes_and_relaunches(self):
+        user = Mock()
+        user.MessageBoxW.return_value = 6  # IDYES
+        closer = Mock(return_value=set())
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda pid: True, report=Mock(),
+                        USER=user, close_codex_processes=closer):
             self.api(self.services, False)
+            user.MessageBoxW.assert_called_once()
+            closer.assert_called_once_with({99}, self.services, allow_force=True)
+            self.services["start_desktop"].assert_called_once()
+            self.scope["report"].assert_any_call("closing_existing_desktop")
+            self.scope["report"].assert_called_with("ready", version="fixture", nativeControl=True, localHost="connected")
+
+    def test_unrelated_chatgpt_process_does_not_block_cold_launch(self):
+        user = Mock()
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda pid: False, report=Mock(), USER=user):
+            self.api(self.services, False)
+            user.MessageBoxW.assert_not_called()
             self.services["start_desktop"].assert_called_once()
             self.services["restore_taskbar"].assert_called_once_with(self.services["start_desktop"].return_value)
             self.scope["activate"].assert_not_called()
 
-    def test_existing_unbridged_app_reports_offline(self):
+    def test_running_unbridged_desktop_no_keeps_existing_window(self):
         self.services["gateway_request"].return_value = {**self.healthy, "codexNativeControl": False}
-        with patch.dict(self.scope, activate=lambda _: 99, is_codex=lambda _: True, report=Mock(), USER=Mock()), patch("time.monotonic", side_effect=[1, 10]):
+        user = Mock()
+        user.MessageBoxW.return_value = 7  # IDNO
+        with patch.dict(self.scope, activate=Mock(return_value=99), is_codex=lambda _: True, report=Mock(), USER=user):
             self.api(self.services, False)
-            self.scope["report"].assert_called_once_with("desktop_bridge_offline", version="fixture", nativeControl=False)
+            user.MessageBoxW.assert_called_once()
+            self.scope["activate"].assert_called_once_with({99})
+            self.scope["report"].assert_called_once_with("kept_existing_desktop", version="fixture", nativeControl=False)
             self.services["start_desktop"].assert_not_called()
 
-    def test_selected_reconnect_waits_for_exit_and_opens_once(self):
+    def test_running_unbridged_desktop_yes_closes_and_relaunches(self):
+        self.services["gateway_request"].side_effect = [
+            {**self.healthy, "codexNativeControl": False},
+            {**self.healthy, "codexNativeControl": False},
+            self.healthy,
+            self.healthy,
+        ]
         user = Mock()
-        user.MessageBoxW.return_value = 6
-        self.services["desktop_pids"].side_effect = [{99}, set()]
-        wait = Mock(return_value=True)
-        with patch.dict(self.scope, activate=lambda _: 99, is_codex=lambda _: True, report=Mock(),
-                        USER=user, wait_for_desktop_exit=wait, await_bridge=Mock(side_effect=[False, True])):
+        user.MessageBoxW.return_value = 6  # IDYES
+        closer = Mock(return_value=set())
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda _: True, report=Mock(),
+                        USER=user, close_codex_processes=closer):
             self.api(self.services, False)
-            wait.assert_called_once_with({99})
+            user.MessageBoxW.assert_called_once()
+            closer.assert_called_once_with({99}, self.services, allow_force=True)
             self.services["start_desktop"].assert_called_once()
+            self.scope["report"].assert_called_with("ready", version="fixture", nativeControl=True, localHost="connected")
 
-    def test_wait_expiry_leaves_the_existing_process_alone(self):
+    def test_force_relaunch_skips_prompt_and_relaunches_existing_desktop(self):
         user = Mock()
-        user.MessageBoxW.return_value = 6
-        with patch.dict(self.scope, activate=lambda _: 99, is_codex=lambda _: True, report=Mock(),
-                        USER=user, wait_for_desktop_exit=lambda _: False, await_bridge=lambda *_: False):
-            self.api(self.services, False)
-            self.services["start_desktop"].assert_not_called()
-            self.scope["report"].assert_called_with("wait_expired")
+        closer = Mock(return_value=set())
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda _: True, report=Mock(),
+                        USER=user, close_codex_processes=closer):
+            self.api(self.services, False, force_relaunch=True)
+            user.MessageBoxW.assert_not_called()
+            closer.assert_called_once_with({99}, self.services, allow_force=True)
+            self.services["start_desktop"].assert_called_once()
+            self.scope["report"].assert_called_with("ready", version="fixture", nativeControl=True, localHost="connected")
 
-    def test_first_click_during_desktop_start_does_not_spawn_again(self):
-        self.services["gateway_request"].return_value = {**self.healthy, "codexNativeControl": False}
-        with patch.dict(self.scope, activate=lambda _: 0, is_codex=lambda _: True, await_bridge=lambda *_: True):
+    def test_close_failure_reports_and_does_not_spawn_duplicate(self):
+        user = Mock()
+        user.MessageBoxW.return_value = 6  # IDYES
+        closer = Mock(return_value={99})
+        with patch.dict(self.scope, activate=Mock(), is_codex=lambda _: True, report=Mock(),
+                        USER=user, close_codex_processes=closer):
             self.api(self.services, False)
             self.services["start_desktop"].assert_not_called()
+            self.scope["report"].assert_called_with("desktop_close_failed", version="fixture", nativeControl=True)
 
     def test_bridge_without_desktop_confirmation_has_a_distinct_receipt(self):
-        with patch.dict(self.scope, activate=lambda _: 99, is_codex=lambda _: True, report=Mock(),
+        user = Mock()
+        user.MessageBoxW.return_value = 7  # IDNO
+        with patch.dict(self.scope, activate=lambda _: 99, is_codex=lambda _: True, report=Mock(), USER=user,
                         local_host=lambda _: {"localHost": "unconfirmed"}):
             self.api(self.services, False)
             self.scope["report"].assert_called_once_with("bridge_ready_host_unconfirmed", version="fixture",
