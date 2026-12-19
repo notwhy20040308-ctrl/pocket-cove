@@ -64,7 +64,11 @@ async function selectedTurn(call, id, selection, displayedTurnId) {
   }
 }
 
-export async function codexTurnFacts(call, id, selection = {}, { allowReset = true, displayedTurnId } = {}) {
+const terminalHeadStatuses = new Set(["completed", "interrupted", "failed"]);
+
+export async function codexTurnFacts(call, id, selection = {}, {
+  allowReset = true, displayedTurnId, allowInterruptedRollback = true,
+} = {}) {
   const { thread } = await call("thread/read", { threadId: id, includeTurns: false });
   if (thread?.id !== id) throw new HttpError(409, "CODEX_OWNER_CHANGED", "当前连接无法确认原会话");
   const reset = allowReset && thread.cwd && thread.model ? { cwd: thread.cwd, model: thread.model, effort: thread.reasoningEffort,
@@ -76,12 +80,15 @@ export async function codexTurnFacts(call, id, selection = {}, { allowReset = tr
   const queueReadable = Array.isArray(queue?.data);
   const empty = queueReadable && queue.data.length === 0 && !queue.nextCursor;
   const found = facts.target || (!selection.messageId && facts.candidates?.length);
-  const interrupted = facts.head?.status === "interrupted";
+  const headStatus = facts.head?.status;
+  const nonCompletedTerminal = headStatus === "interrupted" || headStatus === "failed";
+  const headSettled = terminalHeadStatuses.has(headStatus);
   const readyReason = !queueReadable ? "当前连接无法确认 Codex 原生队列" :
-    !idle || (!interrupted && facts.head?.status !== "completed") ? "请等当前轮次结束" :
+    !idle || !headSettled ? "请等当前轮次结束" :
     !empty ? "请先处理已排队的输入" : !found ? "找不到所选用户输入" : null;
-  const rollbackReason = readyReason || (interrupted ? "此轮已中断，当前连接无法原位替换或回滚" : null);
-  // The current Desktop bridge requires a normally completed head for history writes.
+  const legacyInterruptedBlock = !allowInterruptedRollback && nonCompletedTerminal;
+  const rollbackReason = readyReason || (legacyInterruptedBlock
+    ? "此轮已中断，重启 Codex 桌面桥后可原位回滚重发" : null);
   const interruptedEditReason = readyReason || (facts.target?.turnId !== facts.head?.id || facts.candidates.length !== 1
     ? "中断后只能编辑这一轮的单条原始输入" : null);
   return { reset, head: facts.head?.id ?? null, latest: facts.latest, target: facts.target, candidates: facts.candidates,
@@ -89,7 +96,7 @@ export async function codexTurnFacts(call, id, selection = {}, { allowReset = tr
     rollbackPreview: { fileChanges: [], userInputCount: facts.candidates.length },
     canRollback: !rollbackReason, rollbackSupported: queueReadable, rollbackAnyUserTurn: true, matchNativeTurnIds: true,
     unloaded: thread.status?.type === "notLoaded", rollbackReason,
-    ...(interrupted && { interruptedEditReason }) };
+    ...(legacyInterruptedBlock && { interruptedEditReason }) };
 }
 
 export async function revertCodexHistory(call, id, expectedHead, beforeTurnId, queueWaiting = () => false, messageId) {

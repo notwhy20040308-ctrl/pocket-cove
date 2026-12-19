@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { codexDesktop } from "../../../gateway/adapters/codex/desktop.mjs";
 import { desktopControl } from "../../../gateway/adapters/codex/native-control.mjs";
+import { codexTurnFacts } from "../../../gateway/adapters/codex/turn-actions.mjs";
 import { nativeResult, projectRequest } from "../../../gateway/adapters/codex/pending-mapping.mjs";
 import { pendingOwner } from "../../../gateway/adapters/codex/pending-owner.mjs";
 import { validateAnswer } from "../../../gateway/contracts/pending-interactions.mjs";
@@ -101,9 +102,10 @@ test("P0-4: Codex desktop bridge accepts v1 and v2+ integers while rejecting 0, 
   };
   const { desktop, native, calls, writeControl } = await startMockDesktop(t, state);
 
-  // v2 accepted across all 4 capability version gates
+  // v2 accepted across all 4 capability version gates (and unlocks interrupted-turn revert)
   const capsV2 = await desktop.lifecycleCapabilities(true);
   assert.equal(capsV2.canRevertHistory, true);
+  assert.equal(capsV2.canRevertInterrupted, true);
   const permReadV2 = await desktop.permissions.read(THREAD_ID);
   assert.equal(permReadV2.revision, "r1");
   const permWriteV2 = await desktop.permissions.write(THREAD_ID, {
@@ -130,7 +132,9 @@ test("P0-4: Codex desktop bridge accepts v1 and v2+ integers while rejecting 0, 
     goalClearVersion: 1,
   };
   await writeControl({ liveReplyVersion: 1 });
-  assert.equal((await desktop.lifecycleCapabilities(true)).canRevertHistory, true);
+  const capsV1 = await desktop.lifecycleCapabilities(true);
+  assert.equal(capsV1.canRevertHistory, true);
+  assert.equal(capsV1.canRevertInterrupted, false);
   assert.equal((await desktop.permissions.read(THREAD_ID)).revision, "r1");
   if (typeof desktop.canClearGoal === "function") {
     assert.equal(await desktop.canClearGoal(THREAD_ID), true);
@@ -278,4 +282,29 @@ test("message browsing shares a pending goal read for one session and desktop bi
   await first.writeControl({ port: (await second.native.binding()).port });
   assert.equal(await browse(), false);
   assert.equal(second.calls.filter(call => call.body?.method === "thread/goal/clear-status").length, 1);
+});
+
+test("ISS-467: codexTurnFacts enables rollback on interrupted/failed turns for v2 bridges and degrades safely on v1", async () => {
+  const makeCall = (headStatus) => async (method) => {
+    if (method === "thread/read") {
+      return { thread: { id: THREAD_ID, historyMode: "paginated", status: { type: "idle" }, cwd: "D:/workspace", model: "gpt-6.2-sol" } };
+    }
+    if (method === "thread/turns/list") {
+      return { data: [{ id: "turn-head", status: headStatus, items: [{ type: "userMessage", id: "msg-1", content: [{ type: "text", text: "draw pelican" }] }] }] };
+    }
+    if (method === "thread/queue/list") return { data: [] };
+    throw new Error("unexpected rpc: " + method);
+  };
+
+  for (const status of ["interrupted", "failed"]) {
+    const v2 = await codexTurnFacts(makeCall(status), THREAD_ID, { turnId: "turn-head", messageId: "msg-1" }, { allowInterruptedRollback: true });
+    assert.equal(v2.canRollback, true, `v2 ${status} should allow rollback`);
+    assert.equal(v2.rollbackReason, null);
+    assert.equal(v2.interruptedEditReason, undefined);
+
+    const v1 = await codexTurnFacts(makeCall(status), THREAD_ID, { turnId: "turn-head", messageId: "msg-1" }, { allowInterruptedRollback: false });
+    assert.equal(v1.canRollback, false, `v1 ${status} must degrade safely`);
+    assert.match(v1.rollbackReason, /重启 Codex 桌面桥/);
+    assert.equal(v1.interruptedEditReason, null);
+  }
 });

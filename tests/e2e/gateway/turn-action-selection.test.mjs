@@ -188,17 +188,18 @@ test("turnId reads an attachment input and retains the plain-input write policy"
   await assert.rejects(readFile(f.queue), { code: "ENOENT" });
 });
 
-test("an interrupted idle Codex turn offers an explicit append edit without rewriting history", async t => {
+test("an interrupted or failed idle Codex turn supports native revertAndResend and still enforces queue/active guards", async t => {
   const f = await fixture(t, { codexManagedInstance: true });
   const historyFile = f.queue + ".history.json";
   const selected = { turnId: "head", messageId: "input" };
-  const history = {
+  const makeHistory = (status) => ({
     thread: { historyMode: "paginated" },
     turns: [
-      { ...turn("head", nativeUser("input", "original typed text")), status: "interrupted" },
+      { ...turn("head", nativeUser("input", "original typed text")), status },
       turn("previous", nativeUser("older-input", "an earlier turn")),
     ],
-  };
+  });
+  const history = makeHistory("interrupted");
   const baseline = JSON.stringify(history);
   await writeFile(historyFile, baseline);
   const read = async (selection = selected) => {
@@ -209,25 +210,29 @@ test("an interrupted idle Codex turn offers an explicit append edit without rewr
   const menu = await read();
   const post = (operationId, overrides = {}) => f.fetcher(actionPath, { method: "POST", body: JSON.stringify({
     action: "editAndResend", ...selected, expectedTurnId: menu.expectedTurnId,
-    text: "corrected typed text", revert: false, operationId, ...overrides,
+    text: "corrected typed text", revert: true, operationId, ...overrides,
   }) });
   assert.deepEqual(menu.input, { messageId: "input", text: "original typed text" });
-  assert.deepEqual(menu.turnActions.editAndResend, { supported: true, available: true, reason: null, mode: "queue" });
-  assert.equal(menu.turnActions.rollbackTurn.available, false);
-  assert.equal(menu.turnActions.retryTurn.available, false);
-  assert.equal((await read({ messageId: "older-input" })).turnActions.editAndResend.available, false);
-  assert.equal((await post("explicit-revert", { revert: true })).status, 409);
-  await assert.rejects(readFile(f.queue), { code: "ENOENT" });
+  assert.deepEqual(menu.turnActions.editAndResend, { supported: true, available: true, reason: null, mode: "revertAndResend" });
+  assert.equal(menu.turnActions.rollbackTurn.available, true);
+  assert.equal(menu.turnActions.retryTurn.available, true);
+  assert.equal(menu.turnActions.retryTurn.mode, "revertAndResend");
+  const earlierMenu = await read({ messageId: "older-input" });
+  assert.equal(earlierMenu.turnActions.editAndResend.available, true);
+  assert.equal(earlierMenu.turnActions.editAndResend.mode, "revertAndResend");
 
+  // Failed terminal head also supports native revertAndResend.
+  await writeFile(historyFile, JSON.stringify(makeHistory("failed")));
+  const failedMenu = await read();
+  assert.equal(failedMenu.turnActions.editAndResend.available, true);
+  assert.equal(failedMenu.turnActions.editAndResend.mode, "revertAndResend");
+  assert.equal(failedMenu.turnActions.rollbackTurn.available, true);
+
+  // Native queue and active inProgress turns still block writes.
   await writeFile(historyFile, JSON.stringify({ ...history, nativeQueue: [{ id: "waiting" }] }));
   assert.equal((await read()).turnActions.editAndResend.available, false);
   assert.equal((await post("queue-race")).status, 409);
   await assert.rejects(readFile(f.queue), { code: "ENOENT" });
-
-  const multiInput = { ...history.turns[0], items: [...history.turns[0].items, nativeUser("other", "another input")] };
-  await writeFile(historyFile, JSON.stringify({ ...history, turns: [multiInput, history.turns[1]] }));
-  assert.equal((await read()).turnActions.editAndResend.available, false);
-  assert.equal((await post("multi-race")).status, 409);
 
   const newerTurn = { ...turn("new-head", nativeUser("new-input", "another turn")), status: "inProgress" };
   await writeFile(historyFile, JSON.stringify({ ...history, turns: [newerTurn, ...history.turns] }));
@@ -235,19 +240,27 @@ test("an interrupted idle Codex turn offers an explicit append edit without rewr
   assert.equal((await post("new-head-race")).status, 409);
   await assert.rejects(readFile(f.queue), { code: "ENOENT" });
 
+  // Explicit revert:false still appends without rewriting history if user opts out.
   await writeFile(historyFile, baseline);
-  const applied = await post("append-edit-once");
+  const appended = await post("explicit-append-optout", { revert: false });
+  assert.equal(appended.status, 200);
+  const appendedResult = await appended.json();
+  assert.equal(appendedResult.rolledBack, undefined);
+  assert.equal(await readFile(historyFile, "utf8"), baseline);
+
+  // Default revert:true reverts the interrupted turn in place and sends the edited prompt once.
+  const applied = await post("revert-interrupted-once");
   assert.equal(applied.status, 200);
   const result = await applied.json();
-  assert.equal(result.rolledBack, undefined);
-  assert.equal(result.removedTurnId, undefined);
-  const replay = await post("append-edit-once");
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.removedTurnId, "head");
+  const replay = await post("revert-interrupted-once");
   assert.equal(replay.status, 200);
   assert.equal((await replay.json()).replayed, true);
-  assert.equal(await readFile(historyFile, "utf8"), baseline);
+  assert.deepEqual(JSON.parse(await readFile(historyFile, "utf8")).turns, history.turns.slice(1));
   const sends = (await readFile(f.queue, "utf8")).trim().split("\n").map(line => JSON.parse(line).text);
-  assert.equal(sends.length, 1);
-  assert.ok(sends[0].endsWith("corrected typed text"));
+  assert.equal(sends.length, 2);
+  assert.ok(sends[1].endsWith("corrected typed text"));
 });
 
 test("mobile reroll replaces only the chosen turn and reloads history across compressed native segments", async t => {

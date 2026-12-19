@@ -560,7 +560,7 @@ const server = createServer(async (req, res) => {
       canResumeThread: permitted.has("thread/resume"),
       canReadTurnQueue: permitted.has("thread/queue/list"),
       canRevertHistory: permitted.has("thread/revert"),
-      ...(permitted.has("thread/revert") && { turnRevertVersion: 1 }),
+      ...(permitted.has("thread/revert") && { turnRevertVersion: 2 }),
       ...(permissionView && { permissionSettingsVersion: 1 }),
       canCompact: permitted.has("thread/compact/start"),
       ...(pack && { commandPackAbi: 2, commandPackRevision: pack.id, commandPackError: pack.error,

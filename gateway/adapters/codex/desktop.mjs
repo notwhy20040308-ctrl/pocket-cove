@@ -82,6 +82,7 @@ export function codexDesktop(config, lookup, options = {}) {
       canAnswerPending: data.initialized === true && data.canAnswerPending === true,
       canReadTurnQueue: data.initialized === true && data.canReadTurnQueue === true,
       canRevertHistory: data.initialized === true && supportedVersion(data.turnRevertVersion) && data.canRevertHistory === true,
+      canRevertInterrupted: data.initialized === true && Number.isInteger(data.turnRevertVersion) && data.turnRevertVersion >= 2 && data.canRevertHistory === true,
     }), () => ({}));
   }
 
@@ -551,7 +552,7 @@ export function codexDesktop(config, lookup, options = {}) {
       }
       await ownedThread(id, owner);
       const facts = await codexTurnFacts((method, params) => native.call(method, params, owner), id, selection,
-        { allowReset: status.canCreate && status.canResetSession, displayedTurnId });
+        { allowReset: status.canCreate && status.canResetSession, displayedTurnId, allowInterruptedRollback: status.canRevertInterrupted });
       return { ...facts, owner, deliveryTarget: JSON.stringify({ port: owner.port, pid: owner.pid, nativePid: owner.nativePid }) };
     },
     async rollbackTurn(id, expectedHeadTurnId, beforeTurnId, owner, queueWaiting, messageId) {
@@ -561,7 +562,7 @@ export function codexDesktop(config, lookup, options = {}) {
       }
       if (messageId) {
         const facts = await codexTurnFacts((method, params) => native.call(method, params, owner), id,
-          { turnId: beforeTurnId, messageId }, { allowReset: false });
+          { turnId: beforeTurnId, messageId }, { allowReset: false, allowInterruptedRollback: status.canRevertInterrupted });
         if (!facts.canRollback || facts.head !== expectedHeadTurnId || queueWaiting())
           throw new HttpError(409, "TURN_CHANGED", "当前桌面轮次或队列已变化，请重新打开菜单");
       }
