@@ -369,6 +369,7 @@ export async function stream(req, res, opts) {
           const phase = message.meta?.phase;
           const text = message.text ?? "";
           const streaming = message.role === "assistant" && message.status === "streaming";
+          if (streaming && !prior && !text.trim() && !message.attachments?.length) continue;
           // Changes in phase or turn ownership need a fresh snapshot, even when the text is unchanged.
           const suffix = prior && prior.phase === phase && prior.turnId === message.turnId && text.startsWith(prior.text)
             ? text.slice(prior.text.length) : undefined;

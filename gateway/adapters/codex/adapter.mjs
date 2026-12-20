@@ -697,6 +697,17 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
   const directoryTail = versionedRead();
   const firstPrompts = versionedRead();
+  const latestPersistedAt = new Map();
+  function rememberPersistedAt(id, createdAt) {
+    const ms = Date.parse(createdAt);
+    if (!Number.isFinite(ms)) return;
+    const prev = latestPersistedAt.get(id) ?? -Infinity;
+    if (ms > prev) {
+      latestPersistedAt.delete(id);
+      latestPersistedAt.set(id, ms);
+      if (latestPersistedAt.size > 512) latestPersistedAt.delete(latestPersistedAt.keys().next().value);
+    }
+  }
   async function readFirstPrompt(file, id) {
     const reader = data.rolloutReader(file);
     const { stamp, info } = await reader.inspect();
@@ -709,7 +720,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     return directoryTail(id, stamp + ":" + info.ctimeMs, async () => {
       const page = await logPage(reader, "codex:" + id,
         (record, offset) => codexRecord(record, offset, undefined, id, reader), null, 4, 128 * 1024);
-      return { status: page.status, preview: clip(page.messages.at(-1)?.text ?? "", 120) };
+      const lastMsg = page.messages.at(-1);
+      return { status: page.status, preview: clip(lastMsg?.text ?? "", 120), lastMessageAt: lastMsg?.createdAt };
     });
   }
 
@@ -1294,6 +1306,13 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         messagePage(row, before, limit), titles()
       ]);
       const { [pageWindowStartMs]: scannedStartMs, ...pageResult } = result;
+      if (!historyOnly) {
+        for (const item of pageResult.messages) {
+          if (item?.kind !== "retained_partial" && item?.status !== "streaming") {
+            rememberPersistedAt(id, item?.createdAt);
+          }
+        }
+      }
       const session = await project(row, sessionTitles.get(id), row.file,
         { historyOnly, status: historyOnly ? "unknown" : pageResult.status, turn });
       if (!historyOnly && !row.archived && desktop?.controls(id)) {
@@ -1490,14 +1509,39 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       const awaitingBoundary = status === "idle" && endedOffset !== undefined &&
         (!activeDelta || Number(result.next.split(".").at(-1)) <= endedOffset);
       const turnEnded = !awaitingBoundary && status === "idle" && endedOffset !== undefined;
+      for (const ev of result.events ?? []) {
+        if (ev?.message && ev.message.kind !== "retained_partial" && ev.message.status !== "streaming") {
+          rememberPersistedAt(id, ev.message.createdAt);
+        }
+      }
       const items = status === "running" && turn ? await desktop?.liveReply(id, turn) : undefined;
       const liveMessages = [];
-      for (const item of items ?? []) {
-        if (typeof item?.itemId !== "string" || !item.itemId || item.itemId.length > 160 ||
-            typeof item.text !== "string" || !item.text || !Number.isFinite(Date.parse(item.at))) continue;
-        const text = await desktopReplyText(row, item, turn);
-        if (text) liveMessages.push({ ...message(item.itemId, "assistant", text, iso(item.at), "streaming",
-          codexMessageMeta({ role: "assistant", phase: item.phase })), turnId: turn });
+      if (items?.length) {
+        let retainedIds;
+        if (desktop?.controls(id)) {
+          const snapshot = await desktop.previousReply(id).catch(() => undefined);
+          if (snapshot?.threadId === id && validNativeSnapshot(snapshot)) {
+            retainedIds = new Set(snapshot.items.map(entry => entry.itemId));
+          }
+        }
+        let latestPersistedMs = latestPersistedAt.get(id);
+        if (!Number.isFinite(latestPersistedMs) && row.file) {
+          const tail = await readDirectoryTail(row.file, id).catch(() => undefined);
+          if (tail?.lastMessageAt) {
+            rememberPersistedAt(id, tail.lastMessageAt);
+            latestPersistedMs = latestPersistedAt.get(id);
+          }
+        }
+        for (const item of items) {
+          const itemAtMs = Date.parse(item?.at);
+          if (typeof item?.itemId !== "string" || !item.itemId || item.itemId.length > 160 ||
+              typeof item.text !== "string" || !item.text || !Number.isFinite(itemAtMs)) continue;
+          if (retainedIds?.has(item.itemId)) continue;
+          if (Number.isFinite(latestPersistedMs) && itemAtMs < latestPersistedMs - 2000) continue;
+          const text = await desktopReplyText(row, item, turn);
+          if (text) liveMessages.push({ ...message(item.itemId, "assistant", text, iso(item.at), "streaming",
+            codexMessageMeta({ role: "assistant", phase: item.phase })), turnId: turn });
+        }
       }
       return { ...result, status: awaitingBoundary ? undefined : status ?? result.status,
         ...(awaitingBoundary && { awaitingTerminal: true }),

@@ -640,3 +640,86 @@ test("ISS-470 desktop routes observeTurn, prepareSteer, steer, and interrupt to 
   await desktop.interrupt(threadOther, turnPeer);
   assert.ok(peerCalls.some(c => c.method === "turn/interrupt" && c.threadId === threadOther));
 });
+
+test("ISS-472 stdio-bridge clears partialReplies on turn/steer retain, superseding item, userMessage, and turn completion", { timeout: 15000 }, async (t) => {
+  await mkdir(evidence, { recursive: true });
+  const root = await mkdtemp(join(evidence, "iss472-partial-prune-"));
+  const token = randomBytes(32).toString("hex");
+  const tokenFile = join(root, "bridge.auth");
+  const controlFile = join(root, "bridge-ready.json");
+  const turnId = "55555555-5555-4555-8555-555555555555";
+  await Promise.all([
+    writeFile(tokenFile, token),
+    writeFile(join(root, "sessions.json"), JSON.stringify([threadA])),
+  ]);
+
+  const mockNative = join(root, "mock-native.mjs");
+  await writeFile(mockNative, [
+    'import { createInterface } from "node:readline";',
+    'createInterface({ input: process.stdin }).on("line", line => {',
+    '  const packet = JSON.parse(line);',
+    '  if (packet.method === "fixture/emit") {',
+    '    process.stdout.write(JSON.stringify(packet.params) + "\\n");',
+    '    return;',
+    '  }',
+    '  if (!packet.id) return;',
+    '  const result = packet.method === "initialize" ? { userAgent: "iss472-fixture" }',
+    '    : packet.method === "thread/read" ? { thread: { id: packet.params.threadId, status: { type: "active" } } }',
+    '    : packet.method === "turn/steer" ? { turnId: packet.params.expectedTurnId }',
+    '    : {};',
+    '  process.stdout.write(JSON.stringify({ id: packet.id, result }) + "\\n");',
+    '});',
+  ].join("\n"));
+
+  const bridge = spawn(process.execPath, [bridgeScript, mockNative], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      CODEX_HOME: join(root, "home"),
+      POCKET_PROBE_ROOT: root,
+      POCKET_PROBE_MODE: "desktop",
+      POCKET_PROBE_CODEX: process.execPath,
+      POCKET_PROBE_READY_GUARD_MS: "80",
+    },
+  });
+  t.after(() => { try { bridge.stdin.end(); } catch {} try { bridge.kill(); } catch {} });
+
+  const emitNative = async payload => {
+    const out = once(bridge.stdout, "data");
+    bridge.stdin.write(JSON.stringify({ method: "fixture/emit", params: payload }) + "\n");
+    await out;
+  };
+
+  const initOut = once(bridge.stdout, "data");
+  bridge.stdin.write(JSON.stringify({ id: 1, method: "initialize" }) + "\n");
+  await initOut;
+
+  const client = desktopControl({ controlFile, tokenFile });
+  assert.equal((await waitForStatus(client, s => s.initialized === true))?.initialized, true);
+
+  // 1. Stream item-1, then steer -> item-1 saved to previous-reply and cleared from liveReply.
+  await emitNative({ method: "item/started", params: { threadId: threadA, turnId, item: { type: "agentMessage", id: "item-1", text: "", phase: "commentary" } } });
+  await emitNative({ method: "item/agentMessage/delta", params: { threadId: threadA, turnId, itemId: "item-1", delta: "First draft before steer" } });
+  assert.deepEqual((await client.liveReply(threadA, turnId)).map(x => x.itemId), ["item-1"]);
+
+  await client.call("turn/steer", { threadId: threadA, expectedTurnId: turnId, input: [{ type: "text", text: "steer" }] });
+  assert.deepEqual(await client.liveReply(threadA, turnId), [], "steered partial must be pruned from liveReply");
+  const prev = await client.previousReply(threadA);
+  assert.deepEqual(prev.items.map(x => x.itemId), ["item-1"]);
+
+  // 2. A new agentMessage item/started supersedes an earlier unfinished item on the same turn.
+  await emitNative({ method: "item/started", params: { threadId: threadA, turnId, item: { type: "agentMessage", id: "item-2", text: "Old draft" } } });
+  await emitNative({ method: "item/started", params: { threadId: threadA, turnId, item: { type: "agentMessage", id: "item-3", text: "New draft" } } });
+  assert.deepEqual((await client.liveReply(threadA, turnId)).map(x => x.itemId), ["item-3"]);
+
+  // 3. A mid-turn userMessage clears pending agentMessage drafts on the same turn.
+  await emitNative({ method: "item/started", params: { threadId: threadA, turnId, item: { type: "userMessage", id: "u-1" } } });
+  assert.deepEqual(await client.liveReply(threadA, turnId), []);
+
+  // 4. turn/completed clears any unfinished draft on that turn.
+  await emitNative({ method: "item/started", params: { threadId: threadA, turnId, item: { type: "agentMessage", id: "item-4", text: "Closing draft" } } });
+  assert.deepEqual((await client.liveReply(threadA, turnId)).map(x => x.itemId), ["item-4"]);
+  await emitNative({ method: "turn/completed", params: { threadId: threadA, turnId } });
+  assert.deepEqual(await client.liveReply(threadA, turnId), []);
+});

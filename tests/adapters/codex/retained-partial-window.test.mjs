@@ -200,3 +200,52 @@ test("empty tool-only head page uses scanned window lower bound across both cold
     assert.deepEqual(page1.messages.map(m => m.id), ["rp-current-window"], `${label}: only in-window partial`);
   }
 });
+
+test("ISS-472 changes() suppresses stale liveReply items already retained or older than latest persisted message", async t => {
+  const activeTurn = "01940000-0000-7000-8000-000000000401";
+  const contents = [
+    record("2026-12-20T08:30:00.000Z", "event_msg", { type: "task_started", turn_id: activeTurn }),
+    messageRow("2026-12-20T09:27:12.000Z", "user", "m-latest-user", "Latest user message"),
+  ].join("");
+
+  const { adapter } = await setupAdapter(t, contents);
+  adapter.desktop.observeTurn = async () => ({ turn: activeTurn, status: "active" });
+  adapter.desktop.previousReply = async () => ({
+    threadId,
+    items: [
+      {
+        turnId: activeTurn,
+        itemId: "zombie-retained",
+        text: "Steered 54 minutes ago",
+        at: "2026-12-20T08:33:21.000Z",
+      },
+    ],
+  });
+  adapter.desktop.liveReply = async () => [
+    {
+      itemId: "zombie-retained",
+      text: "Steered 54 minutes ago",
+      at: "2026-12-20T08:33:21.000Z",
+      phase: "commentary",
+    },
+    {
+      itemId: "zombie-unretained-old",
+      text: "Abandoned 33 minutes ago without retain",
+      at: "2026-12-20T08:54:58.000Z",
+      phase: "commentary",
+    },
+    {
+      itemId: "fresh-live-reply",
+      text: "Genuine active reply streaming now",
+      at: "2026-12-20T09:27:18.000Z",
+      phase: "commentary",
+    },
+  ];
+
+  const page = await adapter.page(threadId, null, 20);
+  const delta = await adapter.changes(threadId, page.latestEventId);
+  assert.deepEqual(
+    delta.liveMessages.map(m => [m.id, m.status, m.text]),
+    [["fresh-live-reply", "streaming", "Genuine active reply streaming now"]],
+  );
+});

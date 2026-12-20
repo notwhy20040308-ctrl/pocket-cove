@@ -298,9 +298,17 @@ async function childOutput(line) {
   const { threadId, turnId, itemId, delta } = value.params ?? {};
   // Desktop can start an item before the phone verifies ownership of the thread.
   // Keep its prefix in bounded process memory; the reader authorizes at lookup.
+  const prunePartialReplies = (targetThread, targetTurn, keepItemId) => {
+    for (const [entryKey, entry] of partialReplies) {
+      if (entry.threadId === targetThread && entry.turnId === targetTurn && entry.itemId !== keepItemId) {
+        partialReplies.delete(entryKey);
+      }
+    }
+  };
   const item = value.params?.item;
   if (value.method === "item/started" && item?.type === "agentMessage" && threadKey.test(threadId ?? "") &&
       threadKey.test(turnId ?? "") && typeof item.id === "string") {
+    prunePartialReplies(threadId, turnId, item.id);
     const key = JSON.stringify([threadId, turnId, item.id]);
     partialReplies.set(key, { threadId, turnId, itemId: item.id, text: typeof item.text === "string" ? item.text.slice(0, 32000) : "",
       phase: item.phase, fromStart: true, at: new Date().toISOString() });
@@ -312,6 +320,14 @@ async function childOutput(line) {
     if (partialReplies.size > 64) partialReplies.delete(partialReplies.keys().next().value);
   } else if (value.method === "item/completed" && value.params?.item?.type === "agentMessage") {
     partialReplies.delete(JSON.stringify([threadId, turnId, value.params.item.id]));
+  } else if ((value.method === "item/started" || value.method === "item/completed") && item?.type === "userMessage" &&
+      threadKey.test(threadId ?? "") && threadKey.test(turnId ?? "")) {
+    prunePartialReplies(threadId, turnId);
+  } else if (["turn/completed", "turn/failed", "turn/aborted"].includes(value.method)) {
+    const endedTurn = turnId ?? value.params?.turn?.id;
+    if (threadKey.test(threadId ?? "") && threadKey.test(endedTurn ?? "")) {
+      prunePartialReplies(threadId, endedTurn);
+    }
   }
   if (typeof value.id === "string" && value.id.startsWith(requestPrefix)) {
     const reply = pending.get(value.id);
@@ -357,6 +373,10 @@ async function childOutput(line) {
         catch {
           reply.res.writeHead(503).end();
           return;
+        }
+        for (const row of reply.snapshot.items) {
+          const key = JSON.stringify([row.threadId, row.turnId, row.itemId]);
+          if (partialReplies.get(key)?.text === row.text) partialReplies.delete(key);
         }
       }
       if (reply.checkpoint) await unlink(reply.checkpoint).catch(() => {});
