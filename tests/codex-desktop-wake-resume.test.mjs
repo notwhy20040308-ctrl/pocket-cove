@@ -465,3 +465,178 @@ test("ISS-065 startIdle preserves a ticket across pending, competing and matchin
     { applied: true, admissionId: "keep-ticket-1", turnId: "prior-turn" });
   assert.deepEqual(deletedTickets, []);
 });
+
+test("ISS-470 secondary initialized stdio-bridge never hijacks a healthy primary marker and takes over only after primary exits", { timeout: 15000 }, async (t) => {
+  await mkdir(evidence, { recursive: true });
+  const root = await mkdtemp(join(evidence, "iss470-anti-hijack-"));
+  const token = randomBytes(32).toString("hex");
+  const tokenFile = join(root, "bridge.auth");
+  const controlFile = join(root, "bridge-ready.json");
+  await Promise.all([
+    writeFile(tokenFile, token),
+    writeFile(join(root, "sessions.json"), JSON.stringify([threadA, threadOther])),
+  ]);
+
+  const mockNative = join(root, "mock-native.mjs");
+  await writeFile(mockNative, [
+    'import { createInterface } from "node:readline";',
+    'createInterface({ input: process.stdin }).on("line", line => {',
+    '  const { id, method, params } = JSON.parse(line); if (!id) return;',
+    '  const result = method === "initialize" ? { userAgent: "iss470-fixture" } : { method, params };',
+    '  process.stdout.write(JSON.stringify({ id, result }) + "\\n");',
+    '});',
+  ].join("\n"));
+
+  const env = {
+    ...process.env,
+    CODEX_HOME: join(root, "home"),
+    POCKET_PROBE_ROOT: root,
+    POCKET_PROBE_MODE: "desktop",
+    POCKET_PROBE_CODEX: process.execPath,
+    POCKET_PROBE_READY_GUARD_MS: "80",
+  };
+
+  const spawnBridge = () => {
+    const proc = spawn(process.execPath, [bridgeScript, mockNative], {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env,
+    });
+    t.after(() => {
+      try { proc.stdin.end(); } catch {}
+      try { proc.kill(); } catch {}
+    });
+    return proc;
+  };
+
+  const primary = spawnBridge();
+  const primaryOut = once(primary.stdout, "data");
+  primary.stdin.write(JSON.stringify({ id: 1, method: "initialize" }) + "\n");
+  await primaryOut;
+
+  const client = desktopControl({ controlFile, tokenFile });
+  const ready = await waitForStatus(client, s => s.initialized === true);
+  assert.equal(ready?.initialized, true);
+  const primaryMarker = JSON.parse(await readFile(controlFile, "utf8"));
+  assert.equal(primaryMarker.pid, primary.pid);
+
+  // Simulate a Windows toast notification launching a second ChatGPT.exe + stdio-bridge.
+  const secondary = spawnBridge();
+  const secondaryOut = once(secondary.stdout, "data");
+  secondary.stdin.write(JSON.stringify({ id: 1, method: "initialize" }) + "\n");
+  await secondaryOut;
+
+  const peerFile = join(root, `bridge-peer-${secondary.pid}.json`);
+  let peerInfo;
+  for (let i = 0; i < 40; i++) {
+    peerInfo = await readFile(peerFile, "utf8").then(JSON.parse).catch(() => undefined);
+    if (peerInfo?.pid === secondary.pid) break;
+    await delay(25);
+  }
+  assert.equal(peerInfo?.pid, secondary.pid, "secondary bridge should publish its own peer marker");
+
+  // Wait across multiple heal ticks: bridge-ready.json must remain bound to the healthy primary bridge.
+  await delay(220);
+  const currentMarker = JSON.parse(await readFile(controlFile, "utf8"));
+  assert.equal(currentMarker.pid, primary.pid, "secondary bridge must not hijack healthy primary bridge-ready.json");
+  assert.equal(currentMarker.port, primaryMarker.port);
+
+  // When primary exits cleanly, secondary bridge automatically promotes itself into bridge-ready.json.
+  const primaryExited = once(primary, "exit");
+  primary.stdin.end();
+  await primaryExited;
+
+  let promoted;
+  for (let i = 0; i < 50; i++) {
+    promoted = await readFile(controlFile, "utf8").then(JSON.parse).catch(() => undefined);
+    if (promoted?.pid === secondary.pid) break;
+    await delay(30);
+  }
+  assert.equal(promoted?.pid, secondary.pid, "surviving secondary bridge should promote after primary exits");
+  assert.equal((await client.status()).initialized, true);
+});
+
+test("ISS-470 desktop routes observeTurn, prepareSteer, steer, and interrupt to the live peer owning an active thread", { timeout: 15000 }, async (t) => {
+  await mkdir(evidence, { recursive: true });
+  const root = await mkdtemp(join(evidence, "iss470-peer-routing-"));
+  const token = randomBytes(32).toString("hex");
+  const tokenFile = join(root, "bridge.auth");
+  const controlFile = join(root, "bridge-ready.json");
+  await writeFile(tokenFile, token);
+
+  const turnPrimary = "33333333-3333-4333-8333-333333333331";
+  const turnPeer = "44444444-4444-4444-8444-444444444442";
+  const peerCalls = [];
+  const primaryCalls = [];
+
+  async function mockBridge(ownedId, ownedTurn, log) {
+    const server = createServer(async (req, res) => {
+      if (req.headers["x-pocket-probe"] !== token) return res.writeHead(401).end();
+      if (req.url === "/status") {
+        return res.end(JSON.stringify({ initialized: true, canResumeThread: true, canInterrupt: true }));
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const { method, params } = JSON.parse(Buffer.concat(chunks));
+      log.push({ method, threadId: params?.threadId });
+      if (method === "thread/read") {
+        const active = params.threadId === ownedId;
+        return res.end(JSON.stringify({
+          result: { thread: { id: params.threadId, status: { type: active ? "active" : "notLoaded" } } },
+        }));
+      }
+      if (method === "thread/turns/list") {
+        return res.end(JSON.stringify({
+          result: { data: [{ id: ownedTurn, status: "inProgress" }] },
+        }));
+      }
+      if (method === "turn/steer") {
+        return res.end(JSON.stringify({ result: { turnId: params.expectedTurnId } }));
+      }
+      if (method === "turn/interrupt") {
+        return res.end(JSON.stringify({ result: {} }));
+      }
+      res.writeHead(422).end();
+    }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    return server.address().port;
+  }
+
+  // Spawn an idle helper child solely to give the peer a distinct alive PID.
+  const peerHolder = spawn(process.execPath, ["-e", "process.stdin.resume()"], { windowsHide: true });
+  t.after(() => { try { peerHolder.stdin.end(); } catch {} try { peerHolder.kill(); } catch {} });
+  await once(peerHolder, "spawn");
+
+  const primaryPort = await mockBridge(threadA, turnPrimary, primaryCalls);
+  const peerPort = await mockBridge(threadOther, turnPeer, peerCalls);
+  await writeFile(controlFile, JSON.stringify({ port: primaryPort, pid: process.pid, nativePid: process.pid, liveReplyVersion: 1 }));
+  await writeFile(join(root, `bridge-peer-${peerHolder.pid}.json`),
+    JSON.stringify({ port: peerPort, pid: peerHolder.pid, nativePid: peerHolder.pid, liveReplyVersion: 1 }));
+
+  const desktop = codexDesktop(
+    { codexNativeDesktop: { controlFile, tokenFile, sessions: [threadA, threadOther] } },
+    async id => ({ id, archived: false }),
+  );
+  t.after(() => desktop.close());
+
+  // Primary-owned thread resolves directly on primary with zero peer RPCs.
+  const obsPrimary = await desktop.observeTurn(threadA);
+  assert.equal(obsPrimary.status, "active");
+  assert.equal(obsPrimary.turn, turnPrimary);
+  assert.equal(peerCalls.length, 0, "primary-owned active thread must not probe peer bridges");
+
+  // Peer-owned thread (notLoaded on primary) automatically routes observeTurn, prepareSteer, steer, and interrupt to peer.
+  const obsPeer = await desktop.observeTurn(threadOther);
+  assert.equal(obsPeer.status, "active");
+  assert.equal(obsPeer.turn, turnPeer);
+
+  const steerOwner = await desktop.prepareSteer(threadOther);
+  assert.equal(steerOwner.port, peerPort);
+  const steered = await desktop.steer(threadOther, turnPeer, "Follow-up on peer", "op-peer-steer", "P-52X", steerOwner, []);
+  assert.deepEqual(steered, { applied: true, turnId: turnPeer });
+  assert.ok(peerCalls.some(c => c.method === "turn/steer" && c.threadId === threadOther));
+
+  await desktop.interrupt(threadOther, turnPeer);
+  assert.ok(peerCalls.some(c => c.method === "turn/interrupt" && c.threadId === threadOther));
+});

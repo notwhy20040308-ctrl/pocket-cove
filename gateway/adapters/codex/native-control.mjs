@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { HttpError } from "../../shared/common.mjs";
 
@@ -60,6 +60,25 @@ export function desktopControl({ controlFile, tokenFile }) {
     finally { await unlink(draft).catch(() => undefined); }
   }
 
+  async function peerBindings(primary) {
+    const dir = dirname(controlFile);
+    let names;
+    try { names = await readdir(dir); }
+    catch { return []; }
+    const files = names.filter(name => /^bridge-peer-\d+\.json$/.test(name));
+    if (!files.length) return [];
+    const peers = [];
+    for (const name of files) {
+      const value = await readBinding(join(dir, name)).catch(() => undefined);
+      if (!value || !Number.isInteger(value.pid) || !running(value.pid)) continue;
+      if (value.nativePid !== undefined && (!Number.isInteger(value.nativePid) || !running(value.nativePid))) continue;
+      if (primary && sameOwner(value, primary)) continue;
+      if (peers.some(existing => sameOwner(existing, value))) continue;
+      peers.push(value);
+    }
+    return peers;
+  }
+
   async function request(path, body, timeout = 5500, expected, { readOnly = false } = {}) {
     const [registered, token] = await Promise.all([
       binding(),
@@ -68,11 +87,19 @@ export function desktopControl({ controlFile, tokenFile }) {
       if (!expected) throw error;
       throw Object.assign(new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面已断开，请保留并核对原操作"), { deliveryRejected: true });
     });
+    let target = registered;
+    let isPrimary = true;
     if (expected && !sameOwner(registered, expected)) {
-      throw Object.assign(new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面连接已切换，请核对后重试"), { deliveryRejected: true });
+      const peers = await peerBindings(registered);
+      const matched = peers.find(peer => sameOwner(peer, expected));
+      if (!matched) {
+        throw Object.assign(new HttpError(409, "CODEX_OWNER_CHANGED", "原 Codex 桌面连接已切换，请核对后重试"), { deliveryRejected: true });
+      }
+      target = matched;
+      isPrimary = false;
     }
     if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("Invalid native desktop registration");
-    const response = await fetch("http://127.0.0.1:" + registered.port + path, {
+    const response = await fetch("http://127.0.0.1:" + target.port + path, {
       method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json", "X-Pocket-Probe": token },
       redirect: "error", signal: AbortSignal.timeout(timeout),
@@ -81,14 +108,15 @@ export function desktopControl({ controlFile, tokenFile }) {
     if (!response.ok) throw Object.assign(new Error("Native desktop control returned HTTP " + response.status),
       { upstreamStatus: response.status });
     const reply = await response.json();
-    if (!readOnly && (path === "/status" ? reply?.initialized === true : Object.hasOwn(reply ?? {}, "result"))) {
-      await remember(registered);
+    if (isPrimary && !readOnly && (path === "/status" ? reply?.initialized === true : Object.hasOwn(reply ?? {}, "result"))) {
+      await remember(target);
     }
     return reply;
   }
 
   return {
     binding,
+    peerBindings,
     pending: {
       observePending: known => request("/pending/list", { known }, 1200),
       readPending: binding => request("/pending/read", { binding }, 1200),
@@ -106,8 +134,8 @@ export function desktopControl({ controlFile, tokenFile }) {
       if (!reply || !Object.hasOwn(reply, "result")) throw new Error("Invalid native desktop response");
       return reply.result;
     },
-    async liveReply(threadId, turnId) {
-      const owner = await binding();
+    async liveReply(threadId, turnId, preferredOwner) {
+      const owner = preferredOwner ?? await binding();
       if (!supportedVersion(owner.liveReplyVersion)) return;
       const query = new URLSearchParams({ threadId, turnId });
       const snapshot = await request("/live-reply?" + query, undefined, 700, owner);

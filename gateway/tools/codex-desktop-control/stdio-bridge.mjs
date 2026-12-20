@@ -87,17 +87,42 @@ const nativeNotifications = [];
 let initialized = false;
 let serial = 0;
 const readyFile = root + "/bridge-ready.json";
+const peerFile = root + "/bridge-peer-" + process.pid + ".json";
 const readyGuardMs = Math.max(50, Number(process.env.POCKET_PROBE_READY_GUARD_MS) || 15000);
 let readyMarker;
 let publishedReady = false;
+let publishedPeer = false;
 let readyGuardTimer;
 let readyWrite = Promise.resolve();
+let peerWrite = Promise.resolve();
 let exiting = false;
 
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code === "EPERM"; }
+}
+
+function writePeerMarker() {
+  peerWrite = peerWrite.catch(() => {}).then(async () => {
+    if (exiting || !initialized || !server.listening) return;
+    const addr = server.address();
+    if (!addr || typeof addr !== "object") return;
+    const marker = JSON.stringify({ port: addr.port, pid: process.pid, nativePid: child.pid, liveReplyVersion: 1 });
+    const draft = peerFile + "." + randomUUID();
+    try {
+      await writeFile(draft, marker);
+      if (exiting) {
+        await unlink(draft).catch(() => {});
+        return;
+      }
+      publishedPeer = true;
+      await rename(draft, peerFile);
+    } catch {
+      await unlink(draft).catch(() => {});
+    }
+  });
+  return peerWrite;
 }
 
 function writeReadyMarker() {
@@ -123,10 +148,29 @@ function writeReadyMarker() {
   return readyWrite;
 }
 
+async function isHolderHealthy(current) {
+  if (!Number.isInteger(current?.port) || current.port < 1 || current.port > 65535) return false;
+  if (current?.pid !== undefined && !pidAlive(current.pid)) return false;
+  if (current?.nativePid !== undefined && !pidAlive(current.nativePid)) return false;
+  try {
+    const response = await fetch("http://127.0.0.1:" + current.port + "/status", {
+      headers: { "X-Pocket-Probe": token },
+      redirect: "error",
+      signal: AbortSignal.timeout(400),
+    });
+    if (!response.ok) return false;
+    const status = await response.json();
+    return status?.initialized === true;
+  } catch {
+    return false;
+  }
+}
+
 async function healReadyMarker() {
   if (exiting || !initialized || !server.listening) return;
   const addr = server.address();
   if (!addr || typeof addr !== "object") return;
+  void writePeerMarker();
   let current;
   try {
     current = JSON.parse(await readFile(readyFile, "utf8"));
@@ -134,13 +178,12 @@ async function healReadyMarker() {
     return writeReadyMarker();
   }
   if (current?.pid === process.pid && current?.nativePid === child.pid && current?.port === addr.port) return;
-  const holderAlive = pidAlive(current?.pid) && (current?.nativePid === undefined || pidAlive(current.nativePid));
-  if (!holderAlive) return writeReadyMarker();
+  if (!(await isHolderHealthy(current))) return writeReadyMarker();
 }
 
 function activateReady() {
   if (exiting || !initialized || !server.listening) return;
-  void writeReadyMarker();
+  void healReadyMarker().catch(() => {});
   if (!readyGuardTimer) {
     readyGuardTimer = setInterval(() => { void healReadyMarker().catch(() => {}); }, readyGuardMs);
     readyGuardTimer.unref();
@@ -814,6 +857,9 @@ createInterface({ input: child.stdout }).on("line", line => { void childOutput(l
 child.once("exit", code => {
   exiting = true;
   if (readyGuardTimer) { clearInterval(readyGuardTimer); readyGuardTimer = undefined; }
+  if (publishedPeer) {
+    void peerWrite.catch(() => {}).then(() => unlink(peerFile)).catch(() => {});
+  }
   if (publishedReady && readyMarker) {
     const ownMarker = readyMarker;
     void readyWrite.catch(() => {}).then(() =>

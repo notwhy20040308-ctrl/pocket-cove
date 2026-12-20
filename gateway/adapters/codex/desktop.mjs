@@ -64,6 +64,7 @@ export function codexDesktop(config, lookup, options = {}) {
   } catch { /* The bridge may not have created any threads yet. */ }
   const writes = new Map();
   const settings = new Map();
+  const threadOwners = new Map();
   let catalogueOwner;
   let modelList;
   let modelExpires = 0;
@@ -100,6 +101,7 @@ export function codexDesktop(config, lookup, options = {}) {
     if (method === "disconnect") {
       modelExpires = 0;
       goalCapabilities.clear();
+      threadOwners.clear();
       notifyInvalidated();
     }
   });
@@ -117,6 +119,38 @@ export function codexDesktop(config, lookup, options = {}) {
     if (read?.thread?.id !== id) throw ownerUnavailable();
     if (read.thread.status?.type !== "notLoaded") ids.add(id);
     return read.thread;
+  }
+
+  async function resolveThreadOwner(id, preferredOwner) {
+    if (preferredOwner) {
+      const thread = await ownedThread(id, preferredOwner);
+      return { owner: preferredOwner, thread };
+    }
+    const primary = await native.binding().catch(() => { throw ownerUnavailable(); });
+    const primaryThread = await ownedThread(id, primary);
+    if (primaryThread.status?.type !== "notLoaded") {
+      threadOwners.delete(id);
+      return { owner: primary, thread: primaryThread };
+    }
+    const peers = await native.peerBindings?.(primary).catch(() => []) ?? [];
+    if (!peers.length) {
+      threadOwners.delete(id);
+      return { owner: primary, thread: primaryThread };
+    }
+    const probed = await Promise.all(peers.map(async peer => {
+      const thread = await ownedThread(id, peer).catch(() => undefined);
+      return thread ? { owner: peer, thread } : undefined;
+    }));
+    const chosen = probed.find(hit => hit?.thread.status?.type === "active")
+      ?? probed.find(hit => hit?.thread.status?.type === "idle");
+    if (chosen) {
+      threadOwners.delete(id);
+      threadOwners.set(id, chosen.owner);
+      if (threadOwners.size > 512) threadOwners.delete(threadOwners.keys().next().value);
+      return chosen;
+    }
+    threadOwners.delete(id);
+    return { owner: primary, thread: primaryThread };
   }
 
   async function current(id, settingsOnly = false, binding, allowNotLoaded = false) {
@@ -165,9 +199,18 @@ export function codexDesktop(config, lookup, options = {}) {
     return (modelList = options);
   }
 
-  async function readSettings(id, owner) {
+  async function readSettings(id, owner, prefetchedThread) {
+    const readThread = async () => {
+      if (prefetchedThread) {
+        if (!candidate(id) || (await lookup(id)).archived || typeof prefetchedThread.model !== "string") {
+          throw unavailable();
+        }
+        return prefetchedThread;
+      }
+      return current(id, true, owner, true);
+    };
     const [thread, status, options] = await Promise.all([
-      current(id, true, owner, true),
+      readThread(),
       native.status(owner).catch(() => undefined),
       catalogue(owner),
     ]);
@@ -179,8 +222,8 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   async function read(id) {
-    const owner = await native.binding().catch(() => { throw unavailable(); });
-    return readSettings(id, owner);
+    const { owner, thread } = await resolveThreadOwner(id).catch(() => { throw unavailable(); });
+    return readSettings(id, owner, thread);
   }
 
   async function pinOwner() {
@@ -303,12 +346,20 @@ export function codexDesktop(config, lookup, options = {}) {
     if (config.holdSessionWrites) throw new HttpError(503, "SESSION_WRITES_HELD", "正在切换网关，请稍后保存");
     patch = modelSettingsPatch(patch);
     const job = (writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      const owner = await native.binding().catch(() => { throw changed(); });
       const cached = settings.get(id);
-      const warm = cached?.owner === ownerKey(owner) && cached.before.revision === patch.revision &&
+      const preferred = threadOwners.get(id) ?? await native.binding().catch(() => { throw changed(); });
+      const warm = cached?.owner === ownerKey(preferred) && cached.before.revision === patch.revision &&
         Date.now() < modelExpires && cached.before.options === modelList;
       if (warm && (await lookup(id)).archived) throw changed();
-      const before = warm ? cached.before : await readSettings(id, owner);
+      let owner = preferred;
+      let before;
+      if (warm) {
+        before = cached.before;
+      } else {
+        let thread;
+        ({ owner, thread } = await resolveThreadOwner(id).catch(() => { throw changed(); }));
+        before = await readSettings(id, owner, thread);
+      }
       if (!before.writeConsistency) throw ownerUpgradeRequired();
       if (!before.writable || patch.revision !== before.revision) throw changed();
       const { modelId, thinking } = modelSettingsSelection(before, patch);
@@ -372,8 +423,8 @@ export function codexDesktop(config, lookup, options = {}) {
   // A read-only check must never call thread/resume: the registered server
   // can be a different process from the one currently running the desktop thread.
   async function observeTurn(id, binding, endedTurn) {
-    const owner = binding ?? await native.binding().catch(() => { throw ownerUnavailable(); });
-    const thread = await current(id, false, owner, true).catch(() => { throw ownerUnavailable(); });
+    if (!candidate(id) || (await lookup(id)).archived) throw ownerUnavailable();
+    const { owner, thread } = await resolveThreadOwner(id, binding).catch(() => { throw ownerUnavailable(); });
     const ownerReadyAtMs = owner.readyAtMs;
     if (thread.status?.type === "idle") return { turn: null, status: "idle", ownerReadyAtMs };
     if (thread.status?.type === "notLoaded") {
@@ -400,10 +451,10 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   async function prepareIdle(id, binding) {
-    const owner = binding ?? await native.binding().catch(() => undefined);
-    if (!owner) return;
-    const thread = await current(id, false, owner, true).catch(() => undefined);
-    if (!thread) return;
+    if (!candidate(id) || (await lookup(id)).archived) return;
+    const resolved = await resolveThreadOwner(id, binding).catch(() => undefined);
+    if (!resolved) return;
+    const { owner, thread } = resolved;
     if (thread.status?.type === "active") throw turnChanged();
     if (thread.status?.type === "notLoaded") {
       if (await canResumeThread(owner)) {
@@ -417,8 +468,8 @@ export function codexDesktop(config, lookup, options = {}) {
   }
 
   async function enqueueInput(id, input, operationId, owner, commandRevision) {
-    const target = owner ?? await native.binding();
-    const thread = await ownedThread(id, target).catch(error => { throw Object.assign(error, { deliveryRejected: true }); });
+    const { owner: target, thread } = await resolveThreadOwner(id, owner)
+      .catch(error => { throw Object.assign(error, { deliveryRejected: true }); });
     if (thread.status?.type === "notLoaded") {
       const resumed = await resumeLoadedThread(id, target).catch(error => {
         if (error instanceof HttpError) throw error;
@@ -544,13 +595,12 @@ export function codexDesktop(config, lookup, options = {}) {
       finally { goalCapabilities.delete(id); }
     },
     async turnActionFacts(id, selection, displayedTurnId) {
-      const owner = await native.binding();
+      const { owner } = await resolveThreadOwner(id);
       const status = await readLifecycle(owner);
       if (!status.canRevertHistory || !status.canReadTurnQueue) {
         const reset = await this.resetContext(id).catch(() => undefined);
         return { reset, rollbackSupported: false, rollbackReason: "当前桌面桥没有开放受保护的历史回滚" };
       }
-      await ownedThread(id, owner);
       const facts = await codexTurnFacts((method, params) => native.call(method, params, owner), id, selection,
         { allowReset: status.canCreate && status.canResetSession, displayedTurnId, allowInterruptedRollback: status.canRevertInterrupted });
       return { ...facts, owner, deliveryTarget: JSON.stringify({ port: owner.port, pid: owner.pid, nativePid: owner.nativePid }) };
@@ -620,7 +670,7 @@ export function codexDesktop(config, lookup, options = {}) {
       return started;
     },
     close: () => rpc.close?.(),
-    liveReply: (id, turn) => ids.has(id) ? native.liveReply(id, turn).catch(() => undefined) : undefined,
+    liveReply: (id, turn) => ids.has(id) ? native.liveReply(id, turn, threadOwners.get(id)).catch(() => undefined) : undefined,
     previousReply: id => ids.has(id) ? native.previousReply(id).catch(() => undefined) : undefined,
     readAccount: (method, params) => native.call(method, params),
     canWriteNativePin: async () => Boolean(await pinOwner()),
@@ -642,25 +692,29 @@ export function codexDesktop(config, lookup, options = {}) {
     },
     async interrupt(id, expectedTurnId) {
       if (!candidate(id)) return;
-      const owner = await native.binding().catch(() => undefined);
-      if (!owner) return;
+      const primary = await native.binding().catch(() => undefined);
+      if (!primary) return;
+      const peers = await native.peerBindings?.(primary).catch(() => []) ?? [];
+      const owner = peers.length ? (await resolveThreadOwner(id).catch(() => undefined))?.owner ?? primary : primary;
       return interruptOwnedTurn({ call: (method, params) => native.call(method, params, owner) }, id, expectedTurnId);
     },
     async hasQueuedAdmission(id, admissionId) {
       if (!candidate(id)) return;
-      const owner = await native.binding();
-      const queue = await native.call("thread/queue/list", { threadId: id, limit: 1 }, owner);
-      if (!Array.isArray(queue?.data)) return;
-      if (queue.data.some(item => item?.id === admissionId)) return true;
+      const primary = await native.binding();
+      const peers = await native.peerBindings?.(primary).catch(() => []) ?? [];
+      let allEmpty = true;
+      for (const owner of [primary, ...peers]) {
+        const queue = await native.call("thread/queue/list", { threadId: id, limit: 1 }, owner);
+        if (!Array.isArray(queue?.data)) return;
+        if (queue.data.some(item => item?.id === admissionId)) return true;
+        if (queue.data.length || queue.nextCursor != null) allEmpty = false;
+      }
       // The bridge returns at most one entry. A different head is inconclusive.
-      if (!queue.data.length && queue.nextCursor == null) return false;
+      if (allEmpty) return false;
     },
     async retryQueuedStart(id, admissionId, canStart) {
       if (!candidate(id)) return;
-      const owner = await native.binding();
-      // The existing owner may know the queued ticket even while the view is not loaded.
-      const result = await native.call("thread/read", { threadId: id, includeTurns: false }, owner);
-      const thread = result?.thread;
+      const { owner, thread } = await resolveThreadOwner(id);
       if (thread?.id !== id || !["idle", "notLoaded"].includes(thread.status?.type) || (await lookup(id)).archived || !canStart()) return;
       if (thread.status?.type === "notLoaded" && await canResumeThread(owner)) {
         const resumed = await resumeLoadedThread(id, owner, true);
@@ -670,27 +724,27 @@ export function codexDesktop(config, lookup, options = {}) {
     },
     async cancelQueued(id, admissionId) {
       if (!candidate(id)) return false;
-      const owner = await native.binding();
-      await ownedThread(id, owner);
+      const { owner } = await resolveThreadOwner(id);
       const result = await native.call("thread/queue/delete", { threadId: id, queuedSubmissionId: admissionId }, owner);
       return result?.deleted === true;
     },
     async checkQueue(id, owner = undefined) {
-      owner ??= await native.binding();
-      const thread = await current(id, false, owner, true);
+      if (!candidate(id) || (await lookup(id)).archived) throw unavailable();
+      const resolved = await resolveThreadOwner(id, owner).catch(() => { throw unavailable(); });
+      const { owner: target, thread } = resolved;
       if (thread.status?.type === "notLoaded") {
-        if (!await canResumeThread(owner)) throw unavailable();
+        if (!await canResumeThread(target)) throw unavailable();
         ids.add(id);
       } else if (!["idle", "active"].includes(thread.status?.type)) {
         throw unavailable();
       }
-      return owner;
+      return target;
     },
     async submitAsyncAnswer(id, turnId, text, clientId) {
       let owner, thread;
       try {
-        owner = await native.binding();
-        thread = await current(id, false, owner, true);
+        if ((await lookup(id)).archived) throw ownerUnavailable();
+        ({ owner, thread } = await resolveThreadOwner(id));
         if (thread.status?.type === "notLoaded") thread = await resumeLoadedThread(id, owner);
       } catch {
         throw Object.assign(ownerUnavailable(), { code: "PENDING_OWNER_UNAVAILABLE" });
@@ -700,17 +754,16 @@ export function codexDesktop(config, lookup, options = {}) {
     enqueue: (id, text, operationId, owner, images) => enqueueInput(id, codexInput(text, images), operationId, owner),
     prepareIdle,
     async prepareSteer(id) {
-      const owner = await native.binding().catch(() => { throw ownerUnavailable(); });
-      const thread = await ownedThread(id, owner);
+      const { owner, thread } = await resolveThreadOwner(id);
       if (thread.status?.type === "idle") throw turnChanged();
       if (thread.status?.type !== "active") throw ownerUnavailable();
       return owner;
     },
     async startIdle(id, text, operationId, reference, selection, images) {
-      const owner = selection ?? await native.binding().catch(() => undefined);
-      if (!owner) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
-      const thread = await current(id, false, owner, true).catch(() => undefined);
-      if (!thread) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      if (!candidate(id) || (await lookup(id)).archived) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      const resolved = await resolveThreadOwner(id, selection).catch(() => undefined);
+      if (!resolved) throw Object.assign(ownerUnavailable(), { deliveryRejected: true });
+      const { owner, thread } = resolved;
       if (thread.status?.type === "active") throw turnChanged();
       if (thread.status?.type === "notLoaded") {
         const resumed = await resumeLoadedThread(id, owner).catch(error => {
