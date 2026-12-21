@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import vm from "node:vm";
 import { createGateway } from "../../gateway/create-gateway.mjs";
 import { readConfig } from "../../gateway/config.mjs";
-import { documentPreview } from "../../gateway/application/document-preview.mjs";
+import { MAX_HTML_DOCUMENT_BYTES, documentPreview } from "../../gateway/application/document-preview.mjs";
 import { documentStorage } from "../../gateway/storage/safe-document.mjs";
 import { readActivityRecords } from "../../gateway/adapters/codex/activity-records.mjs";
 import { redactTextForPreview } from "../../gateway/shared/document-redaction.mjs";
@@ -105,6 +106,71 @@ test("redactTextForPreview redacts multi-line PEM blocks in diffs and markdown, 
   assert.equal(capped.truncated, true);
   assert.doesNotMatch(capped.text, /SECRET_KEY_BODY_LINE/);
   assert.match(capped.text, /\[REDACTED PRIVATE KEY\]/);
+});
+
+test("redactTextForPreview preserves HTML script/style/JSON syntax and code calls while still redacting real secrets", () => {
+  const html = [
+    "<!doctype html>",
+    "<html><head>",
+    "<style>:root { --accent-key: var(--theme-accent); }</style>",
+    "</head><body>",
+    "<!-- <script> commented tag must not disable redaction below -->",
+    "<pre>DB_PASSWORD=hunter2-unquoted-env</pre>",
+    '<script id="preview-data" type="application/json">{"levels":[{"id":0,"token":42}],"api_key":"secret-json-val"}</script>',
+    "<script",
+    '  id="viewer-main">',
+    "  function vecNorm(v) { return v; }",
+    "  var defaultKey = 1;",
+    "  var L_KEY = vecNorm([-0.72, -0.45, 0.78]);",
+    "  var SORT_KEY = defaultKey;",
+    '  var api_key = "sk-live-secret998877";',
+    '  var db_password = "quoted-js-password";',
+    "  // Authorization: Bearer inline-comment-jwt-9999",
+    "</script>",
+    "<div> token=plain_outside_token </div>",
+    "</body></html>",
+  ].join("\n");
+
+  const result = redactTextForPreview(html, {
+    maxBytes: 65536,
+    maxInputBytes: 65536,
+    htmlCodeSafe: true,
+  });
+
+  assert.equal(result.truncated, false);
+  // Valid JS & JSON expressions inside <script> must NOT be mangled into [REDACTED] syntax errors.
+  assert.ok(result.text.includes("var L_KEY = vecNorm([-0.72, -0.45, 0.78]);"));
+  assert.ok(result.text.includes("var SORT_KEY = defaultKey;"));
+  assert.ok(result.text.includes("--accent-key: var(--theme-accent);"));
+  // Real quoted secrets, known tokens, auth headers, and outside unquoted secrets MUST be redacted.
+  assert.ok(result.text.includes('var api_key = "[REDACTED]";'));
+  assert.ok(result.text.includes('var db_password = "[REDACTED]";'));
+  assert.ok(result.text.includes('"api_key":"[REDACTED]"'));
+  assert.ok(result.text.includes("token=[REDACTED]"));
+  assert.doesNotMatch(
+    result.text,
+    /sk-live-secret998877|quoted-js-password|secret-json-val|inline-comment-jwt-9999|plain_outside_token/
+  );
+
+  // Every <script> block in the redacted HTML must remain syntactically valid JS / JSON.
+  const jsonMatch = /<script id="preview-data"[^>]*>([\s\S]*?)<\/script>/.exec(result.text);
+  assert.ok(jsonMatch);
+  const parsed = JSON.parse(jsonMatch[1]);
+  assert.equal(parsed.levels[0].token, 42);
+  assert.equal(parsed.api_key, "[REDACTED]");
+
+  const jsMatch = /<script[\s\S]*?id="viewer-main">([\s\S]*?)<\/script>/.exec(result.text);
+  assert.ok(jsMatch);
+  assert.doesNotThrow(() => new vm.Script(jsMatch[1]));
+
+  // Even outside HTML mode (e.g. diffs/markdown), function calls like `vecNorm([-0.72, ...])` must not be mangled.
+  const codeDiff = [
+    "+var L_KEY = vecNorm([-0.72, -0.45, 0.78]);",
+    "+DB_PASSWORD=hunter2-very-secret",
+  ].join("\n");
+  const diffRes = redactTextForPreview(codeDiff, { maxBytes: 4096 });
+  assert.ok(diffRes.text.includes("+var L_KEY = vecNorm([-0.72, -0.45, 0.78]);"));
+  assert.ok(diffRes.text.includes("+DB_PASSWORD=[REDACTED]"));
 });
 
 test("extractMarkdownFileRefs and documentRoots parse cleanly and stay separate from mediaRoots", () => {
@@ -1673,7 +1739,7 @@ test("P-3BF #2: projectMessage skips non-existent placeholder refs, caches exist
   );
 });
 
-test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, explicit error codes, ETag 304, line-ops-v1 delta, and 512 KiB cap", async () => {
+test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, explicit error codes, ETag 304, line-ops-v1 delta, and 4 MiB cap", async () => {
   await mkdir(EVIDENCE_BASE, { recursive: true });
   const root = await mkdtemp(join(EVIDENCE_BASE, "idea052-html-"));
   let gw;
@@ -1705,6 +1771,7 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
   const outsideTarget = join(outsideDir, "escaped.html");
   const tempEscapingLink = join(fakeTempDir, "architecture-review-escape.html");
   const bigTempReport = join(fakeTempDir, "architecture-review-oversized.html");
+  const largeInteractiveReport = join(artifactsDir, "interactive-3d-preview.html");
 
   const initialHtml = [
     "<!doctype html>",
@@ -1732,9 +1799,34 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
     } catch {}
   }
 
-  // >512 KiB HTML report with secret right near 512 KiB cap
+  // Large (~800 KiB > 512 KiB) self-contained interactive 3D-style HTML with single-line JSON + JS L_KEY
+  const meshPayload = JSON.stringify({
+    title: "LampShop",
+    levels: [{ id: 0, token: 4, vertices: "0.123456,".repeat(82000) }],
+    api_key: "sk-live-embedded-json-secret",
+  });
+  const largeInteractiveHtml = [
+    "<!doctype html>",
+    "<html><head><meta charset=\"utf-8\"><title>Interactive 3D Preview</title></head><body>",
+    "<canvas id=\"viewport\"></canvas>",
+    `<script id="preview-data" type="application/json">${meshPayload}</script>`,
+    "<script>",
+    "(function(){",
+    "  function vecNorm(v){ return v; }",
+    "  var defaultKey = 1;",
+    "  var L_KEY = vecNorm([-0.72, -0.45, 0.78]);",
+    "  var SORT_KEY = defaultKey;",
+    '  var api_key = "sk-live-inline-js-secret";',
+    "  window.__ok = L_KEY.length + SORT_KEY;",
+    "})();",
+    "</script>",
+    "</body></html>\n",
+  ].join("\n");
+  await writeFile(largeInteractiveReport, largeInteractiveHtml, "utf8");
+
+  // > MAX_HTML_DOCUMENT_BYTES (4 MiB) HTML report with secret right near the cap
   const htmlChunk = "<div>这是一段超长交互式架构报告测试文本 0123456789 abcdefghij</div>\n";
-  const repeatCount = Math.ceil((524288 - 100) / Buffer.byteLength(htmlChunk, "utf8"));
+  const repeatCount = Math.ceil((MAX_HTML_DOCUMENT_BYTES - 100) / Buffer.byteLength(htmlChunk, "utf8"));
   const oversizedHtml =
     "<!doctype html><html><body>\n" +
     htmlChunk.repeat(repeatCount) +
@@ -1801,7 +1893,8 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
     `5: [Temp Nested](${toFileUri(tempNestedReport)})`,
     `6: [Temp Traversal](${toFileUri(fakeTempDir)}/nested/../architecture-review-20261210-1720.html)`,
     `7: [Oversized Report](${toFileUri(bigTempReport)})`,
-    ...(symlinkCreated ? [`8: [Temp Symlink Escape](${toFileUri(tempEscapingLink)})`] : []),
+    `8: [Interactive 3D Preview](${toFileUri(largeInteractiveReport)})`,
+    ...(symlinkCreated ? [`9: [Temp Symlink Escape](${toFileUri(tempEscapingLink)})`] : []),
   ].join("\n");
 
   await writeFile(
@@ -1872,7 +1965,7 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
   assert.ok(htmlMsg, "expected a-html message");
 
   const projectedIndices = htmlMsg.documentRefs.map((r) => r.refIndex);
-  assert.deepEqual(projectedIndices, [0, 1, 2, 7]);
+  assert.deepEqual(projectedIndices, [0, 1, 2, 7, 8]);
   for (const r of htmlMsg.documentRefs) {
     assert.equal(r.docKind, "html");
     assert.ok(r.ext === ".html" || r.ext === ".htm");
@@ -1917,7 +2010,7 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
   assert.equal((await missRes.json()).error, "DOCUMENT_FILE_MISSING");
 
   // 5. Temp unlisted, nested subdir, traversal, and escaping symlink -> 403 DOCUMENT_OUTSIDE_ROOT
-  for (const deniedIdx of symlinkCreated ? [4, 5, 6, 8] : [4, 5, 6]) {
+  for (const deniedIdx of symlinkCreated ? [4, 5, 6, 9] : [4, 5, 6]) {
     const deniedRes = await get(`${sessionBase}?view=document&messageId=a-html&refIndex=${deniedIdx}`);
     assert.equal(deniedRes.status, 403, `expected 403 for refIndex=${deniedIdx}`);
     const deniedBody = await deniedRes.json();
@@ -1960,14 +2053,53 @@ test("IDEA-052: HTML report preview enforces temp-dir whitelist, docKind=html, e
   assert.equal(reconstructed, revisedHtml);
   assert.equal(sha(reconstructed), meta2.contentSha256);
 
-  // 7. Oversized >512 KiB HTML report enforces 512 KiB cap, redacts boundary secret, preserves valid UTF-8
+  // 7a. Large (~800 KiB > 512 KiB) self-contained interactive 3D HTML loads intact without JS mangling (both direct and review=meta/body)
+  const largeUrl = `${sessionBase}?view=document&messageId=a-html&refIndex=8`;
+  const largeRes = await get(largeUrl);
+  assert.equal(largeRes.status, 200);
+  const largeBody = await largeRes.json();
+  assert.equal(largeBody.docKind, "html");
+  assert.equal(largeBody.truncated, false);
+  assert.ok(largeBody.byteLength > 700000, `expected >700 KiB intact HTML, got ${largeBody.byteLength}`);
+  assert.ok(largeBody.content.includes("var L_KEY = vecNorm([-0.72, -0.45, 0.78]);"));
+  assert.ok(largeBody.content.includes("var SORT_KEY = defaultKey;"));
+  assert.ok(largeBody.content.includes('var api_key = "[REDACTED]";'));
+  assert.doesNotMatch(largeBody.content, /sk-live-inline-js-secret|sk-live-embedded-json-secret/);
+  const largeJsonMatch = /<script id="preview-data"[^>]*>([\s\S]*?)<\/script>/.exec(largeBody.content);
+  assert.ok(largeJsonMatch, "expected intact single-line JSON script block");
+  const largeJson = JSON.parse(largeJsonMatch[1]);
+  assert.equal(largeJson.title, "LampShop");
+  assert.equal(largeJson.levels[0].token, 4);
+  assert.equal(largeJson.api_key, "[REDACTED]");
+  const largeJsMatch = /<script>\n([\s\S]*?)\n<\/script>/.exec(largeBody.content);
+  assert.ok(largeJsMatch, "expected intact viewer script block");
+  assert.doesNotThrow(() => new vm.Script(largeJsMatch[1]));
+
+  const largeMetaRes = await get(`${largeUrl}&review=meta`);
+  assert.equal(largeMetaRes.status, 200);
+  const largeMeta = await largeMetaRes.json();
+  const largeReviewBodyRes = await get(
+    `${largeUrl}&review=body&event=${largeMeta.review.eventId}&contentId=${largeMeta.review.contentId}`
+  );
+  assert.equal(largeReviewBodyRes.status, 200);
+  const largeReviewBody = await largeReviewBodyRes.json();
+  assert.equal(largeReviewBody.truncated, false);
+  assert.equal(largeReviewBody.content, largeBody.content);
+
+  // 7b. Oversized (> MAX_HTML_DOCUMENT_BYTES = 4 MiB) HTML report enforces cap, redacts boundary secret, preserves valid UTF-8
   const bigRes = await get(`${sessionBase}?view=document&messageId=a-html&refIndex=7`);
   assert.equal(bigRes.status, 200);
   const bigBody = await bigRes.json();
   assert.equal(bigBody.docKind, "html");
   assert.equal(bigBody.truncated, true);
-  assert.ok(bigBody.byteLength <= 524288, `expected <= 524288 bytes, got ${bigBody.byteLength}`);
-  assert.ok(bigBody.byteLength > 400000, `expected > 400 KiB before cap, got ${bigBody.byteLength}`);
+  assert.ok(
+    bigBody.byteLength <= MAX_HTML_DOCUMENT_BYTES,
+    `expected <= ${MAX_HTML_DOCUMENT_BYTES} bytes, got ${bigBody.byteLength}`
+  );
+  assert.ok(
+    bigBody.byteLength > MAX_HTML_DOCUMENT_BYTES - 1024 * 1024,
+    `expected near 4 MiB cap before truncation, got ${bigBody.byteLength}`
+  );
   assert.ok(!bigBody.content.includes("\uFFFD"), "must not split UTF-8 codepoint");
   assert.doesNotMatch(bigBody.content, /html-boundary-secret-token/);
 

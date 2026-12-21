@@ -125,7 +125,7 @@ function normalizeDiffHeaderLine(line, fileLabel) {
   return line;
 }
 
-export function redactInlineSecrets(line) {
+export function redactInlineSecrets(line, { skipUnquotedAssignments = false } = {}) {
   let out = line;
   out = out.replace(AUTH_HEADER, "$1[REDACTED]");
   out = out.replace(BEARER_TOKEN, "$1[REDACTED]");
@@ -135,10 +135,85 @@ export function redactInlineSecrets(line) {
     if (BENIGN_LITERALS.has(val.trim().toLowerCase())) return full;
     return `${lead}${keyOp}${quote}[REDACTED]${quote}`;
   });
-  out = out.replace(UNQUOTED_ASSIGNMENT, (full, lead, keyOp, val) => {
-    if (BENIGN_LITERALS.has(val.trim().toLowerCase())) return full;
-    return `${lead}${keyOp}[REDACTED]`;
-  });
+  if (!skipUnquotedAssignments) {
+    out = out.replace(UNQUOTED_ASSIGNMENT, (full, lead, keyOp, val) => {
+      if (BENIGN_LITERALS.has(val.trim().toLowerCase())) return full;
+      // Do not mangle code call/index expressions like `vecNorm([-0.72` into broken `[REDACTED]`.
+      if (val.includes("(") || val.includes("[")) return full;
+      return `${lead}${keyOp}[REDACTED]`;
+    });
+  }
+  return out;
+}
+
+const HTML_RAW_TAG_OPEN = /<!--|<(script|style)(?=[\s>/]|$)/gi;
+const HTML_SCRIPT_CLOSE = /<\/script\b[^>]*>/gi;
+const HTML_STYLE_CLOSE = /<\/style\b[^>]*>/gi;
+
+function redactHtmlLine(line, state) {
+  let out = "";
+  let pos = 0;
+  while (pos < line.length) {
+    if (state.inComment) {
+      const end = line.indexOf("-->", pos);
+      if (end < 0) {
+        out += redactInlineSecrets(line.slice(pos));
+        break;
+      }
+      out += redactInlineSecrets(line.slice(pos, end)) + "-->";
+      pos = end + 3;
+      state.inComment = false;
+      continue;
+    }
+    if (state.pendingRawTag) {
+      const gt = line.indexOf(">", pos);
+      if (gt < 0) {
+        out += redactInlineSecrets(line.slice(pos), { skipUnquotedAssignments: true });
+        break;
+      }
+      const attrChunk = line.slice(pos, gt + 1);
+      out += redactInlineSecrets(attrChunk, { skipUnquotedAssignments: true });
+      const tag = state.pendingRawTag;
+      state.pendingRawTag = null;
+      if (!/\/\s*>$/.test(attrChunk)) {
+        state.rawTag = tag;
+      }
+      pos = gt + 1;
+      continue;
+    }
+    if (state.rawTag) {
+      const closeRe = state.rawTag === "script" ? HTML_SCRIPT_CLOSE : HTML_STYLE_CLOSE;
+      closeRe.lastIndex = pos;
+      const m = closeRe.exec(line);
+      if (!m) {
+        out += redactInlineSecrets(line.slice(pos), { skipUnquotedAssignments: true });
+        break;
+      }
+      if (m.index > pos) {
+        out += redactInlineSecrets(line.slice(pos, m.index), { skipUnquotedAssignments: true });
+      }
+      out += m[0];
+      pos = m.index + m[0].length;
+      state.rawTag = null;
+      continue;
+    }
+    HTML_RAW_TAG_OPEN.lastIndex = pos;
+    const m = HTML_RAW_TAG_OPEN.exec(line);
+    if (!m) {
+      out += redactInlineSecrets(line.slice(pos));
+      break;
+    }
+    if (m.index > pos) {
+      out += redactInlineSecrets(line.slice(pos, m.index));
+    }
+    out += m[0];
+    pos = m.index + m[0].length;
+    if (m[0] === "<!--") {
+      state.inComment = true;
+    } else {
+      state.pendingRawTag = m[1].toLowerCase();
+    }
+  }
   return out;
 }
 
@@ -155,6 +230,8 @@ export function redactTextForPreview(
     maxInputBytes = DEFAULT_MAX_INPUT_BYTES,
     stripAbsolutePathHeaders = false,
     fileLabel,
+    htmlCodeSafe = false,
+    preserveCodeSyntax = false,
   } = {}
 ) {
   if (typeof text !== "string" || !text.length) {
@@ -165,6 +242,13 @@ export function redactTextForPreview(
   if (inputLimit === 0 || outputLimit === 0) {
     return { text: "", truncated: true, byteLength: 0 };
   }
+
+  const htmlState = htmlCodeSafe ? { rawTag: null, pendingRawTag: null, inComment: false } : null;
+  const redactLine = (value) => {
+    if (preserveCodeSyntax) return redactInlineSecrets(value, { skipUnquotedAssignments: true });
+    if (htmlState) return redactHtmlLine(value, htmlState);
+    return redactInlineSecrets(value);
+  };
 
   // Bound raw scanning window before any regex/newline search on giant inputs.
   // Even worst-case all-CRLF input needs at most 2*inputLimit UTF-16 code units.
@@ -220,7 +304,7 @@ export function redactTextForPreview(
         break;
       }
       let line = stripAbsolutePathHeaders ? normalizeDiffHeaderLine(head, fileLabel) : head;
-      line = redactInlineSecrets(line);
+      line = redactLine(line);
       const sliced = sliceUtf8Buffer(Buffer.from(line, "utf8"), outputLimit, false);
       return { text: sliced.text, truncated: true, byteLength: sliced.byteLength };
     }
@@ -245,7 +329,7 @@ export function redactTextForPreview(
       }
       const capped = capUtf8Input(rawLine, Math.min(inputLimit, outputLimit + 4096));
       let line = stripAbsolutePathHeaders ? normalizeDiffHeaderLine(capped.text, fileLabel) : capped.text;
-      line = redactInlineSecrets(line);
+      line = redactLine(line);
       const sliced = sliceUtf8Buffer(Buffer.from(line, "utf8"), outputLimit, false);
       return { text: sliced.text, truncated: true, byteLength: sliced.byteLength };
     }
@@ -299,7 +383,7 @@ export function redactTextForPreview(
     }
 
     let line = stripAbsolutePathHeaders ? normalizeDiffHeaderLine(rawLine, fileLabel) : rawLine;
-    line = redactInlineSecrets(line);
+    line = redactLine(line);
     const lineBytes = Buffer.byteLength(line, "utf8");
     const sepBytes = out.length > 0 ? 1 : 0;
     if (outputBytesUsed + sepBytes + lineBytes > outputLimit) {

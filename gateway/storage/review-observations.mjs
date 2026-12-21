@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 // Rows represent independently observed sources. Redacted UTF-8 bytes are shared by content ID.
 export function reviewObservations(file, {
-  clock = Date.now, maxBytes = 4 * 1024 * 1024, maxEvents = 256, ttl = 7 * 86400_000,
+  clock = Date.now, maxBytes = 16 * 1024 * 1024, maxEvents = 256, ttl = 7 * 86400_000,
 } = {}) {
   let db;
   function open() {

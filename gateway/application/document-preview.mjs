@@ -23,7 +23,7 @@ import { documentRoots, resolveAllowedDocumentPath, tempReportRoot } from "../co
 import { documentStorage } from "../storage/safe-document.mjs";
 
 const MAX_DOCUMENT_BYTES = 131072;
-const MAX_HTML_DOCUMENT_BYTES = 524288;
+export const MAX_HTML_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const MAX_HTML_RAW_READ_BYTES = 16 * 1024 * 1024;
 const MAX_HTML_TEXT_ASSET_BYTES = 65536;
 const MAX_HTML_TEXT_ASSETS_TOTAL_BYTES = 262144;
@@ -31,7 +31,7 @@ const MAX_INLINE_MEDIA_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_INLINE_MEDIA_CACHE_DOCS = 8;
 const READ_HEADROOM_BYTES = 8192;
 const MAX_FALLBACK_PAGES = 10;
-const MAX_CACHE_BYTES = 4 * 1024 * 1024;
+const MAX_CACHE_BYTES = 16 * 1024 * 1024;
 const MAX_HANDLE_HINTS = 512;
 const MAX_PARSED_REFS_CACHE = 512;
 const MAX_EXISTS_CACHE = 512;
@@ -337,6 +337,7 @@ export function documentPreview({
         maxBytes: maxDocBytes,
         maxInputBytes: maxDocBytes + READ_HEADROOM_BYTES,
         stripAbsolutePathHeaders: false,
+        htmlCodeSafe: isHtml,
       });
       const truncated = readResult.hasMore || redacted.truncated;
       const entry = {
@@ -400,6 +401,7 @@ export function documentPreview({
           maxBytes: limit,
           maxInputBytes: limit,
           stripAbsolutePathHeaders: false,
+          preserveCodeSyntax: true,
         });
         if (redacted.truncated || totalBytes + redacted.byteLength > MAX_HTML_TEXT_ASSETS_TOTAL_BYTES) continue;
         totalBytes += redacted.byteLength;
@@ -423,7 +425,7 @@ export function documentPreview({
       '"' +
       sha(
         JSON.stringify([
-          resolved.docKind === "html" ? "doc-preview-html-v3" : "doc-preview-v1",
+          resolved.docKind === "html" ? "doc-preview-html-v4" : "doc-preview-v1",
           key,
           messageId,
           refIndex,
