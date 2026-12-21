@@ -96,27 +96,72 @@ def wait_for_idle():
         time.sleep(5)
     return False
 
+_INHERITED_TURN_ENV = {
+    "CODEX_APP_SERVER_WS_URL",
+    "CODEX_APP_SERVER_FORCE_CLI",
+    "CODEX_APP_SERVER_USE_LOCAL_DAEMON",
+    "CODEX_CI",
+    "CODEX_VERSION",
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_TOOL_CALL_ID",
+    "CODEX_PERMISSION_PROFILE",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+    "CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS",
+    "CODEX_APP_RUNTIME_CLI_PATH",
+    "CODEX_APP_TOOLS_PIPE_PATH",
+    "CODEX_DESKTOP_MCP_BINDINGS",
+    "CODEX_MCP_PARENT_BINDING",
+    "CODEX_MCP_PARENT_PID",
+    "CODEX_POWERSHELL_PATH",
+    "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
+    "CODEX_ELECTRON_USER_DATA_PATH",
+    "CODEX_ELECTRON_AGENT_RUN_ID",
+    "BROWSER_USE_ACCESS_EXECUTOR_ID",
+    "BROWSER_USE_ACCESS_PIPE_PATH",
+    "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
+    "CHROME_CRASHPAD_PIPE_NAME",
+}
+
+
 def start_desktop():
     installation = runpy.run_path(str(ROOT / "codex_installation.py"))
     exe, cli = installation["resolve_codex"](CFG["desktopExe"], CFG["codexExe"])
     find_alias = installation.get("find_codex_alias")
-    launch_target = (find_alias(exe) if find_alias else None) or exe
+    alias = find_alias(exe) if find_alias else None
     launcher = ROOT / "codex-native-dispatch.exe"
     if not launcher.is_file():
         launcher = ROOT / "codex-native-control.exe"
-    env={**os.environ, "CODEX_CLI_PATH":str(launcher),"POCKET_PROBE_MODE":"desktop",
-      "POCKET_PROBE_ROOT":str(ROOT),"CODEX_HOME":CFG["codexHome"],"POCKET_PROBE_NODE":CFG["nodeExe"],"POCKET_PROBE_CODEX":str(cli),
-      "POCKET_PROBE_MODULE":CFG["broker"],"POCKET_PROBE_GATEWAY_CONFIG":str(GATEWAY)}
-    for key in ("CODEX_APP_SERVER_WS_URL","CODEX_APP_SERVER_FORCE_CLI","CODEX_APP_SERVER_USE_LOCAL_DAEMON"):
-        env.pop(key,None)
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _INHERITED_TURN_ENV}
+    env.update({
+        "CODEX_CLI_PATH": str(launcher),
+        "POCKET_PROBE_MODE": "desktop",
+        "POCKET_PROBE_ROOT": str(ROOT),
+        "CODEX_HOME": CFG["codexHome"],
+        "POCKET_PROBE_NODE": CFG["nodeExe"],
+        "POCKET_PROBE_CODEX": str(cli),
+        "POCKET_PROBE_MODULE": CFG["broker"],
+        "POCKET_PROBE_GATEWAY_CONFIG": str(GATEWAY),
+    })
+    popen_kwargs = dict(
+        cwd=exe.parent,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if alias:
+        # Use the MSIX AppExecutionAlias as lpApplicationName (executable) to preserve full
+        # Windows Package Identity while keeping argv[0] at native app\ChatGPT.exe so Owl Shell
+        # locks the native `...\Codex\web\Codex` single-instance profile instead of splitting into
+        # `...\Codex\web\chatgpt-desktop` and spawning a second window on Toast/Start Menu clicks.
+        popen_kwargs["executable"] = str(alias)
     base_flags = subprocess.CREATE_NEW_PROCESS_GROUP
     breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
     try:
-        return subprocess.Popen([str(launch_target)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-           stderr=subprocess.DEVNULL,creationflags=base_flags | breakaway)
+        return subprocess.Popen([str(exe)], creationflags=base_flags | breakaway, **popen_kwargs)
     except OSError:
-        return subprocess.Popen([str(launch_target)],cwd=exe.parent,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-           stderr=subprocess.DEVNULL,creationflags=base_flags)
+        return subprocess.Popen([str(exe)], creationflags=base_flags, **popen_kwargs)
 
 def restore_taskbar(process):
     restore = TASKBAR.get("restore_taskbar_identity")

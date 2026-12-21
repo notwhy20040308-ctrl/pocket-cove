@@ -97,8 +97,10 @@ class WindowsDesktopEntryTest(unittest.TestCase):
                                                 "codexExe": str(custom_cli)}), encoding="utf-8")
             verify_launch(custom_desktop, custom_cli)
 
-            # When a verified MSIX AppExecutionAlias exists, launch via alias for Package Identity
-            # while keeping cwd at the resolved package app folder and custom CLI env intact.
+            # When a verified MSIX AppExecutionAlias exists, launch via executable=alias for
+            # Package Identity while keeping argv[0] at native app/ChatGPT.exe so Owl Shell
+            # shares the native `Codex/web/Codex` single-instance lock with Windows Toast clicks,
+            # and strip leaked parent-turn CODEX_* env vars.
             alias = self.root / "Microsoft/WindowsApps/chatgpt-desktop.exe"
             alias.parent.mkdir(parents=True)
             alias.touch()
@@ -115,11 +117,22 @@ class WindowsDesktopEntryTest(unittest.TestCase):
                 if Path(path).name == "codex_installation.py":
                     ns["find_codex_alias"].__globals__["is_codex_app_execution_alias"] = lambda p: Path(p) == alias
                 return ns
-            with patch("runpy.run_path", side_effect=patched_run_path), patch("subprocess.Popen") as spawn:
+            polluted = {
+                "CODEX_CI": "1",
+                "CODEX_THREAD_ID": "01a25a60-559a-7e10-b138-7ccab06bf03f",
+                "CODEX_VERSION": "0.177.4",
+                "CODEX_ELECTRON_USER_DATA_PATH": str(self.root / "bad-userdata"),
+                "BROWSER_USE_ACCESS_PIPE_PATH": r"\\.\pipe\stale-pipe",
+            }
+            with patch.dict(os.environ, polluted), patch("runpy.run_path", side_effect=patched_run_path), patch("subprocess.Popen") as spawn:
                 launcher["start_desktop"]()
-            self.assertEqual(spawn.call_args.args[0], [str(alias)])
+            self.assertEqual(spawn.call_args.args[0], [str(current / "app/ChatGPT.exe")])
+            self.assertEqual(spawn.call_args.kwargs["executable"], str(alias))
             self.assertEqual(spawn.call_args.kwargs["cwd"], current / "app")
-            self.assertEqual(spawn.call_args.kwargs["env"]["POCKET_PROBE_CODEX"], str(current / "app/resources/codex.exe"))
+            spawn_env = spawn.call_args.kwargs["env"]
+            self.assertEqual(spawn_env["POCKET_PROBE_CODEX"], str(current / "app/resources/codex.exe"))
+            for leaked in polluted:
+                self.assertNotIn(leaked, spawn_env)
             breakaway_flag = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
             self.assertTrue(spawn.call_args.kwargs["creationflags"] & breakaway_flag)
 
