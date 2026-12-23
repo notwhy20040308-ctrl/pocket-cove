@@ -65,15 +65,16 @@ export async function findEarlierRecord(file, offset, needle, accept) {
   }
 }
 
-export async function firstPrompt(file, parse) {
+export async function firstPrompt(file, parse, minOffset = 0) {
   const fd = await openLog(file);
   try {
-    const data = await read(fd, 0, 128 * 1024);
+    const floor = Number.isSafeInteger(minOffset) && minOffset > 0 ? minOffset : 0;
+    const data = await read(fd, floor, 128 * 1024);
     let start = 0;
     for (;;) {
       const end = data.indexOf(lf, start);
       if (end < 0) return "";
-      const message = parseLine(data.subarray(start, end), parse, start)?.message;
+      const message = parseLine(data.subarray(start, end), parse, floor + start)?.message;
       if (message?.role === "user") {
         const title = cleanTitle(message.text, 32);
         if (title) return title;
@@ -100,13 +101,17 @@ export async function logCursor(file, scope, atEnd = false) {
   return cursor(fileScope(scope, info), atEnd ? Number(info.size) : 0);
 }
 
-export async function logPage(file, scope, parser, before, limit, budget = scanBudget, { captureOffsets = false, mediaPage, maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge } = {}) {
+export async function logPage(file, scope, parser, before, limit, budget = scanBudget, { captureOffsets = false, mediaPage, maxRecordBytes = maxLine, acceptLarge, mayAcceptLarge, minOffset = 0 } = {}) {
   const fd = await openLog(file);
   try {
     const info = await fd.stat({ bigint: true });
     const versioned = fileScope(scope, info);
     const size = Number(info.size);
+    const floor = Number.isSafeInteger(minOffset) && minOffset > 0 ? Math.min(size, minOffset) : 0;
     const start = Math.min(size, filePosition(scope, versioned, before) ?? size);
+    if (start <= floor) {
+      return { messages: [], status: undefined, latestEventId: cursor(versioned, start), nextBefore: null };
+    }
     const media = mediaPage?.(info, start);
     const out = [];
     const linked = new Map();
@@ -128,10 +133,10 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
     let skippedLargeBytes = 0;
     const effectiveScanned = (bytes = start - pos) => Math.max(0, bytes - skippedLargeBytes);
     const onRejectedLarge = rejectedLen => { skippedLargeBytes += rejectedLen + 1; };
-    while (pos > 0 && out.length < limit + 1 &&
+    while (pos > floor && out.length < limit + 1 &&
         start - pos < hardBudget &&
         (effectiveScanned() < pageBudget || (out.length < sparseTarget && effectiveScanned() < sparseBudget))) {
-      const left = Math.max(0, pos - block);
+      const left = Math.max(floor, pos - block);
       const data = await read(fd, left, pos - left);
       let cut = data.length;
       for (let i = data.lastIndexOf(lf); i >= 0; i = i > 0 ? data.lastIndexOf(lf, i - 1) : -1) {
@@ -172,17 +177,17 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
       }
       pos = left;
     }
-    if (pos === 0 && out.length <= limit && complete && !discard) {
+    if (pos === floor && out.length <= limit && complete && !discard) {
       const lineBuf = parts.length === 1 ? parts[0] : Buffer.concat(parts.toReversed());
-      let entry = parseLine(lineBuf, parser, 0, media?.observe, maxRecordBytes, acceptLarge, mayAcceptLarge);
-      if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, 0, needle, accept));
-      keepLinks(entry, 0);
+      let entry = parseLine(lineBuf, parser, floor, media?.observe, maxRecordBytes, acceptLarge, mayAcceptLarge);
+      if (entry?.resolve) entry = await entry.resolve((needle, accept) => findEarlier(fd, floor, needle, accept));
+      keepLinks(entry, floor);
       if (entry?.status && status === undefined) status = entry.status;
-      if (entry?.message) out.push({ message: entry.message, start: 0, end, provisional: entry.provisional });
+      if (entry?.message) out.push({ message: entry.message, start: floor, end, provisional: entry.provisional });
     }
-    const latest = before == null ? head ?? 0 : out[0]?.end ?? Math.min(start, end);
+    const latest = before == null ? head ?? floor : out[0]?.end ?? Math.min(start, end);
     const page = out.slice(0, limit);
-    const more = out.length > limit || pos > 0;
+    const more = out.length > limit || pos > floor;
     const boundary = !discard && end < start ? end : pos;
     const next = out.length > limit ? page.at(-1).start : boundary;
     if (media) await statLog(file, { bigint:true }).then(media.commit, () => {});
@@ -191,7 +196,7 @@ export async function logPage(file, scope, parser, before, limit, budget = scanB
       ...(captureOffsets ? { messageOffsets: page.map(row => row.start),
         provisionalMessageIds: page.filter(row => row.provisional).map(row => row.message.id) } : {}), status,
       latestEventId: cursor(versioned, latest),
-      nextBefore: more && next < start ? cursor(versioned, next) : null };
+      nextBefore: more && next < start && next > floor ? cursor(versioned, next) : null };
   } finally {
     await fd.close();
   }

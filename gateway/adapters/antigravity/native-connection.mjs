@@ -222,7 +222,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
     }
   }
 
-  async function trajectories(connection, excludeSubtrajectories = true) {
+  async function trajectories(connection, excludeSubtrajectories = false) {
     const view = await nativeRequest(connection, "GetAllCascadeTrajectories", { excludeSubtrajectories }, 1800);
     return view?.trajectorySummaries;
   }
@@ -234,7 +234,7 @@ export function createNativeConnection(config, readWorkspace, clock = Date.now) 
     return workspaceKeys(response?.workspaceInfos);
   }
 
-  function readSummaries(connections, excludeSubtrajectories = true) {
+  function readSummaries(connections, excludeSubtrajectories = false) {
     return Promise.all(connections.map(async connection => {
       const [summaries, workspaces] = await Promise.all([trajectories(connection, excludeSubtrajectories).catch(() => undefined),
         connections.length > 1 ? windowWorkspaces(connection) : []]);

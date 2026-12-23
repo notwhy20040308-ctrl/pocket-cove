@@ -58,7 +58,12 @@ export function codexProgressMetadata(home, database) {
         if (!prior && !requested.has(row.id) && (!start || !trace.turnStartedAt || start < trace.turnStartedAt)) continue;
         const updated = dateStamp(row.updated);
         const hasNewerEvent = prior?.updatedAt && (!updated || prior.updatedAt >= updated);
-        const status = prior?.status && (prior.status !== "running" || hasNewerEvent) ? prior.status : edgeStates[row.status] ?? prior?.status;
+        // Codex 0.180+ keeps thread_spawn_edges.status="open" throughout an active subagent's lifetime;
+        // do not downgrade a running child back to "waiting" simply because its thread timestamp advanced.
+        const keepRunning = prior?.status === "running" && row.status === "open";
+        const status = keepRunning ? "running"
+          : prior?.status && (prior.status !== "running" || hasNewerEvent) ? prior.status
+          : edgeStates[row.status] ?? prior?.status;
         selected.set(row.id, { id: row.id, label: words(row.label ?? row.role, 56) ?? prior?.label ?? "子代理",
           status, startedAt: prior?.startedAt ?? start,
           updatedAt: hasNewerEvent ? prior.updatedAt : updated, summary: prior?.summary });

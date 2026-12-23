@@ -87,6 +87,109 @@ function originalInput(text) {
     ? value.replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => xmlText[entity]) : text;
 }
 
+const FORK_CHILD_MARKER_A = Buffer.from("You are now a newly spawned child agent.");
+const FORK_CHILD_MARKER_B = Buffer.from("inherited parent context");
+const AGENT_MESSAGE_TOKEN = Buffer.from('"agent_message"');
+const PARENT_TURN_TOKEN = Buffer.from('"parent_turn_id"');
+
+async function scanCodexForkStartOffset(reader) {
+  const handle = await openLog(reader);
+  try {
+    const { size } = await handle.stat();
+    if (!size) return { offset: 0, final: false };
+    const chunk = Buffer.allocUnsafe(Math.min(256 * 1024, size));
+    const maxLine = 4 * 1024 * 1024;
+    const scanCap = Math.min(size, 64 * 1024 * 1024);
+    let pos = 0;
+    let lineStart = 0;
+    let parts = [];
+    let lineLen = 0;
+    let discard = false;
+    let checkedHeader = false;
+    let fallbackStart;
+
+    const inspectLine = (lineBuf, start, end) => {
+      if (!checkedHeader) {
+        checkedHeader = true;
+        try {
+          const first = JSON.parse(lineBuf.toString("utf8"));
+          if (first?.type !== "session_meta" || typeof first?.payload?.forked_from_id !== "string" || !first.payload.forked_from_id.trim()) {
+            return { done: true, offset: 0, final: true };
+          }
+        } catch {
+          return { done: true, offset: 0, final: false };
+        }
+        return null;
+      }
+      if (lineBuf.includes(FORK_CHILD_MARKER_A) && lineBuf.includes(FORK_CHILD_MARKER_B)) {
+        try {
+          const rec = JSON.parse(lineBuf.toString("utf8"));
+          if (rec?.type === "response_item" && rec?.payload?.type === "message" && rec?.payload?.role === "developer") {
+            return { done: true, offset: end, final: true };
+          }
+        } catch { /* ignore malformed line */ }
+      }
+      if (fallbackStart === undefined) {
+        if (lineBuf.includes(AGENT_MESSAGE_TOKEN)) {
+          try {
+            const rec = JSON.parse(lineBuf.toString("utf8"));
+            if (rec?.type === "response_item" && rec?.payload?.type === "agent_message") {
+              fallbackStart = start;
+            }
+          } catch { /* ignore */ }
+        } else if (lineBuf.includes(PARENT_TURN_TOKEN)) {
+          try {
+            const rec = JSON.parse(lineBuf.toString("utf8"));
+            if (rec?.type === "event_msg" && rec?.payload?.type === "task_started" &&
+                typeof rec?.payload?.turn_attribution?.parent_turn_id === "string") {
+              fallbackStart = start;
+            }
+          } catch { /* ignore */ }
+        }
+      }
+      return null;
+    };
+
+    while (pos < scanCap) {
+      const toRead = Math.min(chunk.length, scanCap - pos);
+      const { bytesRead } = await handle.read(chunk, 0, toRead, pos);
+      if (!bytesRead) break;
+      const slice = chunk.subarray(0, bytesRead);
+      let from = 0;
+      for (let nl = slice.indexOf(10, from); nl >= 0; nl = slice.indexOf(10, from)) {
+        const seg = slice.subarray(from, nl);
+        const end = pos + nl + 1;
+        if (!discard && lineLen + seg.length <= maxLine) {
+          const lineBuf = parts.length ? Buffer.concat([...parts, seg]) : seg;
+          const hit = inspectLine(lineBuf, lineStart, end);
+          if (hit?.done) return { offset: hit.offset, final: hit.final };
+        } else if (!checkedHeader) {
+          return { offset: 0, final: true };
+        }
+        lineStart = end;
+        parts = [];
+        lineLen = 0;
+        discard = false;
+        from = nl + 1;
+      }
+      const rem = slice.subarray(from);
+      if (rem.length) {
+        lineLen += rem.length;
+        if (lineLen > maxLine) {
+          discard = true;
+          parts = [];
+        } else if (!discard) {
+          parts.push(Buffer.from(rem));
+        }
+      }
+      pos += bytesRead;
+    }
+    return fallbackStart !== undefined ? { offset: fallbackStart, final: true } : { offset: 0, final: false };
+  } finally {
+    await handle.close();
+  }
+}
+
 async function codexTail(file, limit) {
   const handle = await openLog(file);
   try {
@@ -666,7 +769,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     const archived = Boolean(row.archived);
     const archivedAt = archived ? iso(row.archived_at_ms > 0 ? row.archived_at_ms : row.archived_at, null) : null;
     const platformTitle = cleanTitle(family?.subagentMeta.nickname) || title || cleanTitle(row.title);
-    const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await readFirstPrompt(file, row.id).catch(() => "");
+    const cleanedFirstPrompt = lightweight || platformTitle || !file ? "" : await readFirstPrompt(file, row.id, row).catch(() => "");
     const tracksTurn = Boolean(file && !archived && !historyOnly);
     const turn = tracksTurn ? observedTurn ?? await sessionTurn(row, file, lightweight) : undefined;
     const sessionWritable = !archived && !historyOnly && (explicitWritable === true || (explicitWritable !== false && writable(row.id, turn)));
@@ -697,6 +800,27 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
   const directoryTail = versionedRead();
   const firstPrompts = versionedRead();
+  const forkStarts = new Map();
+  async function forkStartOffset(reader, row) {
+    if (!reader || !row) return 0;
+    const isSubagent = Boolean(codexFamily(row)) ||
+      (typeof row.source === "string" && row.source.includes("subagent"));
+    if (!isSubagent) return 0;
+    const { identity } = await reader.inspect();
+    const key = JSON.stringify([row.id, identity]);
+    if (forkStarts.has(key)) {
+      const value = forkStarts.get(key);
+      forkStarts.delete(key);
+      forkStarts.set(key, value);
+      return value;
+    }
+    const { offset, final } = await scanCodexForkStartOffset(reader);
+    if (final) {
+      forkStarts.set(key, offset);
+      if (forkStarts.size > 256) forkStarts.delete(forkStarts.keys().next().value);
+    }
+    return offset;
+  }
   const latestPersistedAt = new Map();
   function rememberPersistedAt(id, createdAt) {
     const ms = Date.parse(createdAt);
@@ -708,18 +832,20 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       if (latestPersistedAt.size > 512) latestPersistedAt.delete(latestPersistedAt.keys().next().value);
     }
   }
-  async function readFirstPrompt(file, id) {
+  async function readFirstPrompt(file, id, row) {
     const reader = data.rolloutReader(file);
+    const minOffset = await forkStartOffset(reader, row).catch(() => 0);
     const { stamp, info } = await reader.inspect();
-    return firstPrompts(id, stamp + ":" + info.ctimeMs, () => firstPrompt(reader, codexRecord));
+    return firstPrompts(id + ":" + minOffset, stamp + ":" + info.ctimeMs, () => firstPrompt(reader, codexRecord, minOffset));
   }
 
-  async function readDirectoryTail(file, id) {
+  async function readDirectoryTail(file, id, row) {
     const reader = data.rolloutReader(file);
+    const minOffset = await forkStartOffset(reader, row).catch(() => 0);
     const { stamp, info } = await reader.inspect();
-    return directoryTail(id, stamp + ":" + info.ctimeMs, async () => {
+    return directoryTail(id + ":" + minOffset, stamp + ":" + info.ctimeMs, async () => {
       const page = await logPage(reader, "codex:" + id,
-        (record, offset) => codexRecord(record, offset, undefined, id, reader), null, 4, 128 * 1024);
+        (record, offset) => codexRecord(record, offset, undefined, id, reader), null, 4, 128 * 1024, { minOffset });
       const lastMsg = page.messages.at(-1);
       return { status: page.status, preview: clip(lastMsg?.text ?? "", 120), lastMessageAt: lastMsg?.createdAt };
     });
@@ -739,7 +865,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       turn = await sessionTurn(row, file, true);
     }
     const result = file && (needsSubagentPreview || turn?.status === undefined)
-      ? await readDirectoryTail(file, row.id).catch(() => undefined) : undefined;
+      ? await readDirectoryTail(file, row.id, row).catch(() => undefined) : undefined;
     const preview = needsSubagentPreview && result?.preview;
     return project(row, sessionTitles.get(row.id), file, { writable: !archived && file ? undefined : false,
       status: result?.status, turn, ...(preview ? { preview } : {}) }, false, snapshot);
@@ -886,8 +1012,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
   }
   async function messagePage(row, before, limit) {
     const active = data.rolloutReader(row.file);
+    const minOffset = await forkStartOffset(active, row).catch(() => 0);
     let oldestScannedMs = Infinity;
-    const read = (reader, source, cursor, count) => {
+    const read = (reader, source, cursor, count, floor = 0) => {
       const parse = recordFor(row.id, reader);
       const trackedParse = before == null ? (record, offset) => {
         const ms = Date.parse(record?.timestamp);
@@ -895,12 +1022,12 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         return parse(record, offset);
       } : parse;
       return logPage(reader, row.scope, trackedParse, cursor, count, undefined,
-        { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions });
+        { mediaPage:(info, start) => mediaRecord.page(source, info, start), ...codexMediaRecordOptions, minOffset: floor });
     };
     let cacheKey, cacheVer;
     if (before == null) {
       const { info: { size, mtimeMs }, identity } = await active.inspect();
-      cacheKey = JSON.stringify([row.id, limit]);
+      cacheKey = JSON.stringify([row.id, limit, minOffset]);
       cacheVer = JSON.stringify([row.file, identity, size, mtimeMs]);
       const hit = messagePages.get(cacheKey);
       if (hit && hit.version === cacheVer) {
@@ -914,8 +1041,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       }
     }
     let page, older;
-    try { page = await read(active, row.file, before, limit); }
+    try { page = await read(active, row.file, before, limit, minOffset); }
     catch (error) {
+      if (minOffset > 0) throw error;
       const { parents, index } = await inheritedCursor(row, before, error);
       const { reader } = parents[index];
       page = await read(reader, reader, before, limit);
@@ -924,7 +1052,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
     }
     // Only cache pure child-segment head pages (where nextBefore stays inside active rollout,
     // never touching historyParents or inherited cursors) so parent-chain changes can never serve stale history.
-    if (before == null && page.nextBefore && cacheKey) {
+    if (before == null && (page.nextBefore || minOffset > 0) && cacheKey) {
       const cached = { ...page, [pageWindowStartMs]: oldestScannedMs };
       messagePages.delete(cacheKey);
       messagePages.set(cacheKey, { version: cacheVer, value: cached });
@@ -935,7 +1063,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         ...(cached.activities ? { activities: cached.activities.slice() } : {}),
       };
     }
-    if (page.nextBefore) return before == null ? { ...page, [pageWindowStartMs]: oldestScannedMs } : page;
+    if (page.nextBefore || minOffset > 0) return before == null ? { ...page, [pageWindowStartMs]: oldestScannedMs } : page;
     for (const { reader } of older ?? await historyParents(row)) {
       const free = limit - page.messages.length;
       if (!free) {
@@ -995,11 +1123,12 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       return { status: "running", turn: last.turnId, lastEventAt, readActivityMs };
     };
     const saved = boundaryTurns.get(id);
+    const minOffset = await forkStartOffset(reader, row).catch(() => 0);
     if (saved?.file === file && saved.identity === identity &&
-        saved.size === size && saved.mtimeMs === mtimeMs) return state(saved);
+        saved.size === size && saved.mtimeMs === mtimeMs && saved.minOffset === minOffset) return state(saved);
     const scope = "codex-boundary:" + id;
     const result = (async () => {
-      if (saved?.file === file && saved.identity === identity &&
+      if (saved?.file === file && saved.identity === identity && saved.minOffset === minOffset &&
           size > saved.size && size - saved.size <= 1024 * 1024) {
         const previous = await saved.result.catch(() => undefined);
         if (previous) {
@@ -1014,24 +1143,24 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
       // Scan only native round boundaries; start with a bounded 256 KB tail read and cap cold/stale
       // directory listings instead of walking multi-dozen-MB rollouts back to byte 0.
       const tailBudget = 256 * 1024;
-      const first = await logPage(reader, scope, codexBoundaryRecord, null, 1, tailBudget);
+      const first = await logPage(reader, scope, codexBoundaryRecord, null, 1, tailBudget, { minOffset });
       let page = first;
       const isColdStale = lightweight && staleRunning(mtimeMs);
       let extraHops = 0;
       const maxColdHops = isColdStale ? 1 : 16;
       while (!page.messages.length && page.nextBefore && extraHops < maxColdHops) {
         extraHops++;
-        page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, isColdStale ? 512 * 1024 : undefined);
+        page = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, isColdStale ? 512 * 1024 : undefined, { minOffset });
       }
       let last = page.messages.at(-1);
       if (last && !last.running && page.nextBefore && !isColdStale) {
-        const prior = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, tailBudget);
+        const prior = await logPage(reader, scope, codexBoundaryRecord, page.nextBefore, 1, tailBudget, { minOffset });
         const start = prior.messages.at(-1);
         if (start?.running && !endsCodexTurn(start, last)) last = start;
       }
       return { last, cursor: first.latestEventId };
     })();
-    const entry = { file, size, mtimeMs, identity, result };
+    const entry = { file, size, mtimeMs, identity, minOffset, result };
     boundaryTurns.delete(id);
     boundaryTurns.set(id, entry);
     if (boundaryTurns.size > 2048) boundaryTurns.delete(boundaryTurns.keys().next().value);
@@ -1399,8 +1528,9 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         }
       }
 
+      const minOffset = await forkStartOffset(reader, row).catch(() => 0);
       let indexedRows;
-      if (indexed && indexableCodexRollout(row)) {
+      if (indexed && !minOffset && indexableCodexRollout(row)) {
         if (readIndex.mode === "shadow") {
           void ensureReadIndex(row, reader);
         } else if (!stoppedEarly && canSearchCodexIndex(query)) {
@@ -1420,13 +1550,14 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         }
       }
 
-      async function scanReader(reader) {
+      async function scanReader(reader, floor = 0) {
         if (stoppedEarly) return;
         const remainingMs = timeBudgetMs - (performance.now() - startedAt);
         if (remainingMs <= 0 || remainingBytes <= 0) {
           hitCap = true;
           return;
         }
+        let hitFloor = false;
         const scan = await scanJsonlBackwards(
           reader,
           {
@@ -1436,6 +1567,10 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
             signal,
           },
           async (lineBuf, offset) => {
+            if (floor > 0 && offset < floor) {
+              hitFloor = true;
+              return true;
+            }
             const lineStr = lineBuf.toString("utf8");
             if (!lineStr.includes('"message"') && !lineStr.includes('"item_completed"')) return false;
             const maybeDesktopAttachment = Boolean(files) && lineStr.includes('"user"') && lineStr.includes("AgentPocket");
@@ -1453,7 +1588,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
           },
         );
         remainingBytes = Math.max(0, remainingBytes - scan.bytesScanned);
-        if (scan.stoppedEarly) stoppedEarly = true;
+        if (scan.stoppedEarly && !hitFloor) stoppedEarly = true;
         if (scan.truncated) hitCap = true;
       }
 
@@ -1463,8 +1598,8 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
           if (candidate.kind !== "tool_label" && considerMessage(indexedCodexMessage(candidate, sanitize), false)) break;
         }
       } else {
-        await scanReader(reader);
-        if (!stoppedEarly && !hitCap) {
+        await scanReader(reader, minOffset);
+        if (!stoppedEarly && !hitCap && !minOffset) {
           for (const { reader } of await historyParents(row)) {
             signal?.throwIfAborted();
             await scanReader(reader);
@@ -1526,7 +1661,7 @@ export function codexAdapter(config, files, stop, sourcePort, publicSession = id
         }
         let latestPersistedMs = latestPersistedAt.get(id);
         if (!Number.isFinite(latestPersistedMs) && row.file) {
-          const tail = await readDirectoryTail(row.file, id).catch(() => undefined);
+          const tail = await readDirectoryTail(row.file, id, row).catch(() => undefined);
           if (tail?.lastMessageAt) {
             rememberPersistedAt(id, tail.lastMessageAt);
             latestPersistedMs = latestPersistedAt.get(id);

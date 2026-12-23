@@ -435,7 +435,15 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const live = !localOnly && useNative(id);
     const observed = live ? await native.recentState(id, { includeTurn, fresh, preserveReplyOrder }) : {};
     const status = observed.status ?? childSummaryStatus(child);
-    if (status !== undefined) return { ...observed, status };
+    if (status !== undefined) {
+      if (live && includeTurn && status === "running" && !observed.currentTurnId) {
+        const probed = probe
+          ? await native.probeState(id, { includeTurn, fresh })
+          : native.cachedProbeState(id, { includeTurn });
+        if (probed?.status !== undefined) return probed;
+      }
+      return { ...observed, status };
+    }
     row ??= await get(id).catch(() => undefined);
     const state = row && await readTranscriptState(row, id, child ? undefined : preview);
     const fallbackStatus = displayedStatus(state?.status, row?.updatedAt);
@@ -569,10 +577,11 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     const preview = result.messages.at(-1)?.text ?? "";
     const hiddenMeta = hidden?.get?.("antigravity:" + id);
     const archived = Boolean(hiddenMeta ?? hidden?.has("antigravity:" + id));
+    const killed = Boolean(preloadedChild?.killed ?? titles.families().get(id)?.killed);
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), updatedAt,
         { preview: preview.replace(/\s+/g, " "),
-          writable: !archived && (bridge.has(id) || native.hasRegistered(id) || (!!file && useNative(id))),
+          writable: !archived && !killed && (bridge.has(id) || native.hasRegistered(id) || (!!file && useNative(id))),
           status: result.status ?? "unknown" }),
       ...family, workspace: titles.workspace(id), platformTitle, cleanedFirstPrompt, archived,
       ...(hiddenMeta?.archivedAt ? { archivedAt: hiddenMeta.archivedAt } : {}),
@@ -601,7 +610,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
     recordDirectoryStatus(id, status);
     return {
       ...summarize("antigravity", id, "Antigravity · " + id.slice(0, 8), row.updatedAt,
-        { writable: !archived && (bridge.has(id) || nativeSession), status }),
+        { writable: !archived && !killed && (bridge.has(id) || nativeSession), status }),
       ...family, platformTitle: title, workspace: titles.workspace(id), archived,
       ...(hiddenMeta?.archivedAt ? { archivedAt: hiddenMeta.archivedAt } : {}),
       extensions: mergedExtensions,
@@ -623,6 +632,7 @@ export function antigravityAdapter(config, files, hidden, modelProfiles, source 
   function endedChildBatch(id, result, family, state) {
     recordDirectoryStatus(id, state.status);
     return { ...result, ...family, status: state.status, currentTurnId: null, turnEnded: true,
+      writable: false,
       extensions: null, acceptsRunningQueue: false, steerSupported: false,
       idleQueueStart: false, immediateIdle: false, canInterruptTurn: false };
   }

@@ -301,7 +301,7 @@ export function createNativeDelivery(config, connection, execution, models, mode
       }
       if (candidates.length === 1) return createInIde(candidates[0], { cwd, model, onCreated });
       const target = workspaceKey(cwd);
-      const views = await readSummaries(candidates);
+      const views = await readSummaries(candidates, true);
       const latest = view => Object.values(view.summaries ?? {}).reduce((time, row) =>
         Math.max(time, Date.parse(row?.lastModifiedTime) || 0), view.connection.registeredAt);
       const ranked = views.map(view => ({ ...view, matches: Number(view.workspaces.includes(target)), latest: latest(view) }));
