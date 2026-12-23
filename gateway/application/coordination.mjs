@@ -240,6 +240,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
     },
     metadata: async () => projectContext?.metadata(await projectContext.snapshot()),
     project: async (row, metadata) => {
+      if (metadata?.inArchivedProject?.(row)) return;
       const [session] = await projectSessions([row],metadata ?? (() => ({})));
       if (pins && !holdSessionWrites) session.capabilities.push("pin");
       return session;
@@ -286,7 +287,22 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       readSessionSources(agent, limit, query, deadline), projectRead, pinSnapshot(agent, false, readPins),
     ]);
     const archivedOnly = query?.archivedOnly === true;
+    const projectUnavailable = deadline !== undefined && Boolean(projectContext) && !state;
+    const metadata = state ? projectContext.metadata(state) : projectUnavailable ? () => ({}) : undefined;
+    const excluded = archivedOnly ? undefined : metadata?.inArchivedProject;
     const candidates = new Map(rows.map(row => [row.id, row]));
+    // Native lists are sliced before mobile project visibility is known. Refill
+    // only a full, affected source. Keep the shared native snapshot unfiltered.
+    if (excluded) await Promise.all([...Map.groupBy(rows, row => row.agent)].map(async ([source, page]) => {
+      let size = limit;
+      while (page.length >= size && page.filter(row => !excluded(row)).length < limit) {
+        size *= 2;
+        const more = await readSessionSources(source, size, query, deadline).catch(() => undefined);
+        if (!more?.rows) { missingPlatforms.add(source); break; }
+        page = more.rows;
+        for (const row of page.filter(row => !excluded(row)).slice(0, limit)) candidates.set(row.id, row);
+      }
+    }));
     const incompleteMembers = new Set();
     const enrichmentDeadline = deadline === undefined ? undefined : deadline + 250;
     if (!archivedOnly) {
@@ -317,9 +333,7 @@ export function createCoordination({ registry, catalogs, projectContext, pins, d
       ? [...candidates.values()]
           .filter(row => (row.archived === true || Boolean(hidden?.has(row.id))) && matchesSessionFamily(row, query))
           .map(row => row.archived === true ? row : { ...row, archived: true })
-      : [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && matchesSessionFamily(row, query));
-    const projectUnavailable = deadline !== undefined && Boolean(projectContext) && !state;
-    const metadata = state ? projectContext.metadata(state) : projectUnavailable ? () => ({}) : undefined;
+      : [...candidates.values()].filter(row => !row.archived && !hidden?.has(row.id) && !excluded?.(row) && matchesSessionFamily(row, query));
     const sessions = await projectSessions(visible, metadata, true, enrichmentDeadline);
     for (const session of sessions) {
       Object.assign(session, archivedOnly ? { pinned: false, pinnedAt: null, pinSource: "none" } : pinFact(pinState, session.id));

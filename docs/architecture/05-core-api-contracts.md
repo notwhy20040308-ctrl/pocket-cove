@@ -26,6 +26,10 @@
 
 [目录](../../gateway/http/catalogue-routes.mjs) · [创建](../../gateway/application/session-creation.mjs)
 
+工程中枢可在项目快照中提供 `archivedProjects: [{id, workspaceRoots}]`。手机默认目录、分组和时间线在分页前隐藏这些项目的会话。手动归类、手动清空和有效任务绑定优先于目录推断。退役工作树按记录的路径段匹配，重用同一目录时优先显示在用项目。项目归档不改原生会话、置顶或 RuntimeBus 读写。未提供该字段时沿用原有列表行为。
+
+项目归档后，工作台先排除所属会话，再计算平台数量和当前页。若首批原生记录被过滤，继续向同一来源读取。设备手动归属与原生置顶均保留。恢复项目会刷新目录版本，原生会话归档列表仍单独计算。
+
 ### 消息、回执与控制
 
 | 入口 | 请求与恢复 |
@@ -57,6 +61,8 @@
 | 桌面原生图片 | PNG/JPEG/WebP/GIF 校验文件头，单次总预算 512 KiB；未入选项保留附件引用。AI Studio 仅文字 |
 
 [上传账本](../../gateway/storage/attachments.mjs) · [图片预算](../../gateway/adapters/native-images.mjs) · [客户端复用](../../android-compose/app/src/main/kotlin/com/lumi/agentpocket/feature/chat/attachments/AttachmentDedupCache.kt)
+
+HTML 文档预览上限为 4 MiB。报告内动态选取的本地媒体也按需校验和读取。带前导斜杠的 Windows 盘符路径在文档与媒体入口使用同一解析方式。
 
 ### 流与历史回读
 

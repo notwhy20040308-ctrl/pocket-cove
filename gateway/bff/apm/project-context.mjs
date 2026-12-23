@@ -2,6 +2,34 @@ import { apmServiceProjectSource } from "./project-source.mjs";
 import { createWorktreeIndex, projectRoots } from "./project-worktrees.mjs";
 import { splitSessionKey } from "../../contracts/session-key.mjs";
 import { HttpError, sha } from "../../shared/common.mjs";
+import { posix, win32 } from "node:path";
+import { containsWorkspace, workspaceKey } from "../../shared/workspace-path.mjs";
+
+// Retired worktrees can already be gone. Compare their recorded paths without
+// resolving links, looking for repositories or adding them to the live index.
+function recordedPath(value) {
+  const key = workspaceKey(value);
+  if (/^[a-z]:\/|^\/\//.test(key)) return workspaceKey(win32.normalize(key));
+  return key.startsWith("/") ? workspaceKey(posix.normalize(key)) : "";
+}
+
+function archivedMembership(state, projects, assignments) {
+  if (!Array.isArray(state.archivedProjects)) return;
+  const archived = state.archivedProjects.filter(p => typeof p?.id === "string" && p.id && !projects.has(p.id));
+  if (!archived.length) return;
+  const ids = new Set(archived.map(p => p.id));
+  // Longest root wins. A live registration wins a tie when an old root is reused.
+  const roots = [...state.projects, ...archived].flatMap(p =>
+    projectRoots(p).map(path => ({ root: recordedPath(path), archived: ids.has(p.id) })))
+    .sort((a, b) => b.root.length - a.root.length);
+  return ({ id, workspace, cwd }) => {
+    const manual = state.manual.get(id);
+    if (manual) return ids.has(manual.id); // An explicit clear also overrides the path.
+    if (assignments.has(id)) return false;
+    const path = recordedPath(workspace || cwd);
+    return roots.find(({ root }) => containsWorkspace(root, path))?.archived === true;
+  };
+}
 
 function add(map, key, value) {
   if (!map.has(key)) map.set(key, new Set());
@@ -21,7 +49,7 @@ export function createProjectContext(config, overrides, projectState = apmServic
     const state = await projectState.snapshot(options);
     const pathIndex = await paths(state.projects);
     const bindingRevision = sha(JSON.stringify([state.projects, state.bindings, state.tasks.map(t => [t.id, t.projectId, t.generation]),
-      state.sessionProjectBindings, pathIndex.signature]));
+      state.sessionProjectBindings, pathIndex.signature, state.archivedProjects]));
     return withManual({ ...state, pathIndex, bindingRevision });
   }
 
@@ -53,7 +81,7 @@ export function createProjectContext(config, overrides, projectState = apmServic
       if (!pathResults.has(path)) pathResults.set(path, state.pathIndex.resolve(path));
       return pathResults.get(path);
     }
-    return session => {
+    function describe(session) {
       const taskIds = taskBindings.get(session.id);
       const task = taskIds?.size === 1 ? tasks.get([...taskIds][0]) : undefined;
       const fields = classify(session);
@@ -65,7 +93,9 @@ export function createProjectContext(config, overrides, projectState = apmServic
           ...(task ? { apm: { taskId: task.id, taskTitle: task.title, stage: task.stage, updatedAt: task.updatedAt } } : {}),
         },
       };
-    };
+    }
+    describe.inArchivedProject = archivedMembership(state, projects, assignments);
+    return describe;
   }
 
   async function workspaces({refresh = true, registeredOnly = false} = {}) {

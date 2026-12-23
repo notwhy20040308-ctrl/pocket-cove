@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createCoordination } from "../gateway/application/coordination.mjs";
 import { sessionDelivery } from "../gateway/application/session-delivery.mjs";
 import { readProjectTimeline } from "../gateway/bff/project-timeline.mjs";
+import { createProjectContext } from "../gateway/bff/apm/project-context.mjs";
 
 function fixture() {
   const scans = [];
@@ -79,6 +80,64 @@ test("filtered directories apply membership before the limit and count the same 
   const timeline = await readProjectTimeline(f, "project", "selected", 1);
   assert.equal(timeline.projects[0].sessionCount, 2);
   assert.equal(timeline.projects[0].entries[0].id, list.sessions[0].id);
+});
+
+test("project archives hide retired checkouts in mobile lists, timelines and pinned groups only", async () => {
+  const { registry } = fixture();
+  registry.parse = key => ({ id: key.split(":")[1], platform: registry.get("one") });
+  const source = registry.get("one").session;
+  const row = (id, workspace) => ({
+    id: "one:" + id, agent: "one", title: "Old", workspace, status: "idle", writable: true,
+    updatedAt: "2026-11-28T12:00:00.000Z",
+  });
+  const rows = [
+    row("old", "E:/retired"), row("tree", String.raw`\\?\E:\Retired\.worktrees\gone`),
+    row("manual", "E:/retired/sub"), row("cleared", "E:/retired/sub"),
+    row("mission", "E:/retired/sub"), row("sibling", "E:/retired-live"),
+    row("moved", "E:/elsewhere"), row("nested", "E:/retired/live/sub"),
+    row("escaped", "E:/retired/../elsewhere"), row("posix", "/retired/.worktrees/gone"),
+  ];
+  source.list = limit => rows.slice(0, limit);
+  source.pinnedSessions = () => ["one:old", "one:manual"];
+  source.directoryMember = id => rows.find(r => r.id === "one:" + id);
+  const state = {
+    projects: [{ id: "live", workspaceRoots: ["E:/retired/live"] }], tasks: [], bindings: [],
+    sessionProjectBindings: [{ sessionId: "one:mission", projectId: "live" }],
+    archivedProjects: [{ id: "old", workspaceRoots: ["e:/retired/", "/retired"] }],
+  };
+  const manual = new Map([["one:manual", { id: "live" }], ["one:cleared", { id: null }], ["one:moved", { id: "old" }]]);
+  const projectContext = createProjectContext({}, { snapshot: () => ({ manual }) }, { snapshot: () => state });
+  const coordination = createCoordination({ registry, projectContext });
+  const result = await coordination.listPage("one", 60);
+  const visible = ["cleared", "escaped", "manual", "mission", "nested", "sibling"].map(id => "one:" + id);
+  assert.deepEqual(result.sessions.map(r => r.id).sort(), visible);
+  assert.equal(result.sessions.find(r => r.id === "one:cleared").projectSource, "manual");
+  assert.equal(result.platformCounts.one, visible.length);
+  const timeline = await readProjectTimeline({ registry, coordination }, "project", undefined, 60);
+  assert.deepEqual(timeline.projects.flatMap(g => g.entries).filter(r => r.agent === "one").map(r => r.id).sort(), visible);
+  assert.deepEqual((await coordination.groupMembers([], [])).sessions.map(r => r.id), ["one:manual"]);
+  assert.equal((await coordination.runtimeListPage("one", 60)).sessions.length, rows.length);
+  delete state.archivedProjects;
+  const restored = await coordination.listPage("one", 60);
+  assert.notEqual(restored.projectRevision, result.projectRevision);
+  assert.equal(restored.sessions.length, rows.length);
+});
+
+test("mobile pages replenish a source when archived project rows fill its entire first slice", async () => {
+  const { registry } = fixture();
+  const rows = Array.from({ length: 312 }, (_, i) => ({
+    id: "one:" + i, agent: "one", workspace: i < 310 ? "/retired/tree" : "/live", status: "idle",
+    title: String(i), updatedAt: new Date(1000000 - i * 1000).toISOString(),
+  }));
+  registry.get("one").session.list = limit => rows.slice(0, limit);
+  const projectContext = createProjectContext({}, null, { snapshot: () => ({
+    projects: [], tasks: [], bindings: [], archivedProjects: [{ id: "old", workspaceRoots: ["/retired"] }],
+  }) });
+  const coordination = createCoordination({ registry, projectContext });
+  const first = await coordination.listPage("one", 1);
+  assert.deepEqual(first.sessions.map(r => r.id), ["one:310"]);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual((await coordination.listPage("one", 1, {}, undefined, { offset: 1 })).sessions.map(r => r.id), ["one:311"]);
 });
 
 test("session mutations invalidate all cached directories and isolate a superseded scan", async () => {

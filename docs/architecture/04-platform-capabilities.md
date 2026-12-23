@@ -17,6 +17,12 @@
 
 APM 的 /swarm 任务与原生子代理关系分开读取。跨平台蜂群的归属看 missions，打开子会话看 parentSessionId。指标保留 available、stale、unavailable、unsupported 及来源时间。手机端双皮肤在聊天顶栏统一透传 Codex 与 Antigravity 原生权限命名，采用三态风险语义色图标（只读锁 / 平衡盾 / 高权限警示盾）；同时提供中英文原地无重启切换（`AppLanguage`）、双皮肤 5 秒离线体验脱敏沙盒、`npm run up` 跨平台一键健康核验配对与默认 14 天可配本地会话缓存保留（7/14/30 天/不限）。开源版内置 Codex 与 Antigravity 适配器，以及按需启用的 AI Studio 浏览器桥扩展（默认关闭，可在 `/setup` 或移动平台页一键配置并拉起专用浏览器）。[Codex](../../gateway/adapters/codex/index.mjs) · [Antigravity](../../gateway/adapters/antigravity/index.mjs) · [AI Studio](../../gateway/adapters/ai-studio/index.mjs) · [Antigravity 权限](../../gateway/adapters/antigravity/permissions.mjs)
 
+### 项目归档与平台会话
+
+项目归档由工作台控制目录显示。Codex 桌面、Antigravity 和其他平台继续保有各自的历史、置顶和恢复能力。移动端先看手动归属与在用任务绑定，再比较工作目录。即使工作树已撤下，历史路径仍可用于判断归属。项目恢复后，平台上原本就已归档的会话仍保持归档。
+
+Codex 多个桌面实例并存时按原生会话的所有者路由。历史页只标注当前读取范围内的截断，插队后的旧回复片段不会重回实时列表。支持原生撤回的线程可以撤回中断或失败的轮次。Antigravity 回滚会清理失效的回复修补记录，客户端需要换用回滚后的游标。待处理交互的轮询会给活跃会话留出处理机会。
+
 ### 平台专属动作（设计契约）
 
 拟由适配器提供 actions 数组，每项声明 id、label、scope（session、account 或 runtime）、kind（read 或 command）、availability、reason、inputSchema 和 revision。手机按声明绘制控件；写入提交 actionId、revision、operationId、参数，按原操作号取回执并回读新状态。未声明的动作不展示。服务端按注册表分派并复核授权，客户端只提交已声明字段。

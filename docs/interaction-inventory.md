@@ -11,7 +11,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | ID | Action | Entry, Gesture & Result |
 | --- | --- | --- |
 | H01 | Switch views | Switch between platform directory and project view from the bottom bar. |
-| H02 | Refresh home | Pull to refresh sessions and timeline on the home screen or platform detail view. |
+| H02 | Refresh home | Pull to refresh sessions and timeline on the home screen or platform detail view. Sessions belonging to archived projects drop out of the default lists and counts. Restoring the project brings them back with their original pin state. |
 | H03 | Preserve scroll position | Returning from a chat restores the previous view, tab, and scroll offset. |
 | H04 | Inspect platforms & quota | Tap a platform card to open its sessions (including per-platform server counts and lazy per-platform history fetch), account quota details, browser-bridge status/launch controls when supported, usage, or create a new session. |
 | H05 | Usage heatmap & recap | Open usage from the home heatmap or platform detail to inspect daily activity and periodic recaps. |
@@ -29,7 +29,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | S01 | Browse pinned, recent & active | Switch tabs or swipe horizontally between pinned, recent, and running sessions. |
 | S02 | Open session | Tap any session card to open the chat stream. |
 | S03 | Pin / unpin session | Long-press a session row or use the chat overflow menu to toggle pin state. |
-| S04 | Archive session | Long-press an archivable session row and confirm archive. |
+| S04 | Archive session | Long-press an archivable session row and confirm archive. The host handles individual archives. Project visibility changes leave this state intact. |
 | S05 | Create session | Tap the new session button, pick a supported platform and workspace directory, and submit the opening prompt. |
 | S06 | Rename display alias | Use the chat overflow menu to assign a custom display title. |
 | S07 | Load more sessions | When more sessions exist on the gateway, tap "Load more sessions" at the bottom of the home screen or full session list (Liquid Glass & Paper Journal) to paginate up to 300 sessions with deduplication, cache sync, and loaded/total progress. |
@@ -55,7 +55,7 @@ This document summarizes the main interactive flows supported by the Android Com
 | R11 | 2D conversation map | Switch to 2D map view to pan, zoom, and jump across conversation chapters. |
 | R12 | Code block controls | Toggle line wrap or copy full code blocks directly from the code toolbar. |
 | R13 | Search in-chat history | Choose "Search chat history" from the chat top bar overflow menu (Liquid Glass & Paper Journal) to open the floating search bar with instant local match counts, up/down cycling with message highlight, and debounced server-side (or offline demo) full-history snippet search with jump-to-message support. |
-| R14 | Rich Markdown & offline HTML report reader | View GitHub Alerts (`[!NOTE]`/`[!TIP]`/`[!WARNING]`) and swipeable multi-image `carousel` blocks inline, or tap Markdown/HTML document chips to open the unified `Rendered | Raw | Diff` reader including zero-network sandboxed `.html` reports with bundled Mermaid and Tailwind. |
+| R14 | Rich Markdown & offline HTML report reader | Read alerts and swipe through image carousels inline. Tap a document chip to open Rendered, Raw or Diff. Sandboxed HTML reports can request permitted local media on demand, including images selected by a script. |
 
 <a id="composer"></a>
 
