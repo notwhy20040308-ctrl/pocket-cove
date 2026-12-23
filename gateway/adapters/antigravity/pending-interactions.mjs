@@ -121,7 +121,7 @@ export function decodeQuestion(step, session, owner, writable) {
       question: { items: questions.items }, availability: "available", canAnswer: writable } };
 }
 
-export function questionPort({ config, sessions, has, connections, views, owner, executionTail, nativeRequest }) {
+export function questionPort({ config, sessions, has, connections, views, owner, executionTail, nativeRequest, clock = Date.now }) {
   if (config?.pendingInteractions?.enabled !== true || !(config.connectionFile || config.daemonDirectory)) return;
   const writeEnabled = config.pendingInteractions.readOnly === false;
   const canWrite = (connection, kind) =>
@@ -133,9 +133,16 @@ export function questionPort({ config, sessions, has, connections, views, owner,
     return { schemaVersion: 1, approval: available("approval"), question: available("question") };
   }
 
-  let offset = 0;
   const cleanIdleStamps = new Map();
+  const lastScannedAt = new Map();
   const idleRecheckMs = 30_000;
+  const urgentBatchLimit = 16;
+  const idleBatchLimit = 4;
+  const touchScanTime = (id, now) => {
+    lastScannedAt.delete(id);
+    lastScannedAt.set(id, now);
+    if (lastScannedAt.size > 512) lastScannedAt.delete(lastScannedAt.keys().next().value);
+  };
   const summaryStamp = (resident, session) => {
     const summary = resident?.summaries?.[session];
     if (!summary || summary.status !== "CASCADE_RUN_STATUS_IDLE") return undefined;
@@ -152,9 +159,11 @@ export function questionPort({ config, sessions, has, connections, views, owner,
     });
     const hasOpen = decoded.some(row => row?.item && !row.closed);
     const stamp = !hasOpen ? summaryStamp(resident, session) : undefined;
+    const now = clock();
     if (stamp) {
-      cleanIdleStamps.set(session, { stamp, expiresAt: Date.now() + idleRecheckMs });
-      if (cleanIdleStamps.size > 256) cleanIdleStamps.delete(cleanIdleStamps.keys().next().value);
+      cleanIdleStamps.delete(session);
+      cleanIdleStamps.set(session, { stamp, scannedAt: now, expiresAt: now + idleRecheckMs });
+      if (cleanIdleStamps.size > 512) cleanIdleStamps.delete(cleanIdleStamps.keys().next().value);
     } else {
       cleanIdleStamps.delete(session);
     }
@@ -163,29 +172,36 @@ export function questionPort({ config, sessions, has, connections, views, owner,
 
   async function observePending(known) {
     const all = await views();
-    const now = Date.now();
+    const now = clock();
     const knownSessions = new Set(known.map(b => b.session));
-    const active = new Set();
+    const urgent = new Set();
+    const dueIdle = [];
     for (const view of all) for (const [id, s] of Object.entries(view.summaries ?? {})) {
-      if (has(id) && /RUNNING|WAITING/.test(s.status ?? "")) active.add(id);
+      if (has(id) && !knownSessions.has(id) && /RUNNING|WAITING/.test(s.status ?? "")) urgent.add(id);
     }
     for (const id of sessions) {
-      if (knownSessions.has(id) || active.has(id)) continue;
+      if (knownSessions.has(id) || urgent.has(id)) continue;
       const source = owner(all, id);
       if (!source) {
         // Evict clean stamp whenever a session disappears or its owner disconnects so reconnect forces a fresh scan.
         cleanIdleStamps.delete(id);
+        lastScannedAt.delete(id);
         continue;
       }
       const stamp = summaryStamp(source, id);
       const saved = cleanIdleStamps.get(id);
-      if (!stamp || !saved || saved.stamp !== stamp || now >= saved.expiresAt) active.add(id);
+      if (!stamp || (saved && saved.stamp !== stamp)) {
+        urgent.add(id);
+      } else if (!saved || now >= saved.expiresAt) {
+        dueIdle.push(id);
+      }
     }
-    const ids = [...active].sort();
-    if (offset >= ids.length) offset = 0;
-    const batch = ids.slice(offset, offset + 4);
-    offset = offset + 4 < ids.length ? offset + 4 : 0;
-    const tracked = [...new Set([...knownSessions, ...batch])];
+    const oldestFirst = (a, b) =>
+      (lastScannedAt.get(a) ?? 0) - (lastScannedAt.get(b) ?? 0) || (a < b ? -1 : a > b ? 1 : 0);
+    const urgentBatch = [...urgent].sort(oldestFirst).slice(0, urgentBatchLimit);
+    const idleBatch = dueIdle.sort(oldestFirst).slice(0, idleBatchLimit);
+    const tracked = [...new Set([...knownSessions, ...urgentBatch, ...idleBatch])];
+    for (const id of tracked) touchScanTime(id, now);
     const rows = [];
     await Promise.all(tracked.map(async id => {
       const source = owner(all, id);

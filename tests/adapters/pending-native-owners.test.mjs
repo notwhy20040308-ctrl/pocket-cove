@@ -226,3 +226,69 @@ test("AG LS >= 2.34.0 (including 2.36.0, 2.38.0, and 3.0.0) answers both questio
     assert.equal((await locked.port.observePending([])).rows[0].item.canAnswer,false);
   }
 });
+
+test("AG observePending prioritizes RUNNING/WAITING and changed sessions immediately and sweeps all idle sessions without livelock (ISS-487)", async () => {
+  const connection = { lsVersion: "2.42.0", csrfToken: "fixture", httpPort: 59441, pid: 53752 };
+  const idleIds = Array.from({ length: 88 }, (_, i) => `idle-${String(i).padStart(3, "0")}`);
+  const targetId = "zzzz-running-ask";
+  const summaries = Object.fromEntries([
+    ...idleIds.map(id => [id, { status: "CASCADE_RUN_STATUS_IDLE", stepCount: 10 }]),
+    [targetId, { status: "CASCADE_RUN_STATUS_RUNNING", stepCount: 40276 }],
+  ]);
+  const resident = { summaries, connection };
+  const sessions = new Set([...idleIds, targetId]);
+  const scannedCounts = new Map();
+  let now = 1_700_000_000_000;
+  const waitingStep = {
+    type: "CORTEX_STEP_TYPE_GENERIC",
+    status: "CORTEX_STEP_STATUS_WAITING",
+    metadata: {
+      toolCall: { id: "call-1", name: "ask_question" },
+      sourceTrajectoryStepInfo: { cascadeId: targetId, trajectoryId: "traj-1", stepIndex: 40275 },
+    },
+    generic: {
+      args: {
+        questions: JSON.stringify([{ question: "Ship fix?", is_multi_select: false, options: ["Yes", "No"] }]),
+      },
+    },
+  };
+  const port = questionPort({
+    config: { daemonDirectory: "fixture", pendingInteractions: { enabled: true, readOnly: false } },
+    sessions,
+    has: () => true,
+    connections: async () => [connection],
+    views: async () => [resident],
+    owner: (_views, id) => (summaries[id] ? resident : undefined),
+    executionTail: async (_conn, id) => {
+      scannedCounts.set(id, (scannedCounts.get(id) ?? 0) + 1);
+      return { steps: id === targetId ? [waitingStep] : [], stepOffset: 0 };
+    },
+    nativeRequest: async () => ({}),
+    clock: () => now,
+  });
+
+  // Tick 1: RUNNING session sorted alphabetically LAST must still be observed immediately on the very first tick.
+  const first = await port.observePending([]);
+  assert.equal(first.rows.length, 1);
+  assert.equal(first.rows[0].item.kind, "question");
+  assert.equal(first.rows[0].item.sessionId, `antigravity:${targetId}`);
+  assert.equal(first.rows[0].item.canAnswer, true);
+
+  // Switch target to IDLE, then advance 23 more 3s ticks (past the 30s idleRecheckMs window):
+  // every single one of the 88 idle sessions must be visited with zero starvation.
+  summaries[targetId] = { status: "CASCADE_RUN_STATUS_IDLE", stepCount: 40276 };
+  for (let tick = 2; tick <= 24; tick++) {
+    now += 3000;
+    await port.observePending([]);
+  }
+  const missedIdle = idleIds.filter(id => !scannedCounts.has(id));
+  assert.deepEqual(missedIdle, []);
+
+  // When an already-clean idle session's stepCount increments, it is promoted immediately on the next tick.
+  const bumpedId = "idle-087";
+  const beforeBump = scannedCounts.get(bumpedId) ?? 0;
+  summaries[bumpedId] = { status: "CASCADE_RUN_STATUS_IDLE", stepCount: 11 };
+  now += 3000;
+  await port.observePending([]);
+  assert.equal(scannedCounts.get(bumpedId), beforeBump + 1);
+});
