@@ -11,7 +11,11 @@ import {
   extractHtmlTextAssetRefs,
   extractMarkdownImageRefs,
   normalizeHtmlDocumentMediaTarget,
+  resolveLocalImageFile,
 } from "../gateway/shared/markdown-embedded-media.mjs";
+import { richNodes, safeDisplay } from "../gateway/application/rich-text.mjs";
+import { extractMarkdownFileRefs, normalizeMarkdownFileTarget } from "../gateway/shared/markdown-file-refs.mjs";
+import { resolveAllowedDocumentPath } from "../gateway/contracts/document-roots.mjs";
 import { richMedia } from "../gateway/application/rich-media.mjs";
 import { fileReview } from "../gateway/application/file-review.mjs";
 import { reviewObservations } from "../gateway/storage/review-observations.mjs";
@@ -693,4 +697,70 @@ test("ISS-468: HTML report serves parent-relative worktree media statically and 
     );
     assert.equal(badRes.status, 404, `expected 404 for blocked target ${blockedTarget}`);
   }
+});
+
+test("leading-slash Windows drive paths (/C:/...) resolve cleanly for chat media, embedded images, and documents while blocking traversal and POSIX paths (ISS-488)", () => {
+  const msg = [
+    "![桥背悬街实机画面](/C:/Users/Sample/outputs/Span/RedDoor.png)",
+    "- [手机版实机录像](/C:/Users/Sample/outputs/Span/BridgeWalk.mp4)",
+    "- [三种天色对照](/C:/Users/Sample/outputs/Span/BridgeGallery.html)",
+    "- [工作流报告](/C:/Users/Sample/outputs/Span/Workflow.md)",
+    "- [本机脚本](/D:/workspace/demo/Play.cmd)",
+  ].join("\n");
+
+  const mediaNodes = richNodes(msg, true).filter(n => typeof n === "object" && n.kind);
+  assert.deepEqual(
+    mediaNodes.map(n => [n.kind, n.label, n.file]),
+    [
+      ["image", "桥背悬街实机画面", "C:/Users/Sample/outputs/Span/RedDoor.png"],
+      ["video", "手机版实机录像", "C:/Users/Sample/outputs/Span/BridgeWalk.mp4"],
+    ]
+  );
+  assert.equal(safeDisplay("见 /C:/Users/Sample/outputs/Span/RedDoor.png 截图"), "见 RedDoor.png 截图");
+
+  const docRefs = extractMarkdownFileRefs(msg, { platform: "win32" });
+  assert.deepEqual(
+    docRefs.map(r => [r.label, r.rawPath, r.docKind]),
+    [
+      ["三种天色对照", "C:/Users/Sample/outputs/Span/BridgeGallery.html", "html"],
+      ["工作流报告", "C:/Users/Sample/outputs/Span/Workflow.md", "markdown"],
+    ]
+  );
+
+  const allowed = resolveAllowedDocumentPath("/C:/Users/Sample/outputs/Span/Workflow.md", {
+    platform: "win32",
+    roots: ["C:/Users/Sample/outputs"],
+  });
+  assert.equal(allowed.file, "C:\\Users\\Sample\\outputs\\Span\\Workflow.md");
+  assert.equal(allowed.docKind, "markdown");
+
+  const embedded = resolveLocalImageFile("/C:/Users/Sample/outputs/Span/RedDoor.png", "C:\\Users\\Sample\\outputs\\Span\\Workflow.md");
+  assert.deepEqual(embedded, {
+    file: "C:\\Users\\Sample\\outputs\\Span\\RedDoor.png",
+    fileName: "RedDoor.png",
+  });
+
+  // Security invariants: non-drive POSIX paths on Windows, UNC paths, and sensitive segments stay rejected.
+  assert.equal(normalizeMarkdownFileTarget("/etc/passwd.md", { platform: "win32" }), undefined);
+  assert.equal(normalizeMarkdownFileTarget("//server/share/doc.md", { platform: "win32" }), undefined);
+  assert.equal(
+    resolveAllowedDocumentPath("/C:/Users/Sample/outputs/.git/config.md", {
+      platform: "win32",
+      roots: ["C:/Users/Sample/outputs"],
+    }).error,
+    "FORBIDDEN"
+  );
+  assert.equal(
+    resolveLocalImageFile("//server/share/secret.png", "C:\\Users\\Sample\\outputs\\Workflow.md"),
+    null
+  );
+  assert.equal(
+    resolveLocalImageFile("/C:/Users/Sample/outputs/Span/notes.md", "C:\\Users\\Sample\\outputs\\Workflow.md"),
+    null
+  );
+  const parentResolved = resolveLocalImageFile(
+    "/C:/Users/Sample/outputs/../secret.png",
+    "C:\\Users\\Sample\\outputs\\Workflow.md"
+  );
+  assert.equal(parentResolved?.file, "C:\\Users\\Sample\\secret.png");
 });

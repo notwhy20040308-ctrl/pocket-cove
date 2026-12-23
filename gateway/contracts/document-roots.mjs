@@ -262,7 +262,10 @@ export function resolveAllowedDocumentPath(rawPath, {
   if (typeof rawPath !== "string" || !rawPath.trim() || rawPath.length > 2048 || CONTROL.test(rawPath)) {
     return { error: "FORBIDDEN" };
   }
-  const trimmed = rawPath.trim();
+  let trimmed = rawPath.trim();
+  if (platform === "win32" && /^\/[A-Za-z]:[\\/]/.test(trimmed)) {
+    trimmed = trimmed.slice(1);
+  }
   const extMatch = DOCUMENT_EXT.exec(trimmed);
   if (!extMatch) {
     return { error: "UNSUPPORTED_TYPE" };

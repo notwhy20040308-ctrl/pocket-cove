@@ -11,7 +11,7 @@ const MAYBE_DOCUMENT_REF = /(?:\.|%2e)(?:(?:m|%[46]d)(?:d|%[46]4|a|%[46]1)|(?:h|
 const SHELL_METACHAR = /[;&|<>$`]/;
 const LEADING_COMMAND = /^(?:cd|cat|type|echo|rm|del|copy|move|mv|cp|git|node|python|py|rg|grep|findstr|dir|ls|curl|open|start)\s+/i;
 
-const TOKEN_SCAN_WIN = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+/gi;
+const TOKEN_SCAN_WIN = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|(?:(?<![\w:/\\])\/)?[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+/gi;
 const TOKEN_SCAN_POSIX = /!?\[|`|file:\/\/\/[^\s<>"'`)\]}，。；！？）】》」”’]+|[A-Za-z]:[\\/][^\s<>"'`)\]}，。；！？）】》」”’]+|(?<![\w:/\\])(?:~\/|\/(?!\/))[^\s<>"'`)\]}，。；！？）】》」”’]+\.(?:md|markdown|html|htm)(?:(?::\d+(?::\d+)?)?(?:#[^\s<>"'`)\]}，。；！？）】》」”’]*)?)?/gi;
 
 export function documentKindForExt(ext) {
@@ -84,8 +84,9 @@ export function normalizeMarkdownFileTarget(rawInput, { platform = process.platf
   }
 
   if (!value || CONTROL.test(value) || /[*?"<>|]/.test(value)) return undefined;
-  // Reject UNC paths and protocol-relative paths on all platforms; on Windows also reject POSIX absolute paths.
+  // Reject UNC paths and protocol-relative paths on all platforms; on Windows normalize `/C:/...` (file-URI pathname style) and reject other POSIX paths.
   if (value.startsWith("\\\\") || value.startsWith("//")) return undefined;
+  if (isWin && /^\/[a-z]:[\\/]/i.test(value)) value = value.slice(1);
   if (isWin && value.startsWith("/")) return undefined;
   if (!isWin && (/^[a-z]:[\\/]/i.test(value) || value.includes("\\"))) return undefined;
 

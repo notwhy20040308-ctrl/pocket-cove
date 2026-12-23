@@ -2,7 +2,7 @@ import { conversationLinkPrefix, conversationReference } from "../contracts/sess
 import { proseLines } from "../shared/markdown-lines.mjs";
 
 // Offsets below are JavaScript string indexes, as used by Android String (UTF-16).
-const localStart = /(?:(?<![a-z0-9])[a-z](?::|%(?:25)*3a)(?:[/\\]|%(?:25)*(?:2f|5c))|(?<![a-z0-9])file:(?:\/\/|\/|%(?:25)*2f)|\\\\|(?<![:/])\/\/(?=[\w.-]+[/\\])|data:image\/)/i;
+const localStart = /(?:(?<![a-z0-9:/\\])\/[a-z](?::|%(?:25)*3a)(?:[/\\]|%(?:25)*(?:2f|5c))|(?<![a-z0-9])[a-z](?::|%(?:25)*3a)(?:[/\\]|%(?:25)*(?:2f|5c))|(?<![a-z0-9])file:(?:\/\/|\/|%(?:25)*2f)|\\\\|(?<![:/])\/\/(?=[\w.-]+[/\\])|data:image\/)/i;
 const starts = new RegExp("!\\[|\\[|`+|https://|" + localStart.source, "ig");
 const control = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 
@@ -80,6 +80,8 @@ function parseLocalTarget(raw) {
     } else {
       return;
     }
+  } else if (/^\/[a-z]:[\\/]/i.test(value)) {
+    value = value.slice(1);
   }
   const isWin = /^[a-z]:[\\/]/i.test(value);
   const isPosix = !isWin && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\");

@@ -78,6 +78,10 @@ export function resolveLocalImageFile(rawTarget, documentFile, { baseDir, allowV
     if (!decoded) return null;
   }
 
+  if (decoded.startsWith("//") || decoded.startsWith("\\\\")) return null;
+  if (/^\/[a-z]:[\\/]/i.test(decoded)) {
+    decoded = decoded.slice(1);
+  }
   let resolved;
   let winMode = false;
   if (isWinPath(decoded)) {
