@@ -73,4 +73,25 @@ class HomePlatformPartitionPolicyTest {
         assertNull(formatCompactQuotaResetCountdown(now - 5_000L, now))
         assertNull(formatCompactQuotaResetCountdown(null, now))
     }
+
+    @Test
+    fun bentoRowsKeepWideMultiPoolFullWidthAndPairSingleTilesWithoutOrphanGap() {
+        val leadingWide = buildPlatformBentoRows(listOf("antigravity", "codex", "aistudio")) { it == "antigravity" }
+        assertEquals(
+            listOf(
+                PlatformBentoRow.Wide("antigravity"),
+                PlatformBentoRow.PairRow("codex", "aistudio"),
+            ),
+            leadingWide,
+        )
+
+        val interleavedWide = buildPlatformBentoRows(listOf("codex", "antigravity", "aistudio")) { it == "antigravity" }
+        assertEquals(
+            listOf(
+                PlatformBentoRow.PairRow("codex", "aistudio"),
+                PlatformBentoRow.Wide("antigravity"),
+            ),
+            interleavedWide,
+        )
+    }
 }

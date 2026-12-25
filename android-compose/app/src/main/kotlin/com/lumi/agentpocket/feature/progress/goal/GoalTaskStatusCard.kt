@@ -3,6 +3,9 @@ package com.lumi.agentpocket
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +38,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +53,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,9 +67,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Pure state projection for the unified collapsible `/goal` long-task card (IDEA-030).
@@ -328,10 +342,89 @@ internal fun GoalTaskStatusCard(
 ) {
     if (!cardState.active) return
 
-    var expanded by rememberSaveable(sessionId) { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
+    var preferredTier by remember(sessionId) {
+        mutableStateOf(if (compact) RunProgressDensityTier.SUMMARY_BAR else RunProgressDensityTier.DEFAULT)
+    }
+    LaunchedEffect(sessionId, compact) {
+        if (!compact && sessionId.isNotBlank()) {
+            preferredTier = withContext(Dispatchers.IO) {
+                PocketStore(appContext).use { store ->
+                    RunProgressDensityTier.readForSession(store, sessionId)
+                }
+            }
+        }
+    }
+    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope) {
+        { next ->
+            if (preferredTier != next) {
+                preferredTier = next
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (sessionId.isNotBlank()) {
+                    scope.launch(Dispatchers.IO) {
+                        PocketStore(appContext).use { store ->
+                            RunProgressDensityTier.writeForSession(store, sessionId, next)
+                        }
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(expandRequestNonce) {
         if (expandRequestNonce > 0) {
-            expanded = true
+            preferredTier = RunProgressDensityTier.INLINE_EXPANDED
+        }
+    }
+    val goalNeedsAttention = cardState.goalStatusRaw in setOf("blocked", "failed")
+    val effectiveTier = RunProgressDensityTier.resolveEffectiveTier(
+        preferred = if (compact && preferredTier == RunProgressDensityTier.MICRO_PILL) {
+            RunProgressDensityTier.SUMMARY_BAR
+        } else {
+            preferredTier
+        },
+        needsAttention = goalNeedsAttention,
+        hasExpandableContent = true,
+    )
+    val expanded = effectiveTier == RunProgressDensityTier.INLINE_EXPANDED
+    val latestEffectiveTier = rememberUpdatedState(effectiveTier)
+    val swipeResizeModifier = if (compact) {
+        Modifier
+    } else {
+        Modifier.pointerInput(sessionId, dragThresholdPx) {
+            var accumulated = 0f
+            var triggered = false
+            detectVerticalDragGestures(
+                onDragStart = {
+                    accumulated = 0f
+                    triggered = false
+                },
+                onDragEnd = {
+                    accumulated = 0f
+                    triggered = false
+                },
+                onDragCancel = {
+                    accumulated = 0f
+                    triggered = false
+                },
+                onVerticalDrag = { _, dragAmount ->
+                    if (triggered) return@detectVerticalDragGestures
+                    accumulated += dragAmount
+                    val current = latestEffectiveTier.value
+                    val target = RunProgressDensityTier.resolveVerticalDragTarget(
+                        current = current,
+                        totalDragDeltaPx = accumulated,
+                        thresholdPx = dragThresholdPx,
+                    )
+                    if (target != current) {
+                        triggered = true
+                        updatePreferredTier(target)
+                    }
+                },
+            )
         }
     }
     val surfaceProvider = LocalUiSurfaceProvider.current
@@ -416,23 +509,134 @@ internal fun GoalTaskStatusCard(
     )
     val pillShape = skinTokens.shapes.chip
 
+    if (effectiveTier == RunProgressDensityTier.MICRO_PILL) {
+        val microGoalLabel = stringResource(R.string.chat_progress_micro_goal)
+        val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
+        val microMetric = when {
+            cardState.totalSteps > 0 -> "${cardState.doneSteps}/${cardState.totalSteps}"
+            cardState.activeSubagentCount > 0 -> "✦ ${cardState.activeSubagentCount}"
+            else -> microGoalLabel
+        }
+        val microPillMod = with(surfaceProvider) {
+            Modifier.floatingOverlaySurface(
+                tokens = skinTokens,
+                tint = beaconColor,
+                shape = CircleShape,
+            )
+        }
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(bottom = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = microPillMod
+                    .then(swipeResizeModifier)
+                    .semantics { contentDescription = microExpandDesc }
+                    .clickable(role = Role.Button) {
+                        updatePreferredTier(RunProgressDensityTier.SUMMARY_BAR)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 2.dp)
+                        .width(14.dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(secondaryColor.copy(alpha = 0.28f)),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(min = 20.dp),
+                ) {
+                    GoalFlagIcon(
+                        tint = beaconColor,
+                        fillTint = beaconColor,
+                        pulseState = pulse ?: staticPulse,
+                        haloColor = beaconHaloColor,
+                        sizeDp = 13.dp,
+                        strokeWidthDp = 1.25.dp,
+                        modifier = Modifier.graphicsLayer {}.then(motion.modifier),
+                    )
+                    Text(
+                        text = microMetric,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontFamily = skinTokens.typography.metaFont,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    if (showElapsed && !turnStartedAt.isNullOrBlank()) {
+                        GoalCardElapsedTimeText(
+                            turnStartedAt = turnStartedAt,
+                            isRunning = cardState.isRunning,
+                            color = secondaryColor,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val resizeAnimModifier = if (reduceMotion) {
+        Modifier.animateContentSize(animationSpec = tween(durationMillis = 80))
+    } else {
+        Modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+
     Box(
-        modifier = modifier.then(surfaceMod)
+        modifier = modifier.then(surfaceMod).then(resizeAnimModifier)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (!skinTokens.capabilities.floatingChrome) Modifier.padding(start = 3.dp) else Modifier)
         ) {
-            // Collapsed 44dp optical pill header (always visible)
+            if (!compact) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(swipeResizeModifier)
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.5.dp)
+                            .clip(CircleShape)
+                            .background(secondaryColor.copy(alpha = 0.26f)),
+                    )
+                }
+            }
+            // Collapsed 44dp optical pill header (L2 summary / L3 header)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 42.dp)
+                    .then(swipeResizeModifier)
                     .semantics { contentDescription = toggleDesc }
-                    .clickable(role = Role.Button) { expanded = !expanded }
-                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    .clickable(role = Role.Button) {
+                        updatePreferredTier(
+                            if (expanded) RunProgressDensityTier.SUMMARY_BAR
+                            else RunProgressDensityTier.INLINE_EXPANDED,
+                        )
+                    }
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 4.dp)
             ) {
                 // Unified refined pennant flag emblem (pulse deferred strictly to isolated draw layer)
                 GoalFlagIcon(
@@ -736,7 +940,10 @@ internal fun GoalTaskStatusCard(
                                 active = true,
                                 tint = stopBg,
                                 onClick = {
-                                    expanded = false
+                                    updatePreferredTier(
+                                        if (compact) RunProgressDensityTier.SUMMARY_BAR
+                                        else RunProgressDensityTier.MICRO_PILL,
+                                    )
                                     onClearGoal()
                                 }
                             )
@@ -745,7 +952,12 @@ internal fun GoalTaskStatusCard(
                             label = stringResource(R.string.chat_goal_card_action_collapse),
                             tokens = skinTokens,
                             ink = secondaryColor,
-                            onClick = { expanded = false }
+                            onClick = {
+                                updatePreferredTier(
+                                    if (compact) RunProgressDensityTier.SUMMARY_BAR
+                                    else RunProgressDensityTier.MICRO_PILL,
+                                )
+                            }
                         )
                     }
                 }

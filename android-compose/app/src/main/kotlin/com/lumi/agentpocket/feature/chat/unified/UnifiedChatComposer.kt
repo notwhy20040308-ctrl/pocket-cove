@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -579,6 +578,7 @@ private fun UnifiedComposerAccessories(
             (isLandscapePad && progressNeedsAttention)
         ) {
             UnifiedComposerStreamingProgressHost(
+                sessionId = sessionId,
                 platform = sessionAgent,
                 chatStatus = chatStatus,
                 streamCursorStatus = streamCursorStatus,
@@ -707,6 +707,7 @@ private fun UnifiedComposerAccessories(
 
 @Composable
 private fun UnifiedComposerStreamingProgressHost(
+    sessionId: String,
     platform: String,
     chatStatus: String,
     streamCursorStatus: String,
@@ -731,6 +732,7 @@ private fun UnifiedComposerStreamingProgressHost(
         null
     }
     StreamingProgressBar(
+        sessionId = sessionId,
         platform = platform,
         chatStatus = chatStatus,
         streamCursorStatus = streamCursorStatus,
@@ -950,22 +952,20 @@ private fun UnifiedComposerInputBar(
                 modifier = Modifier.size(if (isLandscapePad) 15.dp else ComposerToolbarMetrics.EXPAND_ICON_SIZE_DP.dp),
             )
         }
-        val index = LocalHostHubController.current.index
-        if (index.hosts.size > 1 && LocalPadWorkbenchBridge.current?.paneSlot != PadPaneSlot.SECONDARY) {
-            val label = stringResource(R.string.device_send_title)
-            var opened by remember(index.active, sourceSessionId) { mutableStateOf(false) }
-            UnifiedComposerToolButton(
-                tooltipText = label, desc = label, tokens = tokens, provider = provider,
-                clickEnabled = true, active = opened, danger = false, compact = isLandscapePad,
-                onClick = { opened = true },
-            ) {
-                Icon(Icons.Rounded.Share, null, Modifier.size(18.dp), tint = inkMain)
-            }
-            if (opened) {
-                DeviceSendSheet(index, sourceSessionId, continuity.editorValue(activeDraftState.value).text, attachments) {
-                    opened = false
-                }
-            }
+    }
+
+    val hostIndex = LocalHostHubController.current.index
+    if (continuity.showDeviceSendSheet.value &&
+        hostIndex.hosts.size > 1 &&
+        LocalPadWorkbenchBridge.current?.paneSlot != PadPaneSlot.SECONDARY
+    ) {
+        DeviceSendSheet(
+            hostIndex,
+            sourceSessionId,
+            continuity.editorValue(activeDraftState.value).text,
+            attachments,
+        ) {
+            continuity.showDeviceSendSheet.value = false
         }
     }
 

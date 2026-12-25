@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -103,6 +106,7 @@ internal fun ChatOverflowMenu(
     onSelectEdgeHandleSide: (Boolean) -> Unit,
     onRenameRequest: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDeviceSend: (() -> Unit)? = null,
     topBarDensityTier: ChatTopBarDensityTier? = null,
     onSelectTopBarDensityTier: ((ChatTopBarDensityTier) -> Unit)? = null,
 ) {
@@ -424,6 +428,21 @@ internal fun ChatOverflowMenu(
                         onSessionMenu = onSessionMenu,
                         perform = onOpenSearch
                     )
+                }
+            )
+        }
+
+        val hostIndex = LocalHostHubController.current.index
+        if (onOpenDeviceSend != null &&
+            hostIndex.hosts.size > 1 &&
+            LocalPadWorkbenchBridge.current?.paneSlot != PadPaneSlot.SECONDARY
+        ) {
+            AdaptiveDropdownMenuItem(
+                label = stringResource(R.string.device_send_title),
+                leadingIcon = { Icon(Icons.Rounded.Share, null, Modifier.size(16.dp), tint = it) },
+                onClick = {
+                    onSessionMenu(false)
+                    onOpenDeviceSend()
                 }
             )
         }

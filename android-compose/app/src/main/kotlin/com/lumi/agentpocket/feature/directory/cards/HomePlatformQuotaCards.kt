@@ -76,7 +76,7 @@ internal fun PlatformQuotaGridTile(
     onRelease: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    compactHeroMode: Boolean = !wideMode,
+    compactHeroMode: Boolean = false,
 ) {
     val tokens = rememberUiSkinTokens(night, palette)
     val skinTokens = tokens

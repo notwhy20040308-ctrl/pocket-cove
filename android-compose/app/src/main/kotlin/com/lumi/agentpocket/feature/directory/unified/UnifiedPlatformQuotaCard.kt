@@ -422,61 +422,68 @@ private fun UnifiedHeroPlatformBentoGrid(
     onCancelQuick: () -> Unit,
 ) {
     if (heroPlatforms.isEmpty()) return
+    val rowSpec = remember(heroPlatforms, accountsByPlatform) {
+        resolveUnifiedPlatformQuotaModel(heroPlatforms, accountsByPlatform)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (heroPlatforms.size == 1) {
-            val platform = heroPlatforms[0]
-            PlatformQuotaGridTile(
-                platform = platform,
-                sessions = sessionsByPlatform[platform].orEmpty(),
-                accounts = accountsByPlatform[platform].orEmpty(),
-                night = night,
-                palette = palette,
-                wideMode = false,
-                online = online,
-                loading = loading,
-                sessionCountOverride = platformCounts[platform],
-                onOpen = { onOpenPlatform(platform) },
-                onQuick = { onQuickPlatform(platform) },
-                onHold = { onHoldPlatform(platform) },
-                onMove = onMoveQuick,
-                onRelease = onReleaseQuick,
-                onCancel = onCancelQuick,
-                modifier = Modifier.fillMaxWidth(),
-                compactHeroMode = true,
-            )
-        } else {
-            heroPlatforms.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    pair.forEach { platform ->
-                        PlatformQuotaGridTile(
-                            platform = platform,
-                            sessions = sessionsByPlatform[platform].orEmpty(),
-                            accounts = accountsByPlatform[platform].orEmpty(),
-                            night = night,
-                            palette = palette,
-                            wideMode = false,
-                            online = online,
-                            loading = loading,
-                            sessionCountOverride = platformCounts[platform],
-                            onOpen = { onOpenPlatform(platform) },
-                            onQuick = { onQuickPlatform(platform) },
-                            onHold = { onHoldPlatform(platform) },
-                            onMove = onMoveQuick,
-                            onRelease = onReleaseQuick,
-                            onCancel = onCancelQuick,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            compactHeroMode = true,
-                        )
-                    }
-                    if (pair.size == 1) {
-                        Spacer(Modifier.weight(1f))
+        rowSpec.rows.forEach { row ->
+            when (row) {
+                is PlatformBentoRow.Wide -> {
+                    val platform = row.platform
+                    PlatformQuotaGridTile(
+                        platform = platform,
+                        sessions = sessionsByPlatform[platform].orEmpty(),
+                        accounts = accountsByPlatform[platform].orEmpty(),
+                        night = night,
+                        palette = palette,
+                        wideMode = true,
+                        online = online,
+                        loading = loading,
+                        sessionCountOverride = platformCounts[platform],
+                        onOpen = { onOpenPlatform(platform) },
+                        onQuick = { onQuickPlatform(platform) },
+                        onHold = { onHoldPlatform(platform) },
+                        onMove = onMoveQuick,
+                        onRelease = onReleaseQuick,
+                        onCancel = onCancelQuick,
+                        modifier = Modifier.fillMaxWidth(),
+                        compactHeroMode = false,
+                    )
+                }
+
+                is PlatformBentoRow.PairRow -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        listOfNotNull(row.left, row.right).forEach { platform ->
+                            PlatformQuotaGridTile(
+                                platform = platform,
+                                sessions = sessionsByPlatform[platform].orEmpty(),
+                                accounts = accountsByPlatform[platform].orEmpty(),
+                                night = night,
+                                palette = palette,
+                                wideMode = false,
+                                online = online,
+                                loading = loading,
+                                sessionCountOverride = platformCounts[platform],
+                                onOpen = { onOpenPlatform(platform) },
+                                onQuick = { onQuickPlatform(platform) },
+                                onHold = { onHoldPlatform(platform) },
+                                onMove = onMoveQuick,
+                                onRelease = onReleaseQuick,
+                                onCancel = onCancelQuick,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                compactHeroMode = false,
+                            )
+                        }
+                        if (row.right == null) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }

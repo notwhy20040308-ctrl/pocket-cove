@@ -4,18 +4,41 @@
 package com.lumi.agentpocket
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -27,6 +50,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -36,9 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import com.lumi.agentpocket.ui.contract.surface.LocalUiSurfaceProvider
 import com.lumi.agentpocket.ui.contract.tokens.UiSkinTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Pure semantic-color budget resolver for the live tool progress bar header (ISS-239):
@@ -103,10 +134,12 @@ internal fun resolveRunProgressHeaderColorSpec(
 )
 
 /**
- * 3-State Bottom Live Run Progress Bar (v1.1):
- * 1) Collapsed: 1-line bar with local 1s MM:SS timer, 45s amber wait-pulse detection, pendingApproval highlight, Goal & step ratio badges
- * 2) Inline Expanded: height-capped scrollable preview (natural 2-line wrapping) + Goal / Approval / Focus / Extension blocks / Steps / Subagents / Changes / recent 3 tools + Full-Screen trigger
- * 3) Full-Screen Sheet (RunProgressDetailSheet): untruncated complete view + collapsible changes & artifacts + extension progress blocks
+ * 3-Tier Dynamic-Island Bottom Live Run Progress Bar (P-67P):
+ * 1) L1 Micro-Pill (default): narrow content-wrapping centered pill (~28dp tall) with pulse dot,
+ *    step/subagent/status token, and tabular MM:SS timer. Tap or swipe UP expands to L2.
+ * 2) L2 Summary Bar: 1-line full-width bar with headline, timer, step ratio, pause/stop, and chevron.
+ *    Swipe UP expands to L3; swipe DOWN collapses back to L1.
+ * 3) L3 Inline Expanded: height-capped scrollable preview + Full-Screen trigger. Swipe DOWN -> L2.
  */
 @Composable
 fun StreamingProgressBar(
@@ -124,6 +157,7 @@ fun StreamingProgressBar(
     streamCursorNotice: StreamCursorNoticeKind = StreamCursorNoticeKind.NONE,
     compact: Boolean = false,
     showCompactElapsed: Boolean = true,
+    sessionId: String = "",
 ) {
     val active = chatStatus in setOf("running", "waiting", "streaming", "in_progress")
     val hasBackgroundTasks = !active && RunProgressModels.hasActiveBackgroundTasks(runProgress, liveTools)
@@ -131,7 +165,37 @@ fun StreamingProgressBar(
     val showApproval = compact && runProgress?.pendingApproval != null
     if (!active && !hasBackgroundTasks && !hasCursorNotice && onPauseAndEdit == null && !showApproval) return
 
-    var expanded by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val dragThresholdPx = with(density) { RunProgressDensityTier.DRAG_STEP_THRESHOLD_DP.dp.toPx() }
+    var preferredTier by remember(sessionId) { mutableStateOf(RunProgressDensityTier.DEFAULT) }
+    LaunchedEffect(sessionId) {
+        if (sessionId.isNotBlank()) {
+            preferredTier = withContext(Dispatchers.IO) {
+                PocketStore(appContext).use { store ->
+                    RunProgressDensityTier.readForSession(store, sessionId)
+                }
+            }
+        }
+    }
+    val updatePreferredTier: (RunProgressDensityTier) -> Unit = remember(sessionId, appContext, scope) {
+        { next ->
+            if (preferredTier != next) {
+                preferredTier = next
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (sessionId.isNotBlank()) {
+                    scope.launch(Dispatchers.IO) {
+                        PocketStore(appContext).use { store ->
+                            RunProgressDensityTier.writeForSession(store, sessionId, next)
+                        }
+                    }
+                }
+            }
+        }
+    }
     val surfaceProvider = LocalUiSurfaceProvider.current
     val tokens = rememberUiSkinTokens(night, palette)
     val skinTokens = tokens
@@ -266,15 +330,179 @@ fun StreamingProgressBar(
     val phaseTint = accent
     val headerToggleDesc = stringResource(R.string.chat_progress_toggle_desc)
     val fullscreenDesc = stringResource(R.string.chat_progress_fullscreen_desc)
-    val expandChevronDesc = stringResource(
-        if (expanded) R.string.chat_progress_collapse_desc else R.string.chat_progress_expand_desc
-    )
     val headerColors = resolveRunProgressHeaderColorSpec(
         active = active || hasBackgroundTasks,
         needsAttention = needsAttention,
         tokens = skinTokens
     )
+    val effectiveTier = RunProgressDensityTier.resolveEffectiveTier(
+        preferred = preferredTier,
+        needsAttention = needsAttention || onPauseAndEdit != null,
+        hasExpandableContent = hasExpandableContent,
+    )
+    val expanded = effectiveTier == RunProgressDensityTier.INLINE_EXPANDED
+    val expandChevronDesc = stringResource(
+        if (expanded) R.string.chat_progress_collapse_desc else R.string.chat_progress_expand_desc
+    )
+    val latestEffectiveTier = rememberUpdatedState(effectiveTier)
+    val latestHasExpandable = rememberUpdatedState(hasExpandableContent)
+    val swipeResizeModifier = Modifier.pointerInput(sessionId, dragThresholdPx) {
+        var accumulated = 0f
+        var triggered = false
+        detectVerticalDragGestures(
+            onDragStart = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragEnd = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragCancel = {
+                accumulated = 0f
+                triggered = false
+            },
+            onVerticalDrag = { _, dragAmount ->
+                if (triggered) return@detectVerticalDragGestures
+                accumulated += dragAmount
+                val current = latestEffectiveTier.value
+                var target = RunProgressDensityTier.resolveVerticalDragTarget(
+                    current = current,
+                    totalDragDeltaPx = accumulated,
+                    thresholdPx = dragThresholdPx,
+                )
+                if (!latestHasExpandable.value && target == RunProgressDensityTier.INLINE_EXPANDED) {
+                    target = RunProgressDensityTier.SUMMARY_BAR
+                }
+                if (target != current) {
+                    triggered = true
+                    updatePreferredTier(target)
+                }
+            },
+        )
+    }
+
     val capsuleTint = if (approval != null) warnColor else accent
+    if (effectiveTier == RunProgressDensityTier.MICRO_PILL) {
+        val microRunningLabel = stringResource(R.string.chat_progress_micro_running)
+        val microBackgroundLabel = stringResource(R.string.chat_progress_micro_background)
+        val microExpandDesc = stringResource(R.string.chat_progress_micro_expand_desc)
+        val activeSubagents = remember(subagents) {
+            subagents.count {
+                it.status.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "working")
+            }
+        }
+        val activeToolsCount = remember(effectiveTools) {
+            effectiveTools.count {
+                it.state.lowercase(java.util.Locale.ROOT) in setOf("running", "active", "in_progress", "pending", "calling")
+            }
+        }
+        val microToken = when {
+            effectiveSteps.isNotEmpty() -> "$doneSteps/${effectiveSteps.size}"
+            activeSubagents > 0 -> "✦ $activeSubagents"
+            hasBackgroundTasks && activeToolsCount > 0 -> "✦ $activeToolsCount"
+            hasBackgroundTasks -> microBackgroundLabel
+            phaseLabel.isNotBlank() && phaseLabel.length <= 6 -> phaseLabel
+            else -> microRunningLabel
+        }
+        val pulseMotion = rememberVisibleDecorativeMotion(active = active || hasBackgroundTasks)
+        val microDotAlpha = rememberDecorativePhase(
+            enabled = pulseMotion.enabled,
+            durationMillis = 1200,
+            initialValue = 0.45f,
+        )
+        val microPillMod = with(surfaceProvider) {
+            Modifier
+                .floatingOverlaySurface(
+                    tokens = skinTokens,
+                    tint = capsuleTint,
+                    shape = CircleShape,
+                )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = microPillMod
+                    .then(swipeResizeModifier)
+                    .semantics { contentDescription = microExpandDesc }
+                    .clickable(role = Role.Button) {
+                        updatePreferredTier(RunProgressDensityTier.SUMMARY_BAR)
+                    }
+                    .padding(horizontal = 11.dp, vertical = 4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 2.dp)
+                        .width(14.dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(inkSub.copy(alpha = 0.28f)),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(min = 20.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.5.dp)
+                            .then(pulseMotion.modifier)
+                            .graphicsLayer { alpha = microDotAlpha?.value ?: 1f }
+                            .clip(CircleShape)
+                            .background(capsuleTint),
+                    )
+                    Text(
+                        text = microToken,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = inkMain,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    if (elapsedText.isNotEmpty()) {
+                        Text(
+                            text = elapsedText,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = inkSub,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    if (active && onStopTurn != null) {
+                        val stopTurnDesc = stringResource(R.string.chat_recall_stop_turn_desc)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(headerColors.stopBackground)
+                                .semantics { contentDescription = stopTurnDesc }
+                                .clickable(role = Role.Button, onClick = onStopTurn),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(RoundedCornerShape(1.5.dp))
+                                    .background(headerColors.stopGlyphColor),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val barModifier = with(surfaceProvider) {
         Modifier
             .fillMaxWidth()
@@ -285,17 +513,51 @@ fun StreamingProgressBar(
                 shape = skinTokens.shapes.card,
             )
     }
+    val resizeAnimModifier = if (reduceMotion) {
+        Modifier.animateContentSize(animationSpec = tween(durationMillis = 80))
+    } else {
+        Modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
 
-    Box(modifier = barModifier) {
+    Box(modifier = barModifier.then(resizeAnimModifier)) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // State 1 Header Row (always visible)
+            // Subtle top micro-handle cueing swipe-down back to L1 micro-pill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(swipeResizeModifier)
+                    .padding(top = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(18.dp)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(inkSub.copy(alpha = 0.26f)),
+                )
+            }
+            // State 1 Header Row (L2 summary / L3 expanded header)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(swipeResizeModifier)
                     .semantics { contentDescription = headerToggleDesc }
-                    .clickable(enabled = hasExpandableContent) { expanded = !expanded }
-                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                    .clickable {
+                        val next = when {
+                            expanded -> RunProgressDensityTier.SUMMARY_BAR
+                            hasExpandableContent -> RunProgressDensityTier.INLINE_EXPANDED
+                            else -> RunProgressDensityTier.MICRO_PILL
+                        }
+                        updatePreferredTier(next)
+                    }
+                    .padding(start = 11.dp, end = 11.dp, top = 4.dp, bottom = 7.dp)
             ) {
                 if (headerColors.showStatusDot) {
                     Box(
@@ -422,7 +684,12 @@ fun StreamingProgressBar(
                         contentAlignment = Alignment.Center,
                         modifier = chevronBtnMod
                             .semantics { contentDescription = expandChevronDesc }
-                            .clickable(role = Role.Button) { expanded = !expanded }
+                            .clickable(role = Role.Button) {
+                                updatePreferredTier(
+                                    if (expanded) RunProgressDensityTier.SUMMARY_BAR
+                                    else RunProgressDensityTier.INLINE_EXPANDED,
+                                )
+                            }
                     ) {
                         RunProgressChevronIcon(expanded = expanded, tint = inkSub)
                     }

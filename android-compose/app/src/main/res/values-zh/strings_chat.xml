@@ -1376,4 +1376,9 @@
     <string name="chat_topbar_density_l3">完整控制</string>
     <string name="chat_topbar_swipe_hint_desc">上下轻滑切换顶栏层级</string>
     <string name="chat_pure_quick_reply_desc">退出纯净阅读并立即输入</string>
+    <string name="chat_progress_micro_running">运行中</string>
+    <string name="chat_progress_micro_background">后台中</string>
+    <string name="chat_progress_micro_goal">目标中</string>
+    <string name="chat_progress_micro_expand_desc">点击或上滑展开实时过程</string>
+    <string name="chat_progress_swipe_resize_desc">上下轻滑切换过程条层级</string>
 </resources>

@@ -74,6 +74,7 @@ internal fun UnifiedTopBarTrailingActions(
     onSelectEdgeHandleSide: (Boolean) -> Unit,
     onRenameRequest: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDeviceSend: (() -> Unit)? = null,
     onStop: () -> Unit,
 ) {
     val inkMain = tokens.colors.inkPrimary
@@ -213,6 +214,7 @@ internal fun UnifiedTopBarTrailingActions(
                     onSelectEdgeHandleSide = onSelectEdgeHandleSide,
                     onRenameRequest = onRenameRequest,
                     onOpenSettings = onOpenSettings,
+                    onOpenDeviceSend = onOpenDeviceSend,
                 )
             }
         }

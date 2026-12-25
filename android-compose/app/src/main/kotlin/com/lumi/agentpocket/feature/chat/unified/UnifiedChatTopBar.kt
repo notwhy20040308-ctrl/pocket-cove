@@ -240,6 +240,7 @@ internal fun BoxScope.UnifiedChatTopBar(
                     onSelectEdgeHandleSide = onSelectEdgeHandleSide,
                     onRenameRequest = { showRenameDialog = true },
                     onOpenSettings = onOpenSettings,
+                    onOpenDeviceSend = { continuity.showDeviceSendSheet.value = true },
                     onStop = onStop,
                 )
             }

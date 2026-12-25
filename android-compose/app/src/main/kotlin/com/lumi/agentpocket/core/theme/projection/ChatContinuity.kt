@@ -35,6 +35,7 @@ internal class ChatContinuity(operations: SessionTurnOperations = SessionTurnOpe
     val openedReaderRequest = mutableStateOf<ReaderSheetRequest?>(null)
     val pendingAutoFocusComposer = mutableStateOf(false)
     val showStarredDocsSheet = mutableStateOf(false)
+    val showDeviceSendSheet = mutableStateOf(false)
     val ideaPanelRequested = mutableStateOf(false)
     val edgeArcActive = mutableStateOf(false)
     val edgeArcStage = mutableStateOf(EdgeArcStage.RESTING)

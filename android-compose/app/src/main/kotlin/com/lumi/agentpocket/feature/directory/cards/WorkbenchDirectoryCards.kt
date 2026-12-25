@@ -69,10 +69,15 @@ internal fun buildPlatformBentoRows(
     val pendingCompact = ArrayDeque<String>()
     val deferredWide = mutableListOf<String>()
 
-    // Pair compact tiles cleanly into balanced 2-column rows while preserving full-width multi-pool Bento cards
+    // Pair compact tiles cleanly into balanced 2-column rows while preserving full-width multi-pool Bento cards.
+    // When no unpaired compact tile is buffered, emit Wide immediately so a running multi-pool platform stays on Row 1.
     for (p in platforms) {
         if (isWide(p)) {
-            deferredWide.add(p)
+            if (pendingCompact.isEmpty()) {
+                rows.add(PlatformBentoRow.Wide(p))
+            } else {
+                deferredWide.add(p)
+            }
         } else {
             pendingCompact.addLast(p)
             if (pendingCompact.size == 2) {
