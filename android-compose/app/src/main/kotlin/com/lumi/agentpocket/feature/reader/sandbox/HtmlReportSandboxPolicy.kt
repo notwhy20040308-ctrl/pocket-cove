@@ -8,6 +8,9 @@ internal const val ARCHITECTURE_SANDBOX_HOST = "architecture.invalid"
 internal const val ARCHITECTURE_SANDBOX_ORIGIN = "https://architecture.invalid/"
 internal const val ARCHITECTURE_MAIN_URL = "https://architecture.invalid/chapter"
 
+internal const val MERMAID_SANDBOX_HOST = "mermaid.invalid"
+internal const val MERMAID_MAIN_URL = "https://mermaid.invalid/diagram"
+
 internal const val REPORT_SANDBOX_HOST = "report.invalid"
 internal const val REPORT_SANDBOX_ORIGIN = "https://report.invalid/"
 internal const val REPORT_MAIN_URL = "https://report.invalid/report"
@@ -63,6 +66,7 @@ internal const val MERMAID_ESM_BRIDGE_SCRIPT =
 internal enum class SandboxProfile {
     ARCHITECTURE_CHAPTER,
     HTML_REPORT,
+    MERMAID_DIAGRAM,
 }
 
 internal enum class HtmlReportViewportMode {
@@ -179,6 +183,20 @@ private val ARCHITECTURE_ALLOWED_ASSETS = setOf(
     "/mermaid.min.js",
     "/markdown-it.min.js",
     "/reader.css",
+)
+
+private val MERMAID_ALLOWED_ASSETS = setOf(
+    "/mermaid.min.js",
+    "/mermaid-card.js",
+)
+
+internal const val MERMAID_DIAGRAM_CSP =
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+
+private val MERMAID_MAIN_HEADERS = mapOf(
+    "Content-Security-Policy" to MERMAID_DIAGRAM_CSP,
+    "X-Content-Type-Options" to "nosniff",
+    "Referrer-Policy" to "no-referrer",
 )
 
 private val SUPPORTED_PACKAGE_CDN_HOSTS = setOf(
@@ -740,7 +758,43 @@ internal fun resolveSandboxRequest(
             mainDocumentUrl = mainDocumentUrl,
             allowDynamicDocumentMedia = allowDynamicDocumentMedia,
         )
+        SandboxProfile.MERMAID_DIAGRAM -> {
+            if (rawPath != path || path.contains("..")) {
+                return SandboxRequestDecision.DenyForbidden("Invalid host or path")
+            }
+            resolveMermaidDiagramRequest(
+                host = host,
+                path = path,
+                isForMainFrame = isForMainFrame,
+                mainDocumentHtml = mainDocumentHtml,
+            )
+        }
     }
+}
+
+private fun resolveMermaidDiagramRequest(
+    host: String,
+    path: String,
+    isForMainFrame: Boolean,
+    mainDocumentHtml: String,
+): SandboxRequestDecision {
+    if (host != MERMAID_SANDBOX_HOST) {
+        return SandboxRequestDecision.DenyForbidden("Host outside mermaid sandbox: $host")
+    }
+    if (isForMainFrame && path == "/diagram") {
+        return SandboxRequestDecision.ServeMainDocument(
+            html = mainDocumentHtml,
+            responseHeaders = MERMAID_MAIN_HEADERS,
+        )
+    }
+    if (path in MERMAID_ALLOWED_ASSETS) {
+        return SandboxRequestDecision.ServeLocalAsset(
+            assetPath = "architecture-reader$path",
+            mimeType = "text/javascript",
+            responseHeaders = LOCAL_SCRIPT_HEADERS,
+        )
+    }
+    return SandboxRequestDecision.DenyForbidden("Unlisted mermaid asset: $path")
 }
 
 private fun resolveArchitectureRequest(

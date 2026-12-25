@@ -14,11 +14,14 @@
 }
 -keep @kotlinx.serialization.Serializable class com.lumi.agentpocket.** { *; }
 
-# Keep Android components & Theme SDK public interfaces
+# Keep Android components, WebView @JavascriptInterface bridges & Theme SDK public interfaces
 -keep public class * extends android.app.Activity
 -keep public class * extends android.app.Service
 -keep public class * extends android.content.BroadcastReceiver
 -keep public class * extends android.content.ContentProvider
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keep class com.lumi.agentpocket.theme.sdk.** { *; }
 
 # Keep ServiceLoader-discovered UI skin plugin providers & feature extensions (interfaces + implementations)

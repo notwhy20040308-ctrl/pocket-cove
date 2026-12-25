@@ -1277,6 +1277,7 @@ internal fun ChatMarkdown(
                     content = model.content,
                     node = model.node,
                     isFence = true,
+                    isStreaming = isStreaming,
                     accent = resolvedAccent,
                     onAccentSurface = onAccentSurface,
                     onOpenExternalLink = onOpenExternalLink,
@@ -1288,6 +1289,7 @@ internal fun ChatMarkdown(
                     content = model.content,
                     node = model.node,
                     isFence = false,
+                    isStreaming = isStreaming,
                     accent = resolvedAccent,
                     onAccentSurface = onAccentSurface,
                     onOpenExternalLink = onOpenExternalLink,
@@ -1322,6 +1324,7 @@ internal fun ChatMarkdown(
                                         onAccentSurface = onAccentSurface,
                                         onOpenExternalLink = onOpenExternalLink,
                                         block = extracted,
+                                        isStreaming = isStreaming,
                                     )
                                 }
                                 MarkdownBlockKind.THEMATIC_BREAK -> {
@@ -1738,6 +1741,7 @@ private fun PocketMarkdownCodeBlock(
     content: String,
     node: ASTNode,
     isFence: Boolean,
+    isStreaming: Boolean = false,
     accent: Color,
     onAccentSurface: Boolean,
     onOpenExternalLink: ((String) -> Unit)?,
@@ -1750,6 +1754,7 @@ private fun PocketMarkdownCodeBlock(
             onAccentSurface = onAccentSurface,
             onOpenExternalLink = onOpenExternalLink,
             block = block,
+            isStreaming = isStreaming,
         )
     } else {
         PocketMarkdownCodeBlockCard(night = night, block = block)
@@ -1763,6 +1768,7 @@ private fun PocketMarkdownFenceOrCarouselCard(
     onAccentSurface: Boolean,
     onOpenExternalLink: ((String) -> Unit)?,
     block: ExtractedCodeBlock,
+    isStreaming: Boolean = false,
 ) {
     val carouselSlides = remember(block.language, block.code) {
         if (block.language.equals("carousel", ignoreCase = true)) {
@@ -1778,6 +1784,11 @@ private fun PocketMarkdownFenceOrCarouselCard(
             accent = accent,
             onAccentSurface = onAccentSurface,
             onOpenExternalLink = onOpenExternalLink,
+        )
+    } else if (!isStreaming && isMermaidCodeFence(block.language, block.code)) {
+        PocketMarkdownMermaidCard(
+            night = night,
+            block = block,
         )
     } else {
         PocketMarkdownCodeBlockCard(night = night, block = block)

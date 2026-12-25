@@ -2,8 +2,11 @@ package com.lumi.agentpocket
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -17,6 +20,32 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal data class MermaidSandboxCallbacks(
+    val onRendered: (renderedWidthCss: Int, renderedHeightCss: Int, naturalWidth: Int, naturalHeight: Int) -> Unit,
+    val onError: (String) -> Unit,
+)
+
+private class PocketMermaidJsBridge(
+    private val callbacksProvider: () -> MermaidSandboxCallbacks?,
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun onRendered(renderedWidthCss: Int, renderedHeightCss: Int, naturalWidth: Int, naturalHeight: Int) {
+        mainHandler.post {
+            callbacksProvider()?.onRendered?.invoke(renderedWidthCss, renderedHeightCss, naturalWidth, naturalHeight)
+        }
+    }
+
+    @JavascriptInterface
+    fun onError(message: String?) {
+        val clean = message.orEmpty().take(260)
+        mainHandler.post {
+            callbacksProvider()?.onError?.invoke(clean)
+        }
+    }
+}
 
 private class OfflineSandboxWebViewClient(
     private val appContext: Context,
@@ -159,6 +188,8 @@ internal fun OfflineSandboxWebView(
     onLoadDocumentAsset: ((String) -> WebResourceResponse?)? = null,
     onOpenDocumentMedia: ((String) -> Unit)? = null,
     onExternalLinkClick: ((String) -> Unit)? = null,
+    interactiveTouch: Boolean = true,
+    mermaidCallbacks: MermaidSandboxCallbacks? = null,
     onRenderFailure: () -> Unit,
 ) {
     val currentAllowedAssets by rememberUpdatedState(allowedDocumentAssets)
@@ -167,11 +198,13 @@ internal fun OfflineSandboxWebView(
     val currentLoadDocumentAsset by rememberUpdatedState(onLoadDocumentAsset)
     val currentOpenDocumentMedia by rememberUpdatedState(onOpenDocumentMedia)
     val currentExternalClick by rememberUpdatedState(onExternalLinkClick)
+    val currentMermaidCallbacks by rememberUpdatedState(mermaidCallbacks)
     val currentRenderFailure by rememberUpdatedState(onRenderFailure)
     val clampedTextZoom = textZoomPercent.coerceIn(70, 160)
     val entryUrl = when (profile) {
         SandboxProfile.ARCHITECTURE_CHAPTER -> ARCHITECTURE_MAIN_URL
         SandboxProfile.HTML_REPORT -> mainDocumentUrl
+        SandboxProfile.MERMAID_DIAGRAM -> MERMAID_MAIN_URL
     }
 
     key(profile, stableKey) {
@@ -187,6 +220,20 @@ internal fun OfflineSandboxWebView(
                         textZoomPercent = clampedTextZoom,
                         backgroundColorArgb = backgroundColorArgb,
                     )
+                    if (!interactiveTouch) {
+                        isVerticalScrollBarEnabled = false
+                        isHorizontalScrollBarEnabled = false
+                        isClickable = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        setOnTouchListener { _, _ -> false }
+                    }
+                    if (profile == SandboxProfile.MERMAID_DIAGRAM) {
+                        addJavascriptInterface(
+                            PocketMermaidJsBridge { currentMermaidCallbacks },
+                            "PocketMermaidBridge",
+                        )
+                    }
                     webViewClient = OfflineSandboxWebViewClient(
                         appContext = context.applicationContext,
                         profile = profile,
@@ -211,6 +258,9 @@ internal fun OfflineSandboxWebView(
             },
             onRelease = { webView ->
                 runCatching {
+                    if (profile == SandboxProfile.MERMAID_DIAGRAM) {
+                        webView.removeJavascriptInterface("PocketMermaidBridge")
+                    }
                     webView.stopLoading()
                     webView.webViewClient = WebViewClient()
                     webView.destroy()

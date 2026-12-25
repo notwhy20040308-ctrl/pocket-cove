@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="{{MERMAID_LANG}}" data-theme="{{MERMAID_THEME}}" data-mode="{{MERMAID_MODE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>
+:root {
+  color-scheme: {{MERMAID_THEME}};
+  --bg: {{MERMAID_BG}};
+  --surface: {{MERMAID_SURFACE}};
+  --ink: {{MERMAID_INK}};
+  --ink-soft: {{MERMAID_INK_SOFT}};
+  --accent: {{MERMAID_ACCENT}};
+  --accent-soft: {{MERMAID_ACCENT_SOFT}};
+  --accent-border: {{MERMAID_ACCENT_BORDER}};
+  --node-fill: {{MERMAID_NODE_FILL}};
+  --node-stroke: {{MERMAID_NODE_STROKE}};
+  --edge-stroke: {{MERMAID_EDGE_STROKE}};
+  --cluster-bg: {{MERMAID_CLUSTER_BG}};
+  --cluster-border: {{MERMAID_CLUSTER_BORDER}};
+  --edge-label-bg: {{MERMAID_EDGE_LABEL_BG}};
+  --rule: {{MERMAID_RULE}};
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* Inline preview mode: zero scrollbars, crisp fitted vector card */
+html[data-mode="inline"],
+html[data-mode="inline"] body {
+  min-height: 100%;
+  background: var(--bg);
+}
+#inline-stage {
+  width: 100%;
+  padding: 10px 8px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  overflow: hidden;
+}
+#inline-stage svg {
+  display: block;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Fullscreen interactive lightbox mode */
+html[data-mode="lightbox"],
+html[data-mode="lightbox"] body {
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#lb-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+#lb-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  background:
+    radial-gradient(circle at 1px 1px, var(--rule) 1px, transparent 0) 0 0 / 22px 22px,
+    var(--bg);
+}
+#lb-canvas {
+  flex-shrink: 0;
+  width: max-content;
+  height: max-content;
+  transform-origin: center center;
+  padding: 20px;
+  touch-action: none;
+  will-change: transform;
+}
+#lb-canvas.animating {
+  transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#lb-canvas svg {
+  display: block;
+  max-width: none !important;
+  height: auto !important;
+}
+#lb-focus-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  border-top: 1px solid var(--accent-border);
+  font-size: 12.5px;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+#lb-focus-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+#lb-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.lb-btn {
+  border: 1px solid var(--rule);
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 13px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  height: 36px;
+  min-width: 38px;
+  padding: 0 13px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.lb-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.pill-btn {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Polished SVG visual enhancements */
+svg .node rect,
+svg .node polygon,
+svg .node circle {
+  stroke-width: 1.6px;
+}
+svg .cluster rect {
+  rx: 12px;
+  ry: 12px;
+  stroke-width: 1.3px;
+  stroke-dasharray: 5 3;
+}
+svg .cluster-label text,
+svg .cluster-label tspan {
+  font-weight: 700 !important;
+  fill: var(--accent) !important;
+}
+svg .edgeLabel rect,
+svg .labelBkg {
+  rx: 6px;
+  ry: 6px;
+}
+svg .node { cursor: pointer; }
+svg.focus-active .node,
+svg.focus-active .edgePath,
+svg.focus-active .edgeLabel,
+svg.focus-active .flowchart-link {
+  opacity: 0.20;
+  transition: opacity 150ms ease, filter 150ms ease;
+}
+svg.focus-active .node.is-focused,
+svg.focus-active .node.is-neighbor {
+  opacity: 1 !important;
+}
+svg.focus-active .node.is-focused rect,
+svg.focus-active .node.is-focused polygon,
+svg.focus-active .node.is-focused path,
+svg.focus-active .node.is-focused circle {
+  stroke-width: 2.6px !important;
+  filter: drop-shadow(0 0 6px var(--accent-border));
+}
+svg.focus-active .is-linked-edge {
+  opacity: 1 !important;
+  stroke: var(--accent) !important;
+  stroke-width: 2.5px !important;
+}
+</style>
+</head>
+<body>
+<pre id="mermaid-source" hidden>{{MERMAID_SOURCE}}</pre>
+<div id="inline-stage" hidden></div>
+<div id="lb-root" hidden>
+  <div id="lb-stage">
+    <div id="lb-canvas"></div>
+  </div>
+  <div id="lb-focus-bar" hidden>
+    <span id="lb-focus-text"></span>
+    <button id="lb-focus-clear" type="button" class="pill-btn"></button>
+  </div>
+  <div id="lb-controls">
+    <button id="lb-zoom-out" type="button" class="lb-btn" aria-label="-">−</button>
+    <button id="lb-reset" type="button" class="lb-btn"><span id="lb-scale"></span></button>
+    <button id="lb-zoom-in" type="button" class="lb-btn" aria-label="+">+</button>
+    <button id="lb-rotate" type="button" class="lb-btn"></button>
+  </div>
+</div>
+<script src="mermaid.min.js"></script>
+<script src="mermaid-card.js"></script>
+</body>
+</html>
